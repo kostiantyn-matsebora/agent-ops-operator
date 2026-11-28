@@ -29,10 +29,10 @@
 
 ## 5. Runtimes stop cloning — backend-developer
 
-- [ ] 5.1 Remove the clone, `REPO_URL`, `REPO_REF` and `GIT_*` handling from `runtimes/claude`, `claude-cli` and `copilot`, read `WORKSPACE` and `START_DIR`, and use `agentFile`. Verify `node --test` passes in each, with the git-clone tests replaced by tests that nothing is cloned.
-- [ ] 5.2 Do the same in `runtimes/pi`. Verify `node --test`.
-- [ ] 5.3 Do the same in `runtimes/ollama`. Verify `go test ./...`.
-- [ ] 5.4 Update `test/stubruntime` and the conformance suite for the new contract and drop RT-1 and MGR-5. Verify `go test -tags conformance ./test/conformance/`.
+- [x] 5.1 Remove the clone, `REPO_URL`, `REPO_REF` and `GIT_*` handling from `runtimes/claude`, `claude-cli` and `copilot`, read `WORKSPACE` and `START_DIR`, and use `agentFile`. Verify `node --test` passes in each, with the git-clone tests replaced by tests that nothing is cloned.
+- [x] 5.2 Do the same in `runtimes/pi`. Verify `node --test`.
+- [x] 5.3 Do the same in `runtimes/ollama`. Verify `go test ./...`.
+- [x] 5.4 Update `test/stubruntime` and the conformance suite for the new contract and drop RT-1 and MGR-5. Verify `go test -tags conformance ./test/conformance/`.
 
 ## 6. Chart and release wiring — deployment-engineer
 
