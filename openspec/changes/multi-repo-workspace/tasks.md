@@ -22,10 +22,10 @@
 
 ## 4. Pod builder and contract — backend-developer
 
-- [ ] 4.1 Add the init container with the manifest env var and per-repo `valueFrom` credentials on it only, and mount the workspace at `/workspace`. Verify a pod-spec test asserts no git credential and no `REPO_*` or `GIT_*` variable on the agent container.
-- [ ] 4.2 Set `WORKSPACE` always and `START_DIR` when `workingDir` is set, and pass `agentFile` as an absolute path in the work unit. Verify with pod-spec and dispatch tests.
-- [ ] 4.3 Resolve `prompt` and `replyPrompt` against the `agentFile` repo with the `<repo>:<path>` qualifier. Verify with tests for a plain path, a qualified path and a name with a colon.
-- [ ] 4.4 Add the unmet-clone failure to the start-deadline condition path. Verify an unreachable repository leaves the pod in `Init:Error` and the condition carries the kubelet reason.
+- [x] 4.1 Add the init container with the manifest env var and per-repo `valueFrom` credentials on it only, and mount the workspace at `/workspace`. Verify a pod-spec test asserts no git credential and no `REPO_*` or `GIT_*` variable on the agent container.
+- [x] 4.2 Set `WORKSPACE` always and `START_DIR` when `workingDir` is set, and pass `agentFile` as an absolute path in the work unit. Verify with pod-spec and dispatch tests.
+- [x] 4.3 Resolve `prompt` and `replyPrompt` against the `agentFile` repo with the `<repo>:<path>` qualifier. Verify with tests for a plain path, a qualified path and a name with a colon.
+- [x] 4.4 Add the unmet-clone failure to the start-deadline condition path. Verify an unreachable repository leaves the pod in `Init:Error` and the condition carries the kubelet reason.
 
 ## 5. Runtimes stop cloning — backend-developer
 
