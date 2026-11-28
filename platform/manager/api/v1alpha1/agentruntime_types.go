@@ -178,7 +178,9 @@ const DefaultEgressMediationPort int32 = 15001
 type ContextSync struct {
 	// Paths are INCLUDE globs, relative to the runtime's HOME, naming what is
 	// worth persisting. For the reference runtime that is
-	// ".claude/projects/-data-workspace/**".
+	// ".claude/projects/-workspace/**" (multi-repo-workspace design D10: the
+	// working directory moved from /data/workspace to /workspace, and
+	// claude-code's session directory name is derived from it).
 	//
 	// An include list rather than an exclude list, deliberately: caches, tool
 	// state and telemetry are then excluded BY CONSTRUCTION, instead of by a

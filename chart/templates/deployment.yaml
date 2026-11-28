@@ -217,6 +217,16 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            # WORKSPACE_SYNC_IMAGE is release-wide like the two images above,
+            # but UNCONDITIONAL: whether the init container renders is a
+            # PER-CONVERSATION fact (any resolved repository,
+            # multi-repo-workspace design D4), never a per-runtime
+            # declaration the way contextSync/egressMediation are, so there
+            # is no "any runtime declares it" gate to check here. Empty
+            # disables the init container outright, the same defensive rule
+            # the two images above follow.
+            - name: WORKSPACE_SYNC_IMAGE
+              value: {{ (($defaults.workspaceSync | default dict).image) | quote }}
             {{- if .Values.retention.autoclose.enabled }}
             - name: CONVERSATION_AUTOCLOSE_ENABLED
               value: "true"

@@ -465,7 +465,7 @@
     {
       "id": "data-home-path",
       "pattern": "/data/home",
-      "says": "/data/context — the mount path moved with the name. /data/workspace is the load-bearing path and it did NOT move",
+      "says": "/data/context — the mount path moved with the name. /workspace is the current workspace path, replacing /data/workspace with no migration (multi-repo-workspace design D10) — /data/workspace is no longer the load-bearing path",
       "allow": [
         "removed",
         "retired",
@@ -1487,6 +1487,83 @@
         "replaced",
         "instead",
         "without"
+      ]
+    },
+    {
+      "id": "data-workspace-path",
+      "pattern": "/data/workspace",
+      "says": "/workspace — the mount path moved, with no migration (multi-repo-workspace design D10)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "was gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "was named",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "stranded",
+        "no migration",
+        "moved",
+        "replaces",
+        "gone"
+      ]
+    },
+    {
+      "id": "runtime-clones-repository",
+      "pattern": "the runtime clones? (the |its )?(own )?repository|runtime that clones (the |its )?repository|a runtime clones",
+      "says": "the workspace-sync init container clones it (multi-repo-workspace design D4) — a runtime never clones its own repository",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "never",
+        "workspace-sync",
+        "init container",
+        "gone"
+      ]
+    },
+    {
+      "id": "retired-repo-git-env",
+      "pattern": "\\bREPO_URL\\b|\\bREPO_REF\\b|\\bGIT_AUTH_TYPE\\b|\\bGIT_SSH_KEY\\b|\\bGIT_TOKEN\\b",
+      "says": "the repository list in the init manifest — WORKSPACE_REPOS plus one REPO_CRED_<n> per credentialed repository, read by the workspace-sync init container alone (multi-repo-workspace design D4/D5)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "WORKSPACE_REPOS",
+        "REPO_CRED",
+        "gone"
       ]
     }
   ]
