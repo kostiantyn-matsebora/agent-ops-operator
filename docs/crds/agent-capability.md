@@ -7,8 +7,9 @@ description: >-
 ---
 
 An `AgentCapability` is the capability factored out — profile, runtime,
-identity, tools and persistence, declared once and referenced by any
-`Pipeline` or `Coordinator` through `capabilityRef`.
+identity, tools, persistence and optionally its own repositories, declared
+once and referenced by any `Pipeline` or `Coordinator` through
+`capabilityRef`.
 
 Unwired it is inert: nothing reaches it until wiring names it.
 

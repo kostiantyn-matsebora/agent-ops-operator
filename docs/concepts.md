@@ -12,10 +12,12 @@ work together.
 **Who the agent is and how it behaves.** Behaviour, never reach — the tools,
 MCP servers and channels are the Pipeline's:
 
-- **Git repository** — private OK, SSH key or HTTPS PAT via `secretRef`.
-- **Agent role file** in that repo — `.claude/agents/<name>.md` for the
-  claude, claude-cli, ollama and pi runtimes, `.github/agents/<name>.agent.md` for
-  copilot.
+- **One or more git repositories** — `repositories[]`, each private OK, SSH
+  key or HTTPS PAT via `secretRef`. `repository` stays as deprecated
+  shorthand for a one-entry list.
+- **Agent role file, named by location** — `agentFile: {repo, path}`, or
+  `agent` naming `.claude/agents/<name>.md` (claude, claude-cli, ollama, pi)
+  or `.github/agents/<name>.agent.md` (copilot) in the sole repository.
 - **Credentials** as `env[]` with `valueFrom`.
 - **Prompts and limits.**
 
@@ -50,16 +52,18 @@ The two volumes, and where each is mounted:
 | volume | mounts at | release default | absent means |
 |---|---|---|---|
 | context | `/data/context` | **on** (`persistence.context.enabled`) | a conversation's accumulated context dies with the pod, so a resume finds nothing and answers without it |
-| workspace | `/data/workspace` | **off** (`persistence.workspace.enabled`) | the repository checkout is re-cloned per pod |
+| workspace | `/workspace` | **off** (`persistence.workspace.enabled`) | the repository checkout is re-cloned per pod |
 
 **The volume is named for what it HOLDS**, and so is the path it mounts at. It
 holds the context `runtimeContextId` is a handle into and `contextStorage`
 promises continuity on. `$HOME` points at it because that is where the reference
 image's backend writes.
 
-**`/data/workspace` is the load-bearing path and it does NOT move.** The stored
-transcript directory is named for the WORKING directory — `-data-workspace` — so
-relocating THAT would strand every stored context.
+**`/workspace` is the load-bearing path for the checkout.** The stored
+transcript directory is named for the WORKING directory — `-workspace` — so
+relocating it again would strand every stored context. It replaced
+`/data/workspace` in the `multi-repo-workspace` change, with no migration —
+see that change's `design.md` for why.
 
 The context path was once believed load-bearing for the same reason, and is not.
 A claim's contents appear AT the mount path, so the same volume mounted
@@ -91,8 +95,9 @@ Nothing reclaims a conversation's workspace directory after it is deleted.
 
 The reference image carries:
 
-- **git and openssh-client** — for the repository checkout, which is a runtime
-  responsibility.
+- **git and openssh-client** — so the agent can run git itself against its
+  checkout. The `platform/workspace-sync` init container does the cloning
+  now, not the runtime.
 - **Generic shell utilities.**
 - **No domain tooling.** Image `0.5.0` dropped the `kubectl` binary earlier
   versions shipped.
@@ -113,7 +118,7 @@ just stops being a second door to the API.
 exists so the runtime is swappable. Derive one:
 
 ```dockerfile
-FROM ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+FROM ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
 USER root
 RUN curl -fsSL -o /usr/local/bin/kubectl https://dl.k8s.io/release/<ver>/bin/linux/amd64/kubectl \
  && chmod 0755 /usr/local/bin/kubectl
@@ -693,6 +698,9 @@ is the [AgentCapability spec page](crds/agent-capability.md)'s.
 
 - **It carries no wiring.** No signal sources and no channels, so one nothing
   references is inert.
+- **It may declare its own `repositories`, `agentFile` and `workingDir`.** A
+  non-empty list REPLACES the profile's, never merges — see
+  [AgentProfile](#agentprofile).
 - **`Ready` reports whether every reference it names resolves.**
 - **Precedence and snapshots are the Pipeline's.** The conversation freezes the
   resolved runtime, account and claims at creation.
@@ -791,7 +799,7 @@ nothing" a claim no single file checks.
 global:
   agentops:
     runtimeDefaults:
-      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
       contextStorage: volume      # does this backend use a disk at all
       idleTtlMinutes: 1
       nodeSelector: {}
@@ -1096,7 +1104,7 @@ release, which the release that ships the split documents.
 
 ## Capabilities are wiring
 
-An `AgentProfile` is an identity — repository, agent role, prompts, env, limits.
+An `AgentProfile` is an identity — repositories, agent role, prompts, env, limits.
 It declares **no tools and no MCP servers**.
 
 ### `outputFormat` — how the agent SPEAKS
@@ -1164,11 +1172,12 @@ keys are overlaid, with the later ref winning a collision.
 ### `toolsets.mode` — what the route composes against
 
 The `toolsets` stanza carries a `mode`, and the thing it composes against is the
-**agent's own definition**: the `tools:` frontmatter of the agent's file in the
-profile's repository — `.claude/agents/<agent>.md` on the claude, claude-cli, ollama and
-pi runtimes, `.github/agents/<agent>.agent.md` on copilot.
+**agent's own definition**: the `tools:` frontmatter of the resolved agent
+file — `agentFile: {repo, path}`, or `agent` naming
+`.claude/agents/<agent>.md` (claude, claude-cli, ollama, pi) or
+`.github/agents/<agent>.agent.md` (copilot) in the sole repository.
 
-The path is the runtime's fact. The composition rule is the same on all of them.
+The composition rule is the same on every runtime.
 
 **Not the profile** — the profile carries no capabilities at all.
 
@@ -1186,13 +1195,14 @@ The path is the runtime's fact. The composition rule is the same on all of them.
 **`merge` is the default because it is additive.** Granting a toolset extends
 the agent rather than silently stripping what it declared for itself.
 
-An agent definition that declares no `tools:`, or a profile with no repository,
-contributes nothing, so `merge` degrades to the route's tools alone.
+An agent definition that declares no `tools:`, or a profile with no
+repositories resolved, contributes nothing, so `merge` degrades to the route's
+tools alone.
 
-**The composition happens in the runtime, not the manager** — the runtime is the
-only component with the repository checked out. The manager resolves the route's
-half and states the mode. `allowedTools` on the work unit is that half, not the
-final answer.
+**The composition happens in the runtime, not the manager** — the runtime pod
+is the only place the repository is checked out. The manager resolves the
+route's half and states the mode. `allowedTools` on the work unit is that
+half, not the final answer.
 
 #### Who the allowlist actually binds
 
@@ -2305,7 +2315,7 @@ moves to pod-local storage, and the volume keeps a **snapshot** instead:
 spec:
   contextStorage: volume
   contextSync:
-    paths: [".claude/projects/-data-workspace/**"]   # include globs, relative to HOME
+    paths: [".claude/projects/-workspace/**"]         # include globs, relative to HOME
     exclude: ["**/*.lock"]                            # churn inside those paths
     interval: 2m                                      # "0s" = work boundaries only
     retain: 3                                         # previous copies kept

@@ -6,9 +6,10 @@ description: >-
   behaves, never what it may reach.
 ---
 
-An `AgentProfile` is who the agent is and how it behaves — repository, role,
-prompts and limits. It selects no execution and grants no reach: tools,
-channels and identity come from the `Pipeline` or `Coordinator` routing it.
+An `AgentProfile` is who the agent is and how it behaves — one or more
+repositories, role, prompts and limits. It selects no execution and grants no
+reach: tools, channels and identity come from the `Pipeline` or `Coordinator`
+routing it.
 
 ## Spec, at a glance
 
