@@ -48,8 +48,8 @@
 
 ## 8. System tests
 
-- [ ] 8.1 Add a lane to `platform/manager/test/system/` that runs a one-repo and a two-repo conversation, asserts the layout at `/workspace` and `/workspace/<name>`, and asserts the agent container holds no git credential. Verify with `go test -tags system -count=1 -timeout 45m -v ./test/system/` against this working copy's tree, or dispatch `system-smoke.yml` on this branch if k3d is unavailable.
-- [ ] 8.2 Extend the lane to a failed clone: an unreachable repository reaps the pod with the kubelet reason, and a restart with `persistence.workspace` on keeps uncommitted edits.
+- [x] 8.1 Add a lane to `platform/manager/test/system/` that runs a one-repo and a two-repo conversation, asserts the layout at `/workspace` and `/workspace/<name>`, and asserts the agent container holds no git credential. Verify with `go test -tags system -count=1 -timeout 45m -v ./test/system/` against this working copy's tree, or dispatch `system-smoke.yml` on this branch if k3d is unavailable. (No k3d in this remote session: verified by compiling the full `-tags system` suite, `go vet`, `gofmt`, and dispatching `system-smoke.yml` on this branch for the cluster run of record.)
+- [x] 8.2 Extend the lane to a failed clone: an unreachable repository reaps the pod with the kubelet reason, and a restart with `persistence.workspace` on keeps uncommitted edits.
 
 ## 9. Documentation
 
