@@ -106,7 +106,11 @@ func TestProfilePromptWins(t *testing.T) {
 	p.Spec.Prompt = "scripts/custom.md"
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
 	u, _, _, _ := dispatchNext(c, p)
-	if u.PromptFile != "scripts/custom.md" || u.PromptText != "" {
+	// Resolved to its absolute path under /workspace (multi-repo-workspace
+	// design D7) — a conversation with no snapshotted repositories still
+	// resolves against the workspace root, exactly as a single repository
+	// would.
+	if u.PromptFile != "/workspace/scripts/custom.md" || u.PromptText != "" {
 		t.Fatalf("profile prompt must win: %+v", u)
 	}
 	if u.PromptVars["USER_TASK"] != "x" {
@@ -444,7 +448,7 @@ func TestRootProfilePromptStillWins(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err, ok)
 	}
-	if u.PromptFile != "prompts/coordinate.md" || u.PromptText != "" {
+	if u.PromptFile != "/workspace/prompts/coordinate.md" || u.PromptText != "" {
 		t.Fatalf("profile prompt must win on a root: %+v", u)
 	}
 	if u.PromptVars["USER_TASK"] != "x" || u.PromptVars["FROM"] != "a signal on source cron-nightly" {

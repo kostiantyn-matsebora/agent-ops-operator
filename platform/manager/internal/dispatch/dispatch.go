@@ -102,8 +102,12 @@ type WorkUnit struct {
 	//
 	// DEPRECATED.
 	ResumeSessionID string `json:"resumeSessionId,omitempty"`
-	// PromptFile is a repo-relative path to render, when the profile
-	// supplies its own prompt file. The runtime renders PromptVars into it.
+	// PromptFile is a path under WORKSPACE to render, when the profile
+	// supplies its own prompt file. Resolved from the profile's `prompt`
+	// field, which may carry a `<repo>:<path>` qualifier naming which
+	// resolved repository the path is relative to (multi-repo-workspace
+	// design D7) — this is already the absolute path under /workspace, not
+	// the qualifier string itself. The runtime renders PromptVars into it.
 	PromptFile string `json:"promptFile,omitempty"`
 	// PromptText is the fully rendered prompt, when the manager rendered it
 	// from a built-in template. Exactly one of PromptFile/PromptText is set.
@@ -113,6 +117,12 @@ type WorkUnit struct {
 	// Agent is the agent definition's name, for the runtime to resolve from
 	// the checked-out repository.
 	Agent string `json:"agent,omitempty"`
+	// AgentFile is the resolved agent file's absolute path under /workspace
+	// (multi-repo-workspace), exclusive with Agent — a runtime picks
+	// whichever one of the two is set. The exclusion is enforced at
+	// admission on the profile (AgentProfileSpec's own CEL rule); this field
+	// is simply sent when the conversation's snapshot carries one.
+	AgentFile string `json:"agentFile,omitempty"`
 	// SystemPrompt is inline role text the runtime APPENDS to the agent's
 	// system prompt. Identity only — it never affects the allowlist.
 	SystemPrompt string `json:"systemPrompt,omitempty"`
@@ -386,6 +396,18 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 	// the lane templates put in front of the model, so the definition it reads
 	// and the definition its tools come from are always the same file.
 	unit.Agent = agentName
+	// AgentFile (multi-repo-workspace) rides beside Agent rather than
+	// replacing it here — the two are exclusive by the profile's own CEL
+	// rule, enforced at admission, so sending both costs nothing and a
+	// runtime simply picks whichever is set.
+	if c.AgentFile != nil {
+		unit.AgentFile = workspacePath(c.Repositories, c.AgentFile.Repo, c.AgentFile.Path)
+	}
+	// prompt/replyPrompt resolve ONCE, against this conversation's own
+	// snapshot, whatever lane ends up using them — a `<repo>:<path>`
+	// qualifier (design D7) is parsed here and nowhere else.
+	taskPromptFile := resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile)
+	replyPromptFile := resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile)
 
 	switch first.Type {
 	case state.InputTask, state.InputJob:
@@ -395,7 +417,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		}
 		unit.RunID = runID
 		framed{
-			promptFile: profile.Spec.Prompt,
+			promptFile: taskPromptFile,
 			template:   taskTemplate,
 			vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     []state.InputItem{first},
@@ -410,7 +432,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		}
 		unit.RunID = runID
 		framed{
-			promptFile: profile.Spec.Prompt,
+			promptFile: taskPromptFile,
 			template:   investigateTemplate,
 			vars:       map[string]string{"AGENT_NAME": agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     []state.InputItem{first},
@@ -456,7 +478,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		unit.RuntimeContextID = contextID
 		unit.ResumeSessionID = contextID
 		framed{
-			promptFile: profile.Spec.ReplyPrompt,
+			promptFile: replyPromptFile,
 			template:   replyTemplate,
 			vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     batch,
