@@ -42,9 +42,9 @@
 
 ## 7. Unit tests
 
-- [ ] 7.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` with `KUBEBUILDER_ASSETS` set, and `go test -tags conformance -count=1 ./test/conformance/`.
-- [ ] 7.2 Run the same Go gates in `platform/workspace-sync` and `runtimes/ollama`, and `node --test` in `runtimes/claude`, `claude-cli`, `copilot` and `pi`.
-- [ ] 7.3 Run the chart render tests and the script suite touched by the release wiring.
+- [x] 7.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` with `KUBEBUILDER_ASSETS` set, and `go test -tags conformance -count=1 ./test/conformance/`.
+- [x] 7.2 Run the same Go gates in `platform/workspace-sync` and `runtimes/ollama`, and `node --test` in `runtimes/claude`, `claude-cli`, `copilot` and `pi`.
+- [x] 7.3 Run the chart render tests and the script suite touched by the release wiring.
 
 ## 8. System tests
 
