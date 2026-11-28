@@ -19,6 +19,20 @@ func withHome(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 }
 
+// multi-repo-workspace: START_DIR, when set, wins; absent, startDirectory
+// falls back to WORKSPACE itself rather than reporting nothing.
+func TestStartDirectoryFallsBackToWorkspace(t *testing.T) {
+	t.Setenv("WORKSPACE", "/workspace")
+	t.Setenv("START_DIR", "")
+	if got := startDirectory(); got != "/workspace" {
+		t.Fatalf("absent START_DIR must fall back to WORKSPACE, got %q", got)
+	}
+	t.Setenv("START_DIR", "/workspace/services/api")
+	if got := startDirectory(); got != "/workspace/services/api" {
+		t.Fatalf("a set START_DIR must win, got %q", got)
+	}
+}
+
 // Identical input, identical report. The stub is an instrument; a result that
 // varied between runs would turn every failure into a question about variance.
 func TestSameInputSameReport(t *testing.T) {
@@ -185,7 +199,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] mcp=[]"
+		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -202,7 +216,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] mcp=[alpha,zeta]"
+		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -223,8 +237,22 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {
 		t.Setenv("MCP_CONFIG", t.TempDir()+"/absent.json")
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "wiring"}})
-		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] mcp=[]" {
+		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]" {
 			t.Fatalf("wiring with an absent MCP_CONFIG: %+v", r)
+		}
+	})
+	t.Run("agentFile and WORKSPACE/START_DIR are echoed exactly as this pod started with", func(t *testing.T) {
+		t.Setenv("WORKSPACE", "/workspace")
+		t.Setenv("START_DIR", "/workspace/services/api")
+		r, ok := perform(unit{RunID: "r", Convo: "c", AgentFile: "/workspace/infra/agents/ops.md",
+			PromptVars: map[string]string{"USER_TASK": "wiring"}})
+		if !ok || r.Status != "succeeded" {
+			t.Fatalf("wiring: %+v", r)
+		}
+		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[/workspace/infra/agents/ops.md] " +
+			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[]"
+		if r.Result != want {
+			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
 	})
 }

@@ -26,15 +26,17 @@
 //	                how long it held — the window a lane needs to act on a run while it is
 //	                still running
 //	wiring          succeed; result names the wiring this unit actually carried — the
-//	                composed allowedTools/toolsMode wire fields (dispatch.WorkUnit), and
-//	                the MCP server keys found in the file MCP_CONFIG names, i.e. what the
-//	                pod actually mounts. A scoped shell pattern ("Bash(...)") is logged as
-//	                a narrowing. This mirrors, rather than replicates, runtimes/pi's own
-//	                vocabulary.js: the per-tool mapping and real MCP reachability are
-//	                pinned at the unit and conformance tiers already (runtimes/pi's own
-//	                tests, platform/manager/test/conformance/runtimepi_test.go); this
-//	                directive proves only that the WIRING the manager composed reaches the
-//	                pod — the one fact only a real cluster can show.
+//	                composed allowedTools/toolsMode/agentFile wire fields (dispatch.WorkUnit),
+//	                the WORKSPACE/START_DIR env vars this pod actually started with (set by
+//	                workspace-sync's init container, multi-repo-workspace — never cloned or
+//	                resolved by this stub), and the MCP server keys found in the file
+//	                MCP_CONFIG names, i.e. what the pod actually mounts. A scoped shell
+//	                pattern ("Bash(...)") is logged as a narrowing. This mirrors, rather than
+//	                replicates, runtimes/pi's own vocabulary.js: the per-tool mapping and real
+//	                MCP reachability are pinned at the unit and conformance tiers already
+//	                (runtimes/pi's own tests, platform/manager/test/conformance/runtimepi_test.go);
+//	                this directive proves only that the WIRING the manager composed reaches
+//	                the pod — the one fact only a real cluster can show.
 //
 // Anything else is `echo`. Identical input, identical report: no clock, no
 // randomness and no pod name reaches a result.
@@ -80,6 +82,11 @@ type unit struct {
 	// decoding them costs no existing directive anything.
 	AllowedTools string `json:"allowedTools,omitempty"`
 	ToolsMode    string `json:"toolsMode,omitempty"`
+	// AgentFile carries dispatch.WorkUnit's own field: the manager-resolved
+	// absolute path of an agent definition, exclusive with a would-be `agent`
+	// field this stub has never read (multi-repo-workspace). Decoded only so
+	// the `wiring` directive can echo it back.
+	AgentFile string `json:"agentFile,omitempty"`
 }
 
 type report struct {
@@ -165,6 +172,16 @@ func directive(text string) (string, string) {
 
 // handleFor is the deterministic context handle for a conversation.
 func handleFor(convo string) string { return "stub-ctx-" + convo }
+
+// startDirectory is START_DIR when the manager resolved one from a
+// conversation's workingDir, else WORKSPACE itself (multi-repo-workspace) --
+// this stub only echoes it, never derives or resolves either.
+func startDirectory() string {
+	if s := os.Getenv("START_DIR"); s != "" {
+		return s
+	}
+	return os.Getenv("WORKSPACE")
+}
 
 func contextsDir() string {
 	home := os.Getenv("HOME")
@@ -283,11 +300,16 @@ func keep(convo, handle string) string {
 	return handle
 }
 
-// wiringReport renders what this unit's own wiring fields carried, in a
-// fixed, greppable shape — never omitting a section, so a test can assert an
-// empty allowlist/MCP set as confidently as a populated one.
+// wiringReport renders what this unit's own wiring fields carried, plus the
+// WORKSPACE/START_DIR this pod actually started with, in a fixed, greppable
+// shape — never omitting a section, so a test can assert an empty
+// allowlist/MCP/agentFile set as confidently as a populated one. WORKSPACE
+// and START_DIR are read here, not cached at startup, so a test can see them
+// exactly as this unit's own run observed them.
 func wiringReport(u unit) string {
-	return "wiring allowedTools=[" + u.AllowedTools + "] toolsMode=[" + u.ToolsMode + "] mcp=[" + strings.Join(mcpServerKeys(), ",") + "]"
+	return "wiring allowedTools=[" + u.AllowedTools + "] toolsMode=[" + u.ToolsMode + "] agentFile=[" + u.AgentFile +
+		"] workspace=[" + os.Getenv("WORKSPACE") + "] startDir=[" + os.Getenv("START_DIR") +
+		"] mcp=[" + strings.Join(mcpServerKeys(), ",") + "]"
 }
 
 // mcpServerKeys reads the file MCP_CONFIG names (the manager's own compiled
@@ -347,7 +369,13 @@ func main() {
 	if control == "" || convo == "" {
 		log.Fatal("[stub] CONTROL_URL and CONVO_ID are required")
 	}
-	log.Printf("[stub] %s (convo=%s pod=%s ttl=%dm)", banner, convo, pod, ttlMin)
+	// workspace/start echo WORKSPACE/START_DIR exactly as a real runtime's own
+	// startup log does (runtimes/ollama, runtimes/pi) -- this stub never
+	// resolves either itself; workspace-sync's init container populates
+	// WORKSPACE and the manager sets START_DIR only when workingDir resolved
+	// one (multi-repo-workspace), absent meaning "start in WORKSPACE".
+	log.Printf("[stub] %s (convo=%s pod=%s ttl=%dm workspace=%s start=%s)",
+		banner, convo, pod, ttlMin, os.Getenv("WORKSPACE"), startDirectory())
 	if err := run(control, convo, pod, time.Duration(ttlMin)*time.Minute, os.Exit); err != nil {
 		log.Fatalf("[stub] %v", err)
 	}
