@@ -257,6 +257,72 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	})
 }
 
+// multi-repo-workspace's system-pack lane plants an uncommitted edit and
+// proves a clone's layout through these two directives, since this image
+// holds no shell to `cat`/`test -e` with. Pinned here at the unit tier so
+// the wire shape the system lane parses off `run.Result` cannot drift
+// silently underneath it.
+func TestWriteThenReadRoundTripsAFileUnderWorkspace(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	w, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write scratch.txt hello-world"}})
+	if !ok || w.Status != "succeeded" || w.Result != "[stub] wrote scratch.txt" {
+		t.Fatalf("write: %+v", w)
+	}
+	r, ok := perform(unit{RunID: "r2", Convo: "c", RuntimeContextID: w.RuntimeContextID,
+		PromptVars: map[string]string{"USER_TASK": "read scratch.txt"}})
+	if !ok || r.Status != "succeeded" || r.Result != "[stub] read scratch.txt content=[hello-world]" {
+		t.Fatalf("read: %+v", r)
+	}
+}
+
+// A `write` directive's content is everything after the path's first space,
+// kept verbatim — so a value containing its own spaces still round-trips.
+func TestWriteKeepsContentAfterTheFirstSpaceVerbatim(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	if _, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write notes.txt two words"}}); !ok {
+		t.Fatal("write must report")
+	}
+	r, ok := perform(unit{RunID: "r2", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read notes.txt"}})
+	if !ok || r.Result != "[stub] read notes.txt content=[two words]" {
+		t.Fatalf("read: %+v", r)
+	}
+}
+
+// A `read` of a path nothing wrote reports it is missing rather than
+// failing the run — a layout assertion needs "absent" to be as confident an
+// answer as "present" (the negative half of "one repository clones
+// directly into WORKSPACE, never a named subdirectory").
+func TestReadReportsMissingRatherThanFailing(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	r, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read nowhere.txt"}})
+	if !ok || r.Status != "succeeded" || r.Result != "[stub] read nowhere.txt missing" {
+		t.Fatalf("read of a missing file: %+v", r)
+	}
+}
+
+// `read` reaches a two-or-more-repository layout's own named subdirectory —
+// the positive half of the same layout assertion, proven against a file
+// this test plants directly rather than through `write` (a real clone's
+// shape, not this stub's own).
+func TestReadReachesANamedSubdirectory(t *testing.T) {
+	withHome(t)
+	root := t.TempDir()
+	t.Setenv("WORKSPACE", root)
+	if err := os.MkdirAll(root+"/alpha", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/alpha/alpha.txt", []byte("alpha marker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read alpha/alpha.txt"}})
+	if !ok || r.Result != "[stub] read alpha/alpha.txt content=[alpha marker\n]" {
+		t.Fatalf("read a nested path: %+v", r)
+	}
+}
+
 // Every OTHER directive must still ignore AllowedTools/ToolsMode exactly as
 // before the stub decoded them — adding the fields must change nothing for
 // a caller that never sends them.

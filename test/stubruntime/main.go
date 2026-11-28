@@ -37,6 +37,17 @@
 //	                (runtimes/pi's own tests, platform/manager/test/conformance/runtimepi_test.go);
 //	                this directive proves only that the WIRING the manager composed reaches
 //	                the pod — the one fact only a real cluster can show.
+//	write <path> <content>
+//	                succeed; writes content (everything after the first space) to
+//	                path, relative to WORKSPACE — multi-repo-workspace's own
+//	                system-pack lane uses this to plant an UNCOMMITTED edit in a
+//	                real clone, since this image holds no shell to do it any
+//	                other way (distroless, gcr.io/distroless/static).
+//	read <path>     succeed; result names path and either its content (unchanged,
+//	                never trimmed) or that it is missing — the same lane's way of
+//	                proving a clone's LAYOUT (which path a repository landed at)
+//	                and that a pod restart kept an uncommitted edit, again with
+//	                no shell to `cat` or `test -e` with.
 //
 // Anything else is `echo`. Identical input, identical report: no clock, no
 // randomness and no pod name reaches a result.
@@ -130,7 +141,7 @@ var scriptedCalls = struct {
 	tools: []toolCall{{Tool: "mcp__stub__lookup", Server: "stub", DurationMs: 5, ResultBytes: 64}},
 }
 
-var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring"}
+var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring", "write", "read"}
 
 // input extracts the task text a unit carries: USER_TASK when the manager
 // left rendering to the runtime; else the task the manager's own template
@@ -263,6 +274,22 @@ func perform(u unit) (report, bool) {
 		r.Result = resultPrefix + wiringReport(u)
 		r.Continuity = continuity(handle)
 		r.RuntimeContextID = keep(u.Convo, handle)
+	case "write":
+		path, content := splitWriteArgs(rest)
+		if err := writeWorkspaceFile(path, content); err != nil {
+			code := int32(1)
+			r.Status, r.ExitCode = "failed", &code
+			r.Result = resultPrefix + "write " + path + " failed: " + err.Error()
+		} else {
+			r.Result = resultPrefix + "wrote " + path
+		}
+		r.Continuity = continuity(handle)
+		r.RuntimeContextID = keep(u.Convo, handle)
+	case "read":
+		path := strings.TrimSpace(rest)
+		r.Result = resultPrefix + readWorkspaceFile(path)
+		r.Continuity = continuity(handle)
+		r.RuntimeContextID = keep(u.Convo, handle)
 	default: // echo
 		r.Result = resultPrefix + rest
 		r.Continuity = continuity(handle)
@@ -339,6 +366,38 @@ func mcpServerKeys() []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// splitWriteArgs splits a `write` directive's remainder on its first space:
+// the path, then everything after it verbatim as the content (which may
+// itself contain spaces). A bare path with no content writes an empty file.
+func splitWriteArgs(rest string) (path, content string) {
+	path, content, _ = strings.Cut(strings.TrimSpace(rest), " ")
+	return path, content
+}
+
+// writeWorkspaceFile writes content to path, relative to WORKSPACE, creating
+// any missing parent directories — the two-or-more-repository layout
+// (multi-repo-workspace design D3) nests a repository's files one directory
+// down, and this must reach that path exactly as a real editor would.
+func writeWorkspaceFile(path, content string) error {
+	full := filepath.Join(os.Getenv("WORKSPACE"), path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, []byte(content), 0o644)
+}
+
+// readWorkspaceFile renders a `read` directive's result: the file's content,
+// UNCHANGED (not trimmed — an uncommitted edit's exact bytes are the point),
+// or that path is missing. Never an error on a missing file: a layout
+// assertion needs "absent" to be as confident an answer as "present".
+func readWorkspaceFile(path string) string {
+	data, err := os.ReadFile(filepath.Join(os.Getenv("WORKSPACE"), path))
+	if err != nil {
+		return "read " + path + " missing"
+	}
+	return "read " + path + " content=[" + string(data) + "]"
 }
 
 // logScopedShellNarrowing logs every scoped shell pattern ("Bash(...)") the
