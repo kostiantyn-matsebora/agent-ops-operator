@@ -37,13 +37,13 @@ read-only demo on your cluster in fifteen minutes.
    ```sh
    helm install agent-ops \
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator \
-     --version 25.0.0 -n agent-ops
+     --version 26.0.0 -n agent-ops
    ```
 
    ```powershell
    helm install agent-ops `
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator `
-     --version 25.0.0 -n agent-ops
+     --version 26.0.0 -n agent-ops
    ```
 
 3. **Create the model credential.** The chart has created the conversations
@@ -102,9 +102,11 @@ own.
 
 Runtime pods, their volume claims and accounts run in a second namespace,
 `global.agentops.conversationNamespace` (default `agent-ops-conversations`,
-created by the chart).
-Set `createConversationNamespace: false` to create it yourself. Set it to the release namespace for a single-namespace layout.
-Changing it later is a manual migration, so pick it before you install — see
+created by the chart). Set `createConversationNamespace: false` to create it
+yourself.
+
+Set it to the release namespace for a single-namespace layout. Changing it
+later is a manual migration, so pick it before you install — see
 [Concepts]({{ '/concepts/#where-things-run-the-control-and-conversations-namespaces' | relative_url }}).
 
 ## Storage
@@ -145,6 +147,12 @@ helm upgrade agent-ops `
   oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator `
   --version <version> -n agent-ops
 ```
+
+{: .ao-callout}
+> **Chart 26.0.0 moves the workspace checkout, with no migration.** The
+> checkout path is `/workspace` now, not `/data/workspace`, and an existing
+> `persistence.workspace` volume carries no uncommitted work across the
+> move — delete conversations on the old release before you upgrade.
 
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)
 first — it is the only place migration steps live, newest first.

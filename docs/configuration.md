@@ -184,7 +184,7 @@ runtime's image and credential:
 ```yaml
 claude:
   contextSync:
-    paths: [".claude/projects/-data-workspace/**"]
+    paths: [".claude/projects/-workspace/**"]
 ```
 
 **Not in `global.agentops.runtimeDefaults`.** An include list is one vendor's
@@ -440,7 +440,7 @@ global:
   agentops:
     runtimeDefaults:
       # the agent backend — swap it to change vendor
-      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
       credentialsSecret:
         # read by the kubelet, never by the operator
         name: agentops-claude
@@ -448,6 +448,11 @@ global:
         token: ""
       # set it when the runtime image is not multi-arch
       nodeSelector: {}
+      # clones every resolved repository before the agent starts — RELEASE-WIDE,
+      # like the image above, since it implements a contract rather than a
+      # per-runtime choice
+      workspaceSync:
+        image: ghcr.io/kostiantyn-matsebora/agentops-workspace-sync:0.1.0
 
 runtimes: []      # the `claude` bundle ships `claude`; `default` is its copy
 
@@ -458,6 +463,15 @@ image:
 
 **The defaults are SUFFICIENT.** The model credential is the only value with no
 defensible default, and therefore the only thing you must supply.
+
+**`workspaceSync.image` is release-wide, like the backend image above.** It
+clones every conversation's resolved repositories into `/workspace` before
+the agent container starts, and is the only place a git credential is read
+into a pod.
+
+Empty disables the init container outright, the same guard
+`contextSync`/`egressMediation` follow for a chart upgraded ahead of the
+manager.
 
 **Another vendor, or the same vendor run a different way, is a bundle, or an
 entry stating only its difference.** The chart ships

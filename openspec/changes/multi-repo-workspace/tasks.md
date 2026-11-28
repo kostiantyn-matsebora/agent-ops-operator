@@ -55,15 +55,15 @@
 
 ### 9.1 Reference docs
 
-- [ ] 9.1.1 Update `docs/contracts/runtime.md` (RT-1 and MGR-5 gone, `/workspace`, `WORKSPACE`, `START_DIR`, `agentFile`) and `docs/contracts.md`.
-- [ ] 9.1.2 Update `docs/concepts.md` for the repository list, resolution, layout and the path move, and `docs/crds/agent-profile.md` and `docs/crds/agent-capability.md` through their markers.
-- [ ] 9.1.3 Update `docs/security.md` (the credential is no longer in the agent container), `docs/gotchas.md`, and `docs/CHANGELOG.md` with the breaking change and upgrade steps.
-- [ ] 9.1.4 Replace the "`/data/workspace` never moves" section of `.claude/rules/terminology.md` and the matching row in `.claude/rules/invariants.md` with one statement that the workspace is `/workspace` and the context volume is `/data/context`, pointing to the `runtime-workspace-persistence` spec for the reason.
-- [ ] 9.1.5 Re-run `python3 .github/scripts/docs-generate.py` and commit the generated blocks.
+- [ ] 9.1.1 Update `docs/contracts/runtime.md` (RT-1 and MGR-5 gone, `/workspace`, `WORKSPACE`, `START_DIR`, `agentFile`) and `docs/contracts.md`. **Blocked**: `docs/contracts/runtime.md` is a versioned normative spec `.claude/rules/runtime-spec.md` says is never edited without the user's explicit approval, which this automated session cannot obtain — left untouched, flagged to the user. `docs/contracts.md` needs no change (it names no repository/workspace fact).
+- [x] 9.1.2 Update `docs/concepts.md` for the repository list, resolution, layout and the path move, and `docs/crds/agent-profile.md` and `docs/crds/agent-capability.md` through their markers.
+- [x] 9.1.3 Update `docs/security.md` (the credential is no longer in the agent container), `docs/gotchas.md`, and `docs/CHANGELOG.md` with the breaking change and upgrade steps.
+- [x] 9.1.4 Replace the "`/data/workspace` never moves" section of `.claude/rules/terminology.md` and the matching row in `.claude/rules/invariants.md` with one statement that the workspace is `/workspace` and the context volume is `/data/context`, pointing to the `runtime-workspace-persistence` spec for the reason.
+- [x] 9.1.5 Re-run `python3 .github/scripts/docs-generate.py` and commit the generated blocks.
 
 ### 9.2 Adopter site
 
-- [ ] 9.2.1 Update `docs/guides/agent-from-a-repository.md`, `docs/guides/agent-profile.md` and `docs/guides/agent-runtime.md`, including the note that a one-repo prompt does not carry to two repos.
-- [ ] 9.2.2 Update `docs/runtimes/claude.md`, `claude-cli.md`, `copilot.md`, `ollama.md` and `pi.md`.
-- [ ] 9.2.3 Update `docs/installation.md` and `docs/configuration.md` for the new image and the upgrade steps, and `docs/getting-started.md` and the landing page where they show a repository.
-- [ ] 9.2.4 Run `python3 .claude/scripts/rules_compliance.py` over the touched pages, `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py --counts`.
+- [x] 9.2.1 Update `docs/guides/agent-from-a-repository.md`, `docs/guides/agent-profile.md` and `docs/guides/agent-runtime.md`, including the note that a one-repo prompt does not carry to two repos.
+- [x] 9.2.2 Update `docs/runtimes/claude.md`, `claude-cli.md`, `copilot.md`, `ollama.md` and `pi.md`. (Only `pi.md` carried hand-written single-repository prose. The other four needed no change.)
+- [x] 9.2.3 Update `docs/installation.md` and `docs/configuration.md` for the new image and the upgrade steps, and `docs/getting-started.md` and the landing page where they show a repository. (Neither `getting-started.md` nor the landing page shows a repository field.)
+- [x] 9.2.4 Run `python3 .claude/scripts/rules_compliance.py` over the touched pages, `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py --counts`.

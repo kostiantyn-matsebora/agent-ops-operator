@@ -22,6 +22,8 @@ kind: Coordinator
 metadata:
   name: k8s-triage
 spec:
+  agentFile:                                # agentFile names the agent definition file by its location, taking …
+    path: <path>
   agents:                                   # agents this Coordinator's own conversation may invoke
   - description: <description>
     name: <name>
@@ -53,6 +55,9 @@ spec:
       volumeName: <volumeName>
   profileRef:                               # the agent this capability answers as
     name: <name>
+  repositories:                             # repositories lists every repository this capability's conversations …
+  - name: <name>
+    url: <url>
   runtimeRef:                               # runtimeRef selects the AgentRuntime executing this capability's …
     name: <name>
   serviceAccountName: <serviceAccountName>  # the identity the runtime executes under, OVERRIDING the AgentRuntime's …
@@ -61,6 +66,7 @@ spec:
   toolsets:                                 # toolsets binds MCPToolset CRs contributing to the allowlist of this …
     refs:
     - name: <name>
+  workingDir: <workingDir>                  # workingDir names a Repositories entry this capability's conversations …
 ```
 <!-- /generated -->
 
@@ -74,6 +80,9 @@ carries one.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
+| `agentFile` | `object` |  | AgentFile names the agent definition file by its location, taking precedence over both the profile's AgentFile and its Agent name form when set. |
+| `agentFile.path` | `string` | **yes** | Path to the file, relative to Repo's root. |
+| `agentFile.repo` | `string` |  | Repo names the `repositories[]` entry holding the file. |
 | `agents` | `[]object` |  | Agents this Coordinator's own conversation may invoke. |
 | `agents[].description` | `string` | **yes** | Description tells the COORDINATING AGENT what this entry IS and can do — its purpose and reach, what it cannot do, and what to hand it — so that a person's instruction matches it as readily as a signal does. |
 | `agents[].name` | `string` | **yes** | How the `invoke` verb addresses this entry — unique within the Coordinator, never a Kubernetes identifier. |
@@ -107,6 +116,15 @@ carries one.
 | `persistence.workspace.volumeName` | `string` |  | A PersistentVolume the manager renders a claim on, bound to that volume by name with an EXPLICIT empty storage class — which is what disables dynamic provisioning. |
 | `profileRef` | `object` |  | The agent this capability answers as. |
 | `profileRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories` | `[]object` |  | Repositories lists every repository this capability's conversations check out — the SAME shape and resolution rule AgentProfileSpec.Repositories carries: a non-empty list here REPLACES the profile's, never merging (multi-repo-workspace). |
+| `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
+| `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
+| `repositories[].auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
+| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, PAT. |
+| `repositories[].auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories[].auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
+| `repositories[].keepGit` | `boolean` |  | KeepGit keeps the `.git` directory after the clone. Defaults to `true`. |
+| `repositories[].ref` | `string` |  | Branch, tag or commit to check out. Defaults to `main`. |
 | `runtimeRef` | `object` |  | RuntimeRef selects the AgentRuntime executing this capability's conversations. |
 | `runtimeRef.name` | `string` | **yes** | Name of the referenced object. |
 | `serviceAccountName` | `string` |  | The identity the runtime executes under, OVERRIDING the AgentRuntime's own `serviceAccountName`. |
@@ -116,6 +134,7 @@ carries one.
 | `toolsets.refs` | `[]object` | **yes** | Applied in order: tool lists concatenate with dedup, the first occurrence keeping its position. |
 | `toolsets.refs[].name` | `string` | **yes** | Name of the referenced object. |
 | `toolsets.mode` | `string` |  | Mode composes this binding's tools with the agent definition's: merge unions them (the agent keeps what it declared, the wiring adds), overwrite passes the wiring's alone (the agent's declaration does not apply to this route). One of `merge`, `overwrite`. Defaults to `merge`. |
+| `workingDir` | `string` |  | WorkingDir names a Repositories entry this capability's conversations start in, instead of the workspace root — same rule as AgentProfileSpec.WorkingDir. |
 
 <!-- /generated -->
 

@@ -14,14 +14,15 @@ next:
   url: /agent-ops-operator/guides/toolsets/
 ---
 
-A profile with a `repository` gets that repository **checked out at
-`/data/workspace` before the agent runs**, and the agent works there.
+A profile with `repositories` gets each one **cloned to `/workspace` before
+the agent runs**, and the agent works there. One repository is the common
+case this guide covers, and it lands directly at `/workspace`.
 
 That checkout is where an agent's definition, its prompts and its project
 context live once they outgrow an inline string. Its `CLAUDE.md`, its
 `.claude/agents/`, its skills and every other file are simply there.
 
-![An AgentProfile names your git repository, the runtime checks it out at /data/workspace, and the agent definition is read from there.]({{ '/assets/img/guides/agent-from-a-repository-light.svg' | relative_url }}){: .ao-diagram}
+![An AgentProfile names your git repository, an init container clones it to /workspace before the runtime starts, and the agent definition is read from there.]({{ '/assets/img/guides/agent-from-a-repository-light.svg' | relative_url }}){: .ao-diagram}
 
 ## Before you start
 
@@ -55,10 +56,11 @@ Three pieces:
 1. **A repository** holding `.claude/agents/<name>.md` and whatever context you
    want the agent to have.
 2. **A Secret** holding a read-only deploy key.
-3. **`spec.repository` and `spec.agent`** on the profile, naming both.
+3. **`spec.repositories` and `spec.agent`** on the profile, naming both.
 
-The runtime performs the checkout — one clone into `/data/workspace`, with the
-Secret projected as a file.
+A `workspace-sync` init container performs the checkout — one clone into
+`/workspace`, with the Secret projected onto it alone. The agent container
+starts only once that clone has finished, and never sees the Secret.
 
 **The manager never reads that Secret.** It writes the name into the pod spec
 and the kubelet resolves it, which is why the operator holds no `secrets`
@@ -111,7 +113,7 @@ optional `username`.
 
 ## Point the profile at it
 
-<!-- generated: template kind=AgentProfile name=my-agent fields=repository.url,repository.ref,repository.auth,agent comments=off -->
+<!-- generated: template kind=AgentProfile name=my-agent fields=repositories,repositories[].name,repositories[].url,repositories[].ref,repositories[].auth,agent comments=off -->
 ```yaml
 apiVersion: agentops.dev/v1alpha1
 kind: AgentProfile
@@ -119,7 +121,8 @@ metadata:
   name: my-agent
 spec:
   outputFormat: blocks   # blocks | none
-  repository:
+  repositories:
+  - name: <name>
     url: <url>
     ref: main
     auth:
@@ -130,14 +133,51 @@ spec:
 ```
 <!-- /generated -->
 
-`repository` is three fields and no more: `url`, `ref` and `auth`.
+Each entry of `repositories` carries:
 
-`outputFormat` is **required**. `blocks` tells the agent to write a title,
-named sections and a `<details>` fold, which every surface renders its own way.
-`none` appends nothing and leaves formatting to the agent's own definition in
-`.claude/agents/<agent>.md` — which, for a repository-backed agent, is often
-where you want it. See [Add your own
-agent]({{ '/guides/agent-profile/' | relative_url }}).
+| Field | Is |
+|---|---|
+| `name` | this entry's identity. Inert for one repository — no `/workspace/<name>` alias exists for it |
+| `url`, `ref`, `auth` | the same three fields `repository` carried |
+| `keepGit` | keeps `.git` after the clone. Default `true` |
+
+**`spec.repository` (singular) still works.** It is deprecated shorthand for
+a one-entry `repositories` list named `default`, and nothing forces the move.
+
+`outputFormat` is **required**, and shapes the agent's answers:
+
+| Value | The agent is told |
+|---|---|
+| `blocks` | write a title, named sections and a `<details>` fold. Every surface renders that shape its own way |
+| `none` | nothing. The agent's own definition in `.claude/agents/<agent>.md` owns formatting — often where a repository-backed agent wants it |
+
+See [Add your own agent]({{ '/guides/agent-profile/' | relative_url }}).
+
+## Add a second repository
+
+A second entry changes the layout: each repository lands at
+`/workspace/<name>/` instead of sharing `/workspace` itself, and the agent
+starts in `/workspace` unless `workingDir` names one of them.
+
+```yaml
+spec:
+  repositories:
+  - name: app
+    url: <url>
+  - name: infra
+    url: <url>
+  agentFile:
+    repo: app
+    path: agents/reviewer.md
+  workingDir: app
+```
+
+`agentFile` replaces `agent` once the definition's location needs stating.
+
+- `repo` is optional with one repository, required with two or more — the
+  manager then has no single checkout left to assume.
+- A capability that replaces the list also replaces `agentFile`. A
+  conversation with no `agentFile` of its own inherits none from the profile.
 
 ## Replace the prompt wrapper, if you must
 
@@ -180,6 +220,13 @@ carry the delivery contract and the output format, and a replacement owns
 getting both right.
 
 {: .ao-callout}
+> **A path written for one repository does not carry to a second.** Both
+> fields resolve against `agentFile`'s repository, or the sole repository
+> when there is none. Add a second repository and a bare path that worked
+> before may now read from the wrong one — qualify it `<repo>:<path>` to
+> name the repository it belongs to.
+
+{: .ao-callout}
 > **`systemPrompt` is a different thing entirely**, despite the name. It is
 > inline role text ADDED to the agent's system prompt. These two are files that
 > REPLACE the wrapper around the task.
@@ -188,20 +235,22 @@ getting both right.
 
 ```sh
 kubectl -n agent-ops apply -f my-agent.yaml
-kubectl -n agent-ops logs agentops-conv-<conversation> | head -20
+kubectl -n agent-ops logs agentops-conv-<conversation> -c workspace-sync | head -20
 ```
 
 ```powershell
 kubectl -n agent-ops apply -f my-agent.yaml
-kubectl -n agent-ops logs agentops-conv-<conversation> | Select-Object -First 20
+kubectl -n agent-ops logs agentops-conv-<conversation> -c workspace-sync `
+  | Select-Object -First 20
 ```
 
-The first lines of a run show the clone. A failed key shows there, as
-`error in libcrypto` rather than as a permissions message.
+The `workspace-sync` init container's own log shows the clone, before the
+agent container starts. A failed key shows there, as `error in libcrypto`
+rather than as a permissions message.
 
 **The checkout path is fixed.** Sessions are keyed by working directory, so
-`/data/workspace` is not configurable — a runtime that checked out elsewhere
-could not resume one.
+`/workspace` is not configurable — a runtime checked out elsewhere could not
+resume one.
 
 ## What comes next
 
