@@ -212,6 +212,29 @@ func assertACleanInitContainerIsNotBlamed(t *testing.T) {
 	}
 }
 
+// initContainerFailure falls back to the Terminated state's Reason when the
+// container left no Message of its own (OOMKilled and a signal kill are the
+// ordinary case: the kubelet names the cause in Reason, never Message).
+func TestInitContainerFailureFallsBackToReasonWhenMessageIsEmpty(t *testing.T) {
+	pod := &corev1.Pod{}
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: "workspace-sync",
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			ExitCode: 137, Message: "", Reason: "OOMKilled",
+		}},
+	}}
+	name, message, ok := initContainerFailure(pod)
+	if !ok {
+		t.Fatal("expected a failure to be reported")
+	}
+	if name != "workspace-sync" {
+		t.Fatalf("name = %q, want %q", name, "workspace-sync")
+	}
+	if message != "OOMKilled" {
+		t.Fatalf("message = %q, want the Reason fallback %q", message, "OOMKilled")
+	}
+}
+
 func TestWorkerEverRan(t *testing.T) {
 	cases := []struct {
 		name string
@@ -234,6 +257,23 @@ func TestWorkerEverRan(t *testing.T) {
 				Name: "worker", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
 			}},
 		}}, true},
+		// A sidecar listed before the worker (egress-proxy, context-sync) must
+		// be skipped rather than mistaken for it — the loop keeps scanning
+		// past a non-matching name instead of answering on the first entry.
+		{"a sidecar before the worker is skipped, the worker after it is running", &corev1.Pod{Status: corev1.PodStatus{
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "egress-proxy", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				{Name: "worker", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+			},
+		}}, true},
+		// The same skip, but the worker never actually ran -- the sidecar
+		// running must not itself count as the worker having run.
+		{"only a sidecar ran, the worker is still waiting", &corev1.Pod{Status: corev1.PodStatus{
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "context-sync", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				{Name: "worker", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{}}},
+			},
+		}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

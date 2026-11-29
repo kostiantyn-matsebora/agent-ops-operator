@@ -341,4 +341,49 @@ it "diagram edge labels: real field passes, renamed field fails"
 assert_contains "$out" "pass on real paths and fail on renamed or stitched ones"
 
 rm -rf "$crdtmp"
+
+# The "agent-from-a-repository" guide diagram (multi-repo-workspace): its own
+# dict entry in docs_diagrams.DIAGRAMS, rendered directly against the real
+# stylesheet palette -- in-process, like the blocks above, rather than only
+# through --check's subprocess walk of every DIAGRAMS entry at the top of this
+# file, so the spec's own dict literal and render() path are exercised here
+# too.
+diagtmp=$(mktemp -d)
+cat > "$diagtmp/check_agent_from_repo_diagram.py" <<'PYEOF'
+import importlib.util
+import pathlib
+import sys
+
+repo = pathlib.Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location(
+    "docs_diagrams", repo / ".github/scripts/docs_diagrams.py"
+)
+mod = importlib.util.module_from_spec(spec)
+sys.modules["docs_diagrams"] = mod
+spec.loader.exec_module(mod)
+
+assert "agent-from-a-repository" in mod.DIAGRAMS, "the repository guide diagram is missing"
+entry = mod.DIAGRAMS["agent-from-a-repository"]
+
+light, dark = mod.palette(repo / "docs/assets/css/agentops.css")
+svg_light = mod.render(entry, light)
+svg_dark = mod.render(entry, dark)
+
+for svg in (svg_light, svg_dark):
+    assert "<svg" in svg, svg
+    for title in ("AgentProfile", "your git repo", "/workspace"):
+        assert title in svg, f"missing box title {title!r} in: {svg}"
+    for label in ("repository.url", "cloned to"):
+        assert label in svg, f"missing arrow label {label!r} in: {svg}"
+
+assert svg_light != svg_dark, "light and dark renders of the same spec must differ"
+print("ok: the repository guide diagram renders every box title and arrow label, in both themes")
+PYEOF
+
+it "agent-from-a-repository: the repository guide diagram renders its boxes and arrows in both themes"
+out=$(python3 "$diagtmp/check_agent_from_repo_diagram.py" "$ROOT" 2>&1)
+assert_status 0 "$?"
+assert_contains "$out" "renders every box title and arrow label, in both themes"
+
+rm -rf "$diagtmp"
 summary

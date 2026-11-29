@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -290,6 +291,30 @@ func TestWriteKeepsContentAfterTheFirstSpaceVerbatim(t *testing.T) {
 	}
 }
 
+// A `write` directive whose target path is blocked by an existing file
+// (one of its parent components is a plain file, not a directory) fails
+// the run and names the path and the underlying cause, rather than
+// reporting success or panicking.
+func TestWriteDirectiveFailsWhenTheParentPathIsBlocked(t *testing.T) {
+	withHome(t)
+	workspace := t.TempDir()
+	t.Setenv("WORKSPACE", workspace)
+	blocker := filepath.Join(workspace, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write blocked/scratch.txt hello"}})
+	if !ok {
+		t.Fatal("a write failure must still report")
+	}
+	if w.Status != "failed" || w.ExitCode == nil || *w.ExitCode != 1 {
+		t.Fatalf("expected a failed report with exit code 1, got %+v", w)
+	}
+	if !strings.Contains(w.Result, "write blocked/scratch.txt failed") {
+		t.Fatalf("result must name the path and that the write failed, got %q", w.Result)
+	}
+}
+
 // A `read` of a path nothing wrote reports it is missing rather than
 // failing the run — a layout assertion needs "absent" to be as confident an
 // answer as "present" (the negative half of "one repository clones
@@ -377,4 +402,62 @@ func TestIdleClockRestartsWhenAHeldRunReports(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the loop never exited on idle")
 	}
+}
+
+// main() itself -- as opposed to run(), which every other test above calls
+// directly with an injected exit -- echoes WORKSPACE/START_DIR in its own
+// startup banner exactly as a real runtime does. main() passes the REAL
+// os.Exit to run(), so it is launched in a background goroutine and never
+// waited on: a long idle TTL and a CONTROL server that only ever answers
+// 204 keep it polling harmlessly for the rest of the test binary's life,
+// never reaching an exit path.
+func TestMainLogsItsOwnStartupBanner(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	workspace := t.TempDir()
+	t.Setenv("CONTROL_URL", srv.URL)
+	t.Setenv("CONVO_ID", "convo-banner")
+	t.Setenv("POD_NAME", "pod-banner")
+	t.Setenv("RUNTIME_IDLE_TTL_M", "10")
+	t.Setenv("WORKSPACE", workspace)
+	t.Setenv("START_DIR", "")
+
+	var buf safeBuffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	go main()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(buf.String(), "workspace="+workspace) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "workspace="+workspace) || !strings.Contains(got, "start="+workspace) {
+		t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it), got %q", got)
+	}
+}
+
+// safeBuffer is a bytes.Buffer safe for one goroutine to write to (main(),
+// via the log package) while the test goroutine reads it.
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *safeBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+func (s *safeBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
 }
