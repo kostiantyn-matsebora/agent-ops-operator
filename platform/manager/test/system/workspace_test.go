@@ -517,3 +517,83 @@ func TestWorkspaceRestartKeepsUncommittedEdits(t *testing.T) {
 		t.Fatalf("the replacement must be a genuinely new pod object, not the deleted one lingering")
 	}
 }
+
+// ---- the real-runtime lane: a real agent reading a real multi-repo clone -
+
+// TestRealRuntimeReadsAcrossMultipleRepositories is multi-repo-workspace's
+// own real-model lane. Every TestWorkspace* test above proves the PLATFORM
+// wires the right files into the right paths with no agent in the loop at
+// all (test/stubruntime only echoes back what it is told to read). This
+// proves the other half: a REAL agent, given a two-repository profile,
+// actually finds and reads a file in EACH clone on its own — not just the
+// one path a scripted directive names.
+//
+// FULL TIER, and SKIPPED without CLAUDE_CODE_OAUTH_TOKEN (requireAgent,
+// agent_test.go) — a fork pull request has no secrets, and that is the
+// intended access boundary. Reuses agent_test.go's own real-runtime fixture
+// shape (agentProfile/setupAgent's pattern, the "e2e" agent, the
+// read-scoped agentops-observe toolset) rather than inventing a second one,
+// and this lane's own startGitFixture for the repositories, exactly as the
+// stub-runtime lanes above do.
+func TestRealRuntimeReadsAcrossMultipleRepositories(t *testing.T) {
+	e := requireAgent(t)
+	ctx := context.Background()
+	defer func() { t.Logf("agent-dependent assertions retried %d time(s)", retries) }()
+	stamp := fmt.Sprint(time.Now().UnixNano())
+	name := "e2e-ws-real-" + stamp
+
+	urls := startGitFixture(ctx, t, e, "alpha", "beta")
+	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "agentops-claude"},
+		StringData: map[string]string{"oauthToken": os.Getenv("CLAUDE_CODE_OAUTH_TOKEN")}}
+	if err := ensureIn(ctx, e.K, ConversationsNamespace, secret); err != nil {
+		t.Fatal(err)
+	}
+	profile := &agentopsv1alpha1.AgentProfile{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	profile.Spec.Agent = "e2e"
+	profile.Spec.OutputFormat = agentopsv1alpha1.OutputFormat("none")
+	profile.Spec.SystemPrompt = "You are a terse assistant under test. Answer with the requested value and nothing else."
+	profile.Spec.MaxTurns = 6
+	profile.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "alpha", URL: urls["alpha"]},
+		{Name: "beta", URL: urls["beta"]},
+	}
+	if err := ensure(ctx, e.K, profile); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensure(ctx, e.K, source(name, "e2e", nil)); err != nil {
+		t.Fatal(err)
+	}
+	p := pipeline(name, name, []string{name}, []string{ChannelConsole})
+	p.Spec.RuntimeRef = &agentopsv1alpha1.ObjectRef{Name: agentRuntime}
+	// Read-only, same posture as setupAgent's own real-runtime profile — this
+	// lane proves the agent can REACH both repositories, never that it may
+	// write to them.
+	p.Spec.Toolsets = &agentopsv1alpha1.ToolsetBinding{Refs: []agentopsv1alpha1.ObjectRef{{Name: "agentops-observe"}}}
+	if err := ensure(ctx, e.K, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitPipelineReady(ctx, e.K, name, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+
+	fp := "e2e-ws-real-run-" + stamp
+	e.PostTask(t, name, fp, "Using your Read tool, read the file at the relative path alpha/alpha.txt under your "+
+		"current working directory and reply with its exact content and nothing else.")
+	conv := e.ConversationFor(t, fp, 2*time.Minute)
+	first := e.WaitRun(t, conv.Name, 1, 10*time.Minute)
+	if first.Status.Runs[0].Status != "succeeded" {
+		t.Fatalf("the first run failed — the deployment is broken, not the agent: %+v", first.Status.Runs[0])
+	}
+	if answer := first.Status.Runs[0].Result; !strings.Contains(answer, "alpha marker") {
+		t.Fatalf("the agent must read alpha's own marker, from the FIRST of two repositories: %q", answer)
+	}
+
+	// The second ask is a fresh turn on the SAME conversation, proving the
+	// first repository's clone did not exhaust what the agent can reach —
+	// beta's own subdirectory, side by side with alpha's, is still there.
+	answer := ask(t, e, conv.Name, "Using your Read tool, now read the file at the relative path beta/beta.txt "+
+		"under your current working directory and reply with its exact content and nothing else.", 2)
+	if !strings.Contains(answer, "beta marker") {
+		t.Fatalf("the agent must read beta's own marker, from the SECOND repository: %q", answer)
+	}
+}
