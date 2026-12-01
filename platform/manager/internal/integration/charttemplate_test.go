@@ -3537,7 +3537,9 @@ func TestPiEnvOverlaysReplaceGeneratedNamesWithoutDuplicates(t *testing.T) {
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"\n", "name: PI_PROVIDER\n      value: anthropic\n"} {
+	// PI_RUN_TIMEOUT_S carries no trailing newline: it is the last line of the
+	// doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"", "name: PI_PROVIDER\n      value: anthropic\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("pi runtime lacks %q:\n%s", want, rt)
 		}
@@ -4579,7 +4581,9 @@ func TestModelLimitsReachPiAndOllamaEnv(t *testing.T) {
 	o := findDocByKindAndMetaName(helmTemplate(t, append(ol,
 		"--set", "ollama.contextWindow=32768",
 		"--set", "ollama.maxOutputTokens=2048")...), "AgentRuntime", "ollama")
-	for _, want := range []string{"name: OLLAMA_NUM_CTX\n      value: \"32768\"\n", "name: OLLAMA_NUM_PREDICT\n      value: \"2048\"\n"} {
+	// OLLAMA_NUM_PREDICT carries no trailing newline: it is the last line of
+	// the doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: OLLAMA_NUM_CTX\n      value: \"32768\"\n", "name: OLLAMA_NUM_PREDICT\n      value: \"2048\""} {
 		if !strings.Contains(o, want) {
 			t.Errorf("ollama lacks %q:\n%s", want, o)
 		}
