@@ -12,12 +12,31 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
+
+// markPodRunning simulates the kubelet successfully starting a runtime pod —
+// podStarted's own signal, and the one the canary's own pod reaching Running
+// is read from (#567: nothing else about the run has to succeed for this).
+func markPodRunning(t *testing.T, conv string) {
+	t.Helper()
+	var pod corev1.Pod
+	key := types.NamespacedName{Namespace: ns, Name: "agentops-conv-" + conv}
+	if err := k8sClient.Get(context.Background(), key, &pod); err != nil {
+		t.Fatalf("get pod for %s: %v", conv, err)
+	}
+	patch := client.MergeFrom(pod.DeepCopy())
+	pod.Status.Phase = corev1.PodRunning
+	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
+		t.Fatalf("patch pod status for %s: %v", conv, err)
+	}
+}
 
 // TestUnattachableVolumesOpenTheBreaker: three conversations whose pods cannot
 // attach a volume is an install-wide storage incident, not three coincidences.
@@ -210,5 +229,50 @@ func TestStorageOutageHoldsThenDrainsInOrder(t *testing.T) {
 	reconcileWith(t, r2, "e2e-late")
 	if !podExists(t, "e2e-late") {
 		t.Fatal("held work must be provisioned once storage is reachable again")
+	}
+}
+
+// TestCanaryPodStartClosesTheBreaker is #567: ProbeDue let a canary attempt
+// through, but nothing ever closed the breaker from that attempt's own
+// success — only a run reporting "continued" did, and a brand-new
+// conversation's first-ever pod has nothing to continue, so it reports
+// "new" and the breaker stayed open for every later conversation regardless
+// of whether storage had actually recovered.
+func TestCanaryPodStartClosesTheBreaker(t *testing.T) {
+	r := reconcilerWithCap(nil, 100)
+	r.RuntimeStartDeadline = time.Hour
+	b := storagebreaker.New()
+	for i := 0; i < storagebreaker.Threshold; i++ {
+		b.Report()
+	}
+	if open, _ := b.Open(); !open {
+		t.Fatal("precondition: breaker should be open")
+	}
+	r.StorageBreaker = b
+
+	mkProfile(t, "p-canary")
+	mkChanConv(t, "canary-probe", "p-canary")
+	reconcileWith(t, r, "canary-probe")
+	if !podExists(t, "canary-probe") {
+		t.Fatal("the one canary attempt must be provisioned")
+	}
+
+	// Storage is actually fine: the canary's pod reaches Running with no
+	// fault at all. No run ever reports a continuation — this conversation
+	// is brand new, with no prior context to continue.
+	markPodRunning(t, "canary-probe")
+	reconcileWith(t, r, "canary-probe")
+
+	if open, _ := b.Open(); open {
+		t.Fatal("the canary's own pod reaching Running must close the breaker " +
+			"without waiting for any run to report continuity")
+	}
+
+	// And a later, unrelated conversation is provisioned normally now,
+	// rather than being held behind a breaker that never closed.
+	mkChanConv(t, "canary-late", "p-canary")
+	reconcileWith(t, r, "canary-late")
+	if !podExists(t, "canary-late") {
+		t.Fatal("once closed, later conversations must be provisioned normally")
 	}
 }
