@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +20,29 @@ func TestRedactorRemovesEveryKnownSecret(t *testing.T) {
 
 func TestRedactorOnNilCredsIsANoOp(t *testing.T) {
 	red := newRedactor(nil)
+	if got := red.redact("nothing secret here"); got != "nothing secret here" {
+		t.Fatalf("got %q", got)
+	}
+}
+
+// newRedactor skips a blank credential value (a position with no secret set)
+// and collapses a value repeated across two positions to one entry -- either
+// way, the built redactor still removes the value exactly once.
+func TestNewRedactorSkipsEmptyAndDuplicateValues(t *testing.T) {
+	red := newRedactor(map[int]string{0: "", 1: "shared-secret", 2: "shared-secret"})
+	if len(red.secrets) != 1 {
+		t.Fatalf("expected the blank value skipped and the duplicate collapsed to one entry, got %v", red.secrets)
+	}
+	got := red.redact("clone failed: shared-secret rejected")
+	if strings.Contains(got, "shared-secret") {
+		t.Fatalf("secret survived redaction: %q", got)
+	}
+}
+
+// redact on a nil *redactor (never built, e.g. a termination path reached
+// before newRedactor ran) is a no-op rather than a panic.
+func TestRedactOnNilReceiverIsANoOp(t *testing.T) {
+	var red *redactor
 	if got := red.redact("nothing secret here"); got != "nothing secret here" {
 		t.Fatalf("got %q", got)
 	}
@@ -62,6 +87,32 @@ func TestFailedCloneNeverLeaksTheTokenToTheTerminationMessage(t *testing.T) {
 	}
 	if strings.Contains(string(written), token) {
 		t.Fatalf("the termination message file contains the token: %q", written)
+	}
+}
+
+// terminationLogPath falls back to the kubelet's own default path when the
+// test-only override is unset -- production never sets it.
+func TestTerminationLogPathDefaultsWhenEnvUnset(t *testing.T) {
+	os.Unsetenv(terminationLogPathEnv)
+	if got := terminationLogPath(); got != defaultTerminationLogPath {
+		t.Fatalf("got %q, want the default %q", got, defaultTerminationLogPath)
+	}
+}
+
+// writeTerminationMessage is best-effort: a write that fails (the target
+// path is a directory, not a file) must log the failure rather than panic
+// or otherwise change this process's own exit behavior.
+func TestWriteTerminationMessageLogsRatherThanFailsWhenTheWriteErrors(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(terminationLogPathEnv, dir) // a directory: os.WriteFile must fail here
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	writeTerminationMessage("whatever this message is must not panic")
+
+	if !strings.Contains(buf.String(), "could not write termination message") {
+		t.Fatalf("expected the write failure to be logged, got %q", buf.String())
 	}
 }
 

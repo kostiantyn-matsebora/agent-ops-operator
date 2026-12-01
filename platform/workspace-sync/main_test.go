@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -119,6 +122,95 @@ func TestMainEndToEndClonesARealRepository(t *testing.T) {
 	}
 	if got := mustReadFile(t, filepath.Join(workspace, "README.md")); got != "hello from main" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A malformed WORKSPACE_AGENT_FILE fails main() the same way a malformed
+// WORKSPACE_REPOS does -- its own "manifest: %w" wrap and non-zero exit,
+// distinct from the already-covered WORKSPACE_REPOS case.
+func TestMainExitsNonZeroAndNamesTheCauseOnABadAgentFileManifest(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "term-log")
+	code, out := runMainHelper(t, map[string]string{
+		envWorkspaceRoot:      t.TempDir(),
+		envWorkspaceAgentFile: "not json",
+		terminationLogPathEnv: logPath,
+	})
+	if code == 0 {
+		t.Fatalf("expected a non-zero exit, output: %s", out)
+	}
+	msg := mustReadFile(t, logPath)
+	if !strings.Contains(msg, "manifest") {
+		t.Fatalf("expected the termination message to name the cause, got %q", msg)
+	}
+}
+
+// main(), called directly (never through the subprocess helper) so a
+// SUCCESS path's own log line is credited to THIS process's coverage: a
+// subprocess's coverage is only flushed on os.Exit, never on an ordinary
+// return, so the zero- and nonzero-repository success logs need an
+// in-process call to be measured at all.
+//
+// Zero repositories: WORKSPACE unset falls back to the package default, and
+// main() logs the "no repositories declared" line and returns, touching
+// nothing on disk (syncAll is a no-op for an empty list).
+func TestMainDirectCallZeroRepositoriesLogsAndReturns(t *testing.T) {
+	t.Setenv(envWorkspaceRoot, "")
+	t.Setenv(envWorkspaceRepos, "")
+	t.Setenv(envWorkspaceAgentFile, "")
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	main()
+
+	if !strings.Contains(buf.String(), "no repositories declared") {
+		t.Fatalf("got log output %q, want the no-repositories line", buf.String())
+	}
+	if !strings.Contains(buf.String(), defaultWorkspaceRoot) {
+		t.Fatalf("got log output %q, want it to name the default workspace root %q", buf.String(), defaultWorkspaceRoot)
+	}
+}
+
+// Nonzero repositories, successfully synced: main() logs the "ready at"
+// count line instead, called directly for the same coverage reason above.
+func TestMainDirectCallNonzeroRepositoriesLogsReadyCount(t *testing.T) {
+	origin := newOriginRepo(t, map[string]string{"f.txt": "x"})
+	workspace := t.TempDir()
+	t.Setenv(envWorkspaceRoot, workspace)
+	t.Setenv(envWorkspaceRepos, `[{"name":"app","url":"`+fileURL(t, origin)+`","ref":"main"}]`)
+	t.Setenv(envWorkspaceAgentFile, "")
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	main()
+
+	if !strings.Contains(buf.String(), "1 repository ready") {
+		t.Fatalf("got log output %q, want the singular ready-count line", buf.String())
+	}
+}
+
+// syncAll wraps resolveRepoDir's own "names no repository" failure as
+// "agent file: %w" -- reached only once every repository itself has
+// already synced without error, so this needs two real repositories (one
+// alone short-circuits resolveRepoDir) and an agentFile.Repo matching
+// neither.
+func TestSyncAllWrapsAnUnresolvedAgentFileRepo(t *testing.T) {
+	appOrigin := newOriginRepo(t, map[string]string{"app.txt": "app"})
+	infraOrigin := newOriginRepo(t, map[string]string{"infra.txt": "infra"})
+	workspace := t.TempDir()
+	repos := []RepoEntry{
+		{Name: "app", URL: fileURL(t, appOrigin), Ref: "main"},
+		{Name: "infra", URL: fileURL(t, infraOrigin), Ref: "main"},
+	}
+	agentFile := &AgentFileRef{Repo: "ghost-repo", Path: "agents/main.md"}
+
+	err := syncAll(context.Background(), workspace, repos, agentFile, nil)
+	if err == nil {
+		t.Fatal("expected an error for an agentFile.repo naming no repository")
+	}
+	if !strings.Contains(err.Error(), "agent file") || !strings.Contains(err.Error(), "ghost-repo") {
+		t.Fatalf("got %v, want the \"agent file\" wrap naming the unresolved repo", err)
 	}
 }
 

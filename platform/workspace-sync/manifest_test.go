@@ -110,3 +110,13 @@ func TestParseAgentFileRejectsMissingPath(t *testing.T) {
 		t.Fatal("expected an error for a missing path")
 	}
 }
+
+func TestParseAgentFileRejectsBadJSON(t *testing.T) {
+	_, err := parseAgentFile("not json")
+	if err == nil {
+		t.Fatal("expected an error for malformed JSON")
+	}
+	if !strings.Contains(err.Error(), envWorkspaceAgentFile) || !strings.Contains(err.Error(), "invalid JSON") {
+		t.Fatalf("got %v, want the env var named and \"invalid JSON\"", err)
+	}
+}
