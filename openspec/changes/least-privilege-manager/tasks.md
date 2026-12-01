@@ -68,7 +68,7 @@ definition of "published".
 - [x] 4.3 Run the guard over the whole widened set and fix what it reports.
   Measured at one occurrence during the audit — if it is now many, stop and split
   the scan-set change out, per D4. **VERDICT: 3 occurrences, not 1 — still far
-  short of D4's "twenty" threshold for splitting out, so fixed in place:
+  short of the "twenty" threshold design.md's risks name for splitting out, so fixed in place:
   `SECURITY.md`'s `rbacMode` line (task 3), an incomplete `POST /task` row in
   `docs/adr/0002-coordinated-agents.md` finished rather than left truncated,
   that same ADR's `worker` row recognized as a record by widening the `worker`
