@@ -65,6 +65,7 @@
 | `gh pr view`, `gh issue view`, `gh issue edit` and `gh issue comment` fail in a cloud session with HTTP 403 | they are GraphQL, and the sandbox refuses it: the testing station and `conveyor-state.py` use `gh api` REST routes |
 | `k3d cluster create` times out on a cloud session: its host is cgroup v1, and k3s's kubelet refuses to start on one | `--kubelet-arg=fail-cgroupv1=false@server:0` in the pack's create call |
 | The e2e-live specs run against an UNinstrumented console | browser coverage comes from the mocked suite (`npm run test:e2e:coverage`) only |
+| A bare `node --test` in `runtimes/pi` (no explicit file list) hangs forever in this sandbox, deterministically right after `runtime.test.js`'s own child process exits: process-isolated concurrency leaves the orchestrating `node --test` idle in `epoll_wait` with zero children, and it never dispatches the files still unrun (`tools.test.js`, `vocabulary.test.js`) or prints a summary. CI never runs this suite at all (`node-runtimes`'s matrix is `[claude, copilot]` only, and `review-build.sh` has no recipe for `runtimes/pi`), so only a session's own local run ever hits it (#569) | always give `node --test` an explicit file list in `runtimes/pi` — `runtimes/pi/package.json`'s own `test` script now reads `node --test *.test.js`. Typing the coverage recipe by hand still needs the same glob BEFORE any further flags, since one positional file argument turns every token after it into another file, not an option |
 
 ### The conveyor loop — one drifted rule per issue, now in `conveyor.py`
 
