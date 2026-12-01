@@ -117,6 +117,13 @@ def rest_labels(repo: str, target: int) -> frozenset:
         return frozenset()
 
 
+def rest_default_branch(repo: str) -> str:
+    """The repository's default branch, read over REST. `gh workflow run` with no
+    `--ref` resolves this itself through GraphQL, which a cloud session's sandbox
+    refuses -- a caller dispatching a workflow passes this explicitly instead."""
+    return gh("api", f"repos/{repo}", "--jq", ".default_branch")
+
+
 def rest_comment(repo: str, target: int, body: str) -> None:
     subprocess.run(["gh", "api", "--method", "POST", f"repos/{repo}/issues/{target}/comments", "-f", f"body={body}"],
                    capture_output=True, check=False)

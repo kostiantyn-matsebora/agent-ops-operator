@@ -55,7 +55,12 @@ type Breaker struct {
 	since   time.Time
 	// lastProbe stamps the most recent canary attempt let through while open.
 	lastProbe time.Time
-	now       func() time.Time
+	// probeSubject names the conversation whose pod IS the canary currently
+	// let through, if any. Only ITS pod starting counts as the provisioning
+	// edge's own proof of recovery — an unrelated pod that happens to already
+	// be running must never close a breaker that opened for a real incident.
+	probeSubject string
+	now          func() time.Time
 }
 
 // New builds a breaker using the wall clock.
@@ -101,7 +106,7 @@ func (b *Breaker) Report() bool {
 func (b *Breaker) Continued() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.open, b.reports, b.lastProbe = false, nil, time.Time{}
+	b.open, b.reports, b.lastProbe, b.probeSubject = false, nil, time.Time{}, ""
 }
 
 // Open reports whether unavailability is currently being treated as an outage,
@@ -117,14 +122,16 @@ func (b *Breaker) Open() (bool, time.Time) {
 const ProbeInterval = time.Minute
 
 // ProbeDue reports whether it is time to let a single canary attempt through,
-// and records that it was taken.
+// and records that it was taken. Pair it with Probing, naming the
+// conversation let through, so its pod reaching Running (ConfirmProbe) is
+// what closes the breaker.
 //
 // The reporting edge closes itself: a run that continues its context proves
-// storage is back. The PROVISIONING edge cannot, and that asymmetry is the
-// whole reason this exists. While no pod can start there are no runs, so
-// nothing would ever report success and a breaker opened by unprovisionable
-// pods would stay open forever — turning a mechanism that holds work into one
-// that strands it.
+// storage is back. The PROVISIONING edge has no run to wait on — while no pod
+// can start there are no runs — so without Probing/ConfirmProbe a breaker
+// opened by unprovisionable pods would stay open until an UNRELATED
+// conversation happened to report a continuation, turning a mechanism that
+// holds work into one that strands it.
 //
 // ONE attempt, not everyone's: letting every waiting conversation retry is a
 // thundering herd against a filesystem that is already unwell, and it is also
@@ -140,5 +147,29 @@ func (b *Breaker) ProbeDue(now time.Time) bool {
 		return false
 	}
 	b.lastProbe = now
+	return true
+}
+
+// Probing records which conversation's pod is the one canary just let
+// through ProbeDue, so that pod's own start — not any other pod's — is what
+// the provisioning edge accepts as proof storage has come back.
+func (b *Breaker) Probing(name string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.probeSubject = name
+}
+
+// ConfirmProbe reports whether `name` is the canary this breaker is waiting
+// on and, if it is, closes the breaker: a canary pod reaching Running is the
+// provisioning edge's own success signal, and unlike the reporting edge it
+// has no run to wait on. Closes nothing for any other name — an unrelated
+// pod simply continuing to run proves nothing about THIS incident.
+func (b *Breaker) ConfirmProbe(name string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.open || name == "" || name != b.probeSubject {
+		return false
+	}
+	b.open, b.reports, b.lastProbe, b.probeSubject = false, nil, time.Time{}, ""
 	return true
 }
