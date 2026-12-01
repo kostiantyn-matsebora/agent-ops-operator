@@ -379,6 +379,15 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		if err := r.clearRuntimeStartFailure(ctx, &conv); err != nil {
 			return ctrl.Result{}, err
 		}
+		// The provisioning edge's own success signal: this pod reaching
+		// Running proves the volume attached. If it is the one canary
+		// ProbeDue let through, that is proof enough on its own — it must
+		// not wait on a run to report continuity, which is the reporting
+		// edge's closing path, not this one.
+		if r.StorageBreaker != nil && r.StorageBreaker.ConfirmProbe(conv.Name) {
+			logger.Info("canary pod started; closing the storage breaker",
+				"conversation", conv.Name)
+		}
 	}
 	// A node on its way down: hand back the pod while the handing back is still
 	// orderly, so the context volume detaches before the machine goes.
@@ -414,9 +423,10 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	// conversation stays Pending with a reason that says STORAGE rather than
 	// queue, and nothing is failed.
 	//
-	// One canary is let through per probe interval, because the provisioning
-	// edge cannot close its own breaker: with no pod there is no run, and with
-	// no run nothing ever reports success.
+	// One canary is let through per probe interval. Its own pod reaching
+	// Running is what closes the breaker (see the podStarted check above) —
+	// the provisioning edge cannot wait on a run to report success, because
+	// with no pod there is no run.
 	if needsWorker && !podExists && r.StorageBreaker != nil {
 		if open, since := r.StorageBreaker.Open(); open {
 			if !r.StorageBreaker.ProbeDue(time.Now()) {
@@ -425,6 +435,7 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 						"context storage has been unreachable across this install since "+
 							since.Format(time.RFC3339)+"; work is held, not failed")
 			}
+			r.StorageBreaker.Probing(conv.Name)
 			logger.Info("letting one canary attempt through to re-test context storage",
 				"conversation", conv.Name)
 		}
