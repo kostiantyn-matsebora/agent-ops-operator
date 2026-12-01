@@ -322,16 +322,7 @@ func runtimePiAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *P
 			t.Fatalf("output shrank, impossible for an append-only buffer")
 		}
 		out := full[before:]
-		for _, w := range tc.want {
-			if !strings.Contains(out, w) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
-		}
-		for _, u := range tc.unwanted {
-			if strings.Contains(out, u) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
-		}
+		assertOutputContains(t, tc.id, tc.why, out, tc.want, tc.unwanted)
 	}
 }
 

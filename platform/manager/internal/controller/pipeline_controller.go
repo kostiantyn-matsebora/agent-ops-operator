@@ -64,13 +64,9 @@ func (r *PipelineReconciler) conversationsNamespace(p *agentopsv1alpha1.Pipeline
 	return p.Namespace
 }
 
-// Reconcile validates one Pipeline.
-func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var p agentopsv1alpha1.Pipeline
-	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
-	}
-
+// missingSourcesAndChannels names every signalSourceRef and channelRef of p
+// that does not resolve.
+func (r *PipelineReconciler) missingSourcesAndChannels(ctx context.Context, p *agentopsv1alpha1.Pipeline) []string {
 	var missing []string
 	for _, ref := range p.Spec.SignalSourceRefs {
 		var src agentopsv1alpha1.SignalSource
@@ -84,6 +80,17 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			missing = append(missing, "channel/"+ref.Name)
 		}
 	}
+	return missing
+}
+
+// Reconcile validates one Pipeline.
+func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var p agentopsv1alpha1.Pipeline
+	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	missing := r.missingSourcesAndChannels(ctx, &p)
 	// THE CAPABILITY: either a dangling capabilityRef, or neither a
 	// capabilityRef nor a profileRef, or — inline — the same refs an
 	// AgentCapability validates on itself, through the SAME function so the

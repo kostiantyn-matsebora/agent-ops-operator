@@ -47,7 +47,7 @@ func repoNamed(repos []state.RepositoryEntry, name string) bool {
 // holds no `:`, so the first colon splits unambiguously"). The candidate
 // left of the first `:` is a qualifier ONLY when it names a repository
 // that actually resolved — otherwise the whole string is a plain path, so
-// a path that merely CONTAINS a colon (`notes:todo.md`, no repository
+// a path that merely CONTAINS a colon (`notes:ideas.md`, no repository
 // named `notes`) is never misparsed as naming one.
 func splitPromptQualifier(raw string, repos []state.RepositoryEntry) (repo, path string) {
 	if i := strings.IndexByte(raw, ':'); i >= 0 {

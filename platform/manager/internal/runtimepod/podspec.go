@@ -403,18 +403,7 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	// exists for) falls back to resolved.ActingCoordinator, resolved by
 	// ResolveFor walking causedBy to the uncaused root. Same token format
 	// either way: `coordinator:<name>:<conversation>`, no new context.
-	coordinatorName := resolved.ActingCoordinator
-	if conv.CoordinatorRef != "" {
-		coordinatorName = conv.CoordinatorRef
-	}
-	if coordinatorName != "" {
-		if _, bound := mcp.Endpoints[aopsMCPServerKey]; bound {
-			env = append(env, corev1.EnvVar{
-				Name:  "AOPS_MCP_TOKEN",
-				Value: DeriveCoordinatorToken(masterToken, coordinatorName, conv.Name),
-			})
-		}
-	}
+	env = appendAopsToken(env, conv, mcp, resolved, masterToken)
 
 	// workspace: the repository checkout, on a claim or ephemeral, mounted
 	// at /workspace with NO migration (design D10) — every context stored
@@ -563,6 +552,26 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		hardenAgentContainer(&pod.Spec.Containers[0])
 	}
 	return pod
+}
+
+// appendAopsToken adds AOPS_MCP_TOKEN when the conversation acts for a
+// Coordinator and its wiring bound the aops MCP server.
+func appendAopsToken(env []corev1.EnvVar, conv *state.ConversationRecord, mcp mcpcompile.Result,
+	resolved Resolved, masterToken string) []corev1.EnvVar {
+	coordinatorName := resolved.ActingCoordinator
+	if conv.CoordinatorRef != "" {
+		coordinatorName = conv.CoordinatorRef
+	}
+	if coordinatorName == "" {
+		return env
+	}
+	if _, bound := mcp.Endpoints[aopsMCPServerKey]; !bound {
+		return env
+	}
+	return append(env, corev1.EnvVar{
+		Name:  "AOPS_MCP_TOKEN",
+		Value: DeriveCoordinatorToken(masterToken, coordinatorName, conv.Name),
+	})
 }
 
 // podResources is the worker's resources: the built-in default, overridden by

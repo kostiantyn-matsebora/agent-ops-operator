@@ -106,6 +106,19 @@ func (s *safeStringBuilder) String() string {
 	return s.b.String()
 }
 
+// fakeOllamaHandler answers the two Ollama routes main() touches.
+func fakeOllamaHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.URL.Path {
+	case "/api/tags":
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"models":[{"name":"test-model"}]}`)
+	case "/api/chat":
+		io.WriteString(w, `{"message":{"role":"assistant","content":"hello there"},"done":true}`+"\n")
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
 // main(), driven end to end through one real work unit against fake
 // CONTROL_URL/OLLAMA_URL servers: this is the only way to credit main()'s
 // own env-defaulting (WORKSPACE/START_DIR), its startup log line and the
@@ -148,17 +161,7 @@ func TestMainDrivesOneWorkUnitThroughAFakeControlAndOllama(t *testing.T) {
 	}))
 	defer control.Close()
 
-	ollama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/tags":
-			w.Header().Set("Content-Type", "application/json")
-			io.WriteString(w, `{"models":[{"name":"test-model"}]}`)
-		case "/api/chat":
-			io.WriteString(w, `{"message":{"role":"assistant","content":"hello there"},"done":true}`+"\n")
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
+	ollama := httptest.NewServer(http.HandlerFunc(fakeOllamaHandler))
 	defer ollama.Close()
 
 	workspace := t.TempDir()

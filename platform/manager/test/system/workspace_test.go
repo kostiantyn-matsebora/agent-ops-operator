@@ -347,6 +347,13 @@ func TestWorkspaceAgentContainerNeverHoldsARepositoryCredential(t *testing.T) {
 	if !ok {
 		t.Fatalf("the pod must carry a %s container: %+v", piWorkerContainer, pod.Spec.Containers)
 	}
+	assertContainerHoldsNoCredential(t, pod, worker, secretName)
+}
+
+// assertContainerHoldsNoCredential fails when the container carries a
+// REPO_CRED env var, bulk-imports the Secret, or mounts a volume of it.
+func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, worker corev1.Container, secretName string) {
+	t.Helper()
 	for _, ev := range worker.Env {
 		if strings.HasPrefix(ev.Name, "REPO_CRED") {
 			t.Fatalf("the agent container must never hold a repository credential, found %s", ev.Name)

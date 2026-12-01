@@ -258,12 +258,12 @@ func TestWorkspaceCapabilityRefWithNoProfileStillGoesReady(t *testing.T) {
 	e := requireEnv(t)
 	stamp := fmt.Sprint(time.Now().UnixNano())
 
-	cap := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-cap-noprof-" + stamp}}
-	cap.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{{Name: "solo", URL: "https://example.invalid/solo.git"}}
-	mustCreate(t, e.K, cap)
+	capability := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-cap-noprof-" + stamp}}
+	capability.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{{Name: "solo", URL: "https://example.invalid/solo.git"}}
+	mustCreate(t, e.K, capability)
 
 	p := &agentopsv1alpha1.Pipeline{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-capref-noprof-" + stamp}}
-	p.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: cap.Name}
+	p.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: capability.Name}
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
@@ -288,13 +288,13 @@ func TestWorkspaceCapabilityRefWithDanglingProfileStillGoesReady(t *testing.T) {
 	e := requireEnv(t)
 	stamp := fmt.Sprint(time.Now().UnixNano())
 
-	cap := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-cap-ghost-" + stamp}}
-	cap.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "e2e-wsv-ghost-profile-" + stamp}
-	cap.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{{Name: "solo", URL: "https://example.invalid/solo.git"}}
-	mustCreate(t, e.K, cap)
+	capability := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-cap-ghost-" + stamp}}
+	capability.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "e2e-wsv-ghost-profile-" + stamp}
+	capability.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{{Name: "solo", URL: "https://example.invalid/solo.git"}}
+	mustCreate(t, e.K, capability)
 
 	p := &agentopsv1alpha1.Pipeline{ObjectMeta: metav1.ObjectMeta{Name: "e2e-wsv-capref-ghost-" + stamp}}
-	p.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: cap.Name}
+	p.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: capability.Name}
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)

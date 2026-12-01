@@ -300,15 +300,21 @@ func runtimeOllamaAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, 
 			t.Fatalf("output shrank, impossible for an append-only buffer")
 		}
 		out := full[before:]
-		for _, w := range tc.want {
-			if !strings.Contains(out, w) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
+		assertOutputContains(t, tc.id, tc.why, out, tc.want, tc.unwanted)
+	}
+}
+
+// assertOutputContains fails unless out holds every want and no unwanted.
+func assertOutputContains(t *testing.T, id, why, out string, want, unwanted []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Fatalf("%s: %s: %s", id, why, out)
 		}
-		for _, u := range tc.unwanted {
-			if strings.Contains(out, u) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
+	}
+	for _, u := range unwanted {
+		if strings.Contains(out, u) {
+			t.Fatalf("%s: %s: %s", id, why, out)
 		}
 	}
 }
