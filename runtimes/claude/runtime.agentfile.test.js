@@ -54,7 +54,7 @@ test('a unit carrying agentFile reads tools from that absolute path, ignoring an
   fs.mkdirSync(agentsDir, { recursive: true });
   fs.writeFileSync(path.join(agentsDir, 'k8s-ops.md'), '---\ntools: Bash\n---\n');
 
-  const agentFileDir = tmp('agentops-agentfile-def-');
+  const agentFileDir = fs.mkdtempSync(path.join(WORKSPACE, 'other-repo-'));
   const agentFile = path.join(agentFileDir, 'other-repo-agent.md');
   fs.writeFileSync(agentFile, '---\ntools: Read\n---\n');
 

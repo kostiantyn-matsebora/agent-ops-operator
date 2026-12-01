@@ -162,11 +162,18 @@ function agentDeclaredTools(workspace, agent, log = () => {}) {
 // agentDeclaredTools's own workspace+name lookup: the caller picks one or
 // the other per unit, never both. Same tolerant contract — a missing or
 // unparseable file contributes nothing, logged rather than failing the run.
-function agentFileDeclaredTools(agentFile, log = () => {}) {
+function agentFileDeclaredTools(agentFile, log = () => {}, root = process.env.WORKSPACE || '/workspace') {
   if (!agentFile) return [];
+  // confined to the workspace root -- jssecurity:S2083's ask, the path
+  // arrives from a work unit, not from this process.
+  const file = safeJoin(root, agentFile);
+  if (!file) {
+    log(`[runtime] agent file ${sanitizeLog(agentFile)}: path escapes the workspace — treating it as declaring no tools`);
+    return [];
+  }
   let text;
   try {
-    text = fs.readFileSync(agentFile, 'utf8');
+    text = fs.readFileSync(file, 'utf8');
   } catch (e) {
     log(`[runtime] agent file ${agentFile}: ${e.message} — treating it as declaring no tools`);
     return [];

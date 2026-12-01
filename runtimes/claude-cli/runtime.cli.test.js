@@ -231,7 +231,7 @@ test('an agent declaration and full wiring (system prompt, thread, max-turns) al
 test('a unit carrying agentFile reads tools from that absolute path, never the agent name under WORKSPACE', async (t) => {
   fs.mkdirSync(path.join(process.env.WORKSPACE, '.claude', 'agents'), { recursive: true });
   fs.writeFileSync(path.join(process.env.WORKSPACE, '.claude', 'agents', 'k8s-ops.md'), '---\ntools: Bash\n---\n');
-  const agentFileDir = tmp('agentops-agentfile-');
+  const agentFileDir = fs.mkdtempSync(path.join(process.env.WORKSPACE, 'other-repo-'));
   const agentFile = path.join(agentFileDir, 'other-repo-agent.md');
   fs.writeFileSync(agentFile, '---\ntools: Read\n---\n');
 

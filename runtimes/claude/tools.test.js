@@ -91,7 +91,7 @@ test('agentFileDeclaredTools reads tools: from an explicit absolute path', () =>
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-agentfile-'));
   const file = path.join(dir, 'k8s-ops.md');
   fs.writeFileSync(file, '---\ntools: Read, Grep\n---\nrole\n');
-  assert.deepStrictEqual(agentFileDeclaredTools(file), ['Read', 'Grep']);
+  assert.deepStrictEqual(agentFileDeclaredTools(file, undefined, dir), ['Read', 'Grep']);
 });
 
 test('agentFileDeclaredTools contributes nothing for an empty path', () => {
@@ -101,7 +101,7 @@ test('agentFileDeclaredTools contributes nothing for an empty path', () => {
 
 test('agentFileDeclaredTools logs and contributes nothing for a missing file', () => {
   const logged = [];
-  const got = agentFileDeclaredTools('/does/not/exist/agent.md', (m) => logged.push(m));
+  const got = agentFileDeclaredTools('/does/not/exist/agent.md', (m) => logged.push(m), '/does');
   assert.deepStrictEqual(got, []);
   assert.strictEqual(logged.length, 1);
   assert.match(logged[0], /\/does\/not\/exist\/agent\.md/);
@@ -112,9 +112,16 @@ test('agentFileDeclaredTools logs and contributes nothing for unparseable frontm
   const file = path.join(dir, 'broken.md');
   fs.writeFileSync(file, '---\ntools: Read\nnever closed\n');
   const logged = [];
-  const got = agentFileDeclaredTools(file, (m) => logged.push(m));
+  const got = agentFileDeclaredTools(file, (m) => logged.push(m), dir);
   assert.deepStrictEqual(got, []);
   assert.strictEqual(logged.length, 1);
+});
+
+test('agentFileDeclaredTools refuses a path outside the workspace root', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-agentfile-'));
+  const logged = [];
+  assert.deepStrictEqual(agentFileDeclaredTools('/etc/passwd', (m) => logged.push(m), dir), []);
+  assert.match(logged[0], /escapes the workspace/);
 });
 
 // ---- safeJoin ----------------------------------------------------------------
