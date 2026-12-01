@@ -494,6 +494,8 @@ class TheAdapter(unittest.TestCase):
             self.gh_calls.append(a)
             if a[:2] == ("pr", "view"):
                 return json.dumps(self.pr)
+            if a[0] == "api" and ".default_branch" in a:
+                return "master"
             if a[0] == "api":
                 return json.dumps(self.thread)
             return ""
@@ -618,12 +620,31 @@ class TheAdapter(unittest.TestCase):
 
     def test_a_pass_asks_for_the_fixing_loops_carry_on_the_pull_request(self):
         self.judge(self.GOOD, extra=["--pr", "5"])
-        self.assertIn(("workflow", "run", "remote-implement.yml", "--repo", "o/r", "-f", "carry_fix_pr=5"), self.gh_calls)
+        self.assertIn(("workflow", "run", "remote-implement.yml", "--repo", "o/r", "--ref", "master",
+                       "-f", "carry_fix_pr=5"), self.gh_calls)
+
+    def test_the_carry_dispatch_resolves_its_ref_over_rest_never_graphql(self):
+        # #571: `gh workflow run` with no `--ref` resolves the default branch through GraphQL,
+        # which a cloud session's sandbox refuses -- the station must ask over REST instead.
+        self.judge(self.GOOD, extra=["--pr", "5"])
+        self.assertIn(("api", "repos/o/r", "--jq", ".default_branch"), self.gh_calls)
+        self.assertTrue(all(c[:2] != ("api", "graphql") for c in self.gh_calls))
 
     def test_a_failed_carry_dispatch_is_told_on_the_issue_not_swallowed(self):
         real = self.cio.gh
         def failing(*a, check=True):
             if a[:2] == ("workflow", "run"):
+                raise RuntimeError("HTTP 403")
+            return real(*a, check=check)
+        self.cio.gh = failing
+        self.judge(self.GOOD, extra=["--pr", "5"])
+        self.assertEqual("passed", self.outputs["ending"])
+        self.assertTrue(any("carry_fix_pr=5" in b and "failed" in b for b in self.posted))
+
+    def test_a_failed_ref_resolution_is_also_told_on_the_issue_not_swallowed(self):
+        real = self.cio.gh
+        def failing(*a, check=True):
+            if a[0] == "api" and ".default_branch" in a:
                 raise RuntimeError("HTTP 403")
             return real(*a, check=check)
         self.cio.gh = failing

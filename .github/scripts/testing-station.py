@@ -193,12 +193,18 @@ def cmd_judge(args, vocab) -> int:
         # so nothing would carry the grant: ask for it explicitly.
         # CHECKED, NOT SWALLOWED: a dispatch that failed in a sandbox once left a passed station with no fixing loop
         # and nothing said so. A failure is told on the issue, with the command that does it.
+        # `--ref` IS EXPLICIT, NEVER LEFT FOR `gh` TO RESOLVE: with none given, `gh workflow run` resolves the
+        # repository's default branch through GraphQL, which a cloud session's sandbox refuses outright (#571).
         try:
-            io.gh("workflow", "run", "remote-implement.yml", "--repo", args.repo, "-f", f"carry_fix_pr={args.pr}")
+            ref = io.default_branch(args.repo)
+            io.gh("workflow", "run", "remote-implement.yml", "--repo", args.repo, "--ref", ref,
+                  "-f", f"carry_fix_pr={args.pr}")
         except RuntimeError as e:
             io.rest_comment(args.repo, args.issue,
                             f"The station passed, but asking for the fixing loop's carry on #{args.pr} failed: {e}. "
-                            f"Run `gh workflow run remote-implement.yml -f carry_fix_pr={args.pr}`, or wait for the sweep.")
+                            f"Run `gh workflow run remote-implement.yml --repo {args.repo} --ref master "
+                            f"-f carry_fix_pr={args.pr}` (an explicit `--ref` avoids the GraphQL resolution a "
+                            f"cloud session's sandbox refuses), or wait for the sweep.")
             print(f"carry dispatch failed: {e}")
     io.write_output("ending", d.action)
     io.write_output("tester_work", "true" if any(w.session == "tester" for w in work) else "false")
