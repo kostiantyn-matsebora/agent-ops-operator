@@ -12,7 +12,7 @@ for the source and the reference material beside this file.
 
 ### Security
 
-- **The manager's chart Role grants no verb on `serviceaccounts`.** The grant
+- **BREAKING.** **The manager's chart Role grants no verb on `serviceaccounts`.** The grant
   was unused — no reconciler calls, watches or lists the type — and
   contradicted `docs/concepts.md`'s and `.claude/rules/wiring.md`'s existing
   claim that the manager holds no such RBAC. Nothing to migrate: removing an

@@ -59,7 +59,7 @@ D4: the scan set was written as the files somebody had in mind rather than as a
 definition of "published".
 
 - [x] 4.1 Add the published root files and `docs/adr/` to the `scan` globs in
-  `.github/retired-vocabulary.json`. **Added `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+  `.github/retired-vocabulary.json`. **Added `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
   `.github/ISSUE_TEMPLATE/*.yml`, `.github/PULL_REQUEST_TEMPLATE.md` and
   `docs/adr/*.md`**
 - [x] 4.2 Do NOT add `.claude/rules/`. Those files record retired vocabulary as
