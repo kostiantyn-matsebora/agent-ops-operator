@@ -156,6 +156,8 @@ func statusFor(err error) int {
 	switch {
 	case errors.Is(err, errWrongToken):
 		return 401
+	case errors.Is(err, chat.ErrMaxParallelMembers):
+		return 409
 	case errors.Is(err, chat.ErrNotCoordinatorRoot),
 		errors.Is(err, chat.ErrUnknownAgent),
 		errors.Is(err, chat.ErrCoordinatorCycle),

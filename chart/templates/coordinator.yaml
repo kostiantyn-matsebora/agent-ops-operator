@@ -290,13 +290,19 @@ spec:
   {{- /* Each limit renders only when set: 0 or "" switches that ONE limit
   off (the CRD's minimum is 1, so a rendered 0 would be refused). */}}
   {{- $limits := $c.limits | default dict }}
-  {{- if or $limits.maxAgents $limits.maxTurns $limits.deadline }}
+  {{- if or $limits.maxAgents $limits.maxTurns $limits.maxMemberTurns $limits.maxParallelMembers $limits.deadline }}
   limits:
     {{- with $limits.maxAgents }}
     maxAgents: {{ . | int64 }}
     {{- end }}
     {{- with $limits.maxTurns }}
     maxTurns: {{ . | int64 }}
+    {{- end }}
+    {{- with $limits.maxMemberTurns }}
+    maxMemberTurns: {{ . | int64 }}
+    {{- end }}
+    {{- with $limits.maxParallelMembers }}
+    maxParallelMembers: {{ . | int64 }}
     {{- end }}
     {{- with $limits.deadline }}
     deadline: {{ . | quote }}

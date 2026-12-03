@@ -63,6 +63,20 @@ type CoordinatorLimits struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxTurns int32 `json:"maxTurns,omitempty"`
+	// MaxMemberTurns: the ceiling on the model turns ONE member may take for
+	// ONE task this Coordinator's conversation hands it. A member's run stops
+	// there and reports what it had, as a failed run. A member's own profile
+	// `maxTurns` still applies when lower.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxMemberTurns int32 `json:"maxMemberTurns,omitempty"`
+	// MaxParallelMembers: the ceiling on how many members may be working at
+	// once for this Coordinator's conversation. An `invoke` past it is refused
+	// with a retryable error, and the conversation stays open. Re-tasking a
+	// member that is already working is not a new member and is never refused.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxParallelMembers int32 `json:"maxParallelMembers,omitempty"`
 	// Deadline: how long after creation this Coordinator's own conversation
 	// may run before it is closed `budget-exceeded`.
 	// +optional

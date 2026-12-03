@@ -16,6 +16,12 @@ for the source and the reference material beside this file.
   was empty, so a coordinator conversation had no ceiling. One ran 136 turns on a single
   alert and posted a message per turn. The defaults are `maxAgents: 10`, `maxTurns: 10`
   and `deadline: 2h`. A conversation past one closes `budget-exceeded` and escalates a digest.
+- **Two new coordinator limits.** `limits.maxMemberTurns` (default 30) caps the model
+  turns one member may take for one task, and fails that run with the limit as its reason.
+  `limits.maxParallelMembers` (default 3) refuses an `invoke` past that many working
+  members with a retryable 409. The pi runtime now enforces the work unit's new
+  `turnLimit`. The copilot runtime cannot and logs that it did not. New CRD fields, so
+  `kubectl apply -f chart/crds/` on upgrade.
   - **To keep the old behaviour**, set the limit to `0` (`""` for `deadline`) under
     `coordinator.limits`. Each key overrides alone.
 

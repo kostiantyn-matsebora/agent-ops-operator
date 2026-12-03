@@ -1219,3 +1219,138 @@ func TestInvokeMemberRefusesAClosedCaller(t *testing.T) {
 		t.Fatalf("want ErrCallerClosed, got %v", err)
 	}
 }
+
+func twoEntryCoordinator() (*agentopsv1alpha1.Coordinator, []client.Object) {
+	worker := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "worker", Description: "does the work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"},
+	}
+	other := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "other", Description: "does other work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-other"},
+	}
+	return testCoordinator("co-a", worker, other), []client.Object{
+		testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"),
+		testCapability("cap-other", "profile-other"), testProfile("profile-other"),
+	}
+}
+
+func TestInvokeMemberRefusesPastMaxParallelMembersAndKeepsTheCallerOpen(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatalf("the first member is within the cap: %v", err)
+	}
+	_, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second")
+	if !errors.Is(err, ErrMaxParallelMembers) {
+		t.Fatalf("a second working member must be refused with ErrMaxParallelMembers, got %v", err)
+	}
+	got := closedConversation(t, c, caller.Name)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed || got.Status.EscalatedAt != nil {
+		t.Fatal("a parallelism refusal is retryable: the caller must neither close nor escalate")
+	}
+	var members agentopsv1alpha1.ConversationList
+	if err := c.List(ctx, &members); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members.Items {
+		if m.Spec.CausedBy != nil && m.Spec.CausedBy.Entry == "other" {
+			t.Fatalf("the refused invoke must create no member, found %s", m.Name)
+		}
+	}
+}
+
+func TestInvokeMemberRetasksAWorkingMemberAtTheParallelCap(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	first, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "more")
+	if err != nil {
+		t.Fatalf("re-tasking the member that is already working adds no parallelism, got %v", err)
+	}
+	if second.Member != first.Member || second.Created {
+		t.Fatalf("want the same member re-tasked, got %+v", second)
+	}
+}
+
+func TestInvokeMemberDoesNotCountAnIdleMemberAgainstTheParallelCap(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatal(err)
+	}
+	// The member reported: its input is processed and nothing is inflight.
+	idle := recOf(t, r.Conversations, caller.Name)
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, idle.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("want the one member, got %d, %v", len(list), err)
+	}
+	if _, err := state.Mutate(ctx, r.Conversations, state.Key(list[0].Name), func(m *state.ConversationRecord) error {
+		for _, in := range m.Inputs {
+			m.ProcessedInputIDs = append(m.ProcessedInputIDs, in.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second"); err != nil {
+		t.Fatalf("a member that has reported is not working, got %v", err)
+	}
+}
+
+func TestInvokeMemberIsUnboundedWhenMaxParallelMembersIsUnset(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+	for _, agent := range []string{"worker", "other"} {
+		if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), agent, "task"); err != nil {
+			t.Fatalf("unset means unlimited, %s refused: %v", agent, err)
+		}
+	}
+}
+
+func TestInvokeMemberSnapshotsMaxMemberTurnsOntoTheMember(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxMemberTurns: 7}
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+
+	res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != 7 {
+		t.Fatalf("the member must carry the caller's maxMemberTurns as its turnLimit, got %d", got.Spec.TurnLimit)
+	}
+}
+
+func TestInvokeMemberLeavesTurnLimitUnsetWithoutMaxMemberTurns(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+
+	res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != 0 {
+		t.Fatalf("no maxMemberTurns means no turnLimit, got %d", got.Spec.TurnLimit)
+	}
+}

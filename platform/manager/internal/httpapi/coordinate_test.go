@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"strings"
@@ -392,6 +393,13 @@ func TestReadJSONPropagatesAReadError(t *testing.T) {
 	var v map[string]any
 	if err := readJSON(req, &v); err == nil {
 		t.Fatal("want an error when the body cannot be read")
+	}
+}
+
+func TestStatusForMapsAParallelismRefusalToARetryable409(t *testing.T) {
+	err := fmt.Errorf("%w (3 working, limit 3)", chat.ErrMaxParallelMembers)
+	if got := statusFor(err); got != 409 {
+		t.Fatalf("want 409 so a caller can tell it from a closing refusal, got %d", got)
 	}
 }
 

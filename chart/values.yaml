@@ -1664,10 +1664,16 @@ coordinator:
   # switch THAT limit off.
   #   maxAgents  agents the conversation may invoke over its lifetime
   #   maxTurns   the conversation's own completed runs
+  #   maxMemberTurns      model turns ONE member may take for ONE task it is
+  #                       handed. The member's run stops there and fails
+  #   maxParallelMembers  members working at once. An invoke past it is refused
+  #                       and retryable, and the conversation stays open
   #   deadline   the conversation's age, as a duration
   limits:
     maxAgents: 10
     maxTurns: 10
+    maxMemberTurns: 30
+    maxParallelMembers: 3
     deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never
   # merged with it) — empty (default) renders today's byte-identical

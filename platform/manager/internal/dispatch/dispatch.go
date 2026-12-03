@@ -122,8 +122,25 @@ type WorkUnit struct {
 	// ToolsMode is "merge" or "overwrite", directing how `allowedTools`
 	// composes with the agent definition's own declared tools.
 	ToolsMode string `json:"toolsMode,omitempty"`
-	// MaxTurns is the profile's turn budget for this run, when set.
+	// MaxTurns is the profile's turn budget for this run, when set. Lowered to
+	// TurnLimit when that is lower.
 	MaxTurns int32 `json:"maxTurns,omitempty"`
+	// TurnLimit is a HARD ceiling on the model turns of this run, set only
+	// when the manager imposes one (a coordinator's `limits.maxMemberTurns`).
+	// A runtime that does not enforce `maxTurns` MUST still stop the run here,
+	// and report it as failed. Absent means the manager imposes none.
+	TurnLimit int32 `json:"turnLimit,omitempty"`
+}
+
+// lowerLimit is the smaller of two ceilings where zero means unset.
+func lowerLimit(a, b int32) int32 {
+	switch {
+	case a <= 0:
+		return b
+	case b <= 0:
+		return a
+	}
+	return min(a, b)
 }
 
 // PayloadResolver returns the payload for an input (inline or via ConversationInput).
@@ -365,7 +382,8 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		ThreadID:     singleThread(c),
 		AllowedTools: tools.AllowedTools,
 		ToolsMode:    tools.Mode,
-		MaxTurns:     profile.Spec.MaxTurns,
+		MaxTurns:     lowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
+		TurnLimit:    c.TurnLimit,
 		SystemPrompt: profile.Spec.SystemPrompt,
 	}
 	// ONE call, before any lane branches: both prompt lanes get the same

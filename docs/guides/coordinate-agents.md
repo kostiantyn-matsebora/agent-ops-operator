@@ -81,11 +81,18 @@ Use `coordinatorRef` instead of `capabilityRef` to nest another Coordinator. No 
 | `maxAgents` | how many agents THIS conversation may invoke | on `invoke` |
 | `maxTurns` | how many inputs THIS conversation processes | after each run |
 | `deadline` | how long THIS conversation may run | on reconcile requeue |
+| `maxMemberTurns` | model turns ONE member may take for ONE task it is handed | by the member's runtime, mid-run |
+| `maxParallelMembers` | members working at once | on `invoke` |
 
 Nesting never pools — each nested Coordinator has its own budget.
 
+Two of these behave differently from the rest:
+
+- **`maxMemberTurns` stops one member's run, not the conversation.** The run fails and says it hit the limit, and the coordinator reads that as the member's result. Re-tasking the member starts a fresh count.
+- **`maxParallelMembers` refuses, it does not close.** An `invoke` past the cap returns a retryable error (HTTP 409). The coordinator waits for a member to report and invokes again. Re-tasking a member that is already working is never refused.
+
 {: .ao-callout}
-> **An unset limit is unlimited.** The chart-rendered Coordinator ships `maxAgents: 10`, `maxTurns: 10` and `deadline: 2h`. A Coordinator you write yourself carries only the limits you state.
+> **An unset limit is unlimited.** The chart-rendered Coordinator ships `maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 30`, `maxParallelMembers: 3` and `deadline: 2h`. A Coordinator you write yourself carries only the limits you state.
 
 A member also holds a runtime-pod slot of its OWN pool, `maxActiveMembers`
 — never the ordinary-conversation pool `maxActiveConversations` caps. A

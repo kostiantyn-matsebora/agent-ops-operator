@@ -156,6 +156,9 @@ type ConversationBudget struct {
 	Deadline      *time.Time
 	AgentsInvoked int32
 	Turns         int32
+
+	MaxMemberTurns     int32
+	MaxParallelMembers int32
 }
 
 // InflightRun tracks the unit currently dispatched to the runtime pod. See
@@ -232,6 +235,7 @@ type ConversationRecord struct {
 	CausedBy              *Provenance
 	CoordinatorRef        Ref
 	EscalationChannelRefs []Ref
+	TurnLimit             int32
 	ChannelRefs           []Ref
 	ProfileRef            Ref
 	PipelineRef           Ref

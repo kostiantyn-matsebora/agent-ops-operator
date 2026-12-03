@@ -38,6 +38,10 @@ var (
 	ErrUnknownAgent       = fmt.Errorf("no such agents[] entry")
 	ErrCoordinatorCycle   = fmt.Errorf("would repeat a Coordinator already in this coordination")
 	ErrMaxAgents          = fmt.Errorf("maxAgents reached")
+	// ErrMaxParallelMembers is a RETRYABLE refusal, unlike ErrMaxAgents: the
+	// conversation stays open and the same invoke succeeds once a working
+	// member has reported.
+	ErrMaxParallelMembers = fmt.Errorf("maxParallelMembers reached: wait for a working member to report its result, then invoke again")
 	ErrOutOfScope         = fmt.Errorf("out of scope: not the caller itself, a direct member, or an open root of the caller's own Coordinator")
 	// ErrOutOfSubtree refuses `read` and `get_tree` — narrower than
 	// ErrOutOfScope. Those two verbs' bound is the caller's own subtree
@@ -127,6 +131,9 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 	if err != nil {
 		return nil, err
 	}
+	if err := r.refuseSpentParallelism(ctx, caller, member); err != nil {
+		return nil, err
+	}
 	if member != nil {
 		if err := r.appendInputIdempotent(ctx, member.Name, state.InputItem{
 			ID: newInputID(), Type: state.InputTask, Payload: task, ReceivedAt: time.Now(),
@@ -206,6 +213,49 @@ func (r *Router) refuseCycleOrSpentBudget(ctx context.Context, caller *state.Con
 			return fmt.Errorf("%w, and closing on it failed: %v", ErrMaxAgents, err)
 		}
 		return ErrMaxAgents
+	}
+	return nil
+}
+
+// refuseSpentParallelism enforces `limits.maxParallelMembers`: an invoke that
+// would put one more member to work than the cap allows is refused with a
+// retryable error, and nothing is closed.
+//
+// WORKING means a live direct member with a task pending or running
+// (dispatch.NeedsWorker, the one definition of busy). An idle member does not
+// count, so a coordinator that keeps finished members around is never starved
+// by them. Re-tasking a member that is ALREADY working adds no parallelism and
+// is never refused. target is that member, or nil for an invoke that will
+// create one.
+//
+// The count and the append are not one atomic step. Two invokes landing in the
+// same instant can both pass and overshoot the cap by the width of that race.
+// The cap is a bound on cost, not an exclusion lock, so it does not pay for
+// serialising every invoke on one record.
+func (r *Router) refuseSpentParallelism(ctx context.Context, caller, target *state.ConversationRecord) error {
+	budget := caller.Budget
+	if budget == nil || budget.MaxParallelMembers <= 0 {
+		return nil
+	}
+	if target != nil && dispatch.NeedsWorker(target) {
+		return nil
+	}
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, caller.ID)
+	if err != nil {
+		return err
+	}
+	working := int32(0)
+	for i := range list {
+		m := &list[i]
+		if m.Phase == state.PhaseClosed || m.CausedBy == nil || m.CausedBy.Parent != caller.ID {
+			continue // the index is a hint; the field is the fact
+		}
+		if dispatch.NeedsWorker(m) {
+			working++
+		}
+	}
+	if working >= budget.MaxParallelMembers {
+		return fmt.Errorf("%w (%d working, limit %d)", ErrMaxParallelMembers, working, budget.MaxParallelMembers)
 	}
 	return nil
 }
@@ -599,6 +649,11 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		CausedBy:           &state.Provenance{Parent: caller.ID, Entry: entry.Name},
 		Title:              memberTitle(entry.Name, task),
 		CorrelationID:      initiationID,
+	}
+	if caller.Budget != nil {
+		// The per-task turn ceiling rides the member, snapshotted like every
+		// other limit: editing the Coordinator later never reaches it.
+		member.TurnLimit = caller.Budget.MaxMemberTurns
 	}
 	if nested != nil {
 		member.CoordinatorRef = entry.CoordinatorRef.Name

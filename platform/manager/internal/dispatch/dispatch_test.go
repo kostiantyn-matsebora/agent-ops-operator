@@ -529,3 +529,42 @@ func TestRenderNeverRescansAValue(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkUnitCarriesTheConversationsTurnLimitAsAHardCeiling(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.TurnLimit = 15
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.TurnLimit != 15 {
+		t.Fatalf("the unit must carry the manager's ceiling as turnLimit, got %d", u.TurnLimit)
+	}
+	if u.MaxTurns != 15 {
+		t.Fatalf("maxTurns must drop to the lower of the profile's 60 and the limit 15, got %d", u.MaxTurns)
+	}
+}
+
+func TestWorkUnitKeepsTheProfilesLowerMaxTurns(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.TurnLimit = 100
+	u, _, _, _ := dispatchNext(c, profile())
+	if u.MaxTurns != 60 || u.TurnLimit != 100 {
+		t.Fatalf("a profile maxTurns below the limit stays, got maxTurns=%d turnLimit=%d", u.MaxTurns, u.TurnLimit)
+	}
+}
+
+func TestWorkUnitHasNoTurnLimitWhenTheManagerImposesNone(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	u, _, _, _ := dispatchNext(c, profile())
+	if u.TurnLimit != 0 || u.MaxTurns != 60 {
+		t.Fatalf("no limit set: want turnLimit 0 and the profile's maxTurns, got %+v", u)
+	}
+	p := profile()
+	p.Spec.MaxTurns = 0
+	c.TurnLimit = 9
+	u, _, _, _ = dispatchNext(c, p)
+	if u.MaxTurns != 9 {
+		t.Fatalf("a profile with no maxTurns takes the limit, got %d", u.MaxTurns)
+	}
+}

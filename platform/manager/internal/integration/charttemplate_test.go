@@ -1575,7 +1575,7 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 	}
 
 	def := limits()
-	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", `deadline: "2h"`} {
+	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", "maxMemberTurns: 30", "maxParallelMembers: 3", `deadline: "2h"`} {
 		if !strings.Contains(def, want) {
 			t.Errorf("default limits must render %q, got:\n%s", want, def)
 		}
@@ -1592,6 +1592,7 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 	}
 
 	none := limits("--set", "coordinator.limits.maxAgents=0", "--set", "coordinator.limits.maxTurns=0",
+		"--set", "coordinator.limits.maxMemberTurns=0", "--set", "coordinator.limits.maxParallelMembers=0",
 		"--set", "coordinator.limits.deadline=")
 	if none != "" {
 		t.Errorf("every limit off must render no limits stanza, got:\n%s", none)

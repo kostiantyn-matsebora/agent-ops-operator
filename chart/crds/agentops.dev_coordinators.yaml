@@ -178,6 +178,24 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  maxMemberTurns:
+                    description: |-
+                      MaxMemberTurns: the ceiling on the model turns ONE member may take for
+                      ONE task this Coordinator's conversation hands it. A member's run stops
+                      there and reports what it had, as a failed run. A member's own profile
+                      `maxTurns` still applies when lower.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxParallelMembers:
+                    description: |-
+                      MaxParallelMembers: the ceiling on how many members may be working at
+                      once for this Coordinator's conversation. An `invoke` past it is refused
+                      with a retryable error, and the conversation stays open. Re-tasking a
+                      member that is already working is not a new member and is never refused.
+                    format: int32
+                    minimum: 1
+                    type: integer
                   maxTurns:
                     description: 'MaxTurns: the ceiling on `status.budget.turns`.'
                     format: int32
