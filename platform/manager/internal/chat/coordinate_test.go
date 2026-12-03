@@ -1354,3 +1354,36 @@ func TestInvokeMemberLeavesTurnLimitUnsetWithoutMaxMemberTurns(t *testing.T) {
 		t.Fatalf("no maxMemberTurns means no turnLimit, got %d", got.Spec.TurnLimit)
 	}
 }
+
+func TestInvokeMemberTakesTheLowerOfTheCapabilitysAndTheCoordinatorsTurnLimit(t *testing.T) {
+	cases := []struct {
+		name            string
+		capability, max int32
+		want            int32
+	}{
+		{"capability alone", 6, 0, 6},
+		{"coordinator alone", 0, 7, 7},
+		{"capability lower", 3, 7, 3},
+		{"coordinator lower", 9, 7, 7},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			co, extra := twoEntryCoordinator()
+			for _, o := range extra {
+				if cp, ok := o.(*agentopsv1alpha1.AgentCapability); ok && cp.Name == "cap-worker" {
+					cp.Spec.MaxTurnsPerRun = tc.capability
+				}
+			}
+			caller := coordinatorRoot("root-1", "co-a")
+			caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxMemberTurns: tc.max}
+			r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+			res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != tc.want {
+				t.Fatalf("turnLimit = %d, want %d", got.Spec.TurnLimit, tc.want)
+			}
+		})
+	}
+}

@@ -650,10 +650,12 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		Title:              memberTitle(entry.Name, task),
 		CorrelationID:      initiationID,
 	}
+	// The per-task turn ceiling rides the member, snapshotted like every other
+	// limit: editing the Coordinator later never reaches it. The member's own
+	// capability may set one too, and the lower of the two wins.
+	member.TurnLimit = capability.MaxTurnsPerRun
 	if caller.Budget != nil {
-		// The per-task turn ceiling rides the member, snapshotted like every
-		// other limit: editing the Coordinator later never reaches it.
-		member.TurnLimit = caller.Budget.MaxMemberTurns
+		member.TurnLimit = dispatch.LowerLimit(member.TurnLimit, caller.Budget.MaxMemberTurns)
 	}
 	if nested != nil {
 		member.CoordinatorRef = entry.CoordinatorRef.Name

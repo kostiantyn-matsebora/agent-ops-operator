@@ -132,8 +132,8 @@ type WorkUnit struct {
 	TurnLimit int32 `json:"turnLimit,omitempty"`
 }
 
-// lowerLimit is the smaller of two ceilings where zero means unset.
-func lowerLimit(a, b int32) int32 {
+// LowerLimit is the smaller of two ceilings where zero means unset.
+func LowerLimit(a, b int32) int32 {
 	switch {
 	case a <= 0:
 		return b
@@ -382,7 +382,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		ThreadID:     singleThread(c),
 		AllowedTools: tools.AllowedTools,
 		ToolsMode:    tools.Mode,
-		MaxTurns:     lowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
+		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
 		TurnLimit:    c.TurnLimit,
 		SystemPrompt: profile.Spec.SystemPrompt,
 	}

@@ -693,6 +693,12 @@ is the [AgentCapability spec page](crds/agent-capability.md)'s.
 
 - **It carries no wiring.** No signal sources and no channels, so one nothing
   references is inert.
+- **`maxTurnsPerRun` bounds one run.** A run is one signal or one message, so a
+  conversation a person keeps answering gets a fresh count each time. It is a
+  hard ceiling: the run stops, fails and says why. The conversation snapshots
+  it as `spec.turnLimit`, and a coordinator's member takes the lower of it and
+  `limits.maxMemberTurns`. It differs from the profile's `maxTurns`, which only
+  some runtimes honour.
 - **`Ready` reports whether every reference it names resolves.**
 - **Precedence and snapshots are the Pipeline's.** The conversation freezes the
   resolved runtime, account and claims at creation.

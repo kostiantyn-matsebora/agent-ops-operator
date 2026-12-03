@@ -26,6 +26,7 @@ spec:
   channelRefs:                              # every conversation of this pipeline is mirrored on all of these surfaces
   - name: <name>
   icon: <icon>                              # how this Pipeline is RECOGNISED in a list of them — one of …
+  maxTurnsPerRun: 1                         # the ceiling on the model turns of ONE run of this capability's …
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
     - name: <name>
@@ -72,6 +73,7 @@ carries one.
 | `channelRefs` | `[]object` |  | Every conversation of this pipeline is mirrored on all of these surfaces. |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
 | `icon` | `string` |  | How this Pipeline is RECOGNISED in a list of them — one of `aops:<name>` (the built-in set), `mdi:<name>` (a public icon set), an image URL or an emoji. |
+| `maxTurnsPerRun` | `integer` |  | The ceiling on the model turns of ONE run of this capability's conversations. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |
 | `mcpConfigs.refs[].name` | `string` | **yes** | Name of the referenced object. |

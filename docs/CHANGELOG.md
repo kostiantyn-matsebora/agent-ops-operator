@@ -22,6 +22,10 @@ for the source and the reference material beside this file.
   members with a retryable 409. The pi runtime now enforces the work unit's new
   `turnLimit`. The copilot runtime cannot and logs that it did not. New CRD fields, so
   `kubectl apply -f chart/crds/` on upgrade.
+- **`maxTurnsPerRun` on a Pipeline, a Coordinator or an AgentCapability.** The ceiling on the
+  model turns of one run, meaning one signal or one message. Unlike the profile's
+  `maxTurns`, the pi runtime enforces it. Unset imposes none. The chart does not set it,
+  so state it on the Pipeline or capability you want bounded.
   - **To keep the old behaviour**, set the limit to `0` (`""` for `deadline`) under
     `coordinator.limits`. Each key overrides alone.
 
