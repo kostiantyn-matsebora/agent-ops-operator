@@ -1667,7 +1667,7 @@ coordinator:
   #   deadline   the conversation's age, as a duration
   limits:
     maxAgents: 10
-    maxTurns: 30
+    maxTurns: 10
     deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never
   # merged with it) — empty (default) renders today's byte-identical

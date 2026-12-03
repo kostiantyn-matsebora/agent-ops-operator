@@ -1575,14 +1575,14 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 	}
 
 	def := limits()
-	for _, want := range []string{"maxAgents: 10", "maxTurns: 30", `deadline: "2h"`} {
+	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", `deadline: "2h"`} {
 		if !strings.Contains(def, want) {
 			t.Errorf("default limits must render %q, got:\n%s", want, def)
 		}
 	}
 
-	over := limits("--set", "coordinator.limits.maxTurns=5")
-	if !strings.Contains(over, "maxTurns: 5") || !strings.Contains(over, "maxAgents: 10") || !strings.Contains(over, `deadline: "2h"`) {
+	over := limits("--set", "coordinator.limits.maxTurns=4")
+	if !strings.Contains(over, "maxTurns: 4") || !strings.Contains(over, "maxAgents: 10") || !strings.Contains(over, `deadline: "2h"`) {
 		t.Errorf("one overridden key must leave the other defaults in place, got:\n%s", over)
 	}
 

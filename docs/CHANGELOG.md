@@ -14,7 +14,7 @@ for the source and the reference material beside this file.
 
 - **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
   was empty, so a coordinator conversation had no ceiling. One ran 136 turns on a single
-  alert and posted a message per turn. The defaults are `maxAgents: 10`, `maxTurns: 30`
+  alert and posted a message per turn. The defaults are `maxAgents: 10`, `maxTurns: 10`
   and `deadline: 2h`. A conversation past one closes `budget-exceeded` and escalates a digest.
   - **To keep the old behaviour**, set the limit to `0` (`""` for `deadline`) under
     `coordinator.limits`. Each key overrides alone.

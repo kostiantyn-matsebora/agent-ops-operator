@@ -1669,7 +1669,7 @@ levels.**
 | `deadline` | this conversation's age | the reconciler, on a requeue at the deadline |
 
 **A limit left unset is unlimited.** The chart-rendered Coordinator states
-`maxAgents: 10`, `maxTurns: 30` and `deadline: 2h` by default
+`maxAgents: 10`, `maxTurns: 10` and `deadline: 2h` by default
 (`coordinator.limits`). A hand-written Coordinator carries only what it states.
 
 Past any limit the manager closes that conversation `budget-exceeded`, closes
