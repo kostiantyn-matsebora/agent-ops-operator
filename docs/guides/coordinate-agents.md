@@ -84,6 +84,9 @@ Use `coordinatorRef` instead of `capabilityRef` to nest another Coordinator. No 
 
 Nesting never pools — each nested Coordinator has its own budget.
 
+{: .ao-callout}
+> **An unset limit is unlimited.** The chart-rendered Coordinator ships `maxAgents: 10`, `maxTurns: 30` and `deadline: 2h`. A Coordinator you write yourself carries only the limits you state.
+
 A member also holds a runtime-pod slot of its OWN pool, `maxActiveMembers`
 — never the ordinary-conversation pool `maxActiveConversations` caps. A
 busy root never starves a member on that account, and the reverse holds too.

@@ -1668,6 +1668,10 @@ levels.**
 | `maxTurns` | this conversation's own completed runs | after each of its own runs is recorded |
 | `deadline` | this conversation's age | the reconciler, on a requeue at the deadline |
 
+**A limit left unset is unlimited.** The chart-rendered Coordinator states
+`maxAgents: 10`, `maxTurns: 30` and `deadline: 2h` by default
+(`coordinator.limits`). A hand-written Coordinator carries only what it states.
+
 Past any limit the manager closes that conversation `budget-exceeded`, closes
 every live member with it (same reason, recursively), and calls `escalate`
 with a manager-written digest — never a separate close, since `escalate`

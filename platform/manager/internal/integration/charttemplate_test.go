@@ -1557,6 +1557,47 @@ func TestCoordinatorClaimsConsoleWhenEnabled(t *testing.T) {
 	}
 }
 
+// The rendered Coordinator ships a ceiling on its own conversation tree: an
+// unset limit means UNLIMITED, and a coordinator once ran 136 turns on one alert
+// because nothing bounded it. Each key overrides alone, and 0 or "" switches
+// just that one limit off — never rendering a 0 the CRD's minimum refuses.
+func TestCoordinatorRendersDefaultLimits(t *testing.T) {
+	limits := func(args ...string) string {
+		t.Helper()
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=coordinator"}, args...)...)
+		doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+		_, rest, ok := strings.Cut(doc, "\n  limits:\n")
+		if !ok {
+			return ""
+		}
+		block, _, _ := strings.Cut(rest, "\n  agents:")
+		return block
+	}
+
+	def := limits()
+	for _, want := range []string{"maxAgents: 10", "maxTurns: 30", `deadline: "2h"`} {
+		if !strings.Contains(def, want) {
+			t.Errorf("default limits must render %q, got:\n%s", want, def)
+		}
+	}
+
+	over := limits("--set", "coordinator.limits.maxTurns=5")
+	if !strings.Contains(over, "maxTurns: 5") || !strings.Contains(over, "maxAgents: 10") || !strings.Contains(over, `deadline: "2h"`) {
+		t.Errorf("one overridden key must leave the other defaults in place, got:\n%s", over)
+	}
+
+	off := limits("--set", "coordinator.limits.maxTurns=0", "--set", "coordinator.limits.deadline=")
+	if strings.Contains(off, "maxTurns") || strings.Contains(off, "deadline") || !strings.Contains(off, "maxAgents: 10") {
+		t.Errorf("0 / empty must switch off only that limit, got:\n%s", off)
+	}
+
+	none := limits("--set", "coordinator.limits.maxAgents=0", "--set", "coordinator.limits.maxTurns=0",
+		"--set", "coordinator.limits.deadline=")
+	if none != "" {
+		t.Errorf("every limit off must render no limits stanza, got:\n%s", none)
+	}
+}
+
 // Two Ready Pipelines on one source is a SUPPORTED shape — sources are
 // shareable and sourceConflicts was deleted. Failing the render here would be
 // that guard returning one layer up.

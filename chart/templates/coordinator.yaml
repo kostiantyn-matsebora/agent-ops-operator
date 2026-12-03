@@ -287,9 +287,20 @@ spec:
     - name: {{ . }}
     {{- end }}
   {{- end }}
-  {{- with $c.limits }}
+  {{- /* Each limit renders only when set: 0 or "" switches that ONE limit
+  off (the CRD's minimum is 1, so a rendered 0 would be refused). */}}
+  {{- $limits := $c.limits | default dict }}
+  {{- if or $limits.maxAgents $limits.maxTurns $limits.deadline }}
   limits:
-{{ toYaml . | indent 4 }}
+    {{- with $limits.maxAgents }}
+    maxAgents: {{ . | int64 }}
+    {{- end }}
+    {{- with $limits.maxTurns }}
+    maxTurns: {{ . | int64 }}
+    {{- end }}
+    {{- with $limits.deadline }}
+    deadline: {{ . | quote }}
+    {{- end }}
   {{- end }}
   # Every enabled bundle's AgentCapability (one entry per route it would have
   # rendered as a Pipeline, never merged — `agentops.coordinatorContributions`)
