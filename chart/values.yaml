@@ -1672,8 +1672,8 @@ coordinator:
   limits:
     maxAgents: 10
     maxTurns: 10
-    maxMemberTurns: 30
-    maxParallelMembers: 3
+    maxMemberTurns: 5
+    maxParallelMembers: 5
     deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never
   # merged with it) — empty (default) renders today's byte-identical

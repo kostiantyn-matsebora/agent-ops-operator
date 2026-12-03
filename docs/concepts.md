@@ -1671,7 +1671,7 @@ levels.**
 | `maxParallelMembers` | members working at once | the `invoke` verb, before creating or re-tasking an idle member |
 
 **A limit left unset is unlimited.** The chart-rendered Coordinator states
-`maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 30`, `maxParallelMembers: 3`
+`maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 5`, `maxParallelMembers: 5`
 and `deadline: 2h` by default
 (`coordinator.limits`). A hand-written Coordinator carries only what it states.
 

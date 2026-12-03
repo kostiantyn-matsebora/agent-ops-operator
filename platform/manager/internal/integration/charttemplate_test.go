@@ -1575,7 +1575,7 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 	}
 
 	def := limits()
-	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", "maxMemberTurns: 30", "maxParallelMembers: 3", `deadline: "2h"`} {
+	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", "maxMemberTurns: 5", "maxParallelMembers: 5", `deadline: "2h"`} {
 		if !strings.Contains(def, want) {
 			t.Errorf("default limits must render %q, got:\n%s", want, def)
 		}

@@ -92,7 +92,7 @@ Two of these behave differently from the rest:
 - **`maxParallelMembers` refuses, it does not close.** An `invoke` past the cap returns a retryable error (HTTP 409). The coordinator waits for a member to report and invokes again. Re-tasking a member that is already working is never refused.
 
 {: .ao-callout}
-> **An unset limit is unlimited.** The chart-rendered Coordinator ships `maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 30`, `maxParallelMembers: 3` and `deadline: 2h`. A Coordinator you write yourself carries only the limits you state.
+> **An unset limit is unlimited.** The chart-rendered Coordinator ships `maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 5`, `maxParallelMembers: 5` and `deadline: 2h`. A Coordinator you write yourself carries only the limits you state.
 
 A member also holds a runtime-pod slot of its OWN pool, `maxActiveMembers`
 — never the ordinary-conversation pool `maxActiveConversations` caps. A
