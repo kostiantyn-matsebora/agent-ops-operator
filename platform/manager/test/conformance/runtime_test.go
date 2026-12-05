@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,28 +46,19 @@ import (
 //     here and labeling it SEC-1/2/3 would test an invented, adjacent
 //     property rather than the documented one.
 
-// runtimeOllamaRepoFixture lays out a real, local git repository (RT-1) with
-// a handful of `.claude/agents/<agent>.md` definitions (RT-3's own read
-// path, RT-3.4) exercising every composition case: a declared-tools agent
+// runtimeOllamaAgentFixtures populates workspace's .claude/agents/ directly
+// — workspace-sync's own job (multi-repo-workspace moved cloning there,
+// ahead of this binary ever starting), done here by hand since this suite
+// drives the runtime binary standalone, with no init container in front of
+// it. Exercises every composition case RT-3 needs: a declared-tools agent
 // (merge/overwrite), an unreadable one (RT-3.3), and none at all for an
 // agent name this fixture never defines (RT-3.1/RT-3.3 — this runtime's own
 // code treats "no checkout" and "checkout without this file" identically:
 // agentDeclaredTools silently returns nil from either, so one fixture proves
-// both documented cases). Returns the repository path (REPO_URL) and its
-// branch (REPO_REF).
-func runtimeOllamaRepoFixture(t *testing.T) (url, ref string) {
+// both documented cases).
+func runtimeOllamaAgentFixtures(t *testing.T, workspace string) {
 	t.Helper()
-	dir := t.TempDir()
-	git := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	agentsDir := filepath.Join(dir, ".claude", "agents")
+	agentsDir := filepath.Join(workspace, ".claude", "agents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,10 +72,20 @@ func runtimeOllamaRepoFixture(t *testing.T) (url, ref string) {
 	// Frontmatter opened but never closed -- parseFrontmatterTools' own
 	// "never closed" error path (RT-3.3's "unreadable" half).
 	write("broken-agent.md", "---\ntools:\n  - Bash\n\nRole text with no closing marker.\n")
-	git("init", "-q", "-b", "main")
-	git("add", ".")
-	git("commit", "-q", "-m", "runtime conformance fixture")
-	return dir, "main"
+}
+
+// runtimeOllamaAgentFileFixture writes an agentFile OUTSIDE the workspace —
+// the manager-resolved absolute path a work unit carries in place of
+// `agent` (multi-repo-workspace), exclusive with it. Declares a tool that
+// CONTRADICTS merge-agent's own, so the RT-3 agentFile case proves which one
+// actually won.
+func runtimeOllamaAgentFileFixture(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "other-repo-agent.md")
+	if err := os.WriteFile(file, []byte("---\ntools:\n  - Read\n---\n\nRole text.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 // runtimeOllamaUnit builds one GET /work body. extra overrides/adds fields —
@@ -124,8 +124,16 @@ func runtimeOllamaRun(t *testing.T, mgr *FakeManager, unit map[string]any) WorkC
 func TestRuntimeOllamaConformance(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	ollama := NewFakeOllama(t)
-	repoURL, repoRef := runtimeOllamaRepoFixture(t)
 	workspace := t.TempDir()
+	runtimeOllamaAgentFixtures(t, workspace)
+	agentFile := runtimeOllamaAgentFileFixture(t)
+	// A conversation whose resolved workingDir names a repository: START_DIR
+	// is only ever set by the manager when that resolves, never derived by
+	// this runtime itself.
+	startDir := filepath.Join(workspace, "services", "api")
+	if err := os.MkdirAll(startDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	const convo = "rt-convo"
 
 	bin := build(t, "runtimes/ollama")
@@ -135,16 +143,15 @@ func TestRuntimeOllamaConformance(t *testing.T) {
 		"OLLAMA_URL=" + ollama.URL(),
 		"POD_NAME=test-pod",
 		"WORKSPACE=" + workspace,
+		"START_DIR=" + startDir,
 		"HOME=" + t.TempDir(), // the context mount -- overrides start()'s own default HOME, see runner.go.
-		"REPO_URL=" + repoURL,
-		"REPO_REF=" + repoRef,
 		"RUNTIME_IDLE_TTL_M=10",
 	}
 	p := start(t, "runtime-ollama", bin, env)
 
-	runtimeOllamaAssertRT1ClonedTheFixture(t, workspace)
+	runtimeOllamaAssertStartDirReachedTheProcess(t, p, startDir)
 	runtimeOllamaAssertAPI5AndAPI9(t, mgr, convo)
-	runtimeOllamaAssertRT3AllowlistComposition(t, mgr, p, convo)
+	runtimeOllamaAssertRT3AllowlistComposition(t, mgr, p, convo, agentFile)
 	runtimeOllamaAssertAPI7OmitsWhatOllamaCannotDetermine(t, mgr, convo)
 	runtimeOllamaAssertAPI4AndAPI8(t, mgr, convo)
 	runtimeOllamaAssertCOMPAT1(t, mgr, convo)
@@ -181,13 +188,16 @@ func assertRuntimeOllamaLongPolled(t *testing.T, mgr *FakeManager) {
 	}
 }
 
-// RT-1: the checkout under WORKSPACE carries the fixture's own files, cloned
-// before any unit was ever served (main.go syncs once at startup).
-func runtimeOllamaAssertRT1ClonedTheFixture(t *testing.T, workspace string) {
+// multi-repo-workspace: START_DIR, when the manager resolves one, reaches
+// the real process and is honoured as where the agent starts — pinned here
+// via the startup log line main.go writes before ever polling for work;
+// runtimes/ollama/builtin_test.go's own TestStartDir already proves Bash and
+// the file tools actually operate there, with the full WORKSPACE kept as
+// the escape boundary regardless.
+func runtimeOllamaAssertStartDirReachedTheProcess(t *testing.T, p *Process, startDir string) {
 	t.Helper()
-	waitFor(t, "RT-1: REPO_URL/REPO_REF cloned into WORKSPACE", 15*time.Second, func() bool {
-		_, err := os.Stat(filepath.Join(workspace, ".claude", "agents", "merge-agent.md"))
-		return err == nil
+	waitFor(t, "the startup log to report the resolved start directory", 5*time.Second, func() bool {
+		return strings.Contains(p.Output(), "start="+startDir)
 	})
 }
 
@@ -233,43 +243,55 @@ func runtimeOllamaAssertAPI5AndAPI9(t *testing.T, mgr *FakeManager, convo string
 // before every chat call ("[runtime] tools agent=... -> <granted>") — the
 // only observable signal of what was actually granted, since the completion
 // report never carries it.
-func runtimeOllamaAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *Process, convo string) {
+func runtimeOllamaAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *Process, convo, agentFile string) {
 	t.Helper()
 	cases := []struct {
-		id, agent, allowed, mode string
-		want, unwanted           []string
-		why                      string
+		id, agent, agentFile, allowed, mode string
+		want, unwanted                      []string
+		why                                 string
 	}{
 		// merge: the union, the agent's own tools keeping position.
-		{"rt3-merge", "merge-agent", "Bash,Read", "merge",
+		{"rt3-merge", "merge-agent", "", "Bash,Read", "merge",
 			[]string{"-> Grep,Write,Bash,Read"}, nil,
 			"merge must union with the agent's own tools kept first"},
 		// overwrite: allowedTools alone, the agent's own declared tools dropped.
-		{"rt3-overwrite", "merge-agent", "Bash,Read", "overwrite",
+		{"rt3-overwrite", "merge-agent", "", "Bash,Read", "overwrite",
 			[]string{"-> Bash,Read"}, []string{"Grep", "Write"},
 			"overwrite must use allowedTools alone, never the agent's own tools"},
 		// RT-3.2: an empty allowlist stays empty, even against an agent that
 		// declares tools of its own.
-		{"rt3-empty", "merge-agent", "", "overwrite",
+		{"rt3-empty", "merge-agent", "", "", "overwrite",
 			[]string{"-> (none)"}, nil,
 			"an empty allowlist must stay empty, no tool substitutes for one nobody declared"},
 		// RT-3.1/RT-3.3: an agent name this fixture never defines contributes
 		// nothing -- the same silent "declares nothing" path a from a checkout
 		// that cannot be seen at all takes.
-		{"rt3-absent", "no-such-agent", "Read", "merge",
+		{"rt3-absent", "no-such-agent", "", "Read", "merge",
 			[]string{"declared=0 wiring=1 mode=merge -> Read"}, nil,
 			"an absent agent definition must contribute nothing"},
 		// RT-3.3, the "unreadable" half: frontmatter that opened but never
 		// closed is logged by name and, like the absent case, contributes
 		// nothing.
-		{"rt3-broken", "broken-agent", "Read", "merge",
+		{"rt3-broken", "broken-agent", "", "Read", "merge",
 			[]string{"broken-agent.md", "never closed", "declared=0 wiring=1 mode=merge -> Read"}, nil,
 			"an unreadable agent definition must be logged naming why and still contribute nothing"},
+		// multi-repo-workspace: agentFile is the manager-resolved absolute
+		// path a work unit carries in place of `agent`, exclusive with it --
+		// when both are present agentFile wins. The fixture's own file
+		// declares a tool ("Read") that CONTRADICTS merge-agent's ("Grep",
+		// "Write"), so seeing only agentFile's tool proves which one actually
+		// ran.
+		{"rt3-agentfile", "merge-agent", agentFile, "", "merge",
+			[]string{"declared=1 wiring=0 mode=merge -> Read"}, []string{"Grep", "Write"},
+			"agentFile must win over agent -- the manager already resolved it"},
 	}
 	for _, tc := range cases {
 		before := len(p.Output())
-		c := runtimeOllamaRun(t, mgr, runtimeOllamaUnit(tc.id, convo, tc.id+" case",
-			map[string]any{"agent": tc.agent, "allowedTools": tc.allowed, "toolsMode": tc.mode}))
+		extra := map[string]any{"agent": tc.agent, "allowedTools": tc.allowed, "toolsMode": tc.mode}
+		if tc.agentFile != "" {
+			extra["agentFile"] = tc.agentFile
+		}
+		c := runtimeOllamaRun(t, mgr, runtimeOllamaUnit(tc.id, convo, tc.id+" case", extra))
 		if c.Raw["status"] != "succeeded" {
 			t.Fatalf("%s: %+v", tc.id, c.Raw)
 		}
@@ -278,15 +300,21 @@ func runtimeOllamaAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, 
 			t.Fatalf("output shrank, impossible for an append-only buffer")
 		}
 		out := full[before:]
-		for _, w := range tc.want {
-			if !strings.Contains(out, w) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
+		assertOutputContains(t, tc.id, tc.why, out, tc.want, tc.unwanted)
+	}
+}
+
+// assertOutputContains fails unless out holds every want and no unwanted.
+func assertOutputContains(t *testing.T, id, why, out string, want, unwanted []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(out, w) {
+			t.Fatalf("%s: %s: %s", id, why, out)
 		}
-		for _, u := range tc.unwanted {
-			if strings.Contains(out, u) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
+	}
+	for _, u := range unwanted {
+		if strings.Contains(out, u) {
+			t.Fatalf("%s: %s: %s", id, why, out)
 		}
 	}
 }

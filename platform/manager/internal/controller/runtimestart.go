@@ -57,9 +57,35 @@ const (
 	// classify. Named rather than guessed — a wrong attribution is worse than
 	// an honest "did not start", because it sends the reader somewhere else.
 	ReasonNotStarted = "NotStarted"
+	// ReasonInitContainerFailed: an init container — the workspace-sync
+	// clone (multi-repo-workspace design D9) or egress-init — exited non-zero
+	// before the agent ever ran. Distinct from ReasonNotStarted because the
+	// container's own termination message IS the cause, not an inference
+	// from pod-level conditions.
+	ReasonInitContainerFailed = "InitContainerFailed"
 	// ReasonStarted: the pod reached Running.
 	ReasonStarted = "Started"
 )
+
+// workerContainerName is the agent container's stable name in the built pod
+// spec (runtimepod.Build) — checked here to tell "the agent never got to
+// run" apart from "the agent ran and then exited".
+const workerContainerName = "worker"
+
+// workerEverRan reports whether the pod's agent container reached Running
+// at least once. A pod can fail (phase Failed, RestartPolicy: Never) before
+// the agent container is ever created — an init container failing first,
+// the workspace-sync clone among them — and that is a START failure, not a
+// worker crash, however the pod's overall phase reads.
+func workerEverRan(pod *corev1.Pod) bool {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Name != workerContainerName {
+			continue
+		}
+		return cs.State.Running != nil || cs.State.Terminated != nil
+	}
+	return false
+}
 
 // startFailure is what a stuck pod says about itself.
 type startFailure struct {
@@ -125,6 +151,13 @@ func classifyStuckPod(pod *corev1.Pod) startFailure {
 		return startFailure{
 			Reason:  ReasonImageUnavailable,
 			Message: strings.TrimSpace(fmt.Sprintf("container image unavailable (%s): %s", reason, msg)),
+			Storage: false,
+		}
+	}
+	if name, msg, ok := initContainerFailure(pod); ok {
+		return startFailure{
+			Reason:  ReasonInitContainerFailed,
+			Message: fmt.Sprintf("init container %q failed: %s", name, msg),
 			Storage: false,
 		}
 	}
@@ -206,6 +239,30 @@ func mediationSuffix(pod *corev1.Pod) string {
 	sort.Strings(stuck)
 	return " (egress mediation: " + strings.Join(stuck, ", ") +
 		" has not started, so the agent reaches nothing until it does)"
+}
+
+// initContainerFailure reports a terminated-with-error init container — the
+// shape a workspace-sync clone failure or an egress-init failure takes
+// (design D9: the init container "exits non-zero with a message naming the
+// repository and the cause"). Checked ahead of PodReadyToStartContainers
+// because a terminated container's own message is more specific than
+// anything inferred from a pod-level condition, and because this is the
+// only check here that reads Terminated rather than Waiting: imageProblem
+// and the waiting-reason suffixes below are both about a container still
+// trying, not one that already gave up.
+func initContainerFailure(pod *corev1.Pod) (name, message string, ok bool) {
+	for _, cs := range pod.Status.InitContainerStatuses {
+		t := cs.State.Terminated
+		if t == nil || t.ExitCode == 0 {
+			continue
+		}
+		msg := strings.TrimSpace(t.Message)
+		if msg == "" {
+			msg = strings.TrimSpace(t.Reason)
+		}
+		return cs.Name, msg, true
+	}
+	return "", "", false
 }
 
 // imageProblem reports an image-related waiting reason on any container.

@@ -340,6 +340,21 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	podErr := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod)
 	podExists := podErr == nil
 
+	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
+	// container exits non-zero — the workspace-sync clone among them
+	// (multi-repo-workspace design D9) — reaching phase Failed in seconds,
+	// long before any start deadline. Routed through the SAME classification
+	// and condition as an overdue pod rather than the silent "worker exited"
+	// branch below: the agent container never ran, so this is a START
+	// failure whose cause is the kubelet's own termination message, not an
+	// ordinary crash with nothing more to say.
+	if podExists && pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
+		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
+			return ctrl.Result{}, err
+		}
+		podExists = false
+	}
+
 	if podExists && (pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed) {
 		// worker exited (idle TTL or crash) — delete; inflight (if any) re-dispatches
 		if err := r.Delete(ctx, &pod); err != nil && !apierrors.IsNotFound(err) {

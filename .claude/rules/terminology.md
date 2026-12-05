@@ -60,11 +60,11 @@ for REUSE scoping and display ATTRIBUTION only.
 | promised-and-lost | FAIL the run — context-less is a new conversation wearing the old name |
 | unavailable | an OUTAGE before a LOSS — bounded retry, then a manager-side breaker holds work |
 
-### `/data/workspace` never moves. `/data/home` → `/data/context` did
+### The workspace is `/workspace`, the context volume is `/data/context`
 
 | Path | Moves? | Because |
 |---|---|---|
-| `/data/workspace` | NEVER | the stored transcript dir is NAMED for it (`.claude/projects/-data-workspace/`) |
+| `/data/workspace` → `/workspace` | moved once, in `multi-repo-workspace`, with no migration | the stored transcript dir is NAMED for it — relocating it again strands every stored context. See that change's `design.md` (decision D10) for why it moved anyway |
 | `/data/home` → `/data/context` | it moved | nothing inside is named for `$HOME` — claude-code keys context by the WORKING directory, not `$HOME` |
 
 `contextClaimRenameGuard` fails an unremarked render rather than trust a

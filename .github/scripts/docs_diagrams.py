@@ -111,15 +111,15 @@ DIAGRAMS: dict[str, dict] = {
         "arrows": ["profileRef", "runtimeRef"],
     },
     "agent-from-a-repository": {
-        "alt": "An AgentProfile names your git repository, the runtime checks "
-               "it out at /data/workspace, and the agent definition is read "
+        "alt": "An AgentProfile names your git repository, workspace-sync "
+               "clones it to /workspace, and the agent definition is read "
                "from there.",
         "cols": [
             [("AgentProfile", "repository and agent", "yours")],
             [("your git repo", "cloned with a deploy key", "yours")],
-            [("/data/workspace", "holds .claude/agents/", "subject")],
+            [("/workspace", "holds .claude/agents/", "subject")],
         ],
-        "arrows": ["repository.url", "checked out at"],
+        "arrows": ["repository.url", "cloned to"],
     },
     "toolsets": {
         "alt": "An MCPConfig and an MCPToolset are bound from a Pipeline, and "

@@ -7,8 +7,9 @@ description: >-
 ---
 
 An `AgentCapability` is the capability factored out — profile, runtime,
-identity, tools and persistence, declared once and referenced by any
-`Pipeline` or `Coordinator` through `capabilityRef`.
+identity, tools, persistence and optionally its own repositories, declared
+once and referenced by any `Pipeline` or `Coordinator` through
+`capabilityRef`.
 
 Unwired it is inert: nothing reaches it until wiring names it.
 
@@ -21,6 +22,8 @@ kind: AgentCapability
 metadata:
   name: log-analyzer
 spec:
+  agentFile:                                # agentFile names the agent definition file by its location, taking …
+    path: <path>
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
     - name: <name>
@@ -41,12 +44,16 @@ spec:
       volumeName: <volumeName>
   profileRef:                               # the agent this capability answers as
     name: <name>
+  repositories:                             # repositories lists every repository this capability's conversations …
+  - name: <name>
+    url: <url>
   runtimeRef:                               # runtimeRef selects the AgentRuntime executing this capability's …
     name: <name>
   serviceAccountName: <serviceAccountName>  # the identity the runtime executes under, OVERRIDING the AgentRuntime's …
   toolsets:                                 # toolsets binds MCPToolset CRs contributing to the allowlist of this …
     refs:
     - name: <name>
+  workingDir: <workingDir>                  # workingDir names a Repositories entry this capability's conversations …
 ```
 <!-- /generated -->
 
@@ -56,6 +63,9 @@ spec:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
+| `agentFile` | `object` |  | AgentFile names the agent definition file by its location, taking precedence over both the profile's AgentFile and its Agent name form when set. |
+| `agentFile.path` | `string` | **yes** | Path to the file, relative to Repo's root. |
+| `agentFile.repo` | `string` |  | Repo names the `repositories[]` entry holding the file. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |
 | `mcpConfigs.refs[].name` | `string` | **yes** | Name of the referenced object. |
@@ -74,6 +84,15 @@ spec:
 | `persistence.workspace.volumeName` | `string` |  | A PersistentVolume the manager renders a claim on, bound to that volume by name with an EXPLICIT empty storage class — which is what disables dynamic provisioning. |
 | `profileRef` | `object` |  | The agent this capability answers as. |
 | `profileRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories` | `[]object` |  | Repositories lists every repository this capability's conversations check out — the SAME shape and resolution rule AgentProfileSpec.Repositories carries: a non-empty list here REPLACES the profile's, never merging (multi-repo-workspace). |
+| `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
+| `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
+| `repositories[].auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
+| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, PAT. |
+| `repositories[].auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories[].auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
+| `repositories[].keepGit` | `boolean` |  | KeepGit keeps the `.git` directory after the clone. Defaults to `true`. |
+| `repositories[].ref` | `string` |  | Branch, tag or commit to check out. Defaults to `main`. |
 | `runtimeRef` | `object` |  | RuntimeRef selects the AgentRuntime executing this capability's conversations. |
 | `runtimeRef.name` | `string` | **yes** | Name of the referenced object. |
 | `serviceAccountName` | `string` |  | The identity the runtime executes under, OVERRIDING the AgentRuntime's own `serviceAccountName`. |
@@ -81,6 +100,7 @@ spec:
 | `toolsets.refs` | `[]object` | **yes** | Applied in order: tool lists concatenate with dedup, the first occurrence keeping its position. |
 | `toolsets.refs[].name` | `string` | **yes** | Name of the referenced object. |
 | `toolsets.mode` | `string` |  | Mode composes this binding's tools with the agent definition's: merge unions them (the agent keeps what it declared, the wiring adds), overwrite passes the wiring's alone (the agent's declaration does not apply to this route). One of `merge`, `overwrite`. Defaults to `merge`. |
+| `workingDir` | `string` |  | WorkingDir names a Repositories entry this capability's conversations start in, instead of the workspace root — same rule as AgentProfileSpec.WorkingDir. |
 
 <!-- /generated -->
 

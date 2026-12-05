@@ -61,8 +61,8 @@ func TestWorkspaceWithoutClaimIsEphemeral(t *testing.T) {
 		t.Fatalf("no claim was configured, yet one was mounted: %+v", v.PersistentVolumeClaim)
 	}
 	m := mount(pod, "workspace")
-	if m == nil || m.MountPath != "/data/workspace" || m.SubPath != "" {
-		t.Fatalf("want /data/workspace with no subPath, got %+v", m)
+	if m == nil || m.MountPath != "/workspace" || m.SubPath != "" {
+		t.Fatalf("want /workspace with no subPath, got %+v", m)
 	}
 }
 
@@ -79,7 +79,7 @@ func TestWorkspaceClaimMountsWithConversationSubPath(t *testing.T) {
 	m := mount(pod, "workspace")
 	// The path must NOT move: claude-code keys sessions by cwd, so isolation is
 	// bought with subPath rather than with a per-conversation mount path.
-	if m == nil || m.MountPath != "/data/workspace" {
+	if m == nil || m.MountPath != "/workspace" {
 		t.Fatalf("mount path moved: %+v", m)
 	}
 	// The subPath is the conversation's ID, not its Name — a name is unique
@@ -99,7 +99,7 @@ func TestConcurrentConversationsGetDistinctSubPaths(t *testing.T) {
 	if a.SubPath == b.SubPath {
 		t.Fatalf("two conversations share subPath %q", a.SubPath)
 	}
-	if a.MountPath != b.MountPath || a.MountPath != "/data/workspace" {
+	if a.MountPath != b.MountPath || a.MountPath != "/workspace" {
 		t.Fatalf("mount paths differ or moved: %q vs %q", a.MountPath, b.MountPath)
 	}
 }

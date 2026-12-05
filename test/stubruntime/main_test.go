@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -17,6 +18,20 @@ import (
 func withHome(t *testing.T) {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+}
+
+// multi-repo-workspace: START_DIR, when set, wins; absent, startDirectory
+// falls back to WORKSPACE itself rather than reporting nothing.
+func TestStartDirectoryFallsBackToWorkspace(t *testing.T) {
+	t.Setenv("WORKSPACE", "/workspace")
+	t.Setenv("START_DIR", "")
+	if got := startDirectory(); got != "/workspace" {
+		t.Fatalf("absent START_DIR must fall back to WORKSPACE, got %q", got)
+	}
+	t.Setenv("START_DIR", "/workspace/services/api")
+	if got := startDirectory(); got != "/workspace/services/api" {
+		t.Fatalf("a set START_DIR must win, got %q", got)
+	}
 }
 
 // Identical input, identical report. The stub is an instrument; a result that
@@ -185,7 +200,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] mcp=[]"
+		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -202,7 +217,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] mcp=[alpha,zeta]"
+		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -223,10 +238,114 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {
 		t.Setenv("MCP_CONFIG", t.TempDir()+"/absent.json")
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "wiring"}})
-		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] mcp=[]" {
+		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]" {
 			t.Fatalf("wiring with an absent MCP_CONFIG: %+v", r)
 		}
 	})
+	t.Run("agentFile and WORKSPACE/START_DIR are echoed exactly as this pod started with", func(t *testing.T) {
+		t.Setenv("WORKSPACE", "/workspace")
+		t.Setenv("START_DIR", "/workspace/services/api")
+		r, ok := perform(unit{RunID: "r", Convo: "c", AgentFile: "/workspace/infra/agents/ops.md",
+			PromptVars: map[string]string{"USER_TASK": "wiring"}})
+		if !ok || r.Status != "succeeded" {
+			t.Fatalf("wiring: %+v", r)
+		}
+		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[/workspace/infra/agents/ops.md] " +
+			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[]"
+		if r.Result != want {
+			t.Fatalf("wiring result: got %q want %q", r.Result, want)
+		}
+	})
+}
+
+// multi-repo-workspace's system-pack lane plants an uncommitted edit and
+// proves a clone's layout through these two directives, since this image
+// holds no shell to `cat`/`test -e` with. Pinned here at the unit tier so
+// the wire shape the system lane parses off `run.Result` cannot drift
+// silently underneath it.
+func TestWriteThenReadRoundTripsAFileUnderWorkspace(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	w, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write scratch.txt hello-world"}})
+	if !ok || w.Status != "succeeded" || w.Result != "[stub] wrote scratch.txt" {
+		t.Fatalf("write: %+v", w)
+	}
+	r, ok := perform(unit{RunID: "r2", Convo: "c", RuntimeContextID: w.RuntimeContextID,
+		PromptVars: map[string]string{"USER_TASK": "read scratch.txt"}})
+	if !ok || r.Status != "succeeded" || r.Result != "[stub] read scratch.txt content=[hello-world]" {
+		t.Fatalf("read: %+v", r)
+	}
+}
+
+// A `write` directive's content is everything after the path's first space,
+// kept verbatim — so a value containing its own spaces still round-trips.
+func TestWriteKeepsContentAfterTheFirstSpaceVerbatim(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	if _, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write notes.txt two words"}}); !ok {
+		t.Fatal("write must report")
+	}
+	r, ok := perform(unit{RunID: "r2", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read notes.txt"}})
+	if !ok || r.Result != "[stub] read notes.txt content=[two words]" {
+		t.Fatalf("read: %+v", r)
+	}
+}
+
+// A `write` directive whose target path is blocked by an existing file
+// (one of its parent components is a plain file, not a directory) fails
+// the run and names the path and the underlying cause, rather than
+// reporting success or panicking.
+func TestWriteDirectiveFailsWhenTheParentPathIsBlocked(t *testing.T) {
+	withHome(t)
+	workspace := t.TempDir()
+	t.Setenv("WORKSPACE", workspace)
+	blocker := filepath.Join(workspace, "blocked")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	w, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "write blocked/scratch.txt hello"}})
+	if !ok {
+		t.Fatal("a write failure must still report")
+	}
+	if w.Status != "failed" || w.ExitCode == nil || *w.ExitCode != 1 {
+		t.Fatalf("expected a failed report with exit code 1, got %+v", w)
+	}
+	if !strings.Contains(w.Result, "write blocked/scratch.txt failed") {
+		t.Fatalf("result must name the path and that the write failed, got %q", w.Result)
+	}
+}
+
+// A `read` of a path nothing wrote reports it is missing rather than
+// failing the run — a layout assertion needs "absent" to be as confident an
+// answer as "present" (the negative half of "one repository clones
+// directly into WORKSPACE, never a named subdirectory").
+func TestReadReportsMissingRatherThanFailing(t *testing.T) {
+	withHome(t)
+	t.Setenv("WORKSPACE", t.TempDir())
+	r, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read nowhere.txt"}})
+	if !ok || r.Status != "succeeded" || r.Result != "[stub] read nowhere.txt missing" {
+		t.Fatalf("read of a missing file: %+v", r)
+	}
+}
+
+// `read` reaches a two-or-more-repository layout's own named subdirectory —
+// the positive half of the same layout assertion, proven against a file
+// this test plants directly rather than through `write` (a real clone's
+// shape, not this stub's own).
+func TestReadReachesANamedSubdirectory(t *testing.T) {
+	withHome(t)
+	root := t.TempDir()
+	t.Setenv("WORKSPACE", root)
+	if err := os.MkdirAll(root+"/alpha", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+"/alpha/alpha.txt", []byte("alpha marker\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r, ok := perform(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "read alpha/alpha.txt"}})
+	if !ok || r.Result != "[stub] read alpha/alpha.txt content=[alpha marker\n]" {
+		t.Fatalf("read a nested path: %+v", r)
+	}
 }
 
 // Every OTHER directive must still ignore AllowedTools/ToolsMode exactly as
@@ -283,4 +402,62 @@ func TestIdleClockRestartsWhenAHeldRunReports(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the loop never exited on idle")
 	}
+}
+
+// main() itself -- as opposed to run(), which every other test above calls
+// directly with an injected exit -- echoes WORKSPACE/START_DIR in its own
+// startup banner exactly as a real runtime does. main() passes the REAL
+// os.Exit to run(), so it is launched in a background goroutine and never
+// waited on: a long idle TTL and a CONTROL server that only ever answers
+// 204 keep it polling harmlessly for the rest of the test binary's life,
+// never reaching an exit path.
+func TestMainLogsItsOwnStartupBanner(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	workspace := t.TempDir()
+	t.Setenv("CONTROL_URL", srv.URL)
+	t.Setenv("CONVO_ID", "convo-banner")
+	t.Setenv("POD_NAME", "pod-banner")
+	t.Setenv("RUNTIME_IDLE_TTL_M", "10")
+	t.Setenv("WORKSPACE", workspace)
+	t.Setenv("START_DIR", "")
+
+	var buf safeBuffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	go main()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(buf.String(), "workspace="+workspace) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	got := buf.String()
+	if !strings.Contains(got, "workspace="+workspace) || !strings.Contains(got, "start="+workspace) {
+		t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it), got %q", got)
+	}
+}
+
+// safeBuffer is a bytes.Buffer safe for one goroutine to write to (main(),
+// via the log package) while the test goroutine reads it.
+type safeBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *safeBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+func (s *safeBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.String()
 }

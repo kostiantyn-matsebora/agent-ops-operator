@@ -47,7 +47,7 @@ func TestClaudeCliBundleRendersOneRuntimeAndNoSubstrate(t *testing.T) {
 		"serviceAccountName: agentops-runtime\n", // the floor, inherited
 		"contextStorage: volume\n",
 		"idleTtlMinutes: 1\n", // the release default, not the CRD's 10
-		".claude/projects/-data-workspace/**",
+		".claude/projects/-workspace/**",
 		// a DIFFERENT credential Secret from claude's own, by design — see
 		// chart/charts/claude-cli/values.yaml
 		"name: agentops-claude-cli",

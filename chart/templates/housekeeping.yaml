@@ -99,7 +99,7 @@ spec:
                 # claude-code keys transcripts by session id under the shared
                 # projects directory; /data/context is mounted with no subPath.
                 - name: SESSIONS_ROOT
-                  value: /reclaim/context/.claude/projects/-data-workspace
+                  value: /reclaim/context/.claude/projects/-workspace
                 {{- end }}
               {{- if or $mountWs $mountContext }}
               volumeMounts:
