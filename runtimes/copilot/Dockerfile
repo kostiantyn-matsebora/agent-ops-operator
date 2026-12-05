@@ -55,8 +55,8 @@ COPY package.json package-lock.json /srv/
 # THE PIN ALONE STOPPED BEING ENOUGH: npm 12.2.0 (the latest release as of
 # this fix) still bundles versions of all four below their fixed ones.
 # There is no npm release yet that clears the scan, so each vendored package
-# is overwritten in place with a same-major bump that satisfies npm's own
-# range on it (minimatch wants brace-expansion ^5.0.5, node-gyp wants undici
+# is overwritten in place with a bump that satisfies npm's own range on it,
+# tar being the exception: every fix is in 8.x, a CommonJS build on Node 22 (minimatch wants brace-expansion ^5.0.5, node-gyp wants undici
 # ^6.25.0, node-gyp/pacote/libnpmdiff want tar ^7.4.3 or newer, socks wants
 # ip-address ^10.1.1) -- `npm pack` pulls the fixed tarball straight from the
 # registry, no extra file to commit. Re-check each range before ever bumping
@@ -76,7 +76,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
     rm -rf /srv/node_modules/@github/copilot-linux-*/foundry-local-sdk && \
     NPM_ROOT="$(npm root -g)/npm/node_modules" && \
     cd /tmp && \
-    for entry in brace-expansion@5.0.12 undici@6.29.1 tar@7.5.22 ip-address@10.7.2; do \
+    for entry in brace-expansion@5.0.12 undici@6.29.1 tar@8.1.3 ip-address@10.7.2; do \
       pkg="$(echo "$entry" | cut -d@ -f1)" && \
       tgz="$(npm pack --silent "$entry")" && \
       rm -rf "$NPM_ROOT/$pkg" && tar xzf "$tgz" && mv package "$NPM_ROOT/$pkg" && \
