@@ -352,7 +352,6 @@ type ConversationSpec struct {
 	// budget, and never edited after. Zero means unset: only the profile's own
 	// `maxTurns` applies.
 	// +optional
-	// +kubebuilder:validation:Minimum=1
 	TurnLimit int32 `json:"turnLimit,omitempty"`
 	// ChannelRefs — every listed channel mirrors the whole conversation (own
 	// thread per channel, replies and acks fanned out). Empty = chat-less

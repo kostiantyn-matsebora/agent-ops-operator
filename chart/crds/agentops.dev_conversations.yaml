@@ -587,7 +587,6 @@ spec:
                   budget, and never edited after. Zero means unset: only the profile's own
                   `maxTurns` applies.
                 format: int32
-                minimum: 1
                 type: integer
               workspaceClaimName:
                 description: |-

@@ -20,8 +20,7 @@ for the source and the reference material beside this file.
   turns one member may take for one task, and fails that run with the limit as its reason.
   `limits.maxParallelMembers` (default 5) refuses an `invoke` past that many working
   members with a retryable 409. The pi runtime now enforces the work unit's new
-  `turnLimit`. The copilot runtime cannot and logs that it did not. New CRD fields, so
-  `kubectl apply -f chart/crds/` on upgrade.
+  `turnLimit`. The copilot runtime cannot and logs that it did not.
 - **`maxTurnsPerRun` on a Pipeline, a Coordinator or an AgentCapability.** The ceiling on the
   model turns of one run, meaning one signal or one message. Unlike the profile's
   `maxTurns`, the pi runtime enforces it. Unset imposes none. The chart does not set it,
@@ -36,6 +35,18 @@ for the source and the reference material beside this file.
   contradicted `docs/concepts.md`'s and `.claude/rules/wiring.md`'s existing
   claim that the manager holds no such RBAC. Nothing to migrate: removing an
   unused grant changes no existing behaviour.
+
+### Upgrade
+
+1. The new coordinator limits and `turnLimit` are new CRD fields. Apply the CRDs:
+
+   ```sh
+   kubectl apply -f chart/crds/
+   ```
+
+   ```powershell
+   kubectl apply -f chart/crds/
+   ```
 
 ## [25.0.0] — 2026-11-22
 
