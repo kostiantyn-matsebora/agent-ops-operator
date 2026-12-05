@@ -110,7 +110,7 @@ func TestCoordinatorClaimedSignalOpensRootWithBoundChannelsAndBudget(t *testing.
 	mkSignalSource(t, "src-co-root", "am-co-root", "")
 	deadline := &metav1.Duration{Duration: time.Hour}
 	mkCoordinator(t, "co-root", []string{"src-co-root"}, []string{"co-root-escalate"}, "prof-co-root",
-		&agentopsv1alpha1.CoordinatorLimits{MaxAgents: 3, MaxTurns: 5, Deadline: deadline})
+		&agentopsv1alpha1.CoordinatorLimits{MaxAgents: 3, MaxTurns: 5, MaxMemberTurns: 8, MaxParallelMembers: 2, Deadline: deadline})
 	reconcileCoordinator(t, "co-root")
 
 	h := apiServer().Handler()
@@ -140,6 +140,9 @@ func TestCoordinatorClaimedSignalOpensRootWithBoundChannelsAndBudget(t *testing.
 	}
 	if conv.Status.Budget.MaxAgents != 3 || conv.Status.Budget.MaxTurns != 5 {
 		t.Fatalf("budget must snapshot the Coordinator's limits: %+v", conv.Status.Budget)
+	}
+	if conv.Status.Budget.MaxMemberTurns != 8 || conv.Status.Budget.MaxParallelMembers != 2 {
+		t.Fatalf("budget must snapshot the member limits too: %+v", conv.Status.Budget)
 	}
 	if conv.Status.Budget.Deadline == nil {
 		t.Fatal("a relative deadline must resolve to an absolute one at snapshot time")

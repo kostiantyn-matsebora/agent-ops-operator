@@ -782,6 +782,7 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		conv.ServiceAccountName = snap.ServiceAccountName
 		conv.ContextClaimName = snap.ContextClaimName
 		conv.WorkspaceClaimName = snap.WorkspaceClaimName
+		conv.TurnLimit = capability.MaxTurnsPerRun
 		// Provenance, written once at creation like the bindings above it and
 		// read for the same reasons they are not: attribution and reuse
 		// scoping, never to resolve wiring. An addressed command is the one

@@ -112,6 +112,11 @@ The runtime logs the turns it was asked for and enforces `maxAiCredits`
 instead. Without it, a run is bounded by its timeout (`COPILOT_RUN_TIMEOUT_S`,
 default an hour) and the pod's idle TTL.
 
+**`turnLimit` is not enforced either.** A coordinator's `limits.maxMemberTurns`
+reaches the run as `turnLimit`, and Copilot exposes no turn count to stop on.
+The runtime logs that it was ignored. Members on this runtime are bounded by
+the timeout and `maxAiCredits` only.
+
 ## The tools it gives
 
 One allowlist, translated into two Copilot layers:

@@ -579,6 +579,15 @@ spec:
                 required:
                 - refs
                 type: object
+              turnLimit:
+                description: |-
+                  TurnLimit is the ceiling on the model turns ONE run of this conversation
+                  may take. Set at creation on a coordinator's MEMBER, from the
+                  Coordinator's `limits.maxMemberTurns` as snapshotted into its parent's
+                  budget, and never edited after. Zero means unset: only the profile's own
+                  `maxTurns` applies.
+                format: int32
+                type: integer
               workspaceClaimName:
                 description: |-
                   WorkspaceClaimName is the resolved workspace claim, materialized at
@@ -635,6 +644,18 @@ spec:
                     description: |-
                       MaxAgents ceilings AgentsInvoked over this conversation's lifetime.
                       Zero means unset, not zero — enforcement supplies its own default.
+                    format: int32
+                    type: integer
+                  maxMemberTurns:
+                    description: |-
+                      MaxMemberTurns is the per-task turn ceiling every member this
+                      conversation invokes carries as its own `turnLimit`. Zero means unset.
+                    format: int32
+                    type: integer
+                  maxParallelMembers:
+                    description: |-
+                      MaxParallelMembers ceilings how many members may be working at once.
+                      Zero means unset.
                     format: int32
                     type: integer
                   maxTurns:

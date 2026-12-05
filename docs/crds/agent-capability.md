@@ -21,6 +21,7 @@ kind: AgentCapability
 metadata:
   name: log-analyzer
 spec:
+  maxTurnsPerRun: 1                         # the ceiling on the model turns of ONE run of this capability's …
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
     - name: <name>
@@ -56,6 +57,7 @@ spec:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
+| `maxTurnsPerRun` | `integer` |  | The ceiling on the model turns of ONE run of this capability's conversations. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |
 | `mcpConfigs.refs[].name` | `string` | **yes** | Name of the referenced object. |

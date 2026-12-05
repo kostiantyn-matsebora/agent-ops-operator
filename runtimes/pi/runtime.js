@@ -284,6 +284,32 @@ function extractBrief(text) {
 // Kept to a `switch` over confirmed event `type`s (spike S5) rather than a
 // generic dump, so an event shape this runtime does not expect is ignored
 // instead of corrupting the transcript.
+// enforceTurnLimit stops a run that has used its `turnLimit` and still wants
+// to go on. The limit is the manager's hard ceiling (a coordinator's
+// `limits.maxMemberTurns`), not the profile's `maxTurns`, which this runtime
+// has never enforced. A turn that ended with an answer (stopReason other than
+// `toolUse`) is a run that finished on its own at the limit, so it is left
+// alone and reported as the success it is.
+function enforceTurnLimit(state, msg) {
+  if (!(state.turnLimit > 0) || state.limitHit) return;
+  if (state.turns < state.turnLimit || msg.stopReason !== 'toolUse') return;
+  state.limitHit = true;
+  console.log(`[runtime] turn limit ${state.turnLimit} reached — stopping the run`);
+  if (typeof state.abort === 'function') {
+    // abort() settles the pending prompt(). A rejection here would only be
+    // the abort itself, never a reason to take the run down.
+    Promise.resolve().then(() => state.abort()).catch(() => {});
+  }
+}
+
+// turnLimitResult is what a run stopped at its turn limit reports: failed,
+// saying why, and carrying whatever the agent had said so far so the caller
+// still has its partial findings.
+function turnLimitResult(state) {
+  const said = state.lastText ? `\n\nWhat it had so far:\n${state.lastText}` : '';
+  return `Stopped at the limit of ${state.turnLimit} turns for one task. The work is incomplete.${said}`;
+}
+
 function onEvent(ev, state) {
   try {
     // section 4 (report.js): a recorder shaped like runtimes/copilot's own
@@ -296,6 +322,7 @@ function onEvent(ev, state) {
       case 'turn_end': {
         state.turns++;
         const msg = ev.message || {};
+        enforceTurnLimit(state, msg);
         if (msg.stopReason === 'error') {
           state.errors.push(String(msg.errorMessage || 'turn error'));
           process.stdout.write(`[error] ${state.errors[state.errors.length - 1]}\n`);
@@ -470,7 +497,10 @@ async function closeMcpClients(handle) {
 }
 
 async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denials = []) {
-  const state = { lastText: '', toolCalls: 0, turns: 0, errors: [], calls: newCallRecorder() };
+  const state = {
+    lastText: '', toolCalls: 0, turns: 0, errors: [], calls: newCallRecorder(),
+    turnLimit: positiveInt(unit.turnLimit), limitHit: false, abort: null,
+  };
   let opened;
   const mcpHandle = { toolNames: [], clients: [] };
   try {
@@ -492,12 +522,14 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
     return { status: 'failed', sessionId: contextIdOf(unit) || null, result: `could not open the pi session: ${msg}`, openError: msg };
   }
   const { session, id } = opened;
+  state.abort = () => session.abort();
   const off = session.subscribe((ev) => onEvent(ev, state));
   logInventoryGaps(session, grant.builtinNames);
   const started = Date.now();
   let status = 'succeeded', result = '', brief = '';
   try {
     await withTimeout(session.prompt(prompt), RUN_TIMEOUT_MS, `run exceeded ${RUN_TIMEOUT_MS / 1000}s`);
+    if (state.limitHit) throw new Error(turnLimitResult(state));
     const raw = state.lastText || '';
     // Extracted BEFORE the 2000-char cap below: a brief written late in a
     // long answer must not be sliced away with the rest.
@@ -518,7 +550,7 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
     }
   } catch (e) {
     status = 'failed';
-    result = state.lastText || `run: ${String(e.message || e)}`;
+    result = state.limitHit ? turnLimitResult(state) : state.lastText || `run: ${String(e.message || e)}`;
   } finally {
     off();
     try { session.dispose(); } catch {}
@@ -558,6 +590,7 @@ async function runPi(unit) {
   console.log(`[init] model=${PI_MODEL} provider=${PI_PROVIDER} tools=${grant.builtinNames.length}`);
   if (unit.systemPrompt) console.log(`[runtime] appending unit systemPrompt (${unit.systemPrompt.length} chars)`);
   if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
+  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} — enforced, the run stops there`);
 
   let s, ctx;
   try {
@@ -627,6 +660,7 @@ function finish(out, continuity) {
 // — that only happens when this file is the process entry point.
 module.exports = {
   modelEntry,
+  enforceTurnLimit, turnLimitResult,
   lengthStopMessage,
   positiveInt,
   gitEnv, repoURL, run, clearDir, syncRepo, onEvent, resolvePrompt, contextIdOf,

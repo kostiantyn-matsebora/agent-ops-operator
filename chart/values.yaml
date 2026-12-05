@@ -1656,10 +1656,25 @@ coordinator:
   systemPromptPrefix: ""
   # Channels an ESCALATION may open — never bound at creation (coordinator-model).
   channels: []
-  # Bounds this Coordinator's own conversation tree. Empty renders no `limits`
-  # stanza at all: a zero field there means unset, not zero, so an install that
-  # wants one states it (`maxAgents`, `maxTurns`, `deadline`).
-  limits: {}
+  # Bounds this Coordinator's own conversation tree — per level, never pooled.
+  # Past any limit the manager closes the conversation `budget-exceeded` and
+  # escalates a digest. Unset in the CRD means UNLIMITED, so the chart states a
+  # ceiling rather than leave a runaway investigation to the model's own
+  # judgement. Each key overrides alone; set one to 0 (or "" for `deadline`) to
+  # switch THAT limit off.
+  #   maxAgents  agents the conversation may invoke over its lifetime
+  #   maxTurns   the conversation's own completed runs
+  #   maxMemberTurns      model turns ONE member may take for ONE task it is
+  #                       handed. The member's run stops there and fails
+  #   maxParallelMembers  members working at once. An invoke past it is refused
+  #                       and retryable, and the conversation stays open
+  #   deadline   the conversation's age, as a duration
+  limits:
+    maxAgents: 10
+    maxTurns: 10
+    maxMemberTurns: 10
+    maxParallelMembers: 5
+    deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never
   # merged with it) — empty (default) renders today's byte-identical
   # derived roster. Each entry: `name`, `description`, and either
