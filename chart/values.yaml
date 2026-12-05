@@ -1672,7 +1672,7 @@ coordinator:
   limits:
     maxAgents: 10
     maxTurns: 10
-    maxMemberTurns: 5
+    maxMemberTurns: 10
     maxParallelMembers: 5
     deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never

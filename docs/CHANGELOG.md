@@ -16,7 +16,7 @@ for the source and the reference material beside this file.
   was empty, so a coordinator conversation had no ceiling. One ran 136 turns on a single
   alert and posted a message per turn. The defaults are `maxAgents: 10`, `maxTurns: 10`
   and `deadline: 2h`. A conversation past one closes `budget-exceeded` and escalates a digest.
-- **Two new coordinator limits.** `limits.maxMemberTurns` (default 5) caps the model
+- **Two new coordinator limits.** `limits.maxMemberTurns` (default 10) caps the model
   turns one member may take for one task, and fails that run with the limit as its reason.
   `limits.maxParallelMembers` (default 5) refuses an `invoke` past that many working
   members with a retryable 409. The pi runtime now enforces the work unit's new
