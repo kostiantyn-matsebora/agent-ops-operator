@@ -8,6 +8,16 @@ This file holds the **ten most recent versions**. Older entries are in
 See [the repository](https://github.com/kostiantyn-matsebora/agent-ops-operator)
 for the source and the reference material beside this file.
 
+## [Unreleased]
+
+### Security
+
+- **BREAKING.** **The manager's chart Role grants no verb on `serviceaccounts`.** The grant
+  was unused — no reconciler calls, watches or lists the type — and
+  contradicted `docs/concepts.md`'s and `.claude/rules/wiring.md`'s existing
+  claim that the manager holds no such RBAC. Nothing to migrate: removing an
+  unused grant changes no existing behaviour.
+
 ## [26.0.0] — 2026-11-28
 
 Images: manager 0.67.0, workspace-sync 0.1.0 (new), runtime-claude 0.14.0,
@@ -80,6 +90,15 @@ Images: manager 0.66.0, console 0.46.0, channel-telegram 0.28.0.
 
 ### Changed
 
+- **The Home Assistant bundle's MCP server now defaults to streamable HTTP at
+  `/api/mcp`.** It was the legacy SSE transport at `/mcp_server/sse`, and a
+  POST there is refused with `405`, which is all the pi runtime (the default
+  runtime) can send. `ha-control` and every agent bound to `ha-api` lost all its
+  Home Assistant tools under pi, silently. `home-assistant.mcp.transport: sse`
+  keeps the old endpoint for a runtime that speaks it, and a `home-assistant.mcp.url`
+  you set is untouched. `home-assistant.mcp.transport: http` with no `url` used
+  to resolve to `/mcp`, which Home Assistant does not serve, and now resolves to
+  `/api/mcp`.
 - **BREAKING.** A conversation's `ID` is now its system identity, minted once
   by the backend at `Create` and never reused. `Name` stays the readable
   word-chain — the store key and the pod name — reusable once a prior life
@@ -96,6 +115,18 @@ Images: manager 0.66.0, console 0.46.0, channel-telegram 0.28.0.
 
 ### Fixed
 
+- **The console lost the parent-child relation between a Coordinator root and
+  its members.** A member's `causedBy.parent` is its parent's system ID now, and
+  the console's tree, scopes, breadcrumbs and Coordinator counts resolve it by
+  name, so every member sat at the top level beside its root. The console's API
+  names the parent by name again, and a member counts toward its root's
+  Coordinator.
+- **A Coordinator's `aops` tool calls were refused with "token does not match
+  the declared identity".** The chart's `aops` MCPConfig forwards `CONVO_ID` as
+  the caller's identity, which is now the conversation's system ID, and the
+  `/coordinate/*` handlers still looked the caller up by name. They now resolve
+  the caller by ID; the token is still derived from the name. A target a tool
+  names stays a name.
 - **`runtime-claude` read a failed resume against an unreadable context store as
   `continued`.** The vendor opens a new session and returns its id on the error
   result, and that id was counted as a recovery, so the outage check never ran. A

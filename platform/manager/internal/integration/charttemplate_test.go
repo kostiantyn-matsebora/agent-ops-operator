@@ -2305,8 +2305,21 @@ func TestHaMCPServerKeyIsFixed(t *testing.T) {
 	if !strings.Contains(cfg, "\n    homeassistant:\n") {
 		t.Fatalf("the MCP server key must be homeassistant:\n%s", cfg)
 	}
-	if !strings.Contains(cfg, "/mcp_server/sse") {
-		t.Fatalf("an empty url must default onto Home Assistant's own MCP endpoint:\n%s", cfg)
+	if !strings.Contains(cfg, "type: http") || !strings.Contains(cfg, "/api/mcp") {
+		t.Fatalf("an empty url must default onto Home Assistant's streamable HTTP endpoint:\n%s", cfg)
+	}
+	if strings.Contains(cfg, "/mcp_server/sse") {
+		t.Fatalf("the default must not be the legacy SSE endpoint, which a POST gets a 405 from:\n%s", cfg)
+	}
+}
+
+// The legacy transport stays reachable for a runtime that speaks it, and keeps
+// its own path.
+func TestHaMCPLegacySSEIsStillSelectable(t *testing.T) {
+	out := helmTemplate(t, append(haArgs(), "--set", "home-assistant.mcp.transport=sse")...)
+	cfg := stripComments(haDoc(t, out, "MCPConfig", "ha-api"))
+	if !strings.Contains(cfg, "type: sse") || !strings.Contains(cfg, "/mcp_server/sse") {
+		t.Fatalf("transport=sse must select the legacy endpoint:\n%s", cfg)
 	}
 }
 
@@ -3530,7 +3543,9 @@ func TestPiEnvOverlaysReplaceGeneratedNamesWithoutDuplicates(t *testing.T) {
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"\n", "name: PI_PROVIDER\n      value: anthropic\n"} {
+	// PI_RUN_TIMEOUT_S carries no trailing newline: it is the last line of the
+	// doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"", "name: PI_PROVIDER\n      value: anthropic\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("pi runtime lacks %q:\n%s", want, rt)
 		}
@@ -4572,7 +4587,9 @@ func TestModelLimitsReachPiAndOllamaEnv(t *testing.T) {
 	o := findDocByKindAndMetaName(helmTemplate(t, append(ol,
 		"--set", "ollama.contextWindow=32768",
 		"--set", "ollama.maxOutputTokens=2048")...), "AgentRuntime", "ollama")
-	for _, want := range []string{"name: OLLAMA_NUM_CTX\n      value: \"32768\"\n", "name: OLLAMA_NUM_PREDICT\n      value: \"2048\"\n"} {
+	// OLLAMA_NUM_PREDICT carries no trailing newline: it is the last line of
+	// the doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: OLLAMA_NUM_CTX\n      value: \"32768\"\n", "name: OLLAMA_NUM_PREDICT\n      value: \"2048\""} {
 		if !strings.Contains(o, want) {
 			t.Errorf("ollama lacks %q:\n%s", want, o)
 		}
