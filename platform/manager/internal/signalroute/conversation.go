@@ -219,6 +219,7 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 		Repositories:       dispatch.RepositoriesOf(repos.Repositories),
 		AgentFile:          dispatch.AgentFileOf(repos.AgentFile),
 		WorkingDir:         repos.WorkingDir,
+		TurnLimit:          capability.MaxTurnsPerRun,
 		Signal: &state.SignalProvenance{
 			SourceRef: sourceName,
 			Labels:    sig.Labels,

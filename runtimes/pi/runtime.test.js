@@ -29,7 +29,7 @@ process.env.HOME = HOME; // controls PI_AGENT_DIR/SESSIONS_ROOT
 process.env.WORKSPACE = tmp('agentops-pi-workspace-');
 
 const {
-  onEvent, resolvePrompt,
+  onEvent, resolvePrompt, enforceTurnLimit, turnLimitResult,
   contextIdOf, finish, resolveContinuity, extractBrief, WORKSPACE, SESSIONS_ROOT,
   pollNextUnit, reportDone, modelEntry, lengthStopMessage, positiveInt,
 } = require('./runtime');
@@ -342,4 +342,50 @@ test('reportDone retries a 5xx rather than treating it as a definitive rejection
   });
   await reportDone({ runId: 'r7' }, { result: 'ok' });
   assert.strictEqual(calls, 2);
+});
+
+// ---- the manager's turn limit ----------------------------------------------------
+
+const turnEnd = (stopReason, text) => ({ type: 'turn_end', message: { stopReason, content: text ? [{ type: 'text', text }] : [] } });
+
+test('a run that still wants tools at its turn limit is aborted once', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 2, limitHit: false, abort: () => { aborts++; } };
+  onEvent(turnEnd('toolUse', 'looking'), s);
+  assert.strictEqual(s.limitHit, false, 'below the limit nothing stops');
+  onEvent(turnEnd('toolUse', 'still looking'), s);
+  onEvent(turnEnd('toolUse', 'more'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s.limitHit, true);
+  assert.strictEqual(aborts, 1, 'the abort fires once, not per later turn');
+});
+
+test('a run that answers on its limit turn is left as a success', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 1, limitHit: false, abort: () => { aborts++; } };
+  onEvent(turnEnd('stop', 'done'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s.limitHit, false);
+  assert.strictEqual(aborts, 0);
+});
+
+test('no turn limit means no enforcement, whatever maxTurns asked', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 0, limitHit: false, abort: () => { aborts++; } };
+  for (let i = 0; i < 50; i++) onEvent(turnEnd('toolUse', 'x'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(aborts, 0);
+});
+
+test('an abort that throws does not take the run down', async () => {
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 1, limitHit: false, abort: () => { throw new Error('gone'); } };
+  assert.doesNotThrow(() => enforceTurnLimit({ ...s, turns: 1 }, { stopReason: 'toolUse' }));
+  await new Promise((r) => setImmediate(r));
+});
+
+test('turnLimitResult says why the run stopped and keeps what the agent had', () => {
+  const out = turnLimitResult({ turns: 3, turnLimit: 3, lastText: 'partial finding' });
+  assert.match(out, /Stopped at the limit of 3 turns for one task/);
+  assert.match(out, /partial finding/);
+  assert.doesNotMatch(turnLimitResult({ turns: 1, turnLimit: 1, lastText: '' }), /so far/);
 });

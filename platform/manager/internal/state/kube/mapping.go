@@ -33,6 +33,7 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 
 		CoordinatorRef:        objectRefToRef(s.CoordinatorRef),
 		EscalationChannelRefs: objectRefsToRefs(s.EscalationChannelRefs),
+		TurnLimit:             s.TurnLimit,
 		ChannelRefs:           objectRefsToRefs(s.ChannelRefs),
 		ProfileRef:            s.ProfileRef.Name,
 		PipelineRef:           objectRefToRef(s.PipelineRef),
@@ -100,6 +101,9 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 			Deadline:      metaTimeToTimePtr(st.Budget.Deadline),
 			AgentsInvoked: st.Budget.AgentsInvoked,
 			Turns:         st.Budget.Turns,
+
+			MaxMemberTurns:     st.Budget.MaxMemberTurns,
+			MaxParallelMembers: st.Budget.MaxParallelMembers,
 		}
 	}
 	if st.ContextCheckpoint != nil {
@@ -138,6 +142,7 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 	}
 	s.CoordinatorRef = refToObjectRef(rec.CoordinatorRef)
 	s.EscalationChannelRefs = refsToObjectRefs(rec.EscalationChannelRefs)
+	s.TurnLimit = rec.TurnLimit
 	s.ChannelRefs = refsToObjectRefs(rec.ChannelRefs)
 	s.ProfileRef = agentopsv1alpha1.ObjectRef{Name: rec.ProfileRef}
 	s.PipelineRef = refToObjectRef(rec.PipelineRef)
@@ -224,6 +229,9 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 			Deadline:      timeToMetaTimePtr(rec.Budget.Deadline),
 			AgentsInvoked: rec.Budget.AgentsInvoked,
 			Turns:         rec.Budget.Turns,
+
+			MaxMemberTurns:     rec.Budget.MaxMemberTurns,
+			MaxParallelMembers: rec.Budget.MaxParallelMembers,
 		}
 	}
 

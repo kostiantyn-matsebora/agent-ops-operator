@@ -701,6 +701,12 @@ is the [AgentCapability spec page](crds/agent-capability.md)'s.
 - **It may declare its own `repositories`, `agentFile` and `workingDir`.** A
   non-empty list REPLACES the profile's, never merges — see
   [AgentProfile](#agentprofile).
+- **`maxTurnsPerRun` bounds one run.** A run is one signal or one message, so a
+  conversation a person keeps answering gets a fresh count each time. It is a
+  hard ceiling: the run stops, fails and says why. The conversation snapshots
+  it as `spec.turnLimit`, and a coordinator's member takes the lower of it and
+  `limits.maxMemberTurns`. It differs from the profile's `maxTurns`, which only
+  some runtimes honour.
 - **`Ready` reports whether every reference it names resolves.**
 - **Precedence and snapshots are the Pipeline's.** The conversation freezes the
   resolved runtime, account and claims at creation.
@@ -1677,8 +1683,22 @@ levels.**
 | `maxAgents` | agents this conversation may invoke over its lifetime | the `invoke` verb, before creating another member |
 | `maxTurns` | this conversation's own completed runs | after each of its own runs is recorded |
 | `deadline` | this conversation's age | the reconciler, on a requeue at the deadline |
+| `maxMemberTurns` | model turns one member may take for one task it is handed | the member's runtime, mid-run |
+| `maxParallelMembers` | members working at once | the `invoke` verb, before creating or re-tasking an idle member |
 
-Past any limit the manager closes that conversation `budget-exceeded`, closes
+**A limit left unset is unlimited.** The chart-rendered Coordinator states
+`maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 10`, `maxParallelMembers: 5`
+and `deadline: 2h` by default
+(`coordinator.limits`). A hand-written Coordinator carries only what it states.
+
+`maxMemberTurns` and `maxParallelMembers` are not like the first three.
+Neither closes the conversation.
+
+- **`maxMemberTurns`** is snapshotted onto each member as `spec.turnLimit`. It reaches the runtime as the work unit's `turnLimit` and fails that one run.
+- **`maxParallelMembers`** refuses an `invoke` with a retryable 409. It counts only members with work pending or running.
+- **Enforcement.** The pi, claude, claude-cli and ollama runtimes enforce `turnLimit`. The copilot runtime cannot and logs that it did not.
+
+Past `maxAgents`, `maxTurns` or `deadline` the manager closes that conversation `budget-exceeded`, closes
 every live member with it (same reason, recursively), and calls `escalate`
 with a manager-written digest — never a separate close, since `escalate`
 already performs one of the two outcomes above.

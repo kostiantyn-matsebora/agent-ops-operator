@@ -211,12 +211,47 @@ spec:
                     format: int32
                     minimum: 1
                     type: integer
+                  maxMemberTurns:
+                    description: |-
+                      MaxMemberTurns: the ceiling on the model turns ONE member may take for
+                      ONE task this Coordinator's conversation hands it. A member's run stops
+                      there and reports what it had, as a failed run. A member's own profile
+                      `maxTurns` still applies when lower.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxParallelMembers:
+                    description: |-
+                      MaxParallelMembers: the ceiling on how many members may be working at
+                      once for this Coordinator's conversation. An `invoke` past it is refused
+                      with a retryable error, and the conversation stays open. Re-tasking a
+                      member that is already working is not a new member and is never refused.
+                    format: int32
+                    minimum: 1
+                    type: integer
                   maxTurns:
                     description: 'MaxTurns: the ceiling on `status.budget.turns`.'
                     format: int32
                     minimum: 1
                     type: integer
                 type: object
+              maxTurnsPerRun:
+                description: |-
+                  MaxTurnsPerRun is the ceiling on the model turns of ONE run of this
+                  capability's conversations. A run is one signal or one message: a
+                  conversation that a person keeps answering gets a fresh count each time.
+
+                  A HARD ceiling, unlike `AgentProfile.spec.maxTurns`, which only runtimes
+                  that honour it enforce. A run that reaches it stops and is reported
+                  failed, saying so. Absent means the manager imposes none.
+
+                  The CONVERSATION snapshots it at creation as `spec.turnLimit`, so editing
+                  this field re-wires only conversations created afterwards. On a
+                  Coordinator's member, a Coordinator's `limits.maxMemberTurns` also
+                  applies, and the lower of the two wins.
+                format: int32
+                minimum: 1
+                type: integer
               mcpConfigs:
                 description: |-
                   MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers,

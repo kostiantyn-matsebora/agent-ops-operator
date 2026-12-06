@@ -93,6 +93,21 @@ type AgentCapabilitySpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	WorkingDir string `json:"workingDir,omitempty"`
+	// MaxTurnsPerRun is the ceiling on the model turns of ONE run of this
+	// capability's conversations. A run is one signal or one message: a
+	// conversation that a person keeps answering gets a fresh count each time.
+	//
+	// A HARD ceiling, unlike `AgentProfile.spec.maxTurns`, which only runtimes
+	// that honour it enforce. A run that reaches it stops and is reported
+	// failed, saying so. Absent means the manager imposes none.
+	//
+	// The CONVERSATION snapshots it at creation as `spec.turnLimit`, so editing
+	// this field re-wires only conversations created afterwards. On a
+	// Coordinator's member, a Coordinator's `limits.maxMemberTurns` also
+	// applies, and the lower of the two wins.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxTurnsPerRun int32 `json:"maxTurnsPerRun,omitempty"`
 }
 
 // ProfileName returns the referenced profile's name, or empty when this

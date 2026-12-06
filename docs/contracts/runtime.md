@@ -70,14 +70,16 @@ Long-polls for this conversation's next work unit.
 | `threadId` | `string` |  | The bound channel's thread id, present only for a conversation bound to exactly one channel. |
 | `runtimeContextId` | `string` |  | The runtime's OWN handle for this conversation's accumulated context, echoed back from the last run. |
 | `resumeSessionId` | `string` |  | The former name of `runtimeContextId`, sent alongside it for ONE release so a runtime image can be upgraded independently of the manager. |
-| `promptFile` | `string` |  | A repo-relative path to render, when the profile supplies its own prompt file. |
+| `promptFile` | `string` |  | A path under WORKSPACE to render, when the profile supplies its own prompt file. |
 | `promptText` | `string` |  | The fully rendered prompt, when the manager rendered it from a built-in template. |
 | `promptVars` | `map[string]string` |  | The set of template variables rendered into `promptFile`. |
 | `agent` | `string` |  | The agent definition's name, for the runtime to resolve from the checked-out repository. |
+| `agentFile` | `string` |  | The resolved agent file's absolute path under /workspace (multi-repo-workspace), exclusive with Agent — a runtime picks whichever one of the two is set. |
 | `systemPrompt` | `string` |  | Inline role text the runtime APPENDS to the agent's system prompt. |
 | `allowedTools` | `string` |  | The wiring's half of the tool allowlist, comma-separated. |
 | `toolsMode` | `string` |  | "merge" or "overwrite", directing how `allowedTools` composes with the agent definition's own declared tools. |
 | `maxTurns` | `integer` |  | The profile's turn budget for this run, when set. |
+| `turnLimit` | `integer` |  | A HARD ceiling on the model turns of this run, set only when the manager imposes one (a coordinator's `limits.maxMemberTurns`). |
 
 <!-- /generated -->
 

@@ -62,7 +62,11 @@ COPY package.json package-lock.json /srv/
 # registry, no extra file to commit. Re-check each range before ever bumping
 # npm past this pin, since a new npm version may resolve a different
 # transitive version, and re-verify against a Trivy scan that the CVE each
-# entry exists for stays fixed.
+# entry exists for stays fixed. `tar` is the exception to "same-major": its
+# 2026 advisories are fixed only from 8.0.x, so it is vendored at 8.1.3
+# (no dependencies of its own, node >=22), beyond npm's ^7 range. It goes
+# LAST in the loop: `npm pack` runs on npm's own tar, so replacing it first
+# breaks every later `npm pack`.
 # THEN drop the CLI's bundled foundry-local-sdk: a Windows/macOS local-model
 # host this Linux pod can never use, whose vendored adm-zip is the one finding
 # npm cannot reach (it sits inside the platform package, not in the lockfile).

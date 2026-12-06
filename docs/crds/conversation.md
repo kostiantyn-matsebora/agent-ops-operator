@@ -64,6 +64,7 @@ spec:
   toolsets:                                 # toolsets / MCPConfigs are the originating Pipeline's tooling bindings, …
     refs:
     - name: <name>
+  turnLimit: 1                              # the ceiling on the model turns ONE run of this conversation may take
   workingDir: <workingDir>                  # the RESOLVED working directory, naming an entry in Repositories, …
   workspaceClaimName: <workspaceClaimName>  # the resolved workspace claim, materialized at creation exactly as …
 ```
@@ -135,6 +136,7 @@ spec:
 | `toolsets.refs` | `[]object` | **yes** | Applied in order: tool lists concatenate with dedup, the first occurrence keeping its position. |
 | `toolsets.refs[].name` | `string` | **yes** | Name of the referenced object. |
 | `toolsets.mode` | `string` |  | Mode composes this binding's tools with the agent definition's: merge unions them (the agent keeps what it declared, the wiring adds), overwrite passes the wiring's alone (the agent's declaration does not apply to this route). One of `merge`, `overwrite`. Defaults to `merge`. |
+| `turnLimit` | `integer` |  | The ceiling on the model turns ONE run of this conversation may take. |
 | `workingDir` | `string` |  | The RESOLVED working directory, naming an entry in Repositories, snapshotted alongside it. |
 | `workspaceClaimName` | `string` |  | The resolved workspace claim, materialized at creation exactly as ContextClaimName is — never hand-set, empty means ephemeral. |
 

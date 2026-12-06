@@ -38,6 +38,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 		CausedBy:              &state.Provenance{Parent: "parent-conv", Entry: "agent-a"},
 		CoordinatorRef:        "coord-1",
 		EscalationChannelRefs: []state.Ref{"esc-chan"},
+		TurnLimit:             12,
 		ChannelRefs:           []state.Ref{"chan-a", "chan-b"},
 		ProfileRef:            "profile-1",
 		PipelineRef:           "pipeline-1",
@@ -95,6 +96,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 		ClosedAt:          tick(5),
 		Budget: &state.ConversationBudget{
 			MaxAgents: 3, MaxTurns: 10, Deadline: tick(6), AgentsInvoked: 1, Turns: 2,
+			MaxMemberTurns: 25, MaxParallelMembers: 2,
 		},
 		EscalatedAt:             tick(7),
 		EscalationMessage:       "please help",

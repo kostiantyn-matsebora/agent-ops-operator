@@ -790,6 +790,7 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		conv.Repositories = dispatch.RepositoriesOf(repos.Repositories)
 		conv.AgentFile = dispatch.AgentFileOf(repos.AgentFile)
 		conv.WorkingDir = repos.WorkingDir
+		conv.TurnLimit = capability.MaxTurnsPerRun
 		// Provenance, written once at creation like the bindings above it and
 		// read for the same reasons they are not: attribution and reuse
 		// scoping, never to resolve wiring. An addressed command is the one

@@ -132,6 +132,13 @@ The runtime logs the turns a route asked for, but enforces none of them. A
 run is bounded by `PI_RUN_TIMEOUT_S` (default an hour) and the pod's idle TTL
 instead.
 
+**One ceiling is enforced: `turnLimit`.** A coordinator's `limits.maxMemberTurns`
+reaches a member's run as the work unit's `turnLimit`.
+
+- pi stops the run when it has used that many model turns and still wants to call a tool.
+- The run is reported `failed`. It says it stopped at the limit and carries what the agent had said so far.
+- A run that answers on its last turn is a success.
+
 ## Reading the checkout's `.claude/`
 
 With `pi.piCode` on, pi loads a repository's CLAUDE.md and its imports,
