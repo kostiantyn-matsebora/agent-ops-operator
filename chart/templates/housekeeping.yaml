@@ -96,10 +96,12 @@ spec:
                   value: /reclaim/workspace
                 {{- end }}
                 {{- if $mountContext }}
-                # claude-code keys transcripts by session id under the shared
-                # projects directory; /data/context is mounted with no subPath.
+                # claude-code keys transcripts by session id under one directory
+                # per working directory (-workspace, or -workspace-<repo> when a
+                # workingDir picks one). The sweep scans every such directory
+                # under the projects root. /data/context has no subPath.
                 - name: SESSIONS_ROOT
-                  value: /reclaim/context/.claude/projects/-workspace
+                  value: /reclaim/context/.claude/projects
                 {{- end }}
               {{- if or $mountWs $mountContext }}
               volumeMounts:

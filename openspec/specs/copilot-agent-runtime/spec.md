@@ -18,12 +18,17 @@ The image SHALL stay generic by construction — generic shell utilities, and gi
 
 #### Scenario: The contract is honoured end to end
 - **WHEN** the copilot runtime receives a work unit
-- **THEN** it executes it against the checkout, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
+- **THEN** it executes it against the workspace, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
 - **AND** the manager handles the report with no runtime-specific branch
 
 #### Scenario: No domain tooling is baked in
-- **WHEN** an agent on this runtime needs to reach a system outside its checkout
+- **WHEN** an agent on this runtime needs to reach a system outside its workspace
 - **THEN** it reaches it through MCP servers its Pipeline binds, not through a CLI shipped in the image
+
+#### Scenario: The runtime does not clone
+
+- **WHEN** a runtime pod starts
+- **THEN** the copilot runtime finds `/workspace` already populated and performs no clone and reads no `GIT_*` variable
 
 ### Requirement: The context handle is minted by the runtime and stays opaque
 The runtime SHALL supply the vendor session identifier itself rather than discovering one after the fact. On a unit carrying no `runtimeContextId` it SHALL generate an identifier, create the vendor session under it, and report it on `/work/done` with `continuity: new`. On a unit carrying one it SHALL resume that session and report `continuity: continued`. The handle it reports SHALL be the one that now exists — latest-wins, the rule the manager applies when storing it.

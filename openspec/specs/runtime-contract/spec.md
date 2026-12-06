@@ -57,7 +57,7 @@ The manager's provisions SHALL include at least:
 | context restoration | where the deployment checkpoints context, durable context is restored before the first `GET /work` answers |
 | checkpoint ordering | the context is checkpointed before `POST /work/done` reaches the manager, so a recorded handle always names persisted context |
 | start-deadline reaping | a pod that never starts is reaped at a deadline, freeing its admission slot |
-| environment | every variable in the environment table, and the git credentials for the profile's repository |
+| environment | every variable in the environment table |
 
 The runtime's obligations SHALL include at least: long-poll
 `GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`, execute the
