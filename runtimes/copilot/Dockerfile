@@ -62,7 +62,9 @@ COPY package.json package-lock.json /srv/
 # registry, no extra file to commit. Re-check each range before ever bumping
 # npm past this pin, since a new npm version may resolve a different
 # transitive version, and re-verify against a Trivy scan that the CVE each
-# entry exists for stays fixed.
+# entry exists for stays fixed. `tar` is the exception to "same-major": its
+# 2026 advisories are fixed only from 8.0.x, so it is vendored at 8.1.3
+# (no dependencies of its own, node >=22), beyond npm's ^7 range.
 # THEN drop the CLI's bundled foundry-local-sdk: a Windows/macOS local-model
 # host this Linux pod can never use, whose vendored adm-zip is the one finding
 # npm cannot reach (it sits inside the platform package, not in the lockfile).
@@ -76,7 +78,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
     rm -rf /srv/node_modules/@github/copilot-linux-*/foundry-local-sdk && \
     NPM_ROOT="$(npm root -g)/npm/node_modules" && \
     cd /tmp && \
-    for entry in brace-expansion@5.0.12 undici@6.29.1 tar@7.5.22 ip-address@10.7.2; do \
+    for entry in brace-expansion@5.0.12 undici@6.29.1 tar@8.1.3 ip-address@10.7.2; do \
       pkg="$(echo "$entry" | cut -d@ -f1)" && \
       tgz="$(npm pack --silent "$entry")" && \
       rm -rf "$NPM_ROOT/$pkg" && tar xzf "$tgz" && mv package "$NPM_ROOT/$pkg" && \
