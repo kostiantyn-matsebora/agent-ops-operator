@@ -30,7 +30,7 @@ spec:
   prompt: <prompt>              # prompt / ReplyPrompt are repo-relative template paths (job-style lanes)
   replyPrompt: <replyPrompt>    # replyPrompt wraps a follow-up in an existing conversation, where …
   repositories:                 # repositories lists every repository this agent's workspace checks out
-  - name: <name>
+  - name: name
     url: <url>
   repository:                   # the single-repository shorthand for Repositories below — resolving as …
     auth:

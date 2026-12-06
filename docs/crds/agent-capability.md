@@ -46,7 +46,7 @@ spec:
   profileRef:                               # the agent this capability answers as
     name: <name>
   repositories:                             # repositories lists every repository this capability's conversations …
-  - name: <name>
+  - name: name
     url: <url>
   runtimeRef:                               # runtimeRef selects the AgentRuntime executing this capability's …
     name: <name>

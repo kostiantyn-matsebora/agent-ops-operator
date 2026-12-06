@@ -122,7 +122,7 @@ metadata:
 spec:
   outputFormat: blocks   # blocks | none
   repositories:
-  - name: <name>
+  - name: name
     url: <url>
     ref: main
     auth:

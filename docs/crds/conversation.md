@@ -49,7 +49,7 @@ spec:
   pipelineRef:                              # pipelineRef names the Pipeline that ORIGINATED this conversation
     name: <name>
   repositories:                             # the RESOLVED repository list this conversation's workspace checks out, …
-  - name: <name>
+  - name: name
     url: <url>
   runtimeRef:                               # runtimeRef / ServiceAccountName are the originating Pipeline's …
     name: <name>
