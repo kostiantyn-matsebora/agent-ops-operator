@@ -10,7 +10,7 @@ TBD - created by archiving change ollama-runtime. Update Purpose after archive.
 `runtime-ollama` SHALL implement the work contract in full: long-poll
 `GET $CONTROL_URL/work`, execute the returned unit, stream progress to stdout,
 `POST $CONTROL_URL/work/done`, and exit 0 after `RUNTIME_IDLE_TTL_M` minutes
-without work. It SHALL check out the profile's repository at `/data/workspace`
+without work. It SHALL check out the profile's repository at `/workspace` (moved from the former `/data/workspace`)
 when one is configured, exactly as the reference runtime does.
 
 The agent loop, tool dispatch, transcript and context handle SHALL be owned by

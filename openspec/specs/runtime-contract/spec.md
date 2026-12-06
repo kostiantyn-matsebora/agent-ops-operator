@@ -66,12 +66,14 @@ directs, report on `POST $CONTROL_URL/work/done` within the bounds, and exit
 `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
 
 **Repository checkout is the RUNTIME's obligation.** The manager provides
-`REPO_URL`, `REPO_REF` and the git credentials. It never checks the
-repository out itself.
+the repository list in the init manifest (`WORKSPACE_REPOS`, plus one
+`REPO_CRED_<n>` per credentialed repository) and the former single-repository
+variables are removed. The workspace-sync init container alone reads them. It
+never checks the repository out itself.
 
 #### Scenario: The checkout obligation is looked up
 
-- **WHEN** a reader asks which party puts the repository at `/data/workspace`
+- **WHEN** a reader asks which party puts the repository at `/workspace` (moved from the former `/data/workspace`)
 - **THEN** the specification names the runtime as the party that clones it
 - **AND** no page claims the manager checks the repository out
 
@@ -129,11 +131,11 @@ variables, each conditional one naming its condition:
 
 | Kind | Variables |
 |---|---|
-| always present | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `REPO_URL`, `REPO_REF`, `RUNTIME_IDLE_TTL_M`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
-| conditional | `GIT_AUTH_TYPE` with `GIT_SSH_KEY` (profile declares ssh repository auth), `GIT_AUTH_TYPE` with `GIT_TOKEN` (profile declares https repository auth), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
+| always present | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `RUNTIME_IDLE_TTL_M`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
+| conditional | `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
 
 The filesystem contract SHALL be stated: the repository checkout lives at
-`/data/workspace` and that path never moves, `$HOME` points at the live
+`/workspace` (moved from the former `/data/workspace`, with no migration), `$HOME` points at the live
 context mount, and the composed MCP configuration is read from the path
 `MCP_CONFIG` names.
 

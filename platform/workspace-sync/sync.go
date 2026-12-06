@@ -157,12 +157,16 @@ func moveTreeInto(src, dest string) error {
 	return nil
 }
 
+// gitBinary is git's fixed install path in the image, so the command never
+// resolves through a PATH an environment could have made writeable.
+const gitBinary = "/usr/bin/git"
+
 // runGit runs one git command with its own environment, returning combined
 // output for the caller to fold into an error (git's own practice of
 // writing progress to stderr even on success means output alone is not a
 // success/failure signal).
 func runGit(ctx context.Context, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, gitBinary, args...)
 	cmd.Env = env
 	var buf bytes.Buffer
 	cmd.Stdout = &buf

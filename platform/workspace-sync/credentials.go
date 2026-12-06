@@ -51,7 +51,10 @@ func gitEnvFor(idx int, repo RepoEntry, creds map[int]string) (credentialFiles, 
 	base := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	switch repo.Auth.Type {
 	case "":
-		return credentialFiles{env: base, cleanup: func() {}}, nil
+		return credentialFiles{env: base, cleanup: func() {
+			// Nothing to clean up: no credential file was written for an
+			// unauthenticated clone.
+		}}, nil
 	case "https":
 		token, ok := creds[idx]
 		if !ok || token == "" {

@@ -30,7 +30,7 @@ ARG APT_REFRESH=unset
 RUN echo "apt refresh: ${APT_REFRESH}" && \
     apt-get update -qq && \
     apt-get upgrade -y -qq && \
-    apt-get install -y -qq --no-install-recommends git ca-certificates openssh-client && \
+    apt-get install -y -qq --no-install-recommends ca-certificates git openssh-client && \
     rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/workspace-sync /workspace-sync
 # Runs as an ordinary unprivileged user — this container writes only under

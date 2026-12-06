@@ -13,7 +13,7 @@ The project SHALL ship a fifth reference `AgentRuntime` image, `runtime-pi`, dri
 It SHALL implement the work contract unchanged:
 
 - long-poll `GET $CONTROL_URL/work`
-- execute the returned unit against the checkout at `/data/workspace`
+- execute the returned unit against the checkout at `/workspace` (moved from the former `/data/workspace`)
 - stream a human-readable transcript to stdout
 - `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`
 - exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work
