@@ -270,8 +270,25 @@ jobs:
             --mode "$MODE" --approver "${APPROVER:-the label}" \
             --out "$RUNNER_TEMP/dispatch/threads.json"
           if [ "$MODE" = "all" ]; then
+            # THE COMPONENT LIST COMES FROM THE PULL REQUEST'S TREE, never the
+            # default branch's. This job runs the BASE branch's programs, so
+            # `components.sh` run in place names only components that already
+            # landed: a component the PR ADDS had its SonarCloud project
+            # skipped, its gate failed, and the summary said "0 open issues".
+            # The tree is extracted as DATA and the BASE script is copied into
+            # it, so nothing the PR wrote is executed.
+            components=()
+            if [ -n "$HEAD" ] && git fetch --depth=1 -q origin "$HEAD" 2>/dev/null; then
+              rm -rf "$RUNNER_TEMP/head"; mkdir -p "$RUNNER_TEMP/head/.github"
+              git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/head"
+              cp .github/components.sh "$RUNNER_TEMP/head/.github/components.sh"
+              if "$RUNNER_TEMP/head/.github/components.sh" images > "$RUNNER_TEMP/dispatch/components.json"; then
+                components=(--components "$RUNNER_TEMP/dispatch/components.json")
+              fi
+            fi
             python3 .github/scripts/sonar-issues.py \
               --organization "$SONAR_ORG" --pr "${{ needs.gate.outputs.pr }}" --head "$HEAD" \
+              "${components[@]}" \
               --out "$RUNNER_TEMP/dispatch/sonar.json"
             # THE THIRD SOURCE: what is red on the head. Under the label only,
             # because a per-thread dispatch acts on the threads a person named.

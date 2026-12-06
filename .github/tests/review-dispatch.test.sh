@@ -154,6 +154,11 @@ assert_contains "$collect" "failed-checks.py"
 assert_contains "$collect" "threads + sonar_issues + check_items"
 assert_contains "$collect" 'if [ "$MODE" = "all" ]'
 
+it "the analysis is read for the components of the pull request's TREE, not the default branch's"
+assert_contains "$collect" 'git archive FETCH_HEAD'
+assert_contains "$collect" 'cp .github/components.sh "$RUNNER_TEMP/head/.github/components.sh"'
+assert_contains "$collect" '--components "$RUNNER_TEMP/dispatch/components.json"'
+
 it "the landing program is handed the checks, so its summary can account for them"
 assert_contains "$(py 'print(d["jobs"]["land"]["steps"][-1]["run"])')" "--checks"
 
