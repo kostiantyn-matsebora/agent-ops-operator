@@ -87,6 +87,7 @@ func timeWire(t *time.Time) *metav1.Time {
 func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.ConversationSpec {
 	spec := agentopsv1alpha1.ConversationSpec{
 		EscalationChannelRefs: refs(r.EscalationChannelRefs),
+		TurnLimit:             r.TurnLimit,
 		ChannelRefs:           refs(r.ChannelRefs),
 		ProfileRef:            agentopsv1alpha1.ObjectRef{Name: r.ProfileRef},
 		PipelineRef:           ref(r.PipelineRef),
@@ -167,6 +168,7 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 	if r.Budget != nil {
 		st.Budget = &agentopsv1alpha1.ConversationBudget{
 			MaxAgents: r.Budget.MaxAgents, MaxTurns: r.Budget.MaxTurns,
+			MaxMemberTurns: r.Budget.MaxMemberTurns, MaxParallelMembers: r.Budget.MaxParallelMembers,
 			Deadline: timeWire(r.Budget.Deadline), AgentsInvoked: r.Budget.AgentsInvoked, Turns: r.Budget.Turns,
 		}
 	}

@@ -346,6 +346,13 @@ type ConversationSpec struct {
 	// snapshotted into status.
 	// +optional
 	EscalationChannelRefs []ObjectRef `json:"escalationChannelRefs,omitempty"`
+	// TurnLimit is the ceiling on the model turns ONE run of this conversation
+	// may take. Set at creation on a coordinator's MEMBER, from the
+	// Coordinator's `limits.maxMemberTurns` as snapshotted into its parent's
+	// budget, and never edited after. Zero means unset: only the profile's own
+	// `maxTurns` applies.
+	// +optional
+	TurnLimit int32 `json:"turnLimit,omitempty"`
 	// ChannelRefs — every listed channel mirrors the whole conversation (own
 	// thread per channel, replies and acks fanned out). Empty = chat-less
 	// (HTTP-only / shadow). For a Coordinator-rooted conversation this is
@@ -923,6 +930,14 @@ type ConversationBudget struct {
 	// MaxTurns ceilings Turns.
 	// +optional
 	MaxTurns int32 `json:"maxTurns,omitempty"`
+	// MaxMemberTurns is the per-task turn ceiling every member this
+	// conversation invokes carries as its own `turnLimit`. Zero means unset.
+	// +optional
+	MaxMemberTurns int32 `json:"maxMemberTurns,omitempty"`
+	// MaxParallelMembers ceilings how many members may be working at once.
+	// Zero means unset.
+	// +optional
+	MaxParallelMembers int32 `json:"maxParallelMembers,omitempty"`
 	// Deadline is the ABSOLUTE instant after which this conversation is
 	// closed `budget-exceeded` — the Coordinator's relative `limits.deadline`
 	// resolved against this conversation's own creation time, once, at

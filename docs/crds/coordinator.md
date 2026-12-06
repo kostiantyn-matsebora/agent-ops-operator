@@ -32,7 +32,10 @@ spec:
   limits:                                   # limits bounds this Coordinator's own conversation tree
     deadline: <deadline>
     maxAgents: 1
+    maxMemberTurns: 1
+    maxParallelMembers: 1
     maxTurns: 1
+  maxTurnsPerRun: 1                         # the ceiling on the model turns of ONE run of this capability's …
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
     - name: <name>
@@ -88,7 +91,10 @@ carries one.
 | `limits` | `object` |  | Limits bounds this Coordinator's own conversation tree. |
 | `limits.deadline` | `string` |  | How long after creation this Coordinator's own conversation may run before it is closed `budget-exceeded`. |
 | `limits.maxAgents` | `integer` |  | The ceiling on how many agents this Coordinator's own conversation may invoke over its lifetime (`status.budget.agentsInvoked`). |
+| `limits.maxMemberTurns` | `integer` |  | The ceiling on the model turns ONE member may take for ONE task this Coordinator's conversation hands it. |
+| `limits.maxParallelMembers` | `integer` |  | The ceiling on how many members may be working at once for this Coordinator's conversation. |
 | `limits.maxTurns` | `integer` |  | The ceiling on `status.budget.turns`. |
+| `maxTurnsPerRun` | `integer` |  | The ceiling on the model turns of ONE run of this capability's conversations. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |
 | `mcpConfigs.refs[].name` | `string` | **yes** | Name of the referenced object. |

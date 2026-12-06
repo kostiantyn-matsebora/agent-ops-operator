@@ -210,6 +210,7 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 		ServiceAccountName: snap.ServiceAccountName,
 		ContextClaimName:   snap.ContextClaimName,
 		WorkspaceClaimName: snap.WorkspaceClaimName,
+		TurnLimit:          capability.MaxTurnsPerRun,
 		Signal: &state.SignalProvenance{
 			SourceRef: sourceName,
 			Labels:    sig.Labels,

@@ -363,6 +363,9 @@ async function runCopilot(unit) {
   // maxTurns bounds a claude run; Copilot's nearest control is a credit budget,
   // not a turn count. Logged, never faked as enforced.
   if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; ${MAX_AI_CREDITS ? `maxAiCredits=${MAX_AI_CREDITS}` : 'no credit cap'}, run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
+  // The manager's hard turn ceiling has no Copilot equivalent either, so it is
+  // said out loud rather than silently ignored.
+  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} requested (NOT enforced: Copilot exposes no turn count; run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
 
   let c;
   try {

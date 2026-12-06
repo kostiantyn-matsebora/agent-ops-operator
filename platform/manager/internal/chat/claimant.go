@@ -113,6 +113,8 @@ func (c coordinatorClaimant) SnapshotBudget() *state.ConversationBudget {
 	if limits := c.Spec.Limits; limits != nil {
 		budget.MaxAgents = limits.MaxAgents
 		budget.MaxTurns = limits.MaxTurns
+		budget.MaxMemberTurns = limits.MaxMemberTurns
+		budget.MaxParallelMembers = limits.MaxParallelMembers
 		if limits.Deadline != nil {
 			at := time.Now().Add(limits.Deadline.Duration)
 			budget.Deadline = &at
