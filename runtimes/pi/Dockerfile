@@ -69,7 +69,9 @@ COPY package.json package-lock.json /srv/
 # transitive version, and re-verify against a Trivy scan that the CVE each
 # entry exists for stays fixed. `tar` is the exception to "same-major": its
 # 2026 advisories are fixed only from 8.0.x, so it is vendored at 8.1.3
-# (no dependencies of its own, node >=22), beyond npm's ^7 range.
+# (no dependencies of its own, node >=22), beyond npm's ^7 range. It goes
+# LAST in the loop: `npm pack` runs on npm's own tar, so replacing it first
+# breaks every later `npm pack`.
 #
 # --ignore-scripts: verified against this lockfile that the two packages
 # carrying an install script (`@google/genai`'s `preinstall`, a literal
@@ -81,7 +83,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
     npm ci --omit=dev --no-audit --no-fund --ignore-scripts && \
     NPM_ROOT="$(npm root -g)/npm/node_modules" && \
     cd /tmp && \
-    for entry in brace-expansion@5.0.12 undici@6.29.1 tar@8.1.3 ip-address@10.7.2; do \
+    for entry in brace-expansion@5.0.12 undici@6.29.1 ip-address@10.7.2 tar@8.1.3; do \
       pkg="$(echo "$entry" | cut -d@ -f1)" && \
       tgz="$(npm pack --silent "$entry")" && \
       rm -rf "$NPM_ROOT/$pkg" && tar xzf "$tgz" && mv package "$NPM_ROOT/$pkg" && \
