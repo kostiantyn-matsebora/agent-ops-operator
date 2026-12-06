@@ -297,7 +297,7 @@ spec:
                         secretRef:
                           description: |-
                             SecretRef points to a Secret holding either key `sshKey` (type=ssh,
-                            private deploy key) or key `token` (type=https, PAT; optional `username`).
+                            private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
                           properties:
                             name:
                               description: Name of the referenced object.
@@ -357,7 +357,7 @@ spec:
                 x-kubernetes-list-type: map
               repository:
                 description: |-
-                  Repository is the single-repository shorthand for Repositories below
+                  Repository is the single-repository shorthand for Repositories above
                   — resolving as a one-entry list named `default`, inert since there
                   is only one entry (multi-repo-workspace).
 
@@ -378,7 +378,7 @@ spec:
                       secretRef:
                         description: |-
                           SecretRef points to a Secret holding either key `sshKey` (type=ssh,
-                          private deploy key) or key `token` (type=https, PAT; optional `username`).
+                          private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
                         properties:
                           name:
                             description: Name of the referenced object.

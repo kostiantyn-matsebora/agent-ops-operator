@@ -29,7 +29,7 @@ const (
 type RepoAuth struct {
 	Type RepoAuthType `json:"type"`
 	// SecretRef points to a Secret holding either key `sshKey` (type=ssh,
-	// private deploy key) or key `token` (type=https, PAT; optional `username`).
+	// private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
 	SecretRef ObjectRef `json:"secretRef"`
 }
 
@@ -131,7 +131,7 @@ type AgentFileRef struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.repository) && has(self.repositories))",message="repository and repositories are mutually exclusive: repository is the deprecated one-entry shorthand repositories replaces"
 // +kubebuilder:validation:XValidation:rule="!(has(self.agent) && has(self.agentFile))",message="agent and agentFile are mutually exclusive: agent is the conventional single-repository name form, agentFile names a file by location"
 type AgentProfileSpec struct {
-	// Repository is the single-repository shorthand for Repositories below
+	// Repository is the single-repository shorthand for Repositories above
 	// — resolving as a one-entry list named `default`, inert since there
 	// is only one entry (multi-repo-workspace).
 	//

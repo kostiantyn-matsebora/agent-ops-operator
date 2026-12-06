@@ -13,14 +13,15 @@ The project SHALL ship a fifth reference `AgentRuntime` image, `runtime-pi`, dri
 It SHALL implement the work contract unchanged:
 
 - long-poll `GET $CONTROL_URL/work`
-- execute the returned unit against the checkout at `/workspace` (moved from the former `/data/workspace`)
+- execute the returned unit in the populated workspace at `/workspace`, starting in `START_DIR` when set
+- clone nothing and read no git credential, since the init container owns cloning
 - stream a human-readable transcript to stdout
 - `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`
 - exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work
 
 No CRD field, manager behaviour, `Pipeline`, `AgentProfile` or `MCPToolset` SHALL need to change for a conversation to run on it. `Pipeline.spec.runtimeRef` SHALL be the entire switch between vendors.
 
-The image SHALL stay generic by construction: the repository checkout it owns, generic shell utilities and the MCP extension it needs, and no domain tooling. What an agent may reach is wiring.
+The image SHALL stay generic by construction: the workspace it is handed, generic shell utilities and the MCP extension it needs, and no domain tooling. What an agent may reach is wiring.
 
 The runtime SHALL conform to the version of `docs/contracts/runtime.md` its page claims, walked item by item against the numbered conformance checklist.
 

@@ -32,7 +32,7 @@ spec:
   repositories:                 # repositories lists every repository this agent's workspace checks out
   - name: name
     url: <url>
-  repository:                   # the single-repository shorthand for Repositories below — resolving as …
+  repository:                   # the single-repository shorthand for Repositories above — resolving as …
     auth:
       secretRef:
         name: <name>
@@ -75,14 +75,14 @@ spec:
 | `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
 | `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
 | `repositories[].auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
-| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, PAT. |
+| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, a PAT, with an optional `username`) |
 | `repositories[].auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
 | `repositories[].auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
 | `repositories[].keepGit` | `boolean` |  | KeepGit keeps the `.git` directory after the clone. Defaults to `true`. |
 | `repositories[].ref` | `string` |  | Branch, tag or commit to check out. Defaults to `main`. |
-| `repository` | `object` |  | The single-repository shorthand for Repositories below — resolving as a one-entry list named `default`, inert since there is only one entry (multi-repo-workspace). |
+| `repository` | `object` |  | The single-repository shorthand for Repositories above — resolving as a one-entry list named `default`, inert since there is only one entry (multi-repo-workspace). |
 | `repository.auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
-| `repository.auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, PAT. |
+| `repository.auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, a PAT, with an optional `username`) |
 | `repository.auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
 | `repository.auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
 | `repository.ref` | `string` |  | Branch or ref to check out. Defaults to `main`. |

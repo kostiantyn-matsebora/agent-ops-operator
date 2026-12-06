@@ -31,8 +31,8 @@
 - A new `/control-plane/*` HTTP surface on the manager, guarded by its own
   `controlPlaneAuth` token, for operational configuration going forward. It
   ships with one disposable placeholder CRD, `ControlPlaneProbe`, proving the
-  surface end to end — see [contracts](contracts.md#the-control-plane-contract)
-  and [concepts](concepts.md#controlplaneprobe).
+  surface end to end — see [contracts](../contracts.md#the-control-plane-contract)
+  and [concepts](../concepts.md#controlplaneprobe).
 - `SignalAdapter`/`ChannelAdapter` workloads carry `app.kubernetes.io/instance`
   (the CR name), on top of the unchanged `app.kubernetes.io/name`. Every
   instance of a given adapter kind used to render the same
@@ -40,14 +40,14 @@
   — a Cilium Hubble service map, Grafana, `kubectl get pods -l` — could not
   tell `cron` apart from `alertmanager`, or the console's own adapter from
   `telegram`.
-- The [signal adapter specification](contracts/signal-adapter.md) moves to
+- The [signal adapter specification](../contracts/signal-adapter.md) moves to
   2.2.0. It names the post-emit refractory window as the one carve-out from
   its no-dedup rule (`ADP-8`), and lists `signals/pulse` beside the other
   five shipped adapters. Additive — no adapter needs to change to stay
   conformant.
 - `chart/charts/claude-cli/`, a new optional bundle (off by default, like
   `ollama`/`copilot`) running today's spawn-per-unit `claude` CLI — see
-  [runtimes/claude-cli](runtimes/claude-cli.md).
+  [runtimes/claude-cli](../runtimes/claude-cli.md).
 
 ### Changed
 
@@ -58,7 +58,7 @@ drives `@anthropic-ai/claude-agent-sdk` in-process instead of spawning the
 It holds one vendor session open across a pod's work units. It re-opens
 that session only when the session-affecting configuration changes —
 system prompt, MCP servers, `maxTurns`, cwd, or agent. See
-[the runtime contract](contracts/runtime.md).
+[the runtime contract](../contracts/runtime.md).
 
 #### Upgrade
 
@@ -193,7 +193,7 @@ recurrence by comparing it against an open conversation's `conversationId`
 - A reopen is refused while another OPEN conversation already carries the
   same `conversationId` for that pipeline, naming the successor.
 
-See [the signal adapter specification](contracts/signal-adapter.md) (now
+See [the signal adapter specification](../contracts/signal-adapter.md) (now
 2.0.0) for the full shape.
 
 ### Upgrade

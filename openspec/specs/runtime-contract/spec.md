@@ -60,22 +60,22 @@ The manager's provisions SHALL include at least:
 | environment | every variable in the environment table, and the git credentials for the profile's repository |
 
 The runtime's obligations SHALL include at least: long-poll
-`GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`, clone the
-repository, execute the unit, compose the tool allowlist as `toolsMode`
+`GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`, execute the
+unit in the populated workspace, compose the tool allowlist as `toolsMode`
 directs, report on `POST $CONTROL_URL/work/done` within the bounds, and exit
 `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
 
-**Repository checkout is the RUNTIME's obligation.** The manager provides
-the repository list in the init manifest (`WORKSPACE_REPOS`, plus one
-`REPO_CRED_<n>` per credentialed repository) and the former single-repository
-variables are removed. The workspace-sync init container alone reads them. It
-never checks the repository out itself.
+**Repository checkout is neither party's obligation at run time.** An init
+container of the `workspace-sync` capability populates `/workspace`
+before the runtime starts. A runtime SHALL NOT clone, SHALL NOT read a git
+credential and SHALL NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*`
+variable.
 
 #### Scenario: The checkout obligation is looked up
 
-- **WHEN** a reader asks which party puts the repository at `/workspace` (moved from the former `/data/workspace`)
-- **THEN** the specification names the runtime as the party that clones it
-- **AND** no page claims the manager checks the repository out
+- **WHEN** a reader asks which party puts the repositories at `/workspace`
+- **THEN** the specification names the workspace-sync init container as the party that clones them
+- **AND** no page claims the runtime or the manager checks a repository out
 
 #### Scenario: A continuation is promised
 
@@ -131,10 +131,10 @@ variables, each conditional one naming its condition:
 
 | Kind | Variables |
 |---|---|
-| always present | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `RUNTIME_IDLE_TTL_M`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
-| conditional | `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
+| always present | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `WORKSPACE`, `RUNTIME_IDLE_TTL_M`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
+| conditional | `START_DIR` (the conversation's `workingDir` resolves, otherwise the runtime starts in `WORKSPACE`), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
 
-The filesystem contract SHALL be stated: the repository checkout lives at
+The filesystem contract SHALL be stated: the populated workspace lives at
 `/workspace` (moved from the former `/data/workspace`, with no migration), `$HOME` points at the live
 context mount, and the composed MCP configuration is read from the path
 `MCP_CONFIG` names.

@@ -6,11 +6,11 @@ The third reference runtime, driving GitHub Copilot through its SDK: its obligat
 ## Requirements
 
 ### Requirement: A third reference runtime implements the same work contract
-The project SHALL ship a third reference `AgentRuntime` image, `runtime-copilot`, driving GitHub Copilot through its SDK. It SHALL be a self-contained component under `runtimes/copilot/` with no dependency on any other module here, and SHALL implement the work contract unchanged: long-poll `GET $CONTROL_URL/work`, execute the returned unit against the checkout at `/workspace` (the mount path moved from the former `/data/workspace`, with no migration), stream a human-readable transcript to stdout, `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`, and exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
+The project SHALL ship a third reference `AgentRuntime` image, `runtime-copilot`, driving GitHub Copilot through its SDK. It SHALL be a self-contained component under `runtimes/copilot/` with no dependency on any other module here, and SHALL implement the work contract unchanged: long-poll `GET $CONTROL_URL/work`, execute the returned unit in the populated workspace at `/workspace` starting in `START_DIR` when set, stream a human-readable transcript to stdout, `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`, and exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
 
 No CRD field, manager behaviour, `Pipeline`, `AgentProfile` or `MCPToolset` SHALL need to change for a conversation to run on it. `Pipeline.spec.runtimeRef` SHALL be the entire switch between vendors.
 
-The image SHALL stay generic by construction — the repository checkout it owns plus generic shell utilities, and no domain tooling. What an agent may reach is wiring.
+The image SHALL stay generic by construction — generic shell utilities, and git only as the agent's own tool and never required by the contract, with no clone routine and no git credential, and no domain tooling. What an agent may reach is wiring.
 
 #### Scenario: The same wiring runs on any vendor
 - **WHEN** a `Pipeline`'s `runtimeRef` is pointed from a claude or ollama runtime at the copilot runtime, changing nothing else

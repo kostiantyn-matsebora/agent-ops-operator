@@ -525,6 +525,8 @@ type ConversationSpec struct {
 	// and the claim names above — a later edit to the originating profile
 	// or capability moves only conversations created afterwards
 	// (multi-repo-workspace). Empty means no checkout.
+	// +listType=map
+	// +listMapKey=name
 	// +optional
 	Repositories []RepositoryEntry `json:"repositories,omitempty"`
 	// AgentFile is the RESOLVED agent file location, snapshotted alongside

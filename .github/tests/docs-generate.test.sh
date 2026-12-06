@@ -225,6 +225,14 @@ assert "#" in example, f"no trailing comments: {example}"
 assert ";" not in example, f"a doc comment's semicolon reached the example: {example}"
 print("ok: crd-example emits the kind, the name, every top-level spec field and a comment per field")
 
+# A string field whose own pattern refuses an angle-bracket placeholder gets
+# the bare field name instead, when that name satisfies the pattern.
+dns = {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"}
+assert mod.placeholder(dns, "name") == "name", mod.placeholder(dns, "name")
+assert mod.placeholder({"type": "string"}, "name") == "<name>"
+assert mod.placeholder({"type": "string", "pattern": "^[0-9]+$"}, "name") == "<name>"
+print("ok: placeholder falls back to the bare field name only when the pattern takes it")
+
 table = mod.build_crd_fields(schemas, "Widget")
 assert table.splitlines()[0] == "| Field | Type | Required | Meaning |", table
 assert "| `pipelineRef` | `string` | **yes** |" in table, table

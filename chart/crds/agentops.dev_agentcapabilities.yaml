@@ -294,7 +294,7 @@ spec:
                         secretRef:
                           description: |-
                             SecretRef points to a Secret holding either key `sshKey` (type=ssh,
-                            private deploy key) or key `token` (type=https, PAT; optional `username`).
+                            private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
                           properties:
                             name:
                               description: Name of the referenced object.
