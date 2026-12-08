@@ -15,8 +15,8 @@ next:
 ---
 
 An `AgentProfile` is **everything about how an agent behaves** — its role, how
-it decides, what it must never do, the repository it works from, how long it may
-think, and what executes it.
+it decides, what it must never do, the repositories it works from, how long it
+may think, and what executes it.
 
 The system prompt is not a label. It is the whole of the agent's judgement, and
 it is the reason two profiles over one runtime are two different agents.
@@ -55,8 +55,12 @@ first.
 
 A profile is two declarations and one dependency:
 
-1. **The behaviour** — `systemPrompt` for inline role text, or `repository` plus
-   `agent` to take it from git. This is the substance of the object.
+1. **The behaviour** — `systemPrompt` for inline role text, or `repositories`
+   plus `agent` (or `agentFile`) to take it from git. This is the substance of
+   the object. [Run your agent from a
+   repository]({{ '/guides/agent-from-a-repository/' | relative_url }}) covers
+   it, including what changes once a second repository joins the list —
+   `prompt`/`replyPrompt` among them.
 2. **The bounds** — `maxTurns`, and `resources` for the runtime pod.
 3. **A Pipeline that names it.** Not part of the profile, and nothing happens
    without one.

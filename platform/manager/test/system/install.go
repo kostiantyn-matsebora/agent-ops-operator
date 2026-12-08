@@ -86,6 +86,11 @@ global:
         image: agentops-context-sync:e2e
       egressMediation:
         image: agentops-egress-proxy:e2e
+      # multi-repo-workspace task 8: the real init container, built from this
+      # working tree and imported like every other pack image (images.go) —
+      # never the chart's ghcr default, which nothing here builds or imports.
+      workspaceSync:
+        image: agentops-workspace-sync:e2e
 claude:
   enabled: %[2]s
   image: agentops-runtime-claude:e2e

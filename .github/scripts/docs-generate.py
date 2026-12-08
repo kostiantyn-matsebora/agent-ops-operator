@@ -502,6 +502,12 @@ def placeholder(node: dict, name: str) -> str:
         return "false"
     if node.get("format") == "quantity" or name in ("cpu", "memory"):
         return '"100m"'
+    pattern = node.get("pattern")
+    if pattern and not re.search(pattern, f"<{name}>"):
+        # An angle-bracket placeholder the field's own pattern refuses fails the
+        # validator, so the bare field name stands in when the pattern takes it.
+        if re.search(pattern, name):
+            return name
     return f"<{name}>"
 
 

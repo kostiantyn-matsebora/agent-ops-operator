@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/agent-runtime/
 ---
 
-**Version 3.0.0**
+**Version 4.0.0**
 
 This specification gives everything necessary to build and maintain an
 `AgentRuntime` — a harness agent-ops does not ship.
@@ -70,10 +70,11 @@ Long-polls for this conversation's next work unit.
 | `threadId` | `string` |  | The bound channel's thread id, present only for a conversation bound to exactly one channel. |
 | `runtimeContextId` | `string` |  | The runtime's OWN handle for this conversation's accumulated context, echoed back from the last run. |
 | `resumeSessionId` | `string` |  | The former name of `runtimeContextId`, sent alongside it for ONE release so a runtime image can be upgraded independently of the manager. |
-| `promptFile` | `string` |  | A repo-relative path to render, when the profile supplies its own prompt file. |
+| `promptFile` | `string` |  | A path under WORKSPACE to render, when the profile supplies its own prompt file. |
 | `promptText` | `string` |  | The fully rendered prompt, when the manager rendered it from a built-in template. |
 | `promptVars` | `map[string]string` |  | The set of template variables rendered into `promptFile`. |
 | `agent` | `string` |  | The agent definition's name, for the runtime to resolve from the checked-out repository. |
+| `agentFile` | `string` |  | The resolved agent file's absolute path under /workspace, carried instead of `agent`, never beside it: a work unit carries one or the other. |
 | `systemPrompt` | `string` |  | Inline role text the runtime APPENDS to the agent's system prompt. |
 | `allowedTools` | `string` |  | The wiring's half of the tool allowlist, comma-separated. |
 | `toolsMode` | `string` |  | "merge" or "overwrite", directing how `allowedTools` composes with the agent definition's own declared tools. |
@@ -214,7 +215,7 @@ the poll loop.
 
 | ID | Requirement |
 |---|---|
-| `RT-1` | Clone `REPO_URL`/`REPO_REF` with the environment's git credentials, when `REPO_URL` is not empty. |
+| `RT-4` | A runtime MUST NOT clone a repository, MUST NOT read a git credential and MUST NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*` variable. It starts in `START_DIR` when set, otherwise in `WORKSPACE`. |
 | `RT-2` | Execute the returned unit, streaming progress to **stdout**, never a transport of its own. |
 | `RT-3` | Compose the tool allowlist as `toolsMode` directs — see [Composing the allowlist](#composing-the-allowlist). |
 
@@ -245,7 +246,7 @@ every governed call, built-ins and MCP tools alike, and denies by default.
 |---|---|---|
 | Context continuity | mint and report `runtimeContextId`, resume one it is given | continuity possible for the deployment |
 | `contextSync` | keep live context on pod-local storage, delegate checkpoints to the sidecar | `AgentRuntime.spec.contextSync` |
-| aops MCP server | reach coordination verbs behind `AOPS_MCP_TOKEN` | the conversation's wiring binds the `aops` MCP toolset |
+| aops MCP server | reach coordination verbs behind `AOPS_MCP_TOKEN` | the conversation's wiring binds the `aops` MCP toolset and a coordinator resolves |
 
 A runtime implementing none of these stays fully conformant — see
 [Compatibility](#compatibility).
@@ -265,7 +266,8 @@ A runtime implementing none of these stays fully conformant — see
 | `MGR-1` | One pod per conversation. The manager creates it and owns its lifecycle. |
 | `MGR-2` | Context MUST be checkpointed before `POST /work/done` reaches the manager — a handle MUST NOT be recorded before its context is persisted. |
 | `MGR-3` | A pod that never reaches `Running` MUST be reaped at a deadline, freeing its admission slot. |
-| `MGR-4` | The manager MUST supply every variable in [Environment](#environment), and the profile's git credentials. |
+| `MGR-4` | The manager MUST supply every variable in [Environment](#environment). |
+| `MGR-6` | `/workspace` MUST hold the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the agent container. |
 
 ## Environment
 
@@ -274,28 +276,25 @@ A runtime implementing none of these stays fully conformant — see
 | always | `ROLE` | This pod's role in the manager's process topology. |
 | always | `CONVO_ID` | The `Conversation` this pod serves. |
 | always | `CONTROL_URL` | Where to long-poll and report — the manager, or a `contextSync` sidecar on loopback. |
-| always | `REPO_URL` | The profile's repository URL. May be empty. |
-| always | `REPO_REF` | The ref to check out. May be empty alongside an empty `REPO_URL`. |
+| always | `WORKSPACE` | The populated workspace, `/workspace` — see [Filesystem](#filesystem). |
 | always | `RUNTIME_IDLE_TTL_M` | Minutes without work before exit (LC-2). |
 | always | `HOME` | The live context mount — see [Filesystem](#filesystem). |
 | always | `MCP_CONFIG` | Path to the composed MCP configuration. |
 | always | `POD_NAME` | This pod's own name. |
-| conditional | `GIT_AUTH_TYPE` + `GIT_SSH_KEY` | SSH repository auth. |
-| conditional | `GIT_AUTH_TYPE` + `GIT_TOKEN` | HTTPS repository auth. |
-| conditional | `AOPS_MCP_TOKEN` | Set when the conversation's wiring binds the `aops` MCP toolset. |
+| conditional | `START_DIR` | Set when the conversation's `workingDir` resolves — the directory to start in. Otherwise the runtime starts in `WORKSPACE`. |
+| conditional | `AOPS_MCP_TOKEN` | Set when the conversation's wiring binds the `aops` MCP toolset and a coordinator resolves. |
 
 `CONVO_ID` carries the conversation's system identity (its `ID`), never its
 display name — a runtime holds it opaque either way.
 
-| ID | Requirement |
-|---|---|
-| `MGR-5` | An empty `REPO_URL` MUST NOT be read as an error or as "clone the default" — a runtime skips cloning. |
+`REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN` are
+retired from this contract: the runtime receives a populated `/workspace`.
 
 ## Filesystem
 
 | Path | Is |
 |---|---|
-| `/data/workspace` | The repository checkout. Never moves. |
+| `/workspace` | The workspace, the value of `WORKSPACE`: the resolved repositories, cloned by an init container before the runtime starts. |
 | `$HOME` | The live context mount. |
 | the path `MCP_CONFIG` names | The composed MCP configuration (`mcp.json`), read-only. |
 
@@ -361,7 +360,7 @@ verdict, never an impression of the whole:
 15. `/exit` deletes the pod, refused while a run is in progress (`LC-3`).
 16. Missing or unusable required configuration before the first poll ends the process with a nonzero exit naming the gap — a crash, not a lifecycle exit (`LC-4`).
 17. Honouring the pod's own termination signal is likewise not a lifecycle exit (`LC-5`).
-18. Clones `REPO_URL`/`REPO_REF` with the environment's git credentials, when `REPO_URL` is not empty (`RT-1`).
+18. Never clones a repository, reads a git credential or expects `REPO_URL`, `REPO_REF` or a `GIT_*` variable, and starts in `START_DIR` or `WORKSPACE` (`RT-4`).
 19. Executes the returned unit, streaming progress to stdout, never a transport of its own (`RT-2`).
 20. Composes the tool allowlist as `toolsMode` directs (`RT-3`).
 21. A runtime that cannot see a repository uses `allowedTools` as-is (`RT-3.1`).
@@ -374,8 +373,8 @@ verdict, never an impression of the whole:
 28. One pod per conversation, created and owned by the manager (`MGR-1`).
 29. Context is checkpointed before `POST /work/done` reaches the manager (`MGR-2`).
 30. A pod that never reaches `Running` is reaped at a deadline (`MGR-3`).
-31. The manager supplies every variable in [Environment](#environment), and the profile's git credentials (`MGR-4`).
-32. An empty `REPO_URL` is never read as an error or as "clone the default" (`MGR-5`).
+31. The manager supplies every variable in [Environment](#environment) (`MGR-4`).
+32. `/workspace` holds the resolved repositories before the runtime starts, with no git credential in the agent container (`MGR-6`).
 33. A runtime ignores work-unit fields it does not know (`COMPAT-1`).
 34. The manager ignores report fields it does not know (`COMPAT-2`).
 35. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
@@ -384,6 +383,7 @@ verdict, never an impression of the whole:
 
 | Version | Date | Changed |
 |---|---|---|
+| 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
 | 3.0.0 | 2026-11-22 | BREAKING: `CONVO_ID` now carries the conversation's system identity (its `ID`), never its display name (`conversation-identity`), so the value's meaning changed. The "always present" row is unchanged and a runtime holding the value opaque keeps working, but one that parsed it as the name stops conforming. |
 | 2.0.2 | 2026-11-17 | Named `runtimes/claude-cli` and `runtimes/pi` among the runtimes reading `.claude/agents/<agent>.md` (`RT-3.4`). Clarifies an obligation, changes none. |
 | 2.0.1 | 2026-10-25 | Clarified `RT-3` (Composing the allowlist): a per-invocation decision satisfies it as well as passing a flag, provided the callback is reached for every governed call and denies by default. Clarifies an obligation, changes none. |

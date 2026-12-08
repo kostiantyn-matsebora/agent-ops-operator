@@ -31,8 +31,10 @@ the mount path, so the same volume mounted elsewhere shows the same bytes, and
 the stored transcript directory is named for the WORKING DIRECTORY rather than
 for `$HOME`.
 
-`/data/workspace` SHALL NOT move. THAT is the load-bearing path — the transcript
-directory is named for it, so relocating it strands every stored context.
+The checkout path is `/workspace`. It moved from the former `/data/workspace`
+with no migration, which strands any context stored under the old path. The
+transcript directory is named for the working directory, so the path SHALL NOT
+move again.
 
 Turning persistence off SHALL NOT be silent at the moment it costs something. A
 run whose context is gone SHALL FAIL with an explicit reason rather than
@@ -86,7 +88,7 @@ Where a workspace claim is used, the subdirectory a conversation's runtime pod m
 
 A conversation created later under a reused name SHALL therefore mount a different subdirectory from the earlier one, and SHALL NOT find its files.
 
-This requirement names the subdirectory only. Where the checkout is mounted, and what is inside the subdirectory, are specified elsewhere and are unaffected. `/data/workspace` and any later workspace path keep their own requirements.
+This requirement names the subdirectory only. Where the checkout is mounted, and what is inside the subdirectory, are specified elsewhere and are unaffected. `/workspace` (moved from the former `/data/workspace`) and any later workspace path keep their own requirements.
 
 #### Scenario: A reused name gets a fresh directory
 

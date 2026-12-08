@@ -43,6 +43,12 @@ func neededImages(tier string) map[string]bool {
 		"manager": true, "console": true, "context-sync": true, "egress-proxy": true,
 		"channel-telegram": true, "gateway-telegram": true, "signal-telegram": true,
 		"signal-alertmanager": true, "signal-k8s-events": true, "signal-cron": true,
+		// workspace-sync (multi-repo-workspace, task 8): the init container a
+		// conversation with any resolved repository gets, gating tier
+		// included — workspace_test.go's layout/credential/reap/restart lane
+		// needs the REAL image, never the ghcr default install.go's
+		// valuesYAML points at (nothing would import or build that one here).
+		"workspace-sync": true,
 	}
 	if tier == "full" {
 		need["runtime-claude"] = true

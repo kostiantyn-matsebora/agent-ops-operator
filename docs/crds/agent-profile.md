@@ -6,9 +6,10 @@ description: >-
   behaves, never what it may reach.
 ---
 
-An `AgentProfile` is who the agent is and how it behaves — repository, role,
-prompts and limits. It selects no execution and grants no reach: tools,
-channels and identity come from the `Pipeline` or `Coordinator` routing it.
+An `AgentProfile` is who the agent is and how it behaves — one or more
+repositories, role, prompts and limits. It selects no execution and grants no
+reach: tools, channels and identity come from the `Pipeline` or `Coordinator`
+routing it.
 
 ## Spec, at a glance
 
@@ -21,12 +22,17 @@ metadata:
 spec:
   outputFormat: blocks   # blocks | none
   agent: <agent>                # the agent to adopt: name of `.claude/agents/<agent>.md` in the …
+  agentFile:                    # agentFile names the agent definition file by its location, instead of …
+    path: <path>
   env:                          # extra environment for the agent process
   - name: <name>
   maxTurns: 60                  # maxTurns bounds the agent's own turns within ONE work unit
   prompt: <prompt>              # prompt / ReplyPrompt are repo-relative template paths (job-style lanes)
   replyPrompt: <replyPrompt>    # replyPrompt wraps a follow-up in an existing conversation, where …
-  repository:                   # repositorySpec identifies the git repository an agent runs from
+  repositories:                 # repositories lists every repository this agent's workspace checks out
+  - name: name
+    url: <url>
+  repository:                   # the single-repository shorthand for Repositories above — resolving as …
     auth:
       secretRef:
         name: <name>
@@ -43,6 +49,7 @@ spec:
   runtimeRef:                   # runtimeRef selects the AgentRuntime (execution backend) for this …
     name: <name>
   systemPrompt: <systemPrompt>  # INLINE role text appended to the agent's system prompt, for profiles …
+  workingDir: <workingDir>      # workingDir names a Repositories entry the agent starts in, instead of …
 ```
 <!-- /generated -->
 
@@ -54,6 +61,9 @@ spec:
 |---|---|---|---|
 | `outputFormat` | `string` | **yes** | OutputFormat declares this agent's OUTPUT CONTRACT. One of `blocks`, `none`. |
 | `agent` | `string` |  | The agent to adopt: name of `.claude/agents/<agent>.md` in the repository. |
+| `agentFile` | `object` |  | AgentFile names the agent definition file by its location, instead of the conventional Agent name form below — mutually exclusive with it. |
+| `agentFile.path` | `string` | **yes** | Path to the file, relative to Repo's root. |
+| `agentFile.repo` | `string` |  | Repo names the `repositories[]` entry holding the file. |
 | `env` | `[]object` |  | Extra environment for the agent process. |
 | `env[].name` | `string` | **yes** | Name of the environment variable. |
 | `env[].value` | `string` |  | Variable references $(VAR_NAME) are expanded using the previously defined environment variables in the container and any service environment variables. |
@@ -61,9 +71,18 @@ spec:
 | `maxTurns` | `integer` |  | MaxTurns bounds the agent's own turns within ONE work unit. Defaults to `60`. |
 | `prompt` | `string` |  | Prompt / ReplyPrompt are repo-relative template paths (job-style lanes). |
 | `replyPrompt` | `string` |  | ReplyPrompt wraps a follow-up in an existing conversation, where Prompt wraps the first unit. |
-| `repository` | `object` |  | RepositorySpec identifies the git repository an agent runs from. |
+| `repositories` | `[]object` |  | Repositories lists every repository this agent's workspace checks out. |
+| `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
+| `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
+| `repositories[].auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
+| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, a PAT, with an optional `username`). |
+| `repositories[].auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories[].auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
+| `repositories[].keepGit` | `boolean` |  | KeepGit keeps the `.git` directory after the clone. Defaults to `true`. |
+| `repositories[].ref` | `string` |  | Branch, tag or commit to check out. Defaults to `main`. |
+| `repository` | `object` |  | The single-repository shorthand for Repositories above — resolving as a one-entry list named `default`, inert since there is only one entry (multi-repo-workspace). |
 | `repository.auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
-| `repository.auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, PAT. |
+| `repository.auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, a PAT, with an optional `username`). |
 | `repository.auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
 | `repository.auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
 | `repository.ref` | `string` |  | Branch or ref to check out. Defaults to `main`. |
@@ -77,6 +96,7 @@ spec:
 | `runtimeRef` | `object` |  | RuntimeRef selects the AgentRuntime (execution backend) for this profile — deprecated, use `Pipeline.spec.runtimeRef`. |
 | `runtimeRef.name` | `string` | **yes** | Name of the referenced object. |
 | `systemPrompt` | `string` |  | INLINE role text appended to the agent's system prompt, for profiles with no repository — where `agent` can name no `.claude/agents/<agent>.md` because nothing is checked out. |
+| `workingDir` | `string` |  | WorkingDir names a Repositories entry the agent starts in, instead of the workspace root. |
 
 <!-- /generated -->
 

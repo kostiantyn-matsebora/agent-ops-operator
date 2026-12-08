@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/kostiantyn-matsebora/agentops-manager
-  tag: 0.66.0
+  tag: 0.67.0
 
 # How many manager pods run at once. Safe above 1 now (durable-chat-ops-broker):
 # the Conversation reconciler claims an ensure-topic op on the Conversation CR
@@ -775,7 +775,7 @@ global:
         # runtime-claude this is where claude-code files its transcripts.
         # Empty disables the whole mechanism.
         paths: []
-        # - ".claude/projects/-data-workspace/**"
+        # - ".claude/projects/-workspace/**"
         #
         # Churn INSIDE those paths. Without it the change detector reports a
         # change on nearly every cycle and the skip-when-unchanged rule buys
@@ -796,6 +796,23 @@ global:
         # generous. Empty leaves it unbounded, which is Kubernetes' own default.
         # RELEASE-WIDE, like the image above.
         liveSizeLimit: 4Gi
+      # WORKSPACE SYNC — the init container that clones a conversation's own
+      # snapshotted repository list before the agent starts
+      # (multi-repo-workspace design D4). It is the only place a git
+      # credential is read into a pod; the agent container never holds one.
+      #
+      # RELEASE-WIDE, like the image above: it implements a contract, not a
+      # backend choice, so there is one value rather than a per-runtime
+      # knob. Whether the init container renders is a PER-CONVERSATION fact
+      # — any resolved repository — never a per-runtime declaration, so
+      # there is no `enabled`/`paths` here the way contextSync/egressMediation
+      # carry.
+      #
+      # Empty disables the init container outright, the same defensive rule
+      # the two images above follow: a chart that has not been upgraded
+      # alongside the manager cannot half-apply it.
+      workspaceSync:
+        image: ghcr.io/kostiantyn-matsebora/agentops-workspace-sync:0.1.0
       # ENFORCE THE AGENT'S TOOL ACCESS FROM OUTSIDE THE AGENT.
       #
       # The tool allowlist reaches the agent as `--allowedTools` on a CLI
@@ -1283,8 +1300,13 @@ telegram:
 # named for what it HOLDS, and the MOUNT PATH is named for it too: /data/context,
 # which $HOME then points at. Nothing inside the volume moved when it did — a
 # claim's contents appear AT the mount path, and the stored transcript directory
-# is named for the WORKING directory. /data/workspace is the load-bearing path,
-# and it did not move.
+# is named for the WORKING directory.
+#
+# THE WORKING DIRECTORY ITSELF MOVED in multi-repo-workspace (design D10):
+# /workspace replaces /data/workspace, with no migration. Every transcript
+# stored before this release is keyed by the old working directory and is
+# stranded — delete conversations before upgrading, as the chart's major
+# version and the changelog say.
 #
 #   UPGRADING an install that already has an `agentops-home` claim. The
 #   RECOMMENDED path REBINDS the volume under the new name, which moves no data:
@@ -1362,7 +1384,7 @@ persistence:
     # Use an existing PVC instead of creating one (overrides everything above).
     existingClaim: ""
 
-  # The repository checkout (/data/workspace), OFF by default — and the
+  # The repository checkout (/workspace), OFF by default — and the
   # asymmetry with the context volume above is deliberate. Losing accumulated
   # context silently costs conversational history; losing a checkout costs a
   # re-clone, which is cheap and always correct, whereas a stale shared checkout

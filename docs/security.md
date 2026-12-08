@@ -42,8 +42,9 @@ Seven flows cross a trust boundary. Six carry a control. One does not.
 
 **No `secrets` verb is not the same as cannot read Secrets.** The kubelet
 resolves a Secret when it builds a pod, so an agent that may create or enter a
-pod reads any Secret without asking the API server. Pod execution is the
-boundary, and it is off by default.
+pod reads any Secret without asking the API server.
+
+Pod execution is the boundary, and it is off by default.
 
 **Coordination adds no new crossing.** The manager enforces every bound on
 invoked agents (`agents[]`, `maxAgents`, `maxTurns`, `deadline`, no cycles), and
@@ -53,8 +54,9 @@ Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-ma
 
 ## What the platform guarantees
 
-- **The manager reads no Secrets** — it holds no verb on `secrets`; secret-shaped values compile to pod-spec references the kubelet resolves.
+- **The manager reads no Secrets.** It holds no verb on `secrets`. Secret-shaped values compile to pod-spec references the kubelet resolves.
 - **Credentials have one holder each.** Only `agentops-gateway-telegram` holds the bot token. Adapter tokens are an HMAC of a master key and the adapter's name, validated by re-deriving it, never stored.
+- **A repository credential reaches only `workspace-sync`.** Each entry's `secretRef` compiles to `valueFrom` on that init container alone. The agent container, and every sidecar, holds none, and the credential never lands in `.git/config` or any file under the checkout.
 - **Surfaces do not share credentials.** `/control-plane/*` has its own token and refuses everything when unconfigured. `/state/*` is opened per adapter by `spec.stateAccess`, off by default.
 - **Runtime pods are non-root**, each conversation's workspace is its own subpath, and under egress control all capabilities are dropped.
 - **The events adapter** has its own identity with `list`/`watch` on events, pods, replicasets and (cluster-wide only) nodes. No agent runs as it and it holds no `secrets` verb.

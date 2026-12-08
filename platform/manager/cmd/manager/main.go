@@ -519,6 +519,11 @@ func main() {
 			EgressProxyImage:     env("EGRESS_PROXY_IMAGE", ""),
 			EgressInitImage:      env("EGRESS_INIT_IMAGE", ""),
 			ContextLiveSizeLimit: env("CONTEXT_LIVE_SIZE_LIMIT", "4Gi"),
+			// The workspace-sync init container's image (multi-repo-workspace
+			// design D4). Empty disables the init container outright, same as
+			// the two images above — the chart and the manager ship it in one
+			// release, so an unset value means an install that has not upgraded.
+			WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
 		},
 	}
 	// Assigned rather than passed at construction: the router is built before the

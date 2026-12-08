@@ -26,15 +26,28 @@
 //	                how long it held — the window a lane needs to act on a run while it is
 //	                still running
 //	wiring          succeed; result names the wiring this unit actually carried — the
-//	                composed allowedTools/toolsMode wire fields (dispatch.WorkUnit), and
-//	                the MCP server keys found in the file MCP_CONFIG names, i.e. what the
-//	                pod actually mounts. A scoped shell pattern ("Bash(...)") is logged as
-//	                a narrowing. This mirrors, rather than replicates, runtimes/pi's own
-//	                vocabulary.js: the per-tool mapping and real MCP reachability are
-//	                pinned at the unit and conformance tiers already (runtimes/pi's own
-//	                tests, platform/manager/test/conformance/runtimepi_test.go); this
-//	                directive proves only that the WIRING the manager composed reaches the
-//	                pod — the one fact only a real cluster can show.
+//	                composed allowedTools/toolsMode/agentFile wire fields (dispatch.WorkUnit),
+//	                the WORKSPACE/START_DIR env vars this pod actually started with (set by
+//	                workspace-sync's init container, multi-repo-workspace — never cloned or
+//	                resolved by this stub), and the MCP server keys found in the file
+//	                MCP_CONFIG names, i.e. what the pod actually mounts. A scoped shell
+//	                pattern ("Bash(...)") is logged as a narrowing. This mirrors, rather than
+//	                replicates, runtimes/pi's own vocabulary.js: the per-tool mapping and real
+//	                MCP reachability are pinned at the unit and conformance tiers already
+//	                (runtimes/pi's own tests, platform/manager/test/conformance/runtimepi_test.go);
+//	                this directive proves only that the WIRING the manager composed reaches
+//	                the pod — the one fact only a real cluster can show.
+//	write <path> <content>
+//	                succeed; writes content (everything after the first space) to
+//	                path, relative to WORKSPACE — multi-repo-workspace's own
+//	                system-pack lane uses this to plant an UNCOMMITTED edit in a
+//	                real clone, since this image holds no shell to do it any
+//	                other way (distroless, gcr.io/distroless/static).
+//	read <path>     succeed; result names path and either its content (unchanged,
+//	                never trimmed) or that it is missing — the same lane's way of
+//	                proving a clone's LAYOUT (which path a repository landed at)
+//	                and that a pod restart kept an uncommitted edit, again with
+//	                no shell to `cat` or `test -e` with.
 //
 // Anything else is `echo`. Identical input, identical report: no clock, no
 // randomness and no pod name reaches a result.
@@ -80,6 +93,11 @@ type unit struct {
 	// decoding them costs no existing directive anything.
 	AllowedTools string `json:"allowedTools,omitempty"`
 	ToolsMode    string `json:"toolsMode,omitempty"`
+	// AgentFile carries dispatch.WorkUnit's own field: the manager-resolved
+	// absolute path of an agent definition, exclusive with a would-be `agent`
+	// field this stub has never read (multi-repo-workspace). Decoded only so
+	// the `wiring` directive can echo it back.
+	AgentFile string `json:"agentFile,omitempty"`
 }
 
 type report struct {
@@ -123,7 +141,7 @@ var scriptedCalls = struct {
 	tools: []toolCall{{Tool: "mcp__stub__lookup", Server: "stub", DurationMs: 5, ResultBytes: 64}},
 }
 
-var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring"}
+var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring", "write", "read"}
 
 // input extracts the task text a unit carries: USER_TASK when the manager
 // left rendering to the runtime; else the task the manager's own template
@@ -165,6 +183,16 @@ func directive(text string) (string, string) {
 
 // handleFor is the deterministic context handle for a conversation.
 func handleFor(convo string) string { return "stub-ctx-" + convo }
+
+// startDirectory is START_DIR when the manager resolved one from a
+// conversation's workingDir, else WORKSPACE itself (multi-repo-workspace) --
+// this stub only echoes it, never derives or resolves either.
+func startDirectory() string {
+	if s := os.Getenv("START_DIR"); s != "" {
+		return s
+	}
+	return os.Getenv("WORKSPACE")
+}
 
 func contextsDir() string {
 	home := os.Getenv("HOME")
@@ -246,6 +274,22 @@ func perform(u unit) (report, bool) {
 		r.Result = resultPrefix + wiringReport(u)
 		r.Continuity = continuity(handle)
 		r.RuntimeContextID = keep(u.Convo, handle)
+	case "write":
+		path, content := splitWriteArgs(rest)
+		if err := writeWorkspaceFile(path, content); err != nil {
+			code := int32(1)
+			r.Status, r.ExitCode = "failed", &code
+			r.Result = resultPrefix + "write " + path + " failed: " + err.Error()
+		} else {
+			r.Result = resultPrefix + "wrote " + path
+		}
+		r.Continuity = continuity(handle)
+		r.RuntimeContextID = keep(u.Convo, handle)
+	case "read":
+		path := strings.TrimSpace(rest)
+		r.Result = resultPrefix + readWorkspaceFile(path)
+		r.Continuity = continuity(handle)
+		r.RuntimeContextID = keep(u.Convo, handle)
 	default: // echo
 		r.Result = resultPrefix + rest
 		r.Continuity = continuity(handle)
@@ -283,11 +327,16 @@ func keep(convo, handle string) string {
 	return handle
 }
 
-// wiringReport renders what this unit's own wiring fields carried, in a
-// fixed, greppable shape — never omitting a section, so a test can assert an
-// empty allowlist/MCP set as confidently as a populated one.
+// wiringReport renders what this unit's own wiring fields carried, plus the
+// WORKSPACE/START_DIR this pod actually started with, in a fixed, greppable
+// shape — never omitting a section, so a test can assert an empty
+// allowlist/MCP/agentFile set as confidently as a populated one. WORKSPACE
+// and START_DIR are read here, not cached at startup, so a test can see them
+// exactly as this unit's own run observed them.
 func wiringReport(u unit) string {
-	return "wiring allowedTools=[" + u.AllowedTools + "] toolsMode=[" + u.ToolsMode + "] mcp=[" + strings.Join(mcpServerKeys(), ",") + "]"
+	return "wiring allowedTools=[" + u.AllowedTools + "] toolsMode=[" + u.ToolsMode + "] agentFile=[" + u.AgentFile +
+		"] workspace=[" + os.Getenv("WORKSPACE") + "] startDir=[" + os.Getenv("START_DIR") +
+		"] mcp=[" + strings.Join(mcpServerKeys(), ",") + "]"
 }
 
 // mcpServerKeys reads the file MCP_CONFIG names (the manager's own compiled
@@ -319,6 +368,38 @@ func mcpServerKeys() []string {
 	return keys
 }
 
+// splitWriteArgs splits a `write` directive's remainder on its first space:
+// the path, then everything after it verbatim as the content (which may
+// itself contain spaces). A bare path with no content writes an empty file.
+func splitWriteArgs(rest string) (path, content string) {
+	path, content, _ = strings.Cut(strings.TrimSpace(rest), " ")
+	return path, content
+}
+
+// writeWorkspaceFile writes content to path, relative to WORKSPACE, creating
+// any missing parent directories — the two-or-more-repository layout
+// (multi-repo-workspace design D3) nests a repository's files one directory
+// down, and this must reach that path exactly as a real editor would.
+func writeWorkspaceFile(path, content string) error {
+	full := filepath.Join(os.Getenv("WORKSPACE"), path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(full, []byte(content), 0o644)
+}
+
+// readWorkspaceFile renders a `read` directive's result: the file's content,
+// UNCHANGED (not trimmed — an uncommitted edit's exact bytes are the point),
+// or that path is missing. Never an error on a missing file: a layout
+// assertion needs "absent" to be as confident an answer as "present".
+func readWorkspaceFile(path string) string {
+	data, err := os.ReadFile(filepath.Join(os.Getenv("WORKSPACE"), path))
+	if err != nil {
+		return "read " + path + " missing"
+	}
+	return "read " + path + " content=[" + string(data) + "]"
+}
+
 // logScopedShellNarrowing logs every scoped shell pattern ("Bash(...)") the
 // wiring granted. It is a STAND-IN for runtimes/pi's own vocabulary.js
 // (design D2, task 2.5), which does the real per-tool mapping and logs the
@@ -347,7 +428,13 @@ func main() {
 	if control == "" || convo == "" {
 		log.Fatal("[stub] CONTROL_URL and CONVO_ID are required")
 	}
-	log.Printf("[stub] %s (convo=%s pod=%s ttl=%dm)", banner, convo, pod, ttlMin)
+	// workspace/start echo WORKSPACE/START_DIR exactly as a real runtime's own
+	// startup log does (runtimes/ollama, runtimes/pi) -- this stub never
+	// resolves either itself; workspace-sync's init container populates
+	// WORKSPACE and the manager sets START_DIR only when workingDir resolved
+	// one (multi-repo-workspace), absent meaning "start in WORKSPACE".
+	log.Printf("[stub] %s (convo=%s pod=%s ttl=%dm workspace=%s start=%s)",
+		banner, convo, pod, ttlMin, os.Getenv("WORKSPACE"), startDirectory())
 	if err := run(control, convo, pod, time.Duration(ttlMin)*time.Minute, os.Exit); err != nil {
 		log.Fatalf("[stub] %v", err)
 	}

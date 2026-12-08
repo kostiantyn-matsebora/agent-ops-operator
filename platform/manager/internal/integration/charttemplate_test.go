@@ -1748,7 +1748,13 @@ func TestPersistenceDefaultsContextOnWorkspaceOff(t *testing.T) {
 	if !strings.Contains(out, "\n  name: agentops-context\n") {
 		t.Error("the context claim must render by default (persistence.context.enabled: true)")
 	}
-	if strings.Contains(out, "agentops-workspace") {
+	// The claim's own metadata name, not a bare substring: the workspace-sync
+	// init container's image (multi-repo-workspace design D4) is
+	// agentops-workspace-sync, which shares this literal's PREFIX and would
+	// false-positive a plain Contains the moment that image renders
+	// unconditionally (WORKSPACE_SYNC_IMAGE, like CONTEXT_SYNC_IMAGE/
+	// EGRESS_PROXY_IMAGE above it).
+	if strings.Contains(out, "\n  name: agentops-workspace\n") {
 		t.Error("workspace persistence must be OFF by default — a stale shared checkout is worse than a re-clone")
 	}
 	// THE RUNTIME DECLARES NEITHER VOLUME, and the release-wide claim reaches

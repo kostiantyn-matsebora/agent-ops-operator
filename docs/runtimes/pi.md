@@ -149,12 +149,14 @@ does. The image carries the `pi-code` package for this, pinned to one version.
 names, so the todo, web and subagent tools the package registers are never
 offered to the model, and the permission decision still answers every call.
 
-**It runs what the repository ships.** The package loads nothing from a project
-until the project is approved, and a run with no one to ask cannot approve. The
-runtime therefore approves its own workspace, the repository the profile names.
-A hook in that repository's `.claude/settings.json` is a shell command, and it
-runs outside the tool allowlist. Set `pi.piCode: false` when you do not trust
-what the repositories your profiles name ship.
+**It runs what the repositories ship.** The package loads nothing from a
+project until the project is approved, and a run with no one to ask cannot
+approve. The runtime therefore approves its own workspace — every repository
+the conversation resolves, under `/workspace`.
+
+A hook in any of their `.claude/settings.json` is a shell command, and it runs
+outside the tool allowlist. Set `pi.piCode: false` when you do not trust what
+the repositories your profiles name ship.
 
 ## The tools it gives
 

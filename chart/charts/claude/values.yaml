@@ -103,7 +103,7 @@ image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
 # conversation told its context is not promised.
 contextSync:
   paths:
-    - ".claude/projects/-data-workspace/**"
+    - ".claude/projects/-workspace/**"
 
 # ONE secret with the model credential — a `claude setup-token` output or an
 # Anthropic API key. Projected as env via valueFrom; the manager reads no

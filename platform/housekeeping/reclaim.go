@@ -217,20 +217,36 @@ func ReclaimSessions(ctx context.Context, root string, lister Lister, opts Optio
 		size    int64
 	}
 	var files []file
+	collect := func(prefix string, list []os.DirEntry) {
+		for _, e := range list {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			files = append(files, file{
+				name:    prefix + e.Name(),
+				session: strings.TrimSuffix(e.Name(), ".jsonl"),
+				modTime: info.ModTime(),
+				size:    info.Size(),
+			})
+		}
+	}
+	collect("", entries)
+	// The transcript directory is keyed by the agent's working directory:
+	// -workspace for one repository, -workspace-<name> when a workingDir
+	// selects one of several. Scan every such sibling under the projects root.
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "-workspace") {
 			continue
 		}
-		info, err := e.Info()
+		sub, err := os.ReadDir(filepath.Join(root, e.Name()))
 		if err != nil {
 			continue
 		}
-		files = append(files, file{
-			name:    e.Name(),
-			session: strings.TrimSuffix(e.Name(), ".jsonl"),
-			modTime: info.ModTime(),
-			size:    info.Size(),
-		})
+		collect(e.Name()+"/", sub)
 	}
 	rep.Scanned = len(files)
 	if len(files) == 0 {
