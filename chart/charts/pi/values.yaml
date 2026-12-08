@@ -31,12 +31,7 @@ default: true
 
 # The runtime image, and the one place its tag is written. NO domain tooling in
 # it: what an agent may reach is wiring — see docs/concepts.md#runtime-images-are-generic.
-# 0.3.0 is BREAKING: the runtime no longer clones a repository itself — the
-# workspace-sync init container does (multi-repo-workspace design D4) — and
-# no longer reads REPO_URL, REPO_REF or any GIT_* variable. It reads
-# WORKSPACE (always) and START_DIR (when a workingDir is set) instead, and
-# the checkout moved to /workspace.
-image: ghcr.io/kostiantyn-matsebora/agentops-runtime-pi:0.3.0
+image: ghcr.io/kostiantyn-matsebora/agentops-runtime-pi:0.2.0
 
 # ONE secret with the credential pi's model provider needs. Projected as env via
 # valueFrom; the manager reads no Secrets.
