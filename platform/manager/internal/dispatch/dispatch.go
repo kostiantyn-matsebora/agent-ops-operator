@@ -117,11 +117,11 @@ type WorkUnit struct {
 	// Agent is the agent definition's name, for the runtime to resolve from
 	// the checked-out repository.
 	Agent string `json:"agent,omitempty"`
-	// AgentFile is the resolved agent file's absolute path under /workspace
-	// (multi-repo-workspace), exclusive with Agent — a runtime picks
-	// whichever one of the two is set. The exclusion is enforced at
-	// admission on the profile (AgentProfileSpec's own CEL rule); this field
-	// is simply sent when the conversation's snapshot carries one.
+	// AgentFile is the resolved agent file's absolute path under /workspace,
+	// carried instead of `agent`, never beside it: a work unit carries one
+	// or the other. The exclusion is enforced at admission on the profile
+	// (AgentProfileSpec's own CEL rule); this field is simply sent when the
+	// conversation's snapshot carries one.
 	AgentFile string `json:"agentFile,omitempty"`
 	// SystemPrompt is inline role text the runtime APPENDS to the agent's
 	// system prompt. Identity only — it never affects the allowlist.
