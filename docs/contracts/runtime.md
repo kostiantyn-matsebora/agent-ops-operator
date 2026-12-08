@@ -246,7 +246,7 @@ every governed call, built-ins and MCP tools alike, and denies by default.
 |---|---|---|
 | Context continuity | mint and report `runtimeContextId`, resume one it is given | continuity possible for the deployment |
 | `contextSync` | keep live context on pod-local storage, delegate checkpoints to the sidecar | `AgentRuntime.spec.contextSync` |
-| aops MCP server | reach coordination verbs behind `AOPS_MCP_TOKEN` | the conversation's wiring binds the `aops` MCP toolset |
+| aops MCP server | reach coordination verbs behind `AOPS_MCP_TOKEN` | the conversation's wiring binds the `aops` MCP toolset and a coordinator resolves |
 
 A runtime implementing none of these stays fully conformant — see
 [Compatibility](#compatibility).
@@ -282,7 +282,7 @@ A runtime implementing none of these stays fully conformant — see
 | always | `MCP_CONFIG` | Path to the composed MCP configuration. |
 | always | `POD_NAME` | This pod's own name. |
 | conditional | `START_DIR` | Set when the conversation's `workingDir` resolves — the directory to start in. Otherwise the runtime starts in `WORKSPACE`. |
-| conditional | `AOPS_MCP_TOKEN` | Set when the conversation's wiring binds the `aops` MCP toolset. |
+| conditional | `AOPS_MCP_TOKEN` | Set when the conversation's wiring binds the `aops` MCP toolset and a coordinator resolves. |
 
 `CONVO_ID` carries the conversation's system identity (its `ID`), never its
 display name — a runtime holds it opaque either way.
@@ -383,7 +383,7 @@ verdict, never an impression of the whole:
 
 | Version | Date | Changed |
 |---|---|---|
-| 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`; added `RT-4`, `MGR-6`, `WORKSPACE`, `START_DIR` and the work unit's `agentFile`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
+| 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
 | 3.0.0 | 2026-11-22 | BREAKING: `CONVO_ID` now carries the conversation's system identity (its `ID`), never its display name (`conversation-identity`), so the value's meaning changed. The "always present" row is unchanged and a runtime holding the value opaque keeps working, but one that parsed it as the name stops conforming. |
 | 2.0.2 | 2026-11-17 | Named `runtimes/claude-cli` and `runtimes/pi` among the runtimes reading `.claude/agents/<agent>.md` (`RT-3.4`). Clarifies an obligation, changes none. |
 | 2.0.1 | 2026-10-25 | Clarified `RT-3` (Composing the allowlist): a per-invocation decision satisfies it as well as passing a flag, provided the callback is reached for every governed call and denies by default. Clarifies an obligation, changes none. |
