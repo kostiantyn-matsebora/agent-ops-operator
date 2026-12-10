@@ -360,7 +360,7 @@ never by re-running an agent turn that may have already acted.
 
 ### Requirement: The image stays generic
 
-The runtime image SHALL carry what it needs to run a shell, ordinary shell utilities, and SHALL carry NO domain
+The runtime image SHALL carry what it needs to run a shell and ordinary shell utilities, and SHALL carry NO domain
 tooling: no `kubectl`, no cloud CLI, no bundled MCP server. It does not need `git` or `openssh-client` to clone, since the init container owns cloning. Either MAY be present so an agent can run git, and neither is required by the contract. What an agent may
 reach is wiring, expressed by `MCPConfig` and `MCPToolset` on a Pipeline.
 

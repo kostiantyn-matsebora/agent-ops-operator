@@ -156,7 +156,7 @@ names a tool grants nothing.
 `AgentProfile.spec` SHALL accept `repositories[]`, `agentFile` and `workingDir` with the semantics `multi-repo-workspace` states.
 
 - `spec.repository` SHALL remain as a DEPRECATED one-entry shorthand.
-- `spec.repository` SHALL NOT be set together with `repositories`.
+- The CRD SHALL refuse an object that sets both `spec.repository` and `repositories`.
 - `spec.agent` and `spec.agentFile` SHALL be mutually exclusive.
 
 These fields are IDENTITY: they say where the agent's definition and material live, never what the agent may call or run as.

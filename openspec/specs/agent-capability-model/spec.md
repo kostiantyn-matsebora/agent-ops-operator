@@ -47,7 +47,9 @@ a Pipeline's inline fields.
 
 ### Requirement: A capability's repository fields resolve as multi-repo-workspace states
 
-An `AgentCapability`'s `repositories`, `agentFile` and `workingDir` SHALL resolve against the profile's as the requirement "A capability's list replaces the profile's list" in `multi-repo-workspace` states, and SHALL behave identically whether declared inline on a `Pipeline` or `Coordinator` or on a referenced `AgentCapability`.
+An `AgentCapability`'s `repositories`, `agentFile` and `workingDir` SHALL resolve against the profile's as the requirement "A capability's list replaces the profile's list" in `multi-repo-workspace` states.
+
+They SHALL behave identically whether declared inline on a `Pipeline` or `Coordinator` or on a referenced `AgentCapability`.
 
 #### Scenario: Inline and referenced agree
 

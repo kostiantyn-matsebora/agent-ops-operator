@@ -56,7 +56,7 @@ question is asked.
 - **WHEN** a runtime pod is built after the rename
 - **THEN** the context volume is mounted at the context path, `$HOME` names it, and a conversation created before the rename resumes its context because nothing inside the volume moved
 
-#### Scenario: The checkout path is untouched
+#### Scenario: The checkout path stays put after its one move
 - **WHEN** a runtime pod is rebuilt, or a later release ships, after the one move to `/workspace`
 - **THEN** the workspace is at `/workspace` as before, because the stored transcript directory is named for it
 

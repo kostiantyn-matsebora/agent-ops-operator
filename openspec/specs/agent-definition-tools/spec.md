@@ -16,7 +16,7 @@ When a work unit names an agent, or carries the resolved `agentFile` path, and t
 
 WHERE the definition lives for the name form is the RUNTIME's fact, not the contract's. `runtime-claude`, `runtime-claude-cli`, `runtime-ollama` and `runtime-pi` read `.claude/agents/<agent>.md`, `runtime-copilot` reads `.github/agents/<agent>.agent.md`, and another backend may read somewhere else.
 
-For the `agentFile` form the manager states the location, as an absolute path under `/workspace`. A runtime SHALL read exactly that file and refuse the paths `multi-repo-workspace` says to refuse for an agent file.
+For the `agentFile` form the manager states the location, as an absolute path under `/workspace`. A runtime SHALL read exactly that file and refuse the paths the requirement "An agent file path is absolute, inside the workspace and chosen by the manager" in this file says to refuse.
 
 A definition that is absent, has no frontmatter, or declares no `tools:` SHALL contribute nothing — not an error and not a default. Frontmatter the runtime cannot parse SHALL be logged and treated as contributing nothing, never as a failure that blocks the run: an unreadable role file must not stop an agent from answering.
 

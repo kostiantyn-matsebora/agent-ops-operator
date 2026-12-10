@@ -134,7 +134,7 @@ workingDir: infra:  agent cwd = /workspace/infra
 
 `agentFile` SHALL travel with the repository list. A capability that replaces the list also replaces `agentFile`, so one that sets none leaves the conversation with no agent file and never inherits the profile's. The manager SHALL resolve the file's absolute path under `/workspace` and hand it to the runtime. Each runtime SHALL decide how to apply it. The runtime reads the definition's tools as the `agent-definition-tools` requirement "The agent definition's declared tools are honoured" states, and its body as the separate change `agent-definition-adopted-by-runtime` specifies. This capability states only where the file is.
 
-`prompt` and `replyPrompt` SHALL resolve against the agent file's repository, or the sole repository when there is no `agentFile`. A value MAY carry a repository qualifier in the form `<repo>:<path>` to name another entry.
+`prompt` and `replyPrompt` SHALL resolve against the agent file's repository, or the sole repository when there is no `agentFile`. With two or more repositories and no `agentFile`, an unqualified value SHALL resolve against the first entry of the resolved list. A value MAY carry a repository qualifier in the form `<repo>:<path>` to name another entry.
 
 ```yaml
 agentFile: {repo: infra, path: agents/reviewer.md}
@@ -176,6 +176,11 @@ The `Ready` condition on `Pipeline` and `Coordinator`, the two holders of a reso
 An `AgentCapability` has no `Ready` condition for these causes. It reaches a conversation only through a holder, and an unwired capability is inert.
 
 CEL on the CRDs SHALL cover what one object can express. No conversation SHALL be created from a holder that is not Ready for these causes, and the failure SHALL NOT be left to surface at pod start.
+
+#### Scenario: A prompt qualifier names an unknown repository
+
+- **WHEN** a capability resolves `app` and `infra` and `prompt` is `docs:prompts/review.md`
+- **THEN** the Pipeline is not Ready and the reason names `docs` and the resolved list
 
 #### Scenario: A dangling working directory
 
