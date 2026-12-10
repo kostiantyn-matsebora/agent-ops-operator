@@ -7,9 +7,10 @@ The `AgentCapability` CRD is the CAPABILITY kind: what an agent is and what powe
 
 ### Requirement: An AgentCapability declares a capability and no wiring
 
-The `AgentCapability` CRD SHALL carry exactly the six capability fields a Pipeline
+The `AgentCapability` CRD SHALL carry exactly the capability fields a Pipeline
 carries inline — `profileRef`, `runtimeRef`, `serviceAccountName`, `toolsets`,
-`mcpConfigs`, `persistence` — with the same semantics, defaults and validation
+`mcpConfigs`, `persistence`, and the workspace fields `repositories`,
+`agentFile` and `workingDir` — with the same semantics, defaults and validation
 each has on a Pipeline. It SHALL carry no `signalSourceRefs`, no `channelRefs`
 and no other field that reaches a signal or a surface.
 
@@ -43,3 +44,12 @@ a Pipeline's inline fields.
 #### Scenario: Two spellings, one conversation
 - **WHEN** one Pipeline declares a capability inline and another references an AgentCapability with identical fields
 - **THEN** conversations started by either carry identical snapshots and identical work units
+
+### Requirement: A capability's repository fields resolve as multi-repo-workspace states
+
+An `AgentCapability`'s `repositories`, `agentFile` and `workingDir` SHALL resolve against the profile's as the requirement "A capability's list replaces the profile's list" in `multi-repo-workspace` states, and SHALL behave identically whether declared inline on a `Pipeline` or `Coordinator` or on a referenced `AgentCapability`.
+
+#### Scenario: Inline and referenced agree
+
+- **WHEN** a Pipeline declares `repositories` inline and another references an AgentCapability with the same ones
+- **THEN** both resolve to the same list

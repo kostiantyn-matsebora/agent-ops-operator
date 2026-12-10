@@ -15,11 +15,13 @@ originated a conversation, with no per-profile default and no inheritance.
 "Identity only" is the wrong shorthand for that split and is not used here: two
 profiles over one runtime are two different agents, and a phrase implying a
 profile is a name and a role makes that sound impossible.
+
 ## Requirements
+
 ### Requirement: AgentProfile declares identity, never capability
 
 `AgentProfile` SHALL carry no capability fields: `spec.allowedTools` and
-`spec.mcp` do not exist. What remains is IDENTITY — repository, agent role,
+`spec.mcp` do not exist. What remains is IDENTITY — repositories, agent role,
 prompts, env (the agent's own credentials, by `valueFrom`), limits and
 resources.
 
@@ -123,7 +125,7 @@ APPEND it to the agent's system prompt rather than replacing it, so the
 runtime's own instructions survive.
 
 This exists for profiles with NO repository: an agent definition file is
-resolved from the checkout, so a profile without one can name no definition and
+resolved from a checkout (`agent` or `agentFile`), so a profile without one can name no definition and
 would otherwise run with no role at all. A profile WITH a repository SHOULD
 carry its role in the definition file instead, which is version-controlled and
 can declare its own `tools:`.
@@ -149,3 +151,22 @@ names a tool grants nothing.
 - **WHEN** a profile declares no inline role
 - **THEN** nothing is appended and behavior is unchanged
 
+### Requirement: A profile declares its repositories and where its agent definition lives
+
+`AgentProfile.spec` SHALL accept `repositories[]`, `agentFile` and `workingDir` with the semantics `multi-repo-workspace` states.
+
+- `spec.repository` SHALL remain as a DEPRECATED one-entry shorthand.
+- `spec.repository` SHALL NOT be set together with `repositories`.
+- `spec.agent` and `spec.agentFile` SHALL be mutually exclusive.
+
+These fields are IDENTITY: they say where the agent's definition and material live, never what the agent may call or run as.
+
+#### Scenario: A profile with two repositories and a file in the second
+
+- **WHEN** a profile lists `app` and `infra` and sets `agentFile: {repo: infra, path: agents/ops.md}`
+- **THEN** the agent definition is read from `infra`, and the profile grants no tool or capability by saying so
+
+#### Scenario: The identity fields carry no capability
+
+- **WHEN** a profile declares `repositories`
+- **THEN** the allowlist, the MCP servers and the service account still come only from the originating Pipeline
