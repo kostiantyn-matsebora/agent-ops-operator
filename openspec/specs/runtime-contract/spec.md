@@ -71,7 +71,7 @@ directs, report on `POST $CONTROL_URL/work/done` within the bounds, and exit
 container of the `workspace-sync` capability populates `/workspace`
 before the runtime starts. A runtime SHALL NOT clone, SHALL NOT read a git
 credential and SHALL NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*`
-variable.
+variable, all removed from the runtime contract.
 
 #### Scenario: The checkout obligation is looked up
 

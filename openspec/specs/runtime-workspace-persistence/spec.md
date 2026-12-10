@@ -62,7 +62,7 @@ question is asked.
 
 #### Scenario: The workspace path is the new one
 - **WHEN** a runtime pod is built after this change
-- **THEN** the workspace is mounted at `/workspace` and nothing is mounted at `/data/workspace`
+- **THEN** the workspace is mounted at `/workspace` and the former `/data/workspace` is no longer mounted
 
 #### Scenario: A conversation from before the move does not resume
 - **WHEN** a conversation created before the move continues its context after the upgrade
@@ -75,8 +75,8 @@ its runtime pods SHALL mount `/workspace` from that claim, one
 subdirectory per conversation. When none resolves, the workspace SHALL
 remain ephemeral.
 
-The workspace path moves to `/workspace` in the same release that retires
-`/data/workspace`. The stored transcript directory is named for the working
+The workspace path moves to `/workspace` in the same release that removed
+the former `/data/workspace`. The stored transcript directory is named for the working
 directory, so the move strands every context stored under the old path. No
 migration is provided, and an operator SHALL delete conversations before
 upgrading. The path SHALL then stay `/workspace` — claude-code keys its stored
