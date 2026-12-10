@@ -186,6 +186,50 @@ type ConversationBudget struct {
 
 	MaxMemberTurns     int32
 	MaxParallelMembers int32
+
+	// DeadlineWindow is the length of the Coordinator's `limits.deadline`.
+	DeadlineWindow time.Duration
+	// WindowStart opens the current budget window: creation, or the latest
+	// root input. Nil on a record that predates the window.
+	WindowStart *time.Time
+}
+
+// defaultDeadlineWindow stands in for a record that carries a Deadline but no
+// DeadlineWindow and no usable creation time to derive one from.
+const defaultDeadlineWindow = 2 * time.Hour
+
+// ResetForInput opens a new budget window at now, on a root input (a person's
+// message, the initial signal or a recurrence): turns restart from zero and the
+// deadline moves to now plus its window. AgentsInvoked is a LIFETIME count of
+// distinct members and is never reset. A member's result is not a root input.
+func (b *ConversationBudget) ResetForInput(now, createdAt time.Time) {
+	b.Turns = 0
+	b.WindowStart = &now
+	if b.Deadline == nil {
+		return
+	}
+	if b.DeadlineWindow <= 0 {
+		b.DeadlineWindow = defaultDeadlineWindow
+		if w := b.Deadline.Sub(createdAt); !createdAt.IsZero() && w > 0 {
+			b.DeadlineWindow = w
+		}
+	}
+	d := now.Add(b.DeadlineWindow)
+	b.Deadline = &d
+}
+
+// EscalatedThisWindow reports whether the conversation has escalated since the
+// current budget window opened. An escalation hands the root to a person, so
+// until the next root input nothing further fires and nothing escalates twice.
+// A record with no window start counts every escalation as current.
+func (r *ConversationRecord) EscalatedThisWindow() bool {
+	if r.EscalatedAt == nil {
+		return false
+	}
+	if r.Budget == nil || r.Budget.WindowStart == nil {
+		return true
+	}
+	return !r.EscalatedAt.Before(*r.Budget.WindowStart)
 }
 
 // InflightRun tracks the unit currently dispatched to the runtime pod. See

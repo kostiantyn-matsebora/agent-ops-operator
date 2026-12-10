@@ -596,7 +596,7 @@ Both now accept instead, and the task later dies. The code —
 closes its whole `causedBy` subtree in one call, not one task per
 descendant.
 
-`delete`, the idle timer's auto-close, a budget-exceeded close and
+`delete`, the idle timer's auto-close and
 `/coordinate/close` each submit one task per live descendant instead.
 Deepest or members first, all on the root conversation's own key.
 

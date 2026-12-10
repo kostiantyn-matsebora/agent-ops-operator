@@ -1680,9 +1680,9 @@ levels.**
 
 | Limit | Bounds | Enforced |
 |---|---|---|
-| `maxAgents` | agents this conversation may invoke over its lifetime | the `invoke` verb, before creating another member |
-| `maxTurns` | this conversation's own completed runs | after each of its own runs is recorded |
-| `deadline` | this conversation's age | the reconciler, on a requeue at the deadline |
+| `maxAgents` | distinct agents this conversation may invoke over its lifetime. Re-tasking an existing member does not count. Never reset | the `invoke` verb, before creating another member |
+| `maxTurns` | this conversation's own completed runs since its last root input | after each of its own runs is recorded |
+| `deadline` | time since its last root input, until the root has escalated | the reconciler, on a requeue at the deadline |
 | `maxMemberTurns` | model turns one member may take for one task it is handed | the member's runtime, mid-run |
 | `maxParallelMembers` | members working at once | the `invoke` verb, before creating or re-tasking an idle member |
 
@@ -1698,10 +1698,13 @@ Neither closes the conversation.
 - **`maxParallelMembers`** refuses an `invoke` with a retryable 409. It counts only members with work pending or running.
 - **Enforcement.** The pi, claude, claude-cli and ollama runtimes enforce `turnLimit`. The copilot runtime cannot and logs that it did not.
 
-Past `maxAgents`, `maxTurns` or `deadline` the manager closes that conversation `budget-exceeded`, closes
-every live member with it (same reason, recursively), and calls `escalate`
-with a manager-written digest — never a separate close, since `escalate`
-already performs one of the two outcomes above.
+Past `maxAgents`, `maxTurns` or `deadline` the manager calls `escalate` on the root with a
+manager-written digest, once. It closes nothing: the root stays open, waiting on a person, and its
+members stay alive and idle. A root input — a person's message, the initial signal or a
+recurrence — opens a fresh budget window: `turns` restart from zero and `deadline` moves to the input
+plus its window. A member's result is not a root input. Once a root has escalated in a window the
+deadline no longer applies, and an expired budget never holds back dispatch. A member that is itself
+a Coordinator's root still closes with its result when it escalates.
 
 **Turns count on the conversation whose own status they are.** A member's run
 finishing increments the member's own `turns`, not its parent's. Several

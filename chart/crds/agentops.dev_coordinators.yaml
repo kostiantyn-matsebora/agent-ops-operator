@@ -202,7 +202,7 @@ spec:
                   deadline:
                     description: |-
                       Deadline: how long after creation this Coordinator's own conversation
-                      may run before it is closed `budget-exceeded`.
+                      may run after each root input before it escalates `budget-exceeded`.
                     type: string
                   maxAgents:
                     description: |-

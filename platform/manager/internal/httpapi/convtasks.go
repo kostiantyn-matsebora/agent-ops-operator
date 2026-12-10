@@ -70,41 +70,14 @@ func (s *Server) HandleConvTask(ctx context.Context, task commandbus.Task) error
 	}
 }
 
-// closeBudgetExceeded is handleWorkDone's own budget-exceeded call site
-// (design D-E's maxTurns edge, task 5.4): ENQUEUE a close CASCADE when
-// s.Bus is set, falling back to calling chat.Router directly, inline, when
-// it is not — the exact pattern internal/controller's own
-// closeBudgetExceeded follows for the deadline edge, kept in step rather
-// than duplicated with drift (closeCascadeRequests, closecascade.go, is
-// the ONE shared builder both call). CommandID is stable per conversation,
-// so a /work/done redelivery (same conversation, same digest text or not)
-// resubmits a suppressed id rather than a second task.
-func (s *Server) closeBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	if s.Bus == nil {
-		if s.Router == nil {
-			return nil
-		}
-		return s.Router.CloseBudgetExceeded(ctx, conv, digest)
+// escalateBudgetExceeded is handleWorkDone's budget-exceeded call site (the
+// maxTurns edge). It escalates once per budget window and closes nothing, so
+// no cascade is enqueued: members stay alive for the next root input.
+func (s *Server) escalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
+	if s.Router == nil {
+		return nil
 	}
-	rootReq := commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("budget-exceeded:" + conv.Name),
-		Key:       commandbus.Key(conv.Name),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbClose, Conversation: conv.Name,
-			CloseKind: convtask.CloseBudgetExceeded, Reason: digest,
-		}.Encode(),
-	}
-	reqs, err := s.closeCascadeRequests(ctx, conv.ID, conv.Name, "budget-exceeded", rootReq)
-	if err != nil {
-		return err
-	}
-	for _, req := range reqs {
-		if _, err := s.Bus.Submit(ctx, req); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.Router.EscalateBudgetExceeded(ctx, conv, digest)
 }
 
 // convByName re-reads a conversation by name, fresh — a task runs some time
@@ -151,7 +124,7 @@ func (s *Server) taskClose(ctx context.Context, p *convtask.Payload) error {
 	case convtask.CloseAuto:
 		return codeForRouterErr(s.Router.AutoCloseConversation(ctx, conv, time.Duration(p.IdleForMS)*time.Millisecond))
 	case convtask.CloseBudgetExceeded:
-		return codeForRouterErr(s.Router.CloseBudgetExceeded(ctx, conv, p.Reason))
+		return codeForRouterErr(s.Router.EscalateBudgetExceeded(ctx, conv, p.Reason))
 	default: // convtask.CloseManual, and the empty default — a plain human close.
 		return codeForRouterErr(s.Router.CloseConversation(ctx, conv))
 	}

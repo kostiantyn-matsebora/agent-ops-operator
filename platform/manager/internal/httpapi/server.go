@@ -974,8 +974,8 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	// rather than a second one.
 	if maxTurnsExceeded {
 		digest := fmt.Sprintf("budget-exceeded: maxTurns (%d) reached", conv.Budget.MaxTurns)
-		if err := s.closeBudgetExceeded(ctx, &conv, digest); err != nil {
-			log.FromContext(ctx).Info("closing conversation on maxTurns",
+		if err := s.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
+			log.FromContext(ctx).Info("escalating on maxTurns",
 				"conversation", conv.Name, "error", err.Error())
 		}
 	}

@@ -371,6 +371,11 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 			ReceivedAt: time.Now(),
 		})
 		queued = true
+		// The initial signal and every recurrence are root inputs: each opens a
+		// fresh budget window.
+		if rec.Budget != nil {
+			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("append input to %s: %w", conv.Name, err)

@@ -78,7 +78,7 @@ type CoordinatorLimits struct {
 	// +kubebuilder:validation:Minimum=1
 	MaxParallelMembers int32 `json:"maxParallelMembers,omitempty"`
 	// Deadline: how long after creation this Coordinator's own conversation
-	// may run before it is closed `budget-exceeded`.
+	// may run after each root input before it escalates `budget-exceeded`.
 	// +optional
 	Deadline *metav1.Duration `json:"deadline,omitempty"`
 }
