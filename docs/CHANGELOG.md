@@ -10,18 +10,6 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
-### Fixed
-
-- **A Coordinator root past its budget is no longer stuck, and no longer closed.** The budget was
-  fixed when the conversation was created, so a root that lived past its `deadline` never ran a
-  queued reply or recurrence again, and could not close either. Now a person's message, the initial
-  signal and each recurrence open a fresh budget window: `maxTurns` counts from that input and
-  `deadline` moves to the input plus its window. `maxAgents` stays a lifetime count of distinct
-  members. A limit hit escalates once per window and closes neither the root nor its members, and the
-  deadline does not apply to a root that has already escalated. No chart value changes. The
-  Conversation status gains `budget.deadlineWindowSeconds` and `budget.windowStart`, so apply
-  `chart/crds/` on upgrade as usual.
-
 ### Changed
 
 - **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
@@ -39,6 +27,18 @@ for the source and the reference material beside this file.
   so state it on the Pipeline or capability you want bounded.
   - **To keep the old behaviour**, set the limit to `0` (`""` for `deadline`) under
     `coordinator.limits`. Each key overrides alone.
+
+### Fixed
+
+- **A Coordinator root past its budget is no longer stuck, and no longer closed.** The budget was
+  fixed when the conversation was created, so a root that lived past its `deadline` never ran a
+  queued reply or recurrence again, and could not close either. Now a person's message, the initial
+  signal and each recurrence open a fresh budget window: `maxTurns` counts from that input and
+  `deadline` moves to the input plus its window. `maxAgents` stays a lifetime count of distinct
+  members. A limit hit escalates once per window and closes neither the root nor its members, and the
+  deadline does not apply to a root that has already escalated. No chart value changes. The
+  Conversation status gains `budget.deadlineWindowSeconds` and `budget.windowStart`, so apply
+  `chart/crds/` on upgrade as usual.
 
 ### Security
 
