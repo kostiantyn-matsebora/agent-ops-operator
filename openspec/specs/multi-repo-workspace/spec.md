@@ -100,7 +100,7 @@ The workspace SHALL be mounted at `/workspace` for every runtime. The layout SHA
 
 The `name` of a single repository SHALL be inert. No `/workspace/<name>` alias SHALL exist for it. A file path written against the single-repository layout therefore does not carry over to a list of many, and the documentation SHALL say so.
 
-An unqualified `prompt` is the exception, since it resolves against the first entry as the agent-file requirement states.
+An unqualified `prompt` is the exception. It resolves against the `agentFile`'s repository when one is set, and against the first entry otherwise, as the agent-file requirement states.
 
 `workingDir` SHALL be an optional field beside `repositories`, naming an entry. It SHALL be valid only when the resolved list has two or more entries.
 
