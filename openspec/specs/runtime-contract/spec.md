@@ -99,6 +99,8 @@ Every work-unit field SHALL be stated: `runId`, `convo`, `threadId`,
 `promptFile`, `promptVars`, `agent`, `agentFile` (the absolute path of the resolved agent file, mutually exclusive with `agent`), `systemPrompt`, `allowedTools`,
 `toolsMode`, `maxTurns`.
 
+A runtime SHALL refuse a work unit carrying both `agent` and `agentFile` as a failed run naming both fields.
+
 #### Scenario: A work unit carries both agent and agentFile
 
 - **WHEN** a work unit carries both `agent` and `agentFile`
