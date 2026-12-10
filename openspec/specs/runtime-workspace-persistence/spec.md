@@ -8,6 +8,7 @@ and — where an `AgentRuntime` declares one — the repository checkout too.
 The rule that shapes it is isolation: concurrent runtime pods never share a
 checkout, so persistence is per conversation and the claim ROOT is never handed
 to agent code.
+
 ## Requirements
 
 ### Requirement: Agent session persistence is the shipped default
@@ -30,11 +31,6 @@ off it. Checked against a live volume, it is not: a claim's contents appear AT
 the mount path, so the same volume mounted elsewhere shows the same bytes, and
 the stored transcript directory is named for the WORKING DIRECTORY rather than
 for `$HOME`.
-
-The checkout path is `/workspace`. It moved from the former `/data/workspace`
-with no migration, which strands any context stored under the old path. The
-transcript directory is named for the working directory, so the path SHALL NOT
-move again.
 
 Turning persistence off SHALL NOT be silent at the moment it costs something. A
 run whose context is gone SHALL FAIL with an explicit reason rather than
@@ -60,23 +56,37 @@ question is asked.
 - **WHEN** a runtime pod is built after the rename
 - **THEN** the context volume is mounted at the context path, `$HOME` names it, and a conversation created before the rename resumes its context because nothing inside the volume moved
 
-#### Scenario: The checkout path is untouched
-- **WHEN** a runtime pod is built after the rename
-- **THEN** the repository checkout is at the same path as before, because the stored transcript directory is named for it
+#### Scenario: The checkout path stays put after its one move
+- **WHEN** a runtime pod is rebuilt, or a later release ships, after the one move to `/workspace`
+- **THEN** the workspace is at `/workspace` as before, because the stored transcript directory is named for it
+
+#### Scenario: The workspace path is the new one
+- **WHEN** a runtime pod is built after this change
+- **THEN** the workspace is mounted at `/workspace` and the former `/data/workspace` is no longer mounted
+
+#### Scenario: A conversation from before the move does not resume
+- **WHEN** a conversation created before the move continues its context after the upgrade
+- **THEN** its stored transcript is not found under the new working directory and the run fails with the lost-context reason
 
 ### Requirement: The workspace volume is declared on the wiring, not the runtime
 The workspace volume SHALL be declared where the context volume is — on the
 `Pipeline` — and `AgentRuntime` SHALL declare neither. When a route binds one,
-its runtime pods SHALL mount the repository checkout path from that claim, one
-subdirectory per conversation; when none resolves, the checkout path SHALL
+its runtime pods SHALL mount `/workspace` from that claim, one
+subdirectory per conversation. When none resolves, the workspace SHALL
 remain ephemeral.
 
-The checkout path SHALL NOT move — claude-code keys its stored transcripts by
-working directory, and relocating it breaks resume.
+The workspace path moves to `/workspace` in the same release that removed
+the former `/data/workspace`. The stored transcript directory is named for the working
+directory, so the move strands every context stored under the old path. No
+migration is provided, and an operator SHALL delete conversations before
+upgrading. The path SHALL then stay `/workspace` — claude-code keys its stored
+transcripts by working directory, and relocating it breaks resume. When the
+workspace survives a restart, the init container leaves a completed clone
+untouched, as `workspace-sync` specifies.
 
 #### Scenario: Workspace claim is mounted
 - **WHEN** a route resolves a workspace claim
-- **THEN** runtime pods mount the checkout path from that claim at the unchanged path
+- **THEN** runtime pods mount `/workspace` from that claim
 
 #### Scenario: Absent declaration stays ephemeral
 - **WHEN** neither the route nor the release supplies a workspace volume

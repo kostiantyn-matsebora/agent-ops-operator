@@ -57,19 +57,21 @@ The manager's provisions SHALL include at least:
 | context restoration | where the deployment checkpoints context, durable context is restored before the first `GET /work` answers |
 | checkpoint ordering | the context is checkpointed before `POST /work/done` reaches the manager, so a recorded handle always names persisted context |
 | start-deadline reaping | a pod that never starts is reaped at a deadline, freeing its admission slot |
+| populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the agent container |
+| start directory and agent file | the directory the agent starts in, and the absolute path of the resolved agent file when one is declared |
 | environment | every variable in the environment table |
 
 The runtime's obligations SHALL include at least: long-poll
 `GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`, execute the
-unit in the populated workspace, compose the tool allowlist as `toolsMode`
+unit in the start directory, compose the tool allowlist as `toolsMode`
 directs, report on `POST $CONTROL_URL/work/done` within the bounds, and exit
 `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
 
 **Repository checkout is neither party's obligation at run time.** An init
 container of the `workspace-sync` capability populates `/workspace`
 before the runtime starts. A runtime SHALL NOT clone, SHALL NOT read a git
-credential and SHALL NOT expect the former `REPO_URL`, `REPO_REF` or any `GIT_*`
-variable.
+credential and SHALL NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*`
+variable, all removed from the runtime contract.
 
 #### Scenario: The checkout obligation is looked up
 
@@ -94,8 +96,13 @@ from the specification is a specification defect.
 Every work-unit field SHALL be stated: `runId`, `convo`, `threadId`,
 `runtimeContextId`, `resumeSessionId` (deprecated, replaced by
 `runtimeContextId`), `promptText`,
-`promptFile`, `promptVars`, `agent`, `systemPrompt`, `allowedTools`,
+`promptFile`, `promptVars`, `agent`, `agentFile` (the absolute path of the resolved agent file, mutually exclusive with `agent`), `systemPrompt`, `allowedTools`,
 `toolsMode`, `maxTurns`.
+
+#### Scenario: A work unit carries both agent and agentFile
+
+- **WHEN** a work unit carries both `agent` and `agentFile`
+- **THEN** the runtime SHALL refuse it as a failed run naming both fields
 
 Every report field SHALL be stated: `convo`, `runId`, `status`, `exitCode`,
 `runtimeContextId`, `sessionId` (deprecated, replaced by
@@ -134,8 +141,12 @@ variables, each conditional one naming its condition:
 | always present | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `WORKSPACE`, `RUNTIME_IDLE_TTL_M`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
 | conditional | `START_DIR` (the conversation's `workingDir` resolves, otherwise the runtime starts in `WORKSPACE`), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
 
-The filesystem contract SHALL be stated: the populated workspace lives at
-`/workspace` (moved from the former `/data/workspace`, with no migration), `$HOME` points at the live
+`REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN` SHALL NOT
+appear in the table. They are retired from the runtime contract.
+
+The filesystem contract SHALL be stated: the workspace lives at `/workspace`
+and is the value of `WORKSPACE`, the repositories are laid out as
+`multi-repo-workspace` specifies, `$HOME` points at the live
 context mount, and the composed MCP configuration is read from the path
 `MCP_CONFIG` names.
 
@@ -158,6 +169,16 @@ context mount, and the composed MCP configuration is read from the path
   set
 - **THEN** the environment table answers always-present or names the exact
   condition under which it appears
+
+#### Scenario: A retired variable is looked up
+
+- **WHEN** a runtime author asks for `REPO_URL` or `GIT_TOKEN`
+- **THEN** the specification states they are retired and the runtime receives a populated `/workspace`
+
+#### Scenario: The start directory is asked
+
+- **WHEN** a runtime author asks where to start the agent
+- **THEN** the specification answers `START_DIR` when present and `WORKSPACE` otherwise
 
 ### Requirement: CONVO_ID carries the conversation's identity
 

@@ -31,16 +31,21 @@ The runtime SHALL conform to the version of `docs/contracts/runtime.md` its page
 
 #### Scenario: The contract is honoured end to end
 - **WHEN** the pi runtime receives a work unit
-- **THEN** it executes it against the checkout, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
+- **THEN** it executes it in the workspace, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
 - **AND** the manager handles the report with no runtime-specific branch
 
 #### Scenario: No domain tooling is baked in
-- **WHEN** an agent on this runtime needs to reach a system outside its checkout
+- **WHEN** an agent on this runtime needs to reach a system outside its workspace
 - **THEN** it reaches it through MCP servers its Pipeline binds, not through a CLI shipped in the image
 
 #### Scenario: Missing configuration is a crash, not an idle exit
 - **WHEN** the runtime starts without `CONTROL_URL`, `CONVO_ID` or the model credential it needs
 - **THEN** it exits nonzero before the first poll, naming what is missing
+
+#### Scenario: The runtime does not clone
+
+- **WHEN** a runtime pod starts
+- **THEN** the pi runtime finds `/workspace` already populated and performs no clone and reads no `GIT_*` variable
 
 ### Requirement: Built-in tools are enabled only when the composed allowlist names them
 The runtime SHALL compose the allowlist as the work unit's `toolsMode` directs, from the wiring's `allowedTools` and the named agent's declared `tools:`. It SHALL enable a pi built-in tool for the session only when the composed allowlist names its agent-ops equivalent: `Read`, `Write`, `Edit`, `Bash`, `Grep` or `Glob`.
