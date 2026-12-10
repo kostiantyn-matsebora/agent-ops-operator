@@ -466,6 +466,12 @@ func (q *OpQueue) EnqueueReopenNotice(ctx context.Context, ch *agentopsv1alpha1.
 func (q *OpQueue) EnqueueEscalationMessage(ctx context.Context, ch *agentopsv1alpha1.Channel,
 	conv *state.ConversationRecord, threadID *string, msg Message) {
 	id := fmt.Sprintf("escalate:%s:%s:%d", conv.Name, ch.Name, conv.Reopens)
+	// A root escalates once per budget window, so a later escalation is a new
+	// post. A record with no window keeps the original id, so an upgrade does
+	// not repost an escalation already delivered.
+	if conv.Budget != nil && conv.Budget.WindowStart != nil && conv.EscalatedAt != nil {
+		id += fmt.Sprintf(":%d", conv.EscalatedAt.Unix())
+	}
 	q.enqueueMessage(ctx, id, ch, conv.Name, conv.ID, conv.CorrelationID, threadID, msg, true)
 }
 

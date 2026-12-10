@@ -949,6 +949,10 @@ func (r *Router) env() Env {
 func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
 	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
 		rec.Inputs = append(rec.Inputs, item)
+		// A person's message is a root input: it opens a fresh budget window.
+		if rec.Budget != nil {
+			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+		}
 		return nil
 	})
 	return err

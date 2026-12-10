@@ -566,3 +566,35 @@ func TestCoordinateInvokeRefusesAChannelReaderTokenThroughTheRealAPI(t *testing.
 		t.Fatalf("a channel-reader token must be refused for invoke, got %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A root that has ALREADY escalated since its window opened is waiting on a
+// person: a passed deadline neither re-escalates it nor stops the pass, so an
+// input a person sent afterwards is still dispatched. This is the stuck
+// conversation: the deadline passed while the root waited for an answer.
+func TestCoordinatePassedDeadlineAfterAnEscalationDoesNotBlockTheReconcile(t *testing.T) {
+	mkProfile(t, "prof-dl-esc")
+	root := &agentopsv1alpha1.Conversation{}
+	root.Name, root.Namespace = "dl-esc-root", ns
+	root.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-dl-esc"}
+	if err := k8sClient.Create(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	past := metav1.NewTime(metav1.Now().Add(-time.Hour))
+	escalated := metav1.NewTime(metav1.Now().Add(-30 * time.Minute))
+	root.Status.EscalatedAt = &escalated
+	root.Status.EscalationMessage = "waiting for you"
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxAgents: 5, Deadline: &past}
+	if err := k8sClient.Status().Update(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileConversation(t, apiServer(), root.Name)
+
+	got := getConv(t, root.Name)
+	if got.Status.EscalationMessage != "waiting for you" {
+		t.Fatalf("an escalated root must not escalate again, got %q", got.Status.EscalationMessage)
+	}
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a passed deadline must never close the root")
+	}
+}

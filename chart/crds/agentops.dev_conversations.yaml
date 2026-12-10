@@ -751,13 +751,19 @@ spec:
                     type: integer
                   deadline:
                     description: |-
-                      Deadline is the ABSOLUTE instant after which this conversation is
-                      closed `budget-exceeded` — the Coordinator's relative `limits.deadline`
-                      resolved against this conversation's own creation time, once, at
-                      snapshot: re-resolving against a later clock would let the same
-                      duration mean a different moment depending on when it was read.
+                      Deadline is the ABSOLUTE instant after which this conversation
+                      escalates `budget-exceeded`, unless it already has this window — the
+                      Coordinator's relative `limits.deadline` resolved against the start of
+                      the current budget window (creation, then each root input), never
+                      against a later clock.
                     format: date-time
                     type: string
+                  deadlineWindowSeconds:
+                    description: |-
+                      DeadlineWindowSeconds is the length of `limits.deadline`, kept so each
+                      root input can move Deadline to its own receipt plus this window.
+                    format: int64
+                    type: integer
                   maxAgents:
                     description: |-
                       MaxAgents ceilings AgentsInvoked over this conversation's lifetime.
@@ -788,6 +794,14 @@ spec:
                       turn.
                     format: int32
                     type: integer
+                  windowStart:
+                    description: |-
+                      WindowStart is when the current budget window opened: the creation, or
+                      the latest root input (a person's message, the initial or a recurrence
+                      signal). Turns and Deadline count from here, and an escalation older
+                      than it no longer holds the budget.
+                    format: date-time
+                    type: string
                 type: object
               closeReason:
                 description: |-

@@ -6,6 +6,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -1385,5 +1386,68 @@ func TestInvokeMemberTakesTheLowerOfTheCapabilitysAndTheCoordinatorsTurnLimit(t 
 				t.Fatalf("turnLimit = %d, want %d", got.Spec.TurnLimit, tc.want)
 			}
 		})
+	}
+}
+
+// A person's message is a root input: it opens a fresh budget window, so turns
+// restart, the deadline moves and the next budget edge escalates again. The
+// lifetime agent count is never reset.
+func TestARootInputResetsTheBudgetAndLetsItEscalateAgain(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	old := metav1.NewTime(time.Now().Add(-40 * time.Hour))
+	escalated := metav1.NewTime(time.Now().Add(-39 * time.Hour))
+	root.Status.EscalatedAt = &escalated
+	root.Status.EscalationMessage = "first"
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{
+		MaxTurns: 10, Turns: 10, AgentsInvoked: 4, Deadline: &old, DeadlineWindowSeconds: 7200,
+	}
+	r, _ := coordFixture(t, testCoordinator("co-a"), root)
+	ctx := context.Background()
+
+	// Inside the window that already escalated, a second digest is dropped.
+	if err := r.EscalateBudgetExceeded(ctx, recOf(t, r.Conversations, "root-1"), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if got := recOf(t, r.Conversations, "root-1"); got.EscalationMessage != "first" {
+		t.Fatalf("an escalated root escalates once per window, got %q", got.EscalationMessage)
+	}
+
+	if err := r.appendInput(ctx, recOf(t, r.Conversations, "root-1"), state.InputItem{ID: "in-1", Type: state.InputReply, Payload: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	got := recOf(t, r.Conversations, "root-1")
+	if got.Budget.Turns != 0 || got.Budget.AgentsInvoked != 4 {
+		t.Fatalf("turns reset, agentsInvoked kept: %+v", got.Budget)
+	}
+	if !got.Budget.Deadline.After(time.Now().Add(time.Hour)) {
+		t.Fatalf("the deadline must move to now + window, got %v", got.Budget.Deadline)
+	}
+
+	if err := r.EscalateBudgetExceeded(ctx, recOf(t, r.Conversations, "root-1"), "third"); err != nil {
+		t.Fatal(err)
+	}
+	if got := recOf(t, r.Conversations, "root-1"); got.EscalationMessage != "third" || got.Phase == state.PhaseClosed {
+		t.Fatalf("after a root input the next budget edge escalates again and closes nothing, got %q phase %s", got.EscalationMessage, got.Phase)
+	}
+}
+
+// A budget edge never closes the members of the root it escalates.
+func TestEscalateBudgetExceededLeavesMembersOpen(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxTurns: 1, Turns: 1}
+	member := &agentopsv1alpha1.Conversation{}
+	member.Name, member.Namespace = "member-1", testNS
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
+	r, c := coordFixture(t, testCoordinator("co-a"), root, member)
+
+	if err := r.EscalateBudgetExceeded(context.Background(), recOf(t, r.Conversations, "root-1"), "digest"); err != nil {
+		t.Fatal(err)
+	}
+	var got agentopsv1alpha1.Conversation
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "member-1"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a budget edge must leave the member open")
 	}
 }

@@ -98,7 +98,7 @@ carries one.
 | `channelRefs` | `[]object` |  | The surfaces a ROOT conversation this Coordinator opens binds at creation — reached only when the root escalates, and never bound by a caused member. |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
 | `limits` | `object` |  | Limits bounds this Coordinator's own conversation tree. |
-| `limits.deadline` | `string` |  | How long after creation this Coordinator's own conversation may run before it is closed `budget-exceeded`. |
+| `limits.deadline` | `string` |  | How long after creation this Coordinator's own conversation may run after each root input before it escalates `budget-exceeded`. |
 | `limits.maxAgents` | `integer` |  | The ceiling on how many agents this Coordinator's own conversation may invoke over its lifetime (`status.budget.agentsInvoked`). |
 | `limits.maxMemberTurns` | `integer` |  | The ceiling on the model turns ONE member may take for ONE task this Coordinator's conversation hands it. |
 | `limits.maxParallelMembers` | `integer` |  | The ceiling on how many members may be working at once for this Coordinator's conversation. |

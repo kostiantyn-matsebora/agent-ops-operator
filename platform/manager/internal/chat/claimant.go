@@ -109,15 +109,17 @@ func (c coordinatorClaimant) EscalationChannelRefs() []state.Ref {
 // resolved against NOW, since re-resolving it later would let the same
 // duration mean a different moment depending on when it was read.
 func (c coordinatorClaimant) SnapshotBudget() *state.ConversationBudget {
-	budget := &state.ConversationBudget{}
+	now := time.Now()
+	budget := &state.ConversationBudget{WindowStart: &now}
 	if limits := c.Spec.Limits; limits != nil {
 		budget.MaxAgents = limits.MaxAgents
 		budget.MaxTurns = limits.MaxTurns
 		budget.MaxMemberTurns = limits.MaxMemberTurns
 		budget.MaxParallelMembers = limits.MaxParallelMembers
 		if limits.Deadline != nil {
-			at := time.Now().Add(limits.Deadline.Duration)
+			at := now.Add(limits.Deadline.Duration)
 			budget.Deadline = &at
+			budget.DeadlineWindow = limits.Deadline.Duration
 		}
 	}
 	return budget

@@ -209,8 +209,8 @@ func (r *Router) refuseCycleOrSpentBudget(ctx context.Context, caller *state.Con
 	}
 	if budget := caller.Budget; budget != nil && budget.MaxAgents > 0 && budget.AgentsInvoked >= budget.MaxAgents {
 		digest := fmt.Sprintf("budget-exceeded: maxAgents (%d) reached", budget.MaxAgents)
-		if err := r.CloseBudgetExceeded(ctx, caller, digest); err != nil {
-			return fmt.Errorf("%w, and closing on it failed: %v", ErrMaxAgents, err)
+		if err := r.EscalateBudgetExceeded(ctx, caller, digest); err != nil {
+			return fmt.Errorf("%w, and escalating on it failed: %v", ErrMaxAgents, err)
 		}
 		return ErrMaxAgents
 	}
@@ -812,15 +812,12 @@ func (r *Router) CloseCoordinated(ctx context.Context, caller *state.Conversatio
 	return r.closeWithCascade(ctx, &target, reason)
 }
 
-// CloseBudgetExceeded is design D-E's one closing path for every budget edge
-// (maxAgents at invoke, maxTurns after a run, deadline on reconcile): close
-// every live member first, then escalate THIS conversation — never a
-// separate close on it, since escalate already performs the one of two
-// outcomes that applies (D-D).
-func (r *Router) CloseBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	if err := r.cascadeCloseMembers(ctx, conv.ID, "budget-exceeded"); err != nil {
-		return err
-	}
+// EscalateBudgetExceeded is the one path for every budget edge (maxAgents at
+// invoke, maxTurns after a run, deadline on reconcile). It ESCALATES and
+// closes nothing: a root stays open and hands the thread to a person, and its
+// members stay alive and idle, so the next root input resets the budget and the
+// root can re-task them. Escalate posts the digest once per budget window.
+func (r *Router) EscalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
 	return r.Escalate(ctx, conv, digest)
 }
 
@@ -944,8 +941,8 @@ func (r *Router) Escalate(ctx context.Context, conv *state.ConversationRecord, m
 		// must never have its own escalation dropped as a dup of this one's.
 		return r.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, "escalate:"+conv.ID, message)
 	}
-	if conv.EscalatedAt != nil {
-		return nil // already escalated: no replayed digest
+	if conv.EscalatedThisWindow() {
+		return nil // already escalated since the last root input: no replayed digest
 	}
 	now := time.Now()
 	return state.Patch(ctx, r.Conversations, conv, func(rec *state.ConversationRecord) {

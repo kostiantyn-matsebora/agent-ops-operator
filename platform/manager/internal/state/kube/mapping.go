@@ -104,6 +104,8 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 
 			MaxMemberTurns:     st.Budget.MaxMemberTurns,
 			MaxParallelMembers: st.Budget.MaxParallelMembers,
+			DeadlineWindow:     time.Duration(st.Budget.DeadlineWindowSeconds) * time.Second,
+			WindowStart:        metaTimeToTimePtr(st.Budget.WindowStart),
 		}
 	}
 	if st.ContextCheckpoint != nil {
@@ -230,8 +232,10 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 			AgentsInvoked: rec.Budget.AgentsInvoked,
 			Turns:         rec.Budget.Turns,
 
-			MaxMemberTurns:     rec.Budget.MaxMemberTurns,
-			MaxParallelMembers: rec.Budget.MaxParallelMembers,
+			MaxMemberTurns:        rec.Budget.MaxMemberTurns,
+			MaxParallelMembers:    rec.Budget.MaxParallelMembers,
+			DeadlineWindowSeconds: int64(rec.Budget.DeadlineWindow / time.Second),
+			WindowStart:           timeToMetaTimePtr(rec.Budget.WindowStart),
 		}
 	}
 

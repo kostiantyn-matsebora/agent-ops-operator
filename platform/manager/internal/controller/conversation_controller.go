@@ -306,23 +306,26 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		}
 	}
 
-	// The DEADLINE budget edge (design D-E): a Coordinator-rooted conversation
-	// past its own snapshotted deadline is closed budget-exceeded — its own
-	// members first, then escalated — whatever else is happening on it. This is
-	// the one edge the RECONCILER owns rather than a request handler, since
-	// nothing else calls in when a conversation simply sits idle past its time.
+	// The DEADLINE budget edge: a Coordinator-rooted conversation past its own
+	// snapshotted deadline ESCALATES to a person, once per budget window, and is
+	// never closed, and neither are its members. The deadline only applies until
+	// the root has escalated: after that it waits on a person, and the next root
+	// input opens a fresh window. This pass then carries on to dispatch, so an
+	// expired budget never blocks queued inputs.
 	//
-	// A deadline still ahead does NOT return early: everything below still runs
-	// (dispatch, topics, delivery), and deadlineRequeue only CAPS whichever
-	// requeue this pass would otherwise choose, so the reconciler is guaranteed
-	// to revisit no later than the deadline itself.
+	// A deadline still ahead does NOT return early: deadlineRequeue only CAPS
+	// whichever requeue this pass would otherwise choose, so the reconciler is
+	// guaranteed to revisit no later than the deadline itself.
 	var deadlineRequeue time.Duration
-	if budget := conv.Budget; budget != nil && budget.Deadline != nil && r.Router != nil {
+	if budget := conv.Budget; budget != nil && budget.Deadline != nil && r.Router != nil && !conv.EscalatedThisWindow() {
 		if !budget.Deadline.After(time.Now()) {
 			digest := fmt.Sprintf("budget-exceeded: deadline (%s) passed", budget.Deadline.Format(time.RFC3339))
-			return ctrl.Result{}, r.closeBudgetExceeded(ctx, &conv, digest)
+			if err := r.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
+				return ctrl.Result{}, err
+			}
+		} else {
+			deadlineRequeue = time.Until(*budget.Deadline)
 		}
-		deadlineRequeue = time.Until(*budget.Deadline)
 	}
 
 	// input pruning: drop processed inputs from spec, GC consumed payload objects
@@ -579,33 +582,11 @@ func (r *ConversationReconciler) autoClose(ctx context.Context, conv *state.Conv
 	return ctrl.Result{}, r.autoCloseConversation(ctx, conv, idle)
 }
 
-// closeBudgetExceeded and autoCloseConversation (async-command-bus task
-// 5.4) ENQUEUE a close CASCADE when r.Bus is set, falling back to calling
-// chat.Router directly, inline, exactly as this reconciler always has, when
-// it is not (nil: every existing test, and any install that has not wired
-// one). Each enqueues one CascadeMember task per LIVE causedBy descendant
-// (task 5.3, design D-7: "members go before the parent"), deepest-first,
-// ahead of the SAME top-level request the earlier, simpler version of this
-// change submitted alone — the exact cascade chat.Router.
-// CloseBudgetExceeded/AutoCloseConversation already perform, re-run
-// unchanged as that final request, which is what gives the ancestor's own
-// task its run-time re-check of stragglers for free. All share the
-// conversation's own name as Key, consistent with every other "conv" verb
-// (internal/httpapi/accept.go's own table).
-func (r *ConversationReconciler) closeBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	if r.Bus == nil {
-		return r.Router.CloseBudgetExceeded(ctx, conv, digest)
-	}
-	rootReq := commandbus.SubmitRequest{
-		Queue:     convtask.Queue,
-		CommandID: commandbus.CommandID("budget-exceeded:" + conv.Name),
-		Key:       commandbus.Key(conv.Name),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbClose, Conversation: conv.Name,
-			CloseKind: convtask.CloseBudgetExceeded, Reason: digest,
-		}.Encode(),
-	}
-	return r.submitCloseCascade(ctx, conv.ID, conv.Name, "budget-exceeded", rootReq)
+// escalateBudgetExceeded hands a root that outran its deadline to a person. It
+// closes nothing, so no cascade is enqueued: members stay alive and idle for
+// the next root input, which opens a fresh budget window.
+func (r *ConversationReconciler) escalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
+	return r.Router.EscalateBudgetExceeded(ctx, conv, digest)
 }
 
 func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv *state.ConversationRecord, idle time.Duration) error {
