@@ -140,6 +140,10 @@ type WorkUnit struct {
 	// A runtime that does not enforce `maxTurns` MUST still stop the run here,
 	// and report it as failed. Absent means the manager imposes none.
 	TurnLimit int32 `json:"turnLimit,omitempty"`
+	// RepoContext is "omit" when the conversation's wiring asks the runtime to
+	// load none of the repository context (member-repo-context). Sent only for
+	// "omit" — absent reads as "load", the way an absent toolsMode reads merge.
+	RepoContext string `json:"repoContext,omitempty"`
 }
 
 // LowerLimit is the smaller of two ceilings where zero means unset.
@@ -395,6 +399,12 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
 		TurnLimit:    c.TurnLimit,
 		SystemPrompt: profile.Spec.SystemPrompt,
+	}
+	// Sent only for "omit" (member-repo-context design D6) — "load" and
+	// absent both reach the runtime as an absent field, the way an unset
+	// ToolsMode reads merge.
+	if c.RepoContext == agentopsv1alpha1.RepoContextOmit {
+		unit.RepoContext = c.RepoContext
 	}
 	// ONE call, before any lane branches: both prompt lanes get the same
 	// treatment, and a new lane cannot forget it.

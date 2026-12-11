@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -13,6 +14,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // notReadySuffix and coordinatorRefLabel are the recurring fragments of a
@@ -33,6 +35,13 @@ const (
 // nobody applies, or that nothing yet reads, changes nothing.
 type CoordinatorReconciler struct {
 	client.Client
+	// Runtime is the release's bootstrap config — read here only for the
+	// WorkspacePVC release default, the same question SnapshotFor resolves a
+	// member's claim against (member-workspace-sharing design D3): a
+	// `shared` entry needs the Coordinator's OWN root to resolve a workspace
+	// claim, and the zero value answers that exactly as an unconfigured
+	// release would.
+	Runtime runtimepod.Config
 }
 
 // Reconcile validates one Coordinator.
@@ -42,7 +51,7 @@ func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	missing := coordinatorProblems(ctx, r.Client, &co, map[string]bool{co.Name: true})
+	missing := coordinatorProblems(ctx, r.Client, &co, map[string]bool{co.Name: true}, r.Runtime)
 
 	// A name held by both a Coordinator and a Pipeline is reported HERE, on
 	// the Coordinator — addressing (`/<name>`) cannot tell the two apart, and
@@ -91,7 +100,7 @@ func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 // reported as a problem rather than recursed into again, since that
 // recursion would never terminate. This is the static counterpart to the
 // live, `causedBy`-walking cycle guard `invoke` runs later (design D-E2).
-func coordinatorProblems(ctx context.Context, c client.Reader, co *agentopsv1alpha1.Coordinator, visited map[string]bool) []string {
+func coordinatorProblems(ctx context.Context, c client.Reader, co *agentopsv1alpha1.Coordinator, visited map[string]bool, runtime runtimepod.Config) []string {
 	var missing []string
 
 	if co.Spec.AgentRef != nil {
@@ -120,17 +129,61 @@ func coordinatorProblems(ctx context.Context, c client.Reader, co *agentopsv1alp
 		}
 	}
 
+	// member-workspace-sharing design D3: checked against THIS Coordinator's
+	// own root, so a nested Coordinator's `shared` entries are judged against
+	// its OWN resolved claim, never the Coordinator that invokes it — the
+	// recursive call below runs this same check again for the nested object.
+	missing = append(missing, sharedWorkspaceProblems(ctx, c, co, runtime)...)
+
 	for _, entry := range co.Spec.Agents {
-		missing = append(missing, coordinatorEntryProblems(ctx, c, co.Namespace, entry, visited)...)
+		missing = append(missing, coordinatorEntryProblems(ctx, c, co.Namespace, entry, visited, runtime)...)
 	}
 	return missing
+}
+
+// sharedWorkspaceProblems is `member-workspace-sharing`'s readiness refusal
+// (design D3, `coordinator-model`'s "Readiness names every member that is
+// not"): an entry declaring `workspace: shared` needs co's OWN root to
+// resolve a workspace claim, because an ephemeral per-pod volume cannot be
+// shared. Reports one problem per such entry, naming it, rather than one
+// problem for the whole object — matching coordinatorEntryProblems' own
+// per-entry granularity.
+//
+// A capability that does not itself resolve is left alone here: the
+// capability-ref section above (or validateCapabilitySpecRefs) already
+// names that failure under "MissingReferences", and restating it as a
+// missing workspace claim would be a second rule for the same fact.
+func sharedWorkspaceProblems(ctx context.Context, c client.Reader, co *agentopsv1alpha1.Coordinator, runtime runtimepod.Config) []string {
+	var sharedEntries []string
+	for _, entry := range co.Spec.Agents {
+		if entry.Workspace == agentopsv1alpha1.WorkspaceShared {
+			sharedEntries = append(sharedEntries, entry.Name)
+		}
+	}
+	if len(sharedEntries) == 0 {
+		return nil
+	}
+	resolvedCapability, err := dispatch.ResolveCapability(ctx, c, co)
+	if err != nil {
+		return nil
+	}
+	_, workspaceClaim := runtimepod.ResolvePersistence(co.Name, resolvedCapability.Persistence, runtime)
+	if workspaceClaim != "" {
+		return nil
+	}
+	problems := make([]string, 0, len(sharedEntries))
+	for _, name := range sharedEntries {
+		problems = append(problems, fmt.Sprintf(
+			"agents[%s]: workspace: shared requires a workspace claim, none resolves", name))
+	}
+	return problems
 }
 
 // coordinatorEntryProblems validates one `agents[]` entry: its ref exists,
 // and what it names is itself Ready. A `coordinatorRef` recurses through
 // coordinatorProblems, carrying `visited` forward.
 func coordinatorEntryProblems(ctx context.Context, c client.Reader, namespace string,
-	entry agentopsv1alpha1.CoordinatorAgentEntry, visited map[string]bool) []string {
+	entry agentopsv1alpha1.CoordinatorAgentEntry, visited map[string]bool, runtime runtimepod.Config) []string {
 
 	label := "agents[" + entry.Name + "]"
 	switch {
@@ -157,7 +210,7 @@ func coordinatorEntryProblems(ctx context.Context, c client.Reader, namespace st
 			nestedVisited[k] = true
 		}
 		nestedVisited[name] = true
-		if nestedProblems := coordinatorProblems(ctx, c, &nested, nestedVisited); len(nestedProblems) > 0 {
+		if nestedProblems := coordinatorProblems(ctx, c, &nested, nestedVisited, runtime); len(nestedProblems) > 0 {
 			return []string{label + coordinatorRefLabel + name + notReadySuffix}
 		}
 		return nil

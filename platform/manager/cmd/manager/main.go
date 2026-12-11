@@ -392,13 +392,6 @@ func main() {
 		Client: mgr.GetClient(),
 	}).SetupWithManager(mgr))
 
-	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
-	// It originates no conversation itself — that lands with the `invoke`
-	// surface in a later phase of coordinated-agents (design D-B onward).
-	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
-		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr))
-
 	maxActive, deprecatedCap := maxActiveConversations()
 	if deprecatedCap {
 		setupLog.Info("MAX_RUNTIMES is deprecated and is removed after one release — "+
@@ -535,6 +528,20 @@ func main() {
 		setupLog.Error(err, "conversation controller")
 		os.Exit(1)
 	}
+
+	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
+	// It originates no conversation itself — that lands with the `invoke`
+	// surface in a later phase of coordinated-agents (design D-B onward).
+	// Built here, after reconciler.Runtime exists, so it can answer the
+	// SAME bootstrap-config question SnapshotFor resolves a member's claim
+	// against (member-workspace-sharing design D3: a `shared` entry needs
+	// its own root to resolve a workspace claim) — the one copy router.Runtime
+	// above already reuses rather than building its own.
+	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
+		Client:  mgr.GetClient(),
+		Runtime: reconciler.Runtime,
+	}).SetupWithManager(mgr))
+
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
 	if backend == backendNats {

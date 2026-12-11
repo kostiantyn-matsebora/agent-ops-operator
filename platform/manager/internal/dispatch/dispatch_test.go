@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -570,5 +571,39 @@ func TestWorkUnitHasNoTurnLimitWhenTheManagerImposesNone(t *testing.T) {
 	u, _, _, _ = dispatchNext(c, p)
 	if u.MaxTurns != 9 {
 		t.Fatalf("a profile with no maxTurns takes the limit, got %d", u.MaxTurns)
+	}
+}
+
+// TestWorkUnitSendsRepoContextOnlyForOmit pins design D6
+// (member-shared-workspace): the field rides the work unit only for "omit" —
+// both an absent record field and an explicit "load" must reach the runtime
+// as an absent repoContext, the way an unset ToolsMode reads merge.
+func TestWorkUnitSendsRepoContextOnlyForOmit(t *testing.T) {
+	cases := []struct {
+		name   string
+		record string
+		want   string
+	}{
+		{"absent", "", ""},
+		{"load", agentopsv1alpha1.RepoContextLoad, ""},
+		{"omit", agentopsv1alpha1.RepoContextOmit, agentopsv1alpha1.RepoContextOmit},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+			c.RepoContext = tc.record
+			u, _, ok, err := dispatchNext(c, profile())
+			if err != nil || !ok {
+				t.Fatal(err, ok)
+			}
+			if u.RepoContext != tc.want {
+				t.Fatalf("record RepoContext %q: got unit RepoContext %q, want %q", tc.record, u.RepoContext, tc.want)
+			}
+			if tc.want == "" {
+				if b, err := json.Marshal(u); err != nil || strings.Contains(string(b), "repoContext") {
+					t.Fatalf("repoContext must be omitted from the wire shape, got %s (err=%v)", b, err)
+				}
+			}
+		})
 	}
 }

@@ -598,6 +598,53 @@ func (r *Router) findReusableMember(ctx context.Context, parentID, entryName, in
 	return nil, nil
 }
 
+// resolveWorkspaceSharing is `member-workspace-sharing`'s owner resolution
+// (design D2), ONE HOP: an entry declaring `workspace: own` (or omitting
+// the field, its default) makes the member its own owner — ownClaimName,
+// the member's own capability's resolved claim, unchanged, and an empty
+// WorkspaceOwnerID ("absent reads as the conversation itself").
+//
+// An entry declaring `workspace: shared` resolves the owner from the
+// CALLER's own already-resolved WorkspaceOwnerID when it carries one,
+// falling through to the caller's own ID otherwise. This is what flattens
+// a chain of sharing members onto one owner as it is built (a member of a
+// sharing member resolves to its parent's owner, never to its parent) —
+// the caller's WorkspaceOwnerID is itself never re-resolved, so no walk is
+// needed here either.
+//
+// The returned claim is always read off the OWNER's own record — never
+// ownClaimName, which is the member's OWN capability's claim and is
+// deliberately not consulted once sharing is declared (D3: shared FORCES
+// the owner's claim, equal or not). A resolved owner with no workspace
+// claim — an ephemeral per-pod volume, which cannot be shared — refuses the
+// invoke naming the entry and the reason: this is D3's second refusal
+// point, the Coordinator's own readiness (workspaceLayoutProblem's sibling
+// in internal/controller) being the first and catching the common case
+// before a slot is ever spent.
+func (r *Router) resolveWorkspaceSharing(ctx context.Context, caller *state.ConversationRecord,
+	entry *agentopsv1alpha1.CoordinatorAgentEntry, ownClaimName string) (claimName, ownerID string, err error) {
+
+	if entry.Workspace != agentopsv1alpha1.WorkspaceShared {
+		return ownClaimName, "", nil
+	}
+	ownerID = caller.WorkspaceOwnerID
+	if ownerID == "" {
+		ownerID = caller.ID
+	}
+	owner := caller
+	if ownerID != caller.ID {
+		fetched, err := r.conversationByID(ctx, ownerID)
+		if err != nil {
+			return "", "", fmt.Errorf("agents[%s]: workspace: shared: resolve owner: %w", entry.Name, err)
+		}
+		owner = fetched
+	}
+	if owner.WorkspaceClaimName == "" {
+		return "", "", fmt.Errorf("agents[%s]: workspace: shared requires a workspace claim, none resolves", entry.Name)
+	}
+	return owner.WorkspaceClaimName, ownerID, nil
+}
+
 // createMember opens a new member conversation for one `agents[]` entry,
 // resolving its capability whether the entry names an AgentCapability or nests
 // another Coordinator — mirroring internal/signalroute's own createConversation
@@ -638,6 +685,17 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 	// layout is fixed at its own creation, never re-read at its next pod
 	// build.
 	repos := dispatch.ResolveRepositories(ctx, r.Reader, r.Namespaces.Control, capability)
+
+	// member-workspace-sharing design D2/D3: an entry's own `workspace:
+	// shared` overrides snap.WorkspaceClaimName above with the OWNER's
+	// claim and subPath, never the member's own capability's. Refused here,
+	// at invoke time, when the resolved owner has no claim to share — the
+	// second of D3's two refusal points, the Coordinator's own readiness
+	// being the first.
+	workspaceClaimName, workspaceOwnerID, err := r.resolveWorkspaceSharing(ctx, caller, entry, snap.WorkspaceClaimName)
+	if err != nil {
+		return nil, err
+	}
 	// The word-chain and the actual Create are AllocateName's below —
 	// readable-conversation-names: an object name is a deterministic
 	// word-chain, never metadata.generateName's random suffix. The word
@@ -650,7 +708,9 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		RuntimeRef:         snap.RuntimeRef,
 		ServiceAccountName: snap.ServiceAccountName,
 		ContextClaimName:   snap.ContextClaimName,
-		WorkspaceClaimName: snap.WorkspaceClaimName,
+		WorkspaceClaimName: workspaceClaimName,
+		WorkspaceOwnerID:   workspaceOwnerID,
+		RepoContext:        entry.RepoContext,
 		Repositories:       dispatch.RepositoriesOf(repos.Repositories),
 		AgentFile:          dispatch.AgentFileOf(repos.AgentFile),
 		WorkingDir:         repos.WorkingDir,

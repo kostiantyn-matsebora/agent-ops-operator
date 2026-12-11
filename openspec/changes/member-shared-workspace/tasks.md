@@ -6,10 +6,10 @@
 
 ## 2. Owner resolution, readiness and snapshot — backend-developer
 
-- [ ] 2.1 Resolve the workspace owner in `createMember` (`internal/chat/coordinate.go`) by following `causedBy` to the first conversation that does not share, and snapshot the owner's claim and `subPath` onto the member instead of calling `SnapshotFor` for the claim, verified by a unit test for a one-hop, a nested-sharing and an `own` member
-- [ ] 2.2 Snapshot `workspace` and `repoContext` from the entry onto the member record at creation, and verify an attach to a live member keeps the recorded values after the entry changes
-- [ ] 2.3 Refuse `shared` at Coordinator readiness when no workspace claim resolves, naming the entry in the condition, and refuse it again at `invoke` when the owner has no claim (nested Coordinators), verified by envtest cases for both refusals
-- [ ] 2.4 Confirm `invoke` and the result path are untouched by running the existing coordination-loop tests unchanged
+- [x] 2.1 Resolve the workspace owner in `createMember` (`internal/chat/coordinate.go`) by following `causedBy` to the first conversation that does not share, and snapshot the owner's claim and `subPath` onto the member instead of calling `SnapshotFor` for the claim, verified by a unit test for a one-hop, a nested-sharing and an `own` member
+- [x] 2.2 Snapshot `workspace` and `repoContext` from the entry onto the member record at creation, and verify an attach to a live member keeps the recorded values after the entry changes
+- [x] 2.3 Refuse `shared` at Coordinator readiness when no workspace claim resolves, naming the entry in the condition, and refuse it again at `invoke` when the owner has no claim (nested Coordinators), verified by envtest cases for both refusals
+- [x] 2.4 Confirm `invoke` and the result path are untouched by running the existing coordination-loop tests unchanged
 
 ## 3. Pod builder — backend-developer
 
@@ -19,8 +19,8 @@
 
 ## 4. repoContext on the work unit — backend-developer
 
-- [ ] 4.1 Add `repoContext` to the work unit in `internal/dispatch`, sent only for `omit`, and verify a golden-fixture test pins an absent field for `load` and the field for `omit`
-- [ ] 4.2 Verify the dispatch fixtures for every existing unit are unchanged
+- [x] 4.1 Add `repoContext` to the work unit in `internal/dispatch`, sent only for `omit`, and verify a golden-fixture test pins an absent field for `load` and the field for `omit`
+- [x] 4.2 Verify the dispatch fixtures for every existing unit are unchanged
 
 ## 5. Runtimes honour repoContext — backend-developer
 
@@ -32,12 +32,12 @@
 
 ## 6. Housekeeping liveness — backend-developer
 
-- [ ] 6.1 In `platform/housekeeping`, treat a directory as live while any conversation in any phase carries its `ID` or records it as its owner, keeping the scan-then-list order, and verify a test of owner-deleted-member-live leaves the directory in place
-- [ ] 6.2 Verify closing an owner leaves a sharing member's tree readable, with a test asserting `/close` removes only the pod, ConfigMap and slot
+- [x] 6.1 In `platform/housekeeping`, treat a directory as live while any conversation in any phase carries its `ID` or records it as its owner, keeping the scan-then-list order, and verify a test of owner-deleted-member-live leaves the directory in place
+- [x] 6.2 Verify closing an owner leaves a sharing member's tree readable, with a test asserting `/close` removes only the pod, ConfigMap and slot
 
 ## 7. Chart — deployment-engineer
 
-- [ ] 7.1 Verify the regenerated CRDs are the ones the chart ships, run the chart render tests, and confirm a Coordinator with the two new fields renders and an existing one renders unchanged
+- [x] 7.1 Verify the regenerated CRDs are the ones the chart ships, run the chart render tests, and confirm a Coordinator with the two new fields renders and an existing one renders unchanged
 
 ## 8. The runtime contract edit — the session, behind approval
 

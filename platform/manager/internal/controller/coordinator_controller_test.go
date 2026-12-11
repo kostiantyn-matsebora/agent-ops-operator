@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 func fakeCoordinatorClient(t *testing.T, objs ...runtime.Object) *fake.ClientBuilder {
@@ -74,7 +75,7 @@ func TestCoordinatorReconcileMissingObjectReturnsNilError(t *testing.T) {
 func TestCoordinatorEntryProblemsNeitherRefIsUnreachableBranch(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
 	entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "neither", Description: "names nothing"}
-	got := coordinatorEntryProblems(context.Background(), c, "ns-a", entry, map[string]bool{})
+	got := coordinatorEntryProblems(context.Background(), c, "ns-a", entry, map[string]bool{}, runtimepod.Config{})
 	want := "agents[neither]: capabilityRef or coordinatorRef"
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("coordinatorEntryProblems(neither ref) = %v, want [%q]", got, want)
