@@ -89,9 +89,9 @@
 
 ### Adopter site
 
-- [ ] 12.10 `docs/index.md` and `docs/introduction.md`: the kind cards and the domain model show the new icons
-- [ ] 12.11 `docs/getting-started.md` and `docs/guides/*`: a route a reader writes shows `icon`, where the page shows a manifest
-- [ ] 12.12 `docs/console-guide.md`: what a viewer sees beside a name
-- [ ] 12.13 `docs/integrations/*.md`: each bundle page that shows a rendered object
-- [ ] 12.14 `docs/installation.md` and `README.md`: read both and record that neither changed, or change them
-- [ ] 12.15 Re-run `npm run screenshots` and `npm run demo` in `platform/console/ui`
+- [x] 12.10 `docs/index.md` and `docs/introduction.md`: the kind cards and the domain model show the new icons — `index.md`'s `{: .ao-cards}` entries already carry the renamed kebab classes (`.ao-icon-agent-runtime`, `.ao-icon-conversation`, `.ao-icon-mcp-toolset`, verified against `agentops.css`'s own list). `introduction.md` names no field a rename could break (`docs/.claude/site.md`) and carries no icon reference of its own — no edit needed
+- [x] 12.11 `docs/getting-started.md` and `docs/guides/*`: a route a reader writes shows `icon`, where the page shows a manifest — every guide's `generated: template` block names an explicit `fields=` allowlist, and none lists `icon`: a cosmetic, always-defaulted field earns no place in a task-focused worked example. `getting-started.md` shows no manifest at all. No guide needs a change, and `docs-generate.py --check` stays passing
+- [x] 12.12 `docs/console-guide.md`: what a viewer sees beside a name — the tour answers this with its five screenshots, regenerated in 12.15, not with prose `console.md` (12.4) already owns. No textual edit needed
+- [x] 12.13 `docs/integrations/*.md`: each bundle page that shows a rendered object — only `telegram.md` carries a `generated: renders` block, and its shape is `Kind/name` pairs with no icon column. The icon a bundle's objects declare lives in `concepts.md` (12.1) and `configuration.md` (12.5). No edit needed
+- [x] 12.14 `docs/installation.md` and `README.md`: read both and record that neither changed, or change them — `installation.md` already states "apply the CRDs yourself before every upgrade" generically, which already covers this change's one migration step. Neither page names a feature list this change belongs in. Recorded: no change
+- [x] 12.15 Re-run `npm run screenshots` and `npm run demo` in `platform/console/ui` — both ran clean (1 passed each). Spot-checked `docs/assets/img/console/configuration-light.png`: every pipeline row and the page title now wear the resolved icon
