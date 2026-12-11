@@ -8,7 +8,7 @@
 
 - [x] 2.1 Resolve the workspace owner in `createMember` (`internal/chat/coordinate.go`) by following `causedBy` to the first conversation that does not share, and snapshot the owner's claim and `subPath` onto the member instead of calling `SnapshotFor` for the claim, verified by a unit test for a one-hop, a nested-sharing and an `own` member
 - [x] 2.2 Snapshot `workspace` and `repoContext` from the entry onto the member record at creation, and verify an attach to a live member keeps the recorded values after the entry changes
-- [x] 2.3 Refuse `shared` at Coordinator readiness when no workspace claim resolves, naming the entry in the condition, and refuse it again at `invoke` when the owner has no claim (nested Coordinators), verified by envtest cases for both refusals
+- [x] 2.3 Refuse `shared` at Coordinator readiness when no workspace claim resolves, naming the entry in the condition, and refuse it again at `invoke` when the owner has no claim (nested Coordinators), verified by an envtest case for the readiness refusal and fake-client unit cases for the invoke refusal
 - [x] 2.4 Confirm `invoke` and the result path are untouched by running the existing coordination-loop tests unchanged
 
 ## 3. Pod builder — backend-developer
