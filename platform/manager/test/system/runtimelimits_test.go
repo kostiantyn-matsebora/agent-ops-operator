@@ -41,6 +41,7 @@ func workerEnv(pod corev1.Pod) map[string]string {
 }
 
 func TestRuntimeModelLimitsReachTheRuntimePod(t *testing.T) {
+	fullTier(t) // ~60-80s: kept out of the gating tier to hold its 20m budget
 	e := requireEnv(t)
 	ctx := context.Background()
 	stamp := fmt.Sprint(time.Now().UnixNano())

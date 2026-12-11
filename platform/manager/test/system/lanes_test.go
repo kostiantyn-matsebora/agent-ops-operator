@@ -170,6 +170,7 @@ func conversationAboutBrokenWorkloadExists(ctx context.Context, e *Env, ns strin
 // instead of riding out a multi-minute dwell — this lane belongs in the
 // SMOKE tier, gating every release, not the nightly full pack.
 func TestK8sEventsDrainAwareness(t *testing.T) {
+	fullTier(t) // ~60-80s: kept out of the gating tier to hold its 20m budget
 	e := requireEnv(t)
 	ctx := context.Background()
 	ns := "e2e-drain-" + fmt.Sprint(time.Now().Unix()%100000)

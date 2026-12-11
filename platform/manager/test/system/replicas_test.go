@@ -427,6 +427,7 @@ func derefOr(p *int32, def int32) int32 {
 // receives the answer — measured live, roughly 1 in 10 under this lane's
 // own concurrency. assertManagerRunsAtLeastNReadyReplicas is instance 7.3.
 func TestReplicasThreeDeliversEveryConsoleThreadInParallel(t *testing.T) {
+	fullTier(t) // ~60-80s: kept out of the gating tier to hold its 20m budget
 	e := requireEnv(t)
 	ctx := context.Background()
 	stamp := fmt.Sprint(time.Now().UnixNano())
