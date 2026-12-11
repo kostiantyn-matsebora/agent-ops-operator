@@ -186,10 +186,12 @@ because they fail differently:
   acknowledged but never reported. This exists in **no Kubernetes object**. Without
   the manager's `/status` it is reported unavailable rather than rendered empty.
 
-The work table shows five conversations a page, with `<` and `>` to move between
-pages. A long title is cut to one line with an ellipsis and carries its full text
-as a hover tooltip. Slots held by an idle runtime have no row: a row needs queued
-input or a run in flight, so the slot count can exceed the number of rows.
+The work table shows five conversations a page, with `<` and `>` to move
+between pages. A long title is cut to one line with an ellipsis and carries
+its full text as a hover tooltip.
+
+Slots held by an idle runtime have no row: a row needs queued input or a run
+in flight, so the slot count can exceed the number of rows.
 
 Every row carries an age, and stuck items are flagged with the cause, because
 each cause has a different fix:
@@ -227,6 +229,10 @@ verbatim.
 
 No control mutates a `Signal`. The kind carries no write path, console or
 otherwise.
+
+**Every row and detail page wears its object's icon** beside the name — its
+own declared one, or its kind's default when it declared none. A
+`Conversation`/`Signal` row wears what originated it instead, resolved live.
 
 The console does not recompute composition. A second implementation would
 eventually disagree with the one that runs.
@@ -478,23 +484,28 @@ happened to draw an external system, so no screenshot showed it.
 **An unrouted edge bows around the marks between its ends.** A quadratic's bow
 is chosen per edge, and to the side that clears more of them.
 
-**A pipeline wears the icon it declares, wherever it is named.** In the
-graph, `Pipeline.spec.icon` is drawn in the mark in place of the class glyph.
+**Every domain-entity kind wears its icon, wherever it is named.** In the
+graph, an object's own declared icon is drawn in its mark — a Pipeline's,
+Coordinator's, SignalSource's, own `spec.icon` — in place of the retired
+per-class glyph the graph used to draw.
 
 Everywhere else the name is drawn, the icon sits beside it:
 
 - the Configuration list and detail, the crumb and a reference chip
-- a conversation's chips and a queue row
+- a conversation's chips and a queue row — a Conversation's own avatar wears
+  its originating Pipeline's or Coordinator's resolved icon, live
 - the topology's panels, its routes chip and its pipeline selector
 
-One lookup serves them all, so no mention draws a different icon from the next.
+One lookup (`useEntityIcon`) serves them all, so no mention draws a
+different icon from the next, and nothing resolves a default of its own.
 
 | Reference | Drawn as |
 |---|---|
 | the built-in `aops:` set | a path |
 | a URL, or a named set | an image |
 | an emoji | text |
-| anything unknown | nothing: the class glyph stays, as the list stays blank |
+| nothing declared | the kind's own default — never blank, and never the retired class glyph |
+| a declared image that fails to load | the kind default, the same floor |
 
 #### What crossed: the hop feed and the content panel
 

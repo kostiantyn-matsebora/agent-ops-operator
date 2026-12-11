@@ -10,6 +10,30 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`spec.icon` on `Pipeline`, `Coordinator`, `AgentCapability`, `AgentProfile`,
+  `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`, `SignalAdapter`,
+  `MCPToolset` and `MCPConfig`.** A reference string in one of four forms —
+  `aops:<name>` (the built-in set), `<set>:<name>` (a public icon set, fetched
+  client-side), a `http`/`https` URL, or an emoji/text. Every chart-shipped
+  object of these kinds now declares one. An object with none wears its
+  kind's default. `Conversation` and `Signal` carry no field of their own —
+  each inherits the resolved icon of what originated it, live.
+
+### Changed
+
+- **Every console surface draws an icon for every kind**, not only a
+  Pipeline's. The console's and the site's per-class glyph table is gone —
+  an object with no declared icon shows its kind's own default instead of a
+  generic class glyph or a blank space.
+
+### Upgrade
+
+- **`kubectl apply -f chart/crds/` before `helm upgrade`.** Helm never
+  upgrades an installed CRD, and the new `spec.icon` field needs the CRDs
+  applied directly or it is silently pruned from any object that declares it.
+
 ## [27.0.0] — 2026-12-10
 
 Images: manager 0.67.1, console 0.47.1, housekeeping 0.4.0, channel-telegram 0.28.1,
@@ -172,9 +196,9 @@ Images: manager 0.66.0, console 0.46.0, channel-telegram 0.28.0.
 - **A Coordinator's `aops` tool calls were refused with "token does not match
   the declared identity".** The chart's `aops` MCPConfig forwards `CONVO_ID` as
   the caller's identity, which is now the conversation's system ID, and the
-  `/coordinate/*` handlers still looked the caller up by name. They now resolve
-  the caller by ID; the token is still derived from the name. A target a tool
-  names stays a name.
+  `/coordinate/*` handlers still looked the caller up by name. They now
+  resolve the caller by ID. The token is still derived from the name, and a
+  target a tool names stays a name.
 - **`runtime-claude` read a failed resume against an unreadable context store as
   `continued`.** The vendor opens a new session and returns its id on the error
   result, and that id was counted as a recovery, so the outage check never ran. A

@@ -77,15 +77,15 @@
 
 ### Reference docs
 
-- [ ] 12.1 `docs/concepts.md`: each kind's default icon and the `spec.icon` field, with the inheritance rule for Conversation and Signal
-- [ ] 12.2 Re-run `python3 .github/scripts/docs-generate.py`, so every `crd-fields` and `crd-example` block and every generated chart `yaml` block gains `icon`, and verify `--check` passes
-- [ ] 12.3 `docs/contracts/channel-adapter.md`: `entries[].icon` on a `coordinator` entry, and what an adapter owes for a kind default (nothing)
-- [ ] 12.4 `docs/console.md`: every entity wears its icon, the surface list, and the fallback row changed to the kind default
-- [ ] 12.5 `docs/configuration.md`: the new `icon` values, per chart
-- [ ] 12.6 `docs/security.md`: the icon fetch now reaches eleven fields, and a URL icon is author-controlled
-- [ ] 12.7 `docs/CHANGELOG.md`: the new field, the changed fallback, and the `kubectl apply -f chart/crds/` step
-- [ ] 12.8 `.claude/rules/adapters.md`, `terminology.md`, `structure.md` and `docs/CLAUDE.md`: an adapter CR's `icon` metadata, the kind defaults, the retired graph glyph table, the `.ao-icon-*` names
-- [ ] 12.9 `.github/retired-vocabulary.json`: the removed `PipelineName` lookup and the old `.ao-icon-*` class names, if any is published anywhere as a current claim
+- [x] 12.1 `docs/concepts.md`: each kind's default icon and the `spec.icon` field, with the inheritance rule for Conversation and Signal — already written (an earlier section of this session), matching the fixed fallback-target behaviour. No further edit needed
+- [x] 12.2 Re-run `python3 .github/scripts/docs-generate.py`, so every `crd-fields` and `crd-example` block and every generated chart `yaml` block gains `icon`, and verify `--check` passes — `--check` reports "71 generated file(s) up to date", re-verified after every later edit in this section
+- [x] 12.3 `docs/contracts/channel-adapter.md`: `entries[].icon` on a `coordinator` entry, and what an adapter owes for a kind default (nothing) — reworded the `entries[].icon` row, added `MGR-10` (declared-only, never a kind default) and `ADA-6.2` (an adapter owes none of it), added the optional-capability row, bumped the page to Version 3.1.0 with a changelog row. Basis: the already-merged, already-approved delta spec at `openspec/changes/entity-icons/specs/channel-adapter-contract/spec.md` (part of PR #588)
+- [x] 12.4 `docs/console.md`: every entity wears its icon, the surface list, and the fallback row changed to the kind default — rewrote the Topology paragraph (full surface list, the retired per-class glyph, the resolution table) and added a Configuration-section paragraph for list/detail rows and the Conversation/Signal inheritance case
+- [x] 12.5 `docs/configuration.md`: the new `icon` values, per chart — added "A bundle route's icon", linking `concepts.md#icons` for the full reference and the kind-default table
+- [x] 12.6 `docs/security.md`: the icon fetch now reaches eleven fields, and a URL icon is author-controlled — added an "Also open" bullet per the design doc's own Risks/Trade-offs entries (already classified "no new trust boundary")
+- [x] 12.7 `docs/CHANGELOG.md`: the new field, the changed fallback, and the `kubectl apply -f chart/crds/` step — added under `## [Unreleased]` (Added/Changed/Upgrade). Also fixed two PRE-EXISTING, unrelated semicolons the whole-file hook scan caught (lines 20 and 200, neither introduced by this change) by restructuring each into two sentences, meaning unchanged
+- [x] 12.8 `.claude/rules/adapters.md`, `terminology.md`, `structure.md` and `docs/CLAUDE.md`: an adapter CR's `icon` metadata, the kind defaults, the retired graph glyph table, the `.ao-icon-*` names — added `icon` to `adapters.md`'s metadata-only row plus a cosmetic-field row, added the retired per-class-glyph term to `terminology.md`, updated `docs/CLAUDE.md`'s `.ao-icon-*` row to name the kebab kind-name convention (verified against `docs/assets/css/agentops.css`'s own class list). `structure.md` names no icon-related fact anywhere and needs no edit
+- [x] 12.9 `.github/retired-vocabulary.json`: the removed `PipelineName` lookup and the old `.ao-icon-*` class names, if any is published anywhere as a current claim — added `ao-icon-short-names` (the retired `.ao-icon-runtime`/`.ao-icon-toolset` short forms) and `console-kind-glyph-table` (the retired per-class `NodeStyle.glyph` table). Validated as well-formed JSON and the whole-tree guard stays clean (164 files)
 
 ### Adopter site
 

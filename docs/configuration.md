@@ -569,6 +569,14 @@ A wrong credential fails late and quietly. The pod is created, then sits in
   for what each mode deploys and what to watch for when trying `coordinator`
   mode.
 
+### A bundle route's icon
+
+Every chart-rendered `Pipeline`, `Coordinator`, `AgentCapability` and
+toolset carries an `icon:` value beside its `name:` — `pipelines.observe.icon`
+is one. Purely cosmetic: it changes nothing a reconciler decides, only what
+the console and the site draw. See [concepts](concepts.md#icons) for the
+full reference and the kind-default table.
+
 ### Who may reach what
 
 Nothing restricts which pods may reach this release's components. Several of

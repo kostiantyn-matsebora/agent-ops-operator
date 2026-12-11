@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/channel-adapter/
 ---
 
-**Version 3.0.0**
+**Version 3.1.0**
 
 This specification gives everything necessary to build and maintain a
 `ChannelAdapter` — a component agent-ops does not ship, that carries a
@@ -412,14 +412,16 @@ identifying it.
 | `entries[].name` | string | yes | What to type. |
 | `entries[].description` | string | yes | Menu text. |
 | `entries[].position` | string | yes | `general` starts a conversation, `thread` acts on one. The two positions take disjoint sets. |
-| `entries[].icon` | string | no | How this entry is recognised in a list. Published as declared. |
+| `entries[].icon` | string | no | How this entry is recognised in a list, for a `pipeline` or `coordinator` entry. Published exactly as declared, never a kind default. |
 | `entries[].profile` | string | no | The profile answering for a `pipeline`/`coordinator` entry. Empty on a `builtin`. |
 
 | ID | Requirement |
 |---|---|
 | `MGR-9` | The response MUST be UNFILTERED — which entries a transport can express is the adapter's own knowledge, never the manager's. |
+| `MGR-10` | The manager MUST publish `entries[].icon` only when the Pipeline or Coordinator declared one, and MUST NOT publish a kind default in its place. |
 | `ADA-6` | An adapter offering a command menu MUST decide for itself what it can express, and MUST learn of a change from the long-poll's `X-Agentops-Vocabulary-Revision` header, never a timer — the manager cannot dial an otherwise-idle adapter any other way. |
 | `ADA-6.1` | An adapter whose transport rejects a name's own characters (a hyphen, say) MAY translate it on the way out and back, as long as nothing else in the system learns the substitute name. |
+| `ADA-6.2` | An adapter owes no icon at all: it MAY draw an entry's own icon where its transport allows, MAY draw the kind default for an entry that declares none, and remains conformant omitting either. |
 
 **Commands the manager answers itself** (`/pipelines`, `/help`, `/start`,
 `/<pipeline> <task>`, `/close`, `/exit`) are handled before any Pipeline
@@ -566,6 +568,7 @@ All `/channel/*` calls carry `Authorization: Bearer <token>`.
 | Name translation | translate a vocabulary name on the way out and back (`ADA-6.1`) | its transport rejects the name's own characters |
 | Reset-context | expose [`reset-context`](#acting-on-a-bound-conversation) as a user action | its surface offers that control |
 | Op stream | consume [`GET /channel/ops/stream`](#get-channelopsstream) in place of the long-poll | it is a receipt adapter and wants ops pushed |
+| Vocabulary entry icons | draw `entries[].icon`, or a kind default of its own, for a `pipeline`/`coordinator` entry (`ADA-6.2`) | its surface renders a command menu with icons |
 
 An adapter implementing none of these stays fully conformant — see
 [Conformance](#conformance).
@@ -649,6 +652,7 @@ Both stay fully conformant with this version unchanged.
 
 | Version | Date | Changed |
 |---|---|---|
+| 3.1.0 | 2026-12-11 | A vocabulary entry of kind `coordinator` now carries `entries[].icon` as declared, same as `pipeline` already did (`MGR-10`). An adapter owes none of it — drawing an entry's icon, or the kind default for one that declares none, is optional either way (`ADA-6.2`). ADDITIVE: the wire `contract` value is unchanged. |
 | 3.0.0 | 2026-11-22 | **BREAKING.** The wire `contract` value moves to `3`. `conversationId` on every `/channel/ops` operation now carries the conversation's system identity (`conversation-identity`), not the correlation key. The correlation key moves to the new `correlationId` field, carrying exactly what `conversationId` carried before. An adapter declaring `contract=2` is refused `400` naming the version to build against (`MGR-12`). `OPS-9`, `ADA-14` and `IN-4` are reworded for the rename. |
 | 2.0.0 | 2026-11-13 | **BREAKING.** An outbound operation is taken in three steps: a read that changes nothing, an acknowledgement (`POST /channel/ops/{id}/ack`) that hands it over and starts a per-kind delivery TTL, and a report (`/done`) that is done or failed. The manager never resends an acknowledged op, fails one with no report at its TTL, and a failure is final (`OPS-18` to `OPS-23`, `MGR-2`). `reclaimAfterSeconds` and the claim window are removed. An adapter that never acknowledges is offered the same op forever, so adapter images upgrade together with the manager. Added an optional push stream, `GET /channel/ops/stream`, and the receipt-only exception for the console (`OPS-12` to `OPS-16`, `OPS-24` to `OPS-26`, `MGR-13`, `MGR-14`). The wire `contract` value is unchanged. |
 | 1.3.0 | 2026-10-21 | The retry budget is explicitly PER OPERATION, never per transport call — every call an operation makes charges one total (`ADA-3.2`, `ADA-3.3`, `OPS-4`). Published the two delivery operation id shapes, `send:<conversation>:<channel>:<runId>` and `input:<conversation>:<input>:<channel>` (`OPS-10`, `OPS-11`, `ADA-15`) — any other id stays opaque. ADDITIVE: the wire `contract` value is unchanged, and an adapter ignoring the published shapes stays fully conformant. |

@@ -275,7 +275,7 @@ style, no script in a page.
 | `{: .ao-cards}` | a two-column card grid, stated not derived. An odd count leaves the last card at normal width |
 | `{: .ao-callout}` | a blockquote that EMPHASISES. The plain one is an ASIDE in `--ao-text-subtle`, so rendering a load-bearing claim in it puts a footnote where the weight belongs |
 | `{: .ao-tabs}` | a list becomes tabbed panels, each item's leading bold phrase the label. With no script it stays the labelled list, so every word and image lives in the page |
-| `{: .ao-icon-*}` | a kind glyph on a card title, copied from the console |
+| `{: .ao-icon-*}` | a kind's resolved icon on a card title, class named for the contract's own kebab kind name (`.ao-icon-agent-runtime`, `.ao-icon-mcp-toolset`), copied from the console |
 | `{: .ao-diagram}` | an exported drawing inside a panel. Below the measure it scrolls in its own frame rather than shrinking its labels. The landing page shows none — its model is the readme-flow picture in the tab strip |
 | `{: .ao-demo}` | on a LINK whose target is a recording and whose content is the poster image, it becomes a player. With no script it stays the poster, linking to the file |
 | `{: .ao-chipsets}` | a list of GROUPS becomes labelled chip rows — each item's leading bold phrase is the label, its nested list the chips. A chip may carry an ordinary markdown image, and the PAGE names that file. With no CSS it stays a labelled list of names |
