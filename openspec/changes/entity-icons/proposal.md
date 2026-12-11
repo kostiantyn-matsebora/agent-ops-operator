@@ -99,7 +99,8 @@ Nothing is breaking. A manifest with no `icon` renders as its kind's default.
 - `docs/crds/*.md`: eleven authored-kind pages gain the generated `icon` field
   row, and thirteen pages carry the kind's icon.
 - `docs/contracts/channel-adapter.md`: `entries[].icon` now applies to a
-  `coordinator` entry, and the built-in set's names are listed.
+  `coordinator` entry. The built-in set's names and the kind-default table
+  live in `docs/concepts.md`.
 - `docs/console.md`: "a pipeline wears the icon it declares" becomes every
   entity, and the fallback row changes from the class glyph to the kind
   default.
