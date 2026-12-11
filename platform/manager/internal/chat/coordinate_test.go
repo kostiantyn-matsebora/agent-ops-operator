@@ -919,6 +919,41 @@ func TestInvokeMemberRefusesSharedNestedCoordinatorWhenOwnerHasNoClaim(t *testin
 	}
 }
 
+// resolveWorkspaceSharing's owner lookup (design D2) can itself fail: a
+// caller recording a WorkspaceOwnerID that no live conversation carries
+// (the owner's record vanished, or the id is simply wrong) must refuse the
+// invoke naming the entry and wrapping the lookup failure, not create a
+// member against an owner it never actually read.
+func TestInvokeMemberRefusesSharedWhenTheOwnerCannotBeFetched(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// A recorded owner id that resolves to no live conversation — ownerID !=
+	// caller.ID, so resolveWorkspaceSharing must call conversationByID and
+	// get state.ErrNotFound back.
+	caller.Spec.WorkspaceOwnerID = "ghost-owner-id"
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it"); err == nil {
+		t.Fatal("want a refusal when the recorded owner cannot be fetched")
+	} else if !strings.Contains(err.Error(), "agents[backend]") || !strings.Contains(err.Error(), "resolve owner") {
+		t.Fatalf("the refusal must name the entry and the resolve-owner step, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Name != caller.Name {
+			t.Fatalf("no conversation must be created for the refused invoke, found %s", conv.Name)
+		}
+	}
+}
+
 // member-workspace-sharing / coordinator-model D10: refs are snapshotted at
 // creation, never re-resolved. An attach to a live member must keep its
 // recorded WorkspaceOwnerID/RepoContext even after the Coordinator's own
