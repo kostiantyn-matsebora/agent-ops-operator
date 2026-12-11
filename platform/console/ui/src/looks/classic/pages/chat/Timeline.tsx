@@ -84,7 +84,7 @@ function Avatar({ kind, icon }: Readonly<{ kind: string; icon?: string }>) {
         borderRadius: '50%', color: style.tint, background: 'var(--ao-surface-alt)', border: `1px solid ${style.tint}`,
       }}
     >
-      <Icon icon={kind === 'agent' ? icon || style.icon : style.icon} size="1.1em" />
+      <Icon icon={kind === 'agent' ? icon || style.icon : style.icon} fallback={style.icon} size="1.1em" />
     </span>
   )
 }

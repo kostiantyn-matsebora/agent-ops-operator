@@ -46,6 +46,8 @@ export interface RowProps {
   now?: number
   /** The pipeline's icon, when available. */
   pipelineIcon?: string
+  /** Its kind default, to swap to if `pipelineIcon` names an image that fails to load. */
+  pipelineFallback?: string
 }
 
 /** The lifecycle segments a status fills: queued, working, answered. Empty while idle. */
@@ -175,6 +177,7 @@ function RowMenu({ title, actions }: Readonly<{ title: string; actions: RowActio
 
 export function Row({
   tree, current, arrived, folded, onToggleFold, actions = [], iconOnly, selection, onMultiSelect, command, onRetry, onDismissCommand, now, pipelineIcon,
+  pipelineFallback,
 }: Readonly<RowProps>): ReactElement {
   const row = tree.row
   const title = rowTitle(row)
@@ -245,7 +248,7 @@ export function Row({
         <span aria-hidden="true" />
       )}
       <span className={`wk-av${member ? ' agent' : ''}`} aria-hidden="true">
-        <Icon name={pipelineIcon ? undefined : (member ? 'member' : 'bot')} icon={pipelineIcon} />
+        <Icon name={pipelineIcon ? undefined : (member ? 'member' : 'bot')} icon={pipelineIcon} fallback={pipelineFallback} />
         <span className={`d ${status}`} />
         {iconOnly && unread && <span className="bd">{row.unreadCount}</span>}
       </span>

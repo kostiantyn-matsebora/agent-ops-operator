@@ -5,7 +5,7 @@ import { BarsIcon } from '@patternfly/react-icons'
 import {
   useMarkRead, useMarkUnread, useReopenConversation, useSession,
 } from '../../../../api/hooks'
-import { useEntityIcon } from '../../../../model/entityIcon'
+import { kindIcon, useEntityIcon } from '../../../../model/entityIcon'
 import { useShell } from '../../../../shell'
 import { Empty, ErrorState, Loading } from '../../components/States'
 import {
@@ -423,6 +423,7 @@ export function ChatView() {
                         row.name,
                         row.coordinator ? { kind: 'coordinator', name: row.coordinator } : { kind: 'pipeline', name: row.pipeline },
                       )}
+                      pipelineFallback={kindIcon(row.coordinator ? 'coordinator' : 'pipeline')}
                       canWrite={canWrite}
                       hasReader={hasReader}
                       onMarkRead={() => markRead.mutate({ names: [row.name] })}

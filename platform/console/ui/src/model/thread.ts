@@ -9,7 +9,7 @@ import type {
   ActivityEvent, ConversationDetail, ConversationSummary, Message, RecordedInput, Run,
 } from '../api/types'
 import { confirmRef } from './commands'
-import { useEntityIcon } from './entityIcon'
+import { kindIcon, useEntityIcon } from './entityIcon'
 import { attachRunDetails, useWorkingRun } from './run'
 import { stripLeadingIcon } from './titles'
 
@@ -186,17 +186,17 @@ export function useThread(name: string) {
     for (const m of messages) if (!m.pending) confirmRef(name, m.id)
   }, [messages, name])
 
-  // A conversation wears its originating Pipeline's or Coordinator's resolved
-  // icon, live, falling back to the Conversation kind's default when the
-  // originator is gone (entity-icons: "A Conversation and a Signal inherit
-  // an icon").
-  const pipelineIcon = summary
-    ? entityIcon(
-      'conversation',
-      summary.name,
-      summary.coordinator ? { kind: 'coordinator', name: summary.coordinator } : { kind: 'pipeline', name: summary.pipeline },
-    )
-    : undefined
+  // A conversation wears its originating Pipeline's or Coordinator's
+  // resolved icon, live — that originator's own declared icon, or its KIND
+  // default (never the Conversation kind's own) when nothing is declared
+  // (entity-icons: "A Conversation and a Signal inherit an icon").
+  const originator = summary && (summary.coordinator ? { kind: 'coordinator', name: summary.coordinator } : { kind: 'pipeline', name: summary.pipeline })
+  const pipelineIcon = summary ? entityIcon('conversation', summary.name, originator) : undefined
+  // The SAME kind default `pipelineIcon` already floors to internally — so a
+  // DECLARED image reference that fails to load in the browser (something
+  // no pure resolution function can know ahead of time) has somewhere to
+  // swap to, console-entity-icons' "A fetched icon fails to load".
+  const pipelineFallback = originator ? kindIcon(originator.kind) : undefined
 
   return {
     isLoading,
@@ -207,6 +207,7 @@ export function useThread(name: string) {
     conversation: summary,
     title: summary ? stripLeadingIcon(summary.title || summary.name) : '',
     pipelineIcon,
+    pipelineFallback,
     /** A Coordinator's own, uncaused conversation. */
     isRoot: Boolean(summary?.coordinator),
     /** A conversation a Coordinator invoked. */

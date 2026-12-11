@@ -7,7 +7,7 @@ import {
 } from '../../../model/conversationList'
 import { useMarkRead, useMarkUnread, useReopen } from '../../../model/actions'
 import { rowCommand, useCommands } from '../../../model/commands'
-import { useEntityIcon } from '../../../model/entityIcon'
+import { kindIcon, useEntityIcon } from '../../../model/entityIcon'
 import { GENERAL_FEED_NAME, useConsoleSession } from '../../../model/session'
 import { TESTID } from '../../../model/testids'
 import { exitRuntime } from '../../../model/verbs'
@@ -305,6 +305,7 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
                 t.row.name,
                 t.row.coordinator ? { kind: 'coordinator', name: t.row.coordinator } : { kind: 'pipeline', name: t.row.pipeline },
               )}
+              pipelineFallback={kindIcon(t.row.coordinator ? 'coordinator' : 'pipeline')}
             />
           )
         })}

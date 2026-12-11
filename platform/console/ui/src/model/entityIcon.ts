@@ -102,9 +102,18 @@ export function useEntityIcon(): (kind: string, name?: string, originator?: Enti
   return (kind: string, name?: string, originator?: EntityOriginator) => {
     const declared = declaredOf(kind, name)
     if (resolveIcon(declared)) return declared as string
-    if (originator) {
+    if (originator?.name) {
+      // "The resolved icon of the Pipeline or Coordinator" (console-entity-
+      // icons) means the ORIGINATOR's own floor, `kindIcon(originator.kind)`
+      // — never the conversation/signal's own kind default, which would show
+      // a generic glyph for the overwhelmingly common case of an originator
+      // that simply never declared a custom icon. The map this reads from
+      // (`vocabulary.icons`) can only say whether one was DECLARED, never
+      // whether the originator still exists, so the rarer "originator
+      // deleted" case floors here too rather than at the conversation's own
+      // default — more informative than guessing, in both cases.
       const inherited = declaredOf(originator.kind, originator.name)
-      if (resolveIcon(inherited)) return inherited as string
+      return resolveIcon(inherited) ? (inherited as string) : kindIcon(originator.kind)
     }
     return kindIcon(kind)
   }

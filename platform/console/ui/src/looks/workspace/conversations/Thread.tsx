@@ -58,6 +58,8 @@ export interface ThreadViewProps {
   onChoice?: (command: string) => void
   /** The Pipeline's own icon reference. */
   pipelineIcon?: string
+  /** Its kind default, to swap to if `pipelineIcon` names an image that fails to load. */
+  pipelineFallback?: string
   /** Why this conversation has no console thread, and the command that joins one. */
   joinHint?: { reason: string; fix: string }
   /** The thread was archived: the conversation closed and the transcript stays readable. */
@@ -170,11 +172,12 @@ function entryFor(m: Message, speaker: ReturnType<typeof speakerOf>, p: Pick<Thr
   }
 }
 
-function PipelineMark({ icon }: Readonly<{ icon?: string }>): ReactElement | null {
-  const r = resolveIcon(icon)
+function PipelineMark({ icon, fallback }: Readonly<{ icon?: string; fallback?: string }>): ReactElement | null {
+  const [failed, setFailed] = useState(false)
+  const r = resolveIcon(failed ? undefined : icon, fallback)
   if (!r) return null
   if (r.kind === 'text') return <span className="wk-pmark" aria-hidden="true">{r.text}</span>
-  if (r.kind === 'image') return <img className="wk-pmark" src={r.src} alt="" />
+  if (r.kind === 'image') return <img className="wk-pmark" src={r.src} alt="" onError={() => setFailed(true)} />
   return (
     <svg className="wk-pmark" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d={r.d} />
@@ -390,7 +393,7 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
           </button>
         )}
         <h2 title={p.title}>
-          <PipelineMark icon={p.pipelineIcon} />
+          <PipelineMark icon={p.pipelineIcon} fallback={p.pipelineFallback} />
           {p.title}
         </h2>
         {statusPill(c, p.waitingOn)}
@@ -639,6 +642,7 @@ function LoadedThread({ thread, onBack }: Readonly<{ thread: ReturnType<typeof u
     onBack,
     unreadFrom,
     pipelineIcon: thread.pipelineIcon,
+    pipelineFallback: thread.pipelineFallback,
     joinHint: thread.detail?.joinHint,
     archived: thread.detail?.archived,
     sendFailure: failure ? { error: failure, onDismiss: () => setFailure(undefined) } : undefined,

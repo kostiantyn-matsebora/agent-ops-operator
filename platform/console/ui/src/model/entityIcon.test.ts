@@ -110,10 +110,15 @@ describe('useEntityIcon', () => {
     expect(result.current('signal', 'sig-1', { kind: 'signalsource', name: 'cron' })).toBe('aops:schedule')
   })
 
-  it('falls back to its own kind default when the originator is gone', () => {
+  it("falls back to the ORIGINATOR's own kind default, not the conversation's, once named with nothing declared", () => {
+    // The overwhelmingly common case: a Pipeline that exists and simply
+    // never declared a custom icon. "The resolved icon of the Pipeline"
+    // means the Pipeline's own floor (`aops:pipeline`) — showing the
+    // generic `aops:conversation` glyph here would defeat the point of
+    // this surface for nearly every real conversation.
     icons = {}
     const { result } = renderHook(() => useEntityIcon())
-    expect(result.current('conversation', 'conv-1', { kind: 'pipeline', name: 'deleted-pipeline' })).toBe('aops:conversation')
+    expect(result.current('conversation', 'conv-1', { kind: 'pipeline', name: 'k8s-ops' })).toBe('aops:pipeline')
   })
 
   it('falls back to its own kind default with no originator named at all', () => {

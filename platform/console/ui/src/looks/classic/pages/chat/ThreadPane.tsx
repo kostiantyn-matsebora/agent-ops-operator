@@ -63,7 +63,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
   if (error || !data) return <ErrorState title="Conversation not found">{String(error)}</ErrorState>
 
   const c = data.conversation
-  const { pipelineIcon, title, isRoot, isMember } = thread
+  const { pipelineIcon, pipelineFallback, title, isRoot, isMember } = thread
 
   return (
     <div style={{ flex: 1, minWidth: 0, background: 'var(--ao-surface)', display: 'flex', flexDirection: 'column' }}>
@@ -90,7 +90,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
               display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
             }}
           >
-            <Icon icon={pipelineIcon} /> <PlainText>{title}</PlainText>
+            <Icon icon={pipelineIcon} fallback={pipelineFallback} /> <PlainText>{title}</PlainText>
           </span>
           {c.presence && (
             <Label color="blue" icon={<Icon icon="aops:system" />}>

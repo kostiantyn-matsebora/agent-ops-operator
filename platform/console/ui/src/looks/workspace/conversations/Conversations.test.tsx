@@ -53,6 +53,7 @@ vi.mock('../../../model/commands', async (importOriginal) => ({
 }))
 vi.mock('../../../model/entityIcon', () => ({
   useEntityIcon: () => () => 'aops:agent',
+  kindIcon: (kind: string) => `aops:${kind}`,
 }))
 vi.mock('../../../model/verbs', () => ({
   sendText: (name: string, text: string) => sent.push([name, text]),
