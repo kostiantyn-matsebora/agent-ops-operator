@@ -269,7 +269,7 @@ A runtime implementing none of these stays fully conformant — see
 | `MGR-3` | A pod that never reaches `Running` MUST be reaped at a deadline, freeing its admission slot. |
 | `MGR-4` | The manager MUST supply every variable in [Environment](#environment). |
 | `MGR-6` | `/workspace` MUST hold the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the agent container. |
-| `MGR-7` | Once a conversation has a `runtimeContextId`, the manager MUST send it on EVERY unit of that conversation, whatever the input's type — a reply, a task (a Coordinator member's result is one), a job, an alert or a recurrence. It sends none only where continuity is impossible for the deployment, or before the conversation's first run has reported one. |
+| `MGR-7` | Once a conversation has a `runtimeContextId`, the manager MUST send it on EVERY unit of that conversation, whatever the input's type — a reply, a task (a Coordinator member's result is one), a job, or a signal's alert or recurrence. It sends none only where continuity is impossible for the deployment, or before the conversation's first run has reported one. |
 
 ## Environment
 
@@ -348,7 +348,7 @@ verdict, never an impression of the whole:
 1. Long-polls `GET /work` while able to accept work. `204` is not an error (`API-1`).
 2. A work unit carries exactly one of `promptFile`/`promptText` (`API-2`).
 3. Where continuity is possible, context named by `runtimeContextId` is restored before `GET /work` answers (`API-3`).
-4. A unit carrying `runtimeContextId` runs in that context whatever its framing — reply, task, job, alert or recurrence — and the model sees the conversation's earlier turns (`API-3.1`).
+4. A unit carrying `runtimeContextId` runs in that context whatever its framing — reply, task, job, or a signal's alert or recurrence — and the model sees the conversation's earlier turns (`API-3.1`).
 5. `turns[]`/`toolCalls[]` are trimmed to the [bounds](#bounds) before posting (`API-4`).
 6. `runtimeContextId`/`brief` are LATEST-WINS — absent leaves the stored value untouched (`API-5`).
 7. `turns[]`/`toolCalls[]` become one activity hop each, never written to the `Conversation` (`API-6`).
