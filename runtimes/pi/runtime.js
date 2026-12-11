@@ -394,8 +394,15 @@ async function buildResourceLoader(sdk, unit, grant, definitionBody, denials, mc
     ...(extra ? { appendSystemPromptOverride: (base) => [...base, extra] } : {}),
     extensionFactories: [extensionFactory, mcpExtensionFactory],
     // The OPTIONAL pi-code package (picode.js): reads the checkout's .claude/ as
-    // Claude Code does. Empty when the chart's `pi.piCode` is off.
-    ...piCodeLoaderOptions(sdk, { agentDir: PI_AGENT_DIR, workspace: startDirectory() }),
+    // Claude Code does. Empty when the chart's `pi.piCode` is off, OR when
+    // this unit's conversation was opened with `repoContext: omit` — PI_CODE_ENABLED
+    // stays a ceiling (D5/D6): `omit` can turn pi-code off even with the env
+    // on, but the env being off already means off regardless of `repoContext`.
+    ...piCodeLoaderOptions(sdk, {
+      agentDir: PI_AGENT_DIR,
+      workspace: startDirectory(),
+      env: unit.repoContext === 'omit' ? { ...process.env, PI_CODE_ENABLED: 'false' } : process.env,
+    }),
     // task 3.4: load ONLY the two factories above — pi's own built-in mcp
     // extension would otherwise double-register these same mcp__ tool
     // names from its own (unused by this runtime) connection logic.

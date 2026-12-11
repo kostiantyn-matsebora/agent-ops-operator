@@ -136,9 +136,9 @@ Per runtime. `claude` and `claude-cli` have no capability spec of their own, so 
 |---|---|---|
 | `pi` | skip `pi-code` and its approval for the conversation, the env stays a ceiling | `piCodeLoaderOptions` knows the env today, a per-unit input is new |
 | `claude` | pass `settingSources: []`. Skills and `CLAUDE.md` come through setting sources in the SDK | to confirm that no other path loads them |
-| `claude-cli` | the real CLI loads memory and settings its own way | UNVERIFIED, see Open Questions |
+| `claude-cli` | pass `--setting-sources ''` — confirmed against `claude --help` | verified, conforms to `RT-5`/`RT-5.1` via that flag |
 | `ollama` | loads none already, so conforming by construction | spec'd and tested, no behaviour change |
-| `copilot` | SDK options for instructions, skills and custom agents | UNVERIFIED, see Open Questions |
+| `copilot` | `mode: 'empty'` plus `skipCustomInstructions`/`enableConfigDiscovery` already skip repo instructions, skills and custom agents unconditionally | conforming by construction, spec'd and tested, no behaviour change |
 
 ### D7. Security: a shared filesystem is a path around ServiceAccount isolation
 
@@ -181,7 +181,7 @@ The member's result returns to the parent as an input and an attach reuses a liv
 - [A parent executes what a low-privilege member wrote] → default `own`, the author states `shared`, the docs name the path-around-isolation consequence, and the content is the caller's to distrust (D7).
 - [Concurrent writes to one path corrupt a file] → no coordination by design. Disjoint slices, documented (D9).
 - [An old runtime ignores `omit` and loads silently] → runtimes ship in the same release, the contract's conformance rule requires all five to conform, and `RT-5.1` makes an unsupported case fail loudly.
-- [`claude-cli` or `copilot` cannot suppress loading] → `RT-5.1` fails the run with a named reason. This is a degraded result, not a wrong one, and is surfaced by the open questions.
+- [A runtime cannot suppress loading] → none of the five do: `claude-cli` via `--setting-sources ''`, `copilot` by construction (`mode: 'empty'`), `ollama` by construction, `claude`/`pi` via per-unit options. `RT-5.1` stays as the fallback for a future non-conforming runtime.
 - [A shared directory is reclaimed under a live member] → the liveness rule (D8), with a housekeeping test of owner-deleted-member-live.
 - [A nested Coordinator is `Ready=False` alone yet would work under a sharing parent] → conservative by design, stated in the docs (D3).
 - [The owner's pod is idle-evicted while members work] → the directory is on the claim and survives it, and no member depends on the owner's pod, only its tree.
@@ -195,6 +195,7 @@ The member's result returns to the parent as an input and an attach reuses a liv
 
 ## Open Questions
 
-- **`claude-cli` and `copilot` suppression is unverified.** Reading the code found no setting-source or instruction-directory option in either `runtimes/claude-cli` or `runtimes/copilot`. Whether the real CLI can skip `CLAUDE.md` and `.claude/` per invocation, and whether the Copilot SDK can skip repository instructions, skills and custom agents, is checked in the tasks before implementing. If either cannot, that runtime fails `omit` under `RT-5.1` and the user decides whether that is acceptable for the release. The specs stand either way.
+- **`claude-cli` suppression is verified.** `claude --help` documents `--setting-sources <sources>` as a comma-separated list of setting sources to load. Passing `''` loads zero sources, stopping `CLAUDE.md`, skills, custom commands and settings-defined hooks from loading, without touching `--mcp-config` or the agent definition `agent`/`agentFile` names (read by this runtime's own code, never by CLI discovery). `claude-cli` conforms to `RT-5`/`RT-5.1` via that flag.
+- **`copilot` suppression is verified.** `getClient()` builds its SDK client with `mode: 'empty'` unconditionally, and `sessionConfig()` adds `skipCustomInstructions: true`/`enableConfigDiscovery: false` on every session. Neither reads any per-unit field, so this runtime never loads repository instructions, skills or custom agents regardless of `repoContext`. `copilot` conforms to `RT-5`/`RT-5.1` by construction.
 - **Approval of the `docs/contracts/runtime.md` edit** is needed from the user before the tasks reach it. The delta spec is the interim record.
 - **Name of the record field** (`WorkspaceOwnerID` is proposed) and of the `/state/conversations` JSON key is settled with `docs/contracts.md` when the surface is edited. The specs require only that it is readable and that absent reads as the conversation itself.

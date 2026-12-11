@@ -24,8 +24,10 @@ const {
 // The allowlist ITSELF is not a field (it lives in the canUseTool callback,
 // D3). The built-in set it OFFERS is (coordinator-move-per-turn D-F): the
 // SDK's `tools` option is set once per query(), so it is session-affecting.
-test('FINGERPRINT_FIELDS is exactly the six session-affecting fields: the allowlist is not one, the built-ins it offers is', () => {
-  assert.deepStrictEqual([...FINGERPRINT_FIELDS].sort(), ['agent', 'cwd', 'maxTurns', 'mcpServers', 'systemPrompt', 'offeredTools'].sort());
+// `repoContext` joined this list in member-shared-workspace (D5/D6) — it
+// drives `settingSources`, itself a query()-wide, once-per-open option.
+test('FINGERPRINT_FIELDS is exactly the seven session-affecting fields: the allowlist is not one, the built-ins it offers and repoContext are', () => {
+  assert.deepStrictEqual([...FINGERPRINT_FIELDS].sort(), ['agent', 'cwd', 'maxTurns', 'mcpServers', 'systemPrompt', 'offeredTools', 'repoContext'].sort());
 });
 
 test('computeFingerprint reads systemPrompt, maxTurns and agent from the unit, and mcpServers/cwd independently', () => {

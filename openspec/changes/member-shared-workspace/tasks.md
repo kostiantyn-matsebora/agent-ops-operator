@@ -13,9 +13,9 @@
 
 ## 3. Pod builder — backend-developer
 
-- [ ] 3.1 In `internal/runtimepod/podspec.go`, mount the owner's `subPath` for a sharing member and never the claim root, and verify with a pod-spec unit test that the volume source, mount path and `subPath` match the owner's
-- [ ] 3.2 Give a sharing member no workspace init container, no git credential and no `REPO_URL` clone inputs, and verify the rendered pod carries none of them (after `multi-repo-workspace`, this is the absence of the `workspace-sync` init container)
-- [ ] 3.3 Verify the member keeps its own context volume, so two members sharing one tree do not share context
+- [x] 3.1 In `internal/runtimepod/podspec.go`, mount the owner's `subPath` for a sharing member and never the claim root, and verify with a pod-spec unit test that the volume source, mount path and `subPath` match the owner's
+- [x] 3.2 Give a sharing member no workspace init container, no git credential and no `REPO_URL` clone inputs, and verify the rendered pod carries none of them (after `multi-repo-workspace`, this is the absence of the `workspace-sync` init container)
+- [x] 3.3 Verify the member keeps its own context volume, so two members sharing one tree do not share context
 
 ## 4. repoContext on the work unit — backend-developer
 
@@ -24,11 +24,11 @@
 
 ## 5. Runtimes honour repoContext — backend-developer
 
-- [ ] 5.1 Verify, before implementing, whether `claude-cli` can skip `CLAUDE.md` and `.claude/` per invocation, and whether the Copilot SDK can skip repository instructions, skills and custom agents. Record the answer in `design.md` Open Questions as resolved or as a runtime that fails `omit` under `RT-5.1`
-- [ ] 5.2 `runtimes/claude`: pass `settingSources: []` for `omit` and confirm no other path loads repository context, verified by `node --test` asserting the SDK options for both values
-- [ ] 5.3 `runtimes/pi`: skip `pi-code` and its workspace approval for an `omit` unit, keep `PI_CODE_ENABLED` as a ceiling, verified by a `picode` test for the four combinations of env and unit
-- [ ] 5.4 `runtimes/claude-cli` and `runtimes/copilot`: honour `omit` where 5.1 found a mechanism, otherwise fail the run naming `repoContext` (`RT-5.1`), verified by a test of each branch
-- [ ] 5.5 `runtimes/ollama`: add a test pinning that no repository context is loaded, since it conforms by construction
+- [x] 5.1 Verify, before implementing, whether `claude-cli` can skip `CLAUDE.md` and `.claude/` per invocation, and whether the Copilot SDK can skip repository instructions, skills and custom agents. Record the answer in `design.md` Open Questions as resolved or as a runtime that fails `omit` under `RT-5.1`
+- [x] 5.2 `runtimes/claude`: pass `settingSources: []` for `omit` and confirm no other path loads repository context, verified by `node --test` asserting the SDK options for both values
+- [x] 5.3 `runtimes/pi`: skip `pi-code` and its workspace approval for an `omit` unit, keep `PI_CODE_ENABLED` as a ceiling, verified by a `picode` test for the four combinations of env and unit
+- [x] 5.4 `runtimes/claude-cli` and `runtimes/copilot`: honour `omit` where 5.1 found a mechanism, otherwise fail the run naming `repoContext` (`RT-5.1`), verified by a test of each branch
+- [x] 5.5 `runtimes/ollama`: add a test pinning that no repository context is loaded, since it conforms by construction
 
 ## 6. Housekeeping liveness — backend-developer
 

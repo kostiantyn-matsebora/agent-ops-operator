@@ -149,6 +149,7 @@ function runClaude(unit) {
       allowed,
       maxTurns: unit.maxTurns,
       mcpConfig: MCP_CONFIG,
+      repoContext: unit.repoContext,
       prompt,
     });
     console.log(`\n[runtime] run ${sanitizeLog(unit.runId)}${contextIdOf(unit) ? ' continue=' + sanitizeLog(contextIdOf(unit)) : ''} thread=${sanitizeLog(unit.threadId ?? 'general')}`);

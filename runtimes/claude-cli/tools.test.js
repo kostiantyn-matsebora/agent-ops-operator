@@ -334,6 +334,25 @@ test('buildClaudeArgs always carries permission-mode, output-format and strict-m
   assert.ok(args.includes('--strict-mcp-config'));
 });
 
+// ---- buildClaudeArgs repoContext (member-shared-workspace, RT-5) --------------
+
+test('buildClaudeArgs omits --setting-sources when repoContext is absent', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', prompt: 'p' });
+  assert.ok(!args.includes('--setting-sources'), 'absent repoContext must change nothing about today\'s default loading');
+});
+
+test('buildClaudeArgs omits --setting-sources when repoContext is load', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', repoContext: 'load', prompt: 'p' });
+  assert.ok(!args.includes('--setting-sources'));
+});
+
+test('buildClaudeArgs passes --setting-sources \'\' when repoContext is omit', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', repoContext: 'omit', prompt: 'p' });
+  const i = args.indexOf('--setting-sources');
+  assert.notStrictEqual(i, -1, 'expected --setting-sources in argv');
+  assert.strictEqual(args[i + 1], '');
+});
+
 // ---- logUngrantedTools (C4) ----------------------------------------------------
 
 test('logUngrantedTools logs a bare tool name the vendor does not report', () => {
