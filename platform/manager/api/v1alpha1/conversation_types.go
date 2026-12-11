@@ -520,6 +520,31 @@ type ConversationSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	WorkspaceClaimName string `json:"workspaceClaimName,omitempty"`
+	// WorkspaceOwnerID is the resolved workspace owner's conversation ID
+	// (metadata.uid, never Name — terminology.md), snapshotted at creation
+	// exactly as WorkspaceClaimName is, when the originating Coordinator
+	// entry declared `workspace: shared` (member-workspace-sharing). Resolved
+	// ONCE, by one hop off the parent's own already-resolved owner, never
+	// walked again and never re-resolved by a later edit to the Coordinator,
+	// any capability or the owner's own record.
+	//
+	// Empty means this conversation is its own workspace owner — either it
+	// does not share, or it predates this field. A conversation recording an
+	// owner mounts THAT owner's WorkspaceClaimName and subPath instead of its
+	// own.
+	// +optional
+	WorkspaceOwnerID string `json:"workspaceOwnerID,omitempty"`
+	// RepoContext is the RESOLVED repository-context setting, snapshotted at
+	// creation from the originating Coordinator entry's own `repoContext`
+	// (member-repo-context) exactly as the fields above are. Never resolved
+	// again, so editing the entry moves only conversations created
+	// afterwards.
+	//
+	// Empty reads as `load`. A conversation not opened through a Coordinator
+	// entry carries none.
+	// +kubebuilder:validation:Enum=load;omit
+	// +optional
+	RepoContext string `json:"repoContext,omitempty"`
 	// Repositories is the RESOLVED repository list this conversation's
 	// workspace checks out, snapshotted at creation exactly as RuntimeRef
 	// and the claim names above — a later edit to the originating profile

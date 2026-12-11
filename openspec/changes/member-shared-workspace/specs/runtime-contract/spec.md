@@ -98,13 +98,13 @@ context mount, and the composed MCP configuration is read from the path
 
 ### Requirement: A runtime honours repoContext
 
-The specification SHALL state one new runtime obligation, `RT-4`: when the work unit carries `repoContext: omit`, the runtime SHALL load none of the repository context into the run, and when the field is absent or `load` it SHALL behave as before.
+The specification SHALL state one new runtime obligation, `RT-5`: when the work unit carries `repoContext: omit`, the runtime SHALL load none of the repository context into the run, and when the field is absent or `load` it SHALL behave as before.
 
 Repository context is the checkout's own `CLAUDE.md` and `AGENTS.md`, its rules, skills, commands, hooks and settings, and every agent definition other than the one named by `agent` or `agentFile`. That definition, the unit's `systemPrompt` and `allowedTools` are NOT repository context and SHALL still be applied.
 
-The specification SHALL state a second item, `RT-4.1`: a runtime that cannot guarantee `omit` SHALL fail the run with a reason naming `repoContext`, and SHALL NOT load the context silently.
+The specification SHALL state a second item, `RT-5.1`: a runtime that cannot guarantee `omit` SHALL fail the run with a reason naming `repoContext`, and SHALL NOT load the context silently.
 
-The addition is a MINOR change under the compatibility rules, since a runtime ignoring an unknown field keeps working. The version SHALL move by one MINOR step, the changelog SHALL record it, a numbered item SHALL be added to the conformance checklist for each of `RT-4` and `RT-4.1`, and every shipped runtime and runtime page SHALL conform and claim the new version in the same change, as `A specification change carries conformance` requires.
+The addition is a MINOR change under the compatibility rules, since a runtime ignoring an unknown field keeps working. The version SHALL move by one MINOR step, the changelog SHALL record it, a numbered item SHALL be added to the conformance checklist for each of `RT-5` and `RT-5.1`, and every shipped runtime and runtime page SHALL conform and claim the new version in the same change, as `A specification change carries conformance` requires.
 
 #### Scenario: Omit is honoured
 

@@ -123,6 +123,14 @@ The state servers need at least three pods (`nats.replicas`). Only the demo runs
 and `nats.persistence.storageClassName`. Empty uses the cluster's default
 provisioner.
 
+**`persistence.workspace` takes the same two access modes**, set the same
+way under `persistence.workspace.accessModes[0]`.
+
+A [`workspace: shared`]({{ '/guides/coordinate-agents/#share-a-workspace' |
+relative_url }}) Coordinator entry mounts one owner's claim from more than
+one pod at once, so sharing needs `ReadWriteMany`. Decide this before you
+enable `persistence.workspace`, for the same reason as the context claim.
+
 ## Upgrade and uninstall
 
 **Apply the CRDs yourself, before every upgrade.** Helm never upgrades CRDs from

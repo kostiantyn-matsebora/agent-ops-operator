@@ -10,6 +10,30 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A Coordinator entry may share its parent's workspace.** `agents[].workspace: shared`
+  mounts the member on its workspace OWNER's subdirectory instead of resolving
+  its own, with no init container, credential or clone of its own. The owner
+  is resolved once, at the member's creation, by walking one hop up `causedBy`.
+  `agents[].repoContext: omit` additionally stops the member's runtime from
+  loading the checkout's repository context — CLAUDE.md, rules, skills,
+  commands, hooks and settings. Both fields default to today's behaviour
+  (`own`, `load`), so no existing Coordinator changes.
+
+### Upgrade
+
+1. `agents[].workspace` and `agents[].repoContext` are new CRD fields. Apply
+   the CRDs:
+
+   ```sh
+   kubectl apply -f chart/crds/
+   ```
+
+   ```powershell
+   kubectl apply -f chart/crds/
+   ```
+
 ## [27.0.1] — 2026-12-11
 
 Images: manager 0.67.2. Every other image is unchanged.

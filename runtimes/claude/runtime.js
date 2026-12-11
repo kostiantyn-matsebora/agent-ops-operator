@@ -264,8 +264,15 @@ function readMcpServers(mcpConfigPath, log = () => {}) {
 // allowlist offers a different built-in set has to re-open — a changed
 // scope (`Bash(git *)` -> `Bash(ls *)`) or a changed MCP grant offers the
 // same built-ins and still reuses, reaching the callback alone.
+//
+// `repoContext` (member-shared-workspace D5/D6) joins the same list for the
+// same reason: it drives `settingSources`, a query()-wide option set once at
+// openSession, never re-read mid-session — a unit that flips it between
+// `omit` and absent/`load` must force a re-open or the stale
+// `settingSources` from the session-opening unit would silently keep
+// applying.
 // ---------------------------------------------------------------------------
-const FINGERPRINT_FIELDS = ['systemPrompt', 'mcpServers', 'maxTurns', 'cwd', 'agent', 'offeredTools'];
+const FINGERPRINT_FIELDS = ['systemPrompt', 'mcpServers', 'maxTurns', 'cwd', 'agent', 'offeredTools', 'repoContext'];
 
 function normalizedMaxTurns(unit) {
   return unit.maxTurns || DEFAULT_MAX_TURNS;
@@ -282,6 +289,11 @@ function computeFingerprint(unit, mcpServers, allowed) {
     // from one to the other is still a session-affecting change.
     agent: unit.agent || unit.agentFile || '',
     offeredTools: [...offeredBuiltins(allowed)].sort((a, b) => a.localeCompare(b)),
+    // Absent/`'load'` normalize to the same empty string — only `'omit'`
+    // differs, matching the work unit's own "absent reads as load" rule
+    // (member-shared-workspace, design.md D6) rather than fingerprinting the
+    // raw field value.
+    repoContext: unit.repoContext === 'omit' ? 'omit' : '',
   };
 }
 
@@ -398,6 +410,25 @@ function openSession(unit, fingerprint, allowed, mcpServers) {
     // intersection, defeating the allowlist tools.js already composed.
     // `unit.agent` is a fingerprint input only (D4).
   };
+  // member-shared-workspace RT-5: `repoContext: omit` means none of the
+  // checkout's repository context — CLAUDE.md/AGENTS.md, rules, skills,
+  // commands, hooks, settings, and every agent definition OTHER than the one
+  // this unit names — reaches this member. The SDK loads exactly that
+  // context through `settingSources` (verified against
+  // @anthropic-ai/claude-agent-sdk@0.3.310's type definitions: `user`/
+  // `project`/`local` each contribute CLAUDE.md and .claude/ content from
+  // their own level), so `[]` is the one option that suppresses all of it.
+  // `agentFileDeclaredTools`/`agentDeclaredTools` below read ONLY the named
+  // agent's own definition file off disk — never gated by this option —
+  // which is deliberate: that file is the member's own identity (RT-3.4),
+  // not repository context, and `omit` must not take it away too.
+  //
+  // Absent/`load` leaves `settingSources` UNSET rather than passing the
+  // SDK's own default list explicitly — the default IS "load everything"
+  // (the same behaviour this runtime has always had, per design.md's
+  // Context section), so there is no second source of truth to keep in
+  // sync with a future SDK default change.
+  if (unit.repoContext === 'omit') options.settingSources = [];
   const contextId = contextIdOf(unit);
   if (contextId) options.resume = contextId;
   if (unit.systemPrompt) {

@@ -67,6 +67,7 @@ func RunStores(t *testing.T, open func() state.Stores) {
 	})
 
 	t.Run("ContractOffersNoMultiRecordAtomicity", func(t *testing.T) { testNoMultiRecordAtomicity(t, open) })
+	t.Run("WorkspaceOwnerIDAndRepoContextRoundTrip", func(t *testing.T) { testWorkspaceOwnerAndRepoContextRoundTrip(t, open) })
 	t.Run("NothingInTheInventoryIsLeftOut", func(t *testing.T) { testNothingLeftOut(t) })
 }
 
@@ -132,6 +133,50 @@ func testNoMultiRecordAtomicity(t *testing.T, open func() state.Stores) {
 	}
 	if blob.Payload != owedInput {
 		t.Fatalf("Payload = %q, want %q", blob.Payload, owedInput)
+	}
+}
+
+// testWorkspaceOwnerAndRepoContextRoundTrip proves WorkspaceOwnerID and
+// RepoContext (member-shared-workspace) round-trip through Create/Get like
+// any other snapshotted field, and that leaving them unset reads back as
+// empty string — "own owner" and "load" are read off absence by the
+// manager, never written as a default here.
+func testWorkspaceOwnerAndRepoContextRoundTrip(t *testing.T, open func() state.Stores) {
+	ctx := context.Background()
+	s := open()
+
+	sharing := conversationFixture.New()
+	sharing.WorkspaceOwnerID = "owner-conv-uid-1"
+	sharing.RepoContext = "omit"
+	sharingKey := state.Key("workspace-sharing-set")
+	if _, _, err := s.Conversations.Create(ctx, sharingKey, sharing); err != nil {
+		t.Fatalf("Create (set): %v", err)
+	}
+	got, _, err := s.Conversations.Get(ctx, sharingKey)
+	if err != nil {
+		t.Fatalf("Get (set): %v", err)
+	}
+	if got.WorkspaceOwnerID != "owner-conv-uid-1" {
+		t.Fatalf("WorkspaceOwnerID = %q, want %q", got.WorkspaceOwnerID, "owner-conv-uid-1")
+	}
+	if got.RepoContext != "omit" {
+		t.Fatalf("RepoContext = %q, want %q", got.RepoContext, "omit")
+	}
+
+	owning := conversationFixture.New()
+	owningKey := state.Key("workspace-sharing-unset")
+	if _, _, err := s.Conversations.Create(ctx, owningKey, owning); err != nil {
+		t.Fatalf("Create (unset): %v", err)
+	}
+	got, _, err = s.Conversations.Get(ctx, owningKey)
+	if err != nil {
+		t.Fatalf("Get (unset): %v", err)
+	}
+	if got.WorkspaceOwnerID != "" {
+		t.Fatalf("WorkspaceOwnerID = %q, want empty (own owner by absence)", got.WorkspaceOwnerID)
+	}
+	if got.RepoContext != "" {
+		t.Fatalf("RepoContext = %q, want empty (load by absence)", got.RepoContext)
 	}
 }
 

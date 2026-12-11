@@ -48,6 +48,7 @@ spec:
     key: <key>
   pipelineRef:                              # pipelineRef names the Pipeline that ORIGINATED this conversation
     name: <name>
+  repoContext: load   # load | omit
   repositories:                             # the RESOLVED repository list this conversation's workspace checks out, …
   - name: name
     url: <url>
@@ -67,6 +68,7 @@ spec:
   turnLimit: 1                              # the ceiling on the model turns ONE run of this conversation may take
   workingDir: <workingDir>                  # the RESOLVED working directory, naming an entry in Repositories, …
   workspaceClaimName: <workspaceClaimName>  # the resolved workspace claim, materialized at creation exactly as …
+  workspaceOwnerID: <workspaceOwnerID>      # the resolved workspace owner's conversation ID (metadata.uid, never …
 ```
 <!-- /generated -->
 
@@ -114,6 +116,7 @@ spec:
 | `originReader.key` | `string` | **yes** | The reporting adapter's opaque reader key, matched only within Channel's own key space. |
 | `pipelineRef` | `object` |  | PipelineRef names the Pipeline that ORIGINATED this conversation. |
 | `pipelineRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repoContext` | `string` |  | The RESOLVED repository-context setting, snapshotted at creation from the originating Coordinator entry's own `repoContext` (member-repo-context) exactly as the fields above are. One of `load`, `omit`. |
 | `repositories` | `[]object` |  | The RESOLVED repository list this conversation's workspace checks out, snapshotted at creation exactly as RuntimeRef and the claim names above — a later edit to the originating profile or capability moves only conversations created afterwards (multi-repo-workspace). |
 | `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
 | `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
@@ -139,6 +142,7 @@ spec:
 | `turnLimit` | `integer` |  | The ceiling on the model turns ONE run of this conversation may take. |
 | `workingDir` | `string` |  | The RESOLVED working directory, naming an entry in Repositories, snapshotted alongside it. |
 | `workspaceClaimName` | `string` |  | The resolved workspace claim, materialized at creation exactly as ContextClaimName is — never hand-set, empty means ephemeral. |
+| `workspaceOwnerID` | `string` |  | The resolved workspace owner's conversation ID (metadata.uid, never Name — terminology.md), snapshotted at creation exactly as WorkspaceClaimName is, when the originating Coordinator entry declared `workspace: shared` (member-workspace-sharing). |
 
 <!-- /generated -->
 

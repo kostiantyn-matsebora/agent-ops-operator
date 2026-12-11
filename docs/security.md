@@ -69,6 +69,7 @@ Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-ma
 Beyond the Catch column above:
 
 - **Repository hooks under `pi.piCode`** (on by default). A hook in the checked-out repository's `.claude/settings.json` runs as a shell command in the pod, outside the tool allowlist. `pi.piCode: false` removes it.
+- **A `workspace: shared` Coordinator entry is a path around ServiceAccount isolation.** A low-privilege member can write a script or git hook a higher-privilege owner later executes under its own account, and the reverse: content either writes is read by the other as its own. Neither direction is mediated — the filesystem is not. `workspace: own` (the default) carries none of this, and the author states `shared` by name next to the member it grants it to.
 - **No signing or attestation.** No image is signed, and the chart is not attested.
 - **Coordination depth.** Nothing bounds the number of levels, only a repeated Coordinator is refused.
 - **Consent is a prompt, not a gate.** An invoked member is told not to act past its task. The manager enforces who may be invoked, never what it does.

@@ -255,7 +255,18 @@ function logUngrantedTools(allowed, vendorTools, mcpServers, log = () => {}) {
   }
 }
 
-function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig, prompt }) {
+// member-shared-workspace (RT-5): repoContext === 'omit' means the checkout's
+// own CLAUDE.md/AGENTS.md, rules, skills, commands, hooks and settings must
+// not load into this run. `--setting-sources ''` (zero sources) is the real
+// CLI's own mechanism for that — confirmed against `claude --help` ("Comma-
+// separated list of setting sources to load (user, project, local)").
+// Absent/`load` adds NOTHING, preserving today's implicit default exactly —
+// never pass `--setting-sources user,project,local` explicitly. This does
+// not touch `--mcp-config`/`--strict-mcp-config` or the named agent
+// definition `tools.js` reads directly off disk (`agentDeclaredTools`/
+// `agentFileDeclaredTools`) — that is the member's own identity, not
+// repository context, and still applies under `omit`.
+function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig, repoContext, prompt }) {
   return [
     ...(contextId ? [`--resume=${contextId}`] : []),
     ...(systemPrompt ? ['--append-system-prompt', systemPrompt] : []),
@@ -267,6 +278,7 @@ function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig
     '--verbose',
     '--strict-mcp-config',
     '--mcp-config', mcpConfig,
+    ...(repoContext === 'omit' ? ['--setting-sources', ''] : []),
     '--', prompt,
   ];
 }

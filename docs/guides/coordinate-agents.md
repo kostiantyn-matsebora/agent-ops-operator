@@ -74,6 +74,42 @@ Use `coordinatorRef` instead of `capabilityRef` to nest another Coordinator. No 
       coordinatorRef: { name: home-triage }
 ```
 
+## Share a workspace
+
+By default every member gets its own workspace directory, isolated from
+every other conversation. Mark an entry `workspace: shared` to mount it on
+its workspace OWNER's directory instead — the first ancestor along
+`causedBy` that is not itself sharing:
+
+```yaml
+  agents:
+    - name: backend
+      description: Implements the change on the shared tree. Cannot review.
+      capabilityRef: { name: backend-developer }
+      workspace: shared
+      repoContext: omit
+```
+
+{: .ao-callout}
+> **Split the work into disjoint slices before sharing.** Nothing coordinates
+> concurrent writes — two members editing the same path can corrupt it. Hand
+> each member a different file or directory, the way you would split work
+> across Claude Code subagents.
+
+- **The owner must resolve a workspace claim**, or the Coordinator is
+  `Ready=False` naming the entry. An `emptyDir` workspace is per pod and
+  cannot be shared.
+- **A sharing member gets no init container, no git credential and no clone
+  of its own.** The owner's tree is already populated before any member runs.
+- **`repoContext: omit` is independent of sharing**, but the two are usually
+  set together. Omit it for a member that only needs the shared tree and its
+  own task, not the orchestrator's CLAUDE.md, rules, skills or commands.
+- **Closing the owner leaves a sharing member's tree readable.** `/close`
+  tears down only the pod, ConfigMap and slot.
+
+See [Security](/agent-ops-operator/security/) for what sharing does not
+control.
+
 ## The budget
 
 | Limit | Bounds | Enforced |

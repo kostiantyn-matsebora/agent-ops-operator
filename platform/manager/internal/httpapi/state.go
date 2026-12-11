@@ -97,6 +97,8 @@ func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.Conversa
 		ServiceAccountName:    r.ServiceAccountName,
 		ContextClaimName:      r.ContextClaimName,
 		WorkspaceClaimName:    r.WorkspaceClaimName,
+		WorkspaceOwnerID:      r.WorkspaceOwnerID,
+		RepoContext:           r.RepoContext,
 	}
 	if r.CoordinatorRef != "" {
 		spec.CoordinatorRef = &agentopsv1alpha1.ObjectRef{Name: r.CoordinatorRef}
