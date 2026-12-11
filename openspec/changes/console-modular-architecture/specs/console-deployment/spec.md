@@ -73,7 +73,7 @@ The console backend SHALL hold both manager identities in one pod, as the consol
 - **THEN** the console backend keeps acknowledging ops and keeps its feeds
 
 ### Requirement: Chart values keep their prefix and gain origination and write controls
-Values SHALL keep the `console.*` prefix and their existing meanings where they still apply (`name`, `channelName`, `port`, `auth`, `ingress`), and SHALL add `console.write.enabled` (default `true`), `console.signalSourceName` (default `console`), `console.metrics.url` (default empty — the optional metrics backend for historical windows), `console.defaultTheme` (`console-theming`) and `console.modules.<id>.enabled` (default `true`, one per module).
+Values SHALL keep the `console.*` prefix and their existing meanings where they still apply (`name`, `channelName`, `port`, `auth`, `ingress`), and SHALL add `console.write.enabled` (default `true`), `console.signalSourceName` (default `console`), `console.metrics.url` (default empty — the optional metrics backend for historical windows), `console.defaultTheme` (`console-theming`) and `console.modules.<id>.enabled` (default `true`, one per module `id`).
 
 A module id that the build does not know SHALL fail the render and name the ids it does know.
 

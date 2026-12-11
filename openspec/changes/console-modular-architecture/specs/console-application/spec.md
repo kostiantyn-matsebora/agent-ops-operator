@@ -33,7 +33,7 @@ Its only writes to the manager SHALL be the acknowledgement of each op, `POST /s
 - **THEN** the connection does not complete
 
 ### Requirement: Reads are authenticated, writes require identity and can be disabled
-Read access SHALL require a bearer token or a session established from it, UNLESS the deployment declares that authentication is performed upstream. The console backend SHALL decide this and SHALL hold the token. The frontend SHALL hold no token and SHALL decide nothing.
+Read access SHALL require a bearer token or a session established from it, UNLESS the deployment declares that authentication is performed upstream. The console backend SHALL decide this. The frontend SHALL hold no token and SHALL decide nothing.
 
 Write actions — replying in a conversation, originating one, and the conversation commands — SHALL additionally require `console.write.enabled` and a resolved identity, taken from a trusted forward-auth header when present and recorded as the token identity otherwise.
 
@@ -72,7 +72,7 @@ Every write SHALL be logged with the resolved identity.
 - **THEN** every authenticated route is refused, exactly as when a token is set and a wrong one is presented
 
 #### Scenario: The frontend decides nothing
-- **WHEN** a request reaches the frontend with no token and no session
+- **WHEN** a request reaches the frontend with no token and no session, and authentication is not declared external
 - **THEN** the frontend forwards it unchanged and the console backend refuses it
 
 ### Requirement: The set of trusted identity headers is a published interface

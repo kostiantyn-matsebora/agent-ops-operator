@@ -59,7 +59,7 @@ A theme SHALL define each of these tokens. A token SHALL be named for its role a
 | Code | `--ao-code-bg`, `--ao-code-comment`, `--ao-code-keyword`, `--ao-code-name`, `--ao-code-number`, `--ao-code-string` |
 | Graph | `--ao-edge-idle`, `--ao-lane-border`, `--ao-lane-fill` |
 
-A theme that omits a token SHALL be refused at registration with the theme id and the token name. The tokens the signal card uses for severity SHALL stay those named by `console-adapter`.
+A theme that omits a token SHALL be refused at registration with the theme id and the token name. The tokens the signal card uses for severity SHALL stay those the published `console-adapter` capability names for the signal card.
 
 #### Scenario: A theme missing a token is refused
 

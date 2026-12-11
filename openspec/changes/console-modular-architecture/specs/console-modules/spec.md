@@ -293,7 +293,7 @@ The `conversations` module SHALL send the user's input through the signal adapte
 
 One machine-readable table SHALL list each backend component, each layer and the allowed imports. An import check SHALL fail the build when a package imports upward, imports another component's package other than its `contract`, or belongs to no component.
 
-The table and the check SHALL be the same ones the manager uses, parameterised by root.
+The table and the check SHALL be the ones `manager-modulith` defines under `manager-module-boundaries`, one implementation parameterised by root.
 
 The layering table SHALL name the dependency rules between backend components above, and the check SHALL enforce them. A violation SHALL be reported with the file, the line and the rule.
 

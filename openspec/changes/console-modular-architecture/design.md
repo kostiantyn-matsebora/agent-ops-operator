@@ -31,6 +31,8 @@ This repository's older word "component" (`structure.md`: a directory built into
 |---|---|---|
 | "component" for a directory built into one image | container (C4). "Component" means a group of functionality inside a container | the console change uses the C4 meanings, and the old word would collide with them |
 
+The same task SHALL add the term to `.claude/rules/retired-vocabulary.md` and `.github/retired-vocabulary.json`, so the old meaning cannot return as a current claim.
+
 The task that writes the row is written later.
 
 ### The containers

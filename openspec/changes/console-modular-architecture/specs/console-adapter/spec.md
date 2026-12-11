@@ -69,6 +69,8 @@ The frontend SHALL hold neither identity.
 ### Requirement: The console acts on conversations through commands, attributed to the person
 The console SHALL close, reopen, delete, reset the context of and mark read or unread a conversation only through the conversation commands (`conversation-commands`), authenticated with the command credential. It SHALL send no such action through the channel contract or the signal contract.
 
+That capability is added by the pending `channel-output-only` change, which SHALL land first.
+
 Every command SHALL carry as `actor` the identity the console's forward-auth already attributes the write to. A write the console cannot attribute SHALL be refused by the console with 403 before any call is made.
 
 The console backend SHALL hold the command credential only through its environment, projected by the kubelet from the Secret the console `Channel` names in `credentialsSecretRef`, as the key `commandToken`. The frontend SHALL NOT hold it.
