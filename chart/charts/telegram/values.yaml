@@ -43,7 +43,7 @@ channelAdapter:
     # 0.28.0 is BREAKING with manager 0.66.0: it reads correlationId instead
     # of conversationId for the signal's correlation key, and carries the new
     # conversationId identity field (channel adapter specification 3.0.0).
-    tag: 0.28.0
+    tag: 0.28.1
   # Port the router pushes topic updates to. The reconciler owns Service
   # agentops-adapter-<name> and injects LISTEN_ADDR.
   port: 8080

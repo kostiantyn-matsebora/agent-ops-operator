@@ -10,6 +10,12 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+## [27.0.0] — 2026-12-10
+
+Images: manager 0.67.1, console 0.47.1, housekeeping 0.4.0, channel-telegram 0.28.1,
+runtime-claude 0.14.0, runtime-claude-cli 0.2.0, runtime-copilot 0.3.0,
+runtime-ollama 0.3.0, runtime-pi 0.3.0, workspace-sync 0.1.0. Every other image is unchanged.
+
 ### Changed
 
 - **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
@@ -891,25 +897,11 @@ named `tasks`, `ids` and `dead` (under the bus's scope prefix) on its NATS
 server. The release reads none of them, and they may be deleted. Its streams are
 `cmdbus_log` and `cmdbus_dead`.
 
-## [18.0.1] — 2026-10-25
-
-### Fixed
-
-- `adapterAuth`/`controlPlaneAuth`'s generated Secrets could only ever mint
-  on a fresh `helm install`. An existing install adopting 18.0.0's new
-  `controlPlaneAuth` token had no automatic path to it — the first upgrade
-  that needed the Secret rendered nothing, leaving the manager pod stuck on
-  `CreateContainerConfigError`. A render with real cluster access (a real
-  `helm upgrade`, never `helm template`) now generates or adopts it on an
-  upgrade too, via a new `agentops.clusterConnected` helper that probes
-  `kube-system` rather than trusting `.Release.IsInstall` alone. A
-  cluster-less renderer (`helm template`, CI, a GitOps repo-server) still
-  renders neither Secret, unchanged.
-
 ## Older versions
 
 | Archive | Covers |
 |---|---|
+| [CHANGELOG-18.0.1.md](changelog/CHANGELOG-18.0.1.md) | chart 18.0.1 |
 | [CHANGELOG-17.0.0-18.0.0.md](changelog/CHANGELOG-17.0.0-18.0.0.md) | chart 17.0.0 through 18.0.0 |
 | [CHANGELOG-15.0.0-16.0.0.md](changelog/CHANGELOG-15.0.0-16.0.0.md) | chart 15.0.0 through 16.0.0 |
 | [CHANGELOG-14.0.1.md](changelog/CHANGELOG-14.0.1.md) | chart 14.0.1 |
