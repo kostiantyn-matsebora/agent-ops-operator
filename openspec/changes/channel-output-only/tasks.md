@@ -46,7 +46,7 @@
 
 - [ ] 7.1 Render the command credential as its own Secret by the three-source rule (explicit value, existing Secret, generated at install and kept on upgrade). Verify the render tests, including a cluster-less upgrade that mints no new value.
 - [ ] 7.2 Fail the render when the command credential equals the adapter, control-plane or state-read credential, naming the two values. Verify with a render test per pairing.
-- [ ] 7.3 Project the credential into the manager and the console, and update the NetworkPolicy so the console reaches `/command/*` on the manager's existing port. Verify `TestEveryWiredFlowIsAllowed` covers the new flow.
+- [ ] 7.3 Project the credential into the manager. Give the console a copy as a key of the Secret its channel already reads, because a reconciler-owned workload receives credentials only that way. Verify with a render test that the two copies are equal. Update the NetworkPolicy so the console reaches `/command/*` on the manager's existing port, and verify `TestEveryWiredFlowIsAllowed` covers the new flow.
 
 ## 8. Conformance harness — testing-specialist
 

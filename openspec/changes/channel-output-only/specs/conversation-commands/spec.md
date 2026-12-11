@@ -8,7 +8,9 @@ The manager operations that act on a conversation: close, reopen, delete, reset 
 
 The manager SHALL serve the conversation commands under `/command/*` and nowhere else. Every request SHALL carry `Authorization: Bearer <token>`, compared in constant time against a command credential the manager receives through its own environment at process start.
 
-The command credential SHALL be a fourth credential. It SHALL be distinct from the adapter credential, the control-plane credential and the state-read credential. The chart SHALL render it as its own Secret and the kubelet SHALL project it into the manager and into each caller.
+The command credential SHALL be a fourth credential. It SHALL be distinct from the adapter credential, the control-plane credential and the state-read credential. The chart SHALL render it as its own Secret and the kubelet SHALL project it into the manager.
+
+A caller that is a reconciler-owned workload SHALL receive a copy as a key of the Secret its channel already reads. The chart SHALL fail the render when the copies differ.
 
 The manager SHALL read no Secret for it.
 
