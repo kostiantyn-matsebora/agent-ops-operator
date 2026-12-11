@@ -108,6 +108,39 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 	})
 }
 
+// WorkspaceOwnerID/RepoContext (member-shared-workspace) read back on the
+// state wire exactly as every other snapshotted field does: set round-trips,
+// and an own-owner record with no sharing reads back empty rather than
+// defaulting to its own ID here — that reading (a reader like housekeeping
+// treating absence as "its own owner") is out of this surface's scope.
+func TestConversationSpecWireCarriesWorkspaceOwnerIDAndRepoContext(t *testing.T) {
+	t.Run("set", func(t *testing.T) {
+		rec := &state.ConversationRecord{
+			ProfileRef:       "default",
+			WorkspaceOwnerID: "owner-conv-uid-1",
+			RepoContext:      "omit",
+		}
+		spec := conversationSpecWire(rec)
+		if spec.WorkspaceOwnerID != "owner-conv-uid-1" {
+			t.Fatalf("WorkspaceOwnerID = %q, want %q", spec.WorkspaceOwnerID, "owner-conv-uid-1")
+		}
+		if spec.RepoContext != "omit" {
+			t.Fatalf("RepoContext = %q, want %q", spec.RepoContext, "omit")
+		}
+	})
+
+	t.Run("unset reads as empty, not as its own id", func(t *testing.T) {
+		rec := &state.ConversationRecord{ProfileRef: "default"}
+		spec := conversationSpecWire(rec)
+		if spec.WorkspaceOwnerID != "" {
+			t.Fatalf("WorkspaceOwnerID = %q, want empty", spec.WorkspaceOwnerID)
+		}
+		if spec.RepoContext != "" {
+			t.Fatalf("RepoContext = %q, want empty", spec.RepoContext)
+		}
+	})
+}
+
 // A feed the backend ends on its own (a watch that errored on a stale resume
 // point closes its channel early) must tell the reader to relist, not just
 // close: a reader reconnecting from the same point would be refused for ever.

@@ -159,6 +159,37 @@ spec:
                       maxLength: 63
                       minLength: 1
                       type: string
+                    repoContext:
+                      default: load
+                      description: |-
+                        RepoContext declares whether this entry's member loads the checkout's
+                        repository context (`load`, the default) or none of it (`omit`).
+
+                        Repository context is every instruction file, rule, skill, command,
+                        hook and setting the checkout carries, and every agent definition
+                        except the one `agent`/`agentFile` names for this member — defined once
+                        in member-repo-context. With `omit`, the member still receives its own
+                        capability's prompt and resolved agent definition.
+                      enum:
+                      - load
+                      - omit
+                      type: string
+                    workspace:
+                      default: own
+                      description: |-
+                        Workspace declares whether this entry's member gets its OWN workspace
+                        directory (`own`, the default) or mounts its workspace OWNER's claim and
+                        `subPath` instead of resolving its own (`shared`). The owner is found by
+                        following `causedBy` to the first ancestor that does not itself share
+                        (member-workspace-sharing).
+
+                        Silence grants nothing: an absent field, a Coordinator-level setting and
+                        two members resolving the same claim never make a member share a tree —
+                        only this field on THIS entry does.
+                      enum:
+                      - own
+                      - shared
+                      type: string
                   required:
                   - description
                   - name

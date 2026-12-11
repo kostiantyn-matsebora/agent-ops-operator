@@ -1,8 +1,8 @@
 ## 1. API types and snapshot — api-architect
 
-- [ ] 1.1 Add optional `workspace` (`own` default, `shared`) and `repoContext` (`load` default, `omit`) to `CoordinatorAgentEntry` in `platform/manager/api/v1alpha1/`, with enums and doc comments, then regenerate deepcopy and `chart/crds/` with the two `controller-gen` commands from `build-test.md` and verify the generated diff is only those fields
-- [ ] 1.2 Add the owner field `WorkspaceOwnerID` (the name `design.md` proposes, and 1.3 settles only its `/state/conversations` JSON key) and `RepoContext` to `state.ConversationRecord` and the kube and NATS mappings, and verify an absent value round-trips as `own` and `load` through both backends with the state conformance suite
-- [ ] 1.3 Expose the owner field on the `/state/conversations` response in `internal/httpapi/state.go` and verify a conversation without sharing reads as its own owner
+- [x] 1.1 Add optional `workspace` (`own` default, `shared`) and `repoContext` (`load` default, `omit`) to `CoordinatorAgentEntry` in `platform/manager/api/v1alpha1/`, with enums and doc comments, then regenerate deepcopy and `chart/crds/` with the two `controller-gen` commands from `build-test.md` and verify the generated diff is only those fields
+- [x] 1.2 Add the owner field `WorkspaceOwnerID` (the name `design.md` proposes, and 1.3 settles only its `/state/conversations` JSON key) and `RepoContext` to `state.ConversationRecord` and the kube and NATS mappings, and verify an absent value round-trips as `own` and `load` through both backends with the state conformance suite
+- [x] 1.3 Expose the owner field on the `/state/conversations` response in `internal/httpapi/state.go` and verify a conversation without sharing reads as its own owner
 
 ## 2. Owner resolution, readiness and snapshot — backend-developer
 
@@ -24,10 +24,10 @@
 
 ## 5. Runtimes honour repoContext — backend-developer
 
-- [ ] 5.1 Verify, before implementing, whether `claude-cli` can skip `CLAUDE.md` and `.claude/` per invocation, and whether the Copilot SDK can skip repository instructions, skills and custom agents. Record the answer in `design.md` Open Questions as resolved or as a runtime that fails `omit` under `RT-4.1`
+- [ ] 5.1 Verify, before implementing, whether `claude-cli` can skip `CLAUDE.md` and `.claude/` per invocation, and whether the Copilot SDK can skip repository instructions, skills and custom agents. Record the answer in `design.md` Open Questions as resolved or as a runtime that fails `omit` under `RT-5.1`
 - [ ] 5.2 `runtimes/claude`: pass `settingSources: []` for `omit` and confirm no other path loads repository context, verified by `node --test` asserting the SDK options for both values
 - [ ] 5.3 `runtimes/pi`: skip `pi-code` and its workspace approval for an `omit` unit, keep `PI_CODE_ENABLED` as a ceiling, verified by a `picode` test for the four combinations of env and unit
-- [ ] 5.4 `runtimes/claude-cli` and `runtimes/copilot`: honour `omit` where 5.1 found a mechanism, otherwise fail the run naming `repoContext` (`RT-4.1`), verified by a test of each branch
+- [ ] 5.4 `runtimes/claude-cli` and `runtimes/copilot`: honour `omit` where 5.1 found a mechanism, otherwise fail the run naming `repoContext` (`RT-5.1`), verified by a test of each branch
 - [ ] 5.5 `runtimes/ollama`: add a test pinning that no repository context is loaded, since it conforms by construction
 
 ## 6. Housekeeping liveness — backend-developer
@@ -42,7 +42,7 @@
 ## 8. The runtime contract edit — the session, behind approval
 
 - [ ] 8.1 Ask the user for explicit approval to edit `docs/contracts/runtime.md`, and make no edit before it is given
-- [ ] 8.2 After approval, add `RT-4` and `RT-4.1`, the `repoContext` work-unit field, the MINOR version bump with a changelog row and the two checklist items, and move the claimed version on every runtime page under `docs/runtimes/`
+- [ ] 8.2 After approval, add `RT-5` and `RT-5.1`, the `repoContext` work-unit field, the MINOR version bump with a changelog row and the two checklist items, and move the claimed version on every runtime page under `docs/runtimes/`
 - [ ] 8.3 Bring all five runtimes into conformance in this same change and verify with the runtime conformance suite, since the change is not archivable before that
 
 ## 9. Unit tests
