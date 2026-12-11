@@ -258,7 +258,7 @@ func perform(u unit) (report, bool) {
 		r.Status, r.ExitCode = "failed", &code
 		r.Result = resultPrefix + "failed on request"
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	case "stale-context":
 		r.Result = resultPrefix + "returned a handle that names nothing"
 		r.RuntimeContextID = "stub-stale-" + u.Convo
@@ -274,17 +274,17 @@ func perform(u unit) (report, bool) {
 	case "calls":
 		r.Result = resultPrefix + "made two model calls and one tool call"
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 		r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
 	case "hold":
 		r.Result = resultPrefix + "held for " + holdFor(rest).String()
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	case "wiring":
 		logScopedShellNarrowing(u.AllowedTools)
 		r.Result = resultPrefix + wiringReport(u)
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	case "write":
 		path, content := splitWriteArgs(rest)
 		if err := writeWorkspaceFile(path, content); err != nil {
@@ -295,16 +295,16 @@ func perform(u unit) (report, bool) {
 			r.Result = resultPrefix + "wrote " + path
 		}
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	case "read":
 		path := strings.TrimSpace(rest)
 		r.Result = resultPrefix + readWorkspaceFile(path)
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	default: // echo
 		r.Result = resultPrefix + rest
 		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	}
 	return r, true
 }
@@ -328,9 +328,16 @@ func continuity(handle string) string {
 
 // keep continues the given handle or mints the conversation's own, writing
 // the file that makes it real.
-func keep(convo, handle string) string {
+//
+// A unit that arrives WITHOUT a handle mints a context of its own, named for
+// the run — a new one for every fresh start, as a real runtime does when it is
+// asked to start fresh. The stub once handed back the same conversation-derived
+// handle however it was asked, which made it impossible for any test to notice
+// a manager that failed to send the handle: the lost context looked exactly
+// like a continued one.
+func keep(convo, runID, handle string) string {
 	if handle == "" {
-		handle = handleFor(convo)
+		handle = handleFor(convo) + "-" + runID
 	}
 	if err := touchContext(handle); err != nil {
 		log.Printf("[stub] cannot write context %s: %v", handle, err)

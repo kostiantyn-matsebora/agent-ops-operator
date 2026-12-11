@@ -607,3 +607,35 @@ func TestWorkUnitSendsRepoContextOnlyForOmit(t *testing.T) {
 		})
 	}
 }
+
+// A conversation's runtime sees its own context on EVERY unit once one exists,
+// whatever the input's type — a member's result arrives as a task, a signal as
+// an alert or a job. Without the handle the unit ran in a fresh context and
+// its report (latest-wins) replaced the conversation's real handle.
+func TestEveryInputTypeCarriesTheConversationsContextHandle(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply, state.InputRecurrence} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		c.SetContextID("ctx-1")
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "ctx-1" || u.ResumeSessionID != "ctx-1" {
+			t.Fatalf("%s unit dropped the context handle: %+v", typ, u)
+		}
+	}
+}
+
+// Nothing to continue yet: the first unit starts fresh, whatever its type.
+func TestAConversationWithNoContextYetStartsFresh(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "" || u.ResumeSessionID != "" {
+			t.Fatalf("%s: a conversation with no context yet must start fresh: %+v", typ, u)
+		}
+	}
+}

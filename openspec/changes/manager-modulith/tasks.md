@@ -1,0 +1,117 @@
+## 1. Prerequisites and inventory, before any code moves
+
+- [ ] 1.1 Confirm #537 and #540 (sections 1 to 4 and 6) have merged, and the four manager dependency bumps with them. Verify: `gh pr list --state merged` shows each, and `platform/manager/go.mod` requires the library.
+- [ ] 1.2 Remove section 5 from `openspec/changes/command-query-processor-library/tasks.md` and point its design D9 steps 5 and 6 at this change. Verify: `openspec validate command-query-processor-library` passes and a grep finds the pointer.
+- [ ] 1.3 Record the baseline run: unit, envtest, conformance and the system pack, with test counts and coverage per package. Verify: the results are committed as `openspec/changes/manager-modulith/baseline-run.md`.
+- [ ] 1.4 Extract the manager's call graph between today's packages and count calls across each of design D3's proposed boundaries. Verify: the counts are written in `design.md` D3.
+- [ ] 1.5 Settle the three doubtful boundaries and whether `activity` is foundation, using the counts. Verify: `design.md` D3 and D6 hold the final tables with no row marked first cut.
+- [ ] 1.6 Add a module column to `docs/contracts/actions.md` for every route, reconciler, sweep and timer. Verify: the table's own test fails on a row with no module.
+- [ ] 1.7 Spike the record types and per-kind layouts leaving `internal/state` for one kind, on both backends. Verify: the state conformance suite passes for that kind, and the answer is written in `design.md` D6.
+- [ ] 1.8 Measure every function and non-test file against the 100 and 600 line limits. Verify: the count of each over the limit and the final limits are written in `design.md` D11.
+
+## 2. The guard — deployment-engineer
+
+- [ ] 2.1 Write `platform/manager/layering.json` from the final D3 table: modules, layers, kernel, foundation and allowed edges. Verify: a schema test rejects an unknown layer and a package listed twice.
+- [ ] 2.2 Write the import check under `.github/scripts/`, reading `go list -json` and the table. Verify: its tests under `.github/tests/` cover an upward import, a cross-module import, an unlisted package and a clean tree.
+- [ ] 2.3 Add the baseline to the import check, where a new violation fails and a stale entry fails. Verify: tests cover both, and the check passes on today's tree with the generated baseline.
+- [ ] 2.4 Write the size check for functions and non-test files, with the same baseline rules. Verify: its tests cover a function over the limit, a file over the limit and a generated file.
+- [ ] 2.5 Add `platform/manager/Makefile` with `test`, `lint` and `layers` targets. Verify: each target runs from a clean clone inside the Go container against this worktree.
+- [ ] 2.6 Add the import check, the size check and `staticcheck -checks=all` to `ci.yml` and to `ci-green`'s `needs:`, filtered to the manager and the checks' own files. Verify: the `ci-discover` test covers the filter, and a pull request touching only `docs/` skips all three.
+- [ ] 2.7 Fix or baseline what `staticcheck` reports on the manager today. Verify: `make lint` exits 0 in this worktree.
+
+## 3. The rules for every author — deployment-engineer
+
+- [ ] 3.1 Write `.claude/rules/layering.md`, path-scoped to `platform/manager/**`, with its table generated from `layering.json`. Verify: a test fails when the printed table and the data differ, and `rules_compliance.py` reports nothing.
+- [ ] 3.2 Write the three skills in `.claude/skills/`, adapted from `ardanlabs/service`: layer types, module contracts and branching. Verify: each names the state record and the CRD type as the storage edge, and none names a SQL row.
+- [ ] 3.3 Name the rule, the skills and the `make` targets in `backend-developer` and in the fixer's prompt. Verify: a grep finds each name in both.
+- [ ] 3.4 Route the layering rule to the readers of `platform/manager/**`. Verify: the review's routing test selects it for a manager path and not for a `signals/` path.
+- [ ] 3.5 Hand `review-coordinator` each changed manager file's module and layer, and add the boundary lens to its definition. Verify: the review's test suite covers a rule written inside a trigger and an import the check already failed.
+- [ ] 3.6 Add the scoped rule's row to the table in `CLAUDE.md`. Verify: the row names `layering.md` and its paths.
+
+## 4. Foundation and kernel — backend-developer
+
+- [ ] 4.1 Create `internal/kernel` with identifiers, `Namespaces` and the error vocabulary. Verify: it imports only the standard library and the library's core.
+- [ ] 4.2 Move `namespace`, `metrics`, `control-plane`, `cachescope` and the generic half of `state` with its backends under `internal/foundation`. Verify: only import paths change, and every test passes.
+- [ ] 4.3 Add a foundation package for the HTTP mux, auth and the leader proxy, taken from `httpapi/server.go`. Verify: `TestChannelOpsProxiesToLeaderWhenReachable` and `TestActivityProxiesToLeaderWhenReachable` pass unchanged.
+- [ ] 4.4 Add the module start test harness: compose one module with the memory bus and its own state. Verify: the harness runs with a stub module, and a call to an absent module returns a refusal.
+
+## 5. Module `wiring` — backend-developer
+
+- [ ] 5.1 Write `wiring/contract` and prove every type survives an encode and decode. Verify: the round-trip test covers every exported contract type.
+- [ ] 5.2 Move the domain rules from `addressing`, `configschema`, `capability_validate.go` and `expectedrefs.go` into `wiring/domain`. Verify: their tests pass with only imports changed.
+- [ ] 5.3 Write the module's handlers for its routes and its two reconcilers, and move those triggers into `wiring/trigger`. Verify: the action table's recorded responses are unchanged and each reconciler's envtest passes.
+- [ ] 5.4 Add `wiring/module.go` and compose it in `cmd/manager`. Verify: the module start test passes for `wiring`, and its baseline entries are gone.
+
+## 6. Module `signals` — backend-developer
+
+- [ ] 6.1 Write `signals/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [ ] 6.2 Move `ingest` and the rules of `signalroute` into `signals/domain`, and the signal, cooldown and receipt record types into `signals/store`. Verify: the cooldown and routing tests pass, and the state conformance suite passes for the three collections.
+- [ ] 6.3 Write the handlers for `/signal/*`, the `in.signal` consumer, the signal release and the two reconcilers, and move those triggers. Verify: the recorded responses are unchanged and each envtest passes.
+- [ ] 6.4 Replace every read of another module's state with that module's query. Verify: the import check reports no cross-module edge from `signals`.
+- [ ] 6.5 Add `signals/module.go` and compose it. Verify: the module start test passes for `signals`, and its baseline entries are gone.
+
+## 7. Module `channels` — backend-developer
+
+- [ ] 7.1 Write `channels/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [ ] 7.2 Split `chat/ops.go`, `router.go`, `fanout.go`, `handover.go`, `delivery.go` and `message.go` into `channels/domain` and `channels/handler`. Verify: no function exceeds the size limit and the chat tests pass.
+- [ ] 7.3 Write the handlers for `/channel/*` and the two reconcilers, and move those triggers. Verify: the recorded responses are unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` passes.
+- [ ] 7.4 Keep `FanOutThread` the one fan-out point, as one handler. Verify: a grep finds one enqueue path to `out.<channel>`.
+- [ ] 7.5 Add `channels/module.go` and compose it. Verify: the module start test passes for `channels`, and its baseline entries are gone.
+
+## 8. Module `coordination` — backend-developer
+
+- [ ] 8.1 Write `coordination/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [ ] 8.2 Move the rules of `chat/coordinate.go` into `coordination/domain`, including the cycle walk and the per-level budgets. Verify: the coordination tests pass with only imports changed.
+- [ ] 8.3 Write the handlers for `/coordinate/*` and the coordinator reconciler, and move those triggers. Verify: the recorded responses are unchanged, and the scope check still runs before any cascade is enqueued.
+- [ ] 8.4 Add `coordination/module.go` and compose it. Verify: the module start test passes for `coordination`, and its baseline entries are gone.
+
+## 9. Module `runtimes` — backend-developer
+
+- [ ] 9.1 Write `runtimes/contract` with the pod request as plain data, and its round-trip test. Verify: the contract names no `ConversationRecord` and no CRD type.
+- [ ] 9.2 Move `runtimepod` and `mcpcompile` into `runtimes/domain`, and runtime start, mediation, drain and workspace validation into its handlers. Verify: the pod builder's fixtures produce byte-identical pods.
+- [ ] 9.3 Add `runtimes/module.go` and compose it. Verify: the module start test passes for `runtimes`, and its baseline entries are gone.
+
+## 10. Module `conversations` — backend-developer
+
+- [ ] 10.1 Write `conversations/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [ ] 10.2 Move the conversation and run record types into `conversations/store`, and `dispatch`, `convtask`, `namewords` and `storagebreaker` into `conversations/domain`. Verify: the dispatch fixtures pass unchanged and the state conformance suite passes.
+- [ ] 10.3 Split `ConversationReconciler.reconcile` into the reconcile command's handler and domain functions. Verify: no function exceeds the size limit and the conversation envtest suite passes unchanged.
+- [ ] 10.4 Write the handlers for `/work`, `/work/done`, `/work/context` and the conversation verbs, and move those triggers. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
+- [ ] 10.5 Move the admission gate, the slots and the two pools into the module. Verify: the capacity tests pass unchanged.
+- [ ] 10.6 Move the orphan sweep and the remaining sweeps and timers behind their triggers. Verify: each sweep's tests pass unchanged.
+- [ ] 10.7 Add `conversations/module.go` and compose it. Verify: the module start test passes for `conversations`, and its baseline entries are gone.
+
+## 11. The composition and the old packages — backend-developer
+
+- [ ] 11.1 Reduce `cmd/manager/main.go` to configuration, foundation and the module entries. Verify: `main()` is under the function limit and `main_test.go` passes.
+- [ ] 11.2 Delete `internal/httpapi`, `internal/controller` and `internal/chat`. Verify: the directories do not exist and the manager builds.
+- [ ] 11.3 Empty the baselines, then delete the baseline files and the code that reads them. Verify: the import and size checks pass, and their tests show no baseline option.
+- [ ] 11.4 Have another role agent cross-review each module section before the pull request opens. Verify: each section's review is recorded in the pull request.
+
+## 12. Unit tests — testing-specialist
+
+- [ ] 12.1 Run `make test`, `make lint` and `make layers` in `platform/manager`, inside the Go container against this worktree. Verify: exit 0 for each.
+- [ ] 12.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0, and the test count is not lower than in `baseline-run.md`.
+- [ ] 12.3 Run the conformance tier and the state and bus conformance suites on both backends. Verify: the results match `baseline-run.md`.
+- [ ] 12.4 Run `go test -race` over the manager. Verify: no race is reported.
+- [ ] 12.5 Compare coverage per moved package with `baseline-run.md`, using `-coverpkg=./...`. Verify: no package's coverage is lower, or the drop is explained in the pull request.
+- [ ] 12.6 Run the module start test for every module and the contract round-trip tests. Verify: every module starts alone and every contract type round-trips.
+- [ ] 12.7 Run `.github/tests/run.sh` for the check scripts and the review's test suite. Verify: exit 0.
+- [ ] 12.8 List every test whose assertions changed, with the reason. Verify: the list is in the pull request, and it is empty or each entry is justified.
+
+## 13. System tests
+
+- [ ] 13.1 Run the full system pack against an image built from this worktree. Verify: every lane that passed in `baseline-run.md` passes, and the result is recorded.
+- [ ] 13.2 Extend the lane #540 adds, which compares a command family's response on a real cluster with the recorded one, to every family moved here. Verify: the lane passes.
+- [ ] 13.3 Run the pack's rollout from the previous released manager image to this one and back. Verify: conversations in flight survive both directions and the older image reads every record.
+- [ ] 13.4 Run the multi-replica lanes, since reconcilers and the leader proxy moved. Verify: `TestEveryWiredFlowIsAllowed` and the leader-proxy lanes pass.
+
+## 14. Documentation
+
+- [ ] 14.1 Reference docs: update `docs/testing.md` for the three structural checks and the module start test, and `CONTRIBUTING.md` for the layering section and the `make` targets. Verify: `docs-generate.py --check` passes.
+- [ ] 14.2 Reference docs: check `docs/concepts.md`, `docs/contracts.md` and `docs/contracts/*` for any internal package name, and record the pages that needed no change. Verify: the list exists and a grep finds no deleted package path.
+- [ ] 14.3 Rewrite the `platform/manager/` table in `.claude/rules/structure.md`, and reword the state-store door row in `invariants.md`. Verify: a grep finds no path under `internal/httpapi`, `internal/controller` or `internal/chat` in `.claude/rules/`.
+- [ ] 14.4 Update every `gotchas.md` and `invariants.md` row that names a moved file or test. Verify: every path and test name those rows cite exists.
+- [ ] 14.5 Add the `docs/CHANGELOG.md` entry under `[Unreleased]`, stating that no upgrade step is needed. Verify: it names the modules and the three checks.
+- [ ] 14.6 Adopter site: check the landing page, `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, and confirm `README.md` names no internal package. Verify: the list of pages checked exists.
+- [ ] 14.7 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both report 0.

@@ -1,0 +1,79 @@
+## Why
+
+The manager has no declared structure, and nothing checks one. Every gate the repository has measures behaviour. None measures shape, so shape drifted.
+
+| Symptom | Measured on `master` |
+|---|---|
+| One HTTP object holds everything | `httpapi.Server` has 89 fields and 124 methods, and `server.go` is 1906 lines |
+| Domain rules live in entry points | `handleWorkDone` is 214 lines and `ConversationReconciler.reconcile` is 252 |
+| Wiring is one function | `main()` is 480 lines |
+| Entry points import each other | `internal/httpapi` imports `internal/controller` |
+| A package mixes rules and delivery | `internal/chat/ops.go` is 1573 lines and `router.go` is 963 |
+| No Go linter runs in CI | no `staticcheck`, `golangci-lint` or import rule in any workflow |
+
+The review reads one file at a time, so it cannot see a package importing the wrong neighbour. `structure.md` says what each package holds, but not which package may import which.
+
+A second reason is the future. A part of the manager cannot be moved into its own service today, because every part reaches every other part directly.
+
+## What Changes
+
+- **The whole manager becomes a modular monolith.** Everything under `platform/manager/internal` and `cmd/manager` moves into modules with fixed layers. No package is left in the old shape.
+- **The layers follow `ardanlabs/service`.** Triggers, handlers, domain rules and foundation, each importing only downward. The layout and the rules are borrowed. No code is imported from it.
+- **A module can be moved to its own service later.** Seven rules make that true, and the design states each:
+  - a module is a contract package plus a private implementation
+  - modules talk only through the command processor and the query processor
+  - a module owns its state, and another module reads it through a query
+  - messages are serialisable and handlers are idempotent
+  - the shared kernel is small
+  - each module has its own composition entry
+  - a reconciler belongs to the module that owns its kind
+- **The handler conversion happens here.** Section 5 of `command-query-processor-library` turns the manager's routes, sweeps and reconcilers into handlers. That section moves into this change, so each handler is written once, in its module.
+- **The structure is checked mechanically.** An import check by layer and by module, size limits, and a Go linter report through `ci-green`. A build test proves each module starts alone.
+- **The same rules reach every way code is written.** A path-scoped rule and skills for hands-on work, the role agents and the fixer for the conveyor, and a cross-file boundary lens for the review.
+
+**Nothing an adopter sees changes.** No CRD field, HTTP route, chart value or adapter contract changes. The existing test tiers pass unchanged, and that is the proof.
+
+## Prerequisites
+
+This change starts only after both of these have merged.
+
+| Issue | Change | What this change needs from it |
+|---|---|---|
+| #537 | `conversation-inputs-on-convoy-queues` | the conversation record without its hand-built input queue, so the conversations module is designed once |
+| #540 | `command-query-processor-library` | the shared library, the sync mode and the query processor (its sections 1 to 4), and the other components' adoption (its section 6) |
+
+The four open dependency bumps for the manager also merge first. They are controller-runtime, client-go, apimachinery and the Prometheus client.
+
+## Delivery
+
+One long-lived branch, merged once. No other manager change runs while it is open.
+
+## Capabilities
+
+### New Capabilities
+
+- `manager-module-boundaries`: the manager's modules and layers, what may import what, how modules talk, who owns which state, and the proof that a module can start alone.
+
+### Modified Capabilities
+
+- `continuous-integration`: a pull request is also checked for the manager's import rules, size limits and Go lint, reporting through the always-present check.
+- `automated-code-review`: the consolidation also judges a changed file against the module and layer it belongs to, across files.
+
+## Impact
+
+| Area | Change |
+|---|---|
+| `platform/manager/internal/` | every package moves into a module or the foundation. Import paths change everywhere |
+| `platform/manager/cmd/manager/` | `main()` becomes a composition of module entries |
+| `platform/manager` tests | about 56 000 lines move with the code they test. Assertions do not change |
+| `openspec/changes/command-query-processor-library/` | its section 5 is removed and points here. Its design D9 steps 5 and 6 point here |
+| `.github/workflows/ci.yml` | new jobs in `ci-green`'s `needs:` for the import check, the size limits and the linter |
+| `.github/scripts/` | the import check and its tests |
+| `.claude/rules/` | new `layering.md`. `structure.md` rewrites the manager table. `invariants.md` rewords the state-store door row |
+| `.claude/skills/` | new skills for layer types, module contracts and branching |
+| `.claude/agents/` | `backend-developer`, `file-reviewer` and `review-coordinator` name the rule and the skills |
+| Review routing | the layering rule is routed to readers of `platform/manager/**` |
+| `docs/` reference | `docs/testing.md` gains the new checks. `CONTRIBUTING.md` gains the layering section. `docs/CHANGELOG.md` gets an entry with no upgrade step |
+| `docs/` reference, unchanged | `docs/concepts.md`, `docs/contracts.md` and `docs/contracts/*` describe no internal package. The documentation task checks each and records that |
+| Adopter site | the landing page, `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*` describe no internal package. The documentation task checks each and records that |
+| `README.md` | unchanged. The documentation task confirms it names no internal package |
