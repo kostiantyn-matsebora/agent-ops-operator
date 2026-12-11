@@ -6,9 +6,9 @@ It exists so a part of the manager can move into its own service without editing
 
 ## ADDED Requirements
 
-### Requirement: Every package of the manager belongs to one layer of one module, or to the foundation
+### Requirement: Every package of the manager belongs to one layer of one module, to the foundation, or to the kernel
 
-Every Go package under the manager SHALL be listed in one machine-readable table that names its module and its layer, or names it as the kernel.
+Every Go package under the manager SHALL be listed in one machine-readable table that names its module and its layer, or names it as the foundation or the kernel.
 
 The layers SHALL be trigger, handler, domain and foundation. A package SHALL import only packages of its own layer or a lower one. A module's contract package belongs to the domain layer.
 
