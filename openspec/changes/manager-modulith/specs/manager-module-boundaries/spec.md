@@ -113,7 +113,7 @@ The reconcile loop of a kind SHALL be a trigger of the module that owns the kind
 
 ### Requirement: Functions and files stay within stated sizes
 
-A function in the manager SHALL NOT exceed the stated line limit, and a non-test file SHALL NOT exceed the stated file limit. Generated files are exempt.
+A function in the manager SHALL NOT exceed 100 lines, and a non-test file SHALL NOT exceed 600 lines. Generated files are exempt. The first task measures the manager and may revise these two numbers in `design.md` D11 before they bind.
 
 #### Scenario: A function grows past the limit
 

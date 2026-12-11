@@ -19,6 +19,16 @@ The consolidation SHALL NOT raise a finding the import check already reports as 
 - **WHEN** a changed route handler decides something the module's domain package should decide
 - **THEN** the consolidation raises one finding that names the file, the layer it is in and the layer the logic belongs to
 
+#### Scenario: A handler holds a rule of its own
+
+- **WHEN** a changed handler contains a decision that no domain function of its module expresses
+- **THEN** the consolidation raises one finding that names the handler and the domain package the rule belongs in
+
+#### Scenario: A contract type carries a live object
+
+- **WHEN** a changed contract type has a field holding a client, a store or another live object
+- **THEN** the consolidation raises one finding that names the type and asks for plain data
+
 #### Scenario: The import check already failed on it
 
 - **WHEN** a changed file breaks an import rule and the import check has failed

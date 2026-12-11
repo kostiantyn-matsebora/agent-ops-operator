@@ -124,6 +124,8 @@ Each field of `state.Stores` gets one owner. The owner reads and writes it direc
 | `Signals`, `Cooldowns`, `Receipts` | `signals` |
 | `AdapterState` | decided with D3's third doubtful boundary |
 
+The split is not final until `AdapterState` has an owner. Until D3's third doubtful boundary is decided, `AdapterState` stays in the foundation and no module receives it.
+
 A module's composition entry receives its own collections, never the whole `Stores`. So reaching another module's state does not compile.
 
 The record types (`ConversationRecord`, `SignalRecord` and the rest) and their per-kind layouts move into the owner's `store/`. The foundation keeps the generic contract and the generic constructors. Whether both backends open a collection from a layout the module supplies is **to verify** in a spike.
