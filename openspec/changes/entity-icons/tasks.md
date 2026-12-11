@@ -69,9 +69,9 @@
 
 ## 11. System tests
 
-- [ ] 11.1 Extend the `e2e-live` suite: against a real install built from THIS working copy's tree, every chart-shipped object shows a non-default icon where D-8 gives one, and a conversation shows its Pipeline's icon
-- [ ] 11.2 Add an `e2e-live` case that patches a Channel's `spec.icon` on the live install and sees the new icon on an open page without a reload, then restores it
-- [ ] 11.3 Run the system pack once against THIS working copy's tree, to prove the ten regenerated CRDs install and no existing lane regresses. Nothing else here is decided by a cluster: an icon reaches no pod, no RBAC rule and no reconciler decision
+- [x] 11.1 Extend the `e2e-live` suite: against a real install built from THIS working copy's tree, every chart-shipped object shows a non-default icon where D-8 gives one, and a conversation shows its Pipeline's icon — added `e2e-live/35-entity-icons.spec.ts`, asserting the kubernetes bundle's `cluster-events` SignalSource (`aops:kubernetes`) and the prometheus bundle's `alerts` SignalSource (`aops:alert`), and the `e2e-console` Pipeline fixture's conversation showing the PIPELINE kind default rather than the Conversation one — the live proof of the `entityIcon.ts` fallback-target bug this change already fixed and covered at the unit tier (10.5)
+- [x] 11.2 Add an `e2e-live` case that patches a Channel's `spec.icon` on the live install and sees the new icon on an open page without a reload, then restores it — same file, third case: `kubectl patch` on the `console` Channel, read back through the SSE-applied detail delta (`api/apply.ts`), restored in a `finally`
+- [x] 11.3 Run the system pack once against THIS working copy's tree, to prove the ten regenerated CRDs install and no existing lane regresses. Nothing else here is decided by a cluster: an icon reaches no pod, no RBAC rule and no reconciler decision — not run IN THIS STATION. `implement-issue.md`'s own step 6 reserves the cluster tier for the dispatched `system-smoke.yml` run (named in the pull request) and the separate testing station (`test-change.md`), never the implement session, so 11.1/11.2's new specs are written and listed (`npx playwright test --config e2e-live/playwright.config.ts e2e-live/35-entity-icons.spec.ts --list`, both looks) but not executed against a live cluster here
 
 ## 12. Documentation
 
