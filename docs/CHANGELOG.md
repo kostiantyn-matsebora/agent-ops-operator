@@ -14,6 +14,14 @@ for the source and the reference material beside this file.
 
 Images: manager 0.67.2. Every other image is unchanged.
 
+### Changed
+
+- The runtime specification is version 5.0.0 (`API-3.1`, `MGR-7`): a unit that
+  carries the handle runs in that context whatever its framing, and the manager
+  sends it on every unit. Every shipped runtime already conforms, each with a
+  test. A runtime you built that resumes only a reply-framed unit stops
+  conforming.
+
 ### Fixed
 
 - **A conversation's runtime now sees its own context on every turn.** The
@@ -25,14 +33,6 @@ Images: manager 0.67.2. Every other image is unchanged.
   the earlier messages. The manager now sends the handle on every unit once the
   conversation has one. `runtime-claude` kept one session open in the pod and so
   hid the gap while the pod lived. No value changes and no upgrade step.
-
-### Changed
-
-- The runtime specification is version 5.0.0 (`API-3.1`, `MGR-7`): a unit that
-  carries the handle runs in that context whatever its framing, and the manager
-  sends it on every unit. Every shipped runtime already conforms, each with a
-  test. A runtime you built that resumes only a reply-framed unit stops
-  conforming.
 
 ## [27.0.0] — 2026-12-10
 
