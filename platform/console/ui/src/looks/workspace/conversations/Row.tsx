@@ -247,7 +247,7 @@ export function Row({
       ) : (
         <span aria-hidden="true" />
       )}
-      <span className={`wk-av${member ? ' agent' : ''}`} aria-hidden="true">
+      <span className={`wk-av${member ? ' agent' : ''}`} aria-hidden="true" data-testid={testid.entityIcon(row.name)}>
         <Icon name={pipelineIcon ? undefined : (member ? 'member' : 'bot')} icon={pipelineIcon} fallback={pipelineFallback} />
         <span className={`d ${status}`} />
         {iconOnly && unread && <span className="bd">{row.unreadCount}</span>}

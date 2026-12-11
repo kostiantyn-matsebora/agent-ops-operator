@@ -106,7 +106,7 @@ function ConfigNav({ navCollapsed }: Readonly<{ navCollapsed: boolean }>) {
       <NavItem isActive={location.pathname === '/config'}>
         <NavLink to="/config">All kinds</NavLink>
       </NavItem>
-      {(kinds ?? []).map((k) => (
+      {(Array.isArray(kinds) ? kinds : []).map((k) => (
         <NavItem key={k.kind} isActive={location.pathname.startsWith(`/config/${k.kind}`)}>
           <NavLink to={`/config/${k.kind}`}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>

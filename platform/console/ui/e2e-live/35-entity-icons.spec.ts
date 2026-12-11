@@ -52,12 +52,15 @@ test("a conversation shows its originating Pipeline's icon, not the Conversation
   const row = page.getByTestId(testid.row(name))
   await expect(row).toBeVisible({ timeout: 20_000 })
   // workspace's row also carries an inline "Actions for…" kebab icon, so its
-  // avatar needs the narrower `.wk-av` scope. Classic's row carries a SECOND
-  // EntityIcon of its own (the plain-pipeline badge, `RowBadges`) beside the
-  // avatar — same kind, same name, so same resolved icon here, but `.first()`
-  // keeps this a single-element locator either way, which Playwright's own
-  // `toHaveAttribute` requires.
-  const avatarPath = look === 'workspace' ? row.locator('.wk-av svg path').first() : row.locator('svg path').first()
+  // avatar needs the stable `rowIcon` identifier to disambiguate. Classic's
+  // row carries a SECOND EntityIcon of its own (the plain-pipeline badge,
+  // `RowBadges`) beside the avatar — same kind, same name, so same resolved
+  // icon here, but `.first()` keeps this a single-element locator either way,
+  // which Playwright's own `toHaveAttribute` requires.
+  const avatarPath =
+    look === 'workspace'
+      ? row.getByTestId(testid.entityIcon(name)).locator('svg path').first()
+      : row.locator('svg path').first()
   // `e2e-console` (SetupWiring, wiring.go) declares no icon of its own, so
   // the floor is the PIPELINE kind's default — never `aops:conversation`,
   // which is what the fix in model/entityIcon.ts corrects for real here.

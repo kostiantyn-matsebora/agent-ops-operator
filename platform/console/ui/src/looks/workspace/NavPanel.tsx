@@ -123,7 +123,7 @@ export function NavPanel({
               <Label icon="config" label="All kinds" />
             </NavLink>
           </li>
-          {(kinds ?? []).map((k) => (
+          {(Array.isArray(kinds) ? kinds : []).map((k) => (
             <li key={k.kind}>
               <NavLink
                 to={`/config/${k.kind}`}
