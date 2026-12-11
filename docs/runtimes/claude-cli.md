@@ -101,6 +101,16 @@ claude-code's own transcripts on disk, under the runtime's context directory
 — the same persistence contract `runtimes/claude` uses. A run resumes from
 there on every unit, since no live session is kept.
 
+## A Coordinator member with no repository context
+
+A Coordinator entry marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) adds `--setting-sources ''`
+to the spawned `claude` process for that unit, loading none of the
+checkout's CLAUDE.md, rules, skills, commands or settings.
+
+The member's own named agent definition and its declared tools are read by
+this bundle's own code, never by CLI discovery, so `omit` never affects them.
+
 ## What it costs
 
 | Fact | Consequence |

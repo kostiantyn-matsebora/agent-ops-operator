@@ -158,6 +158,13 @@ A hook in any of their `.claude/settings.json` is a shell command, and it runs
 outside the tool allowlist. Set `pi.piCode: false` when you do not trust what
 the repositories your profiles name ship.
 
+**A Coordinator member with no repository context.** A Coordinator entry
+marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) skips `pi-code` and its
+workspace approval for that unit alone, even with `pi.piCode: true`. `piCode`
+stays a ceiling — `false` turns it off for every unit regardless of
+`repoContext`.
+
 ## The tools it gives
 
 One allowlist, translated into pi's own built-in names:

@@ -77,6 +77,19 @@ One shape or the other: `capabilityRef` and the inline capability fields
 are mutually exclusive by CEL. The sketch above shows both — a real CR
 carries one.
 
+**`agents[].workspace: shared` and `agents[].repoContext: omit` narrow a
+member, not widen it.** Choose `shared` when a member needs to read or edit
+files a sibling or the root already produced — a reviewer checking a
+backend member's diff, say.
+
+Choose `omit` alongside it when that member should see only the shared tree
+and its own task, not the orchestrator's CLAUDE.md, rules, skills or
+commands. Neither field is a privilege grant — tools and identity stay the
+entry's own `toolsets`/`serviceAccountName`.
+
+See [Coordinate agents]({{ '/guides/coordinate-agents/#share-a-workspace' |
+relative_url }}) for a worked example.
+
 ## Every field
 
 <!-- generated: crd-fields kind=Coordinator -->
@@ -93,6 +106,8 @@ carries one.
 | `agents[].capabilityRef.name` | `string` | **yes** | Name of the referenced object. |
 | `agents[].coordinatorRef` | `object` |  | CoordinatorRef names another Coordinator this entry invokes AS A MEMBER. |
 | `agents[].coordinatorRef.name` | `string` | **yes** | Name of the referenced object. |
+| `agents[].repoContext` | `string` |  | RepoContext declares whether this entry's member loads the checkout's repository context (`load`, the default) or none of it (`omit`). One of `load`, `omit`. Defaults to `load`. |
+| `agents[].workspace` | `string` |  | Workspace declares whether this entry's member gets its OWN workspace directory (`own`, the default) or mounts its workspace OWNER's claim and `subPath` instead of resolving its own (`shared`). One of `own`, `shared`. Defaults to `own`. |
 | `capabilityRef` | `object` |  | AgentRef (`capabilityRef` in JSON) names an AgentCapability holding the coordinating agent's capability INSTEAD of inlining it above — mutually exclusive with the inline fields by CEL. |
 | `capabilityRef.name` | `string` | **yes** | Name of the referenced object. |
 | `channelRefs` | `[]object` |  | The surfaces a ROOT conversation this Coordinator opens binds at creation — reached only when the root escalates, and never bound by a caused member. |

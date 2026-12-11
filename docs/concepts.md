@@ -82,6 +82,15 @@ mid-conversation.
 mounted with a `subPath`. Concurrent runtime pods can never observe or modify
 each other's tree.
 
+**One declared exception.** A Coordinator entry marked `workspace: shared`
+mounts its member on the workspace OWNER's subdirectory instead of its own.
+
+The member gets no workspace-sync init container, no git credential and no
+clone of its own. The owner's tree is already populated.
+
+See [Coordinator](#coordinator) above, and `docs/security.md` for what
+sharing does not control.
+
 **The mount path itself does not move.** claude-code keys sessions by working
 directory, which is why isolation is bought with `subPath` rather than with a
 per-conversation path.
@@ -723,6 +732,17 @@ invokes named members from `spec.agents[]`.
 - **Each `agents[]` entry names ONE of `capabilityRef` or `coordinatorRef`.**
   The second nests: the member is that Coordinator's own root. Every
   entry's `description` is required and capped at 2048 bytes.
+- **Each entry also states `workspace` and `repoContext`, both optional.**
+  See [`crds/coordinator.md`](crds/coordinator.md) for the field reference.
+
+  | Field | Default | Other value |
+  |---|---|---|
+  | `workspace` | `own` — the member resolves its own workspace claim | `shared` — mounts the workspace OWNER's claim and `subPath` instead |
+  | `repoContext` | `load` — the runtime loads the checkout's repository context as today | `omit` — the runtime loads none of it |
+
+  The **workspace owner** is the conversation whose subdirectory a `shared`
+  member mounts. It is resolved once, at the member's creation, by walking
+  one hop up `causedBy` — never re-walked afterward.
 - **It declares its own capability inline**, the same `AgentCapabilitySpec`
   fields as a Pipeline: `profileRef`, `runtimeRef`, `serviceAccountName`,
   `toolsets`, `mcpConfigs` and `persistence`.

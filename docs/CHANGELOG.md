@@ -10,6 +10,17 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A Coordinator entry may share its parent's workspace.** `agents[].workspace: shared`
+  mounts the member on its workspace OWNER's subdirectory instead of resolving
+  its own, with no init container, credential or clone of its own. The owner
+  is resolved once, at the member's creation, by walking one hop up `causedBy`.
+  `agents[].repoContext: omit` additionally stops the member's runtime from
+  loading the checkout's repository context — CLAUDE.md, rules, skills,
+  commands, hooks and settings. Both fields default to today's behaviour
+  (`own`, `load`), so no existing Coordinator changes.
+
 ### Changed
 
 - **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
@@ -50,7 +61,8 @@ for the source and the reference material beside this file.
 
 ### Upgrade
 
-1. The new coordinator limits and `turnLimit` are new CRD fields. Apply the CRDs:
+1. The new coordinator limits, `turnLimit`, `agents[].workspace` and
+   `agents[].repoContext` are new CRD fields. Apply the CRDs:
 
    ```sh
    kubectl apply -f chart/crds/

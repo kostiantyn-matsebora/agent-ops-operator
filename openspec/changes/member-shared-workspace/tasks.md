@@ -47,11 +47,11 @@
 
 ## 9. Unit tests
 
-- [ ] 9.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` with `KUBEBUILDER_ASSETS` set so the envtest suite runs, and in `platform/housekeeping`
-- [ ] 9.2 Run `go test -tags conformance -count=1 -v ./test/conformance/` in `platform/manager`
-- [ ] 9.3 Run `node --test` in `runtimes/claude`, `runtimes/claude-cli`, `runtimes/pi` and `runtimes/copilot`, and `go test ./...` in `runtimes/ollama`
-- [ ] 9.4 Run the chart render tests and `python3 .github/scripts/docs-generate.py --check`
-- [ ] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py --counts`, and record only the verdicts
+- [x] 9.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` with `KUBEBUILDER_ASSETS` set so the envtest suite runs, and in `platform/housekeeping`
+- [x] 9.2 Run `go test -tags conformance -count=1 -v ./test/conformance/` in `platform/manager`
+- [x] 9.3 Run `node --test` in `runtimes/claude`, `runtimes/claude-cli`, `runtimes/pi` and `runtimes/copilot`, and `go test ./...` in `runtimes/ollama`
+- [x] 9.4 Run the chart render tests and `python3 .github/scripts/docs-generate.py --check`
+- [x] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py --counts`, and record only the verdicts
 
 ## 10. System tests
 
@@ -64,14 +64,14 @@
 
 ### Reference docs
 
-- [ ] 11.1 `docs/concepts.md`: the `agents[]` entry fields, the workspace volume section (the one-tree-per-conversation statement now has an exception), and the workspace owner term
-- [ ] 11.2 `docs/contracts.md`: the owner field on `/state/conversations` and the work-unit field
-- [ ] 11.3 `docs/crds/coordinator.md`: re-run `python3 .github/scripts/docs-generate.py`, and write the hand prose for when to choose `shared` and `omit`
-- [ ] 11.4 `docs/security.md`: the shared filesystem as a path around ServiceAccount isolation, the control and the open risk, then re-run `threat-model.py` if a trust boundary moved
-- [ ] 11.5 `docs/CHANGELOG.md`, `docs/gotchas.md` and `.claude/rules/invariants.md` and `.claude/rules/terminology.md` where they say a conversation owns its workspace
+- [x] 11.1 `docs/concepts.md`: the `agents[]` entry fields, the workspace volume section (the one-tree-per-conversation statement now has an exception), and the workspace owner term
+- [x] 11.2 `docs/contracts.md`: the owner field on `/state/conversations` and the work-unit field
+- [x] 11.3 `docs/crds/coordinator.md`: re-run `python3 .github/scripts/docs-generate.py`, and write the hand prose for when to choose `shared` and `omit`
+- [x] 11.4 `docs/security.md`: the shared filesystem as a path around ServiceAccount isolation, the control and the open risk, then re-run `threat-model.py` if a trust boundary moved
+- [x] 11.5 `docs/CHANGELOG.md`, `docs/gotchas.md` and `.claude/rules/invariants.md` and `.claude/rules/terminology.md` where they say a conversation owns its workspace
 
 ### Adopter site
 
-- [ ] 11.6 The Coordinator guide under `docs/guides/`: how to split work into disjoint slices for a shared tree and when to omit repository context
-- [ ] 11.7 The runtime pages under `docs/runtimes/`: what each runtime does for `repoContext: omit`
-- [ ] 11.8 `docs/installation.md` and `docs/configuration.md`: the workspace claim's access mode requirement for sharing, and `persistence.workspace`
+- [x] 11.6 The Coordinator guide under `docs/guides/`: how to split work into disjoint slices for a shared tree and when to omit repository context
+- [x] 11.7 The runtime pages under `docs/runtimes/`: what each runtime does for `repoContext: omit`
+- [x] 11.8 `docs/installation.md` and `docs/configuration.md`: the workspace claim's access mode requirement for sharing, and `persistence.workspace`

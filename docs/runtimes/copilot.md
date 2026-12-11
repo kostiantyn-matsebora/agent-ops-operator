@@ -175,6 +175,15 @@ it would make it reproducible — and then a lost context could never be replace
 by a fresh one, which is the failure the manager's latest-wins rule exists to
 undo.
 
+## A Coordinator member with no repository context
+
+This runtime builds its SDK client with `mode: 'empty'` and sets
+`skipCustomInstructions`/`enableConfigDiscovery: false` on every session —
+unconditionally, for every unit. It never loads repository instructions,
+skills or custom agents in the first place, so a Coordinator entry marked
+`repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) changes nothing here.
+
 ## What it costs
 
 | Fact | Consequence |
