@@ -163,6 +163,7 @@
       "gomodules.xyz",
       "gcr.io",
       "docker.io",
+      "rancher.io",
       "*.docker.com",
       "pypi.org",
       "*.pypi.org",
