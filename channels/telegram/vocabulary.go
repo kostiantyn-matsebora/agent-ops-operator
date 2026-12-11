@@ -281,6 +281,7 @@ func commandFingerprint(cmds []BotCommand) string {
 // console resolves the same reference into an inline SVG. The manager publishes
 // one string and neither surface asks it to know what a surface can draw.
 var builtinEmoji = map[string]string{
+	// Existing.
 	"kubernetes": "☸",
 	"observe":    "🔎",
 	"operate":    "🔧",
@@ -291,6 +292,31 @@ var builtinEmoji = map[string]string{
 	"user":       "👤",
 	"agent":      "🤖",
 	"system":     "⚙",
+
+	// Kind defaults (entity-icons, `aops:<kind>` is the kind's own default).
+	"pipeline":         "🧵",
+	"coordinator":      "🪢",
+	"agent-capability": "🧩",
+	"agent-profile":    "🪪",
+	"agent-runtime":    "🏗",
+	"channel":          "📡",
+	"channel-adapter":  "🔌",
+	"signal-source":    "📶",
+	"signal-adapter":   "🔗",
+	"signal":           "🔔",
+	"conversation":     "💭",
+	"mcp-toolset":      "🧰",
+	"mcp-config":       "🗂",
+
+	// Generic, for chart objects (entity-icons D-8).
+	"schedule": "⏰",
+	"webhook":  "🪝",
+	"events":   "🗞",
+	"send":     "📨",
+	"pulse":    "📈",
+	"search":   "🔍",
+	"terminal": "🖥",
+	"tools":    "🛠",
 }
 
 // emojiFor renders an icon reference as something Telegram can show, or "" when

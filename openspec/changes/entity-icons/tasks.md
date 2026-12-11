@@ -6,9 +6,9 @@
 
 ## 2. Manager and Telegram — backend-developer
 
-- [ ] 2.1 Publish a Coordinator's declared icon in the vocabulary (`internal/chat/vocabulary.go`), remove the "declares no Icon" comment, and verify by a test that the entry carries it and that the revision moves when it changes
-- [ ] 2.2 Add an emoji for every new built-in name to `channels/telegram/vocabulary.go`'s `builtinEmoji`, and verify by a test that every name in the contract list maps to a non-empty emoji
-- [ ] 2.3 Verify by a test that Telegram's menu shows nothing for an entry declaring no icon, so no kind default reaches a text surface
+- [x] 2.1 Publish a Coordinator's declared icon in the vocabulary (`internal/chat/vocabulary.go`), remove the "declares no Icon" comment, and verify by a test that the entry carries it and that the revision moves when it changes
+- [x] 2.2 Add an emoji for every new built-in name to `channels/telegram/vocabulary.go`'s `builtinEmoji`, and verify by a test that every name in the contract list maps to a non-empty emoji
+- [x] 2.3 Verify by a test that Telegram's menu shows nothing for an entry declaring no icon, so no kind default reaches a text surface
 
 ## 3. Console service — backend-developer
 

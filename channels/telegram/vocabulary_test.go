@@ -494,13 +494,20 @@ func TestDescriptionTruncationIsRuneSafe(t *testing.T) {
 }
 
 // An entry with no icon is rendered without one — nothing is invented, and the
-// description is not left with a leading space.
+// description is not left with a leading space. A kind default MUST NEVER
+// reach a text surface (design D-1/entity-icons non-goal: "Telegram drawing
+// kind defaults" is explicitly out of scope) — the manager never publishes
+// one (it publishes only the declared string, or nothing), and emojiFor's
+// empty-string case confirms this adapter invents none of its own either.
 func TestMissingIconLeavesTheDescriptionAlone(t *testing.T) {
 	v := Vocabulary{Revision: "r", Entries: []VocabularyEntry{
 		{Kind: "pipeline", Name: "plain", Description: "some-profile", Position: "general"},
 	}}
 	if got := commandsFor(v)[0].Description; got != "some-profile" {
-		t.Fatalf("description = %q", got)
+		t.Fatalf("description = %q — a kind default must never be invented for a text surface", got)
+	}
+	if got := emojiFor(""); got != "" {
+		t.Fatalf("emojiFor(\"\") = %q, want nothing — an absent icon draws no kind default", got)
 	}
 }
 
@@ -653,6 +660,33 @@ func TestIconReferencesResolveOrDisappear(t *testing.T) {
 		if got := emojiFor(ref); got != want {
 			t.Errorf("emojiFor(%q) = %q, want %q", ref, got, want)
 		}
+	}
+}
+
+// The built-in set is a CLOSED list (entity-icons: "The built-in set is a
+// closed named list") and every drawing surface that draws `aops:` references
+// must carry every name in it. A name added to the contract with no matching
+// emoji here must fail this test, not ship silently mute.
+func TestBuiltinEmojiCoversTheClosedNameList(t *testing.T) {
+	names := []string{
+		// Kind defaults.
+		"pipeline", "coordinator", "agent-capability", "agent-profile",
+		"agent-runtime", "channel", "channel-adapter", "signal-source",
+		"signal-adapter", "signal", "conversation", "mcp-toolset", "mcp-config",
+		// Existing.
+		"kubernetes", "observe", "operate", "alert", "home", "chat", "user",
+		"agent", "system", "workload",
+		// Generic, for chart objects.
+		"schedule", "webhook", "events", "send", "pulse", "search", "terminal", "tools",
+	}
+	for _, name := range names {
+		emoji, ok := builtinEmoji[name]
+		if !ok || emoji == "" {
+			t.Errorf("builtinEmoji[%q] is missing or empty — every built-in name needs a drawable emoji", name)
+		}
+	}
+	if got := len(builtinEmoji); got != len(names) {
+		t.Errorf("builtinEmoji has %d entries, want exactly the %d names of the closed list", got, len(names))
 	}
 }
 
