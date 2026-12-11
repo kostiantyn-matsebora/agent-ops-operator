@@ -1,6 +1,5 @@
 import { useDetail, useInventory, useKinds } from '../api/hooks'
 import type { Detail, InventoryRow } from '../api/types'
-import { useEntityIcon } from './entityIcon'
 import { FILTER_ALL, filterSignalRows, signalFilterOptions } from './signals'
 
 // THE CONFIGURATION BROWSER'S FACTS: the kind index, each kind's table and its
@@ -24,12 +23,6 @@ export function useConfigInventory(kind: string) {
 /** One object: its health, conditions, findings, references and YAML. */
 export function useConfigDetail(kind: string, name: string) {
   return useDetail(kind, name)
-}
-
-/** A Pipeline's resolved icon by name — its own declared one, else the Pipeline kind's default. */
-export function usePipelineIconOf(): (name?: string) => string | undefined {
-  const entityIcon = useEntityIcon()
-  return (name?: string) => (name ? entityIcon('pipeline', name) : undefined)
 }
 
 /**
@@ -140,11 +133,13 @@ export function kindTable(kind: string, data: InventoryRow[], source = FILTER_AL
 }
 
 /**
- * A Pipeline's own declared icon, read off its spec: a Pipeline that is not
- * Ready is absent from the vocabulary and still has its icon here.
+ * An object's own declared icon, read off its spec, for ANY kind — an object
+ * that is not Ready is absent from the vocabulary and still has its icon
+ * here. Empty for Conversation/Signal, which inherit one instead (design
+ * D-4) rather than declaring their own.
  */
-export function declaredIcon(kind: string, detail: Detail): string | undefined {
-  return kind === 'pipelines' ? (detail.object.spec as { icon?: string } | undefined)?.icon : undefined
+export function declaredIcon(detail: Detail): string | undefined {
+  return (detail.object.spec as { icon?: string } | undefined)?.icon
 }
 
 /** The consumer and delivery history of a Signal, only what the manager recorded. */

@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { resolveIcon } from '../../../model/icon'
-import { useEntityIcon } from '../../../model/entityIcon'
 import { STUCK, oldestOp, queueAge, useQueuesPage, workAge, workQueueTitle } from '../../../model/queues'
 import { plain } from '../../../model/text'
 import type { StuckReason } from '../../../api/types'
+import { EntityName } from './config/parts'
 import './Queues.css'
 
 // THE QUEUES PAGE, in the workspace look: "queued" separated from "stalled".
@@ -25,19 +24,15 @@ function StuckFlag({ reason }: Readonly<{ reason?: StuckReason }>): ReactElement
   )
 }
 
+/**
+ * The destination's icon and name — `WorkRow` carries only `pipeline`, never
+ * a `coordinator` (console gap, out of this change's lane), so this is
+ * always a Pipeline mention.
+ */
 function PipelineMention({ name }: Readonly<{ name: string }>): ReactElement {
-  const entityIcon = useEntityIcon()
-  const icon = resolveIcon(entityIcon('pipeline', name))
   return (
     <span className="wk-q-pipeline">
-      {icon?.kind === 'path' && (
-        <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden focusable="false">
-          <path d={icon.d} />
-        </svg>
-      )}
-      {icon?.kind === 'image' && <img src={icon.src} alt="" width="16" height="16" />}
-      {icon?.kind === 'text' && <span aria-hidden>{icon.text}</span>}
-      <Text>{name}</Text>
+      <EntityName kind="pipeline" name={name} />
     </span>
   )
 }
@@ -188,7 +183,7 @@ export function QueuesPage(): ReactElement {
                       <tr key={row.adapter}>
                         <td>
                           <Link className="wk-q-link" to={`/config/channeladapters/${row.adapter}`}>
-                            <Text>{row.adapter}</Text>
+                            <EntityName kind="channeladapters" name={row.adapter} />
                           </Link>
                         </td>
                         <td className="wk-num">{row.queued}</td>
@@ -237,7 +232,7 @@ export function QueuesPage(): ReactElement {
                   <tr key={c.source}>
                     <td>
                       <Link className="wk-q-link" to={`/config/signalsources/${c.source}`}>
-                        <Text>{c.source}</Text>
+                        <EntityName kind="signalsources" name={c.source} />
                       </Link>
                     </td>
                     <td className="wk-num">{c.suppressed}</td>

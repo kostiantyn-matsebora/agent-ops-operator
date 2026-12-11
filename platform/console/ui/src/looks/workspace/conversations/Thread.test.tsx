@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { ConversationSummary, Message, VocabularyEntry } from '../../../api/types'
 import { TESTID } from '../../../model/testids'
 import { ThreadView, type ThreadViewProps } from './Thread'
+
+// A bound channel chip now draws an EntityName, which resolves through
+// `useEntityIcon()` — stub the vocabulary fetch it reads.
+vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
 
 const conv = (over: Partial<ConversationSummary> = {}): ConversationSummary => ({
   name: 'c1', title: 'disk pressure', phase: 'Idle', runCount: 1, queued: 0, joined: true, errored: false,

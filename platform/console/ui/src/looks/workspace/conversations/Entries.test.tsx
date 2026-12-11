@@ -11,6 +11,9 @@ import { RUN_DETAILS_TESTID } from './RunDetails'
 
 const exchange = vi.hoisted(() => ({ value: { isLoading: false, error: undefined as unknown, loaded: true, conversation: {}, task: { text: 'check the disk' }, result: { text: 'disk is fine' } } }))
 vi.mock('../../../model/thread', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../model/thread')>()), useMemberExchange: () => exchange.value }))
+// A signal card's source now draws an EntityIcon, which resolves through
+// `useEntityIcon()` — stub the vocabulary fetch it reads.
+vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
 
 const msg = (over: Partial<Message>): Message => ({ id: 'm1', thread: 't', kind: 'agent', text: '', at: '2025-06-11T09:39:00Z', ...over })
 const ev = (kind: string, ts: string): ActivityEvent => ({ cursor: ts, ts, kind, runId: 'run-1', status: 'ok' } as ActivityEvent)

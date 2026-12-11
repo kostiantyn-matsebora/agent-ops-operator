@@ -9,15 +9,13 @@ import { useState, type ReactNode } from 'react'
 import { Empty, ErrorState, Loading } from '../components/States'
 import {
   CHIP_COLUMNS, STATUS_COLUMNS, columnsFor, useConfigDetail, useConfigInventory,
-  useConfigKinds, usePipelineIconOf,
+  useConfigKinds,
 } from '../../../model/config'
 import { PlainText } from '../components/Text'
 import { Crumbs } from '../components/Crumbs'
-import { Icon } from '../components/Icon'
-import { PipelineName } from '../components/PipelineName'
+import { EntityIcon, EntityName } from '../components/Entity'
 import { Yaml } from '../components/Yaml'
 import { ConditionChips, HealthChip, KeyValueChips, MetadataCard, age } from '../components/Metadata'
-import { styleFor } from '../../../graph/shapes'
 import type { InventoryRow } from '../../../api/types'
 import { SignalFilters, SignalPhaseLabel, SignalRoutingCard } from './SignalRouting'
 import { FILTER_ALL, SIGNAL_PHASES, asSignalStatus, filterSignalRows, signalFilterOptions } from '../../../model/signals'
@@ -68,21 +66,13 @@ export function ConfigPage() {
   )
 }
 
-/** The same silhouette the graph uses, so the two views teach one vocabulary. */
+/**
+ * The kind's own icon — its declared default (`aops:<name>`), never
+ * `styleFor(kind).glyph`: section 5 cleared `.glyph` for every CRD kind, so
+ * reading it here drew nothing (the live bug this fixes).
+ */
 function KindGlyph({ kind, size = 18 }: { kind: string; size?: number }) {
-  const s = styleFor(kind)
-  return (
-    <svg width={size} height={size} viewBox="-12 -12 24 24" aria-hidden="true" style={{ flex: '0 0 auto' }}>
-      <path
-        d={s.glyph}
-        fill="none"
-        stroke="var(--pf-t--global--icon--color--subtle, #6a6e73)"
-        strokeWidth={1.4}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
+  return <EntityIcon kind={kind} size={`${size}px`} />
 }
 
 function ColumnValue({ name, value }: { name: string; value?: string }) {
@@ -187,7 +177,7 @@ export function ConfigKindPage() {
                     <Tr key={row.name}>
                       <Td dataLabel="Name">
                         <Link to={`/config/${kind}/${row.name}`}>
-                          {row.icon ? <PipelineName name={row.name} icon={row.icon} /> : <PlainText>{row.name}</PlainText>}
+                          <EntityName kind={kind} name={row.name} icon={row.icon} />
                         </Link>
                         {row.findings > 0 && (
                           <Tooltip content="the console's own cross-reference checks flagged this">
@@ -228,12 +218,13 @@ export function ConfigDetailPage() {
   const { kind = '', name = '' } = useParams()
   const { data, isLoading, error } = useConfigDetail(kind, name)
   const [tab, setTab] = useState<string | number>(0)
-  const iconFor = usePipelineIconOf()
   if (isLoading) return <Loading />
   if (error || !data) return <ErrorState title="Not found">{String(error)}</ErrorState>
-  // The object's own declaration, read off its spec: a Pipeline that is not
-  // Ready is absent from the vocabulary and still has its icon here.
-  const declaredIcon = kind === 'pipelines' ? (data.object.spec as { icon?: string } | undefined)?.icon : undefined
+  // The object's own declaration, read off its spec, for ANY kind — an
+  // unready object is absent from the vocabulary and still has its icon
+  // here. Empty for Conversation/Signal, which inherit one instead (design
+  // D-4) and are shown with the kind default below.
+  const declaredIcon = (data.object.spec as { icon?: string } | undefined)?.icon
 
   return (
     <>
@@ -241,7 +232,7 @@ export function ConfigDetailPage() {
         items={[
           { label: 'Configuration', to: '/config' },
           { label: kind, to: `/config/${kind}` },
-          { label: name, icon: declaredIcon },
+          { label: name, icon: declaredIcon, kind },
         ]}
       />
       <PageSection>
@@ -249,8 +240,7 @@ export function ConfigDetailPage() {
           <StackItem>
             <Title headingLevel="h1">
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                <KindGlyph kind={kind} size={24} />
-                {declaredIcon && <Icon icon={declaredIcon} />}
+                <EntityIcon kind={kind} icon={declaredIcon} size="24px" />
                 <PlainText>{name}</PlainText>
                 <HealthChip health={data.health} />
               </span>
@@ -366,7 +356,7 @@ export function ConfigDetailPage() {
                             {(data.usedBy ?? []).map((r) => (
                               <Label key={`${r.kind}/${r.name}/${r.field}`} isCompact>
                                 <Link to={`/config/${r.kind}/${r.name}`}>
-                                  {r.kind}/{r.kind === 'pipelines' ? <PipelineName name={r.name} icon={iconFor(r.name)} /> : r.name}
+                                  <EntityName kind={r.kind} name={`${r.kind}/${r.name}`} icon={r.icon} />
                                 </Link>{' '}
                                 ({r.field})
                               </Label>

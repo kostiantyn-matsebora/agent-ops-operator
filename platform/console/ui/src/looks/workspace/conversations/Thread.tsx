@@ -17,6 +17,7 @@ import {
 import { rowTitle } from '../../../model/conversationList'
 import { sendText } from '../../../model/verbs'
 import { Chevron, Icon } from '../icons'
+import { EntityName } from '../pages/config/parts'
 import { CopyButton } from './CopyButton'
 import { dayKey, day, duration, started } from '../format'
 import { CloseConfirm } from './CloseConfirm'
@@ -395,7 +396,12 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
         {statusPill(c, p.waitingOn)}
         {(c.threads?.length ?? 0) > 0 && (
           <span className="wk-chip quiet" title="every channel a reply here also reaches" data-testid="bound-channels">
-            {c.threads!.map((t) => t.channel).join(' · ')}
+            {c.threads!.map((t, i) => (
+              <span key={t.channel}>
+                {i > 0 && ' · '}
+                <EntityName kind="channel" name={t.channel} />
+              </span>
+            ))}
           </span>
         )}
         {p.canWrite && !closed && !isMember && p.onVerb && (

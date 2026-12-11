@@ -5,7 +5,7 @@ import {
   CHIP_COLUMNS, STATUS_COLUMNS, chipParts, columnsFor, kindTable, truncateCell, useConfigInventory,
 } from '../../../../model/config'
 import { FILTER_ALL, SIGNAL_PHASES, signalPhaseStatus } from '../../../../model/signals'
-import { Crumbs, Dash, Empty, ConditionChips, KeyValueChips, KindGlyph, PageState, PipelineName, Pill, Plain, TableWrap, age } from './parts'
+import { Crumbs, Dash, Empty, ConditionChips, EntityName, KeyValueChips, KindGlyph, PageState, Pill, Plain, TableWrap, age } from './parts'
 
 export function SignalPhasePill({ phase }: Readonly<{ phase?: string }>) {
   if (!phase) return <Dash />
@@ -113,7 +113,7 @@ export function ConfigKindPage() {
                   <tr key={row.name}>
                     <td>
                       <Link className="wk-cfg-link" to={`/config/${kind}/${row.name}`}>
-                        {row.icon ? <PipelineName name={row.name} icon={row.icon} /> : <Plain>{row.name}</Plain>}
+                        <EntityName kind={kind} name={row.name} icon={row.icon} />
                       </Link>
                       {row.findings > 0 && (
                         <span className="wk-pill warn wk-cfg-findings" title="the console's own cross-reference checks flagged this">

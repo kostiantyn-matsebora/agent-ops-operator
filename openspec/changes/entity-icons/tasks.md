@@ -32,12 +32,12 @@
 
 ## 6. Every surface, both looks — frontend-developer
 
-- [ ] 6.1 Add `EntityIcon` and `EntityName` to each look, swapping to the kind default on an image load error, replace `PipelineName` and both `KindGlyph` copies, and verify the existing Configuration tests pass
-- [ ] 6.2 Draw the icon on navigation, the Configuration index, kind tables, detail headings, crumbs and reference chips, and verify by screenshot in both looks
-- [ ] 6.3 Draw it on the conversation list, the thread and its secondary views, and verify by screenshot in both looks
-- [ ] 6.4 Draw it on signal cards, the Signals list and Signal routing, and verify by screenshot in both looks
-- [ ] 6.5 Draw it on Overview, Queues, New conversation and the vocabulary, and verify by screenshot in both looks
-- [ ] 6.6 Apply the accessibility rules (decorative beside a name, labelled when alone), and verify by a test that a collapsed navigation icon carries its kind's title
+- [x] 6.1 Add `EntityIcon` and `EntityName` to each look, swapping to the kind default on an image load error, replace `PipelineName` and both `KindGlyph` copies, and verify the existing Configuration tests pass — classic's `PipelineName.tsx` stays, since the topology chrome still binds to it directly. Every other call site now goes through `Entity.tsx`/`parts.tsx`'s `EntityIcon`/`EntityName`
+- [x] 6.2 Draw the icon on navigation, the Configuration index, kind tables, detail headings, crumbs and reference chips, and verify by screenshot in both looks — Configuration is its own nav section now, all 13 kinds listed under it in both looks
+- [x] 6.3 Draw it on the conversation list, the thread and its secondary views, and verify by screenshot in both looks
+- [x] 6.4 Draw it on signal cards, the Signals list and Signal routing, and verify by screenshot in both looks
+- [x] 6.5 Draw it on Overview, Queues, New conversation and the vocabulary, and verify by screenshot in both looks. Found during integration and fixed: both looks' `ProblemsCard` passed the DISPLAY text (`` `${kind}/${name}` ``) as the icon-lookup name too, so a declared per-object icon never matched its vocabulary key and silently fell back to the kind default — split into a separate `EntityIcon`/text pair, with a regression test in each look's `Overview.test.tsx` (confirmed by sabotage: reverting the fix fails the new test). Queues cannot yet show a coordinator-originated entry's own icon — `WorkRow` carries a `pipeline` field but no `coordinator` field at all, a pre-existing backend/API gap no task in this change scopes fixing
+- [x] 6.6 Apply the accessibility rules (decorative beside a name, labelled when alone), and verify by a test that a collapsed navigation icon carries its kind's title — `Shell.test.tsx`'s folded-nav test asserts a kind's link keeps its kind's title as its accessible name once folded to its icon
 
 ## 7. Chart objects — deployment-engineer
 

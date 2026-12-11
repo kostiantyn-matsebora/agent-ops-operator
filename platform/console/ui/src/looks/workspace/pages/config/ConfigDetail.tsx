@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Detail, SignalStatusWire } from '../../../../api/types'
-import { conditionTone, declaredIcon, deliveryHistory, useConfigDetail, usePipelineIconOf } from '../../../../model/config'
+import { conditionTone, declaredIcon, deliveryHistory, useConfigDetail } from '../../../../model/config'
 import { asSignalStatus, claimantStateStatus, isSignalTrouble } from '../../../../model/signals'
 import { SignalPhasePill } from './ConfigKind'
 import {
-  Crumbs, Dash, Empty, HealthPill, Icon, KindGlyph, MetadataCard, PageState, PipelineName, Pill, Plain, TableWrap, Yaml, age,
+  Crumbs, Dash, Empty, EntityIcon, EntityName, HealthPill, MetadataCard, PageState, Pill, Plain, TableWrap, Yaml, age,
 } from './parts'
 
 /** The per-claimant routing record, and the terminal reason as loud as the phase. */
@@ -55,7 +55,7 @@ function SignalRouting({ status }: Readonly<{ status: SignalStatusWire }>) {
               {claimants.map((c) => (
                 <tr key={`${c.ref.kind}/${c.ref.name}`}>
                   <td>{c.ref.kind}</td>
-                  <td><Plain>{c.ref.name}</Plain></td>
+                  <td><EntityName kind={c.ref.kind} name={c.ref.name} /></td>
                   <td><Pill tone={claimantStateStatus(c.state)}>{c.state}</Pill></td>
                   <td>
                     {c.conversationRef ? (
@@ -142,7 +142,6 @@ function FindingsCard({ detail }: Readonly<{ detail: Detail }>) {
 }
 
 function UsedByCard({ detail }: Readonly<{ detail: Detail }>) {
-  const iconFor = usePipelineIconOf()
   const used = detail.usedBy ?? []
   return (
     <section className="wk-card" aria-label="Used by">
@@ -154,7 +153,7 @@ function UsedByCard({ detail }: Readonly<{ detail: Detail }>) {
           {used.map((r) => (
             <span key={`${r.kind}/${r.name}/${r.field}`} className="wk-cfg-kvchip">
               <Link className="wk-cfg-link" to={`/config/${r.kind}/${r.name}`}>
-                {r.kind}/{r.kind === 'pipelines' ? <PipelineName name={r.name} icon={iconFor(r.name)} /> : r.name}
+                <EntityName kind={r.kind} name={`${r.kind}/${r.name}`} icon={r.icon} />
               </Link>{' '}
               ({r.field})
             </span>
@@ -237,7 +236,7 @@ export function ConfigDetailPage() {
   const [tab, setTab] = useState<Tab>('overview')
   if (isLoading) return <PageState kind="loading" title="Loading…" />
   if (error || !data) return <PageState kind="error" title="Not found">{String(error)}</PageState>
-  const icon = declaredIcon(kind, data)
+  const icon = declaredIcon(data)
 
   return (
     <main className="wk-pane wk-page wk-cfg" aria-label={`Configuration: ${kind}/${name}`}>
@@ -245,12 +244,11 @@ export function ConfigDetailPage() {
         items={[
           { label: 'Configuration', to: '/config' },
           { label: kind, to: `/config/${kind}` },
-          { label: name, icon },
+          { label: name, icon, kind },
         ]}
       />
       <h1 className="wk-cfg-title">
-        <KindGlyph kind={kind} size={24} />
-        {icon && <Icon icon={icon} />}
+        <EntityIcon kind={kind} icon={icon} size="24px" />
         <Plain>{name}</Plain>
         <HealthPill health={data.health} />
       </h1>

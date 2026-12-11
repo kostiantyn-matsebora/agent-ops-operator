@@ -8,7 +8,7 @@ import { Empty, ErrorState, Loading } from '../components/States'
 import { Crumbs } from '../components/Crumbs'
 import { STUCK, queueAge, useQueuesPage, workQueueTitle } from '../../../model/queues'
 import { PlainText } from '../components/Text'
-import { PipelineName } from '../components/PipelineName'
+import { EntityName } from '../components/Entity'
 import type { StuckReason } from '../../../api/types'
 
 // The view that separates "queued" from "stalled".
@@ -84,7 +84,11 @@ export function QueuesPage() {
                               {row.pipeline && (
                                 <div>
                                   <small>
-                                    <PipelineName name={row.pipeline} />
+                                    {/* A Coordinator-rooted conversation has no
+                                        destination here at all — `WorkRow`
+                                        carries only `pipeline` (console gap,
+                                        out of this change's lane). */}
+                                    <EntityName kind="pipeline" name={row.pipeline} />
                                   </small>
                                 </div>
                               )}
@@ -132,7 +136,7 @@ export function QueuesPage() {
                           <Tr key={row.adapter}>
                             <Td dataLabel="Adapter">
                               <Link to={`/config/channeladapters/${row.adapter}`}>
-                                <PlainText>{row.adapter}</PlainText>
+                                <EntityName kind="channeladapters" name={row.adapter} />
                               </Link>
                             </Td>
                             <Td dataLabel="Queued">{row.queued}</Td>
@@ -192,7 +196,7 @@ export function QueuesPage() {
                       <Tr key={c.source}>
                         <Td dataLabel="Source">
                           <Link to={`/config/signalsources/${c.source}`}>
-                            <PlainText>{c.source}</PlainText>
+                            <EntityName kind="signalsources" name={c.source} />
                           </Link>
                         </Td>
                         <Td dataLabel="Suppressed">{c.suppressed}</Td>

@@ -1,6 +1,7 @@
 import { forwardRef } from 'react'
 import { Checkbox, Label } from '@patternfly/react-core'
 import { Icon } from '../../components/Icon'
+import { EntityIcon } from '../../components/Entity'
 import { PlainText } from '../../components/Text'
 import { relativeAge } from './format'
 import { prefersReducedMotion } from './motion'
@@ -60,7 +61,7 @@ function RowBadges({
   return (
     <>
       {isRoot && (
-        <Label isCompact color="purple">
+        <Label isCompact color="purple" icon={<EntityIcon kind="coordinator" name={row.coordinator} />}>
           <PlainText>{row.coordinator}</PlainText>
         </Label>
       )}
@@ -80,7 +81,7 @@ function RowBadges({
           anything older than the manager recording it — rendered as
           nothing, never guessed. */}
       {!(depth > 0 && row.causedBy) && row.source && (
-        <Label isCompact color="grey">
+        <Label isCompact color="grey" icon={<EntityIcon kind="signalsource" name={row.source} />}>
           <PlainText>{row.source}</PlainText>
         </Label>
       )}
@@ -90,7 +91,7 @@ function RowBadges({
         </Label>
       )}
       {plainPipeline && (
-        <Label isCompact color="grey">
+        <Label isCompact color="grey" icon={<EntityIcon kind="pipeline" name={row.pipeline} />}>
           <PlainText>{row.pipeline}</PlainText>
         </Label>
       )}

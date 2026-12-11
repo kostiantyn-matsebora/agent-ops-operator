@@ -359,7 +359,7 @@ export interface KindInfo {
 
 export interface InventoryRow {
   name: string
-  /** A pipeline's declared icon reference, verbatim. */
+  /** The object's own declared icon reference, verbatim, for any kind. */
   icon?: string
   uid?: string
   created?: string
@@ -385,6 +385,8 @@ export interface InboundRef {
   kind: string
   name: string
   field: string
+  /** The referencing object's own declared icon, verbatim — so a "used by" chip draws it with no second lookup. */
+  icon?: string
 }
 
 export interface ResolvedCapabilities {

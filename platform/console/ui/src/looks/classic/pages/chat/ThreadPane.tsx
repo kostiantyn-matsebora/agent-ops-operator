@@ -13,7 +13,7 @@ import { mergeEvents } from '../../../../graph/hops'
 import { PlainText, RawText } from '../../components/Text'
 import { Graph } from '../../../../graph/Graph'
 import { useDisplay } from '../../../../graph/display'
-import { PipelineName } from '../../components/PipelineName'
+import { EntityIcon, EntityName } from '../../components/Entity'
 import { ComposerHint } from '../../components/ComposerHint'
 import { Icon } from '../../components/Icon'
 import { Yaml } from '../../components/Yaml'
@@ -98,9 +98,17 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
             </Label>
           )}
           <Tooltip content="every channel a reply here also reaches">
-            <Label color="grey">
-              <PlainText>{(c.threads ?? []).map((t) => t.channel).join(' · ') || 'no bound channel'}</PlainText>
-            </Label>
+            <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+              {(c.threads ?? []).length === 0 ? (
+                <Label color="grey">no bound channel</Label>
+              ) : (
+                (c.threads ?? []).map((t) => (
+                  <Label key={t.channel} color="grey">
+                    <EntityName kind="channel" name={t.channel} />
+                  </Label>
+                ))
+              )}
+            </span>
           </Tooltip>
           {/* Runs shows a member its OWN turns/tool calls/stop reason — the
               same `RunTimeline` a root gets, reading the same `detail.
@@ -544,7 +552,7 @@ function ConversationThread({
                         background: i === activeCommand ? 'var(--ao-brand-soft)' : 'transparent',
                       }}
                     >
-                      <Icon icon={cmd.icon} /> /{cmd.name}
+                      <EntityIcon kind={cmd.kind} icon={cmd.icon} /> /{cmd.name}
                     </button>
                   </li>
                 ))}
@@ -797,7 +805,8 @@ function ConversationGraphTab({ name }: Readonly<{ name: string }>) {
     <div style={{ padding: 16, overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column' }}>
       {data.diverged && (
         <Alert variant="info" isInline title="The pipeline has been re-wired since this ran" style={{ marginBottom: 12 }}>
-          This conversation materialized different bindings from <PipelineName name={data.pipeline ?? 'the pipeline'} />'s current wiring.
+          This conversation materialized different bindings from{' '}
+          <EntityName kind="pipeline" name={data.pipeline ?? 'the pipeline'} />'s current wiring.
         </Alert>
       )}
       <div style={{ flex: 1, minHeight: 0 }}>

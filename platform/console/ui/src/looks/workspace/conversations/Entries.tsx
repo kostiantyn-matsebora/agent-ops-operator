@@ -8,6 +8,7 @@ import type { RunDetails as RunDetailsFact, WorkingRun } from '../../../model/ru
 import { TESTID } from '../../../model/testids'
 import { chainStepLabel, useMemberExchange, type WaitedOn } from '../../../model/thread'
 import { Chevron, Icon, SEVERITY_ICON } from '../icons'
+import { EntityIcon } from '../pages/config/parts'
 import { clock, elapsed } from '../format'
 import { CopyButton } from './CopyButton'
 import { Markdown } from './Markdown'
@@ -77,7 +78,15 @@ export function SignalCard({
             )}
             <small>
               {clock(message.at)}
-              {conversation?.source ? ` · ${conversation.source}` : ''} · signal
+              {conversation?.source && (
+                <>
+                  {' · '}
+                  <EntityIcon kind="signalsource" size="0.85em" />
+                  {' '}
+                  {conversation.source}
+                </>
+              )}
+              {' · signal'}
             </small>
           </div>
         </div>

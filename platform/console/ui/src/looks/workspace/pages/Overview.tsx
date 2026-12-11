@@ -5,6 +5,7 @@ import {
 } from '../../../model/overview'
 import { plain } from '../../../model/text'
 import type { Overview, Problem, StreamHealth } from '../../../api/types'
+import { EntityIcon, EntityName } from './config/parts'
 import './Overview.css'
 
 // THE OVERVIEW PAGE, in the workspace look: the same cards in the same order
@@ -251,7 +252,7 @@ function AdaptersCard({ adapters }: Readonly<{ adapters: Overview['adapters'] }>
                 <td>{a.kind}</td>
                 <td>
                   <Link className="wk-ov-link" to={`/config/${a.kind}/${a.name}`}>
-                    <Text>{a.name}</Text>
+                    <EntityName kind={a.kind} name={a.name} />
                   </Link>
                 </td>
                 <td>
@@ -355,7 +356,10 @@ export function ProblemsCard({ problems }: Readonly<{ problems: Problem[] }>) {
                       <Text>{p.name}</Text>
                     ) : (
                       <Link className="wk-ov-link" to={`/config/${p.kind}/${p.name}`}>
-                        <Text>{`${p.kind}/${p.name}`}</Text>
+                        <span className="wk-cfg-name">
+                          <EntityIcon kind={p.kind} name={p.name} />
+                          <Text>{`${p.kind}/${p.name}`}</Text>
+                        </span>
                       </Link>
                     )}
                   </td>

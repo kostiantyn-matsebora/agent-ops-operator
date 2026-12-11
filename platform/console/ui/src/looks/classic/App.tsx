@@ -1,7 +1,7 @@
-import { Component, type ReactNode, useState } from 'react'
+import { Component, type ReactNode, useEffect, useState } from 'react'
 import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import {
-  Alert, Badge, Button, Nav, NavItem, NavList, Masthead, MastheadBrand, MastheadContent,
+  Alert, Badge, Button, Nav, NavExpandable, NavItem, NavList, Masthead, MastheadBrand, MastheadContent,
   MastheadMain, MastheadToggle, Page, PageSidebar, PageSidebarBody, PageToggleButton, Label, Popover,
   Toolbar, ToolbarContent, ToolbarGroup, ToolbarItem, PageSection,
 } from '@patternfly/react-core'
@@ -12,10 +12,12 @@ import {
 import globalBreakpointXl from '@patternfly/react-tokens/dist/esm/t_global_breakpoint_xl'
 import { useInboxCounts, useLiveStream, useSession } from '../../api/hooks'
 import { signOut } from '../../model/session'
+import { useConfigKinds } from '../../model/config'
 import { TESTID } from '../../model/testids'
 import { Logo } from '../../components/Logo'
 import { Empty, Loading } from './components/States'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
+import { EntityIcon } from './components/Entity'
 import { LookSwitcher } from '../shared/LookSwitcher'
 import { useShell } from '../../shell'
 import { NewConversation } from './pages/NewConversation'
@@ -57,13 +59,66 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
   }
 }
 
-const NAV = [
+const NAV_BEFORE = [
   { to: '/overview', label: 'Overview', icon: <TachometerAltIcon /> },
   { to: '/queues', label: 'Queues', icon: <ListIcon /> },
-  { to: '/config', label: 'Configuration', icon: <CogIcon /> },
+]
+const NAV_AFTER = [
   { to: '/topology', label: 'Topology', icon: <TopologyIcon /> },
   { to: '/conversations', label: 'Conversations', icon: <CommentsIcon /> },
 ]
+
+/**
+ * Configuration's own sublist — each of the thirteen kinds, under the
+ * existing single Configuration entry, each wearing its kind icon
+ * (console-entity-icons: "Navigation | each kind under Configuration").
+ * Folded (icon-only) width has no room for a sub-list at all, so it stays
+ * the plain single link there, same as before this change.
+ */
+function ConfigNav({ navCollapsed }: Readonly<{ navCollapsed: boolean }>) {
+  const location = useLocation()
+  const active = location.pathname.startsWith('/config')
+  const { data: kinds } = useConfigKinds()
+  const [expanded, setExpanded] = useState(active)
+  // A direct link into one kind (bookmark, reload) should land expanded, not
+  // folded with the active kind hidden a click away.
+  useEffect(() => {
+    if (active) setExpanded(true)
+  }, [active])
+
+  if (navCollapsed) {
+    return (
+      <NavItem isActive={active}>
+        <NavLink to="/config" aria-label="Configuration" title="Configuration">
+          <span className="pf-v6-c-nav__link-icon" aria-hidden="true"><CogIcon /></span>
+        </NavLink>
+      </NavItem>
+    )
+  }
+
+  return (
+    <NavExpandable
+      title="Configuration"
+      isActive={active}
+      isExpanded={expanded}
+      onExpand={(_e, val) => setExpanded(val)}
+    >
+      <NavItem isActive={location.pathname === '/config'}>
+        <NavLink to="/config">All kinds</NavLink>
+      </NavItem>
+      {(kinds ?? []).map((k) => (
+        <NavItem key={k.kind} isActive={location.pathname.startsWith(`/config/${k.kind}`)}>
+          <NavLink to={`/config/${k.kind}`}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <EntityIcon kind={k.kind} />
+              {k.title}
+            </span>
+          </NavLink>
+        </NavItem>
+      ))}
+    </NavExpandable>
+  )
+}
 
 export function App() {
   const session = useSession()
@@ -224,7 +279,16 @@ export function App() {
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <Nav aria-label="console">
             <NavList>
-              {NAV.map((item) => (
+              {NAV_BEFORE.map((item) => (
+                <NavItem key={item.to} isActive={location.pathname.startsWith(item.to)}>
+                  <NavLink to={item.to} aria-label={item.label} title={navCollapsed ? item.label : undefined}>
+                    <span className="pf-v6-c-nav__link-icon" aria-hidden="true">{item.icon}</span>
+                    {!navCollapsed && <span className="pf-v6-c-nav__link-text">{item.label}</span>}
+                  </NavLink>
+                </NavItem>
+              ))}
+              <ConfigNav navCollapsed={navCollapsed} />
+              {NAV_AFTER.map((item) => (
                 <NavItem key={item.to} isActive={location.pathname.startsWith(item.to)}>
                   <NavLink to={item.to} aria-label={item.label} title={navCollapsed ? item.label : undefined}>
                     <span className="pf-v6-c-nav__link-icon" aria-hidden="true">{item.icon}</span>
