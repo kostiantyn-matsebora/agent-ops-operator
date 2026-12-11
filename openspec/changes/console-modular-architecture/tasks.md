@@ -47,6 +47,7 @@
 - [ ] 7.3 Read the module list from `GET /api/modules`. Verify a module the list omits never loads and its chunk is never fetched.
 - [ ] 7.4 Generalise `boundary.test.ts`: keep its three rules and add the SDK rule and the rule that a module imports only the SDK. Verify with planted violations that each fails and names the file.
 - [ ] 7.5 Add the standalone module build check: build each UI component alone with the SDK and peers installed, and assert the five extraction rules. Verify a planted violation of each rule fails and names the module and the rule.
+- [ ] 7.6 Run the end-to-end, screenshot and demo suites from the npm workspace root, `platform/console`, with their scripts intact. Verify `npm run test:e2e`, `npm run screenshots` and `npm run demo` start from that root and find the frontend and the console backend.
 
 ## 8. Module UI components — frontend-developer
 
@@ -77,6 +78,7 @@
 - [ ] 11.5 Keep the console backend's read-only Role and add no verb. Verify with a render test that no write verb and no `secrets` access appear.
 - [ ] 11.6 Point the Ingress at the Service `agentops-console`. Verify the render and that the Ingress names no adapter Service.
 - [ ] 11.7 Add the values `console.backend.*`, `console.frontend.*`, `console.defaultTheme` and `console.modules.<id>.enabled`, with the failures for an unknown theme or module id. Verify each failure names the accepted values.
+- [ ] 11.7.1 Keep `console.write.enabled`, `console.signalSourceName` and `console.metrics.url` with their meaning and their defaults, and keep `name`, `channelName`, `port`, `auth` and `ingress`. Verify with a render test that each still reaches the console backend as before, and that a values file setting only retained keys renders what it rendered.
 - [ ] 11.8 Tolerate `console.defaultLook: classic` with a warning in `NOTES.txt` and fail any other unknown value. Ignore `console.image` and name its replacements in the notes. Verify a render test per case.
 - [ ] 11.9 Copy the command credential into the console `Channel`'s Secret as `commandToken`. Verify a render test that the copy equals the manager's credential on a fresh install and on an upgrade, and a cluster-less upgrade mints no new value.
 - [ ] 11.10 Pass `defaultTheme` to the console backend as a key of the `Channel`'s `config` with a `configSchema` property. Verify the session carries it.
@@ -117,5 +119,6 @@
 
 - [ ] 15.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` for the two console workloads and the single entry.
 - [ ] 15.2.2 Update `docs/console-guide.md` for the removed `classic` look, themes and optional modules.
-- [ ] 15.2.3 Re-run both `npm run screenshots` and `npm run demo` in `platform/console/ui`, and check `README.md` against its line budget.
+- [ ] 15.2.3 Re-run both `npm run screenshots` and `npm run demo` from the npm workspace root, `platform/console`, and check `README.md` against its line budget.
 - [ ] 15.2.4 At archive, hand-edit the stale `## Purpose` text in `console-adapter`, `console-application`, `console-deployment`, `console-ingress` and `console-chat-layout`. Verify with `openspec validate` after the archive.
+- [ ] 15.2.5 At archive, rename the scenario titles that the archive tool forces this change to keep. In `console-deployment` "Enabling the console is CRs-only" becomes "Enabling the console renders the CRs and one chart-owned workload". In `console-looks` "A spec runs against both looks" becomes "A spec runs against every registered look". In `console-workspace-look` "A page has the same sections in both looks" becomes "A page has the same sections across registered looks". Verify with a search that finds no "both looks" in `openspec/specs/`.

@@ -4,7 +4,49 @@
 - TO: `### Requirement: The console ships as a chart bundle of two workloads`
 
 - FROM: `### Requirement: The console runs as its own single-replica component`
-- TO: `### Requirement: The console runs as two workloads, each its own failure domain
+- TO: `### Requirement: The console runs as two workloads, each its own failure domain`
+
+## MODIFIED Requirements
+
+### Requirement: The console ships as a chart bundle of two workloads
+The console SHALL ship as a chart bundle and SHALL be **enabled by default** (`console.enabled: true`). The bundle SHALL hold the CRs and RBAC of the console backend and the chart-rendered frontend.
+
+- The CRs are a ChannelAdapter, a Channel, an externally-served SignalAdapter, a SignalSource and the UI token Secret.
+- The RBAC is a read-only Role and RoleBinding for the console backend.
+- The frontend is a Deployment and the Service `agentops-console`, rendered by the chart.
+- The ChannelAdapter reconciler owns the console backend's Deployment and, because `spec.port` is set, its Service.
+
+Setting `console.enabled: false` SHALL remove the CRs and the frontend, and with them every console Deployment, pod and Service. Channels naming `adapter: console` SHALL report `Served=False`, conversations SHALL keep their other threads, and no other component SHALL be affected.
+
+The UI token Secret SHALL take its value from a defined source order.
+
+1. An explicitly configured token.
+2. An existing Secret.
+3. Generation.
+
+It SHALL NOT change on an upgrade that configures none. Signing every browser out is something an operator asks for, never something a redeploy causes.
+
+#### Scenario: Default install has a console
+- **WHEN** the chart is installed at defaults
+- **THEN** the frontend and console backend pods run and the console is reachable on the ClusterIP Service `agentops-console`
+
+#### Scenario: Enabling the console is CRs-only
+- **WHEN** the console is enabled and the release upgraded
+- **THEN** the CRs and the Secret are applied, the reconcilers bring up the console backend and its Service, and the chart renders only the frontend Deployment and Service
+
+#### Scenario: Opting out is clean
+- **WHEN** `console.enabled=false` is applied to a running install
+- **THEN** every console Deployment, pod and Service is removed, console-served Channels report `Served=False`, and every other pipeline keeps delivering
+
+#### Scenario: Disabling is non-destructive to conversations
+- **WHEN** `console.enabled` is flipped to false
+- **THEN** the console workloads and Services are removed, referencing Channels report `Served=False`, and existing Conversations keep their other channel threads
+
+#### Scenario: Redeploying does not sign anyone out
+- **WHEN** an install whose UI token was generated is upgraded without configuring one
+- **THEN** the token is unchanged and browser sessions established from it keep working
+
+### Requirement: The console runs as two workloads, each its own failure domain
 The console SHALL run as two Deployments, each with its own pod and image, separate from the manager, so that a console failure cannot affect signal ingest, dispatch or channel delivery.
 
 | Workload | Replicas | Strategy | Why |
