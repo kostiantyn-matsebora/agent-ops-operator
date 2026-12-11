@@ -167,7 +167,7 @@ Each module's UI component SHALL be one workspace package. The component library
 
 ### Requirement: Rule b, a module imports only the SDK
 
-A module SHALL import the SDK and its peer dependencies and nothing else from the console. It SHALL NOT import shell internals or another module.
+A module SHALL depend on the console only through the SDK (`The UI SDK is the module's only dependency on the console`) and its peer dependencies. It SHALL NOT import shell internals or another module.
 
 #### Scenario: A cross-module import fails the check
 

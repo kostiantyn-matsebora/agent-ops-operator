@@ -64,6 +64,8 @@ The frontend SHALL hold neither identity.
 - **WHEN** the console lists conversations
 - **THEN** the console backend reads them through the state read surface with the same identity as before this change
 
+## ADDED Requirements
+
 ### Requirement: The console acts on conversations through commands, attributed to the person
 The console SHALL close, reopen, delete, reset the context of and mark read or unread a conversation only through the conversation commands (`conversation-commands`), authenticated with the command credential. It SHALL send no such action through the channel contract or the signal contract.
 
@@ -92,8 +94,6 @@ When the credential is absent the console SHALL show every write as unavailable 
 #### Scenario: Only the console backend holds the credential
 - **WHEN** the frontend's environment and mounts are inspected
 - **THEN** it holds no command credential
-
-## ADDED Requirements
 
 ### Requirement: The console backend passes both adapter conformance sets
 

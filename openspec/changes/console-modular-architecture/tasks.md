@@ -112,7 +112,7 @@
 - [ ] 15.1.2 Update `docs/concepts.md`, `docs/configuration.md` (the new values, the retired `console.image`), `docs/security.md` (the per-edge identities and policies) and `docs/testing.md`.
 - [ ] 15.1.3 Add the upgrade entry to `docs/CHANGELOG.md`, newest first: the three changes of behaviour, the retired image and the operator steps.
 - [ ] 15.1.4 Update `.claude/rules/structure.md` for the variant rule and the console layout, add the terminology row that maps the old word "component" to a C4 container, and update `invariants.md` where it names the console. Verify `python3 .claude/scripts/rules_compliance.py` passes on each.
-- [ ] 15.1.5 Add a retired-vocabulary entry for the image `agentops-console` and the `classic` look, with their replacements. Verify the guard passes.
+- [ ] 15.1.5 Add a retired-vocabulary entry for the `agentops-console` image repository string (the frontend Service keeps the bare name, so the pattern must not match it) and the `classic` look, with their replacements. Verify the guard passes.
 - [ ] 15.1.6 Run `python3 .github/scripts/docs-generate.py` and then `--check`, for the chart values. Both pass.
 
 ### 15.2 Adopter site
