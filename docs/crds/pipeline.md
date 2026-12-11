@@ -1,6 +1,7 @@
 ---
 title: Pipeline
 permalink: /crds/pipeline/
+kind: pipeline
 description: >-
   Every spec field of the Pipeline kind — the wiring binding sources,
   channels and a capability into one declared flow.

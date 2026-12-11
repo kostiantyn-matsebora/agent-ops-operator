@@ -1,6 +1,7 @@
 ---
 title: AgentProfile
 permalink: /crds/agent-profile/
+kind: agent-profile
 description: >-
   Every spec field of the AgentProfile kind — who the agent is and how it
   behaves, never what it may reach.

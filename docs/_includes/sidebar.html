@@ -18,15 +18,22 @@ page, where the reader can see where they lead.
     <summary class="ao-nav-title"><span class="ao-nav-chevron" aria-hidden="true"></span>{{ group.title }}</summary>
     <ul class="ao-nav-list">
       {%- comment -%}
-      An entry may name an icon (nav.yml says which file). Alt is empty on
+      An entry may name an icon (nav.yml says which file) — a third-party
+      mark, as the Integrations and Runtimes groups do. Alt is empty on
       purpose: the mark sits beside the title it belongs to, so announcing it
       again is noise to a screen reader — the same rule the chip sets follow.
+
+      An entry may instead carry `kind:` — a CRD kind with a built-in default
+      (entity-icons). That draws the theme's own `.ao-icon-<kind>` mask, never
+      an `<img>`, and is a separate branch so it cannot collide with `icon:`.
+      A kind with no default (ConversationInput) carries neither and gets no
+      icon at all.
       {%- endcomment -%}
       {%- for entry in group.entries %}
       <li>
         <a class="ao-nav-link" href="{{ entry.url | relative_url }}"
            {% if page.url == entry.url %}aria-current="page"{% endif %}>
-          {%- if entry.icon %}<img class="ao-nav-icon" src="{{ entry.icon | relative_url }}" alt="" width="16" height="16">{% endif %}{{ entry.title }}</a>
+          {%- if entry.icon %}<img class="ao-nav-icon" src="{{ entry.icon | relative_url }}" alt="" width="16" height="16">{% elsif entry.kind %}<span class="ao-kind-icon ao-icon-{{ entry.kind }}" aria-hidden="true"></span>{% endif %}{{ entry.title }}</a>
       </li>
       {%- endfor %}
     </ul>

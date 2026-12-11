@@ -52,10 +52,10 @@
 
 ## 9. The site — frontend-developer
 
-- [ ] 9.1 Rewrite the `.ao-icon-*` block in `docs/assets/css/agentops.css` from the console's thirteen kind paths, under the contract's names, and verify `icon-set-check.py` passes and the `#hex` grep in `palette-and-mark.md` still returns hits only in the token blocks
-- [ ] 9.2 Rename the card classes in `docs/index.md` and any other page using one, and verify by screenshot of the landing page in both themes
-- [ ] 9.3 Add `kind:` to the kinds' entries in `docs/_data/nav.yml`, render it in the sidebar include, and verify by screenshot that thirteen entries carry an icon and ConversationInput carries none
-- [ ] 9.4 Draw the kind's icon in each spec page's title from front matter, and verify by screenshot of one authored and one inheriting kind's page
+- [x] 9.1 Rewrite the `.ao-icon-*` block in `docs/assets/css/agentops.css` from the console's thirteen kind paths, under the contract's names, and verify `icon-set-check.py` passes and the `#hex` grep in `palette-and-mark.md` still returns hits only in the token blocks — `icon-set-check.py` now reports clean (31 names, every copy agrees), closing section 8's expected 4 `mask-mismatch` findings
+- [x] 9.2 Rename the card classes in `docs/index.md` and any other page using one, and verify by screenshot of the landing page in both themes — only three usages existed (`runtime`, `conversation`, `toolset`), renamed to `agent-runtime`/`conversation`/`mcp-toolset`, no other page used the class
+- [x] 9.3 Add `kind:` to the kinds' entries in `docs/_data/nav.yml`, render it in the sidebar include, and verify by screenshot that thirteen entries carry an icon and ConversationInput carries none
+- [x] 9.4 Draw the kind's icon in each spec page's title from front matter, and verify by screenshot of one authored and one inheriting kind's page
 
 ## 10. Unit tests
 

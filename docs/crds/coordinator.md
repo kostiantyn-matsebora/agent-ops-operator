@@ -1,6 +1,7 @@
 ---
 title: Coordinator
 permalink: /crds/coordinator/
+kind: coordinator
 description: >-
   Every spec field of the Coordinator kind — wiring for a composition, a
   capability plus the agents its root conversation may invoke.

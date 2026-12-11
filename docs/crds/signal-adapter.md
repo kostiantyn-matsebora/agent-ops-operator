@@ -1,6 +1,7 @@
 ---
 title: SignalAdapter
 permalink: /crds/signal-adapter/
+kind: signal-adapter
 description: >-
   Every spec field of the SignalAdapter kind — the inbound-only workload
   that plugs a signal implementation into the operator.

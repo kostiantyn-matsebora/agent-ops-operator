@@ -1,6 +1,7 @@
 ---
 title: MCPConfig
 permalink: /crds/mcp-config/
+kind: mcp-config
 description: >-
   Every spec field of the MCPConfig kind — a named MCP server set compiled
   into the runtime's mcp.json.

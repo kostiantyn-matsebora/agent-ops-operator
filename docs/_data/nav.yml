@@ -96,33 +96,49 @@ groups:
         url: /contracts/channel-adapter/
       - title: SignalAdapter
         url: /contracts/signal-adapter/
+  # A CRD entry with a kind default (entity-icons) also carries `kind:`, the
+  # contract's kebab name, drawn as an `.ao-icon-<kind>` mask by the sidebar
+  # include. ConversationInput has no default and carries no `kind:`.
   - title: CRDs
     entries:
       - title: Pipeline
         url: /crds/pipeline/
+        kind: pipeline
       - title: Coordinator
         url: /crds/coordinator/
+        kind: coordinator
       - title: AgentCapability
         url: /crds/agent-capability/
+        kind: agent-capability
       - title: AgentProfile
         url: /crds/agent-profile/
+        kind: agent-profile
       - title: AgentRuntime
         url: /crds/agent-runtime/
+        kind: agent-runtime
       - title: SignalSource
         url: /crds/signal-source/
+        kind: signal-source
       - title: Signal
         url: /crds/signal/
+        kind: signal
       - title: SignalAdapter
         url: /crds/signal-adapter/
+        kind: signal-adapter
       - title: Channel
         url: /crds/channel/
+        kind: channel
       - title: ChannelAdapter
         url: /crds/channel-adapter/
+        kind: channel-adapter
       - title: Conversation
         url: /crds/conversation/
+        kind: conversation
       - title: ConversationInput
         url: /crds/conversation-input/
       - title: MCPToolset
         url: /crds/mcp-toolset/
+        kind: mcp-toolset
       - title: MCPConfig
         url: /crds/mcp-config/
+        kind: mcp-config

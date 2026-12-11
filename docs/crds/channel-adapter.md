@@ -1,6 +1,7 @@
 ---
 title: ChannelAdapter
 permalink: /crds/channel-adapter/
+kind: channel-adapter
 description: >-
   Every spec field of the ChannelAdapter kind — the out-of-process workload
   that plugs a channel implementation into the operator.

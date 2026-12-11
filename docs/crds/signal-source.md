@@ -1,6 +1,7 @@
 ---
 title: SignalSource
 permalink: /crds/signal-source/
+kind: signal-source
 description: >-
   Every spec field of the SignalSource kind — an ingest lane served by a
   signal adapter, claimed by the wiring that answers it.

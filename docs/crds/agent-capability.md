@@ -1,6 +1,7 @@
 ---
 title: AgentCapability
 permalink: /crds/agent-capability/
+kind: agent-capability
 description: >-
   Every spec field of the AgentCapability kind — the capability factored
   out, declared once and referenced by Pipelines and Coordinators.

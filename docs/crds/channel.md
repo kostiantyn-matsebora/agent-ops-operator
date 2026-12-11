@@ -1,6 +1,7 @@
 ---
 title: Channel
 permalink: /crds/channel/
+kind: channel
 description: >-
   Every spec field of the Channel kind — a chat surface that carries a
   conversation and never starts one.

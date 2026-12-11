@@ -1,6 +1,7 @@
 ---
 title: MCPToolset
 permalink: /crds/mcp-toolset/
+kind: mcp-toolset
 description: >-
   Every spec field of the MCPToolset kind — a pure list of tool patterns,
   half the allowlist a conversation runs under.

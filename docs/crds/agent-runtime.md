@@ -1,6 +1,7 @@
 ---
 title: AgentRuntime
 permalink: /crds/agent-runtime/
+kind: agent-runtime
 description: >-
   Every spec field of the AgentRuntime kind — the image and pod defaults
   that execute an agent's conversations.
