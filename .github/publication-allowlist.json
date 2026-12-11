@@ -212,7 +212,12 @@
       "*.contributor-covenant.org",
       "_comment: PUBLIC CDNs a committed mockup loads a library from. A library host is not a private deployment.",
       "cdnjs.cloudflare.com",
-      "cdn.jsdelivr.net"
+      "cdn.jsdelivr.net",
+      "_comment: SITES OF PUBLIC UPSTREAM PROJECTS an openspec design links as the alternatives it weighed. A public project's site is not a private deployment.",
+      "single-spa.js.org",
+      "luigi-project.io",
+      "feature-sliced.design",
+      "micro-frontends.tech"
     ]
   },
   "addressLiteral": {
@@ -256,6 +261,9 @@
       "pab1it0/prometheus-mcp-server",
       "oraios/serena",
       "yannh/kubeconform",
+      "ardanlabs/service",
+      "module-federation/vite",
+      "smapiot/piral",
       "_comment: NOT a repository \u2014 the forge's OWN abuse-reporting form, which CODE_OF_CONDUCT.md names as the route that does not go through this project. It wears the two-segment shape the repository rule matches.",
       "contact/report-abuse"
     ]
