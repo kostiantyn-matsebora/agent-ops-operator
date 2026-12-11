@@ -10,6 +10,12 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+## [27.0.0] — 2026-12-10
+
+Images: manager 0.67.1, console 0.47.1, housekeeping 0.4.0, channel-telegram 0.28.1,
+runtime-claude 0.14.0, runtime-claude-cli 0.2.0, runtime-copilot 0.3.0,
+runtime-ollama 0.3.0, runtime-pi 0.3.0, workspace-sync 0.1.0. Every other image is unchanged.
+
 ### Changed
 
 - **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
