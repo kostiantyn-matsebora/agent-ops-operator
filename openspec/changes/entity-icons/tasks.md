@@ -1,0 +1,97 @@
+## 1. The contract: field, defaults and the built-in list — api-architect
+
+- [ ] 1.1 Add `Icon string` (optional, `MaxLength=256`) to the ten specs named in `specs/entity-icons/spec.md`, each comment pointing at `PipelineSpec.Icon`, and verify `go build ./...` passes in `platform/manager`
+- [ ] 1.2 Regenerate deepcopy and `chart/crds/` with the two `controller-gen` commands in `build-test.md`, and verify `git diff --stat chart/crds/` shows exactly the ten CRDs gaining `icon`
+- [ ] 1.3 Write the built-in name list and the kind-default table into `docs/concepts.md` as the reference list, noting that every copy is checked against `platform/console/ui/src/icons/builtin.ts` and not against this page, and verify it matches the two tables in `specs/entity-icons/spec.md` name for name
+
+## 2. Manager and Telegram — backend-developer
+
+- [ ] 2.1 Publish a Coordinator's declared icon in the vocabulary (`internal/chat/vocabulary.go`), remove the "declares no Icon" comment, and verify by a test that the entry carries it and that the revision moves when it changes
+- [ ] 2.2 Add an emoji for every new built-in name to `channels/telegram/vocabulary.go`'s `builtinEmoji`, and verify by a test that every name in the contract list maps to a non-empty emoji
+- [ ] 2.3 Verify by a test that Telegram's menu shows nothing for an entry declaring no icon, so no kind default reaches a text surface
+
+## 3. Console service — backend-developer
+
+- [ ] 3.1 Make `iconOf` in `platform/console/configapi.go` kind-blind, and verify by a test that an inventory row and a detail of each of the eleven authored kinds carry the declared icon
+- [ ] 3.2 Carry the declared icon on every reference a detail lists and on every topology node of a CRD kind, and verify by tests over `configapi.go` and `topology.go`
+- [ ] 3.3 Publish the `(kind, name) → icon` map for surfaces holding only a name (design D-4), and verify by a test that it holds every authored object and moves on a live change
+- [ ] 3.4 Verify by a test that the service sends an absent icon as absent, never a kind default
+
+## 4. The built-in set and the model — frontend-developer
+
+- [ ] 4.1 Draw the thirteen kind icons and the eight generic ones into `platform/console/ui/src/icons/builtin.ts`, and verify by screenshot at list scale and graph scale, in both themes, that all thirteen kinds are distinct and legible
+- [ ] 4.2 Add the kind-default table and `useEntityIcon` to `model/`, covering the two inheriting kinds, and verify by unit tests over every row of the resolution table in `specs/console-entity-icons/spec.md`
+- [ ] 4.3 Give `resolveIcon` its fallback for an unknown built-in name and a disabled icon service, and verify by unit tests
+- [ ] 4.4 Remove `usePipelineIconLookup` and `model/pipelineIcon.ts` in favour of the entity lookup, and verify `npm run typecheck` passes with no remaining import
+
+## 5. The graph — frontend-developer
+
+- [ ] 5.1 Remove the CRD-kind glyphs from `graph/shapes.tsx`, keep `shape` and `label`, and draw every CRD-kind node's resolved icon through the existing icon box in `Canvas.tsx`. Verify by `shapes.test.ts` that the box fits each CRD kind's clearance
+- [ ] 5.2 Draw the kind icon in the graph's panels, class filters and legend in both looks, and verify by screenshot of the Model view against the dev server
+- [ ] 5.3 Verify by screenshot that Components and Infrastructure nodes are unchanged
+
+## 6. Every surface, both looks — frontend-developer
+
+- [ ] 6.1 Add `EntityIcon` and `EntityName` to each look, swapping to the kind default on an image load error, replace `PipelineName` and both `KindGlyph` copies, and verify the existing Configuration tests pass
+- [ ] 6.2 Draw the icon on navigation, the Configuration index, kind tables, detail headings, crumbs and reference chips, and verify by screenshot in both looks
+- [ ] 6.3 Draw it on the conversation list, the thread and its secondary views, and verify by screenshot in both looks
+- [ ] 6.4 Draw it on signal cards, the Signals list and Signal routing, and verify by screenshot in both looks
+- [ ] 6.5 Draw it on Overview, Queues, New conversation and the vocabulary, and verify by screenshot in both looks
+- [ ] 6.6 Apply the accessibility rules (decorative beside a name, labelled when alone), and verify by a test that a collapsed navigation icon carries its kind's title
+
+## 7. Chart objects — deployment-engineer
+
+- [ ] 7.1 Add an `icon` value with the default from design D-8 beside each authored object's `name` value in the parent chart, and render it under `spec`. Verify `helm template` shows `icon` on every authored object the parent renders
+- [ ] 7.2 Do the same in the `kubernetes`, `home-assistant`, `prometheus`, `pulse` and `telegram` bundles, and in the runtime bundles' `AgentRuntime` helper. Verify by `helm template` with each bundle on, in both wiring modes
+- [ ] 7.3 Verify the values schema, where one exists, accepts the new keys and that an empty value is refused or defaulted, never rendered empty
+
+## 8. The site's copy and the set check — deployment-engineer
+
+- [ ] 8.1 Write `.github/scripts/icon-set-check.py` per design D-7, wire it into `ci.yml` and `.github/tests/run.sh`, and verify it fails on a name dropped from Telegram's map and on a site mask that differs from the console's path
+- [ ] 8.2 Extend the check to fail on an `.ao-icon-` class a page uses and the stylesheet lacks, and verify with a fixture page
+
+## 9. The site — frontend-developer
+
+- [ ] 9.1 Rewrite the `.ao-icon-*` block in `docs/assets/css/agentops.css` from the console's thirteen kind paths, under the contract's names, and verify `icon-set-check.py` passes and the `#hex` grep in `palette-and-mark.md` still returns hits only in the token blocks
+- [ ] 9.2 Rename the card classes in `docs/index.md` and any other page using one, and verify by screenshot of the landing page in both themes
+- [ ] 9.3 Add `kind:` to the kinds' entries in `docs/_data/nav.yml`, render it in the sidebar include, and verify by screenshot that thirteen entries carry an icon and ConversationInput carries none
+- [ ] 9.4 Draw the kind's icon in each spec page's title from front matter, and verify by screenshot of one authored and one inheriting kind's page
+
+## 10. Unit tests
+
+- [ ] 10.1 `go test ./...` in `platform/manager`, with envtest assets, covering the vocabulary change and admission refusing an icon over 256 characters on each of the eleven kinds
+- [ ] 10.2 `go test ./...` in `platform/console` and `channels/telegram`
+- [ ] 10.3 Add the chart render test: every chart, every bundle on, both wiring modes, failing on an authored-kind object with no `spec.icon`, a non-`aops:` reference or a name outside the set. Run it with `helm` installed so it does not skip
+- [ ] 10.4 `npm test` in `platform/console/ui`, including the parity case walking every kind in both looks and the boundary test
+- [ ] 10.5 `npm run test:e2e` in `platform/console/ui`, with specs for a declared icon, a kind default, a failed image falling back, and no request leaving the console's origin when the icon service is disabled
+- [ ] 10.6 `.github/tests/run.sh`, covering `icon-set-check.py`
+- [ ] 10.7 The conformance tier, `go test -tags conformance -count=1 ./test/conformance/`, since the vocabulary entry shape gained a case
+
+## 11. System tests
+
+- [ ] 11.1 Extend the `e2e-live` suite: against a real install built from THIS working copy's tree, every chart-shipped object shows a non-default icon where D-8 gives one, and a conversation shows its Pipeline's icon
+- [ ] 11.2 Add an `e2e-live` case that patches a Channel's `spec.icon` on the live install and sees the new icon on an open page without a reload, then restores it
+- [ ] 11.3 Run the system pack once against THIS working copy's tree, to prove the ten regenerated CRDs install and no existing lane regresses. Nothing else here is decided by a cluster: an icon reaches no pod, no RBAC rule and no reconciler decision
+
+## 12. Documentation
+
+### Reference docs
+
+- [ ] 12.1 `docs/concepts.md`: each kind's default icon and the `spec.icon` field, with the inheritance rule for Conversation and Signal
+- [ ] 12.2 Re-run `python3 .github/scripts/docs-generate.py`, so every `crd-fields` and `crd-example` block and every generated chart `yaml` block gains `icon`, and verify `--check` passes
+- [ ] 12.3 `docs/contracts/channel-adapter.md`: `entries[].icon` on a `coordinator` entry, and what an adapter owes for a kind default (nothing)
+- [ ] 12.4 `docs/console.md`: every entity wears its icon, the surface list, and the fallback row changed to the kind default
+- [ ] 12.5 `docs/configuration.md`: the new `icon` values, per chart
+- [ ] 12.6 `docs/security.md`: the icon fetch now reaches eleven fields, and a URL icon is author-controlled
+- [ ] 12.7 `docs/CHANGELOG.md`: the new field, the changed fallback, and the `kubectl apply -f chart/crds/` step
+- [ ] 12.8 `.claude/rules/adapters.md`, `terminology.md`, `structure.md` and `docs/CLAUDE.md`: an adapter CR's `icon` metadata, the kind defaults, the retired graph glyph table, the `.ao-icon-*` names
+- [ ] 12.9 `.github/retired-vocabulary.json`: the removed `PipelineName` lookup and the old `.ao-icon-*` class names, if any is published anywhere as a current claim
+
+### Adopter site
+
+- [ ] 12.10 `docs/index.md` and `docs/introduction.md`: the kind cards and the domain model show the new icons
+- [ ] 12.11 `docs/getting-started.md` and `docs/guides/*`: a route a reader writes shows `icon`, where the page shows a manifest
+- [ ] 12.12 `docs/console-guide.md`: what a viewer sees beside a name
+- [ ] 12.13 `docs/integrations/*.md`: each bundle page that shows a rendered object
+- [ ] 12.14 `docs/installation.md` and `README.md`: read both and record that neither changed, or change them
+- [ ] 12.15 Re-run `npm run screenshots` and `npm run demo` in `platform/console/ui`
