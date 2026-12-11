@@ -12,10 +12,10 @@
 
 ## 3. Console service — backend-developer
 
-- [ ] 3.1 Make `iconOf` in `platform/console/configapi.go` kind-blind, and verify by a test that an inventory row and a detail of each of the eleven authored kinds carry the declared icon
-- [ ] 3.2 Carry the declared icon on every reference a detail lists and on every topology node of a CRD kind, and verify by tests over `configapi.go` and `topology.go`
-- [ ] 3.3 Publish the `(kind, name) → icon` map for surfaces holding only a name (design D-4), and verify by a test that it holds every authored object and moves on a live change
-- [ ] 3.4 Verify by a test that the service sends an absent icon as absent, never a kind default
+- [x] 3.1 Make `iconOf` in `platform/console/configapi.go` kind-blind, and verify by a test that an inventory row and a detail of each of the eleven authored kinds carry the declared icon
+- [x] 3.2 Carry the declared icon on every reference a detail lists and on every topology node of a CRD kind, and verify by tests over `configapi.go` and `topology.go`
+- [x] 3.3 Publish the `(kind, name) → icon` map for surfaces holding only a name (design D-4), and verify by a test that it holds every authored object and moves on a live change
+- [x] 3.4 Verify by a test that the service sends an absent icon as absent, never a kind default
 
 ## 4. The built-in set and the model — frontend-developer
 
