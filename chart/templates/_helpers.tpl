@@ -676,6 +676,11 @@ metadata:
     agentops.dev/default-of: {{ . | quote }}
   {{- end }}
 spec:
+  # Display only: how this runtime is recognised in a chat command menu or the
+  # console's typeahead. Nothing routes on it. Unconditional, with its own
+  # fallback, so an explicit empty override still renders the kind default
+  # rather than no icon at all (entity-icons D-8).
+  icon: {{ $rt.icon | default "aops:agent-runtime" | quote }}
   image: {{ $rt.image | required (printf "runtime %q declares no image, and global.agentops.runtimeDefaults.image is empty — a runtime with no image is a CR the API server refuses" $name) | quote }}
   # The agent's security identity — its RBAC IS its power. A REFERENCE: this
   # chart renders only its own floor account, never the one named here.

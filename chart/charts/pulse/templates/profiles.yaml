@@ -20,6 +20,10 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:agent-profile" | quote }}
   maxTurns: {{ $p.maxTurns }}
   {{- /* coordinator-deployment-mode task 3: see kubernetes/templates/profile.yaml
   for why this is appended unconditionally. */ -}}
@@ -52,6 +56,10 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:agent-profile" | quote }}
   maxTurns: {{ $p.maxTurns }}
   {{- $role := include "agentops.withSelfClose" (dict "text" $p.systemPrompt) | trim }}
   {{- with $role }}

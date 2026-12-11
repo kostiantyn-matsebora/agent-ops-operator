@@ -87,6 +87,8 @@ logsAdapter:
   # SignalAdapter CR name — also the ROUTING KEY: SignalSources select this
   # implementation with spec.adapter: <name>.
   name: home-assistant
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:home
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-ha
     # 0.4.3: an unreadable system log now fails OPEN — a record still failing
@@ -103,6 +105,8 @@ logsAdapter:
     create: true
     # SignalSource CR name — name it in a pipeline's signalSources.
     name: ha-logs
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:home
     # Secret holding the adapter's token. Empty = homeAssistant.credentials
     # .ingestSecret, then .operatorSecret. It must belong to an ADMIN user:
     # Home Assistant's event subscription is admin-only.
@@ -291,6 +295,8 @@ mcp:
   enabled: true
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: ha-api
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:home
   # The MCP endpoint. Empty = derived from homeAssistant.endpoint, which is
   # where the built-in integration serves.
   url: ""
@@ -346,6 +352,8 @@ mcp:
   toolsets:
     observe:
       name: ha-observability
+      # Display only — see kubernetes's `pipelines.observe.icon`.
+      icon: aops:observe
       tools:
         # Home Assistant before 2026.9
         - "mcp__homeassistant__GetLiveContext"
@@ -371,6 +379,8 @@ mcp:
       # them IS that agent's job.
       enabled: true
       name: ha-actions
+      # Display only — see kubernetes's `pipelines.observe.icon`.
+      icon: aops:operate
       tools:
         # Home Assistant before 2026.9
         - "mcp__homeassistant__HassTurnOn"
@@ -428,6 +438,8 @@ adminMcp:
   enabled: false
   # MCPConfig CR name (what the ops Pipeline puts in mcpConfigs.refs).
   name: ha-admin-api
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:home
   # The endpoint. Empty = the deployed server below. Set it to use your own —
   # for a HACS component that is your Home Assistant's own URL and its MCP path.
   url: ""
@@ -445,6 +457,8 @@ adminMcp:
   # Verified against ha-mcp 8.3.0: 78 tools, of which these 62 ship.
   toolset:
     name: ha-admin
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:operate
     tools:
       - "mcp__homeassistant_admin__ha_bulk_control"
       - "mcp__homeassistant_admin__ha_call_event"
@@ -597,6 +611,8 @@ profiles:
     # configured — a profile with no way to reach the house is furniture.
     enabled: true
     name: ha-user
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:agent-profile
     # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
     # output-format specification — the block grammar, the fold, the markdown
     # subset and a default section set — so a long answer opens with its
@@ -654,6 +670,8 @@ profiles:
     # with a token that cannot reconfigure one fails every task it is given.
     enabled: true
     name: ha-operator
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:agent-profile
     # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
     # output-format specification — the block grammar, the fold, the markdown
     # subset and a default section set — so a long answer opens with its

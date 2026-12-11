@@ -41,9 +41,9 @@
 
 ## 7. Chart objects — deployment-engineer
 
-- [ ] 7.1 Add an `icon` value with the default from design D-8 beside each authored object's `name` value in the parent chart, and render it under `spec`. Verify `helm template` shows `icon` on every authored object the parent renders
-- [ ] 7.2 Do the same in the `kubernetes`, `home-assistant`, `prometheus`, `pulse` and `telegram` bundles, and in the runtime bundles' `AgentRuntime` helper. Verify by `helm template` with each bundle on, in both wiring modes
-- [ ] 7.3 Verify the values schema, where one exists, accepts the new keys and that an empty value is refused or defaulted, never rendered empty
+- [x] 7.1 Add an `icon` value with the default from design D-8 beside each authored object's `name` value in the parent chart, and render it under `spec`. Verify `helm template` shows `icon` on every authored object the parent renders
+- [x] 7.2 Do the same in the `kubernetes`, `home-assistant`, `prometheus`, `pulse` and `telegram` bundles, and in the runtime bundles' `AgentRuntime` helper. Verify by `helm template` with each bundle on, in both wiring modes
+- [x] 7.3 Verify the values schema, where one exists, accepts the new keys and that an empty value is refused or defaulted, never rendered empty. No `values.schema.json` exists under `chart/`, so "never rendered empty" is enforced in the templates themselves. The pre-existing `Pipeline` icon rendering (the parent's `pipelines:` list, and each bundle's own route(s)) used `{{- with .icon }}`, which omitted the field on an explicit empty override — moved to the same unconditional `| default "aops:pipeline"` pattern as every other object, closing that gap
 
 ## 8. The site's copy and the set check — deployment-engineer
 

@@ -18,6 +18,10 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $ca.icon | default "aops:send" | quote }}
   image: {{ printf "%s:%s" $ca.image.repository (toString $ca.image.tag) | quote }}
   # Receives forwarded topic updates: the reconciler owns Service
   # agentops-adapter-<name> and injects LISTEN_ADDR.
@@ -88,6 +92,10 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $sa.icon | default "aops:send" | quote }}
   image: {{ printf "%s:%s" $sa.image.repository (toString $sa.image.tag) | quote }}
   # Receives forwarded general-surface updates.
   port: {{ $sa.port }}

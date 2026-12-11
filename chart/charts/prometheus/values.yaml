@@ -12,6 +12,8 @@ alertmanager:
   enabled: true
   # SignalAdapter CR name, and the routing key sources name in spec.adapter.
   name: alertmanager
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:alert
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-alertmanager
     # 0.8.1: a degraded registration now points at spec.serviceAccountName,
@@ -57,6 +59,8 @@ alertmanager:
     enabled: false
     # SignalSource CR name, and the {source} segment of the webhook URL.
     name: alerts
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:alert
     # Secret holding this source's bearer token; empty = unauthenticated.
     # NOTES.txt prints the matching Alertmanager authorization stanza.
     credentialsSecretRef: ""
@@ -69,6 +73,8 @@ mcp:
   enabled: false
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: prometheus-api
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:alert
   # Query endpoint of the MCP server. REQUIRED unless mcpServers deploys one.
   # Never derived: single-node VM serves /api/v1, cluster mode
   # /select/<accountID>/prometheus/api/v1, Prometheus its own external URL.
@@ -80,6 +86,8 @@ mcp:
   headers: []
   toolset:
     name: prometheus-observability
+    # Display only — see kubernetes's `pipelines.observe.icon`.
+    icon: aops:observe
     # Wildcarded, unlike kubernetes's split lists: all six tools this server
     # registers are read-only, so there is no risk boundary to preserve.
     # The pinned image tag is what keeps that true across upgrades.
@@ -116,6 +124,8 @@ mcpServers:
 profile:
   enabled: true
   name: alert-investigator
+  # Display only — see kubernetes's `pipelines.observe.icon`.
+  icon: aops:agent-profile
   # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
   # output-format specification — the block grammar, the fold, the markdown
   # subset and a default section set — so a long answer opens with its

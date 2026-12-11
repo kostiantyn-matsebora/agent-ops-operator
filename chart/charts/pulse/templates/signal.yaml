@@ -33,6 +33,10 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $sig.icon | default "aops:pulse" | quote }}
   image: {{ printf "%s:%s" $sig.image.repository (toString $sig.image.tag) | quote }}
   # Webhook entry point (Service owned by the SignalAdapter reconciler):
   #   http://agentops-signal-{{ $sig.name }}.{{ .Release.Namespace }}.svc:8080/webhook/<source>
@@ -132,6 +136,10 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $src.icon | default "aops:pulse" | quote }}
   # a REFERENCE to the SignalAdapter above — its implementation defines the
   # schema of the config below
   adapter: {{ $sig.name }}

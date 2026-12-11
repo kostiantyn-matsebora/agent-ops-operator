@@ -102,6 +102,10 @@ metadata:
     app.kubernetes.io/name: agentops-coordinator
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only, same convention as every other profile's icon. Unconditional
+  # with its own fallback so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $c.profileIcon | default "aops:agent-profile" | quote }}
   maxTurns: {{ $c.maxTurns }}
   # Behaviour only — no repository, no capabilities. The role below is an
   # ORCHESTRATOR's, not a dispatcher's: it analyses what arrived, delegates to
@@ -235,6 +239,11 @@ metadata:
     app.kubernetes.io/name: agentops-coordinator
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only: how this Coordinator is recognised in a chat command menu
+  # or the console's typeahead. Nothing routes on it. Unconditional with its
+  # own fallback, so an explicit empty override still renders the kind
+  # default (entity-icons D-8).
+  icon: {{ $c.icon | default "aops:coordinator" | quote }}
   # The coordinating agent's OWN capability — inline, exactly as a Pipeline's
   # six fields would be. This is the agent that analyses what started the
   # conversation and delegates to the agents in `agents[]` below. It is never

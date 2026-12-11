@@ -57,11 +57,11 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
-  {{- with $p.demoShowcase.icon }}
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
-  icon: {{ . | quote }}
-  {{- end }}
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders the kind default
+  # (entity-icons D-8).
+  icon: {{ $p.demoShowcase.icon | default "aops:pipeline" | quote }}
   profileRef:
     name: {{ .Values.profile.name }}
   {{- with ($p.observe.runtimeRef | default $p.runtimeRef | default "") }}

@@ -27,6 +27,10 @@ metadata:
     app.kubernetes.io/name: agentops-reaper
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $r.cronAdapter.icon | default "aops:schedule" | quote }}
   image: {{ printf "%s:%s" $r.cronAdapter.image.repository (toString $r.cronAdapter.image.tag) | quote }}
   # Two schedulers would double-fire ticks — the CRD already defaults this to
   # true, stated here for the same reason the kubernetes bundle states it.
@@ -65,6 +69,10 @@ metadata:
     app.kubernetes.io/name: agentops-reaper
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $r.source.icon | default "aops:schedule" | quote }}
   adapter: {{ $r.cronAdapter.name }}
   config:
     schedule: {{ $r.schedule | quote }}
@@ -86,6 +94,8 @@ metadata:
     app.kubernetes.io/name: agentops-reaper
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only, same convention as every other profile's icon.
+  icon: {{ $r.profileIcon | default "aops:agent-profile" | quote }}
   maxTurns: {{ $r.maxTurns }}
   systemPrompt: |
     {{- with $r.systemPromptPrefix }}
@@ -146,6 +156,8 @@ metadata:
     app.kubernetes.io/name: agentops-reaper
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | quote }}
 spec:
+  # Display only, same convention as every other capability's icon.
+  icon: {{ $r.icon | default "aops:agent-capability" | quote }}
   profileRef:
     name: {{ $r.profileName }}
   {{- with $r.runtimeRef }}

@@ -18,6 +18,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $la.icon | default "aops:home" | quote }}
   image: {{ printf "%s:%s" $la.image.repository (toString $la.image.tag) | quote }}
   # This adapter's DATA SOURCE is Home Assistant, not the cluster. It holds no
   # Kubernetes client and mounts no ServiceAccount token.
@@ -212,6 +216,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $src.icon | default "aops:home" | quote }}
   # a REFERENCE to the SignalAdapter above — its implementation defines the
   # schema of the config below
   adapter: {{ $la.name }}

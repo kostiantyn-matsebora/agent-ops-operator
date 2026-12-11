@@ -35,6 +35,10 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.icon | default "aops:kubernetes" | quote }}
   servers:
     kubernetes:
       type: {{ $mcp.transport }}
@@ -54,6 +58,10 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.toolsets.observe.icon | default "aops:observe" | quote }}
   tools:
 {{ toYaml $mcp.toolsets.observe.tools | indent 4 }}
 {{- if include "kubernetes.mcpAdminEnabled" . }}
@@ -70,6 +78,10 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.toolsets.admin.icon | default "aops:operate" | quote }}
   tools:
 {{ toYaml $mcp.toolsets.admin.tools | indent 4 }}
 {{- end }}

@@ -49,6 +49,8 @@ eventsAdapter:
   # SignalAdapter CR name — also the ROUTING KEY: SignalSources select this
   # implementation with spec.adapter: <name>.
   name: k8s-events
+  # Display only — see `pipelines.observe.icon` above.
+  icon: aops:kubernetes
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-k8s-events
     # multi-arch from 0.1.1: adapter pods carry no node constraints, so on a
@@ -91,6 +93,8 @@ eventsAdapter:
     create: true
     # SignalSource CR name — name it in a pipeline's signalSources.
     name: cluster-events
+    # Display only — see `pipelines.observe.icon` above.
+    icon: aops:kubernetes
     # Event `type` values to act on. Normal events are the cluster's background
     # hum; watching them would bury real problems and burn LLM credits.
     severities:
@@ -315,6 +319,8 @@ eventsAdapter:
 profile:
   enabled: true
   name: k8s-engineer
+  # Display only — see `pipelines.observe.icon` above.
+  icon: aops:agent-profile
   # Behaviour, and behaviour ONLY: no repository, no capabilities. What this
   # agent may do comes from whichever Pipeline originates the conversation —
   # the `pipelines:` component below, or one declared in the parent chart.
@@ -432,6 +438,8 @@ mcp:
   enabled: true
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: k8s-api
+  # Display only — see `pipelines.observe.icon` above.
+  icon: aops:kubernetes
   # The MCP server endpoint. REQUIRED when enabled — unless mcpServers below
   # deploys the workload, in which case an empty url defaults onto that Service.
   url: ""
@@ -459,6 +467,8 @@ mcp:
     # Reads. Rendered whenever the MCP component is on.
     observe:
       name: k8s-observability
+      # Display only — see `pipelines.observe.icon` above.
+      icon: aops:observe
       tools:
         - "mcp__kubernetes__events_list"
         - "mcp__kubernetes__namespaces_list"
@@ -484,6 +494,8 @@ mcp:
       # server that you know serves writes.
       enabled: null
       name: k8s-admin
+      # Display only — see `pipelines.observe.icon` above.
+      icon: aops:operate
       tools:
         - "mcp__kubernetes__resources_create_or_update"
         - "mcp__kubernetes__resources_delete"

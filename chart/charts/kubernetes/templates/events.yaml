@@ -19,6 +19,10 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $ea.icon | default "aops:kubernetes" | quote }}
   image: {{ printf "%s:%s" $ea.image.repository (toString $ea.image.tag) | quote }}
   # This adapter's DATA SOURCE is the Kubernetes API, so it mounts its own SA
   # token. That grants nothing by itself — the RBAC below does, bound by this
@@ -317,6 +321,10 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $src.icon | default "aops:kubernetes" | quote }}
   # a REFERENCE to the SignalAdapter CR above — its implementation defines the
   # schema of the config below
   adapter: {{ $ea.name }}
