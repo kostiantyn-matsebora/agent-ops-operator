@@ -147,6 +147,8 @@ The console backend SHALL read its settings from the console `Channel`'s `config
 
 The `ChannelAdapter` SHALL declare `stateAccess`, so the console backend's derived channel token opens the state read surface. The chart SHALL NOT give the console backend a state-read credential of its own.
 
+The command credential is added by the pending `channel-output-only` change, which SHALL land first.
+
 The console's token Secret SHALL carry the command credential as a key `commandToken` beside `uiToken` and `readerSalt`. The kubelet SHALL project it into the console backend pod as `AGENTOPS_CRED_<CHANNEL>_commandToken`.
 
 The chart SHALL render the command credential once and use that value both for the manager's own Secret (`channel-output-only`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.

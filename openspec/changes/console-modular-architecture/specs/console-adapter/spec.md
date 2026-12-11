@@ -11,7 +11,7 @@ It SHALL read ops over the manager's stream `GET /channel/ops/stream?adapter=con
 
 It SHALL tolerate an op offered more than once by rendering each op id once.
 
-The channel side SHALL write nothing to the manager. The console signal adapter component SHALL submit a person's typed message as a reply signal under `signal-adapter-contract`, never through the channel contract.
+The channel side SHALL make no business write to the manager, only the acknowledgement above. The console signal adapter component SHALL submit a person's typed message as a reply signal under `signal-adapter-contract`, never through the channel contract.
 
 The `conversations` module SHALL hand the message to that component through its `contract` package and SHALL NOT post to the manager itself.
 

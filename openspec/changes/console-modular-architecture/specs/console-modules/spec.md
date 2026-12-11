@@ -17,7 +17,7 @@ Each behaviour of the console SHALL belong to exactly one of them.
 | Owner | Holds |
 |---|---|
 | Shell (frontend) | navigation, the look and theme switch, the module loader, the live-update subscription |
-| BFF core (console backend) | login, session and identity headers, the module registry and manifest endpoint, the read-only Kubernetes source, the manager client |
+| BFF core (console backend) | login, session and identity headers, the module registry and manifest endpoint, the one read-only Kubernetes client and the manager client, which modules reach only through their own `source` |
 | `overview` | install facts, versions, the problem rollup, and history charts only when a metrics backend is configured |
 | `queues` | the work and delivery queues, stalled flags and active cooldowns |
 | `config` | the configuration browser, its inventories, cross-checks and YAML |
@@ -67,6 +67,8 @@ A module's UI component SHALL export a manifest with these fields.
 | `permissions` | every permission the module's routes use |
 | `sdk` | the range of SDK versions the module supports |
 | `load` | a function that returns the module's pages |
+
+Whether a module is enabled is not a manifest field. The chart value `console.modules.<id>.enabled` (`console-deployment`) names the module by its `id`.
 
 The shell SHALL read routes, navigation and permissions from the manifest alone. A module SHALL NOT register a route or a navigation entry by any other means.
 
@@ -293,7 +295,7 @@ The `conversations` module SHALL send the user's input through the signal adapte
 
 One machine-readable table SHALL list each backend component, each layer and the allowed imports. An import check SHALL fail the build when a package imports upward, imports another component's package other than its `contract`, or belongs to no component.
 
-The table and the check SHALL be the ones `manager-modulith` defines under `manager-module-boundaries`, one implementation parameterised by root.
+The table and the check SHALL be the ones `manager-modulith` defines under `manager-module-boundaries` (the import check script under `.github/scripts/` that reads `layering.json`), one implementation parameterised by root.
 
 The layering table SHALL name the dependency rules between backend components above, and the check SHALL enforce them. A violation SHALL be reported with the file, the line and the rule.
 
@@ -309,7 +311,11 @@ The layering table SHALL name the dependency rules between backend components ab
 
 ### Requirement: A module reaches a backend only through its own source, and Kubernetes access is read-only by construction
 
-A module SHALL reach the manager, Kubernetes or any other backend only through a `source` it owns. A source SHALL expose only the operations its module needs.
+A module SHALL reach the manager, Kubernetes or any other backend only through a `source` it owns.
+
+For Kubernetes and the manager, that `source` SHALL wrap the one client the BFF core builds.
+
+A source SHALL expose only the operations its module needs.
 
 The Kubernetes source SHALL expose get, list and watch and no other operation. A module SHALL have no way to create, update or delete a Kubernetes object, whatever grants the account holds.
 

@@ -85,7 +85,7 @@ operator in full, in the order the console prefers them, on the
 adopter-facing page that tells an operator how to expose the console.
 
 The proxy sets the headers at the ingress. The frontend SHALL pass every
-request header to the console backend untouched. It SHALL NOT add, remove, rename or
+request header to the console backend untouched, except the hop-by-hop headers HTTP defines. It SHALL NOT add, remove, rename or
 rewrite an identity header.
 
 The console backend SHALL trust the headers only because it
