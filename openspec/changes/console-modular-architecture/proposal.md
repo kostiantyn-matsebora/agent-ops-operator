@@ -29,6 +29,16 @@ This change depends on `channel-output-only` (#590). That change removes the cha
 - Every edge gets a NetworkPolicy and an identity. The frontend holds no token, the console backend holds read-only grants, and the console backend admits only the frontend.
 - One directory can build two images, so a module's console backend and UI code stay together. This extends the component inventory.
 
+### Templates chosen
+
+| Side | Template | Source |
+|---|---|---|
+| Console backend | The layering and module layout of `manager-modulith` (#584), itself taken from `ardanlabs/service` | https://github.com/ardanlabs/service |
+| Console frontend | A custom shell, SDK and module manifest. Modules are lazy chunks behind a loader seam | no off-the-shelf template fits, see D15 |
+| Later remote modules | Module Federation through the Vite plugin, deferred | https://github.com/module-federation/vite |
+
+The design records what was considered and rejected, and why, in D15.
+
 **Out of scope:** the Builder and Control plane modules and their backends, Module Federation, egress policies, and any other behaviour change.
 
 ## Capabilities

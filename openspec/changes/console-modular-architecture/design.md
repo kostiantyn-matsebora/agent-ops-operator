@@ -601,6 +601,37 @@ The two adapter components do not call each other, which is what keeps these obl
 | `e2e-live` | against a real install, through the frontend Service, including the live stream |
 | System lane | in a cluster that enforces policies. A stray pod does not reach the console backend. The frontend reaches no manager port. The console backend's account is denied every write verb on every resource. The stream arrives unbuffered through the frontend. A message typed in the console returns to it and confirms the pending one |
 
+### D15. The templates, and what was rejected
+
+No single template covers a Go backend modulith, a browser shell with optional modules, and a theming contract. The change takes a template for each side and builds the rest.
+
+**Console backend.** It takes the layering of `manager-modulith`, which is derived from `ardanlabs/service` (https://github.com/ardanlabs/service).
+
+- The layers, the contract packages, the composition entry, the layering table and the import check all come from there.
+- The same check and the same table format serve both roots, so there is one rule for the whole repository.
+
+| Considered | Why not |
+|---|---|
+| Go modular monolith examples such as `mirfmaster/modular-monolith-go` and `kaynetik/modular-monolith-example` | Both assume a service that owns a database, with handler, service and repository layers. The console backend owns no state and sits over other systems |
+| The starter kit's own layer names | Already rejected by `manager-modulith`, which renames them to match this repository's vocabulary |
+| A different layout from the manager's | Two layouts in one repository, and two import checks |
+
+**Console frontend.** A custom shell, a versioned SDK and a module manifest, with modules as lazy chunks behind the loader seam of D6. The shell, the SDK and the manifest are the change's own work.
+
+| Considered | Link | Why not |
+|---|---|---|
+| Piral | https://github.com/smapiot/piral | It is the one ready shell with a module lifecycle. It brings its own module API, a feed service as a new component to run, and its own conventions on top of the looks. The look registry and the manifest already do its job here |
+| single-spa | https://single-spa.js.org | Built to mix frameworks. The console is React only |
+| Luigi | https://luigi-project.io | An iframe shell. It would isolate modules from the theme the change is introducing |
+| Feature-Sliced Design | https://feature-sliced.design | A methodology for layers and slices. The module rule and the five extraction rules already cover that ground, and a second set of layer names would duplicate them |
+| Import maps and web components | https://micro-frontends.tech/resources/tools-and-frameworks/ | Framework-neutral, but they give up the React and PatternFly components the console is built from |
+
+**Module Federation.** The Vite plugin (https://github.com/module-federation/vite) is deferred, not rejected.
+
+- A spike built a host and a remote against the console's own versions of React, PatternFly, the router and the query library. The seam of D6 is expected to take it.
+- The spike did not run the result in a browser.
+- A later change that needs a module released on its own cadence takes it up. It checks shared singletons, theme tokens and the embedded build first.
+
 ## Risks / Trade-offs
 
 - **[A forged identity header reaches the console backend in a cluster with no policy enforcement]** → The risk exists today. The console backend's policy and the frontend's transparency are what this change adds. A shared secret is not possible while the frontend holds no token.
