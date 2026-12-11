@@ -95,7 +95,7 @@
 - [ ] 13.3 Run the chart render tests and `TestEveryWiredFlowIsAllowed`. They pass.
 - [ ] 13.4 Run `npm test`, the standalone module build, the boundary test and the theme checks in the workspace. All pass.
 - [ ] 13.5 Run the mocked browser tier, `npm run test:e2e`, at every named viewport. It passes.
-- [ ] 13.6 Run `python3 .github/scripts/publication-guard.py --counts`, `python3 .github/scripts/retired-vocabulary-guard.py` and the import check. Each reports no findings.
+- [ ] 13.6 Run `python3 .github/scripts/publication-guard.py --counts`, `python3 .github/scripts/retired-vocabulary-guard.py --counts` and the import check, each as its own call. Each reports no findings.
 
 ## 14. System tests
 
@@ -111,7 +111,7 @@
 - [ ] 15.1.1 Update `docs/console.md` for the two containers and their components, the module layout and the theme contract, and publish the container and component diagrams through the site's diagram pipeline.
 - [ ] 15.1.2 Update `docs/concepts.md`, `docs/configuration.md` (the new values, the retired `console.image`), `docs/security.md` (the per-edge identities and policies) and `docs/testing.md`.
 - [ ] 15.1.3 Add the upgrade entry to `docs/CHANGELOG.md`, newest first: the three changes of behaviour, the retired image and the operator steps.
-- [ ] 15.1.4 Update `.claude/rules/structure.md` for the variant rule and the console layout, add the terminology row that maps the old word "component" to a C4 container, and update `invariants.md` where it names the console. Verify `python3 .claude/scripts/rules_compliance.py` passes on each.
+- [ ] 15.1.4 Update `.claude/rules/structure.md` for the variant rule and the console layout, add the terminology row that maps the old word "component" to a C4 container, update `CLAUDE.md`'s own "A DIRECTORY IS A COMPONENT" wording to the same meaning, and update `invariants.md` where it names the console. Verify `python3 .claude/scripts/rules_compliance.py` passes on each.
 - [ ] 15.1.5 Add a retired-vocabulary entry for the `agentops-console` image repository string (the frontend Service keeps the bare name, so the pattern must not match it) and the `classic` look, with their replacements. Verify the guard passes.
 - [ ] 15.1.6 Run `python3 .github/scripts/docs-generate.py` and then `--check`, for the chart values. Both pass.
 
