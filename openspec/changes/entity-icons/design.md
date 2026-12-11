@@ -189,6 +189,43 @@ reference, or a name outside the set.
 - A spec page names its kind in front matter, and the layout draws the icon
   in the title.
 
+### D-10. `Icon` is declared once, on `AgentCapabilitySpec`, not copied onto `PipelineSpec` or `CoordinatorSpec`
+
+`PipelineSpec` and `CoordinatorSpec` both embed `AgentCapabilitySpec` inline
+(`json:",inline"`) already, sharing every capability-execution field by
+promotion with no redeclaration. `PipelineSpec.Icon` predates this change as
+a directly-declared field. Giving `AgentCapabilitySpec` its own `Icon` (owed
+to the standalone `AgentCapability` kind) would then exist twice under the
+same `icon` JSON key for anything embedding it.
+
+`controller-gen` does not apply Go's shallower-field-wins shadowing rule when
+it flattens an inline-embedded struct's schema into the host's: it merges
+both into one `allOf`-wrapped property and keeps the embedded struct's
+description, producing a wrong, duplicated CRD schema entry — found live
+while regenerating `chart/crds/agentops.dev_pipelines.yaml` and
+`..._coordinators.yaml` under 1.2.
+
+| Alternative | Rejected because |
+|---|---|
+| Accept the merged/duplicated schema as a cosmetic `controller-gen` quirk | ships a wrong field description in a published CRD, forever, for a problem with a clean fix |
+| Split `AgentCapabilitySpec` into a core type plus an icon-carrying wrapper for the standalone kind only | a larger refactor than this field earns, touching `InlineCapability()` and every caller of the shared type |
+
+`Icon` is declared exactly once, on `AgentCapabilitySpec`, carrying the full
+canonical doc comment, moved from `PipelineSpec.Icon` with its content
+unchanged apart from naming the three holders.
+
+`PipelineSpec` and `CoordinatorSpec` declare no `Icon` field of their own.
+`pipeline.Spec.Icon` and `coordinator.Spec.Icon` stay valid, unchanged
+accessors through the existing promotion, exactly as `pipeline.Spec.ProfileRef`
+already is. The other eight specs' short comments point at
+`AgentCapabilitySpec.Icon`, not `PipelineSpec.Icon` — the field's true,
+textually-declared location.
+
+One consequence: `chart/crds/agentops.dev_pipelines.yaml` changes under this
+change after all, despite 1.2 expecting it untouched — the field's
+description text moves, not its shape (still optional, still
+`maxLength: 256`, still `string`).
+
 ## Risks / Trade-offs
 
 - [Thirteen distinct, legible 24-unit drawings are hard at 14px] → draw them

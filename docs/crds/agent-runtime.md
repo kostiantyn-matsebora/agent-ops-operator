@@ -44,6 +44,7 @@ spec:
         cpu: "100m"
   env:                                      # extra environment for every runtime pod of this runtime
   - name: <name>
+  icon: <icon>                              # how this AgentRuntime is drawn — same grammar, length bound and …
   idleTtlMinutes: 10                        # idleTTLMinutes before an idle runtime pod exits (respawned on demand)
   nodeSelector:                             # nodeSelector placing runtime pods
     <nodeSelector>: <value>
@@ -86,6 +87,7 @@ spec:
 | `env[].name` | `string` | **yes** | Name of the environment variable. |
 | `env[].value` | `string` |  | Variable references $(VAR_NAME) are expanded using the previously defined environment variables in the container and any service environment variables. |
 | `env[].valueFrom` | `object` |  | Source for the environment variable's value. The standard Kubernetes `EnvVarSource` -- set exactly one of `configMapKeyRef`, `secretKeyRef`, `fieldRef` or `resourceFieldRef`, each naming its source object and key. |
+| `icon` | `string` |  | How this AgentRuntime is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 | `idleTtlMinutes` | `integer` |  | IdleTTLMinutes before an idle runtime pod exits (respawned on demand). Defaults to `10`. |
 | `nodeSelector` | `map[string]string` |  | NodeSelector placing runtime pods. |
 | `resources` | `object` |  | Resources default for runtime pods (AgentProfile.resources overrides). |

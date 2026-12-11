@@ -152,6 +152,12 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-map-type: atomic
+              icon:
+                description: |-
+                  Icon is how this SignalSource is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
               logFiltered:
                 description: |-
                   LogFiltered governs whether a signal dropped by AttributeFilters is

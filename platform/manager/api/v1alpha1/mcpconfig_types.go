@@ -7,6 +7,11 @@ import (
 // MCPConfigSpec is a reusable, shareable set of MCP server definitions, or —
 // as an escape hatch — a reference to a hand-written mcp.json.
 type MCPConfigSpec struct {
+	// Icon is how this MCPConfig is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Servers defined inline. Mutually exclusive with the raw forms below.
 	// +optional
 	Servers map[string]MCPServer `json:"servers,omitempty"`

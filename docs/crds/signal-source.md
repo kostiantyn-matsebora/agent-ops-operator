@@ -27,6 +27,7 @@ spec:
   cooldownHours: 6       # suppress a repeat of the same initiationId within this window — a re- …
   credentialsSecretRef:  # credentialsSecretRef names the Secret holding this source's transport …
     name: <name>
+  icon: <icon>           # how this SignalSource is drawn — same grammar, length bound and …
   logFiltered: false     # logFiltered governs whether a signal dropped by AttributeFilters is …
 ```
 <!-- /generated -->
@@ -46,6 +47,7 @@ spec:
 | `cooldownHours` | `integer` |  | Suppress a repeat of the same initiationId within this window — a re-send, safe to drop under at-least-once delivery. Defaults to `6`. |
 | `credentialsSecretRef` | `object` |  | CredentialsSecretRef names the Secret holding this source's transport credentials (e.g. an API key). |
 | `credentialsSecretRef.name` | `string` |  | Name of the referent. |
+| `icon` | `string` |  | How this SignalSource is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 | `logFiltered` | `boolean` |  | LogFiltered governs whether a signal dropped by AttributeFilters is still recorded as a signal.dropped activity event — unset means true. |
 
 <!-- /generated -->

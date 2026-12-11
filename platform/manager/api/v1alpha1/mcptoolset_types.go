@@ -7,6 +7,11 @@ import (
 // MCPToolsetSpec is a named, reusable list of tool patterns. It carries NO
 // server definitions — those belong exclusively to MCPConfig CRs.
 type MCPToolsetSpec struct {
+	// Icon is how this MCPToolset is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or
 	// built-in tool names ("Bash"). Any allowlist entry the runtime accepts is
 	// legal; the patterns are opaque to the manager, which passes them through

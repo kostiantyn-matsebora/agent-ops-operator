@@ -29,6 +29,7 @@ spec:
   externals:                                # externals names the systems outside the install this implementation …
   - kind: sender   # sender | api | kubernetes
     name: <name>
+  icon: <icon>                              # how this SignalAdapter is drawn — same grammar, length bound and …
   image: <image>                            # image implementing the signal adapter contract
   port: 8080                                # port the image's own HTTP surface listens on (webhook-receiving …
   resources:                                # resourceRequirements describes the compute resource requirements
@@ -61,6 +62,7 @@ spec:
 | `externals` | `[]object` |  | Externals names the systems outside the install this implementation faces. |
 | `externals[].kind` | `string` | **yes** | How the adapter meets it: `sender` pushes to the adapter, `api` is called by the adapter, `kubernetes` is the cluster's own API. One of `sender`, `api`, `kubernetes`. |
 | `externals[].name` | `string` | **yes** | The system as a reader knows it: "Alertmanager", "Telegram Bot API", "Kubernetes API". |
+| `icon` | `string` |  | How this SignalAdapter is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 | `image` | `string` |  | Image implementing the signal adapter contract. |
 | `port` | `integer` |  | Port the image's own HTTP surface listens on (webhook-receiving implementations). |
 | `resources` | `object` |  | ResourceRequirements describes the compute resource requirements. |

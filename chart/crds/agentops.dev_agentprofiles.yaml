@@ -219,6 +219,12 @@ spec:
                   - name
                   type: object
                 type: array
+              icon:
+                description: |-
+                  Icon is how this AgentProfile is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
               maxTurns:
                 default: 60
                 description: |-

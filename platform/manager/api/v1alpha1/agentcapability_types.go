@@ -13,6 +13,47 @@ import (
 // a Coordinator adds around it. An AgentCapability nothing wires is inert —
 // unwired is the ordinary state of one that exists only to be REFERENCED.
 type AgentCapabilitySpec struct {
+	// Icon is how this capability's holder — a Pipeline, a Coordinator, or a
+	// standalone AgentCapability referenced by one — is RECOGNISED in a list
+	// of them: one of `aops:<name>` (the built-in set), `mdi:<name>` (a public
+	// icon set), an image URL or an emoji. Optional, and purely how the name
+	// is presented.
+	//
+	// A REFERENCE, not an image. Four forms, and the manager tells them apart
+	// not at all — it publishes the string and interprets it no further:
+	//
+	//	aops:kubernetes            the built-in set, shipped inside each surface
+	//	mdi:kubernetes             a named icon from a public set
+	//	https://example/logo.svg   your own, by URL
+	//	🔎                         an emoji, drawable by anything
+	//
+	// WHAT A SURFACE CAN DRAW IS THE SURFACE'S BUSINESS. `aops:` and an emoji
+	// work everywhere, because every adapter ships the first and every
+	// transport can print the second. Telegram can draw neither a URL nor a
+	// named set — a command menu takes no image — so it renders what it can and
+	// omits the rest. Nothing fails over an icon.
+	//
+	// Prefer `aops:` for anything shipped: it needs no network, survives an
+	// air-gapped install, and is the only form guaranteed on every surface.
+	//
+	// It is INTERFACE METADATA, not wiring, and it does not weaken the rule
+	// that this CR carries the wiring exclusively: nothing routes on it, no
+	// condition reads it, and removing it changes where not one signal goes.
+	// Same category as `ChannelAdapter.spec.configSchema`.
+	//
+	// It lives HERE, not on the profile, so a Pipeline or a Coordinator gets
+	// it for free through this struct's existing inline embedding — the same
+	// way each already gets `profileRef`, `runtimeRef` and the rest. A second,
+	// directly-declared `Icon` on `PipelineSpec` or `CoordinatorSpec` would
+	// collide with this one on the wire: both map to the same `icon` JSON key,
+	// and `controller-gen` does not apply Go's shallower-field-wins shadowing
+	// rule when it merges an embedded struct's schema into the host's, so it
+	// produces one `allOf`-duplicated, wrong-description property instead of
+	// two. One declaration, shared by promotion, is the only form that avoids
+	// it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// ProfileRef: the agent this capability answers as. Optional on the
 	// struct because a Pipeline embedding this inline may instead name a
 	// `capabilityRef` for the whole capability — CEL cannot express "one of"

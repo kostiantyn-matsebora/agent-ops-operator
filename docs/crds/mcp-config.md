@@ -26,6 +26,7 @@ metadata:
 spec:
   configMapRef:  # configMapRef / SecretRef mount a complete hand-written mcp.json (key …
     name: <name>
+  icon: <icon>   # how this MCPConfig is drawn — same grammar, length bound and …
   secretRef:     # objectRef references another object by name (same namespace)
     name: <name>
   servers:       # servers defined inline
@@ -42,6 +43,7 @@ spec:
 |---|---|---|---|
 | `configMapRef` | `object` |  | ConfigMapRef / SecretRef mount a complete hand-written mcp.json (key mcp.json) instead of compiling one. |
 | `configMapRef.name` | `string` | **yes** | Name of the referenced object. |
+| `icon` | `string` |  | How this MCPConfig is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 | `secretRef` | `object` |  | ObjectRef references another object by name (same namespace). |
 | `secretRef.name` | `string` | **yes** | Name of the referenced object. |
 | `servers` | `map[string]object` |  | Servers defined inline. |

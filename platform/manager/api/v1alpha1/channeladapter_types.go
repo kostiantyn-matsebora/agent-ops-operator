@@ -13,6 +13,12 @@ import (
 // Channels (config, credentialsSecretRef — projected into the pod by the
 // reconciler, kubelet-resolved, never read through the API).
 type ChannelAdapterSpec struct {
+	// Icon is how this ChannelAdapter is drawn — same grammar, length bound
+	// and interface-metadata rule as `AgentCapabilitySpec.Icon`. Same category as
+	// `configSchema`: metadata only, never configuration.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Image implementing the adapter contract.
 	// +kubebuilder:validation:MinLength=1
 	Image string `json:"image"`
