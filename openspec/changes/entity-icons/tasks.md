@@ -2,7 +2,7 @@
 
 - [ ] 1.1 Add `Icon string` (optional, `MaxLength=256`) to the ten specs named in `specs/entity-icons/spec.md`, each comment pointing at `PipelineSpec.Icon`, and verify `go build ./...` passes in `platform/manager`
 - [ ] 1.2 Regenerate deepcopy and `chart/crds/` with the two `controller-gen` commands in `build-test.md`, and verify `git diff --stat chart/crds/` shows exactly the ten CRDs gaining `icon`
-- [ ] 1.3 Write the built-in name list and the kind-default table into `docs/concepts.md`, as the list every copy is checked against, and verify it matches the two tables in `specs/entity-icons/spec.md` name for name
+- [ ] 1.3 Write the built-in name list and the kind-default table into `docs/concepts.md` as the reference list, noting that every copy is checked against `platform/console/ui/src/icons/builtin.ts` and not against this page, and verify it matches the two tables in `specs/entity-icons/spec.md` name for name
 
 ## 2. Manager and Telegram — backend-developer
 
