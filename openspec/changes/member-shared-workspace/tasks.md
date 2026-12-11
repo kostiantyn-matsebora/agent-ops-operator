@@ -55,10 +55,10 @@
 
 ## 10. System tests
 
-- [ ] 10.1 Add a lane in `platform/manager/test/system/` where a Coordinator member with `workspace: shared` sees a file the owner wrote and the owner sees the member's edit, on an RWX workspace claim
-- [ ] 10.2 Extend that lane to show a member restart keeps the shared tree, the owner closing does not remove it, and a Coordinator asking to share with no workspace claim is `Ready=False`
-- [ ] 10.3 Add a lane showing a member with `repoContext: omit` runs without the checkout's context in the default `pi` runtime
-- [ ] 10.4 Run the system pack against this working copy's tree, not the default branch's, and record the result
+- [x] 10.1 Add a lane in `platform/manager/test/system/` where a Coordinator member with `workspace: shared` sees a file the owner wrote and the owner sees the member's edit, on an RWX workspace claim
+- [x] 10.2 Extend that lane to show a member restart keeps the shared tree, the owner closing does not remove it, and a Coordinator asking to share with no workspace claim is `Ready=False`
+- [x] 10.3 Add a lane showing a member with `repoContext: omit` runs without the checkout's context in the default `pi` runtime
+- [x] 10.4 Run the system pack against this working copy's tree, not the default branch's, and record the result
 
 ## 11. Documentation
 
