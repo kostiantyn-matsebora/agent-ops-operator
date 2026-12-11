@@ -1,5 +1,6 @@
-import { useDetail, useInventory, useKinds, usePipelineIcon } from '../api/hooks'
+import { useDetail, useInventory, useKinds } from '../api/hooks'
 import type { Detail, InventoryRow } from '../api/types'
+import { useEntityIcon } from './entityIcon'
 import { FILTER_ALL, filterSignalRows, signalFilterOptions } from './signals'
 
 // THE CONFIGURATION BROWSER'S FACTS: the kind index, each kind's table and its
@@ -25,9 +26,10 @@ export function useConfigDetail(kind: string, name: string) {
   return useDetail(kind, name)
 }
 
-/** A Pipeline's declared icon by name, from the shared vocabulary. */
+/** A Pipeline's resolved icon by name — its own declared one, else the Pipeline kind's default. */
 export function usePipelineIconOf(): (name?: string) => string | undefined {
-  return usePipelineIcon()
+  const entityIcon = useEntityIcon()
+  return (name?: string) => (name ? entityIcon('pipeline', name) : undefined)
 }
 
 /**

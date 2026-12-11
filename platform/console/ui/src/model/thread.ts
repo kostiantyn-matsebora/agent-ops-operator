@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import {
-  useConversation, useConversations, useMarkRead, useSession, useVocabulary,
+  useConversation, useConversations, useMarkRead, useSession,
 } from '../api/hooks'
 import { eventsFor, useStream } from '../api/stream'
 import { fence } from '../api/fence'
@@ -9,6 +9,7 @@ import type {
   ActivityEvent, ConversationDetail, ConversationSummary, Message, RecordedInput, Run,
 } from '../api/types'
 import { confirmRef } from './commands'
+import { useEntityIcon } from './entityIcon'
 import { attachRunDetails, useWorkingRun } from './run'
 import { stripLeadingIcon } from './titles'
 
@@ -145,7 +146,7 @@ export function chainStepLabel(step: ConversationSummary): string {
  */
 export function useThread(name: string) {
   const { data, isLoading, error, refetch } = useConversation(name)
-  const vocabulary = useVocabulary()
+  const entityIcon = useEntityIcon()
   const session = useSession()
   const live = useStream((s) => s.events)
   const markRead = useMarkRead()
@@ -185,9 +186,17 @@ export function useThread(name: string) {
     for (const m of messages) if (!m.pending) confirmRef(name, m.id)
   }, [messages, name])
 
-  const pipelineIcon = vocabulary.data?.entries.find(
-    (e) => e.kind === 'pipeline' && e.name === summary?.pipeline,
-  )?.icon
+  // A conversation wears its originating Pipeline's or Coordinator's resolved
+  // icon, live, falling back to the Conversation kind's default when the
+  // originator is gone (entity-icons: "A Conversation and a Signal inherit
+  // an icon").
+  const pipelineIcon = summary
+    ? entityIcon(
+      'conversation',
+      summary.name,
+      summary.coordinator ? { kind: 'coordinator', name: summary.coordinator } : { kind: 'pipeline', name: summary.pipeline },
+    )
+    : undefined
 
   return {
     isLoading,

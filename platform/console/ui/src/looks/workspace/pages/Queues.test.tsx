@@ -10,9 +10,9 @@ vi.mock('../../../model/queues', async (orig) => ({
   ...(await orig<typeof import('../../../model/queues')>()),
   useQueuesPage: () => state.value,
 }))
-vi.mock('../../../api/hooks', async (orig) => ({
-  ...(await orig<typeof import('../../../api/hooks')>()),
-  usePipelineIcon: () => () => 'aops:bot',
+vi.mock('../../../model/entityIcon', async (orig) => ({
+  ...(await orig<typeof import('../../../model/entityIcon')>()),
+  useEntityIcon: () => () => 'aops:bot',
 }))
 
 function queues(over: Partial<Queues> = {}): Queues {

@@ -3,8 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Button, SearchInput } from '@patternfly/react-core'
 import { BarsIcon } from '@patternfly/react-icons'
 import {
-  useMarkRead, useMarkUnread, usePipelineIcon, useReopenConversation, useSession,
+  useMarkRead, useMarkUnread, useReopenConversation, useSession,
 } from '../../../../api/hooks'
+import { useEntityIcon } from '../../../../model/entityIcon'
 import { useShell } from '../../../../shell'
 import { Empty, ErrorState, Loading } from '../../components/States'
 import {
@@ -161,7 +162,7 @@ export function ChatView() {
     scope, search, flatten, collapsedRoots,
   })
   const session = useSession()
-  const iconFor = usePipelineIcon()
+  const entityIcon = useEntityIcon()
   const canWrite = session.data?.canWrite ?? false
   const hasReader = Boolean(session.data?.identity)
   const reopen = useReopenConversation()
@@ -417,7 +418,11 @@ export function ChatView() {
                       highlighted={highlighted === row.name || name === row.name}
                       onSelect={(checked) => toggleSelect(row.name, checked)}
                       onOpen={(e) => openRow(row.name, Boolean(row.causedBy), e)}
-                      pipelineIcon={iconFor(row.pipeline)}
+                      pipelineIcon={entityIcon(
+                        'conversation',
+                        row.name,
+                        row.coordinator ? { kind: 'coordinator', name: row.coordinator } : { kind: 'pipeline', name: row.pipeline },
+                      )}
                       canWrite={canWrite}
                       hasReader={hasReader}
                       onMarkRead={() => markRead.mutate({ names: [row.name] })}

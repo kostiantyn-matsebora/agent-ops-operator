@@ -16,7 +16,7 @@ const detail = vi.fn<() => { data?: Detail; isLoading: boolean; error: unknown }
 vi.mock('../../../api/hooks', () => ({
   useInventory: () => inventory(),
   useDetail: () => detail(),
-  usePipelineIcon: () => () => undefined,
+  useVocabulary: () => ({ data: { entries: [] } }),
 }))
 
 function signalRow(name: string, source: string, phase: string, over: Partial<InventoryRow> = {}): InventoryRow {

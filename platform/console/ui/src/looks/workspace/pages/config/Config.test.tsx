@@ -16,7 +16,7 @@ vi.mock('../../../../api/hooks', async (orig) => ({
   useKinds: () => kinds(),
   useInventory: () => inventory(),
   useDetail: () => detail(),
-  usePipelineIcon: () => (n?: string) => (n === 'triage' ? '🛠' : undefined),
+  useVocabulary: () => ({ data: { entries: [{ kind: 'pipeline', name: 'triage', position: 'general', icon: '🛠' }] } }),
 }))
 
 const ok = <T,>(data: T): Q<T> => ({ data, isLoading: false, error: undefined })

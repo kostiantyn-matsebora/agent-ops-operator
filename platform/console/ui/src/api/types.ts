@@ -963,6 +963,14 @@ export interface VocabularyEntry {
 export interface VocabularyResponse {
   entries: VocabularyEntry[]
   revision?: string
+  /**
+   * `(kind, name) -> icon` for every authored object, keyed `<kind>/<name>`
+   * with the plural API kind string (`pipelines/p1`). Absent from the map
+   * means "no such object", an empty string means "declares none" — design
+   * D-4's fourth bullet. Resolving a kind default for an absent entry is the
+   * caller's job, never this map's.
+   */
+  icons?: Record<string, string>
 }
 
 export interface Session {

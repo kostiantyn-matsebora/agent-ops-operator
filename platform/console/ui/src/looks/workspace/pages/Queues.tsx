@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { ReactElement, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveIcon } from '../../../model/icon'
-import { usePipelineIconLookup } from '../../../model/pipelineIcon'
+import { useEntityIcon } from '../../../model/entityIcon'
 import { STUCK, oldestOp, queueAge, useQueuesPage, workAge, workQueueTitle } from '../../../model/queues'
 import { plain } from '../../../model/text'
 import type { StuckReason } from '../../../api/types'
@@ -26,8 +26,8 @@ function StuckFlag({ reason }: Readonly<{ reason?: StuckReason }>): ReactElement
 }
 
 function PipelineMention({ name }: Readonly<{ name: string }>): ReactElement {
-  const lookup = usePipelineIconLookup()
-  const icon = resolveIcon(lookup(name))
+  const entityIcon = useEntityIcon()
+  const icon = resolveIcon(entityIcon('pipeline', name))
   return (
     <span className="wk-q-pipeline">
       {icon?.kind === 'path' && (

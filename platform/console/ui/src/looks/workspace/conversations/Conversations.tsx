@@ -7,7 +7,7 @@ import {
 } from '../../../model/conversationList'
 import { useMarkRead, useMarkUnread, useReopen } from '../../../model/actions'
 import { rowCommand, useCommands } from '../../../model/commands'
-import { usePipelineIconLookup } from '../../../model/pipelineIcon'
+import { useEntityIcon } from '../../../model/entityIcon'
 import { GENERAL_FEED_NAME, useConsoleSession } from '../../../model/session'
 import { TESTID } from '../../../model/testids'
 import { exitRuntime } from '../../../model/verbs'
@@ -106,7 +106,7 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
   const reopen = useReopen()
   const markRead = useMarkRead()
   const markUnread = useMarkUnread()
-  const pipelineIconFor = usePipelineIconLookup()
+  const entityIcon = useEntityIcon()
   // Selecting is a mode the viewer enters: rows carry a box and opening one
   // toggles it. The selection never leaves this page's rows.
   const [selecting, setSelecting] = useState(false)
@@ -300,7 +300,11 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
               }}
               onMultiSelect={collapsed || isMember ? undefined : () => deps.select(t.row.name)}
               selection={selecting && !collapsed && !isMember ? { selected: selected.has(t.row.name), onToggle: () => toggleSelected(t.row.name) } : undefined}
-              pipelineIcon={pipelineIconFor(t.row.pipeline)}
+              pipelineIcon={entityIcon(
+                'conversation',
+                t.row.name,
+                t.row.coordinator ? { kind: 'coordinator', name: t.row.coordinator } : { kind: 'pipeline', name: t.row.pipeline },
+              )}
             />
           )
         })}

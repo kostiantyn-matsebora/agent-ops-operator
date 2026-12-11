@@ -19,10 +19,10 @@
 
 ## 4. The built-in set and the model — frontend-developer
 
-- [ ] 4.1 Draw the thirteen kind icons and the eight generic ones into `platform/console/ui/src/icons/builtin.ts`, and verify by screenshot at list scale and graph scale, in both themes, that all thirteen kinds are distinct and legible
-- [ ] 4.2 Add the kind-default table and `useEntityIcon` to `model/`, covering the two inheriting kinds, and verify by unit tests over every row of the resolution table in `specs/console-entity-icons/spec.md`
-- [ ] 4.3 Give `resolveIcon` its fallback for an unknown built-in name and a disabled icon service, and verify by unit tests
-- [ ] 4.4 Remove `usePipelineIconLookup` and `model/pipelineIcon.ts` in favour of the entity lookup, and verify `npm run typecheck` passes with no remaining import
+- [x] 4.1 Draw the thirteen kind icons and the eight generic ones into `platform/console/ui/src/icons/builtin.ts`, and verify by screenshot at list scale and graph scale, in both themes, that all thirteen kinds are distinct and legible
+- [x] 4.2 Add the kind-default table and `useEntityIcon` to `model/`, covering the two inheriting kinds, and verify by unit tests over every row of the resolution table in `specs/console-entity-icons/spec.md`. Wired to `platform/console`'s `(kind, name) → icon` map (section 3's `entityIcons()`, landed on the same branch after this section started) instead of the vocabulary fetch's two addressable kinds — every authored kind's own declared icon now resolves, not only Pipeline/Coordinator
+- [x] 4.3 Give `resolveIcon` its fallback for an unknown built-in name and a disabled icon service, and verify by unit tests
+- [x] 4.4 Remove `usePipelineIconLookup` and `model/pipelineIcon.ts` in favour of the entity lookup, and verify `npm run typecheck` passes with no remaining import
 
 ## 5. The graph — frontend-developer
 

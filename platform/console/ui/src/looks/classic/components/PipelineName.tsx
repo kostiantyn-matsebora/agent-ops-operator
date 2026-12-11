@@ -1,4 +1,4 @@
-import { usePipelineIcon } from '../../../api/hooks'
+import { useEntityIcon } from '../../../model/entityIcon'
 import { Icon } from './Icon'
 import { PlainText } from './Text'
 
@@ -9,8 +9,8 @@ import { PlainText } from './Text'
  * mention draws a different icon from the next.
  */
 export function PipelineName({ name, icon }: { name: string; icon?: string }) {
-  const lookup = usePipelineIcon()
-  const ref = icon ?? lookup(name)
+  const entityIcon = useEntityIcon()
+  const ref = icon ?? entityIcon('pipeline', name)
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
       {ref && <Icon icon={ref} />}

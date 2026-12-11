@@ -224,7 +224,6 @@ vi.mock('../../../../api/hooks', () => ({
   useConversations: () => ({ data: { items: ALL, total: ALL.length, unreadTotal: 0, offset: 0, limit: 200, facets: {} }, isLoading: false, error: null }),
   useConversationGraph: (name: string) => GRAPH_STATE[name] ?? { data: undefined, isLoading: false, error: 'not needed here' },
   useMarkRead: () => ({ mutate: markReadMutate }),
-  usePipelineIcon: () => () => undefined,
   useSession: () => ({ data: { canWrite: true, canOriginate: true } }),
   useSources: () => ({ data: { sources: [] } }),
   useTopology: () => TOPOLOGY_STATE.current,
