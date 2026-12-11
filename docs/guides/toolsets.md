@@ -179,6 +179,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: "aops:observe"
   tools:
     - mcp__homeassistant__GetLiveContext
     - mcp__homeassistant__HassGetState
@@ -208,6 +212,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: "aops:operate"
   tools:
     - mcp__homeassistant__HassTurnOn
     - mcp__homeassistant__HassTurnOff
@@ -252,6 +260,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: "aops:home"
   servers:
     homeassistant:
       type: http
@@ -285,7 +297,9 @@ metadata:
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders the kind default
+  # (entity-icons D-8).
   icon: "aops:home"
   profileRef:
     name: ha-user
@@ -317,7 +331,9 @@ metadata:
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders the kind default
+  # (entity-icons D-8).
   icon: "aops:operate"
   profileRef:
     name: ha-operator
