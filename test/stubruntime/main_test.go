@@ -44,7 +44,7 @@ func TestSameInputSameReport(t *testing.T) {
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("reports differ:\n%+v\n%+v", a, b)
 	}
-	if a.Result != "[stub] hello there" || a.Status != "succeeded" || a.Continuity != "new" || a.RuntimeContextID != "stub-ctx-c" {
+	if a.Result != "[stub] hello there" || a.Status != "succeeded" || a.Continuity != "new" || a.RuntimeContextID != "stub-ctx-c-r1" {
 		t.Fatalf("echo report: %+v", a)
 	}
 }
@@ -460,4 +460,21 @@ func (s *safeBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+// A unit sent WITHOUT the handle starts a context of its own, and says so. The
+// stub once reported the conversation's handle back however it was asked, so a
+// manager that forgot to send it looked exactly like one that did.
+func TestAUnitWithoutTheHandleIsAFreshContextNotAContinuedOne(t *testing.T) {
+	withHome(t)
+	text := "# Direct task\n\nThe user sent this task:\n\n> echo hi\n\nYou are running headless.\n"
+	first, _ := perform(unit{RunID: "r1", Convo: "c", PromptText: text})
+	second, _ := perform(unit{RunID: "r2", Convo: "c", PromptText: text}) // no handle sent
+	if second.RuntimeContextID == first.RuntimeContextID || second.Continuity != "new" {
+		t.Fatalf("a unit with no handle must be a fresh context: first=%+v second=%+v", first, second)
+	}
+	third, _ := perform(unit{RunID: "r3", Convo: "c", RuntimeContextID: first.RuntimeContextID, PromptText: text})
+	if third.RuntimeContextID != first.RuntimeContextID || third.Continuity != "continued" {
+		t.Fatalf("a unit carrying the handle must continue it: %+v", third)
+	}
 }

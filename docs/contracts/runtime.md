@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/agent-runtime/
 ---
 
-**Version 4.0.0**
+**Version 5.0.0**
 
 This specification gives everything necessary to build and maintain an
 `AgentRuntime` — a harness agent-ops does not ship.
@@ -92,6 +92,7 @@ see [Composing the allowlist](#composing-the-allowlist).
 | `API-1` | A runtime MUST long-poll this endpoint while able to accept work. `204` is not an error. |
 | `API-2` | Exactly one of `promptFile`/`promptText` is set. |
 | `API-3` | Where continuity is possible for the deployment, context named by `runtimeContextId` MUST already be restored before this call answers. |
+| `API-3.1` | A unit carrying `runtimeContextId` MUST run in the context that handle names, whatever the unit's framing — a reply, a task, a signal's alert or recurrence. The model MUST see the conversation's earlier turns, and the runtime MUST NOT answer from a fresh context or report a different handle for the unit. A context that cannot be reached is reported as `continuity: unavailable`, never replaced silently. |
 
 ## POST /work/done
 
@@ -268,6 +269,7 @@ A runtime implementing none of these stays fully conformant — see
 | `MGR-3` | A pod that never reaches `Running` MUST be reaped at a deadline, freeing its admission slot. |
 | `MGR-4` | The manager MUST supply every variable in [Environment](#environment). |
 | `MGR-6` | `/workspace` MUST hold the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the agent container. |
+| `MGR-7` | Once a conversation has a `runtimeContextId`, the manager MUST send it on EVERY unit of that conversation, whatever the input's type — a person's reply, a Coordinator member's result, a signal. It sends none only where continuity is impossible for the deployment, or before the conversation's first run has reported one. |
 
 ## Environment
 
@@ -346,43 +348,46 @@ verdict, never an impression of the whole:
 1. Long-polls `GET /work` while able to accept work. `204` is not an error (`API-1`).
 2. A work unit carries exactly one of `promptFile`/`promptText` (`API-2`).
 3. Where continuity is possible, context named by `runtimeContextId` is restored before `GET /work` answers (`API-3`).
-4. `turns[]`/`toolCalls[]` are trimmed to the [bounds](#bounds) before posting (`API-4`).
-5. `runtimeContextId`/`brief` are LATEST-WINS — absent leaves the stored value untouched (`API-5`).
-6. `turns[]`/`toolCalls[]` become one activity hop each, never written to the `Conversation` (`API-6`).
-7. A fact the runtime cannot determine is omitted, never reported as zero (`API-7`).
-8. A tool's input or output is never reported (`API-8`).
-9. Neither array is reported when the run made neither a model call nor a tool call (`API-9`).
-10. A definitive `4xx` (not `408`/`429`) from `POST /work/done` is never retried (`API-10`).
-11. A transport error, timeout, `408`, `429`, or any `5xx` gets a bounded retry before giving up (`API-11`).
-12. Every undelivered report leaves a log line carrying the response status and body — never dropped silently (`API-12`).
-13. One inflight unit per conversation — polling while Working gets nothing back (`LC-1`).
-14. The runtime exits on exactly one LIFECYCLE condition: no work for `RUNTIME_IDLE_TTL_M` minutes (`LC-2`).
-15. `/exit` deletes the pod, refused while a run is in progress (`LC-3`).
-16. Missing or unusable required configuration before the first poll ends the process with a nonzero exit naming the gap — a crash, not a lifecycle exit (`LC-4`).
-17. Honouring the pod's own termination signal is likewise not a lifecycle exit (`LC-5`).
-18. Never clones a repository, reads a git credential or expects `REPO_URL`, `REPO_REF` or a `GIT_*` variable, and starts in `START_DIR` or `WORKSPACE` (`RT-4`).
-19. Executes the returned unit, streaming progress to stdout, never a transport of its own (`RT-2`).
-20. Composes the tool allowlist as `toolsMode` directs (`RT-3`).
-21. A runtime that cannot see a repository uses `allowedTools` as-is (`RT-3.1`).
-22. An empty allowlist stays empty — no tool substitutes for one nobody declared (`RT-3.2`).
-23. An absent or unreadable agent definition contributes nothing (`RT-3.3`).
-24. The definition path is runtime-specific, per vendor (`RT-3.4`).
-25. The manager never reads a secret — every credential compiles to `valueFrom`/`envFrom` (`SEC-1`).
-26. `AOPS_MCP_TOKEN` is derived, never stored (`SEC-2`).
-27. The operator grants the runtime no Kubernetes permissions of its own (`SEC-3`).
-28. One pod per conversation, created and owned by the manager (`MGR-1`).
-29. Context is checkpointed before `POST /work/done` reaches the manager (`MGR-2`).
-30. A pod that never reaches `Running` is reaped at a deadline (`MGR-3`).
-31. The manager supplies every variable in [Environment](#environment) (`MGR-4`).
-32. `/workspace` holds the resolved repositories before the runtime starts, with no git credential in the agent container (`MGR-6`).
-33. A runtime ignores work-unit fields it does not know (`COMPAT-1`).
-34. The manager ignores report fields it does not know (`COMPAT-2`).
-35. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
+4. A unit carrying `runtimeContextId` runs in that context whatever its framing — reply, task or signal — and the model sees the conversation's earlier turns (`API-3.1`).
+5. `turns[]`/`toolCalls[]` are trimmed to the [bounds](#bounds) before posting (`API-4`).
+6. `runtimeContextId`/`brief` are LATEST-WINS — absent leaves the stored value untouched (`API-5`).
+7. `turns[]`/`toolCalls[]` become one activity hop each, never written to the `Conversation` (`API-6`).
+8. A fact the runtime cannot determine is omitted, never reported as zero (`API-7`).
+9. A tool's input or output is never reported (`API-8`).
+10. Neither array is reported when the run made neither a model call nor a tool call (`API-9`).
+11. A definitive `4xx` (not `408`/`429`) from `POST /work/done` is never retried (`API-10`).
+12. A transport error, timeout, `408`, `429`, or any `5xx` gets a bounded retry before giving up (`API-11`).
+13. Every undelivered report leaves a log line carrying the response status and body — never dropped silently (`API-12`).
+14. One inflight unit per conversation — polling while Working gets nothing back (`LC-1`).
+15. The runtime exits on exactly one LIFECYCLE condition: no work for `RUNTIME_IDLE_TTL_M` minutes (`LC-2`).
+16. `/exit` deletes the pod, refused while a run is in progress (`LC-3`).
+17. Missing or unusable required configuration before the first poll ends the process with a nonzero exit naming the gap — a crash, not a lifecycle exit (`LC-4`).
+18. Honouring the pod's own termination signal is likewise not a lifecycle exit (`LC-5`).
+19. Never clones a repository, reads a git credential or expects `REPO_URL`, `REPO_REF` or a `GIT_*` variable, and starts in `START_DIR` or `WORKSPACE` (`RT-4`).
+20. Executes the returned unit, streaming progress to stdout, never a transport of its own (`RT-2`).
+21. Composes the tool allowlist as `toolsMode` directs (`RT-3`).
+22. A runtime that cannot see a repository uses `allowedTools` as-is (`RT-3.1`).
+23. An empty allowlist stays empty — no tool substitutes for one nobody declared (`RT-3.2`).
+24. An absent or unreadable agent definition contributes nothing (`RT-3.3`).
+25. The definition path is runtime-specific, per vendor (`RT-3.4`).
+26. The manager never reads a secret — every credential compiles to `valueFrom`/`envFrom` (`SEC-1`).
+27. `AOPS_MCP_TOKEN` is derived, never stored (`SEC-2`).
+28. The operator grants the runtime no Kubernetes permissions of its own (`SEC-3`).
+29. One pod per conversation, created and owned by the manager (`MGR-1`).
+30. Context is checkpointed before `POST /work/done` reaches the manager (`MGR-2`).
+31. A pod that never reaches `Running` is reaped at a deadline (`MGR-3`).
+32. The manager supplies every variable in [Environment](#environment) (`MGR-4`).
+33. `/workspace` holds the resolved repositories before the runtime starts, with no git credential in the agent container (`MGR-6`).
+34. Once a conversation has a `runtimeContextId`, the manager sends it on every unit of that conversation, whatever the input's type (`MGR-7`).
+35. A runtime ignores work-unit fields it does not know (`COMPAT-1`).
+36. The manager ignores report fields it does not know (`COMPAT-2`).
+37. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
 
 ## Changelog
 
 | Version | Date | Changed |
 |---|---|---|
+| 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle; a runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |
 | 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
 | 3.0.0 | 2026-11-22 | BREAKING: `CONVO_ID` now carries the conversation's system identity (its `ID`), never its display name (`conversation-identity`), so the value's meaning changed. The "always present" row is unchanged and a runtime holding the value opaque keeps working, but one that parsed it as the name stops conforming. |
 | 2.0.2 | 2026-11-17 | Named `runtimes/claude-cli` and `runtimes/pi` among the runtimes reading `.claude/agents/<agent>.md` (`RT-3.4`). Clarifies an obligation, changes none. |
