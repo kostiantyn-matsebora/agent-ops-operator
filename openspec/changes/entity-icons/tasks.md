@@ -47,8 +47,8 @@
 
 ## 8. The site's copy and the set check — deployment-engineer
 
-- [ ] 8.1 Write `.github/scripts/icon-set-check.py` per design D-7, wire it into `ci.yml` and `.github/tests/run.sh`, and verify it fails on a name dropped from Telegram's map and on a site mask that differs from the console's path
-- [ ] 8.2 Extend the check to fail on an `.ao-icon-` class a page uses and the stylesheet lacks, and verify with a fixture page
+- [x] 8.1 Write `.github/scripts/icon-set-check.py` per design D-7, wire it into `ci.yml` and `.github/tests/run.sh`, and verify it fails on a name dropped from Telegram's map and on a site mask that differs from the console's path. `.github/tests/run.sh` globs `*.test.sh` already, so the new `icon-set-check.test.sh` needed no wiring edit there. Running against the current, unmodified tree exits 1 with 4 `mask-mismatch` findings (`channel`, `conversation`, `coordinator`, `pipeline`) — expected: `agentops.css`'s `.ao-icon-*` block is still the pre-entity-icons copy of the graph's old glyphs, and task 9.1 is what rewrites it from the console's new paths
+- [x] 8.2 Extend the check to fail on an `.ao-icon-` class a page uses and the stylesheet lacks, and verify with a fixture page
 
 ## 9. The site — frontend-developer
 

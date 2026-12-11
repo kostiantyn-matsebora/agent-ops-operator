@@ -672,6 +672,23 @@ jobs:
       - name: No retired vocabulary asserted as a current claim
         run: python3 .github/scripts/retired-vocabulary-guard.py
 
+  # THE BUILT-IN ICON SET IS A CLOSED LIST WITH THREE CHECKED COPIES
+  # (`entity-icons` design D-7) — `platform/console/ui/src/icons/builtin.ts`
+  # is the source, `channels/telegram/vocabulary.go`'s `builtinEmoji` a text
+  # surface's rendering, and `docs/assets/css/agentops.css`'s `.ao-icon-*`
+  # block the site's own copy, kinds only. Nothing else reads all three
+  # together, so a name dropped from one, or a site mask redrawn out of step
+  # with the console's path, would otherwise ship unnoticed. It also fails on
+  # a docs page still naming an `.ao-icon-` class a rename retired from the
+  # stylesheet.
+  icon-set:
+    needs: discover
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every built-in name is in every surface, and the site agrees with the console
+        run: python3 .github/scripts/icon-set-check.py
+
   # THE PLANNING ARTIFACTS PARSE, AND THE PUBLISHED CONTRACT STILL DOES.
   #
   # `openspec` appeared in NO workflow until this job. `openspec/specs/` is what
@@ -1108,7 +1125,7 @@ jobs:
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, publication, retired-vocabulary, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed
