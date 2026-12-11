@@ -12,6 +12,8 @@ Every Go package under the manager SHALL be listed in one machine-readable table
 
 The layers SHALL be trigger, handler, domain and foundation. A package SHALL import only packages of its own layer or a lower one.
 
+The kernel SHALL be one package outside the layers, holding identifiers, namespaces and the error vocabulary. Any package MAY import it, and it SHALL import only the standard library and the foundation.
+
 A domain package SHALL import no HTTP package, no Kubernetes client, no bus transport and no CRD type.
 
 #### Scenario: A package listed nowhere
