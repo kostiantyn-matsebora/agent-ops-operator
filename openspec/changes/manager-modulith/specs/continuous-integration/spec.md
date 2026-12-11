@@ -17,6 +17,11 @@ A pull request that touches nothing under the manager and nothing the checks rea
 - **WHEN** a pull request adds an import from one module's handler package to another module's store package
 - **THEN** the import check fails, the always-present check fails, and the output names the file, the line and the rule
 
+#### Scenario: A function or file exceeds its size limit
+
+- **WHEN** a pull request makes a function or a non-test file of the manager longer than its limit
+- **THEN** the size check fails, the always-present check fails, and the output names the function or file and the rule
+
 #### Scenario: The linter reports
 
 - **WHEN** the Go linter reports a finding in the manager

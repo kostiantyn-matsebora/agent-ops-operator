@@ -43,7 +43,7 @@ The layers are those of `ardanlabs/service`. The names follow `command-query-pro
 
 | Layer | Holds | `ardanlabs/service` calls it | May import |
 |---|---|---|---|
-| **Trigger** | an HTTP route, a reconciler's `Reconcile`, a sweep, a timer, a queue consumer. It decodes, calls a processor and encodes | `api` | handlers' message types, foundation |
+| **Trigger** | an HTTP route, a reconciler's `Reconcile`, a sweep, a timer, a queue consumer. It decodes, calls a processor and encodes | `api` | the module's contract types, foundation |
 | **Handler** | one command or one query. It orchestrates and holds no rule of its own | `app` | domain, the module's store, other modules' contracts, foundation |
 | **Domain** | the rules. Pure functions and types over plain data | `business` | the shared kernel only |
 | **Foundation** | the library, the generic state contract and its backends, the bus backends, namespaces, metrics, auth | `foundation` | nothing above it |
