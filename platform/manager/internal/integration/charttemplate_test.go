@@ -4650,3 +4650,123 @@ func TestModelLimitsRefusedWhereTheVendorHasNoSetting(t *testing.T) {
 		t.Errorf("want a refusal naming claude.contextWindow, got:\n%s", got)
 	}
 }
+
+// ---- entity icons (entity-icons, D-8) --------------------------------------
+
+// The eleven authored kinds a chart template may render spec.icon on
+// (Conversation and Signal carry no field — they are never chart-rendered).
+var iconAuthoredKinds = map[string]bool{
+	"Pipeline": true, "Coordinator": true, "AgentCapability": true,
+	"AgentProfile": true, "AgentRuntime": true, "Channel": true,
+	"ChannelAdapter": true, "SignalSource": true, "SignalAdapter": true,
+	"MCPToolset": true, "MCPConfig": true,
+}
+
+// The closed built-in set (docs/concepts.md's "The built-in set" table,
+// itself a checked copy of platform/console/ui/src/icons/builtin.ts). A
+// chart-rendered object's default is always one of these, never a fetched
+// set, a URL or an emoji (design D-8) — only an adopter's own override may
+// use another form.
+var iconBuiltinNames = map[string]bool{
+	"pipeline": true, "coordinator": true, "agent-capability": true,
+	"agent-profile": true, "agent-runtime": true, "channel": true,
+	"channel-adapter": true, "signal-source": true, "signal-adapter": true,
+	"signal": true, "conversation": true, "mcp-toolset": true, "mcp-config": true,
+	"kubernetes": true, "observe": true, "operate": true, "alert": true,
+	"home": true, "chat": true, "user": true, "agent": true, "system": true,
+	"workload": true,
+	"schedule": true, "webhook": true, "events": true, "send": true,
+	"pulse": true, "search": true, "terminal": true, "tools": true,
+}
+
+type iconObjectDoc struct {
+	Kind     string `json:"kind"`
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Spec struct {
+		Icon string `json:"icon"`
+	} `json:"spec"`
+}
+
+// checkEveryAuthoredObjectHasAnIcon walks every rendered document, and for
+// each of the eleven authored kinds, fails on a missing icon, a reference
+// that is not `aops:<name>`, or an `aops:` name outside the closed set
+// (design D-8: a chart object's icon is always one of these, from the
+// bundle's own values, never left to a fetched set an install has no reason
+// to reach for a shipped default).
+func checkEveryAuthoredObjectHasAnIcon(t *testing.T, rendered string) {
+	t.Helper()
+	seen := 0
+	for _, doc := range splitDocs(rendered) {
+		var parsed iconObjectDoc
+		if err := yaml.Unmarshal([]byte(doc), &parsed); err != nil {
+			continue
+		}
+		if !iconAuthoredKinds[parsed.Kind] {
+			continue
+		}
+		seen++
+		icon := parsed.Spec.Icon
+		name, ok := strings.CutPrefix(icon, "aops:")
+		switch {
+		case icon == "":
+			t.Errorf("%s/%s renders no spec.icon:\n%s", parsed.Kind, parsed.Metadata.Name, doc)
+		case !ok:
+			t.Errorf("%s/%s declares %q, not an aops: reference:\n%s", parsed.Kind, parsed.Metadata.Name, icon, doc)
+		case !iconBuiltinNames[name]:
+			t.Errorf("%s/%s declares aops:%s, outside the built-in set:\n%s", parsed.Kind, parsed.Metadata.Name, name, doc)
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no authored-kind object rendered at all — the fixture is wrong, not the chart")
+	}
+}
+
+// TestEveryAuthoredObjectDeclaresAnIcon renders every bundle on, in both
+// wiring modes, and verifies every authored-kind object the chart ships
+// declares an icon from the built-in set (entity-icons D-8). Every chart
+// object was given one in section 7 — this is the test that keeps it true.
+func TestEveryAuthoredObjectDeclaresAnIcon(t *testing.T) {
+	everyBundleArgs := []string{
+		"--set", "reaper.enabled=true",
+		"--set", "kubernetes.enabled=true",
+		"--set", "kubernetes.wiringEnabled=true",
+		"--set", "kubernetes.pipelines.observe.enabled=true",
+		"--set", "kubernetes.pipelines.admin.enabled=true",
+		"--set", "prometheus.enabled=true",
+		"--set", "prometheus.wiringEnabled=true",
+		"--set", "home-assistant.enabled=true",
+		"--set", "home-assistant.wiringEnabled=true",
+		"--set", "home-assistant.homeAssistant.endpoint=https://ha.example.org",
+		"--set", "home-assistant.homeAssistant.credentials.controlToken=CTOK",
+		"--set", "home-assistant.homeAssistant.credentials.operatorToken=OTOK",
+		"--set", "pulse.enabled=true",
+		"--set", "pulse.wiringEnabled=true",
+		"--set", "telegram.enabled=true",
+		"--set", "telegram.surface.enabled=true",
+		"--set", "telegram.surface.chatId=-100",
+		"--set", "telegram.surface.credentials.botToken=x",
+	}
+	t.Run("pipelines", func(t *testing.T) {
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=pipelines"}, everyBundleArgs...)...)
+		checkEveryAuthoredObjectHasAnIcon(t, out)
+	})
+	t.Run("coordinator", func(t *testing.T) {
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=coordinator"}, everyBundleArgs...)...)
+		checkEveryAuthoredObjectHasAnIcon(t, out)
+	})
+}
+
+// TestAnEmptyIconOverrideStillRendersTheKindDefault pins the gap section 7
+// closed: the pre-existing Pipeline `{{- with .icon }}` pattern used to omit
+// the field entirely on an explicit empty override, unlike every other
+// object's `| default` pattern. An explicit empty string must still render
+// the kind's own default, never nothing.
+func TestAnEmptyIconOverrideStillRendersTheKindDefault(t *testing.T) {
+	out := helmTemplate(t, "--set", "pipelines[0].name=extra-pipe", "--set", "pipelines[0].profile=anything", "--set", "pipelines[0].icon=")
+	doc := findDocByKindAndName(t, out, "Pipeline", "extra-pipe")
+	if !strings.Contains(doc, `icon: "aops:pipeline"`) {
+		t.Errorf("an empty override must still render the kind default:\n%s", doc)
+	}
+}

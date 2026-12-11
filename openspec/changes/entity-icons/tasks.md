@@ -59,13 +59,13 @@
 
 ## 10. Unit tests
 
-- [ ] 10.1 `go test ./...` in `platform/manager`, with envtest assets, covering the vocabulary change and admission refusing an icon over 256 characters on each of the eleven kinds
-- [ ] 10.2 `go test ./...` in `platform/console` and `channels/telegram`
-- [ ] 10.3 Add the chart render test: every chart, every bundle on, both wiring modes, failing on an authored-kind object with no `spec.icon`, a non-`aops:` reference or a name outside the set. Run it with `helm` installed so it does not skip
+- [x] 10.1 `go test ./...` in `platform/manager`, with envtest assets, covering the vocabulary change and admission refusing an icon over 256 characters on each of the eleven kinds — added `internal/integration/entityicon_test.go`, table-driven over all eleven kinds, at both boundaries (257 refused, 256 admitted)
+- [x] 10.2 `go test ./...` in `platform/console` and `channels/telegram` — both clean (`platform/console` needs `-tags dev`). Its one failure, `TestUIHandlerServesEmbeddedIndex`, is the pre-existing unbuilt-`ui/dist` case, unrelated to this change
+- [x] 10.3 Add the chart render test: every chart, every bundle on, both wiring modes, failing on an authored-kind object with no `spec.icon`, a non-`aops:` reference or a name outside the set. Run it with `helm` installed so it does not skip — added `TestEveryAuthoredObjectDeclaresAnIcon` (both wiring modes) and `TestAnEmptyIconOverrideStillRendersTheKindDefault` (section 7's gap) to `internal/integration/charttemplate_test.go`
 - [ ] 10.4 `npm test` in `platform/console/ui`, including the parity case walking every kind in both looks and the boundary test
 - [ ] 10.5 `npm run test:e2e` in `platform/console/ui`, with specs for a declared icon, a kind default, a failed image falling back, and no request leaving the console's origin when the icon service is disabled
-- [ ] 10.6 `.github/tests/run.sh`, covering `icon-set-check.py`
-- [ ] 10.7 The conformance tier, `go test -tags conformance -count=1 ./test/conformance/`, since the vocabulary entry shape gained a case
+- [x] 10.6 `.github/tests/run.sh`, covering `icon-set-check.py` — clean. A first run inside this shell showed 3 `cloud-bootstrap.test.sh` failures, confirmed as an artifact of this session's own exported `CLAUDE_CODE_REMOTE=true` leaking into that script's workstation-mode scenarios, unrelated to this change (nothing here touches `cloud-bootstrap.sh`). Re-run with `CLAUDE_CODE_REMOTE` unset: every script test passed
+- [x] 10.7 The conformance tier, `go test -tags conformance -count=1 ./test/conformance/`, since the vocabulary entry shape gained a case — clean. A first run failed two unrelated `runtimes/pi` tests on a missing `npm ci` in that directory, fixed by running it there. Re-run: ok
 
 ## 11. System tests
 
