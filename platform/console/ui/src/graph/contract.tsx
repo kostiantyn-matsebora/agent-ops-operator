@@ -301,13 +301,15 @@ export function graphContract(Graph: ComponentType<GraphProps>) {
   })
 
   describe('a declared icon', () => {
-    it('is drawn in the pipeline\'s mark in place of the class glyph, in whichever form it takes', async () => {
+    it('is drawn in the pipeline\'s mark in place of the class glyph, in whichever form it takes, falling back to the kind default', async () => {
       const topo = fixtureTopology()
       const p = topo.nodes.find((n) => n.id === 'pipelines/alert-triage')!
       p.icon = 'aops:kubernetes'
       const { redraw } = draw({}, topo)
       expect(within(node('pipelines/alert-triage')).getByTestId('mark-icon').querySelector('path')?.getAttribute('d')).toBe(BUILTIN_ICONS.kubernetes)
-      expect(within(node('pipelines/nightly-report')).queryByTestId('mark-icon')).toBeNull()
+      // No declared icon: the Pipeline kind's own default, never nothing — a
+      // CRD-kind node always has something to draw (`entity-icons`).
+      expect(within(node('pipelines/nightly-report')).getByTestId('mark-icon').querySelector('path')?.getAttribute('d')).toBe(BUILTIN_ICONS.pipeline)
       // The same icon beside the name in its panel and in the pipeline selector.
       await userEvent.click(node('pipelines/alert-triage'))
       expect(within(screen.getByTestId('node-panel')).getByText('alert-triage').parentElement?.querySelector('svg path')?.getAttribute('d')).toBe(BUILTIN_ICONS.kubernetes)
@@ -319,11 +321,31 @@ export function graphContract(Graph: ComponentType<GraphProps>) {
       emoji.nodes.find((n) => n.id === 'pipelines/alert-triage')!.icon = '🛠'
       redraw({ topology: emoji })
       expect(within(node('pipelines/alert-triage')).getByTestId('mark-icon')).toHaveTextContent('🛠')
-      // An unknown built-in name draws nothing rather than a broken mark: the glyph stays.
+      // An unknown built-in name falls back to the kind default too, never to
+      // a broken mark and never to nothing.
       const unknown = fixtureTopology()
       unknown.nodes.find((n) => n.id === 'pipelines/alert-triage')!.icon = 'aops:nothing-like-this'
       redraw({ topology: unknown })
-      expect(within(node('pipelines/alert-triage')).queryByTestId('mark-icon')).toBeNull()
+      expect(within(node('pipelines/alert-triage')).getByTestId('mark-icon').querySelector('path')?.getAttribute('d')).toBe(BUILTIN_ICONS.pipeline)
+    })
+
+    it('is drawn for every CRD-kind node, not pipelines alone', () => {
+      draw()
+      const kindDefault: Record<string, string> = {
+        'signaladapters/alertmanager': BUILTIN_ICONS['signal-adapter'],
+        'signalsources/prometheus-alerts': BUILTIN_ICONS['signal-source'],
+        'pipelines/k8s-observe': BUILTIN_ICONS.pipeline,
+        'agentprofiles/alert-investigator': BUILTIN_ICONS['agent-profile'],
+        'agentruntimes/default': BUILTIN_ICONS['agent-runtime'],
+        'mcptoolsets/agentops-observe': BUILTIN_ICONS['mcp-toolset'],
+        'mcpconfigs/kubernetes': BUILTIN_ICONS['mcp-config'],
+        'channels/console': BUILTIN_ICONS.channel,
+        'channeladapters/console': BUILTIN_ICONS['channel-adapter'],
+        'conversations/prometheus-alerts-a1': BUILTIN_ICONS.conversation,
+      }
+      for (const [id, d] of Object.entries(kindDefault)) {
+        expect(within(node(id)).getByTestId('mark-icon').querySelector('path')?.getAttribute('d')).toBe(d)
+      }
     })
   })
 }

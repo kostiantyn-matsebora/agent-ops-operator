@@ -4,6 +4,8 @@ import { hopContent } from '../../../../graph/content'
 import { clock, hopPath } from '../../../../graph/format'
 import type { ConversationPanel, EdgePanel, FeedPanel, HopPanel, NodePanel } from '../../../../graph/Panel'
 import { plural, styleFor } from '../../../../graph/shapes'
+import { kindIcon } from '../../../../model/entityIcon'
+import { resolveIcon } from '../../../../model/icon'
 import { useHopConversation } from '../../../../model/topology'
 import { Card, Facts, Fold, HopList, HopRow, PipelineName, Plain, latency } from './parts'
 
@@ -74,6 +76,10 @@ export function Node({
   node, events, scoped, spine, inbound, outbound, canReplay, podToggle, onScope, onReplay, onTogglePod, onHide,
 }: ComponentProps<typeof NodePanel>) {
   const style = styleFor(node.cls)
+  // A CRD-kind class has no glyph of its own: it always wears its resolved
+  // icon, declared or the kind's default (`entity-icons`). A component or
+  // infrastructure class keeps its plain name, its glyph being the mark's job.
+  const icon = style.glyph ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
   const rows: [string, ReactNode][] = [
     ['Health', node.health === 'none' ? 'reports none' : <span key="h" className={`wk-pill ${HEALTH_PILL[node.health]}`}>{node.health}</span>],
   ]
@@ -88,7 +94,7 @@ export function Node({
     <Card
       testId="node-panel"
       kicker={style.label}
-      title={node.icon ? <PipelineName name={node.name} icon={node.icon} /> : <Plain>{node.name}</Plain>}
+      title={icon ? <PipelineName name={node.name} icon={icon} /> : <Plain>{node.name}</Plain>}
     >
       <Facts rows={rows} />
       <div className="wk-tp-actions">

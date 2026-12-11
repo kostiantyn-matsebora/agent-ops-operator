@@ -26,9 +26,9 @@
 
 ## 5. The graph — frontend-developer
 
-- [ ] 5.1 Remove the CRD-kind glyphs from `graph/shapes.tsx`, keep `shape` and `label`, and draw every CRD-kind node's resolved icon through the existing icon box in `Canvas.tsx`. Verify by `shapes.test.ts` that the box fits each CRD kind's clearance
-- [ ] 5.2 Draw the kind icon in the graph's panels, class filters and legend in both looks, and verify by screenshot of the Model view against the dev server
-- [ ] 5.3 Verify by screenshot that Components and Infrastructure nodes are unchanged
+- [x] 5.1 Remove the CRD-kind glyphs from `graph/shapes.tsx`, keep `shape` and `label`, and draw every CRD-kind node's resolved icon through the existing icon box in `Canvas.tsx`. Verify by `shapes.test.ts` that the box fits each CRD kind's clearance — four shapes (`diamond`, `diamond2`, `cylinder`, `note`) had to grow, a latent gap in their original geometry the icon box exposed, not a new box size
+- [x] 5.2 Draw the kind icon in the graph's panels, class filters and legend in both looks, and verify by screenshot of the Model view against the dev server
+- [x] 5.3 Verify by screenshot that Components and Infrastructure nodes are unchanged — confirmed unchanged, still their original stroked glyphs
 
 ## 6. Every surface, both looks — frontend-developer
 

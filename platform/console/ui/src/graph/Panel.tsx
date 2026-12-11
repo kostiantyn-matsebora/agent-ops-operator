@@ -8,6 +8,8 @@ import { healthVariant, useConversation } from '../api/hooks'
 import type { ActivityEvent, EdgeTraffic } from '../api/types'
 import { PipelineName } from '../looks/classic/components/PipelineName'
 import { PlainText } from '../looks/classic/components/Text'
+import { kindIcon } from '../model/entityIcon'
+import { resolveIcon } from '../model/icon'
 import { hopContent, hopSummary } from './content'
 import type { EdgeTone } from './hops'
 import type { Step } from './replay'
@@ -148,6 +150,10 @@ export function NodePanel({
   onHide: () => void
 }) {
   const style = styleFor(node.cls)
+  // A CRD-kind class has no glyph of its own: it always wears its resolved
+  // icon, declared or the kind's default (`entity-icons`). A component or
+  // infrastructure class keeps its plain name, its glyph being the mark's job.
+  const icon = style.glyph ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
   const rows: [string, ReactNode][] = [
     ['Health', node.health === 'none' ? 'reports none' : <Label status={healthVariant(node.health)}>{node.health}</Label>],
   ]
@@ -188,7 +194,7 @@ export function NodePanel({
     <Card isCompact data-testid="node-panel">
       <CardTitle>
         <small style={{ textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ao-text-subtle)' }}>{style.label}</small>
-        <div>{node.icon ? <PipelineName name={node.name} icon={node.icon} /> : <PlainText>{node.name}</PlainText>}</div>
+        <div>{icon ? <PipelineName name={node.name} icon={icon} /> : <PlainText>{node.name}</PlainText>}</div>
       </CardTitle>
       <CardBody>
         <Stack hasGutter>
