@@ -201,6 +201,22 @@ export function graphContract(Graph: ComponentType<GraphProps>) {
       fireEvent.click(screen.getByTestId('box:pod:agentops-conv-prometheus-alerts-a1'))
       expect(node('pods/agentops-conv-prometheus-alerts-a1')).toBeInTheDocument()
     })
+
+    // PR #596 review, round 2: the pod's own mark correctly keeps its class
+    // glyph (`a declared icon` below), but its panel still NAMES the Pipeline
+    // and Conversation it runs — found still drawing both as plain text on a
+    // live Infrastructure tab. Every domain object a fact names draws its own
+    // resolved icon, same as any other reference on the console.
+    it("draws the resolved icon beside the Pipeline and Conversation it names, in its panel", async () => {
+      draw()
+      await view('Infrastructure')
+      await userEvent.click(node('pods/agentops-conv-prometheus-alerts-a1'))
+      const panel = screen.getByTestId('node-panel')
+      expect(within(panel).getByText('alert-triage').parentElement?.querySelector('svg path')).not.toBeNull()
+      const conv = screen.getByTestId('panel-fact-conversation')
+      expect(conv).toHaveTextContent('prometheus-alerts-a1')
+      expect(conv.querySelector('svg path')).not.toBeNull()
+    })
   })
 
   describe('replay', () => {

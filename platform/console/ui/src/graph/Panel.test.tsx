@@ -70,4 +70,22 @@ describe('NodePanel', () => {
     panel(node({ cls: 'pod', icon: 'aops:kubernetes' }))
     expect(document.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
   })
+
+  // PR #596 review, round 2: the node's own mark correctly keeps its class
+  // glyph (the tests above), but a `pod` node's panel still NAMES the
+  // Pipeline and Conversation it runs — found still drawing that as plain
+  // text on a live Infrastructure tab. Every domain object a fact names
+  // draws its own resolved icon, same as any other reference on the console.
+  it("draws the named Pipeline's resolved icon beside its fact value, on an infrastructure-class node", () => {
+    panel(node({ cls: 'pod', facts: [['Pipeline', 'alert-triage']] }))
+    const row = screen.getByText('alert-triage').closest('div')
+    expect(row?.querySelector('svg[viewBox="0 0 24 24"] path')).not.toBeNull()
+  })
+
+  it("draws the named Conversation's resolved icon, inherited from its own Pipeline fact", () => {
+    panel(node({ cls: 'pod', facts: [['Pipeline', 'alert-triage'], ['Conversation', 'triage-sunny-fox']] }))
+    const row = screen.getByTestId('panel-fact-conversation')
+    expect(row).toHaveTextContent('triage-sunny-fox')
+    expect(row.querySelector('svg[viewBox="0 0 24 24"] path')).not.toBeNull()
+  })
 })
