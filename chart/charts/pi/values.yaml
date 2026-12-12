@@ -22,6 +22,10 @@ enabled: true
 # The AgentRuntime CR name, what a Pipeline's `runtimeRef` selects.
 name: pi
 
+# Display only — see kubernetes's `pipelines.observe.icon`. Its own identity
+# (entity-icons D-8).
+icon: aops:pi-runtime
+
 # THE runtime a Pipeline naming no `runtimeRef` runs on. The parent renders the
 # CR named `default` as a copy of the flagged runtime. Flagged here, so it wins
 # over the `claude` bundle, which is first in the declared list. Set false to

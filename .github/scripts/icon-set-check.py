@@ -2,9 +2,10 @@
 """The built-in icon set is a closed list with three checked copies.
 
 `entity-icons` (`openspec/changes/entity-icons/specs/entity-icons/spec.md`)
-names a closed `aops:` set — thirteen kind defaults, ten existing names and
-eight generic ones, thirty-one in all — and says every drawing surface that
-draws `aops:` references carries every name in it.
+names a drafted `aops:` set — thirteen kind defaults, ten existing names,
+eight generic ones and a fourth group of chart-object identities, one per
+chart-rendered object that would otherwise share an icon — and says every
+drawing surface that draws `aops:` references carries every name in it.
 
 Three copies exist, and nothing but this script reads all of them together:
 
@@ -250,7 +251,8 @@ def main() -> int:
             print(f"icon-set-check: {rule}: {counts[rule]}", file=sys.stderr)
         return 1
 
-    print("icon-set-check: clean (31 names, every copy agrees)")
+    names, _ = load_spec(args.spec)
+    print(f"icon-set-check: clean ({len(names)} names, every copy agrees)")
     return 0
 
 

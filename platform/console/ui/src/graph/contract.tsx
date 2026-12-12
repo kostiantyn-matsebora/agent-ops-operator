@@ -347,5 +347,31 @@ export function graphContract(Graph: ComponentType<GraphProps>) {
         expect(within(node(id)).getByTestId('mark-icon').querySelector('path')?.getAttribute('d')).toBe(d)
       }
     })
+
+    // `entity-icons`'s own Non-Goals: "Icons for component and infrastructure
+    // classes (manager, pod, gateway, sidecar, model). They are not domain
+    // entities and keep their glyphs." Components/Infrastructure nodes are
+    // never a CRD-kind class, so `Panel.tsx`'s `style.glyph ? undefined : …`
+    // guard always takes the glyph branch there, end to end — confirmed, not
+    // a gap, by contrast with the SAME adapter's Model-view node two rows up
+    // (`signaladapters/alertmanager`), which DOES draw `aops:signal-adapter`.
+    it('never resolves a per-object icon for a Components- or Infrastructure-view node, unlike its Model-view counterpart', async () => {
+      draw()
+      await view('Components')
+      await userEvent.click(node('signal-adapter/alertmanager'))
+      const components = screen.getByTestId('node-panel')
+      expect(components).toHaveTextContent('alertmanager')
+      // No `viewBox="0 0 24 24"` mark — the signature every entity icon
+      // draws with (never the status Label's own `0 0 32 32` icon, which is
+      // unrelated and stays). `Panel.test.tsx` pins the exact guard this
+      // end-to-end check rests on: `kindIcon('signal-adapter')` has no entry
+      // today, so this check alone would not expose a regressed guard.
+      expect(components.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
+      await view('Infrastructure')
+      await userEvent.click(node('pods/agentops-manager-7c9d'))
+      const infra = screen.getByTestId('node-panel')
+      expect(infra).toHaveTextContent('agentops-manager-7c9d')
+      expect(infra.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
+    })
   })
 }

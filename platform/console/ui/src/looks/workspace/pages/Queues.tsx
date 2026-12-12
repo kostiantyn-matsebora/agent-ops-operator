@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { STUCK, oldestOp, queueAge, useQueuesPage, workAge, workQueueTitle } from '../../../model/queues'
 import { plain } from '../../../model/text'
 import type { StuckReason } from '../../../api/types'
-import { EntityName } from './config/parts'
+import { EntityIcon, EntityName } from './config/parts'
 import './Queues.css'
 
 // THE QUEUES PAGE, in the workspace look: "queued" separated from "stalled".
@@ -118,13 +118,20 @@ export function QueuesPage(): ReactElement {
                   {rows.map((row) => (
                     <tr key={row.conversation}>
                       <td className="wk-q-conv">
-                        <Link
-                          className="wk-q-link wk-q-clip"
-                          to={`/conversations/${row.conversation}`}
-                          title={plain(row.title || row.conversation)}
-                        >
-                          <Text>{row.title || row.conversation}</Text>
-                        </Link>
+                        <span className="wk-q-title">
+                          <EntityIcon
+                            kind="conversation"
+                            name={row.conversation}
+                            originator={row.pipeline ? { kind: 'pipeline', name: row.pipeline } : undefined}
+                          />
+                          <Link
+                            className="wk-q-link wk-q-clip"
+                            to={`/conversations/${row.conversation}`}
+                            title={plain(row.title || row.conversation)}
+                          >
+                            <Text>{row.title || row.conversation}</Text>
+                          </Link>
+                        </span>
                         {row.pipeline && (
                           <small className="wk-q-sub">
                             <PipelineMention name={row.pipeline} />

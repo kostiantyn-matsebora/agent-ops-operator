@@ -8,7 +8,7 @@ import { Empty, ErrorState, Loading } from '../components/States'
 import { Crumbs } from '../components/Crumbs'
 import { STUCK, queueAge, useQueuesPage, workQueueTitle } from '../../../model/queues'
 import { PlainText } from '../components/Text'
-import { EntityName } from '../components/Entity'
+import { EntityIcon, EntityName } from '../components/Entity'
 import type { StuckReason } from '../../../api/types'
 
 // The view that separates "queued" from "stalled".
@@ -78,9 +78,16 @@ export function QueuesPage() {
                         {data.work.map((row) => (
                           <Tr key={row.conversation}>
                             <Td dataLabel="Conversation">
-                              <Link to={`/conversations/${row.conversation}`}>
-                                <PlainText>{row.title || row.conversation}</PlainText>
-                              </Link>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                <EntityIcon
+                                  kind="conversation"
+                                  name={row.conversation}
+                                  originator={row.pipeline ? { kind: 'pipeline', name: row.pipeline } : undefined}
+                                />
+                                <Link to={`/conversations/${row.conversation}`}>
+                                  <PlainText>{row.title || row.conversation}</PlainText>
+                                </Link>
+                              </span>
                               {row.pipeline && (
                                 <div>
                                   <small>

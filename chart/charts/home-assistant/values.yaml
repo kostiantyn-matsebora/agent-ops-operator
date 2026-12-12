@@ -87,8 +87,9 @@ logsAdapter:
   # SignalAdapter CR name — also the ROUTING KEY: SignalSources select this
   # implementation with spec.adapter: <name>.
   name: home-assistant
-  # Display only — see kubernetes's `pipelines.observe.icon`.
-  icon: aops:home
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:home-assistant-signal
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-ha
     # 0.4.3: an unreadable system log now fails OPEN — a record still failing
@@ -105,8 +106,9 @@ logsAdapter:
     create: true
     # SignalSource CR name — name it in a pipeline's signalSources.
     name: ha-logs
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:home
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-logs
     # Secret holding the adapter's token. Empty = homeAssistant.credentials
     # .ingestSecret, then .operatorSecret. It must belong to an ADMIN user:
     # Home Assistant's event subscription is admin-only.
@@ -295,8 +297,9 @@ mcp:
   enabled: true
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: ha-api
-  # Display only — see kubernetes's `pipelines.observe.icon`.
-  icon: aops:home
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:ha-api
   # The MCP endpoint. Empty = derived from homeAssistant.endpoint, which is
   # where the built-in integration serves.
   url: ""
@@ -352,8 +355,9 @@ mcp:
   toolsets:
     observe:
       name: ha-observability
-      # Display only — see kubernetes's `pipelines.observe.icon`.
-      icon: aops:observe
+      # Its own identity (entity-icons D-8) — see kubernetes's
+      # `pipelines.observe.icon`.
+      icon: aops:ha-observability
       tools:
         # Home Assistant before 2026.9
         - "mcp__homeassistant__GetLiveContext"
@@ -379,8 +383,9 @@ mcp:
       # them IS that agent's job.
       enabled: true
       name: ha-actions
-      # Display only — see kubernetes's `pipelines.observe.icon`.
-      icon: aops:operate
+      # Its own identity (entity-icons D-8) — see kubernetes's
+      # `pipelines.observe.icon`.
+      icon: aops:ha-actions
       tools:
         # Home Assistant before 2026.9
         - "mcp__homeassistant__HassTurnOn"
@@ -438,8 +443,9 @@ adminMcp:
   enabled: false
   # MCPConfig CR name (what the ops Pipeline puts in mcpConfigs.refs).
   name: ha-admin-api
-  # Display only — see kubernetes's `pipelines.observe.icon`.
-  icon: aops:home
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:ha-admin-api
   # The endpoint. Empty = the deployed server below. Set it to use your own —
   # for a HACS component that is your Home Assistant's own URL and its MCP path.
   url: ""
@@ -457,8 +463,9 @@ adminMcp:
   # Verified against ha-mcp 8.3.0: 78 tools, of which these 62 ship.
   toolset:
     name: ha-admin
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:operate
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-admin-toolset
     tools:
       - "mcp__homeassistant_admin__ha_bulk_control"
       - "mcp__homeassistant_admin__ha_call_event"
@@ -611,8 +618,9 @@ profiles:
     # configured — a profile with no way to reach the house is furniture.
     enabled: true
     name: ha-user
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:agent-profile
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-user
     # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
     # output-format specification — the block grammar, the fold, the markdown
     # subset and a default section set — so a long answer opens with its
@@ -670,8 +678,9 @@ profiles:
     # with a token that cannot reconfigure one fails every task it is given.
     enabled: true
     name: ha-operator
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:agent-profile
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-operator
     # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
     # output-format specification — the block grammar, the fold, the markdown
     # subset and a default section set — so a long answer opens with its
@@ -793,8 +802,9 @@ pipelines:
     # The user-facing route. Claims the chat sources below, so an unaddressed
     # message on those surfaces reaches ha-user.
     name: ha-control
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:home
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-control
     # Read under `global.agentops.wiringMode: coordinator` by the chart-rendered
     # Coordinator's own coordinating agent. It states what this agent IS and
     # CAN DO, what it cannot, and what to hand it — so a person's instruction
@@ -821,7 +831,9 @@ pipelines:
     # house, so it is the one that gets to look things up on the open internet
     # too. ha-control stays scoped to the house and does not gain it.
     name: ha-ops
-    icon: aops:operate
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:ha-ops
     # See control.description above — same purpose, coordinator mode only.
     description: >-
       The Home Assistant repair engineer, with the REST API and the operator

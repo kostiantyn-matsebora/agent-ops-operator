@@ -164,7 +164,7 @@ function entryFor(m: Message, speaker: ReturnType<typeof speakerOf>, p: Pick<Thr
     case 'signal':
       return <SignalCard message={m} conversation={p.conversation} last={last} />
     case 'agent':
-      return <Reply message={m} members={p.invoked.get(m.id)} details={p.runDetails.get(m.id)} last={last} />
+      return <Reply message={m} members={p.invoked.get(m.id)} details={p.runDetails.get(m.id)} last={last} conversation={p.conversation} />
     case 'notice':
       return <Notice message={m} />
     default:
@@ -418,6 +418,25 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
           </div>
         )}
       </div>
+      {(c.source || c.coordinator || c.profile) && (
+        <div className="wk-th-origin" data-testid="thread-origin">
+          {c.source && (
+            <span className="wk-chip quiet" data-testid="thread-origin-source">
+              <EntityName kind="signalsource" name={c.source} />
+            </span>
+          )}
+          {c.coordinator && (
+            <span className="wk-chip quiet" data-testid="thread-origin-coordinator">
+              <EntityName kind="coordinator" name={c.coordinator} />
+            </span>
+          )}
+          {c.profile && (
+            <span className="wk-chip quiet" data-testid="thread-origin-profile">
+              <EntityName kind="agentprofile" name={c.profile} />
+            </span>
+          )}
+        </div>
+      )}
       {c.brief && <p className="wk-brief">{c.brief}</p>}
       {p.activityGap && tab === 'conversation' && (
         <div className="wk-gap-notice" data-testid="activity-gap">

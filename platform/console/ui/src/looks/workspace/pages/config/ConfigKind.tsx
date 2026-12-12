@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { InventoryRow } from '../../../../api/types'
 import {
-  CHIP_COLUMNS, STATUS_COLUMNS, chipParts, columnsFor, kindTable, truncateCell, useConfigInventory,
+  adapterColumnKind, CHIP_COLUMNS, CHIP_COLUMN_KIND, REFERENCE_COLUMN_KIND, STATUS_COLUMNS,
+  chipParts, columnsFor, kindTable, truncateCell, useConfigInventory,
 } from '../../../../model/config'
 import { FILTER_ALL, SIGNAL_PHASES, signalPhaseStatus } from '../../../../model/signals'
 import { Crumbs, Dash, Empty, ConditionChips, EntityName, KeyValueChips, KindGlyph, PageState, Pill, Plain, TableWrap, age } from './parts'
@@ -13,7 +14,7 @@ export function SignalPhasePill({ phase }: Readonly<{ phase?: string }>) {
   return <Pill tone={t}>{phase}</Pill>
 }
 
-function ColumnValue({ name, value }: Readonly<{ name: string; value?: string }>) {
+function ColumnValue({ name, value, tableKind }: Readonly<{ name: string; value?: string; tableKind: string }>) {
   if (!value) return <Dash />
   if (name === 'phase' && SIGNAL_PHASES.has(value)) return <SignalPhasePill phase={value} />
   if (STATUS_COLUMNS.has(name)) {
@@ -23,17 +24,20 @@ function ColumnValue({ name, value }: Readonly<{ name: string; value?: string }>
       </Pill>
     )
   }
+  const chipKind = CHIP_COLUMN_KIND[name]
   if (CHIP_COLUMNS.has(name)) {
     return (
       <span className="wk-cfg-chips">
         {chipParts(value).map((p) => (
           <span key={p} className="wk-cfg-kvchip blue" title={p}>
-            <Plain>{p}</Plain>
+            {chipKind ? <EntityName kind={chipKind} name={p} /> : <Plain>{p}</Plain>}
           </span>
         ))}
       </span>
     )
   }
+  const refKind = name === 'adapter' ? adapterColumnKind(tableKind) : REFERENCE_COLUMN_KIND[name]
+  if (refKind) return <EntityName kind={refKind} name={value} />
   return (
     <span title={value.length > 34 ? value : undefined}>
       <Plain>{truncateCell(value)}</Plain>
@@ -83,7 +87,7 @@ export function ConfigKindPage() {
 
   return (
     <main className="wk-pane wk-page wk-cfg" aria-label={`Configuration: ${kind}`}>
-      <Crumbs items={[{ label: 'Configuration', to: '/config' }, { label: kind }]} />
+      <Crumbs items={[{ label: 'Configuration', to: '/config' }, { label: kind, kind }]} />
       <h1 className="wk-cfg-title">
         <KindGlyph kind={kind} size={22} />
         {kind}
@@ -123,7 +127,7 @@ export function ConfigKindPage() {
                     </td>
                     {cols.map((c) => (
                       <td key={c}>
-                        <ColumnValue name={c} value={row.columns?.[c]} />
+                        <ColumnValue name={c} value={row.columns?.[c]} tableKind={kind} />
                       </td>
                     ))}
                     <td><ConditionChips conditions={row.conditions} /></td>

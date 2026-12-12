@@ -8,8 +8,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useState, type ReactNode } from 'react'
 import { Empty, ErrorState, Loading } from '../components/States'
 import {
-  CHIP_COLUMNS, STATUS_COLUMNS, columnsFor, useConfigDetail, useConfigInventory,
-  useConfigKinds,
+  adapterColumnKind, CHIP_COLUMNS, CHIP_COLUMN_KIND, REFERENCE_COLUMN_KIND, STATUS_COLUMNS,
+  columnsFor, useConfigDetail, useConfigInventory, useConfigKinds,
 } from '../../../model/config'
 import { PlainText } from '../components/Text'
 import { Crumbs } from '../components/Crumbs'
@@ -75,7 +75,7 @@ function KindGlyph({ kind, size = 18 }: { kind: string; size?: number }) {
   return <EntityIcon kind={kind} size={`${size}px`} />
 }
 
-function ColumnValue({ name, value }: { name: string; value?: string }) {
+function ColumnValue({ name, value, tableKind }: { name: string; value?: string; tableKind: string }) {
   if (!value) return <small>—</small>
   if (name === 'phase' && SIGNAL_PHASES.has(value)) {
     return <SignalPhaseLabel phase={value} />
@@ -87,18 +87,21 @@ function ColumnValue({ name, value }: { name: string; value?: string }) {
       </Label>
     )
   }
+  const chipKind = CHIP_COLUMN_KIND[name]
   if (CHIP_COLUMNS.has(name)) {
     const parts = value.split(',').map((v) => v.trim()).filter(Boolean)
     return (
       <LabelGroup numLabels={4}>
         {parts.map((p) => (
           <Label key={p} isCompact color="blue" textMaxWidth="16ch">
-            <PlainText>{p}</PlainText>
+            {chipKind ? <EntityName kind={chipKind} name={p} /> : <PlainText>{p}</PlainText>}
           </Label>
         ))}
       </LabelGroup>
     )
   }
+  const refKind = name === 'adapter' ? adapterColumnKind(tableKind) : REFERENCE_COLUMN_KIND[name]
+  if (refKind) return <EntityName kind={refKind} name={value} />
   return (
     <Tooltip content={<PlainText>{value}</PlainText>}>
       <span>
@@ -189,7 +192,7 @@ export function ConfigKindPage() {
                       </Td>
                       {cols.map((c) => (
                         <Td key={c} dataLabel={c}>
-                          <ColumnValue name={c} value={row.columns?.[c]} />
+                          <ColumnValue name={c} value={row.columns?.[c]} tableKind={kind} />
                         </Td>
                       ))}
                       <Td dataLabel="Status">
@@ -408,7 +411,9 @@ function ResolvedCard({ detail }: { detail: NonNullable<ReturnType<typeof useCon
             <DescriptionListGroup>
               <DescriptionListTerm>Runtime</DescriptionListTerm>
               <DescriptionListDescription>
-                <PlainText>{detail.resolved.runtime}</PlainText>
+                {detail.resolved.runtime
+                  ? <EntityName kind="agentruntimes" name={detail.resolved.runtime} />
+                  : <small>—</small>}
               </DescriptionListDescription>
             </DescriptionListGroup>
             <DescriptionListGroup>

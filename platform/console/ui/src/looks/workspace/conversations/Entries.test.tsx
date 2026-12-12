@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -11,13 +11,18 @@ import { RUN_DETAILS_TESTID } from './RunDetails'
 
 const exchange = vi.hoisted(() => ({ value: { isLoading: false, error: undefined as unknown, loaded: true, conversation: {}, task: { text: 'check the disk' }, result: { text: 'disk is fine' } } }))
 vi.mock('../../../model/thread', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../model/thread')>()), useMemberExchange: () => exchange.value }))
-// A signal card's source now draws an EntityIcon, which resolves through
-// `useEntityIcon()` — stub the vocabulary fetch it reads.
-vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
+// A signal card's source, a reply's agent and an invoked member now draw an
+// EntityIcon, which resolves through `useEntityIcon()` — stub the vocabulary
+// fetch it reads. A mutable ref lets one test declare an icon the kind
+// default would never produce, to prove the NAME reached the lookup.
+const vocabulary = vi.hoisted(() => ({ value: { icons: {} as Record<string, string> } }))
+vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: vocabulary.value }) }))
 
 const msg = (over: Partial<Message>): Message => ({ id: 'm1', thread: 't', kind: 'agent', text: '', at: '2025-06-11T09:39:00Z', ...over })
 const ev = (kind: string, ts: string): ActivityEvent => ({ cursor: ts, ts, kind, runId: 'run-1', status: 'ok' } as ActivityEvent)
 const wrap = (node: React.ReactNode) => render(<MemoryRouter>{node}</MemoryRouter>)
+
+afterEach(() => { vocabulary.value = { icons: {} } })
 
 describe('a signal card', () => {
   it.each(SEVERITIES)('draws severity %s as an icon, never a chip', (severity) => {
@@ -45,6 +50,44 @@ describe('a signal card', () => {
     expect(screen.getByText('node-events', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText('warning', { selector: 'dd' })).toBeInTheDocument()
     expect(screen.getByText('{"node":"n1"}')).toBeInTheDocument()
+  })
+
+  it("draws the signal's source icon as the avatar's own glyph, severity still its own corner badge", () => {
+    wrap(<SignalCard message={msg({ kind: 'signal', text: 'Disk is full.', severity: 'critical' })} conversation={{ source: 'node-events' }} />)
+    const card = screen.getByTestId(TESTID.message)
+    const avatarIcon = within(card).getByTestId(TESTID.signalSourceIcon)
+    expect(avatarIcon.querySelector('svg path')).not.toBeNull()
+    // The severity glyph is unchanged — its own element, still reachable by role.
+    expect(within(card).getByRole('img', { name: 'critical signal' })).toHaveAttribute('data-icon', 'critical')
+  })
+
+  it('shows the source icon even with no severity, never a plain bell', () => {
+    wrap(<SignalCard message={msg({ kind: 'signal', text: 'Something happened.' })} conversation={{ source: 'node-events' }} />)
+    const card = screen.getByTestId(TESTID.message)
+    expect(within(card).getByTestId(TESTID.signalSourceIcon).querySelector('svg path')).not.toBeNull()
+    expect(card.querySelector('[data-icon="bell"]')).toBeNull()
+  })
+
+  it("resolves the NAMED source's own declared icon, not merely the signalsource kind default", () => {
+    vocabulary.value = { icons: { 'signalsources/node-events': 'aops:agent-runtime' } }
+    const named = wrap(<SignalCard message={msg({ kind: 'signal', text: 'Disk is full.' })} conversation={{ source: 'node-events' }} />)
+    const namedPath = named.container.querySelector(`[data-testid="${TESTID.signalSourceIcon}"] svg path`)?.getAttribute('d')
+    named.unmount()
+    const bare = wrap(<SignalCard message={msg({ kind: 'signal', text: 'Disk is full.' })} />)
+    const barePath = bare.container.querySelector(`[data-testid="${TESTID.signalSourceIcon}"] svg path`)?.getAttribute('d')
+    expect(namedPath).toBeTruthy()
+    expect(namedPath).not.toBe(barePath)
+  })
+
+  it("names the resolved source icon in the footer too, by the conversation's actual source", () => {
+    vocabulary.value = { icons: { 'signalsources/node-events': 'aops:agent-runtime' } }
+    const declared = wrap(<SignalCard message={msg({ kind: 'signal', text: 'Disk is full.' })} conversation={{ source: 'node-events' }} />)
+    const declaredPath = declared.container.querySelector(`[data-testid="${TESTID.message}"] small svg path`)?.getAttribute('d')
+    declared.unmount()
+    const undeclared = wrap(<SignalCard message={msg({ kind: 'signal', text: 'Disk is full.' })} conversation={{ source: 'other-source' }} />)
+    const undeclaredPath = undeclared.container.querySelector(`[data-testid="${TESTID.message}"] small svg path`)?.getAttribute('d')
+    expect(declaredPath).toBeTruthy()
+    expect(declaredPath).not.toBe(undeclaredPath)
   })
 })
 
@@ -81,6 +124,25 @@ describe('an agent reply', () => {
     // The fold is closed too.
     expect(screen.getByText('Details (2 lines)')).toBeInTheDocument()
     expect(screen.queryByText('line one')).toBeNull()
+  })
+
+  it("draws the invoked member's own resolved icon, inherited from its pipeline", () => {
+    wrap(<Reply message={REPLY} members={[{ ...member, pipeline: 'triage-pipeline' }]} details={details} />)
+    const invoked = screen.getByTestId(INVOKED_TESTID('root-triage'))
+    expect(invoked.querySelector('svg path')).not.toBeNull()
+  })
+
+  it("draws the agent's own resolved icon from the conversation's profile, not the plain bot glyph", () => {
+    wrap(<Reply message={REPLY} conversation={{ profile: 'ops-agent' }} />)
+    const article = screen.getByTestId(TESTID.message)
+    expect(article.querySelector('.wk-av.agent [data-icon="bot"]')).toBeNull()
+    expect(article.querySelector('.wk-av.agent svg.wk-cfg-icon')).not.toBeNull()
+  })
+
+  it('falls back to the plain bot glyph with no conversation in scope at all (the general feed)', () => {
+    wrap(<Reply message={REPLY} />)
+    const article = screen.getByTestId(TESTID.message)
+    expect(article.querySelector('.wk-av.agent [data-icon="bot"]')).not.toBeNull()
   })
 
   it('expands an Invoked row to the task sent and the answer, as classic did', async () => {

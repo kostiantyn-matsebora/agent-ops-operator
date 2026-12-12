@@ -6,6 +6,7 @@ import { rowSnippet, rowStatus, rowTag, rowTitle, rowUnread, waitingSnippet, typ
 import { testid } from '../../../model/testids'
 import type { TreeRow } from '../../../model/tree'
 import { Chevron, Icon } from '../icons'
+import { EntityIcon } from '../pages/config/parts'
 import { ago } from '../format'
 import { prefersReducedMotion } from '../motion'
 
@@ -186,6 +187,13 @@ export function Row({
   const member = tree.depth > 0 || Boolean(row.causedBy)
   const snippet = status === 'waiting' ? waitingSnippet(tree.activeEntries, tree.membersActive) : rowSnippet(row)
   const attribution = row.causedBy ? `via ${row.causedBy.entry}` : row.coordinator || row.pipeline || row.profile
+  // The icon belongs only to the coordinator/pipeline/profile form of
+  // `attribution` — the `via <entry>` form names a causing conversation's
+  // own invocation entry, not an entity this row can resolve an icon for.
+  const attributionKind = row.causedBy ? undefined
+    : row.coordinator ? 'coordinator'
+      : row.pipeline ? 'pipeline'
+        : row.profile ? 'agentprofile' : undefined
   const third = [attribution, tree.memberCount > 0 && folded !== undefined ? `${tree.memberCount} members` : '']
     .filter(Boolean)
     .join(' · ')
@@ -255,7 +263,10 @@ export function Row({
       <div className="txt">
         <span className="name">{title}</span>
         <span className={`l2${row.errored && !row.presence ? ' err' : ''}`}>{snippet || '\u00a0'}</span>
-        <span className="l3">{third || '\u00a0'}</span>
+        <span className="l3">
+          {attributionKind && attribution && <EntityIcon kind={attributionKind} name={attribution} size="0.85em" />}
+          {third || '\u00a0'}
+        </span>
         <span className="lc" aria-hidden="true">
           {segments?.map((s, i) => <s key={i} className={s || undefined} />)}
         </span>

@@ -128,6 +128,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
           <ViewButton id="yaml" active={view === 'yaml'} onClick={() => setView('yaml')}>YAML</ViewButton>
           {view !== 'transcript' && <ViewButton active onClick={() => setView('transcript')}>Back to transcript</ViewButton>}
         </div>
+        <ConversationAttribution conversation={c} />
         {c.brief && (
           <p style={{ color: 'var(--ao-text-subtle)', margin: 0, fontSize: '0.9em' }}>
             <PlainText>{c.brief}</PlainText>
@@ -177,6 +178,42 @@ function ViewButton({ id, active, onClick, children }: Readonly<{ id?: string; a
 }
 
 /**
+ * The conversation's own attribution — Source, Coordinator, Profile — each a
+ * small icon+name chip, shown only when the field is a non-empty string
+ * (`ConversationSummary`'s own fields, never guessed). No Runtime chip:
+ * `ConversationDetail` (api/types.ts) carries no `resolved` field at all —
+ * `ResolvedCapabilities`/`Detail.resolved` is populated only for a KIND
+ * page's own detail fetch (Pipeline, Coordinator, …), never wired into a
+ * conversation's — so there is nothing here to look up without fabricating
+ * one. Added back once the conversation detail endpoint resolves it.
+ */
+function ConversationAttribution({ conversation: c }: Readonly<{ conversation: ConversationSummary }>) {
+  if (!c.source && !c.coordinator && !c.profile) return null
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: '0.8em', color: 'var(--ao-text-subtle)' }}>
+      {c.source && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="signalsource" name={c.source} />
+          <PlainText>{c.source}</PlainText>
+        </span>
+      )}
+      {c.coordinator && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="coordinator" name={c.coordinator} />
+          <PlainText>{c.coordinator}</PlainText>
+        </span>
+      )}
+      {c.profile && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="agentprofile" name={c.profile} />
+          <PlainText>{c.profile}</PlainText>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
  * The parent chain, the uncaused root through every parent ABOVE this
  * conversation (console-conversation-tree). There is no "incident" entity in
  * this domain — the leading label names the Coordinator the chain belongs
@@ -188,7 +225,7 @@ function MemberCrumb({ conversation }: Readonly<{ conversation: ConversationSumm
   const { coordinator: coordinatorName, ancestors } = useMemberChain(conversation)
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.85em', color: 'var(--ao-text-subtle)' }}>
-      <Icon icon="aops:agent" />
+      {coordinatorName ? <EntityIcon kind="coordinator" name={coordinatorName} /> : <Icon icon="aops:agent" />}
       {coordinatorName && (
         <strong style={{ color: 'var(--ao-accent)' }}>
           <PlainText>{coordinatorName}</PlainText>
@@ -239,7 +276,11 @@ function MemberInvocation({ member }: Readonly<{ member: ConversationSummary }>)
       onToggle={(e) => setExpanded((e.target as HTMLDetailsElement).open)}
     >
       <summary data-testid={TESTID.memberInvocationToggle} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Icon icon="aops:agent" />
+        <EntityIcon
+          kind="conversation"
+          name={member.name}
+          originator={member.coordinator ? { kind: 'coordinator', name: member.coordinator } : { kind: 'pipeline', name: member.pipeline }}
+        />
         <span>
           {'↳ invoked '}
           <strong><PlainText>{entry}</PlainText></strong>
@@ -522,6 +563,7 @@ function ConversationThread({
         readAt={detail.conversation.readAt}
         pipelineIcon={pipelineIcon}
         pipelineName={detail.conversation.pipeline}
+        source={detail.conversation.source}
         extraItems={extraItems}
         onChoiceSelect={canWrite ? insertIntoComposer : undefined}
       />

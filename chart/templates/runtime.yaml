@@ -33,5 +33,9 @@ still select it by that name, and this copy is what a route naming none gets. */
 {{- $copy := deepCopy $pick }}
 {{- $_ := set $copy "name" "default" }}
 {{- $_ := set $copy "defaultOf" $pick.name }}
+{{- /* Its own identity (entity-icons D-8): without this the copy would
+inherit the picked runtime's icon verbatim, and "default" and, say, "claude"
+would be two distinct shipped objects drawing the same icon. */ -}}
+{{- $_ := set $copy "icon" "aops:default-runtime" }}
 {{- include "agentops.renderRuntime" (dict "root" $ "entry" $copy) }}
 {{- end }}
