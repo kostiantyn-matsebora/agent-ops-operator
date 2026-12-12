@@ -85,6 +85,12 @@ describe('ConfigPage', () => {
     expect(screen.getByText('not synced yet')).toBeInTheDocument()
   })
 
+  it('draws the kind default icon beside each kind on the index', () => {
+    at('/config', '/config', <ConfigPage />)
+    const link = screen.getByRole('link', { name: /Pipelines/ })
+    expect(link.querySelector('svg')).not.toBeNull()
+  })
+
   it('shows loading and error states', () => {
     kinds.mockReturnValue({ isLoading: true, error: undefined })
     const { unmount } = at('/config', '/config', <ConfigPage />)
