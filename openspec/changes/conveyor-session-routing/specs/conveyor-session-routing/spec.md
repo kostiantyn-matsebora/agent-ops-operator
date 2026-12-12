@@ -1,0 +1,107 @@
+## Purpose
+
+How a command reaches the remote session that holds a change's context. It owns the record binding a change to its sessions, the delivery of a command to one, the reading of liveness, and what happens when a session is gone.
+
+## ADDED Requirements
+
+### Requirement: Every remote session is bound to its change on GitHub
+
+When a session is started for a change, the conveyor SHALL record a binding on the change's tracking issue. The binding SHALL carry the session's id, its station (`implement`, `test` or `archive`), when it started and which pull request it works on, once that exists.
+
+The binding SHALL live on GitHub, so that any workflow run on any runner can read it. It SHALL NOT live in a workflow's memory, a runner's disk or a session's own state.
+
+A binding SHALL be written by the workflow that fired the session and by nothing else. A session SHALL NOT write or alter its own binding.
+
+One change MAY hold one binding per station at a time. Starting a new session for a station SHALL replace that station's binding and keep the old one readable as history.
+
+#### Scenario: A session is fired
+
+- **WHEN** the workflow fires a session for the implement station of a change
+- **THEN** the tracking issue carries one binding naming that session, the `implement` station and the start time
+
+#### Scenario: A station is fired again
+
+- **WHEN** a session is fired for a station that already has a binding
+- **THEN** the station's binding names the new session and the previous one stays readable as history
+
+#### Scenario: A session tries to write its own binding
+
+- **WHEN** a session posts text shaped like a binding
+- **THEN** it is not read as one, since only the workflow's own record is trusted
+
+### Requirement: A command is delivered to the live session of its station
+
+A command that needs a model SHALL be delivered to the bound session of the station it belongs to, when that session is alive. It SHALL NOT start a new session in that case.
+
+| Command | Station it reaches |
+|---|---|
+| fix, keep-going on the fixing loop | implement |
+| test, keep-going on the testing loop | test |
+| archive | archive |
+
+The delivered message SHALL carry the command, the pull request and the head it concerns, and who gave it. When the command came as a comment, the message SHALL also carry that person's context, marked as their words. It SHALL NOT carry a credential.
+
+Delivery SHALL be authorized exactly as the command is. A command that would be refused as a label or a comment is refused here, before anything is sent.
+
+#### Scenario: A fix command with a live implement session
+
+- **WHEN** a writer gives the fix command and the change's implement session is alive
+- **THEN** one message naming the command, the pull request and the head is posted to that session and no new session starts
+
+#### Scenario: A command from somebody without write access
+
+- **WHEN** a person without write access gives a command
+- **THEN** nothing is delivered and a comment says who may give it
+
+#### Scenario: Context from a comment is delivered
+
+- **WHEN** a writer comments a command with context and the session is alive
+- **THEN** the message carries the context, marked as that writer's words
+
+#### Scenario: A message never carries a credential
+
+- **WHEN** a message is built for a session
+- **THEN** it contains no token, key or secret value
+
+### Requirement: Liveness is read, and a gone session is never assumed alive
+
+Before delivering, the conveyor SHALL determine whether the bound session is alive. A session whose liveness cannot be determined SHALL be treated as gone.
+
+A delivery that the platform refuses or that reports no such session SHALL mark that station's binding gone.
+
+#### Scenario: The session has ended
+
+- **WHEN** the bound session no longer exists
+- **THEN** the binding is marked gone and the command takes the fallback
+
+#### Scenario: Liveness cannot be read
+
+- **WHEN** the platform does not answer
+- **THEN** the session is treated as gone and the comment on the change says delivery was not attempted
+
+### Requirement: A command with no live session falls back and says so
+
+When no live session is bound to the station, the command SHALL take the path it took before this capability. The fixing loop SHALL run its own fixer, and a station that needs a session SHALL start a new one.
+
+One comment on the change SHALL say that the command went to a new session or the fixer, and why.
+
+A fallback SHALL NOT be silent, and a command SHALL NOT be dropped.
+
+#### Scenario: The implement session is gone
+
+- **WHEN** a writer gives the fix command and the implement session is gone
+- **THEN** the fixing loop runs as before and one comment says no live session was found
+
+#### Scenario: Nothing was ever started remotely
+
+- **WHEN** a change was implemented on a workstation and a writer gives the fix command
+- **THEN** the fixing loop runs as before and no delivery is attempted
+
+### Requirement: Delivery uses a credential a session never holds
+
+The credential that posts into a session SHALL be a repository secret read by the delivery step only. A session, a model step or a step that runs code from the pull request SHALL NOT see it.
+
+#### Scenario: A model step runs in the same job
+
+- **WHEN** a job runs both the delivery and a model step
+- **THEN** the credential is present for the delivery step alone
