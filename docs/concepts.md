@@ -807,6 +807,7 @@ The built-in `aops:` set is this closed list. Every drawing surface that draws
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. The spec's own closed list names every one |
 
 #### Kind defaults
 

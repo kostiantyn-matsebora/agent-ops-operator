@@ -678,6 +678,24 @@ func TestBuiltinEmojiCoversTheClosedNameList(t *testing.T) {
 		"agent", "system", "workload",
 		// Generic, for chart objects.
 		"schedule", "webhook", "events", "send", "pulse", "search", "terminal", "tools",
+		// Chart object identities (entity-icons D-8) — one per chart-rendered
+		// object that would otherwise share an icon with another.
+		"agentops-edit", "agentops-observe", "alert-investigate",
+		"alert-investigator-profile", "alert-source", "alertmanager", "claude-runtime",
+		"cluster-events", "console-adapter", "console-channel", "console-signal",
+		"console-source", "coordinate-config", "coordinator-profile",
+		"coordinator-root", "default-runtime", "ha-actions", "ha-admin-api",
+		"ha-admin-toolset", "ha-api", "ha-control", "ha-logs", "ha-observability",
+		"ha-operator", "ha-ops", "ha-user", "home-assistant-signal",
+		"k8s-admin-toolset", "k8s-api", "k8s-engineer", "k8s-events",
+		"k8s-observability", "k8s-observe", "k8s-operate", "pi-runtime",
+		"prometheus-api", "prometheus-observability", "pulse-admin-toolset",
+		"pulse-observability", "pulse-observer-capability", "pulse-observer-mcp",
+		"pulse-observer-profile", "pulse-operator-capability", "pulse-operator-mcp",
+		"pulse-operator-profile", "pulse-signal", "pulse-alerts", "reaper-capability",
+		"reaper-cron", "reaper-profile", "reaper-sweep", "telegram-adapter",
+		"telegram-channel", "telegram-signal", "telegram-source",
+		"k8s-observe-pipeline",
 	}
 	for _, name := range names {
 		emoji, ok := builtinEmoji[name]

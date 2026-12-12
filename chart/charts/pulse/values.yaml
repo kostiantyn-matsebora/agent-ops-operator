@@ -35,8 +35,9 @@ signal:
   # SignalAdapter CR name — also the ROUTING KEY: a SignalSource selects this
   # implementation with spec.adapter: <name>.
   name: pulse
-  # Display only — see kubernetes's `pipelines.observe.icon`.
-  icon: aops:pulse
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:pulse-signal
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-pulse
     # 0.2.0 is BREAKING: the default correlationStrategy folds in the alert's
@@ -118,8 +119,9 @@ signal:
     # SignalSource CR name, and the {source} segment of the webhook URL
     # (http://agentops-signal-pulse.<ns>.svc:8080/webhook/<name>).
     name: pulse-alerts
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:pulse
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-alerts
     # Pulse's own base URL, e.g. https://pulse.example.org. Rides
     # spec.config.baseUrl — one of the three flat config fields this source
     # carries, with webhookUrl and webhookHeaders below (design.md Decision 1),
@@ -208,8 +210,9 @@ profiles:
   observer:
     enabled: true
     name: pulse-observer
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:agent-profile
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-observer-profile
     # The agent's OUTPUT CONTRACT. REQUIRED on the CR, with no default: both
     # candidate defaults are wrong, so the author declares it.
     outputFormat: blocks
@@ -247,8 +250,9 @@ profiles:
   operator:
     enabled: true
     name: pulse-operator
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:agent-profile
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-operator-profile
     outputFormat: blocks
     systemPrompt: |
       You are the Pulse operator-state agent for a Community-edition install of
@@ -306,8 +310,9 @@ mcp:
     # MCPConfig CR name (what a Pipeline/AgentCapability puts in
     # mcpConfigs.refs).
     name: pulse-observer-mcp
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:pulse
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-observer-mcp
     # Optional header passthrough. Empty = an Authorization header sourced
     # from the `authorization` key of the credential below.
     headers: []
@@ -320,8 +325,9 @@ mcp:
     toolset:
       # MCPToolset CR name.
       name: pulse-observability
-      # Display only — see kubernetes's `pipelines.observe.icon`.
-      icon: aops:observe
+      # Its own identity (entity-icons D-8) — see kubernetes's
+      # `pipelines.observe.icon`.
+      icon: aops:pulse-observability
       # ENUMERATED, never `mcp__pulse__*` — see the bundle-level note above.
       tools:
         - "mcp__pulse__get_resources"
@@ -331,8 +337,9 @@ mcp:
   operator:
     enabled: true
     name: pulse-operator-mcp
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:pulse
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-operator-mcp
     headers: []
     # A Pulse API token scoped to monitoring:read+monitoring:write (or
     # whatever Pulse's scope_only policy names for the operator-state
@@ -343,8 +350,9 @@ mcp:
       token: ""
     toolset:
       name: pulse-admin
-      # Display only — see kubernetes's `pipelines.observe.icon`.
-      icon: aops:operate
+      # Its own identity (entity-icons D-8) — see kubernetes's
+      # `pipelines.observe.icon`.
+      icon: aops:pulse-admin-toolset
       tools:
         - "mcp__pulse__set_maintenance_window"
         - "mcp__pulse__set_criticality_tag"
@@ -405,8 +413,9 @@ pipelines:
     # Independently toggleable: set false to ship the admin route alone.
     enabled: true
     name: pulse-observer
-    # Display only — see kubernetes's `pipelines.observe.icon`.
-    icon: aops:observe
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-observer-capability
     # Read under `global.agentops.wiringMode: coordinator` by the
     # chart-rendered Coordinator's own coordinating agent. States what this
     # agent IS and CAN DO, so a person's question matches it as readily as an
@@ -424,7 +433,9 @@ pipelines:
   operator:
     enabled: true
     name: pulse-operator
-    icon: aops:operate
+    # Its own identity (entity-icons D-8) — see kubernetes's
+    # `pipelines.observe.icon`.
+    icon: aops:pulse-operator-capability
     description: >-
       The Pulse operator-state agent (rcourtman/pulse). Investigates the same
       way pulse-observer does, and can additionally record a maintenance

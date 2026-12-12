@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@patternfly/react-core'
 import { Empty } from '../../components/States'
 import { Icon } from '../../components/Icon'
+import { EntityIcon } from '../../components/Entity'
 import { PlainText } from '../../components/Text'
 import { Markdown } from '../../components/Markdown'
 import { Blocks, Fold, agentText } from '../../components/Blocks'
@@ -74,7 +75,17 @@ function SeverityTag({ severity }: Readonly<{ severity: string }>) {
   )
 }
 
-function Avatar({ kind, icon }: Readonly<{ kind: string; icon?: string }>) {
+/**
+ * A signal's avatar draws its SOURCE's own resolved icon — the SignalSource
+ * CR that opened the conversation — rather than the generic `aops:alert`
+ * glyph every signal drew before (QA finding: the glyph never distinguished
+ * one source's signal from another's). The severity tint/border stays the
+ * surrounding chrome either way; only which glyph sits inside it changes.
+ * Falls back to the generic glyph when the conversation carries no `source`
+ * at all (a channel-started conversation, or one older than the manager
+ * recording it — `ConversationRow.tsx`'s own comment on the same field).
+ */
+function Avatar({ kind, icon, source }: Readonly<{ kind: string; icon?: string; source?: string }>) {
   const style = speakerStyle(kind)
   return (
     <span
@@ -84,7 +95,11 @@ function Avatar({ kind, icon }: Readonly<{ kind: string; icon?: string }>) {
         borderRadius: '50%', color: style.tint, background: 'var(--ao-surface-alt)', border: `1px solid ${style.tint}`,
       }}
     >
-      <Icon icon={kind === 'agent' ? icon || style.icon : style.icon} fallback={style.icon} size="1.1em" />
+      {kind === 'signal' && source ? (
+        <EntityIcon kind="signalsource" name={source} size="1.1em" />
+      ) : (
+        <Icon icon={kind === 'agent' ? icon || style.icon : style.icon} fallback={style.icon} size="1.1em" />
+      )}
     </span>
   )
 }
@@ -179,6 +194,8 @@ export interface TimelineProps {
   readAt?: string
   pipelineIcon?: string
   pipelineName?: string
+  /** The conversation's `source` — the SignalSource that opened it, if any — so a signal message's avatar can draw that source's own resolved icon rather than the generic alert glyph. */
+  source?: string
   /** A gap in the activity buffer — console-thread-live-cues: "Lost history is marked". */
   activityGap?: boolean
   extraItems?: TimelineExtraItem[]
@@ -193,7 +210,7 @@ export interface TimelineProps {
 }
 
 export function Timeline({
-  messages, events, presence, readAt, pipelineIcon, pipelineName, activityGap, extraItems, onChoiceSelect,
+  messages, events, presence, readAt, pipelineIcon, pipelineName, source, activityGap, extraItems, onChoiceSelect,
 }: Readonly<TimelineProps>) {
   const bodyMessages = messages.filter((m) => m.kind !== 'ack')
   // The LATEST message overall (B2) — not the latest among those carrying
@@ -293,7 +310,7 @@ export function Timeline({
                     <span aria-hidden style={{ flex: 1, height: 1, background: 'var(--ao-brand)' }} />
                   </div>
                 )}
-                <div style={{ gridColumn: 1 }}>{startsGroup && <Avatar kind={m.kind} icon={pipelineIcon} />}</div>
+                <div style={{ gridColumn: 1 }}>{startsGroup && <Avatar kind={m.kind} icon={pipelineIcon} source={source} />}</div>
                 <div style={{ gridColumn: 2, minWidth: 0 }}>
                   {startsGroup && (
                     <header style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.75em', marginBottom: '0.2em' }}>

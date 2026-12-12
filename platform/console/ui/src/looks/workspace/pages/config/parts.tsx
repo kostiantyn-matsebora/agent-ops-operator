@@ -65,7 +65,7 @@ export function Crumbs({ items }: Readonly<{ items: { label: string; to?: string
         const icon = (c.icon || c.kind) && <><EntityIcon kind={c.kind ?? ''} icon={c.icon} /> </>
         return (
           <span key={`${c.label}-${i}`} className="wk-cfg-crumb-item">
-            {c.to && !last ? <Link to={c.to}>{c.label}</Link> : <span aria-current={last ? 'page' : undefined}>{icon}{c.label}</span>}
+            {c.to && !last ? <Link to={c.to}>{icon}{c.label}</Link> : <span aria-current={last ? 'page' : undefined}>{icon}{c.label}</span>}
             {!last && <i aria-hidden="true">›</i>}
           </span>
         )

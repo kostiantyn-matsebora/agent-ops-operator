@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { ConversationSummary } from '../../../api/types'
@@ -6,6 +6,11 @@ import { testid } from '../../../model/testids'
 import type { TreeRow } from '../../../model/tree'
 import css from '../workspace.css?raw'
 import { Row, lifecycle } from './Row'
+
+// A row's attribution line now draws an EntityIcon for a coordinator/
+// pipeline/profile, which resolves through `useEntityIcon()` — stub the
+// vocabulary fetch it reads.
+vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
 
 const NOW = Date.parse('2025-06-11T09:40:00Z')
 
@@ -108,6 +113,25 @@ describe('a list row', () => {
     expect(screen.getByRole('button', { name: 'Expand checkout-api is restarting' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.getByText('via triage')).toBeInTheDocument()
     expect(screen.getByTestId(testid.row('m'))).toHaveClass('mem')
+  })
+
+  it("draws the coordinator's own resolved icon beside the attribution line", () => {
+    mount(conv({ coordinator: 'incident' }), { memberCount: 2 })
+    const row = screen.getByTestId(testid.row('conv-1'))
+    expect(row.querySelector('.l3 svg path')).not.toBeNull()
+  })
+
+  it("draws the pipeline's own resolved icon beside the attribution line", () => {
+    mount(conv({ pipeline: 'k8s-observe' }))
+    const row = screen.getByTestId(testid.row('conv-1'))
+    expect(row.querySelector('.l3 svg path')).not.toBeNull()
+  })
+
+  it("draws no icon for a member's \"via\" attribution — it names an invocation entry, not a resolvable entity", () => {
+    mount(conv({ causedBy: { parent: 'root', entry: 'triage' } }))
+    const row = screen.getByTestId(testid.row('conv-1'))
+    expect(within(row).getByText('via triage')).toBeInTheDocument()
+    expect(row.querySelector('.l3 svg')).toBeNull()
   })
 
   it('offers its actions from a menu that the keyboard reaches', async () => {

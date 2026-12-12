@@ -235,7 +235,7 @@ func parseAt(s string) (time.Time, bool) {
 func recordedSignalCard(conv ConversationSummary) string {
 	var parts []string
 	if conv.Title != "" {
-		parts = append(parts, "📣 **"+conv.Title+"**")
+		parts = append(parts, "**"+conv.Title+"**")
 	}
 	var from []string
 	if conv.Source != "" {

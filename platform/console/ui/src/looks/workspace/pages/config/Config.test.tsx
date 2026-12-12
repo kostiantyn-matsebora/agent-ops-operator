@@ -111,6 +111,16 @@ describe('ConfigKindPage', () => {
     expect(screen.getByText('a')).toBeInTheDocument()
   })
 
+  it('draws a resolved icon in each reference cell, not plain text', () => {
+    kindAt()
+    const row = screen.getByRole('link', { name: /triage/ }).closest('tr') as HTMLTableRowElement
+    const cells = within(row).getAllByRole('cell')
+    // ['Name', 'profile', 'capability', 'sources', 'channels', 'toolsets', 'toolsMode', 'mcpConfigs', 'Status', 'Labels', 'Age']
+    expect(cells[1].querySelector('svg')).not.toBeNull() // profile: p1
+    expect(cells[3].querySelector('svg')).not.toBeNull() // sources: a, b (chip column)
+    expect(cells[4].querySelector('svg')).not.toBeNull() // channels: tg (chip column)
+  })
+
   it('says nothing of the kind exists, distinct from a filter hiding everything', async () => {
     inventory.mockReturnValue(ok([]))
     kindAt()
@@ -135,6 +145,14 @@ describe('ConfigKindPage', () => {
     kindAt()
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load pipelines')
   })
+
+  it('draws an icon on the kind-level breadcrumb, not just each row below it', () => {
+    kindAt()
+    const items = document.querySelectorAll('.wk-cfg-crumb-item')
+    const kindCrumb = items[items.length - 1]
+    expect(kindCrumb.textContent).toContain('pipelines')
+    expect(kindCrumb.querySelector('svg path')).not.toBeNull()
+  })
 })
 
 describe('ConfigDetailPage', () => {
@@ -153,6 +171,7 @@ describe('ConfigDetailPage', () => {
     expect(screen.getByRole('link', { name: /channels\/tg/ })).toHaveAttribute('href', '/config/channels/tg')
     const res = screen.getByRole('region', { name: 'Resolved capabilities' })
     expect(within(res).getByText('claude')).toBeInTheDocument()
+    expect(within(res).getByText('claude').closest('dd')?.querySelector('svg')).not.toBeNull()
     expect(within(res).getByText('aops')).toBeInTheDocument()
     expect(within(res).getByText('ghost')).toBeInTheDocument()
   })
@@ -195,6 +214,16 @@ describe('ConfigDetailPage', () => {
     detail.mockReturnValue({ isLoading: false, error: new Error('nf') })
     detailAt()
     expect(screen.getByRole('alert')).toHaveTextContent('Not found')
+  })
+
+  it('draws an icon on the kind-level breadcrumb LINK too, not only the final object crumb', () => {
+    detailAt()
+    const items = document.querySelectorAll('.wk-cfg-crumb-item')
+    // Configuration, pipelines (the kind, a link), triage (the object)
+    const kindCrumb = items[1]
+    expect(kindCrumb.textContent).toContain('pipelines')
+    expect(kindCrumb.querySelector('a')).not.toBeNull()
+    expect(kindCrumb.querySelector('svg path')).not.toBeNull()
   })
 })
 

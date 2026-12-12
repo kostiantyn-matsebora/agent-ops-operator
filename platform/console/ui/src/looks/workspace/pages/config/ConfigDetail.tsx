@@ -182,7 +182,7 @@ function ResolvedCard({ detail }: Readonly<{ detail: Detail }>) {
       {r && (
         <dl className="wk-kv wk-cfg-kv">
           <dt>Runtime</dt>
-          <dd><Plain>{r.runtime}</Plain></dd>
+          <dd>{r.runtime ? <EntityName kind="agentruntimes" name={r.runtime} /> : <Dash />}</dd>
           <dt>Composition mode</dt>
           <dd><Pill>{r.toolsMode}</Pill></dd>
           <dt>Allowed tools</dt>
@@ -243,7 +243,7 @@ export function ConfigDetailPage() {
       <Crumbs
         items={[
           { label: 'Configuration', to: '/config' },
-          { label: kind, to: `/config/${kind}` },
+          { label: kind, to: `/config/${kind}`, kind },
           { label: name, icon, kind },
         ]}
       />

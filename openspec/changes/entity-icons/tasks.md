@@ -95,3 +95,139 @@
 - [x] 12.13 `docs/integrations/*.md`: each bundle page that shows a rendered object — only `telegram.md` carries a `generated: renders` block, and its shape is `Kind/name` pairs with no icon column. The icon a bundle's objects declare lives in `concepts.md` (12.1) and `configuration.md` (12.5). No edit needed
 - [x] 12.14 `docs/installation.md` and `README.md`: read both and record that neither changed, or change them — `installation.md` already states "apply the CRDs yourself before every upgrade" generically, which already covers this change's one migration step. Neither page names a feature list this change belongs in. Recorded: no change
 - [x] 12.15 Re-run `npm run screenshots` and `npm run demo` in `platform/console/ui` — both ran clean (1 passed each). Spot-checked `docs/assets/img/console/configuration-light.png`: every pipeline row and the page title now wear the resolved icon
+
+## 13. Per-object icons: supersede D-8, close the gaps a real install found — api-architect
+
+A review of PR #596 against a live install found D-8's role-shared table
+wrong. Several GROUPS of shipped objects drew one icon — every AgentProfile
+on its kind default, both AgentRuntimes too, the Coordinator itself, five
+MCPToolsets sharing `aops:operate`.
+
+**The tightened requirement:** every shipped object gets its OWN icon.
+Never a kind default. Never shared with another shipped object.
+
+- [x] 13.1 Supersede D-8's role-shared table in `design.md` with the
+  per-object rule, and record the finding that drove it — the role table is
+  marked **Superseded, 2026-12**, kept rather than deleted, so the rejected
+  approach and why stays in the record
+- [x] 13.2 Grow the entity-icons spec's closed built-in list (`specs/entity-icons/spec.md`)
+  with a fourth group, one `aops:` identity per chart-rendered object, none
+  reused — `icon-set-check.py` now reports the whole set clean across every
+  copy (console, Telegram, the site)
+- [x] 13.3 Wire the new names into `platform/console/ui/src/icons/builtin.ts`,
+  `channels/telegram/vocabulary.go`'s emoji map and `docs/assets/css/agentops.css`,
+  and verify `icon-set-check.py` stays clean
+- [x] 13.4 Give every shipped object its own `icon:` value, per bundle, and
+  verify by `helm template` with every bundle on, in both wiring modes, piped
+  through the duplicate/kind-default checker — the real install's own
+  combination (console + kubernetes bundle + coordinator wiring) renders 22
+  authored objects, 22 distinct icons, 0 problems
+
+## 14. Console surfaces the review found undrawn, both looks — frontend-developer
+
+The same review found the console itself not drawing several of these
+surfaces at all, independent of which `aops:` name an object carries:
+
+- [x] 14.1 Signal cards: replace the hard-coded "📣 " text (`platform/console/manager.go`,
+  `rehydrate.go`) with the source's own resolved icon, drawn by the card
+  component in both looks — negative assertions added to both Go test files
+  proving the literal is gone
+- [x] 14.2 Thread header: the Source, Coordinator and Profile chips, each its
+  own resolved icon even where two chips share a name (a Coordinator and its
+  own same-named Profile) — `workspace/conversations/Thread.tsx`'s
+  `.wk-th-origin` line, `classic/pages/chat/ThreadPane.tsx`'s
+  `ConversationAttribution` line, plus the pre-existing bound-channels chip
+  both already carried
+- [x] 14.3 "Invoked `<member>`" references: no icon element existed at all —
+  added in both looks' reply/transcript rendering (`Entries.tsx`'s `Reply`,
+  `ThreadPane.tsx`'s `MemberInvocation`)
+- [x] 14.4 Agent message avatars: a generic robot on every message, regardless
+  of which Pipeline or Coordinator answered — resolved per-message now in
+  both looks
+- [x] 14.5 The Workspace look's breadcrumb: `parts.tsx`'s `Crumbs` rendered the
+  icon only in its NON-link branch, so every non-last crumb (which always
+  takes the link branch) silently drew none — fixed to render it in both
+  branches, both kind-level and object-level crumb tested
+- [x] 14.6 Queues: the conversation title carried no icon in either look's
+  table — added, resolving the row's own Pipeline as originator, verified
+  live against a real cluster mid-flight (a still-`Working` conversation,
+  not one already closed)
+- [x] 14.7 Confirmed, by test, that the Components and Infrastructure topology
+  tabs draw NO per-object icon, matching design's own Non-Goal — a guard test
+  added (`graph/contract.tsx`) so a future change to `componentNode()` fails
+  loudly instead of silently drawing one there
+- [x] 14.8 Found during this round's own real-cluster walk, not in either
+  review comment: a kind table's REFERENCE columns (`profile`, `capability`,
+  `runtime`, `coordinator`, `source`, and the chip columns `sources`,
+  `channels`, `escalatesTo`, `toolsets`, `mcpConfigs`) drew plain text in
+  BOTH looks — the `/config/signals` page's `source` cell was the one a
+  screenshot actually caught. Fixed in `model/config.ts`
+  (`REFERENCE_COLUMN_KIND`, `CHIP_COLUMN_KIND`, `adapterColumnKind`, the last
+  because a Channel's `adapter` column and a SignalSource's both share the
+  column name but resolve to different kinds) and both looks' `ColumnValue`
+- [x] 14.9 Found the same way: a Pipeline or Coordinator detail's "Resolved
+  capabilities" card named its `AgentRuntime` by text only
+  (`<Plain>{r.runtime}</Plain>`), the one reference on that card with no
+  icon — fixed in both looks, falling back to a dash where no runtime name
+  is resolved at all (the field is optional)
+
+## 15. Unit tests — this round
+
+- [x] 15.1 `npx vitest run` in `platform/console/ui` — 87 files, 1036 tests,
+  all green (3 new over the prior round's 1033: the reference-column fix in
+  each look, the Resolved-capabilities Runtime fix). `npx tsc -b --noEmit`
+  clean
+- [x] 15.2 Each new assertion verified fail-before/pass-after by `git stash`
+  against its own fix, confirming the test actually exercises it rather than
+  passing vacuously
+- [x] 15.3 `go build ./... && go vet ./... && go test ./...` in
+  `platform/console` and `channels/telegram` — clean
+- [x] 15.4 `python3 .github/scripts/icon-set-check.py` — clean, 87 names,
+  every copy agrees
+- [x] 15.5 `python3 .github/scripts/publication-guard.py` — found ONE
+  genuine finding, `design.md`'s own citation of the two review comments'
+  numeric IDs matched the chat-identifier rule. Fixed by naming them in
+  prose ("PR #596's two review comments") rather than the literal
+  `issuecomment-<id>` form — guard clean after
+- [x] 15.6 `python3 .github/scripts/retired-vocabulary-guard.py` — clean,
+  164 files
+
+## 16. System tests — this round
+
+**A SESSION RUNS THE TESTS, NEVER CI**, per `change-tests.md`. This round's
+own real-cluster pass is what the user's review explicitly required
+("run the console against a real cluster with the chart installed... a
+passing unit suite does not count") — done directly, not dispatched:
+
+- [x] 16.1 Built `agentops-console:dev` from this round's working tree,
+  imported into the same k3d cluster this change's prior round stood up,
+  redeployed, and walked `specs/console-entity-icons/spec.md`'s surface
+  table row by row against the LIVE console — screenshots captured for
+  every row (Navigation, Configuration index/kind table/detail, Conversation
+  list, Thread and secondary views, Signal cards and list, Signal routing,
+  Overview, Queues, New conversation, Vocabulary, Topology), both looks
+  where the surface has two
+- [x] 16.2 Two of those screenshots caught the two 14.8/14.9 gaps live,
+  before any fix existed — the Signals kind table's bare `source` text, and
+  the Resolved capabilities card's bare `Runtime` text. Re-screenshotted
+  after each fix, confirming the resolved icon now renders, in both looks
+- [x] 16.3 Extended `e2e-live/35-entity-icons.spec.ts` with the two new
+  cases (reference-column icons, Resolved-capabilities Runtime icon),
+  listed clean in both looks (`--list`, 10 tests total). Execution against
+  a live install is this round's own dispatch to `system-smoke.yml` /
+  the testing station, exactly as section 11.3 recorded for the original
+  round — nothing new here is decided by a cluster that this session's own
+  direct, screenshotted pass did not already prove by hand
+
+## 17. Documentation — this round
+
+- [x] 17.1 `docs/concepts.md`'s built-in-set table was missing the fourth
+  group (chart object identities) the spec's closed list grew — added a row
+  naming it without enumerating it, consistent with the page's own existing
+  rule that this table is a checked COPY, never the source
+- [x] 17.2 `design.md`'s D-8 and `specs/entity-icons/spec.md`'s closed list
+  already carry this round's full record (section 13) — no further edit
+- [x] 17.3 `docs/console.md`'s existing "every entity wears its icon" claim
+  (12.4, prior round) already covers this round's fixes in kind — it was
+  true in general and is now true of more surfaces, not newly true. No
+  wording changed

@@ -61,7 +61,7 @@ spec:
   # console's typeahead. Nothing routes on it. Unconditional with its own
   # fallback, so an explicit empty override still renders the kind default
   # (entity-icons D-8).
-  icon: {{ $p.demoShowcase.icon | default "aops:pipeline" | quote }}
+  icon: {{ $p.demoShowcase.icon | default "aops:k8s-observe-pipeline" | quote }}
   profileRef:
     name: {{ .Values.profile.name }}
   {{- with ($p.observe.runtimeRef | default $p.runtimeRef | default "") }}

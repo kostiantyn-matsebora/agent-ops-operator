@@ -91,6 +91,23 @@
   font-size: 12px;
 }
 
+.wk-q-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wk-q-title svg,
+.wk-q-title img {
+  flex: none;
+}
+
+.wk-q-title .wk-q-clip {
+  flex: 1;
+  min-width: 0;
+}
+
 .wk-q-link {
   color: var(--ao-brand-strong);
   text-decoration: underline dotted;

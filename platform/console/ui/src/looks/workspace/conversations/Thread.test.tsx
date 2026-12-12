@@ -352,6 +352,25 @@ describe('what the classic thread shows that the workspace thread must too', () 
     expect(screen.getByRole('heading', { name: /disk pressure/ }).querySelector('.wk-pmark')).not.toBeNull()
   })
 
+  it('names the signal source, the coordinator and the profile below the title, each its own resolved icon', () => {
+    mount({ conversation: conv({ source: 'cron', coordinator: 'incident', profile: 'triage-profile' }) })
+    const origin = screen.getByTestId('thread-origin')
+    const source = within(origin).getByTestId('thread-origin-source')
+    expect(source).toHaveTextContent('cron')
+    expect(source.querySelector('svg path')).not.toBeNull()
+    const coordinator = within(origin).getByTestId('thread-origin-coordinator')
+    expect(coordinator).toHaveTextContent('incident')
+    expect(coordinator.querySelector('svg path')).not.toBeNull()
+    const profile = within(origin).getByTestId('thread-origin-profile')
+    expect(profile).toHaveTextContent('triage-profile')
+    expect(profile.querySelector('svg path')).not.toBeNull()
+  })
+
+  it('shows no origin line when the conversation names no source, coordinator or profile', () => {
+    mount()
+    expect(screen.queryByTestId('thread-origin')).toBeNull()
+  })
+
   it('says why a reply was not sent, until it is dismissed', async () => {
     let dismissed = false
     mount({ sendFailure: { error: 'manager unreachable', onDismiss: () => { dismissed = true } } })

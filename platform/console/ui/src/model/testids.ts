@@ -67,6 +67,8 @@ export const TESTID = {
   closeConfirmSkip: 'close-confirm-skip',
   /** The control that opens or folds one member invocation. */
   memberInvocationToggle: 'member-toggle',
+  /** A signal card's avatar glyph — the signal's SOURCE's resolved icon, disambiguated from the severity badge beside it. */
+  signalSourceIcon: 'signal-source-icon',
 } as const
 
 /** Identifiers keyed by the object they belong to. */

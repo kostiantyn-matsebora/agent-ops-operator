@@ -67,6 +67,37 @@ test("a conversation shows its originating Pipeline's icon, not the Conversation
   await expect(avatarPath).toHaveAttribute('d', BUILTIN_ICONS.pipeline)
 })
 
+// Section 13 (PR #596 review): a kind table's REFERENCE columns (profile,
+// capability, runtime, coordinator, source, and the chip columns sources/
+// channels/escalatesTo/toolsets/mcpConfigs) drew plain text, found on a real
+// install's `/config/signals` page — the `source` cell showed no icon at
+// all. Fixed in `model/config.ts` (`REFERENCE_COLUMN_KIND`/`CHIP_COLUMN_KIND`/
+// `adapterColumnKind`) and both looks' `ColumnValue`.
+test("a kind table's reference columns draw the resolved icon, not plain text", async ({ page }) => {
+  await page.goto('/config/signals')
+  await expect(page.locator('table')).toBeVisible({ timeout: 20_000 })
+  const row = page.locator('tr', { hasText: 'cluster-events' }).first()
+  await expect(row).toBeVisible()
+  await expect(row.locator('svg path').first()).toBeVisible()
+
+  await page.goto('/config/pipelines')
+  const pipelineRow = page.locator('tr', { hasText: f.conversations.prefixTask.pipeline }).first()
+  await expect(pipelineRow).toBeVisible()
+  // profile, sources, channels, toolsets and mcpConfigs each resolve now —
+  // several distinct icon paths in the same row, not one shared glyph.
+  const distinctPaths = await pipelineRow.locator('svg path').evaluateAll((els) => new Set(els.map((e) => e.getAttribute('d'))).size)
+  expect(distinctPaths).toBeGreaterThan(1)
+})
+
+// Same review: a Pipeline/Coordinator detail's "Resolved capabilities" card
+// named its AgentRuntime by name only — `<Plain>{r.runtime}</Plain>` — never
+// drawing the runtime's own icon, unlike every other reference on the page.
+test("a detail's Resolved capabilities card draws the Runtime's own icon", async ({ page }) => {
+  await page.goto(`/config/pipelines/${f.conversations.prefixTask.pipeline}`)
+  const runtimeRow = page.getByText('Runtime', { exact: true }).locator('xpath=following-sibling::*[1]')
+  await expect(runtimeRow.locator('svg path').first()).toBeVisible({ timeout: 20_000 })
+})
+
 test('a live-patched Channel icon appears on an already-open page with no reload', async ({ page }) => {
   await page.goto('/config/channels/console')
   await expect(page.locator('h1')).toBeVisible({ timeout: 20_000 })

@@ -51,7 +51,7 @@ spec:
   # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: {{ $s.icon | default "aops:send" | quote }}
+  icon: {{ $s.icon | default "aops:telegram-channel" | quote }}
   # names the ChannelAdapter serving this surface; that adapter's
   # implementation is what defines and validates `config` below
   adapter: {{ .Values.channelAdapter.name }}
@@ -88,7 +88,7 @@ spec:
   # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: {{ $s.icon | default "aops:send" | quote }}
+  icon: {{ $s.icon | default "aops:telegram-source" | quote }}
   adapter: {{ .Values.signalAdapter.name }}
   # No credentialsSecretRef: signal-telegram never contacts Telegram.
   config:

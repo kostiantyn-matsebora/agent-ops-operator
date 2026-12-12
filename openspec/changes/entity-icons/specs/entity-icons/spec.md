@@ -36,6 +36,13 @@ The built-in `aops:` set SHALL be the closed list below. Every drawing surface t
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
+| Chart object identities | `agentops-edit`, `agentops-observe`, `alert-investigate`, `alert-investigator-profile`, `alert-source`, `alertmanager`, `claude-runtime`, `cluster-events`, `console-adapter`, `console-channel`, `console-signal`, `console-source`, `coordinate-config`, `coordinator-profile`, `coordinator-root`, `default-runtime`, `ha-actions`, `ha-admin-api`, `ha-admin-toolset`, `ha-api`, `ha-control`, `ha-logs`, `ha-observability`, `ha-operator`, `ha-ops`, `ha-user`, `home-assistant-signal`, `k8s-admin-toolset`, `k8s-api`, `k8s-engineer`, `k8s-events`, `k8s-observability`, `k8s-observe`, `k8s-operate`, `pi-runtime`, `prometheus-api`, `prometheus-observability`, `pulse-admin-toolset`, `pulse-observability`, `pulse-observer-capability`, `pulse-observer-mcp`, `pulse-observer-profile`, `pulse-operator-capability`, `pulse-operator-mcp`, `pulse-operator-profile`, `pulse-signal`, `pulse-alerts`, `reaper-capability`, `reaper-cron`, `reaper-profile`, `reaper-sweep`, `telegram-adapter`, `telegram-channel`, `telegram-signal`, `telegram-source`, `k8s-observe-pipeline` |
+
+**The list is drafted, never closed against growth.** A new chart-rendered object earns a new name in the fourth group the moment it exists.
+
+- **The first three groups** are what a hand-authored object may choose from.
+- **The fourth group** is what the chart itself has already claimed. One name per object, none reused.
+- **Each fourth-group drawing is a domain base plus a role badge**, in the lower-right 8x8. A family sharing a lane stays visually related. Every member still stays distinct. See `design.md` D-8.
 
 A surface that draws text only, such as a chat command menu, SHALL map each name to an emoji. A name SHALL be added to this contract and to every surface in the same change.
 
@@ -173,11 +180,15 @@ The manager SHALL publish the declared icon string verbatim and SHALL interpret 
 - **WHEN** an object declares no icon
 - **THEN** the manager publishes no icon for it and does not publish its kind default
 
-### Requirement: Every chart-rendered authored object declares an icon
+### Requirement: Every chart-rendered authored object declares an icon, its own
 
 Every object of an authored kind that a shipped chart renders SHALL declare `spec.icon`.
 
 The reference SHALL be an `aops:` reference, never a fetched set or a URL. An air-gapped install then draws everything. It SHALL be settable through a chart value that has a shipped default.
+
+**The shipped default SHALL be unique to that object across the whole install.** No two chart-rendered objects SHALL share a default, whatever kinds they are.
+
+**A chart-rendered object's default SHALL NOT be its kind's default.** The kind default exists only for a user-created object that leaves `icon` unset.
 
 #### Scenario: A rendered object carries an icon
 - **WHEN** a shipped chart renders a `SignalSource`
@@ -190,3 +201,11 @@ The reference SHALL be an `aops:` reference, never a fetched set or a URL. An ai
 #### Scenario: A render without an icon is refused
 - **WHEN** a chart template renders an authored object with no `spec.icon`
 - **THEN** the chart's render test fails
+
+#### Scenario: A chart object on its kind default is refused
+- **WHEN** every bundle renders with no icon override
+- **THEN** no rendered object's icon equals its own kind's default
+
+#### Scenario: Two chart objects sharing an icon are refused
+- **WHEN** every bundle renders with no icon override
+- **THEN** no two rendered objects declare the same `spec.icon`

@@ -78,6 +78,41 @@ export const CHIP_COLUMNS: ReadonlySet<string> = new Set([
 /** Columns whose value is a True/False verdict. */
 export const STATUS_COLUMNS: ReadonlySet<string> = new Set(['served', 'wired'])
 
+/**
+ * A single-valued column that names another authored object, by the kind it
+ * names — so the kind table's cell draws that object's resolved icon beside
+ * it (console-entity-icons: "Configuration kind table | ... each reference
+ * cell"), the same as the object's own detail page already does.
+ */
+export const REFERENCE_COLUMN_KIND: Readonly<Record<string, string>> = {
+  profile: 'agentprofiles',
+  capability: 'agentcapabilities',
+  runtime: 'agentruntimes',
+  coordinator: 'coordinators',
+  source: 'signalsources',
+}
+
+/**
+ * A chip-list column that names other authored objects, by the kind it
+ * lists. `escalatesTo` is a Coordinator's own name for its `channelRefs`.
+ */
+export const CHIP_COLUMN_KIND: Readonly<Record<string, string>> = {
+  sources: 'signalsources',
+  channels: 'channels',
+  escalatesTo: 'channels',
+  toolsets: 'mcptoolsets',
+  mcpConfigs: 'mcpconfigs',
+}
+
+/**
+ * `adapter`'s own kind depends on the ROW's kind — a Channel's adapter is a
+ * ChannelAdapter, a SignalSource's is a SignalAdapter. The only column this
+ * change gives a per-table-kind reference rather than a fixed one.
+ */
+export function adapterColumnKind(tableKind: string): string {
+  return tableKind === 'signalsources' ? 'signaladapters' : 'channeladapters'
+}
+
 /** A chip column's value, as its parts. */
 export function chipParts(value: string): string[] {
   return value.split(',').map((v) => v.trim()).filter(Boolean)
