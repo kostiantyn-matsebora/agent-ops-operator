@@ -182,7 +182,7 @@ spec:
   # Display only — see `pipelines.observe.icon` in values.yaml. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: "aops:agent-profile"
+  icon: "aops:k8s-engineer"
   # Behaviour only — no repository, and no capabilities. What this agent may DO
   # comes from the Pipelines routing it: the bundle's own wiring component when
   # it is on, otherwise whatever the install declared.

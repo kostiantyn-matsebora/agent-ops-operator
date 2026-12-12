@@ -182,7 +182,7 @@ spec:
   # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: "aops:observe"
+  icon: "aops:ha-observability"
   tools:
     - mcp__homeassistant__GetLiveContext
     - mcp__homeassistant__HassGetState
@@ -215,7 +215,7 @@ spec:
   # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: "aops:operate"
+  icon: "aops:ha-actions"
   tools:
     - mcp__homeassistant__HassTurnOn
     - mcp__homeassistant__HassTurnOff
@@ -263,7 +263,7 @@ spec:
   # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
   # with its own fallback, so an explicit empty override still renders the
   # kind default (entity-icons D-8).
-  icon: "aops:home"
+  icon: "aops:ha-api"
   servers:
     homeassistant:
       type: http
@@ -300,7 +300,7 @@ spec:
   # console's typeahead. Nothing routes on it. Unconditional with its own
   # fallback, so an explicit empty override still renders the kind default
   # (entity-icons D-8).
-  icon: "aops:home"
+  icon: "aops:ha-control"
   profileRef:
     name: ha-user
   # Declared, not inherited: profiles carry no capabilities and nothing supplies
@@ -334,7 +334,7 @@ spec:
   # console's typeahead. Nothing routes on it. Unconditional with its own
   # fallback, so an explicit empty override still renders the kind default
   # (entity-icons D-8).
-  icon: "aops:operate"
+  icon: "aops:ha-ops"
   profileRef:
     name: ha-operator
   # Wiring is pipeline-only: without a claim a source reports Wired=False and
