@@ -7,7 +7,9 @@ import {
 import type { RunDetails as RunDetailsFact, WorkingRun } from '../../../model/run'
 import { TESTID } from '../../../model/testids'
 import { chainStepLabel, useMemberExchange, type WaitedOn } from '../../../model/thread'
+import type { EntityOriginator } from '../../../model/entityIcon'
 import { Chevron, Icon, SEVERITY_ICON } from '../icons'
+import { EntityIcon } from '../pages/config/parts'
 import { clock, elapsed } from '../format'
 import { CopyButton } from './CopyButton'
 import { Markdown } from './Markdown'
@@ -46,10 +48,19 @@ export function SignalCard({
     <Copyable message={message} text={copyText(message, conversation)} last={last}>
       {(body) => (
         <div className="wk-inc">
-          {/* SEVERITY IS AN ICON, never a chip, and an unrated signal shows none
-              — the avatar then carries the plain signal glyph. */}
+          {/* SEVERITY IS AN ICON, never a chip — conveyed by the `sev-*` class
+              (colour) and this small corner badge. The avatar's own glyph is
+              always the signal's SOURCE's resolved icon, never a plain bell,
+              so the source reads at a glance even for an unrated signal. */}
           <span className={`wk-av${severity ? ` sev-${severity}` : ''}`} data-severity={severity ?? 'unrated'}>
-            {severity ? <Icon name={SEVERITY_ICON[severity]} label={`${severity} signal`} /> : <Icon name="bell" />}
+            <span data-testid={TESTID.signalSourceIcon}>
+              <EntityIcon kind="signalsource" name={conversation?.source} />
+            </span>
+            {severity && (
+              <span className="wk-av-badge">
+                <Icon name={SEVERITY_ICON[severity]} label={`${severity} signal`} />
+              </span>
+            )}
           </span>
           <div className="wk-msg sig">
             {message.sender && <b className="from">{message.sender}</b>}
@@ -77,7 +88,15 @@ export function SignalCard({
             )}
             <small>
               {clock(message.at)}
-              {conversation?.source ? ` · ${conversation.source}` : ''} · signal
+              {conversation?.source && (
+                <>
+                  {' · '}
+                  <EntityIcon kind="signalsource" name={conversation.source} size="0.85em" />
+                  {' '}
+                  {conversation.source}
+                </>
+              )}
+              {' · signal'}
             </small>
           </div>
         </div>
@@ -153,10 +172,18 @@ function Invoked({ member }: Readonly<{ member: ConversationSummary }>) {
   const [open, setOpen] = useState(false)
   const exchange = useMemberExchange(member.name, open)
   const entry = member.causedBy?.entry ?? member.name
+  // A member wears its own originator's icon — the Pipeline or Coordinator it
+  // was invoked through — the same inheritance `model/thread.ts`'s `useThread`
+  // resolves for the root's own mark.
+  const originator: EntityOriginator = member.coordinator
+    ? { kind: 'coordinator', name: member.coordinator }
+    : { kind: 'pipeline', name: member.pipeline }
   return (
     <>
       <div className="wk-rm" data-testid={INVOKED_TESTID(member.name)}>
         <span>
+          <EntityIcon kind="conversation" name={member.name} originator={originator} size="0.9em" />
+          {' '}
           Invoked {chainStepLabel(member)} · {(member.phase ?? 'unknown').toLowerCase()}
           {member.errored ? ' · run failed' : ''}
         </span>
@@ -193,16 +220,39 @@ function Invoked({ member }: Readonly<{ member: ConversationSummary }>) {
   )
 }
 
+/**
+ * The agent's own icon: its profile's resolved icon when the reply names
+ * one, else the Pipeline/Coordinator it ran through — the same originator
+ * `Invoked` resolves for a member. `<Icon name="bot" />` is the absolute
+ * last resort, for a reply with no conversation in scope at all (the
+ * channel-wide general feed, which binds no single conversation).
+ */
+function ReplyAvatar({ conversation }: Readonly<{ conversation?: Pick<ConversationSummary, 'profile' | 'pipeline' | 'coordinator'> }>) {
+  if (!conversation) return <Icon name="bot" />
+  if (conversation.profile) return <EntityIcon kind="agentprofile" name={conversation.profile} />
+  const originator: EntityOriginator = conversation.coordinator
+    ? { kind: 'coordinator', name: conversation.coordinator }
+    : { kind: 'pipeline', name: conversation.pipeline }
+  return <EntityIcon kind="conversation" originator={originator} />
+}
+
 export function Reply({
-  message, members = [], details, last,
-}: Readonly<{ message: Message; members?: ConversationSummary[]; details?: RunDetailsFact; last?: boolean }>): ReactElement {
+  message, members = [], details, last, conversation,
+}: Readonly<{
+  message: Message
+  members?: ConversationSummary[]
+  details?: RunDetailsFact
+  last?: boolean
+  /** The conversation this reply belongs to, for the agent's own resolved icon. Absent on the general feed, which binds no single conversation. */
+  conversation?: Pick<ConversationSummary, 'profile' | 'pipeline' | 'coordinator'>
+}>): ReactElement {
   const blocks = replyBlocks(message) ?? [{ role: 'section' as const, text: message.text }]
   return (
     <Copyable message={message} text={copyText(message)} last={last}>
       {(body) => (
         <div className="wk-ent">
           <span className="wk-av agent">
-            <Icon name="bot" />
+            <ReplyAvatar conversation={conversation} />
           </span>
           <div style={{ minWidth: 0 }}>
             <div className="hd">

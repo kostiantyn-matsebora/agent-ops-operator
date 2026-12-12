@@ -25,6 +25,9 @@ channelAdapter:
   # ChannelAdapter CR name — also the ROUTING KEY: Channels select this
   # implementation with spec.adapter: <name>.
   name: telegram
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:telegram-adapter
   image:
     # The IMAGE keeps the component's own name; the Deployment and the Service
     # are both agentops-adapter-<name>.
@@ -54,6 +57,9 @@ channelAdapter:
 signalAdapter:
   # SignalAdapter CR name — the routing key chat SignalSources select.
   name: telegram
+  # Its own identity (entity-icons D-8) — see kubernetes's
+  # `pipelines.observe.icon`.
+  icon: aops:telegram-signal
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-telegram
     # 0.7.0: sends a per-update signalId, so a re-sent update is stored once.
@@ -115,6 +121,12 @@ surface:
   # Channel CR name. The chat SignalSource takes the SAME name by default, and
   # the Pipeline claiming it usually does too — one name for one surface.
   name: k8s-ops
+
+  # Display only, an override for both the Channel and the chat
+  # SignalSource — see kubernetes's `pipelines.observe.icon`. Unset by
+  # default so each keeps its own distinct shipped default (entity-icons
+  # D-8) — setting this to one value would put both back on the same icon.
+  icon: ""
 
   # REQUIRED when enabled. Telegram chat id (a forum supergroup, so
   # conversations get topics). Its GENERAL SURFACE originates conversations;

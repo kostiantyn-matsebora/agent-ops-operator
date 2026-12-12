@@ -13,7 +13,8 @@ to `/signal/inbound`.
 | Section vocabulary | OPEN, generic — never pinned to one agent |
 | Recognition rules | `structured-agent-output`, shared by `blocks.go`+`blocks.ts` |
 | `readAt`/`.readTracked` | manager-written on `POST /channel/read`, MONOTONIC+CLAMPED, no-advance = `skipped`, ≤50/batch. Missing = READ by default |
-| `ChannelAdapter`/`SignalAdapter` CR | pure: `image` + workload knobs, NO `type`/`env`. `configSchema`/`credentialKeys` are metadata only |
+| `ChannelAdapter`/`SignalAdapter` CR | pure: `image` + workload knobs, NO `type`/`env`. `configSchema`/`credentialKeys`/`icon` are metadata only |
+| `ChannelAdapter`/`SignalAdapter`/`Channel`/`SignalSource.spec.icon` | cosmetic — an `aops:`/public-set/URL/emoji reference, absent means the kind default. Changes nothing a reconciler decides, only what the console and the site draw |
 | Workload/Service name | `agentops-adapter-<name>` / `agentops-signal-<name>` |
 | `spec.serviceAccountName` | REFERENCE — naming MOUNTS its token. Absent = FLOOR, bound to nothing, no reconciler-created RBAC |
 | Channel credentials | per-surface `envFrom`, prefix `AGENTOPS_CRED_<CHANNEL>_` |

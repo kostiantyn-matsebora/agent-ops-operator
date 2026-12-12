@@ -51,8 +51,9 @@ vi.mock('../../../model/commands', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../model/commands')>()),
   useCommands: () => ({ sending: () => false, latest: (name: string) => latestCommand[name], retry: (id: number) => retried.push(id), dismiss: (id: number) => dismissed.push(id), connection: 'connected' }),
 }))
-vi.mock('../../../model/pipelineIcon', () => ({
-  usePipelineIconLookup: () => () => undefined,
+vi.mock('../../../model/entityIcon', () => ({
+  useEntityIcon: () => () => 'aops:agent',
+  kindIcon: (kind: string) => `aops:${kind}`,
 }))
 vi.mock('../../../model/verbs', () => ({
   sendText: (name: string, text: string) => sent.push([name, text]),

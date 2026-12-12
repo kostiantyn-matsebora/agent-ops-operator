@@ -149,36 +149,118 @@ The check gives the same guarantee without a new generator.
 
 The site block is rewritten by hand from the new filled paths in this change.
 
-### D-8. Chart objects declare `aops:` icons from values
+### D-8. Chart objects declare `aops:` icons from values, one per object, none shared
 
-Every template rendering an authored kind gains `icon:` under `spec`, read
-from a value next to that object's `name` value, following
+**Superseded, 2026-12.** The role-shared table below is gone.
+
+- It gave a whole GROUP of objects one icon — "an observing route,
+  capability or read toolset".
+- That let a fresh coordinator-mode install show five `MCPToolset`s all
+  drawing `aops:observe`.
+- It let seven `AgentProfile`s all draw `aops:agent-profile` too.
+- Caught by review against a real install, PR #596's two review comments.
+
+**The new rule:** a shipped object on its kind default, or sharing an icon
+with another shipped object, is a failure. The kind default is the
+fallback for a USER-created object with no icon. It is never for anything
+the chart itself renders.
+
+Every template rendering an authored kind still gains `icon:` under `spec`,
+read from a value next to that object's `name` value, following
 `pipelines.observe.icon`. The shipped default is never empty.
 
-| Object belongs to | Default icon |
+It is now always one of the 56 names below. Never a kind default. Never a
+name two chart objects both carry.
+
+**The drawing itself is a domain BASE plus a role BADGE**, so a family that
+shares a lane (the five Home Assistant objects, the eight `operate`-flavoured
+objects) stays visually related while every member stays distinct:
+
+| Piece | Is |
 |---|---|
-| the Kubernetes bundle's source, adapter and MCP config | `aops:kubernetes` |
-| the Home Assistant bundle's source, adapter and MCP configs | `aops:home` |
-| the Prometheus bundle's source, adapter and MCP config | `aops:alert` |
-| the Pulse bundle's source, adapter and MCP configs | `aops:pulse` |
-| the Telegram channel, its adapters and its source | `aops:send` |
-| the console channel, its adapter and its source | `aops:chat` |
-| the reaper's cron adapter and source | `aops:schedule` |
-| an observing route, capability or read toolset | `aops:observe` |
-| an acting route, capability or mutating toolset | `aops:operate` |
-| the web search toolset | `aops:search` |
-| the shell toolset | `aops:terminal` |
-| any other toolset | `aops:tools` |
-| a profile | `aops:agent-profile` |
-| a runtime | `aops:agent-runtime` |
-| a Coordinator | `aops:coordinator` |
+| Base (12, one per lane) | `hex` (Kubernetes), `house` (Home Assistant), `tri` (alert), `bubble` (chat surface), `dart` (send surface), `bolt` (Pulse), `card` (profile), `chip` (runtime), `fork` (coordinator), `plug` (MCP config), `clock` (scheduled), `rack` (generic toolset) — each confined to the top-left of the 24-unit box |
+| Badge (8, one per role within a lane) | `dot`, `square`, `tri-up`, `diamond`, `plus`, `tri-down`, `bars`, `star` — each an 8x8 mark in the bottom-right corner |
+| Pairing | no two of the 56 names share a (base, badge) pair, so every drawing is visually distinct, not just string-distinct |
 
-`aops:webhook` and `aops:events` are added for adopters' own sources. No
-shipped object uses them yet.
+| Object (kind) | New icon |
+|---|---|
+| `alert-triage` (AgentCapability) | `aops:alert-investigate` |
+| `ha-control` (AgentCapability) | `aops:ha-control` |
+| `ha-ops` (AgentCapability) | `aops:ha-ops` |
+| `k8s-observe` (AgentCapability) | `aops:k8s-observe` |
+| `k8s-operate` (AgentCapability) | `aops:k8s-operate` |
+| `pulse-observer` (AgentCapability) | `aops:pulse-observer-capability` |
+| `pulse-operator` (AgentCapability) | `aops:pulse-operator-capability` |
+| `reaper` (AgentCapability) | `aops:reaper-capability` |
+| `agentops-coordinator` (AgentProfile) | `aops:coordinator-profile` |
+| `alert-investigator` (AgentProfile) | `aops:alert-investigator-profile` |
+| `ha-operator` (AgentProfile) | `aops:ha-operator` |
+| `ha-user` (AgentProfile) | `aops:ha-user` |
+| `k8s-engineer` (AgentProfile) | `aops:k8s-engineer` |
+| `pulse-observer` (AgentProfile) | `aops:pulse-observer-profile` |
+| `pulse-operator` (AgentProfile) | `aops:pulse-operator-profile` |
+| `reaper` (AgentProfile) | `aops:reaper-profile` |
+| `claude` (AgentRuntime) | `aops:claude-runtime` |
+| `default` (AgentRuntime) | `aops:default-runtime` |
+| `pi` (AgentRuntime) | `aops:pi-runtime` |
+| `console` (Channel) | `aops:console-channel` |
+| the Telegram surface Channel | `aops:telegram-channel` |
+| `k8s-observe-pipeline` (Pipeline, demo showcase) | `aops:k8s-observe-pipeline` |
+| `console` (ChannelAdapter) | `aops:console-adapter` |
+| `telegram` (ChannelAdapter) | `aops:telegram-adapter` |
+| `console` (SignalAdapter) | `aops:console-signal` |
+| `telegram` (SignalAdapter) | `aops:telegram-signal` |
+| `console` (SignalSource) | `aops:console-source` |
+| the Telegram surface SignalSource | `aops:telegram-source` |
+| the chart-rendered `Coordinator` | `aops:coordinator-root` |
+| `aops-coordinate` (MCPConfig) | `aops:coordinate-config` |
+| `ha-admin-api` (MCPConfig) | `aops:ha-admin-api` |
+| `ha-api` (MCPConfig) | `aops:ha-api` |
+| `k8s-api` (MCPConfig) | `aops:k8s-api` |
+| `prometheus-api` (MCPConfig) | `aops:prometheus-api` |
+| `pulse-observer-mcp` (MCPConfig) | `aops:pulse-observer-mcp` |
+| `pulse-operator-mcp` (MCPConfig) | `aops:pulse-operator-mcp` |
+| `agentops-edit` (MCPToolset) | `aops:agentops-edit` |
+| `agentops-observe` (MCPToolset) | `aops:agentops-observe` |
+| `ha-actions` (MCPToolset) | `aops:ha-actions` |
+| `ha-admin` (MCPToolset) | `aops:ha-admin-toolset` |
+| `ha-observability` (MCPToolset) | `aops:ha-observability` |
+| `k8s-admin` (MCPToolset) | `aops:k8s-admin-toolset` |
+| `k8s-observability` (MCPToolset) | `aops:k8s-observability` |
+| `prometheus-observability` (MCPToolset) | `aops:prometheus-observability` |
+| `pulse-admin` (MCPToolset) | `aops:pulse-admin-toolset` |
+| `pulse-observability` (MCPToolset) | `aops:pulse-observability` |
+| `alertmanager` (SignalAdapter) | `aops:alertmanager` |
+| `home-assistant` (SignalAdapter) | `aops:home-assistant-signal` |
+| `k8s-events` (SignalAdapter) | `aops:k8s-events` |
+| `pulse` (SignalAdapter) | `aops:pulse-signal` |
+| `reaper-cron` (SignalAdapter) | `aops:reaper-cron` |
+| `alerts` (SignalSource) | `aops:alert-source` |
+| `cluster-events` (SignalSource) | `aops:cluster-events` |
+| `ha-logs` (SignalSource) | `aops:ha-logs` |
+| `pulse-alerts` (SignalSource) | `aops:pulse-alerts` |
+| `reaper-sweep` (SignalSource) | `aops:reaper-sweep` |
 
-The render test walks every chart with every bundle on, in both wiring modes,
-and fails on an authored-kind object with no `spec.icon`, a non-`aops:`
-reference, or a name outside the set.
+`agentops-coordinate` (MCPToolset, `aops:tools`), `agentops-shell`
+(MCPToolset, `aops:terminal`) and `agentops-websearch` (MCPToolset,
+`aops:search`) were already unique across the install and keep their
+existing icon unchanged.
+
+`aops:webhook` and `aops:events` stay for adopters' own sources. No shipped
+object uses them.
+
+The render test's "every bundle on" fixture is EXPANDED alongside this.
+
+- It used to leave every bundle's admin/MCP sub-route off. That is exactly
+  what hid this bug from the render test in the first place.
+- It now also enables `kubernetes.allowMutations`,
+  `prometheus.mcp`/`mcpServers`, `home-assistant.adminMcp`/`adminMcpServer`,
+  `pulse.mcp.*.credentials` plus `pulse.mcpServer`, and `reaper.enabled`, in
+  both wiring modes.
+- It fails on an authored-kind object with no `spec.icon`, a non-`aops:`
+  reference, or a name outside the set, same as before.
+- It now also fails on a chart object sitting on its kind default, or two
+  chart objects sharing an icon.
 
 ### D-9. The site names a kind's icon in data, the theme draws it
 
@@ -188,6 +270,43 @@ reference, or a name outside the set.
   include renders the mask class. `icon:` stays for third-party marks.
 - A spec page names its kind in front matter, and the layout draws the icon
   in the title.
+
+### D-10. `Icon` is declared once, on `AgentCapabilitySpec`, not copied onto `PipelineSpec` or `CoordinatorSpec`
+
+`PipelineSpec` and `CoordinatorSpec` both embed `AgentCapabilitySpec` inline
+(`json:",inline"`) already, sharing every capability-execution field by
+promotion with no redeclaration. `PipelineSpec.Icon` predates this change as
+a directly-declared field. Giving `AgentCapabilitySpec` its own `Icon` (owed
+to the standalone `AgentCapability` kind) would then exist twice under the
+same `icon` JSON key for anything embedding it.
+
+`controller-gen` does not apply Go's shallower-field-wins shadowing rule when
+it flattens an inline-embedded struct's schema into the host's: it merges
+both into one `allOf`-wrapped property and keeps the embedded struct's
+description, producing a wrong, duplicated CRD schema entry — found live
+while regenerating `chart/crds/agentops.dev_pipelines.yaml` and
+`..._coordinators.yaml` under 1.2.
+
+| Alternative | Rejected because |
+|---|---|
+| Accept the merged/duplicated schema as a cosmetic `controller-gen` quirk | ships a wrong field description in a published CRD, forever, for a problem with a clean fix |
+| Split `AgentCapabilitySpec` into a core type plus an icon-carrying wrapper for the standalone kind only | a larger refactor than this field earns, touching `InlineCapability()` and every caller of the shared type |
+
+`Icon` is declared exactly once, on `AgentCapabilitySpec`, carrying the full
+canonical doc comment, moved from `PipelineSpec.Icon` with its content
+unchanged apart from naming the three holders.
+
+`PipelineSpec` and `CoordinatorSpec` declare no `Icon` field of their own.
+`pipeline.Spec.Icon` and `coordinator.Spec.Icon` stay valid, unchanged
+accessors through the existing promotion, exactly as `pipeline.Spec.ProfileRef`
+already is. The other eight specs' short comments point at
+`AgentCapabilitySpec.Icon`, not `PipelineSpec.Icon` — the field's true,
+textually-declared location.
+
+One consequence: `chart/crds/agentops.dev_pipelines.yaml` changes under this
+change after all, despite 1.2 expecting it untouched — the field's
+description text moves, not its shape (still optional, still
+`maxLength: 256`, still `string`).
 
 ## Risks / Trade-offs
 

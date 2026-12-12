@@ -45,4 +45,135 @@ export const BUILTIN_ICONS: Record<string, string> = {
   // A cube — a generic workload.
   workload:
     'M12 2 3 7v10l9 5 9-5V7l-9-5Zm0 2.3 6.5 3.6L12 11.5 5.5 7.9 12 4.3ZM5 9.6l6 3.3v6.5l-6-3.3V9.6Zm8 9.8v-6.5l6-3.3v6.5l-6 3.3Z',
+
+  // ---- kind defaults (entity-icons) — the thirteen below, one per kind,
+  // never a surface's own choice. Each is mutually distinct from the other
+  // twelve and from the ten above.
+
+  // A pipe with the flow arrow running through it — the wiring a message rides.
+  pipeline: 'M2 9h20v2H2Zm0 4h20v2H2Z' + 'M9 7l7 5-7 5V7Z',
+  // A fork — one root fanning out into members.
+  coordinator:
+    'M11 13h2v9h-2Z' + 'M6 11h12v3H6Z' + 'M6 2h2v10H6Z' + 'M11 2h2v11h-2Z' + 'M16 2h2v10h-2Z',
+  // A plain badge — a capability, standalone.
+  'agent-capability': 'M12 2 20 7v10l-8 5-8-5V7Z',
+  // An ID card — who the agent is, not what it does.
+  'agent-profile':
+    'M2 5h20v1.4H2Z' + 'M2 17.6h20v1.4H2Z' + 'M2 5h1.4v14H2Z' + 'M20.6 5h1.4v14h-1.4Z'
+    + 'M4.7 11A2.3 2.3 0 1 0 9.3 11A2.3 2.3 0 1 0 4.7 11Z' + 'M11 9h8v1.6h-8Z' + 'M11 12.5h8v1.6h-8Z' + 'M4 15.5h16v1.4H4Z',
+  // A die with four alignment marks — what executes it.
+  'agent-runtime':
+    'M6 6h12v12H6Z' + 'M2 2h3v3H2Z' + 'M19 2h3v3h-3Z' + 'M2 19h3v3H2Z' + 'M19 19h3v3h-3Z',
+  // A hash mark — a named channel.
+  channel: 'M7 3h2.2v18H7Z' + 'M14.8 3h2.2v18h-2.2Z' + 'M2 7h20v2.2H2Z' + 'M2 14.8h20v2.2H2Z',
+  // A dumbbell — bridging two sides.
+  'channel-adapter': 'M2 9h6v6H2Z' + 'M16 9h6v6h-6Z' + 'M8 10.5h8v3H8Z',
+  // A point throwing off rays — where a signal begins.
+  'signal-source':
+    'M3.5 18A2.5 2.5 0 1 0 8.5 18A2.5 2.5 0 1 0 3.5 18Z' + 'M9 15 12 11 10 16Z' + 'M13 11 17 6 14 13Z' + 'M17 7 21 2 18 9Z',
+  // A funnel into a spout — adapting a signal into the system.
+  'signal-adapter': 'M2 4h20l-8 10h-4Z' + 'M10 14h4v8h-4Z',
+  // Strength bars — a signal in hand.
+  signal: 'M3 14h3v6H3Z' + 'M8 9h3v11H8Z' + 'M13 5h3v15h-3Z' + 'M18 10h3v10h-3Z',
+  // A speech bubble with an ongoing exchange inside it.
+  conversation:
+    'M3 4h18v1.6H3Z' + 'M3 14.4h18v1.6H3Z' + 'M3 4h1.6v12H3Z' + 'M19.4 4h1.6v12h-1.6Z' + 'M5 16h4l-3 5Z'
+    + 'M6.7 10A1.3 1.3 0 1 0 9.3 10A1.3 1.3 0 1 0 6.7 10Z' + 'M10.7 10A1.3 1.3 0 1 0 13.3 10A1.3 1.3 0 1 0 10.7 10Z'
+    + 'M14.7 10A1.3 1.3 0 1 0 17.3 10A1.3 1.3 0 1 0 14.7 10Z',
+  // A screwdriver — the tools a capability may call.
+  'mcp-toolset': 'M8 2h8l-3 4h-2Z' + 'M11 6h2v10h-2Z' + 'M9 16h6v6H9Z',
+  // A plug — the servers an agent connects to.
+  'mcp-config': 'M8 10h8v10H8Z' + 'M10 4h1.6v6H10Z' + 'M13 4h1.6v6h-1.6Z' + 'M11 20h2v3h-2Z',
+
+  // ---- generic, for chart-rendered objects (entity-icons) — no kind owns
+  // these, so a rendered Channel, SignalSource or toolset may declare one.
+
+  // A clock face — the reaper's own cadence.
+  schedule:
+    'M4 13A8 8 0 1 0 20 13A8 8 0 1 0 4 13Z' + 'M6 13A6 6 0 1 1 18 13A6 6 0 1 1 6 13Z'
+    + 'M11.3 8h1.4v5h-1.4Z' + 'M12 12.3h5v1.4h-5Z',
+  // A hook — an inbound call waiting to be caught.
+  webhook: 'M9 3h3v10H9Z' + 'M9 13h9v3H9Z' + 'M15 13h3v6h-3Z',
+  // An open calendar with one date marked.
+  events:
+    'M3 6h18v1.6H3Z' + 'M3 18.4h18v1.6H3Z' + 'M3 6h1.6v14H3Z' + 'M19.4 6h1.6v14h-1.6Z'
+    + 'M6 2h2v6H6Z' + 'M16 2h2v6h-2Z' + 'M8.2 13A1.8 1.8 0 1 0 11.8 13A1.8 1.8 0 1 0 8.2 13Z',
+  // A paper dart — a message on its way out.
+  send: 'M3 12 21 4 13 12 21 20Z',
+  // A bolt — a live pulse.
+  pulse: 'M13 2 5 14h6l-2 8 10-12h-6Z',
+  // A square-lens magnifier — finding one thing, not watching everything.
+  search:
+    'M3 3h12v2H3Z' + 'M3 13h12v2H3Z' + 'M3 3h2v12H3Z' + 'M13 3h2v12h-2Z' + 'M15 15 17 13 22 18 20 20Z',
+  // A prompt frame with its chevron and cursor.
+  terminal:
+    'M2 4h20v1.6H2Z' + 'M2 18.4h20v1.6H2Z' + 'M2 4h1.6v16H2Z' + 'M20.4 4h1.6v16h-1.6Z'
+    + 'M6 9l4 4-4 4V9Z' + 'M12 15h6v1.6h-6Z',
+  // An open toolbox — any other toolset's catch-all.
+  tools:
+    'M2 10h20v1.6H2Z' + 'M2 18.4h20v1.6H2Z' + 'M2 10h1.6v10H2Z' + 'M20.4 10h1.6v10h-1.6Z'
+    + 'M9 5h6v2H9Z' + 'M9 5h2v5H9Z' + 'M13 5h2v5h-2Z' + 'M10.4 15A1.6 1.6 0 1 0 13.6 15A1.6 1.6 0 1 0 10.4 15Z',
+
+  // ---- chart object identities (entity-icons D-8) — one per chart-rendered
+  // object that would otherwise sit on a kind default or share an icon with
+  // another shipped object. Each is a domain BASE (the object's lane, top
+  // left) plus a role BADGE (bottom-right 8x8) — see design.md D-8. No two
+  // of the 53 share a (base, badge) pair, so every drawing is distinct, not
+  // just the name.
+  'agentops-edit': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M16 16H22V22H16Z',
+  'agentops-observe': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'alert-investigate': 'M8 1 16 16H0Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'alert-investigator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15.5L22.5 22.5H15.5Z',
+  'alertmanager': 'M8 1 16 16H0Z M19 15.5L22.5 22.5H15.5Z',
+  'claude-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'cluster-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'console-adapter': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'console-channel': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'console-signal': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'console-source': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'coordinate-config': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'coordinator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'coordinator-root': 'M7 11H10V17H7Z M2 9H15V12H2Z M2 0H4V10H2Z M7 0H10V10H7Z M13 0H15V10H13Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'default-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M16 16H22V22H16Z',
+  'ha-actions': 'M8 0 1 6H4V16H12V6H15Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'ha-admin-api': 'M8 0 1 6H4V16H12V6H15Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'ha-admin-toolset': 'M8 0 1 6H4V16H12V6H15Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'ha-api': 'M8 0 1 6H4V16H12V6H15Z M19 15.5L22.5 22.5H15.5Z',
+  'ha-control': 'M8 0 1 6H4V16H12V6H15Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'ha-logs': 'M8 0 1 6H4V16H12V6H15Z M15.5 15.5H22.5L19 22.5Z',
+  'ha-observability': 'M8 0 1 6H4V16H12V6H15Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'ha-operator': 'M0 2H17V14H0Z M2 4H15V12H2Z M16 16H22V22H16Z',
+  'ha-ops': 'M8 0 1 6H4V16H12V6H15Z M16 16H22V22H16Z',
+  'ha-user': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'home-assistant-signal': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'k8s-admin-toolset': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'k8s-api': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'k8s-engineer': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'k8s-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15.5L22.5 22.5H15.5Z',
+  'k8s-observability': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'k8s-observe': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'k8s-operate': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M16 16H22V22H16Z',
+  'pi-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M19 15.5L22.5 22.5H15.5Z',
+  'prometheus-api': 'M8 1 16 16H0Z M16 16H22V22H16Z',
+  'prometheus-observability': 'M8 1 16 16H0Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'pulse-admin-toolset': 'M9 0 2 10H7L5 17 15 7H10Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'pulse-observability': 'M9 0 2 10H7L5 17 15 7H10Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'pulse-observer-capability': 'M9 0 2 10H7L5 17 15 7H10Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'pulse-observer-mcp': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'pulse-observer-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'pulse-operator-capability': 'M9 0 2 10H7L5 17 15 7H10Z M16 16H22V22H16Z',
+  'pulse-operator-mcp': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M16 16H22V22H16Z',
+  'pulse-operator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'pulse-signal': 'M9 0 2 10H7L5 17 15 7H10Z M19 15.5L22.5 22.5H15.5Z',
+  'reaper-capability': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'reaper-cron': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M16 16H22V22H16Z',
+  'reaper-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M15.5 15.5H22.5L19 22.5Z',
+  'reaper-sweep': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'alert-source': 'M8 1 16 16H0Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'pulse-alerts': 'M9 0 2 10H7L5 17 15 7H10Z M15.5 15.5H22.5L19 22.5Z',
+  'k8s-observe-pipeline': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M15.5 15.5H22.5L19 22.5Z',
+  'telegram-adapter': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15.5L22.5 22.5H15.5Z',
+  'telegram-channel': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M16 16H22V22H16Z',
+  'telegram-signal': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M15.5 15.5H22.5L19 22.5Z',
+  'telegram-source': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
 }

@@ -1,6 +1,7 @@
 ---
 title: AgentProfile
 permalink: /crds/agent-profile/
+kind: agent-profile
 description: >-
   Every spec field of the AgentProfile kind — who the agent is and how it
   behaves, never what it may reach.
@@ -26,6 +27,7 @@ spec:
     path: <path>
   env:                          # extra environment for the agent process
   - name: <name>
+  icon: <icon>                  # how this AgentProfile is drawn — same grammar, length bound and …
   maxTurns: 60                  # maxTurns bounds the agent's own turns within ONE work unit
   prompt: <prompt>              # prompt / ReplyPrompt are repo-relative template paths (job-style lanes)
   replyPrompt: <replyPrompt>    # replyPrompt wraps a follow-up in an existing conversation, where …
@@ -68,6 +70,7 @@ spec:
 | `env[].name` | `string` | **yes** | Name of the environment variable. |
 | `env[].value` | `string` |  | Variable references $(VAR_NAME) are expanded using the previously defined environment variables in the container and any service environment variables. |
 | `env[].valueFrom` | `object` |  | Source for the environment variable's value. The standard Kubernetes `EnvVarSource` -- set exactly one of `configMapKeyRef`, `secretKeyRef`, `fieldRef` or `resourceFieldRef`, each naming its source object and key. |
+| `icon` | `string` |  | How this AgentProfile is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 | `maxTurns` | `integer` |  | MaxTurns bounds the agent's own turns within ONE work unit. Defaults to `60`. |
 | `prompt` | `string` |  | Prompt / ReplyPrompt are repo-relative template paths (job-style lanes). |
 | `replyPrompt` | `string` |  | ReplyPrompt wraps a follow-up in an existing conversation, where Prompt wraps the first unit. |

@@ -13,10 +13,11 @@ import type { Detail, InventoryRow } from '../../../api/types'
 const inventory = vi.fn<() => { data?: InventoryRow[]; isLoading: boolean; error: unknown }>()
 const detail = vi.fn<() => { data?: Detail; isLoading: boolean; error: unknown }>()
 
-vi.mock('../../../api/hooks', () => ({
+vi.mock('../../../api/hooks', async (orig) => ({
+  ...(await orig<object>()),
   useInventory: () => inventory(),
   useDetail: () => detail(),
-  usePipelineIcon: () => () => undefined,
+  useVocabulary: () => ({ data: { entries: [] } }),
 }))
 
 function signalRow(name: string, source: string, phase: string, over: Partial<InventoryRow> = {}): InventoryRow {
@@ -64,6 +65,23 @@ describe('ConfigKindPage — the Signal kind', () => {
     expect(screen.getByText('sig-b')).toBeInTheDocument()
   })
 
+  it('draws a resolved icon beside the source cell, not plain text', () => {
+    inventory.mockReturnValue({
+      isLoading: false, error: undefined, data: [signalRow('sig-a', 'cluster-events', 'Routed')],
+    })
+    render(
+      <MemoryRouter initialEntries={['/config/signals']}>
+        <Routes>
+          <Route path="/config/:kind" element={<ConfigKindPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const row = screen.getByText('sig-a').closest('tr') as HTMLTableRowElement
+    const sourceCell = within(row).getAllByRole('cell')[1]
+    expect(sourceCell.textContent).toContain('cluster-events')
+    expect(sourceCell.querySelector('svg')).not.toBeNull()
+  })
+
   it('offers no create/edit/delete/retry control anywhere on the page', () => {
     inventory.mockReturnValue({
       isLoading: false, error: undefined, data: [signalRow('sig-a', 'cluster-events', 'Pending')],
@@ -76,6 +94,31 @@ describe('ConfigKindPage — the Signal kind', () => {
       </MemoryRouter>,
     )
     expect(screen.queryByRole('button', { name: /delete|retry|edit|create/i })).not.toBeInTheDocument()
+  })
+})
+
+describe('ConfigDetailPage — Resolved capabilities', () => {
+  it('draws a resolved icon beside the Runtime value, not plain text', () => {
+    detail.mockReturnValue({
+      isLoading: false, error: undefined,
+      data: {
+        object: { kind: 'Pipeline', metadata: { name: 'triage' }, spec: {} },
+        health: 'ok', yaml: '', usedBy: [], findings: [],
+        resolved: {
+          pipeline: 'triage', profile: 'p', runtime: 'claude', allowedTools: [], toolsMode: 'overwrite',
+          toolsets: [], mcpConfigs: [], mcpServers: [],
+        },
+      },
+    })
+    render(
+      <MemoryRouter initialEntries={['/config/pipelines/triage']}>
+        <Routes>
+          <Route path="/config/:kind/:name" element={<ConfigDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const runtimeValue = screen.getByText('claude')
+    expect(runtimeValue.closest('dd')?.querySelector('svg')).not.toBeNull()
   })
 })
 

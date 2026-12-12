@@ -48,13 +48,13 @@ comment. This file's header already states the two must not drift apart. */ -}}
 {{- end }}
 {{- $caps := list }}
 {{- if include "kubernetes.observePipelineEnabled" . }}
-{{- $caps = append $caps (dict "name" $p.observe.name
+{{- $caps = append $caps (dict "name" $p.observe.name "icon" ($p.observe.icon | default "")
       "runtimeRef" ($p.observe.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "kubernetes.routeAccount" (dict "ctx" $ "cfg" $p.observe "p" $p))
       "tools" $readTools) }}
 {{- end }}
 {{- if include "kubernetes.adminPipelineEnabled" . }}
-{{- $caps = append $caps (dict "name" $p.admin.name
+{{- $caps = append $caps (dict "name" $p.admin.name "icon" ($p.admin.icon | default "")
       "runtimeRef" ($p.admin.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "kubernetes.routeAccount" (dict "ctx" $ "cfg" $p.admin "p" $p))
       "tools" (concat $readTools $writeTools)) }}
@@ -70,6 +70,11 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only, same convention as `pipelines.observe.icon` would have
+  # carried as a Pipeline. Unconditional with its own fallback, so an
+  # explicit empty override still renders the kind default (entity-icons
+  # D-8).
+  icon: {{ .icon | default "aops:agent-capability" | quote }}
   profileRef:
     name: {{ $.Values.profile.name }}
   {{- with .runtimeRef }}

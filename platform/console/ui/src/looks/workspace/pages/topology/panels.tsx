@@ -4,8 +4,10 @@ import { hopContent } from '../../../../graph/content'
 import { clock, hopPath } from '../../../../graph/format'
 import type { ConversationPanel, EdgePanel, FeedPanel, HopPanel, NodePanel } from '../../../../graph/Panel'
 import { plural, styleFor } from '../../../../graph/shapes'
+import { kindIcon, useEntityIcon } from '../../../../model/entityIcon'
+import { resolveIcon } from '../../../../model/icon'
 import { useHopConversation } from '../../../../model/topology'
-import { Card, Facts, Fold, HopList, HopRow, PipelineName, Plain, latency } from './parts'
+import { Card, Facts, Fold, HopList, HopRow, PipelineIcon, PipelineName, Plain, latency } from './parts'
 
 // The side panels: the hop feed when nothing is selected, else what was.
 //
@@ -74,6 +76,11 @@ export function Node({
   node, events, scoped, spine, inbound, outbound, canReplay, podToggle, onScope, onReplay, onTogglePod, onHide,
 }: ComponentProps<typeof NodePanel>) {
   const style = styleFor(node.cls)
+  // A CRD-kind class has no glyph of its own: it always wears its resolved
+  // icon, declared or the kind's default (`entity-icons`). A component or
+  // infrastructure class keeps its plain name, its glyph being the mark's job.
+  const icon = style.glyph ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
+  const entityIcon = useEntityIcon()
   const rows: [string, ReactNode][] = [
     ['Health', node.health === 'none' ? 'reports none' : <span key="h" className={`wk-pill ${HEALTH_PILL[node.health]}`}>{node.health}</span>],
   ]
@@ -81,14 +88,33 @@ export function Node({
   if (node.message) rows.push(['Message', <Plain key="m" multiline>{node.message}</Plain>])
   if (node.detached) rows.push(['Detached', 'nothing in the wiring references this'])
   if (node.count !== undefined) rows.push(['Instances', `${node.count} running`])
-  for (const [k, v] of node.facts) rows.push([k, <Plain key={k}>{v}</Plain>])
+  // A fact naming a domain object (a pod's own Pipeline or Conversation, on
+  // the Infrastructure view) draws that object's resolved icon beside it,
+  // same as any other reference on the console — the node's OWN mark stays
+  // the class glyph above, which `entity-icons`' Non-Goals excuses.
+  const pipelineOf = node.facts.find(([k]) => k === 'Pipeline')?.[1]
+  for (const [k, v] of node.facts) {
+    if (k === 'Pipeline') {
+      rows.push([k, <PipelineName key={k} name={v} icon={entityIcon('pipeline', v)} />])
+    } else if (k === 'Conversation') {
+      const ref = entityIcon('conversation', v, pipelineOf ? { kind: 'pipeline', name: pipelineOf } : undefined)
+      rows.push([k, (
+        <span key={k} data-testid="panel-fact-conversation" className="wk-tp-name">
+          <PipelineIcon icon={ref} />
+          <Plain>{v}</Plain>
+        </span>
+      )])
+    } else {
+      rows.push([k, <Plain key={k}>{v}</Plain>])
+    }
+  }
   rows.push(['Events', `${events} in window`])
   if (node.config) rows.push(['Object', <Link key="o" to={`/config/${node.config}`}>open</Link>])
   return (
     <Card
       testId="node-panel"
       kicker={style.label}
-      title={node.icon ? <PipelineName name={node.name} icon={node.icon} /> : <Plain>{node.name}</Plain>}
+      title={icon ? <PipelineName name={node.name} icon={icon} /> : <Plain>{node.name}</Plain>}
     >
       <Facts rows={rows} />
       <div className="wk-tp-actions">
@@ -134,6 +160,7 @@ export function Edge({ edge, from, to, tone, traffic, history, onHop }: Componen
 export function Hop({ ev, onBack, onShow, onReplay }: ComponentProps<typeof HopPanel>) {
   const { data } = useHopConversation(ev.conversation)
   const carried = hopContent(ev, data)
+  const entityIcon = useEntityIcon()
   const rows: [string, ReactNode][] = [
     ['Path', <Plain key="p">{hopPath(ev)}</Plain>],
     ['Status', ev.status === 'error'
@@ -141,8 +168,16 @@ export function Hop({ ev, onBack, onShow, onReplay }: ComponentProps<typeof HopP
       : <span key="s" className="wk-pill ok">ok</span>],
   ]
   if (ev.latencyMs) rows.push(['Latency', `${(ev.latencyMs / 1000).toFixed(2)}s`])
-  if (ev.conversation) rows.push(['Conversation', <Plain key="c">{ev.conversation}</Plain>])
-  if (ev.pipeline) rows.push(['Pipeline', <PipelineName key="pl" name={ev.pipeline} />])
+  if (ev.conversation) {
+    const ref = entityIcon('conversation', ev.conversation, ev.pipeline ? { kind: 'pipeline', name: ev.pipeline } : undefined)
+    rows.push(['Conversation', (
+      <span key="c" data-testid="panel-fact-conversation" className="wk-tp-name">
+        <PipelineIcon icon={ref} />
+        <Plain>{ev.conversation}</Plain>
+      </span>
+    )])
+  }
+  if (ev.pipeline) rows.push(['Pipeline', <PipelineName key="pl" name={ev.pipeline} icon={entityIcon('pipeline', ev.pipeline)} />])
   return (
     <Card testId="hop-panel" kicker={`hop · ${clock(ev.ts)}`} title={<code>{ev.kind}</code>}>
       <Facts rows={rows} />

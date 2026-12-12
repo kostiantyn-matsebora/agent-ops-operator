@@ -67,6 +67,8 @@ export const TESTID = {
   closeConfirmSkip: 'close-confirm-skip',
   /** The control that opens or folds one member invocation. */
   memberInvocationToggle: 'member-toggle',
+  /** A signal card's avatar glyph — the signal's SOURCE's resolved icon, disambiguated from the severity badge beside it. */
+  signalSourceIcon: 'signal-source-icon',
 } as const
 
 /** Identifiers keyed by the object they belong to. */
@@ -92,6 +94,8 @@ export const testid = {
   memberInvocation: (name: string) => `member-invocation-${name}`,
   /** A colour-scheme option: `light`, `dark` or `system`. */
   theme: (scheme: string) => `theme-${scheme}`,
+  /** A row's own avatar/entity icon, disambiguated from any other icon the row draws (a kebab menu, a badge). Never `row-*` — that prefix is reserved for `row`/`ANY_ROW`. */
+  entityIcon: (name: string) => `entity-icon-${name}`,
 } as const
 
 /** Matches every conversation row, whatever its name. */

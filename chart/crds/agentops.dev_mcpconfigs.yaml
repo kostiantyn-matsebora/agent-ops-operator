@@ -64,6 +64,12 @@ spec:
                 required:
                 - name
                 type: object
+              icon:
+                description: |-
+                  Icon is how this MCPConfig is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
               secretRef:
                 description: ObjectRef references another object by name (same namespace).
                 properties:

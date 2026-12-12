@@ -1,6 +1,7 @@
 ---
 title: MCPToolset
 permalink: /crds/mcp-toolset/
+kind: mcp-toolset
 description: >-
   Every spec field of the MCPToolset kind — a pure list of tool patterns,
   half the allowlist a conversation runs under.
@@ -21,8 +22,9 @@ kind: MCPToolset
 metadata:
   name: ha-observability
 spec:
-  tools:  # tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or …
+  tools:        # tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or …
   - <tool>
+  icon: <icon>  # how this MCPToolset is drawn — same grammar, length bound and …
 ```
 <!-- /generated -->
 
@@ -33,6 +35,7 @@ spec:
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `tools` | `[]string` | **yes** | Tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or built-in tool names ("Bash"). |
+| `icon` | `string` |  | How this MCPToolset is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 
 <!-- /generated -->
 

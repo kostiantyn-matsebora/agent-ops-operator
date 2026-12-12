@@ -6,8 +6,11 @@ import {
 import { Link } from 'react-router-dom'
 import { healthVariant, useConversation } from '../api/hooks'
 import type { ActivityEvent, EdgeTraffic } from '../api/types'
+import { Icon } from '../looks/classic/components/Icon'
 import { PipelineName } from '../looks/classic/components/PipelineName'
 import { PlainText } from '../looks/classic/components/Text'
+import { kindIcon, useEntityIcon } from '../model/entityIcon'
+import { resolveIcon } from '../model/icon'
 import { hopContent, hopSummary } from './content'
 import type { EdgeTone } from './hops'
 import type { Step } from './replay'
@@ -148,6 +151,11 @@ export function NodePanel({
   onHide: () => void
 }) {
   const style = styleFor(node.cls)
+  // A CRD-kind class has no glyph of its own: it always wears its resolved
+  // icon, declared or the kind's default (`entity-icons`). A component or
+  // infrastructure class keeps its plain name, its glyph being the mark's job.
+  const icon = style.glyph ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
+  const entityIcon = useEntityIcon()
   const rows: [string, ReactNode][] = [
     ['Health', node.health === 'none' ? 'reports none' : <Label status={healthVariant(node.health)}>{node.health}</Label>],
   ]
@@ -155,7 +163,26 @@ export function NodePanel({
   if (node.message) rows.push(['Message', <PlainText key="m" multiline>{node.message}</PlainText>])
   if (node.detached) rows.push(['Detached', 'nothing in the wiring references this'])
   if (node.count !== undefined) rows.push(['Instances', `${node.count} running`])
-  for (const [k, v] of node.facts) rows.push([k, <PlainText key={k}>{v}</PlainText>])
+  // A fact naming a domain object (a pod's own Pipeline or Conversation, on
+  // the Infrastructure view) draws that object's resolved icon beside it,
+  // same as any other reference on the console — the node's OWN mark stays
+  // the class glyph above, which `entity-icons`' Non-Goals excuses.
+  const pipelineOf = node.facts.find(([k]) => k === 'Pipeline')?.[1]
+  for (const [k, v] of node.facts) {
+    if (k === 'Pipeline') {
+      rows.push([k, <PipelineName key={k} name={v} />])
+    } else if (k === 'Conversation') {
+      const ref = entityIcon('conversation', v, pipelineOf ? { kind: 'pipeline', name: pipelineOf } : undefined)
+      rows.push([k, (
+        <span key={k} data-testid="panel-fact-conversation" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <Icon icon={ref} />
+          <PlainText>{v}</PlainText>
+        </span>
+      )])
+    } else {
+      rows.push([k, <PlainText key={k}>{v}</PlainText>])
+    }
+  }
   rows.push(['Events', `${events} in window`])
   if (node.config) rows.push(['Object', <Link key="o" to={`/config/${node.config}`}>open</Link>])
   const table = (title: string, list: Neighbour[]) => (
@@ -188,7 +215,7 @@ export function NodePanel({
     <Card isCompact data-testid="node-panel">
       <CardTitle>
         <small style={{ textTransform: 'uppercase', letterSpacing: '.06em', color: 'var(--ao-text-subtle)' }}>{style.label}</small>
-        <div>{node.icon ? <PipelineName name={node.name} icon={node.icon} /> : <PlainText>{node.name}</PlainText>}</div>
+        <div>{icon ? <PipelineName name={node.name} icon={icon} /> : <PlainText>{node.name}</PlainText>}</div>
       </CardTitle>
       <CardBody>
         <Stack hasGutter>
@@ -267,6 +294,7 @@ export function HopPanel({
   // conversation page reads, kept current by the stream.
   const { data } = useConversation(ev.conversation ?? '', Boolean(ev.conversation))
   const carried = hopContent(ev, data)
+  const entityIcon = useEntityIcon()
   const rows: [string, ReactNode][] = [
     ['Path', <PlainText key="p">{hopPath(ev)}</PlainText>],
     ['Status', ev.status === 'error'
@@ -274,7 +302,15 @@ export function HopPanel({
       : <Label key="s" status="success">ok</Label>],
   ]
   if (ev.latencyMs) rows.push(['Latency', `${(ev.latencyMs / 1000).toFixed(2)}s`])
-  if (ev.conversation) rows.push(['Conversation', <PlainText key="c">{ev.conversation}</PlainText>])
+  if (ev.conversation) {
+    const ref = entityIcon('conversation', ev.conversation, ev.pipeline ? { kind: 'pipeline', name: ev.pipeline } : undefined)
+    rows.push(['Conversation', (
+      <span key="c" data-testid="panel-fact-conversation" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+        <Icon icon={ref} />
+        <PlainText>{ev.conversation}</PlainText>
+      </span>
+    )])
+  }
   if (ev.pipeline) rows.push(['Pipeline', <PipelineName key="pl" name={ev.pipeline} />])
   return (
     <Card isCompact data-testid="hop-panel">

@@ -154,9 +154,8 @@ func (r *Router) readyPipelines(ctx context.Context) []Entry {
 		}
 		profile := co.InlineCapability().ProfileName()
 		out = append(out, Entry{
-			// A Coordinator declares no Icon — see coordinator_types.go.
 			Kind: KindCoordinator, Name: co.Name, Position: PositionGeneral,
-			Description: profile, Profile: profile,
+			Description: profile, Profile: profile, Icon: co.Spec.Icon,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })

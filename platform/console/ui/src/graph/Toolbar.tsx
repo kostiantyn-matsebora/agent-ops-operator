@@ -5,6 +5,7 @@ import {
   ToggleGroup, ToggleGroupItem, Toolbar, ToolbarContent, ToolbarItem,
 } from '@patternfly/react-core'
 import { Icon } from '../looks/classic/components/Icon'
+import { kindIcon } from '../model/entityIcon'
 import { useDisplay } from './display'
 import type { HiddenSummary } from './filter'
 import type { EdgeLabel } from './hops'
@@ -143,11 +144,21 @@ export function DisplayPanel({ hidden, viewLabel }: { hidden: HiddenSummary; vie
               <FormGroup label={`Classes in the ${viewLabel} view`} fieldId="display-classes">
                 {VIEW_CLASSES[view].map((c) => {
                   const fixed = c === spine && view !== 'infrastructure'
+                  const style = styleFor(c)
+                  // A CRD-kind class is a domain entity: its own kind default
+                  // stands for the whole class here (`entity-icons`). A
+                  // component or infrastructure class keeps its glyph's mark.
+                  const icon = style.glyph ? undefined : kindIcon(c)
                   return (
                     <Checkbox
                       key={c}
                       id={`display-class-${view}-${c}`}
-                      label={`${plural(styleFor(c).label)}${c === spine && view === 'infrastructure' ? ' (the manager’s stays)' : ''}`}
+                      label={
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          {icon && <Icon icon={icon} />}
+                          {`${plural(style.label)}${c === spine && view === 'infrastructure' ? ' (the manager’s stays)' : ''}`}
+                        </span>
+                      }
                       isChecked={fixed || !hiddenSet.has(c)}
                       isDisabled={fixed}
                       onChange={() => d.toggleClass(c)}

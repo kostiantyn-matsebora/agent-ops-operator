@@ -17,9 +17,15 @@ on-page contents and the edit link belong to that change, not this one.
 
 The title comes from front matter when a page has any; a page that opens with
 its own H1 sets none, and nothing is emitted for it.
+
+A page may also set `kind:` — a CRD kind with a built-in default
+(entity-icons) — and the heading then carries that kind's `.ao-icon-<kind>`
+mask beside it, the same `.ao-kind-icon` element the sidebar draws its own
+copy with. A kind with no default (ConversationInput) sets no `kind:` and the
+heading carries no icon.
 {%- endcomment -%}
 {%- if page.title %}
-<h1>{{ page.title }}</h1>
+<h1>{%- if page.kind %}<span class="ao-kind-icon ao-icon-{{ page.kind }}" aria-hidden="true"></span>{% endif %}{{ page.title }}</h1>
 {%- endif %}
 
 {{ content }}

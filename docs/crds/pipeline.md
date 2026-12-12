@@ -1,6 +1,7 @@
 ---
 title: Pipeline
 permalink: /crds/pipeline/
+kind: pipeline
 description: >-
   Every spec field of the Pipeline kind — the wiring binding sources,
   channels and a capability into one declared flow.
@@ -27,7 +28,7 @@ spec:
     name: <name>
   channelRefs:                              # every conversation of this pipeline is mirrored on all of these surfaces
   - name: <name>
-  icon: <icon>                              # how this Pipeline is RECOGNISED in a list of them — one of …
+  icon: <icon>                              # how this capability's holder — a Pipeline, a Coordinator, or a …
   maxTurnsPerRun: 1                         # the ceiling on the model turns of ONE run of this capability's …
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
@@ -81,7 +82,7 @@ carries one.
 | `capabilityRef.name` | `string` | **yes** | Name of the referenced object. |
 | `channelRefs` | `[]object` |  | Every conversation of this pipeline is mirrored on all of these surfaces. |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
-| `icon` | `string` |  | How this Pipeline is RECOGNISED in a list of them — one of `aops:<name>` (the built-in set), `mdi:<name>` (a public icon set), an image URL or an emoji. |
+| `icon` | `string` |  | How this capability's holder — a Pipeline, a Coordinator, or a standalone AgentCapability referenced by one — is RECOGNISED in a list of them: one of `aops:<name>` (the built-in set), `mdi:<name>` (a public icon set), an image URL or an emoji. |
 | `maxTurnsPerRun` | `integer` |  | The ceiling on the model turns of ONE run of this capability's conversations. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |

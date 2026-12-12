@@ -12,6 +12,12 @@ so they ship by default and double as live documentation
 */ -}}
 {{- if .Values.global.builtinToolsets.enabled }}
 {{- $bt := .Values.global.builtinToolsets }}
+{{- /* Judged by what each toolset actually grants (entity-icons D-8): Read/
+Grep/Glob is the observing bucket, Bash is the shell/terminal bucket,
+Edit/Write mutates so it is the acting bucket, WebSearch is the search
+bucket, and the aops coordination wildcard falls to the generic "any other
+toolset" default. */ -}}
+{{- $icons := dict "observe" "aops:observe" "shell" "aops:terminal" "edit" "aops:operate" "websearch" "aops:search" "coordinate" "aops:tools" }}
 {{- range $key := (list "observe" "shell" "edit" "websearch" "coordinate") }}
 {{- $ts := index $bt $key }}
 {{- if $ts.tools }}
@@ -24,6 +30,10 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-builtin-toolsets
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $ts.icon | default (index $icons $key) | quote }}
   tools:
 {{ toYaml $ts.tools | indent 4 }}
 {{- end }}

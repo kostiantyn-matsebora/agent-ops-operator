@@ -773,6 +773,70 @@ exists solely to prove the `/control-plane/*` HTTP surface end to end
 - **Deleted or renamed**, never grown in place, once a real first resident is
   proposed.
 
+### Icons
+
+**Every domain-entity kind draws one icon**, stated as a reference string in
+one of four forms:
+
+| Form | Example | Drawn from |
+|---|---|---|
+| `aops:<name>` | `aops:kubernetes` | the built-in set, shipped inside each drawing surface |
+| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched by the surface |
+| an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched by the surface |
+| an emoji or text | `🔎` | the string itself |
+
+`spec.icon` is optional on `Pipeline`, `Coordinator`, `AgentCapability`,
+`AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
+`SignalAdapter`, `MCPToolset` and `MCPConfig`. An object with no declared icon
+wears its kind's default.
+
+`Conversation` and `Signal` carry no field. Each inherits the resolved icon of
+what originated it, live. It falls back to its own kind's default once the
+originator is gone.
+
+The manager publishes the declared string verbatim and resolves no default.
+Each drawing surface resolves `declared ?? kindDefault(kind)` on its own.
+
+#### The built-in set
+
+The built-in `aops:` set is this closed list. Every drawing surface that draws
+`aops:` references carries every name in it.
+
+| Group | Names |
+|---|---|
+| Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
+| Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
+| Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. The spec's own closed list names every one |
+
+#### Kind defaults
+
+Thirteen kinds have a default icon. The default is part of this contract, and
+is never a surface's own choice.
+
+| Kind | Default icon |
+|---|---|
+| `Pipeline` | `aops:pipeline` |
+| `Coordinator` | `aops:coordinator` |
+| `AgentCapability` | `aops:agent-capability` |
+| `AgentProfile` | `aops:agent-profile` |
+| `AgentRuntime` | `aops:agent-runtime` |
+| `Channel` | `aops:channel` |
+| `ChannelAdapter` | `aops:channel-adapter` |
+| `SignalSource` | `aops:signal-source` |
+| `SignalAdapter` | `aops:signal-adapter` |
+| `Signal` | `aops:signal` |
+| `Conversation` | `aops:conversation` |
+| `MCPToolset` | `aops:mcp-toolset` |
+| `MCPConfig` | `aops:mcp-config` |
+
+`ConversationInput` and `ControlPlaneProbe` have no default. No surface shows
+either.
+
+This list is a copy, checked against the real source — never the other way
+round. `platform/console/ui/src/icons/builtin.ts` is the source every name is
+verified against, not this page.
+
 ## The substrate: the runtime DEFAULTS and the FLOOR
 
 **The parent chart contributes the substrate, bundles contribute domain.**

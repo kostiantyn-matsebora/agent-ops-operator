@@ -1,6 +1,7 @@
 ---
 title: Coordinator
 permalink: /crds/coordinator/
+kind: coordinator
 description: >-
   Every spec field of the Coordinator kind — wiring for a composition, a
   capability plus the agents its root conversation may invoke.
@@ -31,6 +32,7 @@ spec:
     name: <name>
   channelRefs:                              # the surfaces a ROOT conversation this Coordinator opens binds at …
   - name: <name>
+  icon: <icon>                              # how this capability's holder — a Pipeline, a Coordinator, or a …
   limits:                                   # limits bounds this Coordinator's own conversation tree
     deadline: <deadline>
     maxAgents: 1
@@ -97,6 +99,7 @@ carries one.
 | `capabilityRef.name` | `string` | **yes** | Name of the referenced object. |
 | `channelRefs` | `[]object` |  | The surfaces a ROOT conversation this Coordinator opens binds at creation — reached only when the root escalates, and never bound by a caused member. |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
+| `icon` | `string` |  | How this capability's holder — a Pipeline, a Coordinator, or a standalone AgentCapability referenced by one — is RECOGNISED in a list of them: one of `aops:<name>` (the built-in set), `mdi:<name>` (a public icon set), an image URL or an emoji. |
 | `limits` | `object` |  | Limits bounds this Coordinator's own conversation tree. |
 | `limits.deadline` | `string` |  | How long after creation this Coordinator's own conversation may run after each root input before it escalates `budget-exceeded`. |
 | `limits.maxAgents` | `integer` |  | The ceiling on how many agents this Coordinator's own conversation may invoke over its lifetime (`status.budget.agentsInvoked`). |

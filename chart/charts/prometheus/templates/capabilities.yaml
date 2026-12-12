@@ -37,6 +37,10 @@ metadata:
     app.kubernetes.io/name: agentops-prometheus
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only, same convention as `pipelines.icon` would have carried as
+  # a Pipeline. Unconditional with its own fallback, so an explicit empty
+  # override still renders the kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:agent-capability" | quote }}
   profileRef:
     name: {{ .Values.profile.name }}
   {{- with $p.runtimeRef }}

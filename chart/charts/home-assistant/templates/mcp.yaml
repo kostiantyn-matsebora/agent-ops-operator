@@ -20,6 +20,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.icon | default "aops:home" | quote }}
   servers:
     homeassistant:
       type: {{ $mcp.transport }}
@@ -36,6 +40,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.toolsets.observe.icon | default "aops:observe" | quote }}
   tools:
 {{ toYaml $mcp.toolsets.observe.tools | indent 4 }}
 {{- if include "home-assistant.mcpActionsEnabled" . }}
@@ -49,6 +57,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $mcp.toolsets.actions.icon | default "aops:operate" | quote }}
   tools:
 {{ toYaml $mcp.toolsets.actions.tools | indent 4 }}
 {{- end }}

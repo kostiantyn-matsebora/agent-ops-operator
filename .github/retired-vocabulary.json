@@ -1572,6 +1572,44 @@
         "REPO_CRED",
         "gone"
       ]
+    },
+    {
+      "id": "ao-icon-short-names",
+      "pattern": "\\.ao-icon-runtime\\b|\\.ao-icon-toolset\\b",
+      "says": "the site's kind-icon classes are the contract's own kebab names — .ao-icon-agent-runtime and .ao-icon-mcp-toolset (entity-icons D-9)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "renamed",
+        "used to",
+        "before the rename",
+        "ao-icon-agent-runtime",
+        "ao-icon-mcp-toolset"
+      ]
+    },
+    {
+      "id": "console-kind-glyph-table",
+      "pattern": "class glyph stays\\b|NodeStyle\\.glyph\\b|styleFor\\(kind\\)\\.glyph\\b",
+      "says": "every kind draws its own resolved icon (declared, or its kind default) — EntityIcon/kindIcon, never a per-class glyph on the graph's NodeStyle (entity-icons D-1/D-3)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "used to",
+        "cleared",
+        "entity-icons"
+      ]
     }
   ]
 }

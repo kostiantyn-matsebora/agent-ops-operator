@@ -26,37 +26,6 @@ import (
 //
 // +kubebuilder:validation:XValidation:rule="!(has(self.capabilityRef) && (has(self.profileRef) || has(self.runtimeRef) || has(self.serviceAccountName) || has(self.toolsets) || has(self.mcpConfigs) || has(self.persistence) || has(self.repositories) || has(self.agentFile) || has(self.workingDir)))",message="capabilityRef and the inline capability fields (profileRef, runtimeRef, serviceAccountName, toolsets, mcpConfigs, persistence, repositories, agentFile, workingDir) are mutually exclusive"
 type PipelineSpec struct {
-	// Icon is how this Pipeline is RECOGNISED in a list of them — one of
-	// `aops:<name>` (the built-in set), `mdi:<name>` (a public icon set), an
-	// image URL or an emoji. Optional, and purely how the name is presented.
-	//
-	// A REFERENCE, not an image. Four forms, and the manager tells them apart
-	// not at all — it publishes the string and interprets it no further:
-	//
-	//	aops:kubernetes            the built-in set, shipped inside each surface
-	//	mdi:kubernetes             a named icon from a public set
-	//	https://example/logo.svg   your own, by URL
-	//	🔎                         an emoji, drawable by anything
-	//
-	// WHAT A SURFACE CAN DRAW IS THE SURFACE'S BUSINESS. `aops:` and an emoji
-	// work everywhere, because every adapter ships the first and every
-	// transport can print the second. Telegram can draw neither a URL nor a
-	// named set — a command menu takes no image — so it renders what it can and
-	// omits the rest. Nothing fails over an icon.
-	//
-	// Prefer `aops:` for anything shipped: it needs no network, survives an
-	// air-gapped install, and is the only form guaranteed on every surface.
-	//
-	// It is INTERFACE METADATA, not wiring, and it does not weaken the rule
-	// that this CR carries the wiring exclusively: nothing routes on it, no
-	// condition reads it, and removing it changes where not one signal goes.
-	// Same category as `ChannelAdapter.spec.configSchema`.
-	//
-	// It lives HERE rather than on the profile because a Pipeline is what a
-	// message addresses, so a Pipeline is what appears in a menu.
-	// +optional
-	// +kubebuilder:validation:MaxLength=256
-	Icon string `json:"icon,omitempty"`
 	// SignalSourceRefs: the sources feeding this pipeline. A source is
 	// SHAREABLE exactly as a channel is — any number of pipelines may list
 	// one, and a signal admitted there opens a conversation on EVERY Ready

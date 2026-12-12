@@ -1,6 +1,7 @@
 ---
 title: Channel
 permalink: /crds/channel/
+kind: channel
 description: >-
   Every spec field of the Channel kind — a chat surface that carries a
   conversation and never starts one.
@@ -23,6 +24,7 @@ spec:
   config: {}             # config carries whatever the channel type needs
   credentialsSecretRef:  # credentialsSecretRef names the Secret holding this surface's transport …
     name: <name>
+  icon: <icon>           # how this Channel is drawn — same grammar, length bound and interface- …
 ```
 <!-- /generated -->
 
@@ -36,6 +38,7 @@ spec:
 | `config` | `free-form` |  | Config carries whatever the channel type needs. |
 | `credentialsSecretRef` | `object` |  | CredentialsSecretRef names the Secret holding this surface's transport credentials (e.g. a bot token) — credentials are per-surface usage, never per-implementation. |
 | `credentialsSecretRef.name` | `string` |  | Name of the referent. |
+| `icon` | `string` |  | How this Channel is drawn — same grammar, length bound and interface-metadata rule as `AgentCapabilitySpec.Icon`. |
 
 <!-- /generated -->
 

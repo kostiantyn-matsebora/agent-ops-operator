@@ -359,7 +359,7 @@ export interface KindInfo {
 
 export interface InventoryRow {
   name: string
-  /** A pipeline's declared icon reference, verbatim. */
+  /** The object's own declared icon reference, verbatim, for any kind. */
   icon?: string
   uid?: string
   created?: string
@@ -385,6 +385,8 @@ export interface InboundRef {
   kind: string
   name: string
   field: string
+  /** The referencing object's own declared icon, verbatim — so a "used by" chip draws it with no second lookup. */
+  icon?: string
 }
 
 export interface ResolvedCapabilities {
@@ -963,6 +965,14 @@ export interface VocabularyEntry {
 export interface VocabularyResponse {
   entries: VocabularyEntry[]
   revision?: string
+  /**
+   * `(kind, name) -> icon` for every authored object, keyed `<kind>/<name>`
+   * with the plural API kind string (`pipelines/p1`). Absent from the map
+   * means "no such object", an empty string means "declares none" — design
+   * D-4's fourth bullet. Resolving a kind default for an absent entry is the
+   * caller's job, never this map's.
+   */
+  icons?: Record<string, string>
 }
 
 export interface Session {

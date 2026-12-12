@@ -118,7 +118,7 @@ export const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json',
 }
 
-type Extra = { rows?: object[]; vocabulary?: object[] }
+type Extra = { rows?: object[]; vocabulary?: object[]; icons?: Record<string, string> }
 
 export function answer(path: string, query: URLSearchParams, extra: Extra = {}): unknown {
   const rows = [...ROWS, ...(extra.rows ?? [])]
@@ -134,7 +134,12 @@ export function answer(path: string, query: URLSearchParams, extra: Extra = {}):
   }
   if (path === `/api/conversations/${ROOT.name}/graph`) return { ...TOPOLOGY, events: DETAIL.events, diverged: false, pipeline: 'incident' }
   if (path === '/api/sources') return { sources: [{ name: 'console', wired: true, pipeline: 'k8s-observe' }], canOriginate: true, writeEnabled: true }
-  if (path === '/api/vocabulary') return { entries: [{ kind: 'coordinator', name: 'incident', position: 'general' }, { kind: 'pipeline', name: 'k8s-observe', position: 'general' }, ...(extra.vocabulary ?? [])] }
+  if (path === '/api/vocabulary') {
+    return {
+      entries: [{ kind: 'coordinator', name: 'incident', position: 'general' }, { kind: 'pipeline', name: 'k8s-observe', position: 'general' }, ...(extra.vocabulary ?? [])],
+      icons: extra.icons ?? {},
+    }
+  }
   if (path === '/api/conversations') {
     const page = { total: rows.length, unreadTotal: 1, offset: 0, limit: 100, scopes: { open: 1, working: 1, mine: 0, errored: 1, closed: 0, incident: 1 } }
     return query.get('count') === '1' ? { ...page, items: [] } : { ...page, items: rows }
@@ -156,7 +161,7 @@ export interface Harness {
   stop(): Promise<void>
 }
 
-export async function startHarness(extra: { rows?: object[]; vocabulary?: object[] } = {}): Promise<Harness> {
+export async function startHarness(extra: Extra = {}): Promise<Harness> {
   const live = new Set<ServerResponse>()
   const dist = join(process.cwd(), 'dist')
   const server: Server = createServer(async (req, res) => {

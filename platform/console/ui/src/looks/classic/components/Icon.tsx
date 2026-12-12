@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { resolveIcon } from '../../../model/icon'
 
 /**
@@ -12,16 +13,19 @@ import { resolveIcon } from '../../../model/icon'
  *   https://…     drawn as an image
  *   <lib>:<name>  resolved through the icon service (see ICON_SERVICE)
  *
- * NOTHING FAILS OVER AN ICON. An unknown reference renders nothing at all,
- * because a broken image beside an agent's name is worse than no image.
+ * An unknown reference renders nothing at all with no `fallback` given. With
+ * one, a failed `aops:` name or image load swaps to it instead
+ * (console-entity-icons: "A fetched icon fails to load") — a caller that
+ * already knows the entity's kind default passes it.
  */
 
 // The resolution is the model's (model/icon.ts), shared by every look and the
 // graph; re-exported so this look's callers keep one import.
 export { resolveIcon, type ResolvedIcon } from '../../../model/icon'
 
-export function Icon({ icon, size = '1em' }: { icon?: string; size?: string }) {
-  const r = resolveIcon(icon)
+export function Icon({ icon, fallback, size = '1em' }: { icon?: string; fallback?: string; size?: string }) {
+  const [failed, setFailed] = useState(false)
+  const r = resolveIcon(failed ? undefined : icon, fallback)
   if (!r) return null
   if (r.kind === 'path') {
     return (
@@ -39,7 +43,16 @@ export function Icon({ icon, size = '1em' }: { icon?: string; size?: string }) {
     )
   }
   if (r.kind === 'image') {
-    return <img src={r.src} alt="" width={size} height={size} style={{ verticalAlign: '-0.125em', flex: 'none' }} />
+    return (
+      <img
+        src={r.src}
+        alt=""
+        width={size}
+        height={size}
+        style={{ verticalAlign: '-0.125em', flex: 'none' }}
+        onError={() => setFailed(true)}
+      />
+    )
   }
   return (
     <span aria-hidden style={{ flex: 'none' }}>

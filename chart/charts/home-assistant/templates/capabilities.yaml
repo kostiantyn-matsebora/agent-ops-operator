@@ -64,6 +64,7 @@ route binds the doing half too — invoking services IS its job. */ -}}
 {{- if include "home-assistant.userProfileEnabled" . }}
 {{- $caps = append $caps (dict
       "name" $p.control.name
+      "icon" ($p.control.icon | default "")
       "runtimeRef" ($p.control.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.control "p" $p))
       "profile" .Values.profiles.user.name
@@ -73,6 +74,7 @@ route binds the doing half too — invoking services IS its job. */ -}}
 {{- if include "home-assistant.opsProfileEnabled" . }}
 {{- $caps = append $caps (dict
       "name" $p.ops.name
+      "icon" ($p.ops.icon | default "")
       "runtimeRef" ($p.ops.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.ops "p" $p))
       "profile" .Values.profiles.ops.name
@@ -90,6 +92,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only, same convention as `pipelines.control.icon`/`.ops.icon`
+  # would have carried as a Pipeline. Unconditional with its own fallback, so
+  # an explicit empty override still renders the kind default (entity-icons
+  # D-8).
+  icon: {{ .icon | default "aops:agent-capability" | quote }}
   profileRef:
     name: {{ .profile }}
   {{- with .runtimeRef }}

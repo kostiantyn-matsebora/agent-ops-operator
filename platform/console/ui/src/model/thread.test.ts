@@ -23,7 +23,7 @@ vi.mock('../api/hooks', () => ({
   useConversations: () => ({ data: curatedConversations, isLoading: false, error: null }),
   useMarkRead: () => ({ mutate: markRead }),
   useSession: () => ({ data: { canWrite } }),
-  useVocabulary: () => ({ data: { entries: [{ kind: 'pipeline', name: 'k8s-observe', position: 'general', icon: 'aops:k8s' }] } }),
+  useVocabulary: () => ({ data: { entries: [], icons: { 'pipelines/k8s-observe': 'aops:kubernetes' } } }),
 }))
 vi.mock('../api/stream', () => ({
   useStream: (select: (s: { connected: boolean; events: never[] }) => unknown) => select({ connected: true, events: [] }),
@@ -64,7 +64,7 @@ describe('useThread', () => {
     expect(t.signals.map((m) => m.id)).toEqual(['m1'])
     expect(t.startedAt).toBe(curatedDetail.conversation.created)
     expect(t.title).toBe('checkout-api is restarting')
-    expect(t.pipelineIcon).toBe('aops:k8s')
+    expect(t.pipelineIcon).toBe('aops:kubernetes')
     expect([t.isRoot, t.isMember]).toEqual([false, false])
   })
 

@@ -35,6 +35,7 @@ uses, so a disabled route or profile withholds the same agent here.
 {{- if include "pulse.observerRouteEnabled" . }}
 {{- $caps = append $caps (dict
       "name" $p.observer.name
+      "icon" ($p.observer.icon | default "")
       "runtimeRef" ($p.observer.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "pulse.routeAccount" (dict "ctx" $ "cfg" $p.observer "p" $p))
       "profile" .Values.profiles.observer.name
@@ -44,6 +45,7 @@ uses, so a disabled route or profile withholds the same agent here.
 {{- if include "pulse.operatorRouteEnabled" . }}
 {{- $caps = append $caps (dict
       "name" $p.operator.name
+      "icon" ($p.operator.icon | default "")
       "runtimeRef" ($p.operator.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "pulse.routeAccount" (dict "ctx" $ "cfg" $p.operator "p" $p))
       "profile" .Values.profiles.operator.name
@@ -61,6 +63,11 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only, same convention as `pipelines.observer.icon`/`.operator.icon`
+  # would have carried as a Pipeline. Unconditional with its own fallback, so
+  # an explicit empty override still renders the kind default (entity-icons
+  # D-8).
+  icon: {{ .icon | default "aops:agent-capability" | quote }}
   profileRef:
     name: {{ .profile }}
   {{- with .runtimeRef }}

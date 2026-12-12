@@ -50,6 +50,12 @@ spec:
               MCPToolsetSpec is a named, reusable list of tool patterns. It carries NO
               server definitions — those belong exclusively to MCPConfig CRs.
             properties:
+              icon:
+                description: |-
+                  Icon is how this MCPToolset is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
               tools:
                 description: |-
                   Tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or

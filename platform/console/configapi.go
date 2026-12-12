@@ -193,37 +193,44 @@ type InboundRef struct {
 	Kind  string `json:"kind"`
 	Name  string `json:"name"`
 	Field string `json:"field"`
+	// Icon is the REFERENCING object's own declared icon, verbatim, so a
+	// "used by" chip draws it with no second request (entity-icons, design
+	// D-4's second bullet).
+	Icon string `json:"icon,omitempty"`
 }
 
 // inboundRefs finds everything pointing at (kind, name).
 func (a *API) inboundRefs(kind, name string) []InboundRef {
 	var out []InboundRef
-	add := func(k, n, field string) { out = append(out, InboundRef{Kind: k, Name: n, Field: field}) }
+	add := func(k, n, field, icon string) {
+		out = append(out, InboundRef{Kind: k, Name: n, Field: field, Icon: icon})
+	}
 
 	for _, p := range a.cache.List("pipelines") {
 		spec := decodeSpec[pipelineSpec](p.Spec)
+		icon := iconOf(p)
 		switch kind {
 		case "agentprofiles":
 			if spec.ProfileRef.Name == name {
-				add("pipelines", p.Metadata.Name, "profileRef")
+				add("pipelines", p.Metadata.Name, "profileRef", icon)
 			}
 		case "signalsources":
 			for _, ref := range spec.SignalSourceRefs {
 				if ref.Name == name {
-					add("pipelines", p.Metadata.Name, "signalSourceRefs")
+					add("pipelines", p.Metadata.Name, "signalSourceRefs", icon)
 				}
 			}
 		case "channels":
 			for _, ref := range spec.ChannelRefs {
 				if ref.Name == name {
-					add("pipelines", p.Metadata.Name, "channelRefs")
+					add("pipelines", p.Metadata.Name, "channelRefs", icon)
 				}
 			}
 		case "mcptoolsets":
 			if spec.Toolsets != nil {
 				for _, ref := range spec.Toolsets.Refs {
 					if ref.Name == name {
-						add("pipelines", p.Metadata.Name, "toolsets.refs")
+						add("pipelines", p.Metadata.Name, "toolsets.refs", icon)
 					}
 				}
 			}
@@ -231,40 +238,41 @@ func (a *API) inboundRefs(kind, name string) []InboundRef {
 			if spec.MCPConfigs != nil {
 				for _, ref := range spec.MCPConfigs.Refs {
 					if ref.Name == name {
-						add("pipelines", p.Metadata.Name, "mcpConfigs.refs")
+						add("pipelines", p.Metadata.Name, "mcpConfigs.refs", icon)
 					}
 				}
 			}
 		case "agentcapabilities":
 			if spec.CapabilityRef != nil && spec.CapabilityRef.Name == name {
-				add("pipelines", p.Metadata.Name, "capabilityRef")
+				add("pipelines", p.Metadata.Name, "capabilityRef", icon)
 			}
 		}
 	}
 	for _, co := range a.cache.List("coordinators") {
 		spec := decodeSpec[coordinatorSpec](co.Spec)
+		icon := iconOf(co)
 		switch kind {
 		case "agentprofiles":
 			if spec.AgentRef == nil && spec.ProfileRef.Name == name {
-				add("coordinators", co.Metadata.Name, "profileRef")
+				add("coordinators", co.Metadata.Name, "profileRef", icon)
 			}
 		case "signalsources":
 			for _, ref := range spec.SignalSourceRefs {
 				if ref.Name == name {
-					add("coordinators", co.Metadata.Name, "signalSourceRefs")
+					add("coordinators", co.Metadata.Name, "signalSourceRefs", icon)
 				}
 			}
 		case "channels":
 			for _, ref := range spec.ChannelRefs {
 				if ref.Name == name {
-					add("coordinators", co.Metadata.Name, "channelRefs")
+					add("coordinators", co.Metadata.Name, "channelRefs", icon)
 				}
 			}
 		case "mcptoolsets":
 			if spec.AgentRef == nil && spec.Toolsets != nil {
 				for _, ref := range spec.Toolsets.Refs {
 					if ref.Name == name {
-						add("coordinators", co.Metadata.Name, "toolsets.refs")
+						add("coordinators", co.Metadata.Name, "toolsets.refs", icon)
 					}
 				}
 			}
@@ -272,23 +280,23 @@ func (a *API) inboundRefs(kind, name string) []InboundRef {
 			if spec.AgentRef == nil && spec.MCPConfigs != nil {
 				for _, ref := range spec.MCPConfigs.Refs {
 					if ref.Name == name {
-						add("coordinators", co.Metadata.Name, "mcpConfigs.refs")
+						add("coordinators", co.Metadata.Name, "mcpConfigs.refs", icon)
 					}
 				}
 			}
 		case "agentcapabilities":
 			if spec.AgentRef != nil && spec.AgentRef.Name == name {
-				add("coordinators", co.Metadata.Name, "capabilityRef")
+				add("coordinators", co.Metadata.Name, "capabilityRef", icon)
 			}
 			for _, entry := range spec.Agents {
 				if entry.CapabilityRef != nil && entry.CapabilityRef.Name == name {
-					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].capabilityRef")
+					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].capabilityRef", icon)
 				}
 			}
 		case "coordinators":
 			for _, entry := range spec.Agents {
 				if entry.CoordinatorRef != nil && entry.CoordinatorRef.Name == name {
-					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].coordinatorRef")
+					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].coordinatorRef", icon)
 				}
 			}
 		}
@@ -301,7 +309,7 @@ func (a *API) inboundRefs(kind, name string) []InboundRef {
 		}
 		for _, obj := range a.cache.List(served) {
 			if decodeSpec[servedSpec](obj.Spec).Adapter == name {
-				add(served, obj.Metadata.Name, "adapter")
+				add(served, obj.Metadata.Name, "adapter", iconOf(obj))
 			}
 		}
 		if kind == "channeladapters" {
@@ -312,19 +320,19 @@ func (a *API) inboundRefs(kind, name string) []InboundRef {
 				}
 				_ = json.Unmarshal(sa.Spec, &spec)
 				if spec.ServedBy != nil && spec.ServedBy.Name == name {
-					add("signaladapters", sa.Metadata.Name, "servedBy")
+					add("signaladapters", sa.Metadata.Name, "servedBy", iconOf(sa))
 				}
 			}
 		}
 	case "agentruntimes":
 		for _, prof := range a.cache.List("agentprofiles") {
 			if decodeSpec[profileSpec](prof.Spec).RuntimeRef.Name == name {
-				add("agentprofiles", prof.Metadata.Name, "runtimeRef")
+				add("agentprofiles", prof.Metadata.Name, "runtimeRef", iconOf(prof))
 			}
 		}
 		for _, capObj := range a.cache.List("agentcapabilities") {
 			if ref := decodeSpec[agentCapabilitySpec](capObj.Spec).RuntimeRef; ref != nil && ref.Name == name {
-				add("agentcapabilities", capObj.Metadata.Name, "runtimeRef")
+				add("agentcapabilities", capObj.Metadata.Name, "runtimeRef", iconOf(capObj))
 			}
 		}
 	}
@@ -356,8 +364,9 @@ func (a *API) handleKinds(w http.ResponseWriter, r *http.Request) {
 // InventoryRow is one CR in a per-kind listing.
 type InventoryRow struct {
 	Name string `json:"name"`
-	// Icon is a Pipeline's declared icon reference, verbatim, so a list draws
-	// it beside the name as every other mention of the Pipeline does.
+	// Icon is the object's declared icon reference, verbatim, for every
+	// authored kind, so a list draws it beside the name as every other
+	// mention of the object does.
 	Icon string `json:"icon,omitempty"`
 	// UID/Created/Labels/Annotations come along because a list is where an
 	// operator scans, and leaving them out sends them to kubectl for facts the
@@ -427,13 +436,36 @@ func (a *API) InventoryRowFor(kind string, o *Object) InventoryRow {
 	return inventoryRow(o, n)
 }
 
-// iconOf is the declared icon reference of an object that carries one — a
-// Pipeline's `spec.icon` — and empty for every other kind.
+// iconSpec is the one field every authored kind's spec may carry (design
+// D-4), decoded the same way regardless of kind. A kind whose spec has no
+// `icon` key — Conversation, Signal, which inherit one instead — decodes to
+// "", which IS the "send absent as absent" behavior: there is no kind-code
+// switch to keep in step as a kind gains the field.
+type iconSpec struct {
+	Icon string `json:"icon,omitempty"`
+}
+
+// iconOf is an object's declared icon reference, verbatim, for ANY kind.
+// Empty means the object declares none — the manager-equivalent rule here is
+// the console never substitutes the kind default; that is the drawing
+// surface's job (entity-icons, design D-4).
 func iconOf(o *Object) string {
-	if o.Kind == "pipelines" {
-		return decodeSpec[pipelineSpec](o.Spec).Icon
+	return decodeSpec[iconSpec](o.Spec).Icon
+}
+
+// entityIcons is the `(kind, name) → icon` map for a surface that holds only
+// a name — a conversation row showing its originating Pipeline's icon, a
+// signal card showing its SignalSource's — neither of which otherwise fetches
+// that object. Keyed by nodeID's own "kind/name" composite, covering every
+// authored kind, value the DECLARED icon string verbatim, possibly empty.
+func (a *API) entityIcons() map[string]string {
+	out := map[string]string{}
+	for _, kind := range Kinds {
+		for _, o := range a.cache.List(kind) {
+			out[nodeID(kind, o.Metadata.Name)] = iconOf(o)
+		}
 	}
-	return ""
+	return out
 }
 
 // kindColumns is the per-kind column set. Purpose-built on purpose: a Pipeline

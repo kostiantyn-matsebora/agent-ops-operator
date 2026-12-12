@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react'
+import { useState, type ReactElement } from 'react'
 import type { Severity } from '../../model/message'
 import { resolveIcon } from '../../model/icon'
 
@@ -104,10 +104,15 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS
 
-export function Icon({ name, label, icon }: Readonly<{ name?: IconName; label?: string; icon?: string }>): ReactElement | null {
-  // Custom icon reference (pipeline icons)
+export function Icon({
+  name, label, icon, fallback,
+}: Readonly<{ name?: IconName; label?: string; icon?: string; fallback?: string }>): ReactElement | null {
+  const [failed, setFailed] = useState(false)
+  // Custom icon reference (pipeline icons) — an image that fails to load
+  // swaps to `fallback` (the entity's kind default), console-entity-icons'
+  // "A fetched icon fails to load".
   if (icon) {
-    const r = resolveIcon(icon)
+    const r = resolveIcon(failed ? undefined : icon, fallback)
     if (!r) return null
     if (r.kind === 'path') {
       return (
@@ -123,7 +128,15 @@ export function Icon({ name, label, icon }: Readonly<{ name?: IconName; label?: 
       )
     }
     if (r.kind === 'image') {
-      return <img src={r.src} alt={label ?? ''} className="wk-i" style={{ objectFit: 'contain' }} />
+      return (
+        <img
+          src={r.src}
+          alt={label ?? ''}
+          className="wk-i"
+          style={{ objectFit: 'contain' }}
+          onError={() => setFailed(true)}
+        />
+      )
     }
     return <span aria-hidden>{r.text}</span>
   }

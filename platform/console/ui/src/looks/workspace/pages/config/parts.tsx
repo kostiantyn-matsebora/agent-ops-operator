@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { Condition, Health, ObjectMeta } from '../../../../api/types'
-import { styleFor } from '../../../../graph/shapes'
 import { conditionTone, objectAge } from '../../../../model/config'
+import { kindIcon, useEntityIcon, type EntityOriginator } from '../../../../model/entityIcon'
 import { resolveIcon } from '../../../../model/icon'
 import { healthTone } from '../../../../model/overview'
 import { plain } from '../../../../model/text'
@@ -57,14 +57,15 @@ export function Empty({ title, children }: Readonly<{ title: string; children?: 
   )
 }
 
-export function Crumbs({ items }: Readonly<{ items: { label: string; to?: string; icon?: string }[] }>) {
+export function Crumbs({ items }: Readonly<{ items: { label: string; to?: string; icon?: string; kind?: string }[] }>) {
   return (
     <nav className="wk-cfg-crumb" aria-label="Breadcrumb">
       {items.map((c, i) => {
         const last = i === items.length - 1
+        const icon = (c.icon || c.kind) && <><EntityIcon kind={c.kind ?? ''} icon={c.icon} /> </>
         return (
           <span key={`${c.label}-${i}`} className="wk-cfg-crumb-item">
-            {c.to && !last ? <Link to={c.to}>{c.label}</Link> : <span aria-current={last ? 'page' : undefined}>{c.icon ? <><Icon icon={c.icon} /> </> : null}{c.label}</span>}
+            {c.to && !last ? <Link to={c.to}>{icon}{c.label}</Link> : <span aria-current={last ? 'page' : undefined}>{icon}{c.label}</span>}
             {!last && <i aria-hidden="true">›</i>}
           </span>
         )
@@ -73,9 +74,24 @@ export function Crumbs({ items }: Readonly<{ items: { label: string; to?: string
   )
 }
 
-/** A Pipeline's declared icon reference, or nothing. */
-export function Icon({ icon, size = '1em' }: Readonly<{ icon?: string; size?: string }>): ReactElement | null {
-  const r = resolveIcon(icon)
+/**
+ * One entity's icon, resolved through the one model every surface shares —
+ * never a second implementation. A caller that already holds the resolved or
+ * declared reference (a list row's own `icon`, `useEntityIcon()`'s own
+ * return) passes it as `icon`; one that only holds `kind`/`name` leaves it
+ * undefined and this resolves it itself. The kind's own default is the
+ * floor — an `<img>` that 404s or errors swaps to it rather than showing a
+ * broken image or nothing at all (`entity-icons`: "A fetched icon fails to
+ * load").
+ */
+export function EntityIcon({
+  kind, name, originator, icon, size = '1em',
+}: Readonly<{ kind: string; name?: string; originator?: EntityOriginator; icon?: string; size?: string }>): ReactElement | null {
+  const entityIcon = useEntityIcon()
+  const [failed, setFailed] = useState(false)
+  const ref = icon ?? entityIcon(kind, name, originator)
+  const fallback = kindIcon(kind)
+  const r = resolveIcon(failed ? undefined : ref, fallback)
   if (!r) return null
   if (r.kind === 'path') {
     return (
@@ -84,27 +100,31 @@ export function Icon({ icon, size = '1em' }: Readonly<{ icon?: string; size?: st
       </svg>
     )
   }
-  if (r.kind === 'image') return <img src={r.src} alt="" width={size} height={size} className="wk-cfg-icon" />
+  if (r.kind === 'image') {
+    return <img src={r.src} alt="" width={size} height={size} className="wk-cfg-icon" onError={() => setFailed(true)} />
+  }
   return <span aria-hidden>{r.text}</span>
 }
 
-export function PipelineName({ name, icon }: Readonly<{ name: string; icon?: string }>) {
+/** An entity's icon beside its name — the icon decorative, the name what a reader scans. */
+export function EntityName({
+  kind, name, originator, icon, size,
+}: Readonly<{ kind: string; name: string; originator?: EntityOriginator; icon?: string; size?: string }>) {
   return (
     <span className="wk-cfg-name">
-      {icon && <Icon icon={icon} />}
+      <EntityIcon kind={kind} name={name} originator={originator} icon={icon} size={size} />
       <Plain>{name}</Plain>
     </span>
   )
 }
 
-/** The same silhouette the graph uses, so the two views teach one vocabulary. */
+/**
+ * The kind's own icon — its declared default (`aops:<name>`), never
+ * `styleFor(kind).glyph`: section 5 cleared `.glyph` for every CRD kind, so
+ * reading it here drew nothing (the live bug this fixes).
+ */
 export function KindGlyph({ kind, size = 18 }: Readonly<{ kind: string; size?: number }>) {
-  const s = styleFor(kind)
-  return (
-    <svg width={size} height={size} viewBox="-12 -12 24 24" aria-hidden="true" className="wk-cfg-glyph">
-      <path d={s.glyph} fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+  return <EntityIcon kind={kind} size={`${size}px`} />
 }
 
 export function HealthPill({ health }: Readonly<{ health: Health }>) {

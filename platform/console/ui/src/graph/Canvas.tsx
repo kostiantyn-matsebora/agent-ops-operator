@@ -3,6 +3,7 @@ import type { ActivityEvent, EdgeTraffic } from '../api/types'
 import type { EdgeTone } from './hops'
 import type { Box } from './layout'
 import type { Curve, Pt } from './layout/curve'
+import { kindIcon } from '../model/entityIcon'
 import { resolveIcon } from '../model/icon'
 import { CAPTION_Y, ICON_HALF, LABEL_Y, MARK_SCALE, ROLE_GLYPH, shapePath, styleFor } from './shapes'
 import { markPath, pulseAt, pulseLife, streamMarks, type Pulse } from './traffic'
@@ -115,12 +116,14 @@ export interface NodeMarkProps {
 }
 
 /**
- * A declared icon in a mark, in place of the class glyph: the built-in set as
- * a path, a fetched one as an image, an emoji as text — sized to the icon box
- * every shape's clearance leaves, so it never touches the outline either.
+ * A CRD-kind node's resolved icon in a mark, in place of the class glyph: the
+ * built-in set as a path, a fetched one as an image, an emoji as text — sized
+ * to the icon box every shape's clearance leaves, so it never touches the
+ * outline either. `fallback` is the kind's own default, so a node always has
+ * something to draw (`entity-icons`).
  */
-function MarkIcon({ icon }: { icon: string }) {
-  const r = resolveIcon(icon)
+function MarkIcon({ icon, fallback }: { icon?: string; fallback?: string }) {
+  const r = resolveIcon(icon, fallback)
   if (!r) return null
   const size = ICON_HALF * 2
   if (r.kind === 'path') {
@@ -206,11 +209,13 @@ export function NodeMark({ node, at, selected, found, working, dim, badge, role,
           strokeWidth={selected ? 3.2 : node.health === 'bad' ? 2.6 : 1.3}
           strokeDasharray={node.detached ? '3 2' : undefined}
         />
-        {!role && node.icon && resolveIcon(node.icon) ? (
-          <MarkIcon icon={node.icon} />
-        ) : (
+        {style.glyph ? (
           <path d={(role && ROLE_GLYPH[role]) || style.glyph} fill="none" stroke="var(--ao-text-subtle)" strokeWidth={0.9}
             strokeLinecap="round" strokeLinejoin="round" />
+        ) : (
+          // A CRD-kind class carries no glyph: it always takes the icon-box
+          // path, declared icon or the kind's own default (`entity-icons` D-6).
+          <MarkIcon icon={node.icon} fallback={kindIcon(node.cls)} />
         )}
       </g>
       <text y={LABEL_Y} fontSize={15} textAnchor="middle" fill="var(--ao-text)" stroke="var(--ao-surface)" strokeWidth={3} paintOrder="stroke">

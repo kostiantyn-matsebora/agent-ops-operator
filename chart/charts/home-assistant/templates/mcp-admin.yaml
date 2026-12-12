@@ -19,6 +19,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $a.icon | default "aops:home" | quote }}
   servers:
     homeassistant_admin:
       type: {{ $a.transport }}
@@ -37,6 +41,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $a.toolset.icon | default "aops:operate" | quote }}
   # ENUMERATED from the server's real tool list. A wildcard here would grant
   # restarting Home Assistant, deleting registry objects and installing HACS
   # packages in one line.

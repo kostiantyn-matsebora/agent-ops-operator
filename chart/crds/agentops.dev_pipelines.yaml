@@ -132,28 +132,36 @@ spec:
                   type: object
                 type: array
               icon:
-                description: "Icon is how this Pipeline is RECOGNISED in a list of
-                  them — one of\n`aops:<name>` (the built-in set), `mdi:<name>` (a
-                  public icon set), an\nimage URL or an emoji. Optional, and purely
-                  how the name is presented.\n\nA REFERENCE, not an image. Four forms,
-                  and the manager tells them apart\nnot at all — it publishes the
-                  string and interprets it no further:\n\n\taops:kubernetes            the
-                  built-in set, shipped inside each surface\n\tmdi:kubernetes             a
-                  named icon from a public set\n\thttps://example/logo.svg   your
-                  own, by URL\n\t\U0001F50E                         an emoji, drawable
-                  by anything\n\nWHAT A SURFACE CAN DRAW IS THE SURFACE'S BUSINESS.
-                  `aops:` and an emoji\nwork everywhere, because every adapter ships
-                  the first and every\ntransport can print the second. Telegram can
-                  draw neither a URL nor a\nnamed set — a command menu takes no image
-                  — so it renders what it can and\nomits the rest. Nothing fails over
-                  an icon.\n\nPrefer `aops:` for anything shipped: it needs no network,
-                  survives an\nair-gapped install, and is the only form guaranteed
+                description: "Icon is how this capability's holder — a Pipeline, a
+                  Coordinator, or a\nstandalone AgentCapability referenced by one
+                  — is RECOGNISED in a list\nof them: one of `aops:<name>` (the built-in
+                  set), `mdi:<name>` (a public\nicon set), an image URL or an emoji.
+                  Optional, and purely how the name\nis presented.\n\nA REFERENCE,
+                  not an image. Four forms, and the manager tells them apart\nnot
+                  at all — it publishes the string and interprets it no further:\n\n\taops:kubernetes
+                  \           the built-in set, shipped inside each surface\n\tmdi:kubernetes
+                  \            a named icon from a public set\n\thttps://example/logo.svg
+                  \  your own, by URL\n\t\U0001F50E                         an emoji,
+                  drawable by anything\n\nWHAT A SURFACE CAN DRAW IS THE SURFACE'S
+                  BUSINESS. `aops:` and an emoji\nwork everywhere, because every adapter
+                  ships the first and every\ntransport can print the second. Telegram
+                  can draw neither a URL nor a\nnamed set — a command menu takes no
+                  image — so it renders what it can and\nomits the rest. Nothing fails
+                  over an icon.\n\nPrefer `aops:` for anything shipped: it needs no
+                  network, survives an\nair-gapped install, and is the only form guaranteed
                   on every surface.\n\nIt is INTERFACE METADATA, not wiring, and it
                   does not weaken the rule\nthat this CR carries the wiring exclusively:
                   nothing routes on it, no\ncondition reads it, and removing it changes
                   where not one signal goes.\nSame category as `ChannelAdapter.spec.configSchema`.\n\nIt
-                  lives HERE rather than on the profile because a Pipeline is what
-                  a\nmessage addresses, so a Pipeline is what appears in a menu."
+                  lives HERE, not on the profile, so a Pipeline or a Coordinator gets\nit
+                  for free through this struct's existing inline embedding — the same\nway
+                  each already gets `profileRef`, `runtimeRef` and the rest. A second,\ndirectly-declared
+                  `Icon` on `PipelineSpec` or `CoordinatorSpec` would\ncollide with
+                  this one on the wire: both map to the same `icon` JSON key,\nand
+                  `controller-gen` does not apply Go's shallower-field-wins shadowing\nrule
+                  when it merges an embedded struct's schema into the host's, so it\nproduces
+                  one `allOf`-duplicated, wrong-description property instead of\ntwo.
+                  One declaration, shared by promotion, is the only form that avoids\nit."
                 maxLength: 256
                 type: string
               maxTurnsPerRun:

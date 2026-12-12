@@ -11,6 +11,10 @@ metadata:
     app.kubernetes.io/name: agentops-prometheus
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
+  # with its own fallback, so an explicit empty override still renders the
+  # kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:agent-profile" | quote }}
   # Behaviour only — no repository, no capabilities. What this agent may DO comes
   # from the Pipelines routing it.
   maxTurns: {{ $p.maxTurns }}

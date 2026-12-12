@@ -17,6 +17,7 @@ import {
 import { rowTitle } from '../../../model/conversationList'
 import { sendText } from '../../../model/verbs'
 import { Chevron, Icon } from '../icons'
+import { EntityName } from '../pages/config/parts'
 import { CopyButton } from './CopyButton'
 import { dayKey, day, duration, started } from '../format'
 import { CloseConfirm } from './CloseConfirm'
@@ -57,6 +58,8 @@ export interface ThreadViewProps {
   onChoice?: (command: string) => void
   /** The Pipeline's own icon reference. */
   pipelineIcon?: string
+  /** Its kind default, to swap to if `pipelineIcon` names an image that fails to load. */
+  pipelineFallback?: string
   /** Why this conversation has no console thread, and the command that joins one. */
   joinHint?: { reason: string; fix: string }
   /** The thread was archived: the conversation closed and the transcript stays readable. */
@@ -161,7 +164,7 @@ function entryFor(m: Message, speaker: ReturnType<typeof speakerOf>, p: Pick<Thr
     case 'signal':
       return <SignalCard message={m} conversation={p.conversation} last={last} />
     case 'agent':
-      return <Reply message={m} members={p.invoked.get(m.id)} details={p.runDetails.get(m.id)} last={last} />
+      return <Reply message={m} members={p.invoked.get(m.id)} details={p.runDetails.get(m.id)} last={last} conversation={p.conversation} />
     case 'notice':
       return <Notice message={m} />
     default:
@@ -169,11 +172,12 @@ function entryFor(m: Message, speaker: ReturnType<typeof speakerOf>, p: Pick<Thr
   }
 }
 
-function PipelineMark({ icon }: Readonly<{ icon?: string }>): ReactElement | null {
-  const r = resolveIcon(icon)
+function PipelineMark({ icon, fallback }: Readonly<{ icon?: string; fallback?: string }>): ReactElement | null {
+  const [failed, setFailed] = useState(false)
+  const r = resolveIcon(failed ? undefined : icon, fallback)
   if (!r) return null
   if (r.kind === 'text') return <span className="wk-pmark" aria-hidden="true">{r.text}</span>
-  if (r.kind === 'image') return <img className="wk-pmark" src={r.src} alt="" />
+  if (r.kind === 'image') return <img className="wk-pmark" src={r.src} alt="" onError={() => setFailed(true)} />
   return (
     <svg className="wk-pmark" viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
       <path d={r.d} />
@@ -389,13 +393,18 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
           </button>
         )}
         <h2 title={p.title}>
-          <PipelineMark icon={p.pipelineIcon} />
+          <PipelineMark icon={p.pipelineIcon} fallback={p.pipelineFallback} />
           {p.title}
         </h2>
         {statusPill(c, p.waitingOn)}
         {(c.threads?.length ?? 0) > 0 && (
           <span className="wk-chip quiet" title="every channel a reply here also reaches" data-testid="bound-channels">
-            {c.threads!.map((t) => t.channel).join(' · ')}
+            {c.threads!.map((t, i) => (
+              <span key={t.channel}>
+                {i > 0 && ' · '}
+                <EntityName kind="channel" name={t.channel} />
+              </span>
+            ))}
           </span>
         )}
         {p.canWrite && !closed && !isMember && p.onVerb && (
@@ -409,6 +418,25 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
           </div>
         )}
       </div>
+      {(c.source || c.coordinator || c.profile) && (
+        <div className="wk-th-origin" data-testid="thread-origin">
+          {c.source && (
+            <span className="wk-chip quiet" data-testid="thread-origin-source">
+              <EntityName kind="signalsource" name={c.source} />
+            </span>
+          )}
+          {c.coordinator && (
+            <span className="wk-chip quiet" data-testid="thread-origin-coordinator">
+              <EntityName kind="coordinator" name={c.coordinator} />
+            </span>
+          )}
+          {c.profile && (
+            <span className="wk-chip quiet" data-testid="thread-origin-profile">
+              <EntityName kind="agentprofile" name={c.profile} />
+            </span>
+          )}
+        </div>
+      )}
       {c.brief && <p className="wk-brief">{c.brief}</p>}
       {p.activityGap && tab === 'conversation' && (
         <div className="wk-gap-notice" data-testid="activity-gap">
@@ -633,6 +661,7 @@ function LoadedThread({ thread, onBack }: Readonly<{ thread: ReturnType<typeof u
     onBack,
     unreadFrom,
     pipelineIcon: thread.pipelineIcon,
+    pipelineFallback: thread.pipelineFallback,
     joinHint: thread.detail?.joinHint,
     archived: thread.detail?.archived,
     sendFailure: failure ? { error: failure, onDismiss: () => setFailure(undefined) } : undefined,

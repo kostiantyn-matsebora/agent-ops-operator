@@ -49,6 +49,10 @@ eventsAdapter:
   # SignalAdapter CR name — also the ROUTING KEY: SignalSources select this
   # implementation with spec.adapter: <name>.
   name: k8s-events
+  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # (entity-icons D-8): the chart's `aops:kubernetes` is reserved for a
+  # user-created object with no icon, never a shipped one.
+  icon: aops:k8s-events
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-k8s-events
     # multi-arch from 0.1.1: adapter pods carry no node constraints, so on a
@@ -91,6 +95,9 @@ eventsAdapter:
     create: true
     # SignalSource CR name — name it in a pipeline's signalSources.
     name: cluster-events
+    # Display only — see `pipelines.observe.icon` above. Its own identity
+    # (entity-icons D-8).
+    icon: aops:cluster-events
     # Event `type` values to act on. Normal events are the cluster's background
     # hum; watching them would bury real problems and burn LLM credits.
     severities:
@@ -315,6 +322,10 @@ eventsAdapter:
 profile:
   enabled: true
   name: k8s-engineer
+  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # (entity-icons D-8): the kind default is the fallback for a
+  # user-created object with no icon, never a shipped one.
+  icon: aops:k8s-engineer
   # Behaviour, and behaviour ONLY: no repository, no capabilities. What this
   # agent may do comes from whichever Pipeline originates the conversation —
   # the `pipelines:` component below, or one declared in the parent chart.
@@ -432,6 +443,9 @@ mcp:
   enabled: true
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: k8s-api
+  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # (entity-icons D-8).
+  icon: aops:k8s-api
   # The MCP server endpoint. REQUIRED when enabled — unless mcpServers below
   # deploys the workload, in which case an empty url defaults onto that Service.
   url: ""
@@ -459,6 +473,9 @@ mcp:
     # Reads. Rendered whenever the MCP component is on.
     observe:
       name: k8s-observability
+      # Display only — see `pipelines.observe.icon` above. Its own identity
+      # (entity-icons D-8).
+      icon: aops:k8s-observability
       tools:
         - "mcp__kubernetes__events_list"
         - "mcp__kubernetes__namespaces_list"
@@ -484,6 +501,9 @@ mcp:
       # server that you know serves writes.
       enabled: null
       name: k8s-admin
+      # Display only — see `pipelines.observe.icon` above. Its own identity
+      # (entity-icons D-8).
+      icon: aops:k8s-admin-toolset
       tools:
         - "mcp__kubernetes__resources_create_or_update"
         - "mcp__kubernetes__resources_delete"
@@ -635,7 +655,8 @@ pipelines:
     # console. `aops:` is the built-in set every surface ships, so it needs no
     # network and works air-gapped. `mdi:<name>` or a URL also work, where the
     # surface can fetch one.
-    icon: aops:observe
+    # Its own identity (entity-icons D-8).
+    icon: aops:k8s-observe
     # Read under `global.agentops.wiringMode: coordinator` by the chart-rendered
     # Coordinator's own coordinating agent. It states what this agent IS and
     # CAN DO, in the actions its toolset supports, what it cannot, and what to
@@ -664,7 +685,8 @@ pipelines:
     # the cluster, so it is the one that gets to look things up on the open
     # internet too. k8s-observe stays read-only and does not gain it.
     name: k8s-operate
-    icon: aops:operate
+    # Its own identity (entity-icons D-8).
+    icon: aops:k8s-operate
     # See observe.description above — same purpose, coordinator mode only. The
     # actions named are the k8s-admin toolset's: there is no "restart" tool, so
     # the text says how a restart happens, and the pod-execution clause follows
@@ -702,8 +724,9 @@ pipelines:
   # pipeline-showcase.yaml.
   demoShowcase:
     name: k8s-observe-pipeline
-    # Display only, same convention as observe.icon above.
-    icon: aops:observe
+    # Its own identity (entity-icons D-8) — distinct from `k8s-observe`'s,
+    # since this is a second, separate chart-rendered object.
+    icon: aops:k8s-observe-pipeline
     description: >-
       The same read-only Kubernetes engineer as k8s-observe, reached directly
       by name instead of through the coordinator — always replies in its own
