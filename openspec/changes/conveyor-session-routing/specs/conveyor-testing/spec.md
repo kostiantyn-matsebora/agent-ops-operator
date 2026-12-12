@@ -32,6 +32,50 @@ The testing phase's labels SHALL sit on a prefix of their own, apart from the fi
 - **WHEN** the testing phase is capped and the fixing loop is running
 - **THEN** each carries its own label and neither label is read for the other
 
+### Requirement: The testing phase is visible on the pull request
+
+A reader of a pull request SHALL be able to tell where the testing phase stands without opening the issue or a log.
+
+The pull request SHALL carry two things.
+
+- The testing loop's state label, one of the `testloop:*` labels, so the state can be filtered and read at a glance.
+- One summary comment, updated in place and never repeated, that states the stage, the round and the result of each tier.
+
+The stage SHALL be one of these.
+
+| Stage | Meaning |
+|---|---|
+| queued | the phase is started and no round has begun |
+| running tiers | a round is running the unit, system or e2e tier |
+| writing tests | the tester is adding missing tests |
+| fixing | the code is being corrected after a failing tier |
+| waiting on a person | an answer is owed |
+| passed, capped or stopped | the phase has ended, and how |
+
+The summary SHALL name the head it judged. It SHALL say the head is stale once a later head exists.
+
+The state SHALL change on the pull request when the phase changes, and SHALL NOT lag the issue's label.
+
+#### Scenario: A round is running
+
+- **WHEN** the testing phase is running the system tier on round 2 of 5
+- **THEN** the pull request carries `testloop:running` and its summary comment says the stage is running tiers, round 2 of 5, with the unit tier's result
+
+#### Scenario: The phase ends
+
+- **WHEN** the budget is spent with a tier failing
+- **THEN** the pull request's label is `testloop:capped` and the same summary comment, edited in place, names the failing tier and the command that grants more
+
+#### Scenario: A new head arrives
+
+- **WHEN** a commit is pushed after the summary was written
+- **THEN** the summary says it judged an earlier head and the phase is shown as restarted or waiting
+
+#### Scenario: The summary is not duplicated
+
+- **WHEN** the phase moves through five rounds
+- **THEN** the pull request holds one summary comment, edited each time
+
 ## MODIFIED Requirements
 
 ### Requirement: The testing station loops until the tests pass, within its own budget

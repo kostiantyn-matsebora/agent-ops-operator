@@ -158,6 +158,21 @@ Its commands are `conveyor:test`, `conveyor:test-keep-going`, `conveyor:test-sto
 
 `conveyor:keep-going` is the fixing loop's alone from now on. **BREAKING:** it no longer extends a capped testing station.
 
+### D-10a. The pull request shows the stage as a label and one edited comment
+
+Today the phase is visible only as an issue label and a coverage comment on the issue. A reader of the pull request sees nothing.
+
+- The `testloop:*` label of D-10 sits on the pull request and moves with the phase.
+- One summary comment on the pull request carries a marker and is edited in place on every change of stage. It names the stage, the round of the budget, each tier's result and the head judged.
+- The stage list is closed, so the comment and the machine agree: queued, running tiers, writing tests, fixing, waiting on a person, passed, capped, stopped.
+- The existing coverage comment on the issue stays and links to it.
+
+| Alternative | Why not |
+|---|---|
+| a check run on the head | a check is per head and a required one could block the merge, which the testing phase must not do by itself |
+| a new comment per round | the pull request fills with noise and the latest is not obvious |
+| the label alone | it says the state and not the round or the tiers |
+
 ### D-11. A fix delivered to a session is done by the session, and that is a trust change to decide
 
 Today the model never pushes. The Actions fixer writes a patch and a model-free job lands it with a scoped deploy key.

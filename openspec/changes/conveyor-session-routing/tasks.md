@@ -35,7 +35,9 @@
 - [ ] 5.1 Add `conveyor:test`, `conveyor:test-keep-going`, `conveyor:test-stop` and `conveyor:test-restart` and the `testloop:*` state labels to `.github/conveyor-model/labels.yaml` and `workflows.desired.yaml`.
 - [ ] 5.2 Start the testing phase from `conveyor:test` and from a carried standing instruction. Stop it at the end of the round in progress.
 - [ ] 5.3 Count the testing rounds against their own budget and extend only with the testing keep-going.
-- [ ] 5.4 Regenerate the conveyor diagrams under `docs/diagrams/`.
+- [ ] 5.4 Put the `testloop:*` label on the pull request and move it with the phase, so it never lags the issue's `station:testing`.
+- [ ] 5.5 Post one marked summary comment on the pull request and edit it in place on every stage change. It names the stage, the round, each tier's result and the head judged, and says when the head is stale. Link it from the issue's coverage comment.
+- [ ] 5.6 Regenerate the conveyor diagrams under `docs/diagrams/`.
 
 ## 6. What the sessions do with a message — deployment-engineer
 
@@ -47,9 +49,10 @@
 
 - [ ] 7.1 `python3 .github/tests/conveyor.test.py`: every state against every event of the new testing machine, every combination of facts for `command`, and every row of the echo table.
 - [ ] 7.2 `.github/tests/run.sh`: new suites for the parser, the binding reader and writer, the delivery program against a stub `claude`, and the comment workflow's gate.
-- [ ] 7.3 A test that a comment from a bot, a stranger and a writer each get the stated answer, and that one command takes effect once through both forms.
-- [ ] 7.4 A test that the delivery credential is absent from every other step of its job.
-- [ ] 7.5 Update `remote-implement.test.sh` and `conveyor-sweep.test.sh` for the binding and the per-loop keep-going.
+- [ ] 7.3 A test that every stage of the closed list produces the summary and that five rounds leave one comment.
+- [ ] 7.4 A test that a comment from a bot, a stranger and a writer each get the stated answer, and that one command takes effect once through both forms.
+- [ ] 7.5 A test that the delivery credential is absent from every other step of its job.
+- [ ] 7.6 Update `remote-implement.test.sh` and `conveyor-sweep.test.sh` for the binding and the per-loop keep-going.
 
 ## 8. System tests
 
