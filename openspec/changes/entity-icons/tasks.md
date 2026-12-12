@@ -152,10 +152,21 @@ surfaces at all, independent of which `aops:` name an object carries:
   table — added, resolving the row's own Pipeline as originator, verified
   live against a real cluster mid-flight (a still-`Working` conversation,
   not one already closed)
-- [x] 14.7 Confirmed, by test, that the Components and Infrastructure topology
-  tabs draw NO per-object icon, matching design's own Non-Goal — a guard test
-  added (`graph/contract.tsx`) so a future change to `componentNode()` fails
-  loudly instead of silently drawing one there
+- [x] 14.7 Confirmed, by test, that Components draws no per-object icon
+  (`componentNode()`'s facts never name a domain object), matching design's
+  own Non-Goal for a node's OWN glyph. This task's first pass wrongly
+  conflated that Non-Goal with the Infrastructure pod panel's `Pipeline` and
+  `Conversation` FACTS, which name domain objects and are not the Non-Goal —
+  found still drawn as plain text on a live cluster. Fixed in both looks'
+  panel code (`graph/Panel.tsx`'s `NodePanel`/`HopPanel` for Classic,
+  `looks/workspace/pages/topology/panels.tsx`'s `Node`/`Hop` for Workspace),
+  and in fixing it, found one more PRE-EXISTING gap: the Workspace look's
+  `PipelineName` does not self-resolve an icon the way Classic's does, so its
+  hop-detail panel's own `Pipeline` row had never drawn one, in any version of
+  this component. Fixed by passing the resolved icon explicitly. A shared
+  test added to `graph/contract.tsx` (run against both looks via
+  `graphContract()`) fails without either fix, plus `Panel.test.tsx` cases
+  for Classic's own two rows
 - [x] 14.8 Found during this round's own real-cluster walk, not in either
   review comment: a kind table's REFERENCE columns (`profile`, `capability`,
   `runtime`, `coordinator`, `source`, and the chip columns `sources`,
