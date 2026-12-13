@@ -607,6 +607,7 @@ a passing unit suite does not count.
   - The console's own network tab was not re-checked this round — the
     "no third-party request" rule is unchanged from `/state/icons?ref=`
     (D-11) and already covered by the console's existing suite
+
 ## 23. Documentation and licensing — this round
 
 - [x] 23.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
