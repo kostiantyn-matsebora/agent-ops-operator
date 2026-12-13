@@ -18,6 +18,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 )
 
 // AdapterDeploymentName names the reconciler-owned workload for a
@@ -52,6 +53,11 @@ type ChannelAdapterReconciler struct {
 	// it today, but it is a protocol constant the reconciler injects, not CR
 	// configuration, so there is nothing adapter-specific to gate it on.
 	ConversationNamespace string
+	// IconSync fetches spec.icon when it names something to fetch
+	// (entity-icons design D-11). Nil in a test building this reconciler
+	// without one, same as every other optional dependency here — icon
+	// fetching is cosmetic.
+	IconSync *iconsync.Syncer
 }
 
 // Reconcile renders the adapter workload for one ChannelAdapter. Each step
@@ -200,6 +206,9 @@ func (r *ChannelAdapterReconciler) patchStatus(ctx context.Context,
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, buildDeployedCondition(collisions))
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, buildReadyCondition(deploy, served))
+	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
+		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
+	}
 	return r.Status().Patch(ctx, adapter, patch)
 }
 

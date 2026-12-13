@@ -19,6 +19,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 )
 
 // SignalAdapterDeploymentName names the reconciler-owned workload for a
@@ -56,6 +57,10 @@ type SignalAdapterReconciler struct {
 	// it in a single-namespace release. Channel adapters carry no such field:
 	// they have no runtime-pod concern to name.
 	ConversationNamespace string
+	// IconSync fetches spec.icon when it names something to fetch
+	// (entity-icons design D-11). Nil in a test building this reconciler
+	// without one — icon fetching is cosmetic.
+	IconSync *iconsync.Syncer
 }
 
 // Reconcile renders the adapter workload for one SignalAdapter.
@@ -158,6 +163,9 @@ func (r *SignalAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		ready.Message = fmt.Sprintf("serving %d source(s)", served)
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
+	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
+		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
+	}
 	return ctrl.Result{}, r.Status().Patch(ctx, &adapter, patch)
 }
 
@@ -204,6 +212,9 @@ func (r *SignalAdapterReconciler) reconcileExternallyServed(ctx context.Context,
 			target.Kind, target.Name)
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
+	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
+		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
+	}
 	return r.Status().Patch(ctx, adapter, patch)
 }
 

@@ -17,6 +17,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -42,6 +43,10 @@ type SignalSourceReconciler struct {
 	// (state-store-generic-contract design D-4), through the typed
 	// collection rather than a raw annotation reach.
 	AdapterState state.Collection[string]
+	// IconSync fetches spec.icon when it names something to fetch
+	// (entity-icons design D-11). Nil in a test building this reconciler
+	// without one — icon fetching is cosmetic.
+	IconSync *iconsync.Syncer
 }
 
 // Reconcile sets Served on one SignalSource.
@@ -69,13 +74,19 @@ func (r *SignalSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		configCond = validateAgainstAdapter(adapter.Spec.ConfigSchema, src.Spec.Config, adapter.Name)
 	}
 
-	if servedSame && wiredSame && configValidUnchanged(src.Status.Conditions, configCond) {
+	iconCond, iconOK := iconCondition(r.IconSync.Sync(ctx, src.Spec.Icon))
+	iconUnchanged := !iconOK || conditionEqual(src.Status.Conditions, iconCond)
+
+	if servedSame && wiredSame && configValidUnchanged(src.Status.Conditions, configCond) && iconUnchanged {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(src.DeepCopy())
 	apimeta.SetStatusCondition(&src.Status.Conditions, cond)
 	apimeta.SetStatusCondition(&src.Status.Conditions, wired)
 	applyConfigValid(&src.Status.Conditions, configCond)
+	if iconOK {
+		apimeta.SetStatusCondition(&src.Status.Conditions, iconCond)
+	}
 	return ctrl.Result{}, r.Status().Patch(ctx, &src, patch)
 }
 

@@ -14,6 +14,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -31,6 +32,10 @@ type ChannelReconciler struct {
 	// (state-store-generic-contract design D-4), through the typed
 	// collection rather than a raw annotation reach.
 	AdapterState state.Collection[string]
+	// IconSync fetches spec.icon when it names something to fetch
+	// (entity-icons design D-11). Nil in a test building this reconciler
+	// without one — icon fetching is cosmetic.
+	IconSync *iconsync.Syncer
 }
 
 // Reconcile sets Served on one Channel.
@@ -72,12 +77,18 @@ func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		configCond = validateAgainstAdapter(adapter.Spec.ConfigSchema, ch.Spec.Config, adapter.Name)
 	}
 
-	if servedUnchanged(ch.Status.Conditions, cond) && configValidUnchanged(ch.Status.Conditions, configCond) {
+	iconCond, iconOK := iconCondition(r.IconSync.Sync(ctx, ch.Spec.Icon))
+	iconUnchanged := !iconOK || conditionEqual(ch.Status.Conditions, iconCond)
+
+	if servedUnchanged(ch.Status.Conditions, cond) && configValidUnchanged(ch.Status.Conditions, configCond) && iconUnchanged {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(ch.DeepCopy())
 	apimeta.SetStatusCondition(&ch.Status.Conditions, cond)
 	applyConfigValid(&ch.Status.Conditions, configCond)
+	if iconOK {
+		apimeta.SetStatusCondition(&ch.Status.Conditions, iconCond)
+	}
 	return ctrl.Result{}, r.Status().Patch(ctx, &ch, patch)
 }
 
