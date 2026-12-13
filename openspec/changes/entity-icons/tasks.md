@@ -558,9 +558,11 @@ a passing unit suite does not count.
   kind, both looks — covering every bundle's objects grouped by kind
   rather than re-grouped by product in a second pass
 - [x] 22.3 A 14px crop of Home Assistant's full set of role variations
-  (9 shipped objects + the bare product mark), vector-rendered to avoid
-  screenshot antialiasing at that size: `ha-role-variations-vector.png`,
-  scratchpad `screenshots/` — every variation stays distinguishable
+  (11 shipped objects + the bare product mark — the earlier crop missed
+  `ha-control`/`ha-ops`, the two AgentCapability objects that render only
+  under `wiringMode: coordinator`), vector-rendered to avoid screenshot
+  antialiasing at that size: `ha-role-variations-vector.png`, scratchpad
+  `screenshots/` — every variation stays distinguishable
 - [x] 22.4 Exercised the fetch live, on a real cluster, against this
   branch's own manager image — an earlier pass had silently run the
   PUBLISHED image (`image.repository`/`.tag` is the manager Deployment's
