@@ -182,6 +182,16 @@ spec:
             # produce forbidden loops in the log.
             - name: DRAIN_AWARE
               value: {{ .Values.rbac.drainAware | quote }}
+            # D-11's icon fetch: false leaves every non-aops: icon reference
+            # on its kind default, with no outbound reach at all.
+            - name: ICON_FETCH_ENABLED
+              value: {{ .Values.global.agentops.iconFetch.enabled | quote }}
+            - name: ICON_FETCH_SERVICE_TEMPLATE
+              value: {{ .Values.global.agentops.iconFetch.serviceTemplate | quote }}
+            - name: ICON_FETCH_SIZE_CAP_BYTES
+              value: {{ .Values.global.agentops.iconFetch.sizeCapBytes | quote }}
+            - name: ICON_FETCH_TIMEOUT_SECONDS
+              value: {{ .Values.global.agentops.iconFetch.timeoutSeconds | quote }}
             {{- /* THE SIDECAR AND PROXY IMAGES ARE RELEASE-WIDE, not per runtime:
             they implement a contract the manager builds pods against, and the
             manager reads them once as bootstrap configuration. What is PER

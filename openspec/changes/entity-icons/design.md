@@ -446,8 +446,18 @@ Either way the object's own `Conditions` gains one entry naming the
 failure. The object's reconcile never blocks on it — an icon is cosmetic.
 
 **Serving.** The console never fetches a third party for an icon, same as
-today. `GET /state/icons/{ref}` joins the manager's existing `/state/*`
+today. `GET /state/icons?ref=` joins the manager's existing `/state/*`
 surface (`invariants.md`'s "the state store has exactly two doors").
+
+**Query parameter, not a path segment — measured, not a style choice.** A
+URL reference carries its own `//`.
+
+`net/http`'s `ServeMux` cleans a request path before matching it against
+ANY pattern, `{ref...}` included. It collapses that `//` and redirects
+instead of ever reaching the handler.
+
+A query string is never path-cleaned. `?ref=` is the one form that
+carries a URL reference whole.
 
 `platform/console/configapi.go` points a non-`aops:` `image` resolution at
 it instead of the third party directly. `model/icon.ts`'s `resolveOnce`

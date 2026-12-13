@@ -298,7 +298,7 @@ one draws changes.
   Accept/Content-Type, size cap, timeout, SSRF floor, SVG sanitization, a
   new `IconLibrary` in `internal/state`'s `Stores`, last-good-copy on
   failure, a condition naming it, never blocking reconcile, served over a
-  new `/state/icons/{ref}`) and D-12 (a redrawn mark's licence note states
+  new `/state/icons?ref=`) and D-12 (a redrawn mark's licence note states
   nominative use, beside the mark)
 - [x] 18.3 Grow `specs/entity-icons/spec.md`'s closed list with a fifth
   group, nine standalone product-mark names (`k8s-mark`,
@@ -357,7 +357,7 @@ standalone entries, change.
   `channels/telegram` passes, and `icon-set-check.py` reports clean
 - [ ] 19.4 Update `model/icon.ts`'s `resolveOnce`: a `<set>:<name>` or
   `http(s)` reference now resolves to an `image` pointed at the manager's
-  new `/state/icons/{ref}` surface (via `configapi.go`'s proxy), never
+  new `/state/icons?ref=` surface (via `configapi.go`'s proxy), never
   the third party directly. Verify by a unit test that the resolved `src`
   never names a host outside the console's own origin
 
@@ -401,19 +401,49 @@ standalone entries, change.
   inside a `<style>` element's text. A `<!DOCTYPE>` directive is
   dropped unconditionally. Built on stdlib `encoding/xml` only, no new
   dependency
-- [ ] 20.4 Trigger the fetch on create/update for the six reconciled kinds
+- [x] 20.4 Trigger the fetch on create/update for the six reconciled kinds
   directly, and add the small shared controller for the five pure-spec
   kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`, `MCPToolset`,
   `MCPConfig`), keyed on the reference so a repeated reference costs one
   fetch. Verify by a test that ten objects naming the same reference
-  trigger exactly one
-- [ ] 20.5 On failure, keep the last good copy if one exists, else leave
+  trigger exactly one — `internal/iconsync.Syncer.Sync` plus its
+  `TestSyncOfTheSameReferenceTenTimesCostsExactlyOneFetch` (ten goroutines
+  racing one ref, asserts the stub fired exactly once, singleflight-backed
+  dedup). `internal/controller/iconsync.go` wires it into
+  ChannelAdapter/SignalAdapter/Channel/SignalSource/Pipeline/Coordinator's
+  own terminal status patch, plus `SetupIconSyncControllers` for the five
+  pure-spec kinds — one shared `*iconsync.Syncer` across all eleven kinds
+  for cross-kind dedup too. Conversation carries no icon field at all
+  (nothing to fetch). Coordinator stands in for it in the "six reconciled
+  kinds" naming, documented on `CoordinatorReconciler.IconSync`'s own
+  field. `ICON_FETCH_ENABLED=false` (the chart's
+  `global.agentops.iconFetch.enabled`) leaves the shared Syncer nil, and
+  every reconciler's nil-safe `Sync` call then no-ops
+- [x] 20.5 On failure, keep the last good copy if one exists, else leave
   the surface to the kind default, and add a condition to the object
   naming the failure either way. Verify the object's other conditions and
-  reconcile outcome are unaffected
-- [ ] 20.6 Add `GET /state/icons/{ref}` to the manager's existing
+  reconcile outcome are unaffected — `iconsync.Syncer.Sync` never calls
+  `Put` on a failed fetch, so storage structurally keeps whatever was
+  there (`TestSyncReportsFailureWithoutTouchingAnyPreviousCopy`).
+  `internal/integration/iconsync_test.go`'s
+  `TestCoordinatorIconFetchFailureAddsOneConditionAndNeverBlocksReady`
+  (envtest): a real `iconsync.Syncer` whose `ServiceTemplate` the SSRF
+  floor refuses (loopback) reconciles a Coordinator with no error, Ready
+  stays True, and exactly one `IconFetched=False` condition is added
+- [x] 20.6 Add `GET /state/icons?ref=` to the manager's existing
   `/state/*` surface, serving a stored icon's bytes and `Content-Type`.
   Verify by an envtest-backed httpapi test, including a missing reference
+  — `internal/httpapi/icons.go`'s `handleStateIconGet`, same `stateAuth` as
+  every other `/state/*` route. `?ref=`, not a path segment: a URL
+  reference's own `//` is collapsed by `net/http`'s `ServeMux` path
+  cleaning before ANY pattern match, `{ref...}` included (measured via a
+  307 redirect, not assumed) — a query string is never path-cleaned, so
+  this is the one form that carries a URL reference whole. Corrected on
+  `design.md`'s D-11 and every other mention of the route, all of which
+  said `/state/icons/{ref}`. `internal/integration/icons_test.go`: 200
+  with the stored `Content-Type` and bytes, a URL reference's embedded
+  slashes served whole, an unknown reference 404, no/wrong token 401, an
+  unknown query parameter 400 naming it (`onlyParams`)
 
 ## 21. Documentation and licensing — this round
 
@@ -449,7 +479,7 @@ standalone entries, change.
   check per product group
 - [ ] 22.2 `go test ./...` in `platform/manager`, covering `IconLibrary`'s
   two backends, the fetch's every refusal path, the SVG sanitizer, the
-  shared pure-spec-kind controller and the new `/state/icons/{ref}` route
+  shared pure-spec-kind controller and the new `/state/icons?ref=` route
 - [ ] 22.3 `python3 .github/scripts/icon-set-check.py`,
   `publication-guard.py` and `retired-vocabulary-guard.py` all clean
 - [ ] 22.4 The chart render test stays green with NO edits — section 19

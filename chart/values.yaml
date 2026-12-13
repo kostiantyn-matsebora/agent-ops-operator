@@ -591,6 +591,22 @@ global:
       #
       # Leave it empty ONLY if you have confirmed your CNI exempts host traffic.
       probesFrom: []
+    # THE MANAGER'S OWN FETCH OF A NON-`aops:` ICON REFERENCE (entity-icons
+    # design D-11) — a `<set>:<name>` or an `https://` URL an object's
+    # spec.icon names. The manager fetches it ONCE, stores the bytes, and
+    # serves them from there; a browser never reaches the third party
+    # itself. `false` leaves every such reference on its kind default, with
+    # no outbound reach at all — the one way to run fully air-gapped while
+    # still naming a public icon set in a spec.
+    iconFetch:
+      enabled: true
+      # The host a `<set>:<name>` reference resolves against. An
+      # `https://…` reference ignores this and names its own host.
+      serviceTemplate: "https://api.iconify.design/{prefix}/{name}.svg"
+      # Enforced WHILE READING the response, not after.
+      sizeCapBytes: 262144
+      # Per attempt, redirects included.
+      timeoutSeconds: 5
     # HOW AGENTS EXECUTE — a COMPLETE runtime configuration, and the one every
     # runtime in this release inherits. The other half is the top-level
     # `runtimes:` list, which states only what DIFFERS from this.
