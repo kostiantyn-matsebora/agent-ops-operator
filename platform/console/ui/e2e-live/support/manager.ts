@@ -45,7 +45,7 @@ export class ManagerClient {
       source,
       signals: [signal],
     })
-    if (status !== 200) throw new Error(`POST /signal/inbound (${source}): ${status} ${JSON.stringify(json)}`)
+    if (status !== 202) throw new Error(`POST /signal/inbound (${source}): ${status} ${JSON.stringify(json)}`)
     return json
   }
 

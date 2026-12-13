@@ -68,6 +68,32 @@ func TestCoordinatorReconcileMissingObjectReturnsNilError(t *testing.T) {
 	}
 }
 
+// sharedWorkspaceProblems (member-workspace-sharing design D3) leaves a
+// Coordinator alone when its OWN capability does not resolve: that failure
+// is already named under "MissingReferences" by validateCapabilitySpecRefs
+// (or the dangling-AgentRef branch above it), and restating it here as a
+// missing workspace claim would be a second rule for the same fact. A
+// dangling capabilityRef on the Coordinator's own root, alongside an
+// agents[] entry declaring workspace: shared, must make
+// dispatch.ResolveCapability fail and sharedWorkspaceProblems report nothing.
+func TestSharedWorkspaceProblemsReturnsNilWhenOwnCapabilityDoesNotResolve(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-a", "ns-a"
+	co.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "no-such-capability"}
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{
+		Name:          "backend",
+		Description:   "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}}
+
+	got := sharedWorkspaceProblems(context.Background(), c, co, runtimepod.Config{})
+	if got != nil {
+		t.Fatalf("sharedWorkspaceProblems must report nothing when the Coordinator's own capability fails to resolve, got %v", got)
+	}
+}
+
 // An agents[] entry naming neither ref is refused at admission by CEL
 // (integration test), so the default case in coordinatorEntryProblems is
 // reachable only through a client that skips that validation — exactly what
