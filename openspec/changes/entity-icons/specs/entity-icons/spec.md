@@ -13,11 +13,13 @@ An icon SHALL be stated as a reference string in exactly one of four forms, for 
 | Form | Example | Drawn from |
 |---|---|---|
 | `aops:<name>` | `aops:kubernetes` | the built-in set, shipped inside each drawing surface |
-| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched by the surface |
-| an `http` or `https` URL | `https://example.org/logo.svg` | the URL, fetched by the surface |
+| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched and stored once by the manager, then served from that stored copy |
+| an `http` or `https` URL | `https://example.org/logo.svg` | the URL, fetched and stored once by the manager, then served from that stored copy |
 | an emoji or text | `🔎` | the string itself |
 
 A reference SHALL NOT exceed 256 characters. A reference of the first form SHALL need no network access.
+
+A browser or text surface SHALL NOT reach a third party for the second or third form. See "A non-`aops:` icon is fetched once, by the manager" below.
 
 #### Scenario: Each form is a valid reference
 - **WHEN** an object declares `aops:kubernetes`, `mdi:kubernetes`, an `https` URL or an emoji as its icon
@@ -37,12 +39,13 @@ The built-in `aops:` set SHALL be the closed list below. Every drawing surface t
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
 | Chart object identities | `agentops-edit`, `agentops-observe`, `alert-investigate`, `alert-investigator-profile`, `alert-source`, `alertmanager`, `claude-runtime`, `cluster-events`, `console-adapter`, `console-channel`, `console-signal`, `console-source`, `coordinate-config`, `coordinator-profile`, `coordinator-root`, `default-runtime`, `ha-actions`, `ha-admin-api`, `ha-admin-toolset`, `ha-api`, `ha-control`, `ha-logs`, `ha-observability`, `ha-operator`, `ha-ops`, `ha-user`, `home-assistant-signal`, `k8s-admin-toolset`, `k8s-api`, `k8s-engineer`, `k8s-events`, `k8s-observability`, `k8s-observe`, `k8s-operate`, `pi-runtime`, `prometheus-api`, `prometheus-observability`, `pulse-admin-toolset`, `pulse-observability`, `pulse-observer-capability`, `pulse-observer-mcp`, `pulse-observer-profile`, `pulse-operator-capability`, `pulse-operator-mcp`, `pulse-operator-profile`, `pulse-signal`, `pulse-alerts`, `reaper-capability`, `reaper-cron`, `reaper-profile`, `reaper-sweep`, `telegram-adapter`, `telegram-channel`, `telegram-signal`, `telegram-source`, `k8s-observe-pipeline` |
+| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `agent-ops-mark` |
 
 **The list is drafted, never closed against growth.** A new chart-rendered object earns a new name in the fourth group the moment it exists.
 
 - **The first three groups** are what a hand-authored object may choose from.
 - **The fourth group** is what the chart itself has already claimed. One name per object, none reused.
-- **Each fourth-group drawing is a domain base plus a role badge**, in the lower-right 8x8. A family sharing a lane stays visually related. Every member still stays distinct. See `design.md` D-8.
+- **Each fourth-group drawing is a product mark plus a role badge**, the badge in the lower-right 8x8. A reader sees the product first, the role second. See `design.md` D-8's second supersession.
 
 A surface that draws text only, such as a chat command menu, SHALL map each name to an emoji. A name SHALL be added to this contract and to every surface in the same change.
 
@@ -209,3 +212,64 @@ The reference SHALL be an `aops:` reference, never a fetched set or a URL. An ai
 #### Scenario: Two chart objects sharing an icon are refused
 - **WHEN** every bundle renders with no icon override
 - **THEN** no two rendered objects declare the same `spec.icon`
+
+### Requirement: A non-`aops:` icon is fetched once, by the manager, never by a browser
+
+A reference of the `<set>:<name>` or `http(s)` form SHALL be fetched by the
+manager, keyed by the reference string, and stored before it is served to
+any surface. A drawing surface SHALL NOT fetch either form directly.
+
+The manager SHALL fetch a reference only when its library — the built-in
+set plus every reference already stored — does not already hold it. Two
+objects naming the same reference SHALL cost one fetch.
+
+The fetch request SHALL send an `Accept` header naming only
+`image/svg+xml`, `image/png`, `image/webp`, `image/jpeg` and `image/gif`.
+A response SHALL be accepted only when its `Content-Type` is one of those
+five, whatever the reference's own extension claimed.
+
+A response over 256 KiB, slower than 5 seconds, or whose resolved
+address is private, loopback or link-local on any redirect hop, SHALL be
+refused.
+
+An SVG response SHALL be sanitized before storage: no `<script>` element
+and no reference leaving the document (`xlink:href`, `<image>`, a CSS
+`url()`).
+
+#### Scenario: A reused reference costs one fetch
+- **WHEN** ten objects each declare `mdi:kubernetes`, none yet in the library
+- **THEN** the manager fetches it once and all ten objects' icon serves from that one stored copy
+
+#### Scenario: A non-image response is refused
+- **WHEN** the fetch's response carries `Content-Type: text/html`
+- **THEN** the manager refuses it, whatever the URL's extension claimed
+
+#### Scenario: A private address is refused
+- **WHEN** a declared URL resolves to a loopback, private or link-local address, on the initial request or a redirect
+- **THEN** the manager refuses the fetch
+
+#### Scenario: An oversized or slow response is refused
+- **WHEN** a response exceeds 256 KiB or the fetch exceeds 5 seconds
+- **THEN** the manager refuses it and stores nothing
+
+### Requirement: A failed fetch keeps the last good copy and never blocks reconcile
+
+When a fetch fails and the library already holds a prior copy for that
+reference, the stored copy SHALL be kept and served unchanged. When the
+library holds none, a surface SHALL draw the kind default.
+
+Either way, the object naming the reference SHALL gain a condition stating
+the failure. The object's reconcile SHALL NOT be refused or delayed over
+an icon fetch.
+
+#### Scenario: A failed re-fetch keeps serving the old icon
+- **WHEN** an object's icon is updated to a reference the fetch then fails to reach, and the library already held a prior copy under that reference
+- **THEN** every surface keeps drawing the prior stored copy and the object gains a condition naming the failure
+
+#### Scenario: A first-ever fetch failure falls back to the kind default
+- **WHEN** an object declares a reference the library has never held, and the fetch fails
+- **THEN** a surface draws the object's kind default and the object gains a condition naming the failure
+
+#### Scenario: Reconcile proceeds regardless
+- **WHEN** an icon fetch is pending, failed or refused
+- **THEN** the object's other conditions and reconcile outcome are unaffected

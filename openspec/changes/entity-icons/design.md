@@ -43,7 +43,10 @@ by screenshot.
   nothing.
 - A per-kind override of the DEFAULT by chart value. An adopter overrides per
   object.
-- Third-party marks in the built-in set. `aops:` holds generic drawings only.
+- ~~Third-party marks in the built-in set. `aops:` holds generic drawings
+  only.~~ **Struck, 2026-12.** A shipped object now wears its product's own
+  mark, redrawn — see D-8's second supersession. `aops:` still holds nothing
+  a browser fetches: every mark in it ships inside the surface that draws it.
 
 ## Decisions
 
@@ -100,6 +103,11 @@ the Conversation kind's default in this change.
 The console service sends the DECLARED string. The kind default is applied in
 `model/`, once, so the service stays as uninterpreting as the manager.
 
+**Amended, 2026-12 (D-11).** `model/`'s own resolution stays the declared
+string, unchanged. What changed is what an `image` resolution now POINTS AT
+for the two non-`aops:` reference forms: never a third party directly, always
+the manager's stored copy, served through the console's own origin. See D-11.
+
 ### D-5. One model lookup, one component per look
 
 | Piece | Lives in | Does |
@@ -144,6 +152,12 @@ name list in the `entity-icons` contract page. It fails on a name missing
 from the console or Telegram, and on a kind whose site mask differs from the
 console's path. It runs in `ci.yml` and in `.github/tests/run.sh`.
 
+**Amended, 2026-12.** D-8's second supersession changes neither the three
+copies nor this one script. Only two things move:
+
+- The LIST grows, with every new product-mark and role-badge name.
+- The DRAWING under each existing chart-object name changes.
+
 Generating the site block from the console set was considered and deferred.
 The check gives the same guarantee without a new generator.
 
@@ -172,15 +186,65 @@ read from a value next to that object's `name` value, following
 It is now always one of the 56 names below. Never a kind default. Never a
 name two chart objects both carry.
 
-**The drawing itself is a domain BASE plus a role BADGE**, so a family that
-shares a lane (the five Home Assistant objects, the eight `operate`-flavoured
-objects) stays visually related while every member stays distinct:
+**Second correction, 2026-12.** A base-per-lane shape plus a corner badge
+still held the per-object rule above.
+
+Review against a live install found it unreadable as what the object
+is: a hex outline with a dot reads as "a kind, decorated," never as
+"Kubernetes, observing."
+
+The base must BE the product, never a shape standing in for it.
+
+**The drawing is now a product BASE plus a role BADGE:**
 
 | Piece | Is |
 |---|---|
-| Base (12, one per lane) | `hex` (Kubernetes), `house` (Home Assistant), `tri` (alert), `bubble` (chat surface), `dart` (send surface), `bolt` (Pulse), `card` (profile), `chip` (runtime), `fork` (coordinator), `plug` (MCP config), `clock` (scheduled), `rack` (generic toolset) — each confined to the top-left of the 24-unit box |
-| Badge (8, one per role within a lane) | `dot`, `square`, `tri-up`, `diamond`, `plus`, `tri-down`, `bars`, `star` — each an 8x8 mark in the bottom-right corner |
-| Pairing | no two of the 56 names share a (base, badge) pair, so every drawing is visually distinct, not just string-distinct |
+| Base, one per PRODUCT | a redrawn, single-colour silhouette of that product's own mark, simplified to the console's existing style — 24-unit, `currentColor`, no per-theme variant. NEVER a copy of the vendor file under `docs/assets/img/logos/`, which stays unaltered for the site's own separate, referential use (`palette-and-mark.md`) |
+| Badge, one per role, the existing 8x8 bottom-right corner | the object's own KIND drawing (the thirteen kind defaults, already settled and screenshot-verified), shrunk to the corner |
+| A product's second object of the SAME kind | splits further by the access level its name already carries — the `observe`/`user` one keeps the bare kind badge, the `operate`/`admin`/`ops` one adds the `aops:operate` wrench stroke beside it |
+| The one pair with no access-level split to borrow | `k8s-observe-pipeline`, the demo showcase's own copy of `k8s-observe` — both AgentCapability, both observe-level. A new badge, `demo`: a small sparkle, since it is a second INSTALLATION of a role, not a second role |
+
+No two of the 56 names share a (base, badge) pair. The base alone
+separates every object across products.
+
+The badge, plus its access-level split, separates every object within
+one product.
+
+A reader sees the product first, since the base dominates the 24-unit
+box, and the role second — still legible at 14px, the same corner
+geometry the first supersession already proved.
+
+**Each base is also its own standalone built-in name**, a fifth group
+beside the per-object identities, since a product's mark is useful on its
+own, not only composed with a badge:
+
+| Product | Standalone name | Base captures |
+|---|---|---|
+| Kubernetes | `aops:k8s-mark` | the helm/wheel already drawn for `aops:kubernetes` |
+| Home Assistant | `aops:home-assistant-mark` | the house, with the project's own rounded roof-notch |
+| Prometheus | `aops:prometheus-mark` | the torch-flame mark |
+| Alertmanager | `aops:alertmanager-mark` | a bell, redrawn in Alertmanager's own silhouette — never the generic `aops:alert` bell |
+| Pulse | `aops:pulse-mark` | the heartbeat trace |
+| Telegram | `aops:telegram-mark` | the paper plane |
+| Claude | `aops:claude-mark` | Anthropic's sunburst mark, simplified to straight rays |
+| Pi | `aops:pi-mark` | the lowercase π glyph |
+| agent-ops itself | `aops:agent-ops-mark` | this project's own mark (`Logo.tsx`'s circle and pipeline arrow), simplified to share the box with a corner badge |
+
+A role badge needs no name of its own, same as the first supersession's
+badges never had one. It is always the object's own kind drawing, already
+named, shrunk into the corner of that product's mark.
+
+| Product | Members (kind) |
+|---|---|
+| Kubernetes | `k8s-observe`/`k8s-operate`/`k8s-observe-pipeline` (AgentCapability/Pipeline), `k8s-engineer` (AgentProfile), `k8s-api` (MCPConfig), `k8s-observability`/`k8s-admin-toolset` (MCPToolset), `k8s-events` (SignalAdapter), `cluster-events` (SignalSource) |
+| Home Assistant | `ha-control`/`ha-ops` (AgentCapability), `ha-user`/`ha-operator` (AgentProfile), `ha-api`/`ha-admin-api` (MCPConfig), `ha-observability`/`ha-actions`/`ha-admin-toolset` (MCPToolset), `home-assistant-signal` (SignalAdapter), `ha-logs` (SignalSource) |
+| Prometheus | `prometheus-api` (MCPConfig), `prometheus-observability` (MCPToolset) |
+| Alertmanager | `alert-investigate` (AgentCapability), `alert-investigator-profile` (AgentProfile), `alertmanager` (SignalAdapter), `alert-source` (SignalSource) |
+| Pulse | `pulse-observer-capability`/`pulse-operator-capability` (AgentCapability), `pulse-observer-profile`/`pulse-operator-profile` (AgentProfile), `pulse-observer-mcp`/`pulse-operator-mcp` (MCPConfig), `pulse-observability`/`pulse-admin-toolset` (MCPToolset), `pulse-signal` (SignalAdapter), `pulse-alerts` (SignalSource) |
+| Telegram | `telegram-channel` (Channel), `telegram-adapter` (ChannelAdapter), `telegram-signal` (SignalAdapter), `telegram-source` (SignalSource) |
+| Claude | `claude-runtime` (AgentRuntime) |
+| Pi | `pi-runtime` (AgentRuntime) |
+| agent-ops itself | `coordinator-profile`/`reaper-profile` (AgentProfile), `reaper-capability` (AgentCapability), `default-runtime` (AgentRuntime), `console-channel` (Channel), `console-adapter` (ChannelAdapter), `console-signal`/`reaper-cron` (SignalAdapter), `console-source`/`reaper-sweep` (SignalSource), `coordinator-root` (Coordinator), `coordinate-config` (MCPConfig), `agentops-edit`/`agentops-observe` (MCPToolset) |
 
 | Object (kind) | New icon |
 |---|---|
@@ -308,18 +372,133 @@ change after all, despite 1.2 expecting it untouched — the field's
 description text moves, not its shape (still optional, still
 `maxLength: 256`, still `string`).
 
+### D-11. A non-`aops:` icon is fetched once by the manager, never by a browser
+
+The grammar keeps its three forms. Only the first resolves with no network
+reach.
+
+| Form | Resolves |
+|---|---|
+| `aops:<name>` | the built-in set, bundled in every surface, unchanged |
+| `<set>:<name>` | the configured icon service's template, fetched by the MANAGER now, not the browser |
+| `https://…` | fetched by the manager, literally |
+
+**Library first.** The library is the built-in set plus every reference
+already stored. A fetch runs only for a reference the library does not
+hold yet.
+
+**Keyed on the reference string**, so ten objects naming `mdi:kubernetes`
+cost one fetch, whichever object's write reaches it first.
+
+An UPDATE that changes `spec.icon` to a reference the library does not
+hold fetches again. Shipped or not — a shipped object just never names
+one, by D-8.
+
+**Trigger:** an authored object's create or update. The six kinds with
+their own reconciler (`structure.md`'s table) fetch from it directly.
+
+The five pure-spec kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`,
+`MCPToolset`, `MCPConfig`) gain a small shared controller instead, one
+`Reconcile` parameterized by GVK, since none has a reconcile loop today.
+
+**The request is narrow:**
+
+| Rule | Value |
+|---|---|
+| `Accept` header | `image/svg+xml, image/png, image/webp, image/jpeg, image/gif` only |
+| Accepted response | `Content-Type` one of those five, whatever the extension claimed |
+| Size cap | 256 KiB, enforced while reading, not after |
+| Timeout | 5s, per attempt |
+| Redirects | followed up to 3 hops, each re-checked against every rule below |
+| Hosts | the configured icon-service host (`AGENTOPS_ICON_SERVICE`, moved server-side) for a named set, or whatever host a declared URL names |
+| SSRF floor | the resolved IP, every hop, refused if private, loopback or link-local (RFC 1918, 127/8, 169.254/16, their IPv6 equivalents) |
+| SVG | sanitized — no `<script>`, no external reference (`xlink:href`, `<image>`, CSS `url()`), before it is stored or served |
+
+**Storage.** A new `IconLibrary` entry in `internal/state`'s `Stores`
+inventory, one more field conformance already walks by construction:
+
+```go
+// Icon is a fetched icon's validated body.
+type Icon struct {
+	ContentType string
+	Data        []byte
+	FetchedAt   time.Time
+}
+
+// IconLibrary stores a fetched icon, keyed by the reference that named it.
+// An aops: reference never reaches it — it resolves from the bundled set.
+type IconLibrary interface {
+	Put(ctx context.Context, ref string, icon Icon) error
+	Get(ctx context.Context, ref string) (Icon, error)
+}
+```
+
+Not the existing `Blobs`. That type is the out-of-line body of a queued
+INPUT (`ConversationName`, `Type`, a string `Payload`) — shaped for one
+conversation's own record, never for bytes keyed by an arbitrary external
+reference and shared across every object that names it.
+
+**On failure:** keep the last good copy under that reference. With none,
+the surface draws the kind default.
+
+Either way the object's own `Conditions` gains one entry naming the
+failure. The object's reconcile never blocks on it — an icon is cosmetic.
+
+**Serving.** The console never fetches a third party for an icon, same as
+today. `GET /state/icons/{ref}` joins the manager's existing `/state/*`
+surface (`invariants.md`'s "the state store has exactly two doors").
+
+`platform/console/configapi.go` points a non-`aops:` `image` resolution at
+it instead of the third party directly. `model/icon.ts`'s `resolveOnce`
+keeps WHEN it returns `{ kind: 'image', src }` — only `src` itself moves.
+
+| Alternative | Rejected because |
+|---|---|
+| Keep the browser fetching `<set>:<name>` and URLs directly | every viewer's browser reaches a third party per page load, for the SAME reference, and an air-gapped console draws nothing for anything but `aops:` |
+| A sidecar or a separate service for the fetch | the manager already owns every outbound reach this project allows itself to make (`platform/egress-proxy/`'s posture is the AGENT's egress, a different wall) and already owns the state store the result belongs in |
+
+### D-12. A product mark's licence is recorded once, beside the mark
+
+Each redrawn `aops:` product mark gets one line in `platform/console/ui/src/icons/builtin.ts`'s
+header comment: which product it names, and that it is REDRAWN — not
+copied — so no upstream licence applies to the path data itself.
+
+A product's NAME and recognizable silhouette are still that product's
+trademark. The comment states nominative use is intended: naming the
+product one speaks to, never claiming endorsement by it — the same
+sentence `docs/assets/img/logos/README.md` already carries for the site's
+own, separately-sourced, unaltered copies.
+
+`docs/security.md` gets one new row for D-11's fetch, and `docs/configuration.md`
+gets the manager's new env var for the icon-service host, moved from the
+console's own `AGENTOPS_ICON_SERVICE`.
+
 ## Risks / Trade-offs
 
 - [Thirteen distinct, legible 24-unit drawings are hard at 14px] → draw them
   first, screenshot each at list and graph scale in both themes, before
   wiring any surface.
-- [More fields can name a public icon set, so more browser fetches to a third
-  party] → unchanged posture: the fetch happens only when an object declares
-  one, `AGENTOPS_ICON_SERVICE` redirects or disables it, the chart ships
-  `aops:` only, and `docs/security.md` restates the reach.
+- [More fields can name a public icon set] → **superseded by D-11, 2026-12.**
+  The fetch moved from every viewer's browser to one manager-side fetch per
+  reference. `AGENTOPS_ICON_SERVICE` moved with it. The chart still ships
+  `aops:` only, so no shipped install ever fetches.
 - [A URL icon is a tracking pixel an object author controls] → already true
   of `Pipeline.spec.icon`. Authoring any of these kinds needs write access to
   the control namespace. Recorded in `docs/security.md`.
+- [The manager now dials an address an object author chose, which is a new
+  outbound reach for it to have] → D-11's SSRF floor, size cap and timeout
+  bound it. `docs/security.md` records it as a new "also open" trust
+  boundary: authoring an object already needed control-namespace write
+  access, same as the URL-tracking-pixel risk above.
+- [A stored icon grows the state store forever] → capped at 256 KiB each,
+  keyed on the reference, so re-declaring the same `mdi:kubernetes` on a
+  hundred objects costs one entry, not a hundred. No eviction in this
+  change — an Open Question below.
+- [A redrawn product mark drifts from the real one, or reads as an
+  endorsement] → `docs/security.md`'s cousin concern. D-12's licence note
+  states nominative use, and the drawing is settled by screenshot against
+  the vendor's own mark in `docs/assets/img/logos/`, same review gate as
+  every other built-in drawing.
 - [Every console view changes, so every screenshot and the demo change] →
   regenerate both in the documentation section.
 - [An icon on every row adds visual noise] → one size, the text colour, no
@@ -345,3 +524,6 @@ description text moves, not its shape (still optional, still
   set, replacing the check in D-7.
 - Whether a member conversation should wear the icon of the capability or
   Coordinator it was invoked as. It needs no contract change to add later.
+- Whether `IconLibrary` needs eviction once an adopter stops declaring a
+  reference. Unbounded growth is slow (one entry per distinct reference,
+  not per object), so this change ships with none.

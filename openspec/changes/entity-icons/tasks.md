@@ -276,3 +276,150 @@ passing unit suite does not count") — done directly, not dispatched:
   (12.4, prior round) already covers this round's fixes in kind — it was
   true in general and is now true of more surfaces, not newly true. No
   wording changed
+
+## 18. Product marks, not role badges: supersede D-8's drawing a second time — api-architect
+
+A live-cluster review found the per-object rule (section 13) satisfied in
+NAME but not in READING: a lane-shaped base plus a corner badge reads as
+"a kind, decorated," never as "Kubernetes, observing."
+
+The fix is a second supersession of D-8's drawing, not its per-object
+identities. The 56 names from section 13 are UNCHANGED. Only what each
+one draws changes.
+
+- [x] 18.1 Supersede D-8's base/badge table in `design.md` a second time:
+  base = a redrawn product mark (9: Kubernetes, Home Assistant,
+  Prometheus, Alertmanager, Pulse, Telegram, Claude, Pi, agent-ops
+  itself), badge = the object's own kind drawing shrunk to the corner,
+  split further by access level where a product ships two of one kind.
+  Record the one exception (`k8s-observe-pipeline`'s new `demo` badge)
+- [x] 18.2 Add D-11 (a non-`aops:` icon is fetched once, by the manager,
+  never by a browser — library-first, keyed on the reference, narrow
+  Accept/Content-Type, size cap, timeout, SSRF floor, SVG sanitization, a
+  new `IconLibrary` in `internal/state`'s `Stores`, last-good-copy on
+  failure, a condition naming it, never blocking reconcile, served over a
+  new `/state/icons/{ref}`) and D-12 (a redrawn mark's licence note states
+  nominative use, beside the mark)
+- [x] 18.3 Grow `specs/entity-icons/spec.md`'s closed list with a fifth
+  group, nine standalone product-mark names (`k8s-mark`,
+  `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`,
+  `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`,
+  `agent-ops-mark`), and add the fetch-and-store requirement with its
+  failure-handling requirement, both with scenarios
+- [x] 18.4 Rewrite `specs/console-entity-icons/spec.md`'s network
+  requirement: a browser never fetches a third party for either non-
+  `aops:` form, always the manager's own origin, serving what it already
+  fetched and stored. Reworded the "fetched icon fails to load" scenario
+  to the manager's own missing-copy case, not a browser-side 404
+- [ ] 18.5 Amend `docs/security.md` (D-11's new outbound reach, SSRF floor,
+  size cap, timeout as the bound) and `docs/configuration.md` (the
+  manager's new icon-service host env var, moved from the console's
+  `AGENTOPS_ICON_SERVICE`)
+
+## 19. The nine product marks and the corner badges — frontend-developer
+
+No chart value changes this section — every object keeps section 13's
+name. Only the DRAWING under each of the 56 names, plus nine new
+standalone entries, change.
+
+- [ ] 19.1 Draw the nine product marks into `platform/console/ui/src/icons/builtin.ts`
+  as new standalone `aops:` entries (`k8s-mark`, `home-assistant-mark`,
+  `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`,
+  `claude-mark`, `pi-mark`, `agent-ops-mark`), redrawn against the
+  vendor's own mark in `docs/assets/img/logos/` for fidelity, never
+  copied from it. Verify by screenshot at 24px and at 14px, in both
+  themes, that each is recognizable as its product
+- [ ] 19.2 Redraw all 56 chart-object-identity paths as that object's
+  product mark plus its kind's badge (shrunk to the corner), split by
+  access level where two objects of one kind share a product, per
+  `design.md`'s D-8 table. Verify by screenshot, grouped by product, that
+  every member of one product reads as that product first and as a
+  distinct role second, at 14px
+- [ ] 19.3 Add the nine new names to `channels/telegram/vocabulary.go`'s
+  `builtinEmoji` and to `docs/assets/css/agentops.css` if the site's own
+  existing scope (kind defaults only) grows to include them. Verify
+  `icon-set-check.py` stays clean
+- [ ] 19.4 Update `model/icon.ts`'s `resolveOnce`: a `<set>:<name>` or
+  `http(s)` reference now resolves to an `image` pointed at the manager's
+  new `/state/icons/{ref}` surface (via `configapi.go`'s proxy), never
+  the third party directly. Verify by a unit test that the resolved `src`
+  never names a host outside the console's own origin
+
+## 20. The manager-side icon fetch-and-store subsystem — backend-developer
+
+- [ ] 20.1 Add `Icon`/`IconLibrary` to `internal/state` per D-11, one more
+  field in the closed `Stores` inventory, with `kube` and `nats` backends
+  and the shared conformance suite every other `Stores` field passes.
+  Verify by the conformance tier
+- [ ] 20.2 Add the narrow fetch: `Accept` restricted to the five image
+  types, `Content-Type` validated against the response, 256 KiB cap
+  enforced while reading, 5s timeout, redirect cap of 3 re-checked each
+  hop, an SSRF floor refusing a private/loopback/link-local resolved
+  address on any hop. Verify by unit tests for each refusal
+- [ ] 20.3 Add SVG sanitization (no `<script>`, no `xlink:href`, no
+  `<image>`, no CSS `url()`) before a fetched SVG is stored. Verify by a
+  unit test that a crafted hostile SVG is rejected or stripped, never
+  stored as received
+- [ ] 20.4 Trigger the fetch on create/update for the six reconciled kinds
+  directly, and add the small shared controller for the five pure-spec
+  kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`, `MCPToolset`,
+  `MCPConfig`), keyed on the reference so a repeated reference costs one
+  fetch. Verify by a test that ten objects naming the same reference
+  trigger exactly one
+- [ ] 20.5 On failure, keep the last good copy if one exists, else leave
+  the surface to the kind default, and add a condition to the object
+  naming the failure either way. Verify the object's other conditions and
+  reconcile outcome are unaffected
+- [ ] 20.6 Add `GET /state/icons/{ref}` to the manager's existing
+  `/state/*` surface, serving a stored icon's bytes and `Content-Type`.
+  Verify by an envtest-backed httpapi test, including a missing reference
+
+## 21. Documentation and licensing — this round
+
+- [ ] 21.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
+  one line per product mark, naming it REDRAWN (not copied) and stating
+  nominative use is intended, same sentence `docs/assets/img/logos/README.md`
+  already carries
+- [ ] 21.2 `docs/security.md`: the manager's new outbound reach (D-11),
+  its SSRF floor, size cap and timeout as the stated bound
+- [ ] 21.3 `docs/configuration.md`: the manager's icon-service host env
+  var, replacing the console's own `AGENTOPS_ICON_SERVICE` row
+- [ ] 21.4 `docs/concepts.md`: the closed list's new fifth group
+  (product marks), named without enumerating it, consistent with the
+  page's own rule that this table is a checked copy
+
+## 22. Unit tests — this round
+
+- [ ] 22.1 `npx vitest run` in `platform/console/ui`, including the
+  `model/icon.ts` proxy-routing test and a screenshot-backed distinctness
+  check per product group
+- [ ] 22.2 `go test ./...` in `platform/manager`, covering `IconLibrary`'s
+  two backends, the fetch's every refusal path, the SVG sanitizer, the
+  shared pure-spec-kind controller and the new `/state/icons/{ref}` route
+- [ ] 22.3 `python3 .github/scripts/icon-set-check.py`,
+  `publication-guard.py` and `retired-vocabulary-guard.py` all clean
+- [ ] 22.4 The chart render test stays green with NO edits — section 19
+  changes no chart value, since every object keeps its section-13 name
+
+## 23. System tests — this round
+
+**A SESSION RUNS THE TESTS, NEVER CI.** Per the user's own done-criteria:
+a passing unit suite does not count.
+
+- [ ] 23.1 Deploy to a real cluster with the chart installed. Open every
+  surface the user's message names (agent message avatars, "Invoked
+  `<member>`" references, Queues, Signal routing, Overview findings, the
+  Components/Infrastructure topology tabs) and confirm each still shows
+  the per-object icon sections 14/16 already drew, now redrawn under this
+  round's product marks
+- [ ] 23.2 Screenshot every shipped object showing its product's mark
+  with its own role variation, grouped by product
+- [ ] 23.3 A 14px crop of one product's full set of role variations
+  (Home Assistant, the largest non-agent-ops product group at 11
+  objects), proving the variations can still be told apart at that size
+- [ ] 23.4 Exercise the fetch live: declare a non-built-in icon on a
+  live object, confirm the manager fetches once, confirm a second object
+  naming the same reference triggers no second fetch, confirm a
+  deliberately unreachable reference falls back to the kind default with
+  a condition, and confirm the browser's network tab shows no request
+  leaving the console's own origin
