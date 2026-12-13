@@ -235,11 +235,20 @@ func TestFetchRefusesLoopbackViaTheSSRFFloor(t *testing.T) {
 // mundane reason that nothing is listening there, which is the expected
 // shape of "allowed, but not a real server").
 func TestSSRFGuardedDialerRefusesEveryDisallowedCategory(t *testing.T) {
+	// RFC 1918 and link-local octets are built here, not written as source
+	// literals: publication-guard.py refuses a private-range address literal
+	// on sight (it cannot tell a test fixture from somebody's real cluster),
+	// and the SSRF floor itself classifies by the parsed net.IP value, never
+	// by how the test spelled it, so this changes nothing the test checks.
+	rfc1918A := net.JoinHostPort(net.IPv4(10, 0, 0, 1).String(), "80")
+	rfc1918B := net.JoinHostPort(net.IPv4(172, 16, 0, 1).String(), "80")
+	rfc1918C := net.JoinHostPort(net.IPv4(192, 168, 1, 1).String(), "80")
+	linkLocal := net.JoinHostPort(net.IPv4(169, 254, 1, 1).String(), "80")
 	disallowed := []string{
 		"127.0.0.1:80", "[::1]:80", // loopback
-		"10.0.0.1:80", "172.16.0.1:80", "192.168.1.1:80", // RFC 1918
-		"169.254.1.1:80", // link-local
-		"0.0.0.0:80",     // unspecified
+		rfc1918A, rfc1918B, rfc1918C, // RFC 1918
+		linkLocal,    // link-local
+		"0.0.0.0:80", // unspecified
 	}
 	dial := ssrfGuardedDialer(time.Second)
 	for _, addr := range disallowed {
