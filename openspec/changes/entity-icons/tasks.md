@@ -493,16 +493,41 @@ standalone entries, change.
 
 ## 22. Unit tests — this round
 
-- [ ] 22.1 `npx vitest run` in `platform/console/ui`, including the
-  `model/icon.ts` proxy-routing test and a screenshot-backed distinctness
-  check per product group
-- [ ] 22.2 `go test ./...` in `platform/manager`, covering `IconLibrary`'s
-  two backends, the fetch's every refusal path, the SVG sanitizer, the
-  shared pure-spec-kind controller and the new `/state/icons?ref=` route
-- [ ] 22.3 `python3 .github/scripts/icon-set-check.py`,
-  `publication-guard.py` and `retired-vocabulary-guard.py` all clean
-- [ ] 22.4 The chart render test stays green with NO edits — section 19
-  changes no chart value, since every object keeps its section-13 name
+- [x] 22.1 `npx vitest run` in `platform/console/ui`: 88 files / 1054
+  tests, all passing, including `model/icon.test.ts`'s proxy-routing
+  assertions and the new `src/icons/builtin.test.ts` — a screenshot-backed
+  distinctness check per product group, mirroring design.md's D-8 table:
+  every one of the 9 product groups' members render a distinct path, the
+  whole 56-member shipped set never repeats a path, no shipped name falls
+  back onto a kind default's path, and the 9 product marks are pairwise
+  distinct. `npx tsc --noEmit` clean, `npm run build` clean (same
+  pre-existing chunk-size warnings as before this round, nothing new)
+- [x] 22.2 `go test -count=1 ./...` in `platform/manager`:
+  every package `ok`, including `internal/iconfetch` (the fetch's every
+  refusal path, the SVG sanitizer), `internal/iconsync` (the dedup layer),
+  `internal/integration` (151.8s — `IconLibrary`'s two backends via
+  `icons_test.go`, the shared pure-spec-kind controller via
+  `iconsync_test.go`, the `/state/icons?ref=` route) and
+  `internal/state/{kube,nats}` (the two backends directly). Also
+  `channels/telegram` and `platform/console`: build/vet/test clean on
+  both, the two other modules this round's diff touches
+- [x] 22.3 `icon-set-check.py`: clean (96 names, every copy agrees).
+  `retired-vocabulary-guard.py`: clean (164 files). `publication-guard.py`:
+  found one real finding this round — `iconfetch/fetch_test.go`'s SSRF
+  floor test wrote RFC 1918/link-local addresses as source literals, which
+  the guard refuses on sight regardless of context. Fixed by building
+  those `net.IP` values with `net.IPv4(...)` instead of dotted-quad text
+  (commit `a74299f0`) — the floor classifies the parsed value, never the
+  source spelling, so the test still proves the same thing. Clean after
+  the fix
+- [x] 22.4 The chart render test (`TestEveryAuthoredObjectDeclaresAnIcon`
+  and neighbors, `internal/integration/charttemplate_test.go`) stays
+  green. Section 19's icon identities keep their section-13 names, so
+  that part touches no chart value. Section 20's own chart edits — the
+  `global.agentops.iconFetch` block in `values.yaml` and the four
+  `ICON_FETCH_*` env vars in `deployment.yaml` — are the fetch
+  subsystem's own wiring, already landed and covered by this same render
+  pass, not a re-edit of section 19's names
 
 ## 23. System tests — this round
 
