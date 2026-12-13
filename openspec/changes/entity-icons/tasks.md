@@ -363,10 +363,15 @@ standalone entries, change.
 
 ## 20. The manager-side icon fetch-and-store subsystem — backend-developer
 
-- [ ] 20.1 Add `Icon`/`IconLibrary` to `internal/state` per D-11, one more
+- [x] 20.1 Add `Icon`/`IconLibrary` to `internal/state` per D-11, one more
   field in the closed `Stores` inventory, with `kube` and `nats` backends
   and the shared conformance suite every other `Stores` field passes.
-  Verify by the conformance tier
+  Verify by the conformance tier. `kube`'s backend keys a ConfigMap by
+  `sha256(ref)`, control-namespaced (an icon's reference is declared on a
+  control-namespace object). `nats`'s keys an Object Store entry by
+  `wireKey(ref)`, same reasoning as `Blobs`. Both pass `RunStores`
+  (`TestStores`/`TestStoresSplitNamespaces` in kube, `TestStores` in nats)
+  and `BenchStores`, including the new one-fetch-for-ten-refs scenario
 - [ ] 20.2 Add the narrow fetch: `Accept` restricted to the five image
   types, `Content-Type` validated against the response, 256 KiB cap
   enforced while reading, 5s timeout, redirect cap of 3 re-checked each

@@ -23,9 +23,10 @@ type Backend struct {
 // OpenStores opens every field of state.Stores, scoped to the namespace pair
 // (split-conversation-namespace): Conversations, Runs and Blobs open in
 // ns.Conversations — conversation-scoped state, under the placement rule.
-// Signals, Cooldowns, Receipts and AdapterState open in ns.Control, beside
-// every other control-plane kind. The sweeps are not started: Run does that,
-// once the caller has somewhere to run them.
+// Signals, Cooldowns, Receipts, AdapterState and Icons open in ns.Control,
+// beside every other control-plane kind — an icon's reference is declared on
+// a control-namespace object (entity-icons design D-11). The sweeps are not
+// started: Run does that, once the caller has somewhere to run them.
 //
 // A single-namespace caller passes a pair of two equal strings, which is
 // exactly today's behaviour: every field opens in the one namespace it
@@ -64,6 +65,7 @@ func OpenStores(c client.WithWatch, ns namespace.Namespaces, opts ...Option) (*B
 			Receipts:      receipts,
 			AdapterState:  adapterState,
 			Blobs:         OpenBlobs(c, ns.Conversations, opts...),
+			Icons:         OpenIconLibrary(c, ns.Control, opts...),
 		},
 		sweeps: []interface{ Run(context.Context) }{signals},
 	}, nil

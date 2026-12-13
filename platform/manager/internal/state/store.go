@@ -294,3 +294,17 @@ type Blobs interface {
 	// Delete removes a blob. Not an error when the key is already absent.
 	Delete(ctx context.Context, key Key) error
 }
+
+// IconLibrary stores a fetched icon, keyed by the reference that named it
+// (entity-icons design D-11). An aops: reference never reaches it. No
+// Delete: a library only ever grows, and a stale entry costs nothing to
+// keep, same as a bundled icon.
+type IconLibrary interface {
+	// Put stores icon under ref, replacing any value already there — the
+	// library-first rule's write side: a later Get of the same ref never
+	// fetches again.
+	Put(ctx context.Context, ref Key, icon Icon) error
+
+	// Get returns the icon stored under ref, or ErrNotFound.
+	Get(ctx context.Context, ref Key) (Icon, error)
+}

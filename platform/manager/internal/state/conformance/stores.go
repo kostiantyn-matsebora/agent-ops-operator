@@ -22,6 +22,7 @@ var exercisedStoresFields = map[string]bool{
 	"Receipts":      true,
 	"AdapterState":  true,
 	"Blobs":         true,
+	"Icons":         true,
 }
 
 // RunStores is the suite's one entry point: every backend's own test is this
@@ -64,6 +65,10 @@ func RunStores(t *testing.T, open func() state.Stores) {
 	t.Run("Blobs", func(t *testing.T) {
 		requireNonNil(t, "Blobs", open().Blobs)
 		RunBlobs(t, func() state.Blobs { return open().Blobs })
+	})
+	t.Run("Icons", func(t *testing.T) {
+		requireNonNil(t, "Icons", open().Icons)
+		RunIconLibrary(t, func() state.IconLibrary { return open().Icons })
 	})
 
 	t.Run("ContractOffersNoMultiRecordAtomicity", func(t *testing.T) { testNoMultiRecordAtomicity(t, open) })
