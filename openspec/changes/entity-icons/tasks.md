@@ -205,7 +205,7 @@ surfaces at all, independent of which `aops:` name an object carries:
 
 ## 16. System tests — this round
 
-**A SESSION RUNS THE TESTS, NEVER CI**, per `change-tests.md`. This round's
+**A SESSION RUNS THE TESTS, NEVER CI**, per `worktree-delivery.md`. This round's
 own real-cluster pass is what the user's review explicitly required
 ("run the console against a real cluster with the chart installed... a
 passing unit suite does not count") — done directly, not dispatched:
