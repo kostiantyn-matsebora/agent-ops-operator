@@ -372,15 +372,35 @@ standalone entries, change.
   `wireKey(ref)`, same reasoning as `Blobs`. Both pass `RunStores`
   (`TestStores`/`TestStoresSplitNamespaces` in kube, `TestStores` in nats)
   and `BenchStores`, including the new one-fetch-for-ten-refs scenario
-- [ ] 20.2 Add the narrow fetch: `Accept` restricted to the five image
+- [x] 20.2 Add the narrow fetch: `Accept` restricted to the five image
   types, `Content-Type` validated against the response, 256 KiB cap
   enforced while reading, 5s timeout, redirect cap of 3 re-checked each
   hop, an SSRF floor refusing a private/loopback/link-local resolved
-  address on any hop. Verify by unit tests for each refusal
-- [ ] 20.3 Add SVG sanitization (no `<script>`, no `xlink:href`, no
+  address on any hop. Verify by unit tests for each refusal.
+  `internal/iconfetch/fetch.go`, 13 tests in `fetch_test.go`: Accept
+  header, named-reference resolution against the service template,
+  Content-Type refused outside the five (honoured over the reference's
+  own extension), size cap enforced mid-read and allowed at the exact
+  cap, timeout, redirect cap at 3 and one within it, the real SSRF
+  floor against loopback via `Fetch` itself, and
+  `ssrfGuardedDialer` directly against every disallowed category
+  (loopback, three RFC 1918 ranges, link-local, unspecified — IPv6
+  equivalents covered by `net.IP.IsPrivate()`). The dialer resolves
+  once and dials the checked IP directly, closing the DNS-rebinding
+  gap a re-resolve-on-connect would leave
+- [x] 20.3 Add SVG sanitization (no `<script>`, no `xlink:href`, no
   `<image>`, no CSS `url()`) before a fetched SVG is stored. Verify by a
   unit test that a crafted hostile SVG is rejected or stripped, never
-  stored as received
+  stored as received. `internal/iconfetch/sanitize.go`, 9 tests in
+  `sanitize_test.go`: `<script>` and its nested children dropped
+  wholesale, `<image>` dropped, event-handler attributes (`on*`)
+  stripped, an ordinary icon's substance unchanged. `href` and CSS
+  `url()` are fragment-aware, not blanket-stripped — `#id` (the
+  `<use href="#shape"/>` de-dup pattern) is kept, only a non-fragment
+  (external) reference is stripped, both as a direct attribute and
+  inside a `<style>` element's text. A `<!DOCTYPE>` directive is
+  dropped unconditionally. Built on stdlib `encoding/xml` only, no new
+  dependency
 - [ ] 20.4 Trigger the fetch on create/update for the six reconciled kinds
   directly, and add the small shared controller for the five pure-spec
   kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`, `MCPToolset`,
