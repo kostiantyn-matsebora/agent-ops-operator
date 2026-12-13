@@ -6,9 +6,14 @@ import { PlainText } from './Text'
 // THE ONE ENTITY ICON EVERY SURFACE DRAWS, in this look.
 //
 // Replaces the narrower `PipelineName` (which only ever knew `kind:
-// 'pipeline'`) and both look-local `KindGlyph` copies (which read a now-empty
-// `.glyph` off the graph's `NodeStyle` for a CRD kind). This goes through
-// `useEntityIcon()`/`resolveIcon()` only — never a second resolution.
+// 'pipeline'`). This goes through `useEntityIcon()`/`resolveIcon()` only —
+// never a second resolution.
+//
+// Both look-local `KindGlyph` copies (`Config.tsx`, `config/parts.tsx`) stay,
+// as thin wrappers OVER this component with no `name` prop — a kind-level
+// heading (the Configuration index, a kind page's own title) names no object
+// to resolve an icon against, only the kind itself. Their own former body,
+// reading a now-empty `.glyph` off the graph's `NodeStyle`, is gone.
 //
 // `src/graph/`'s own topology chrome (`classicChrome.tsx`, `graph/Panel.tsx`)
 // still binds its `PipelineName` slot to `components/PipelineName.tsx`

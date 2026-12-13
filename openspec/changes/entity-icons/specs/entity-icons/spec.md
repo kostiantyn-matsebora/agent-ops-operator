@@ -285,6 +285,10 @@ Either way, the object naming the reference SHALL gain a condition stating
 the failure. The object's reconcile SHALL NOT be refused or delayed over
 an icon fetch.
 
+An object that moves its icon back onto a built-in reference, or clears it,
+SHALL lose a condition a prior failure left — the condition names the
+reference that failed, and that reference is no longer the one in force.
+
 #### Scenario: A failed re-fetch keeps serving the old icon
 - **WHEN** an object's icon is updated to a reference the fetch then fails to reach, and the library already held a prior copy under that reference
 - **THEN** every surface keeps drawing the prior stored copy and the object gains a condition naming the failure
@@ -296,3 +300,7 @@ an icon fetch.
 #### Scenario: Reconcile proceeds regardless
 - **WHEN** an icon fetch is pending, failed or refused
 - **THEN** the object's other conditions and reconcile outcome are unaffected
+
+#### Scenario: A return to a built-in reference clears the stale condition
+- **WHEN** an object carrying a failure condition for a prior reference is edited to name a built-in `aops:` reference, or to clear the field
+- **THEN** the condition a prior failure left is removed, and no new one is set in its place

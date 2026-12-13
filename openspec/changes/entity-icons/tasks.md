@@ -32,7 +32,7 @@
 
 ## 6. Every surface, both looks — frontend-developer
 
-- [x] 6.1 Add `EntityIcon` and `EntityName` to each look, swapping to the kind default on an image load error, replace `PipelineName` and both `KindGlyph` copies, and verify the existing Configuration tests pass — classic's `PipelineName.tsx` stays, since the topology chrome still binds to it directly. Every other call site now goes through `Entity.tsx`/`parts.tsx`'s `EntityIcon`/`EntityName`
+- [x] 6.1 Add `EntityIcon` and `EntityName` to each look, swapping to the kind default on an image load error, replace `PipelineName`, and verify the existing Configuration tests pass — classic's `PipelineName.tsx` stays, since the topology chrome still binds to it directly. Every object-level call site now goes through `Entity.tsx`/`parts.tsx`'s `EntityIcon`/`EntityName`. Both look-local `KindGlyph` copies stay too, for the one surface `EntityIcon` cannot serve — a kind-level heading (the Configuration index, a kind page's own `<h1>`) names no object to resolve an icon against, only the kind itself
 - [x] 6.2 Draw the icon on navigation, the Configuration index, kind tables, detail headings, crumbs and reference chips, and verify by screenshot in both looks — Configuration is its own nav section now, all 13 kinds listed under it in both looks
 - [x] 6.3 Draw it on the conversation list, the thread and its secondary views, and verify by screenshot in both looks
 - [x] 6.4 Draw it on signal cards, the Signals list and Signal routing, and verify by screenshot in both looks
