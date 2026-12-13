@@ -4926,6 +4926,31 @@ func TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefaul
 				"ha-ops":     "aops:ha-ops",
 			},
 		},
+		{
+			name: "claude runtime, icon cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "claude.enabled=true", "--set", "claude.image=test:latest",
+				"--set", "claude.icon=",
+			},
+			kind: "AgentRuntime",
+			wantIcons: map[string]string{
+				"claude": "aops:claude-runtime",
+			},
+		},
+		{
+			name: "pi runtime, icon cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "pi.enabled=true", "--set", "pi.image=test:latest",
+				"--set", "pi.provider=anthropic", "--set", "pi.model=test",
+				"--set", "pi.icon=",
+			},
+			kind: "AgentRuntime",
+			wantIcons: map[string]string{
+				"pi": "aops:pi-runtime",
+			},
+		},
 	}
 
 	for _, tc := range cases {

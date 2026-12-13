@@ -202,6 +202,17 @@ surfaces at all, independent of which `aops:` name an object carries:
   `issuecomment-<id>` form — guard clean after
 - [x] 15.6 `python3 .github/scripts/retired-vocabulary-guard.py` — clean,
   164 files
+- [x] 15.7 Review found the `claude` and `pi` runtime bundles' own fix (an
+  explicit `icon:` in each bundle's `values.yaml`) covered only "no override
+  given" — clearing it (`--set claude.icon=`) still fell through
+  `agentops.renderRuntime`'s shared template fallback onto the AgentRuntime
+  kind default, `aops:agent-runtime`. Fixed by giving the shared renderer a
+  `fallbackIcon` field, set to each bundle's own D-8 name
+  (`chart/charts/claude/templates/runtime.yaml`,
+  `agentops.piRuntimeEntry` in `_helpers.tpl`) — a user-declared `runtimes:`
+  entry sets none, so it still correctly falls to the kind default. Two new
+  subtests added to `TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefault`,
+  verified fail-before/pass-after
 
 ## 16. System tests — this round
 

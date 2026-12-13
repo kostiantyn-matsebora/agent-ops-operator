@@ -275,6 +275,9 @@ own CR and for the parent's `default` copy, so both carry identical env. */ -}}
 {{- range $user }}{{ $env = append $env . }}{{ end -}}
 {{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `pi.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:pi-runtime" -}}
 {{- toYaml $entry -}}
 {{- end -}}
 
@@ -678,9 +681,11 @@ metadata:
 spec:
   # Display only: how this runtime is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional, with its own
-  # fallback, so an explicit empty override still renders the kind default
-  # rather than no icon at all (entity-icons D-8).
-  icon: {{ $rt.icon | default "aops:agent-runtime" | quote }}
+  # fallback. A bundle-shipped runtime (claude, pi) sets `fallbackIcon` to its
+  # own D-8 identity, so clearing its override still renders THAT, never the
+  # AgentRuntime kind default — the kind default is reserved for a runtime the
+  # release itself declared under `runtimes:` (entity-icons D-8).
+  icon: {{ $rt.icon | default ($rt.fallbackIcon | default "aops:agent-runtime") | quote }}
   image: {{ $rt.image | required (printf "runtime %q declares no image, and global.agentops.runtimeDefaults.image is empty — a runtime with no image is a CR the API server refuses" $name) | quote }}
   # The agent's security identity — its RBAC IS its power. A REFERENCE: this
   # chart renders only its own floor account, never the one named here.
