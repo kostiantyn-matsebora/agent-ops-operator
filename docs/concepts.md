@@ -807,7 +807,7 @@ The built-in `aops:` set is this closed list. Every drawing surface that draws
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
-| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. `openspec/specs/entity-icons/spec.md`'s own closed list names every one |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. `platform/console/ui/src/icons/builtin.ts`'s own closed list names every one |
 
 #### Kind defaults
 
@@ -833,10 +833,9 @@ is never a surface's own choice. Each kind's own spec page states it by name.
 `ConversationInput` and `ControlPlaneProbe` have no default. No surface shows
 either.
 
-This list is copied by hand from `openspec/specs/entity-icons/spec.md`'s own
-closed list. `platform/console/ui/src/icons/builtin.ts` is the source of
-truth, and `icon-set-check.py` verifies the console, Telegram and the site's
-CSS against it — never this page.
+This list is copied by hand from `platform/console/ui/src/icons/builtin.ts`,
+the source of truth. `icon-set-check.py` verifies the console, Telegram and
+the site's CSS against it — never this page.
 
 ## The substrate: the runtime DEFAULTS and the FLOOR
 
