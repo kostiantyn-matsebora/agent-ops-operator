@@ -234,6 +234,79 @@ func TestFetchRefusesLoopbackViaTheSSRFFloor(t *testing.T) {
 // ordinary public-looking address is not (dialing it then fails for the
 // mundane reason that nothing is listening there, which is the expected
 // shape of "allowed, but not a real server").
+func TestResolveURLRefusesANamedReferenceWithNoServiceTemplate(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.ServiceTemplate = ""
+	if _, err := resolveURL("mdi:kubernetes", cfg); err == nil {
+		t.Fatal("resolveURL: got nil error, want a refusal for a set name with no configured template")
+	}
+}
+
+func TestFetchDefaultsAZeroSizeCapAndTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write([]byte{1})
+	}))
+	defer srv.Close()
+
+	icon, err := fetch(context.Background(), srv.URL, Config{ServiceTemplate: DefaultServiceTemplate}, permissiveDialer())
+	if err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	if len(icon.Data) != 1 {
+		t.Fatalf("len(Data) = %d, want 1", len(icon.Data))
+	}
+}
+
+func TestFetchRefusesANonHTTPRedirectTarget(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "ftp://example.test/icon.svg")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+
+	if _, err := fetch(context.Background(), srv.URL, DefaultConfig(), permissiveDialer()); err == nil {
+		t.Fatal("fetch: got nil error, want a non-http(s) redirect refusal")
+	}
+}
+
+func TestFetchRefusesANonOKStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	if _, err := fetch(context.Background(), srv.URL, DefaultConfig(), permissiveDialer()); err == nil {
+		t.Fatal("fetch: got nil error, want a non-200 status refusal")
+	}
+}
+
+// TestSSRFGuardedDialerRefusesAMalformedAddress pins the dial-time
+// host:port split, the one failure ssrfGuardedDialer can hit before it ever
+// looks at an IP — no fetch reaches it in practice, since net/http always
+// hands its Transport's DialContext a well-formed "host:port" address, so
+// this calls the returned dialFunc directly.
+func TestSSRFGuardedDialerRefusesAMalformedAddress(t *testing.T) {
+	dial := ssrfGuardedDialer(time.Second)
+	if _, err := dial(context.Background(), "tcp", "not-a-host-port"); err == nil {
+		t.Fatal("dial: got nil error, want a host:port split refusal")
+	}
+}
+
+// TestSSRFGuardedDialerRefusesAHostnameResolvingToADisallowedAddress pins
+// the dialer's OTHER path — a hostname, not a literal IP — which resolves
+// through net.DefaultResolver.LookupIPAddr rather than net.ParseIP.
+// "localhost" resolves via /etc/hosts on every platform this suite runs on,
+// never a real network lookup, so this stays hermetic.
+func TestSSRFGuardedDialerRefusesAHostnameResolvingToADisallowedAddress(t *testing.T) {
+	dial := ssrfGuardedDialer(time.Second)
+	if _, err := dial(context.Background(), "tcp", "localhost:80"); err == nil {
+		t.Fatal("dial(localhost): got nil error, want the SSRF floor to refuse it")
+	} else if !strings.Contains(err.Error(), "SSRF floor") {
+		t.Fatalf("dial(localhost) error = %v, want it to name the SSRF floor", err)
+	}
+}
+
 func TestSSRFGuardedDialerRefusesEveryDisallowedCategory(t *testing.T) {
 	// RFC 1918 and link-local octets are built here, not written as source
 	// literals: publication-guard.py refuses a private-range address literal
