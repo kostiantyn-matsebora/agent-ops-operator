@@ -11,7 +11,20 @@
  *
  * Keep this SMALL and generic. It covers the domains the charts ship; anything
  * else is a `mdi:` name or a URL, which is exactly why those forms exist.
+ *
+ * NINE ENTRIES ARE PRODUCT MARKS (entity-icons D-8's second supersession,
+ * D-12): `k8s-mark`, `home-assistant-mark`, `prometheus-mark`,
+ * `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`,
+ * `pi-mark`, `agent-ops-mark`. Each is REDRAWN BY HAND IN THIS FILE'S OWN
+ * STYLE — never copied from the product's real logo, and never a copy of
+ * `docs/assets/img/logos/`'s own unaltered vendor files, which stay
+ * referential for the site's separate use. Because these are redrawn, no
+ * upstream icon licence applies to the path data itself. A product's name
+ * and recognizable silhouette remain that product's own trademark — this
+ * is NOMINATIVE USE, naming the product an object connects to, and claims
+ * no affiliation with or endorsement by any of them.
  */
+
 export const BUILTIN_ICONS: Record<string, string> = {
   // Kubernetes — the helm/wheel, simplified to a single path.
   kubernetes:
@@ -114,66 +127,96 @@ export const BUILTIN_ICONS: Record<string, string> = {
     'M2 10h20v1.6H2Z' + 'M2 18.4h20v1.6H2Z' + 'M2 10h1.6v10H2Z' + 'M20.4 10h1.6v10h-1.6Z'
     + 'M9 5h6v2H9Z' + 'M9 5h2v5H9Z' + 'M13 5h2v5h-2Z' + 'M10.4 15A1.6 1.6 0 1 0 13.6 15A1.6 1.6 0 1 0 10.4 15Z',
 
+  // ---- product marks (entity-icons D-8, second supersession) — one per
+  // product a shipped object represents, hand-redrawn in this file's own
+  // single-colour style. NEVER a copy of `docs/assets/img/logos/`'s
+  // unaltered vendor files, which stay referential and untouched for the
+  // site's own separate use. Each confines itself to roughly x:0-16,y:0-16
+  // so a role badge (bottom-right 8x8, the same corner the 15-shape
+  // vocabulary below draws into) never fights it for space. Redrawn, not
+  // copied — see design.md D-12 for provenance and the nominative-use
+  // statement each one stands in for.
+  'k8s-mark':
+    'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z'
+    + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z',
+  'home-assistant-mark': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z',
+  'prometheus-mark': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z',
+  'alertmanager-mark':
+    'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z'
+    + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z',
+  'pulse-mark': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z',
+  'telegram-mark': 'M1 8 16 1 11 16 8 9Z' + 'M8 9 11 16 12 11Z',
+  'claude-mark':
+    'M8 0 9 6 7 6Z M16 4 11 8 10 6Z M16 12 10 10 11 8Z M8 16 7 10 9 10Z M0 12 6 8 6 10Z M0 4 6 10 6 8Z',
+  'pi-mark': 'M2 2H16V5H13V16H10V5H8V16H5V5H2Z',
+  'agent-ops-mark':
+    'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z'
+    + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z'
+    + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z',
+
   // ---- chart object identities (entity-icons D-8) — one per chart-rendered
   // object that would otherwise sit on a kind default or share an icon with
-  // another shipped object. Each is a domain BASE (the object's lane, top
-  // left) plus a role BADGE (bottom-right 8x8) — see design.md D-8. No two
-  // of the 53 share a (base, badge) pair, so every drawing is distinct, not
-  // just the name.
-  'agentops-edit': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M16 16H22V22H16Z',
-  'agentops-observe': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'alert-investigate': 'M8 1 16 16H0Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'alert-investigator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15.5L22.5 22.5H15.5Z',
-  'alertmanager': 'M8 1 16 16H0Z M19 15.5L22.5 22.5H15.5Z',
-  'claude-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'cluster-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
-  'console-adapter': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'console-channel': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'console-signal': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
-  'console-source': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'coordinate-config': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
-  'coordinator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
-  'coordinator-root': 'M7 11H10V17H7Z M2 9H15V12H2Z M2 0H4V10H2Z M7 0H10V10H7Z M13 0H15V10H13Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'default-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M16 16H22V22H16Z',
-  'ha-actions': 'M8 0 1 6H4V16H12V6H15Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
-  'ha-admin-api': 'M8 0 1 6H4V16H12V6H15Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'ha-admin-toolset': 'M8 0 1 6H4V16H12V6H15Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'ha-api': 'M8 0 1 6H4V16H12V6H15Z M19 15.5L22.5 22.5H15.5Z',
-  'ha-control': 'M8 0 1 6H4V16H12V6H15Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'ha-logs': 'M8 0 1 6H4V16H12V6H15Z M15.5 15.5H22.5L19 22.5Z',
-  'ha-observability': 'M8 0 1 6H4V16H12V6H15Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
-  'ha-operator': 'M0 2H17V14H0Z M2 4H15V12H2Z M16 16H22V22H16Z',
-  'ha-ops': 'M8 0 1 6H4V16H12V6H15Z M16 16H22V22H16Z',
-  'ha-user': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'home-assistant-signal': 'M0 1H17V6H0Z M0 11H17V16H0Z M2 2.5H4V4.5H2Z M2 12.5H4V14.5H2Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'k8s-admin-toolset': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
-  'k8s-api': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'k8s-engineer': 'M0 2H17V14H0Z M2 4H15V12H2Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'k8s-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 15.5L22.5 22.5H15.5Z',
-  'k8s-observability': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'k8s-observe': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'k8s-operate': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M16 16H22V22H16Z',
-  'pi-runtime': 'M3 3H14V14H3Z M0 0H2V2H0Z M15 0H17V2H15Z M0 15H2V17H0Z M15 15H17V17H15Z M19 15.5L22.5 22.5H15.5Z',
-  'prometheus-api': 'M8 1 16 16H0Z M16 16H22V22H16Z',
-  'prometheus-observability': 'M8 1 16 16H0Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'pulse-admin-toolset': 'M9 0 2 10H7L5 17 15 7H10Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'pulse-observability': 'M9 0 2 10H7L5 17 15 7H10Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'pulse-observer-capability': 'M9 0 2 10H7L5 17 15 7H10Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'pulse-observer-mcp': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'pulse-observer-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
-  'pulse-operator-capability': 'M9 0 2 10H7L5 17 15 7H10Z M16 16H22V22H16Z',
-  'pulse-operator-mcp': 'M3 7H14V17H3Z M5 0H7V6H5Z M10 0H12V6H10Z M7 17H10V17H7Z M16 16H22V22H16Z',
-  'pulse-operator-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
-  'pulse-signal': 'M9 0 2 10H7L5 17 15 7H10Z M19 15.5L22.5 22.5H15.5Z',
-  'reaper-capability': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'reaper-cron': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M16 16H22V22H16Z',
-  'reaper-profile': 'M0 2H17V14H0Z M2 4H15V12H2Z M15.5 15.5H22.5L19 22.5Z',
-  'reaper-sweep': 'M1 9A8 8 0 1 0 17 9A8 8 0 1 0 1 9Z M3 9A6 6 0 1 1 15 9A6 6 0 1 1 3 9Z M8 4H9.4V9H8Z M9 8.6H14V10H9Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'alert-source': 'M8 1 16 16H0Z M19 15.5L22.5 19L19 22.5L15.5 19Z',
-  'pulse-alerts': 'M9 0 2 10H7L5 17 15 7H10Z M15.5 15.5H22.5L19 22.5Z',
-  'k8s-observe-pipeline': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z M15.5 15.5H22.5L19 22.5Z',
-  'telegram-adapter': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15.5L22.5 22.5H15.5Z',
-  'telegram-channel': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M16 16H22V22H16Z',
-  'telegram-signal': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M15.5 15.5H22.5L19 22.5Z',
-  'telegram-source': 'M1 1H16A1 1 0 0 1 17 2V11A1 1 0 0 1 16 12H9L3 16V12H1A1 1 0 0 1 0 11V2A1 1 0 0 1 1 1Z M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  // another shipped object. Each is the OBJECT'S PRODUCT MARK (the same path
+  // as its `-mark` entry above, top left) plus a role BADGE (bottom-right
+  // 8x8, one of a 15-shape vocabulary cycled per product so no two objects
+  // of ONE product share a badge). A product's mark never repeats outside
+  // its own product, so the (mark, badge) pair is distinct across all 56
+  // without the badge itself needing to be globally unique. See design.md
+  // D-8's second supersession.
+  'agentops-edit': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5 22.5 19 21 19 19 17 17 19 15.5 19Z',
+  'agentops-observe': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19ZM19 17L20.8 19L19 21L17.2 19Z',
+  'alert-investigate': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'alert-investigator-profile': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'alertmanager': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'alert-source': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'claude-runtime': 'M8 0 9 6 7 6Z M16 4 11 8 10 6Z M16 12 10 10 11 8Z M8 16 7 10 9 10Z M0 12 6 8 6 10Z M0 4 6 10 6 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'cluster-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'console-adapter': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 22.5H15.5Z',
+  'console-channel': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M17 15.5H18.2V22.5H17ZM19.8 15.5H21V22.5H19.8ZM15.5 17H22.5V18.2H15.5ZM15.5 19.8H22.5V21H15.5Z',
+  'console-signal': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'console-source': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'coordinate-config': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 16L16.5 15 19 17.5 21.5 15 22.5 16 20 18.5 22.5 21 21.5 22 19 19.5 16.5 22 15.5 21 18 18.5Z',
+  'coordinator-profile': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'coordinator-root': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'default-runtime': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'ha-actions': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 15.5H22.5L19 22.5Z',
+  'ha-admin-api': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 15.5L22.5 22.5H15.5Z',
+  'ha-admin-toolset': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'ha-api': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M17 15.5H18.2V22.5H17ZM19.8 15.5H21V22.5H19.8ZM15.5 17H22.5V18.2H15.5ZM15.5 19.8H22.5V21H15.5Z',
+  'ha-control': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'ha-logs': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'ha-observability': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'ha-operator': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'ha-ops': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'ha-user': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'home-assistant-signal': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M16 16H22V22H16Z',
+  'k8s-admin-toolset': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'k8s-api': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M17 15.5H18.2V22.5H17ZM19.8 15.5H21V22.5H19.8ZM15.5 17H22.5V18.2H15.5ZM15.5 19.8H22.5V21H15.5Z',
+  'k8s-engineer': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'k8s-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 15.5H22.5L19 22.5Z',
+  'k8s-observability': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M19 15.5L22.5 22.5H15.5Z',
+  'k8s-observe': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'k8s-observe-pipeline': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'k8s-operate': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'pi-runtime': 'M2 2H16V5H13V16H10V5H8V16H5V5H2Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'prometheus-api': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'prometheus-observability': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'pulse-admin-toolset': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M15.5 15.5H22.5L19 22.5Z',
+  'pulse-alerts': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M16 16H22V22H16Z',
+  'pulse-observability': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M19 15L20.3 17.7L23 19L20.3 20.3L19 23L17.7 20.3L15 19L17.7 17.7Z',
+  'pulse-observer-capability': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'pulse-observer-mcp': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M17 15.5H18.2V22.5H17ZM19.8 15.5H21V22.5H19.8ZM15.5 17H22.5V18.2H15.5ZM15.5 19.8H22.5V21H15.5Z',
+  'pulse-observer-profile': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'pulse-operator-capability': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'pulse-operator-mcp': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M19 15.5L22.5 22.5H15.5Z',
+  'pulse-operator-profile': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'pulse-signal': 'M0 10H4L6 4 9 16 11 7 13 10H17V12H12L10 15 8 2 6 13 5 12H0Z' + 'M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
+  'reaper-capability': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'reaper-cron': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 15.5H22.5L19 22.5Z',
+  'reaper-profile': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'reaper-sweep': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M16 16H22V22H16Z',
+  'telegram-adapter': 'M1 8 16 1 11 16 8 9Z' + 'M8 9 11 16 12 11Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'telegram-channel': 'M1 8 16 1 11 16 8 9Z' + 'M8 9 11 16 12 11Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'telegram-signal': 'M1 8 16 1 11 16 8 9Z' + 'M8 9 11 16 12 11Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
+  'telegram-source': 'M1 8 16 1 11 16 8 9Z' + 'M8 9 11 16 12 11Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
 }

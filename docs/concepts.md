@@ -781,9 +781,13 @@ one of four forms:
 | Form | Example | Drawn from |
 |---|---|---|
 | `aops:<name>` | `aops:kubernetes` | the built-in set, shipped inside each drawing surface |
-| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched by the surface |
-| an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched by the surface |
+| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched and stored once by the manager, then served from that stored copy |
+| an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched and stored once by the manager, then served from that stored copy |
 | an emoji or text | `🔎` | the string itself |
+
+A browser never reaches a third party for either of the first two forms. See
+[security](security.md#threat-model) for the fetch's own bounds — the hosts it may
+reach, its size cap and its timeout.
 
 `spec.icon` is optional on `Pipeline`, `Coordinator`, `AgentCapability`,
 `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
@@ -807,7 +811,8 @@ The built-in `aops:` set is this closed list. Every drawing surface that draws
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
-| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. `platform/console/ui/src/icons/builtin.ts`'s own closed list names every one |
+| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `agent-ops-mark` — one per product a shipped object represents, hand-redrawn in the console's own style. NEVER a copy of `docs/assets/img/logos/`'s unaltered vendor files. See `platform/console/ui/src/icons/builtin.ts`'s header comment for provenance and the nominative-use statement each one stands in for |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared with another shipped object. Each is its product's mark plus a role badge, so a reader sees the product first and the role second. `platform/console/ui/src/icons/builtin.ts`'s own closed list names every one |
 
 #### Kind defaults
 

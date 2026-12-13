@@ -311,10 +311,15 @@ one draws changes.
   `aops:` form, always the manager's own origin, serving what it already
   fetched and stored. Reworded the "fetched icon fails to load" scenario
   to the manager's own missing-copy case, not a browser-side 404
-- [ ] 18.5 Amend `docs/security.md` (D-11's new outbound reach, SSRF floor,
+- [x] 18.5 Amend `docs/security.md` (D-11's new outbound reach, SSRF floor,
   size cap, timeout as the bound) and `docs/configuration.md` (the
   manager's new icon-service host env var, moved from the console's
-  `AGENTOPS_ICON_SERVICE`)
+  `AGENTOPS_ICON_SERVICE`) — landed as crossing 8 in `security.md`'s
+  threat-model table plus diagram, and a new `### Icons` table in
+  `configuration.md` naming `global.agentops.iconFetch.{enabled,
+  serviceTemplate,sizeCapBytes,timeoutSeconds}`, matching D-11's own
+  table in `design.md`. Verified clean by `rules_compliance.py` on both
+  pages
 
 ## 19. The nine product marks and the corner badges — frontend-developer
 
@@ -322,23 +327,34 @@ No chart value changes this section — every object keeps section 13's
 name. Only the DRAWING under each of the 56 names, plus nine new
 standalone entries, change.
 
-- [ ] 19.1 Draw the nine product marks into `platform/console/ui/src/icons/builtin.ts`
+- [x] 19.1 Draw the nine product marks into `platform/console/ui/src/icons/builtin.ts`
   as new standalone `aops:` entries (`k8s-mark`, `home-assistant-mark`,
   `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`,
   `claude-mark`, `pi-mark`, `agent-ops-mark`), redrawn against the
   vendor's own mark in `docs/assets/img/logos/` for fidelity, never
   copied from it. Verify by screenshot at 24px and at 14px, in both
-  themes, that each is recognizable as its product
-- [ ] 19.2 Redraw all 56 chart-object-identity paths as that object's
+  themes, that each is recognizable as its product — rendered as a
+  standalone grid, grouped by product, and visually reviewed: each mark
+  (hexagon ring, house, flame, bell, heartbeat trace, paper plane,
+  sunburst, π, ring-with-flow) reads clearly at both sizes
+- [x] 19.2 Redraw all 56 chart-object-identity paths as that object's
   product mark plus its kind's badge (shrunk to the corner), split by
   access level where two objects of one kind share a product, per
   `design.md`'s D-8 table. Verify by screenshot, grouped by product, that
   every member of one product reads as that product first and as a
-  distinct role second, at 14px
-- [ ] 19.3 Add the nine new names to `channels/telegram/vocabulary.go`'s
+  distinct role second, at 14px — a 15-shape corner-badge vocabulary
+  assigned by a deterministic per-product cycling order, verified
+  programmatically (zero duplicate path values across all 96
+  `BUILTIN_ICONS` entries) and by the same grid screenshot above
+- [x] 19.3 Add the nine new names to `channels/telegram/vocabulary.go`'s
   `builtinEmoji` and to `docs/assets/css/agentops.css` if the site's own
   existing scope (kind defaults only) grows to include them. Verify
-  `icon-set-check.py` stays clean
+  `icon-set-check.py` stays clean — the 9 names added to `builtinEmoji`
+  (gofmt-aligned) and to `vocabulary_test.go`'s own closed-list check
+  (96 entries). `agentops.css` carries no kind-default classes for
+  product marks, so it stays unchanged, matching the script's own
+  css-missing/css-orphan-class rules staying clean. `go test ./...` in
+  `channels/telegram` passes, and `icon-set-check.py` reports clean
 - [ ] 19.4 Update `model/icon.ts`'s `resolveOnce`: a `<set>:<name>` or
   `http(s)` reference now resolves to an `image` pointed at the manager's
   new `/state/icons/{ref}` surface (via `configapi.go`'s proxy), never
@@ -376,17 +392,30 @@ standalone entries, change.
 
 ## 21. Documentation and licensing — this round
 
-- [ ] 21.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
+- [x] 21.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
   one line per product mark, naming it REDRAWN (not copied) and stating
   nominative use is intended, same sentence `docs/assets/img/logos/README.md`
-  already carries
-- [ ] 21.2 `docs/security.md`: the manager's new outbound reach (D-11),
-  its SSRF floor, size cap and timeout as the stated bound
-- [ ] 21.3 `docs/configuration.md`: the manager's icon-service host env
-  var, replacing the console's own `AGENTOPS_ICON_SERVICE` row
-- [ ] 21.4 `docs/concepts.md`: the closed list's new fifth group
+  already carries — landed as one paragraph naming all nine, right
+  above `BUILTIN_ICONS`
+- [x] 21.2 `docs/security.md`: the manager's new outbound reach (D-11),
+  its SSRF floor, size cap and timeout as the stated bound — landed as
+  crossing 8 in the threat-model table and diagram (manager -> icon
+  host), and a rewritten "also open" bullet naming the manager as the
+  one fetcher, never a viewer's browser
+- [x] 21.3 `docs/configuration.md`: the manager's icon-service host env
+  var, replacing the console's own `AGENTOPS_ICON_SERVICE` row —
+  landed as a new `### Icons` table naming the four
+  `global.agentops.iconFetch.*` chart values (`enabled`,
+  `serviceTemplate`, `sizeCapBytes`, `timeoutSeconds`), matching
+  `design.md`'s own D-11 table
+- [x] 21.4 `docs/concepts.md`: the closed list's new fifth group
   (product marks), named without enumerating it, consistent with the
-  page's own rule that this table is a checked copy
+  page's own rule that this table is a checked copy — landed as a new
+  row between "Generic, for chart objects" and "Chart object
+  identities," and the icon form table's two fetched-form rows reworded
+  to name the manager as the fetcher. Verified by `rules_compliance.py`
+  on `docs/concepts.md`, `docs/security.md` and `docs/configuration.md`,
+  all clean
 
 ## 22. Unit tests — this round
 

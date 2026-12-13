@@ -318,11 +318,25 @@ var builtinEmoji = map[string]string{
 	"terminal": "🖥",
 	"tools":    "🛠",
 
+	// Product marks (entity-icons D-8, second supersession) — one per
+	// product a shipped object represents. Reused verbatim as the chart
+	// object identities' own emoji below, same as the console reuses the
+	// product mark as the base of every one of that product's icons.
+	"k8s-mark":            "☸",
+	"home-assistant-mark": "🏠",
+	"prometheus-mark":     "🔥",
+	"alertmanager-mark":   "🔔",
+	"pulse-mark":          "💓",
+	"telegram-mark":       "✈",
+	"claude-mark":         "✴",
+	"pi-mark":             "π",
+	"agent-ops-mark":      "🌀",
+
 	// Chart object identities (entity-icons D-8) — one per chart-rendered
 	// object that would otherwise share an icon with another. Emoji reuse
 	// across this group is fine: the contract only requires every name to
 	// map to SOME emoji, and a text-only surface was never the one asked
-	// to tell these 53 apart (the spec/bar request names a BROWSER surface).
+	// to tell these 56 apart (the spec/bar request names a BROWSER surface).
 	"agentops-edit":              "🔧",
 	"agentops-observe":           "🔎",
 	"alert-investigate":          "🚨",

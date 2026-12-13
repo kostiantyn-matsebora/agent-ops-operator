@@ -577,6 +577,24 @@ is one. Purely cosmetic: it changes nothing a reconciler decides, only what
 the console and the site draw. See [concepts](concepts.md#icons) for the
 full reference and the kind-default table.
 
+### Icons
+
+A chart-rendered object's `icon:` is always a built-in `aops:` name, so it
+never triggers a fetch. An adopter-authored object may instead name a
+public icon set (`mdi:kubernetes`) or an `https://…` URL — the MANAGER
+fetches that one, once per distinct reference, and stores the result.
+
+| Key | Default | Bounds |
+|---|---|---|
+| `global.agentops.iconFetch.enabled` | `true` | whether the manager fetches a non-`aops:` reference at all. `false` leaves every such object on its kind default |
+| `global.agentops.iconFetch.serviceTemplate` | `https://api.iconify.design/{prefix}/{name}.svg` | the host a `<set>:<name>` reference resolves against. An `https://…` reference ignores this and names its own host |
+| `global.agentops.iconFetch.sizeCapBytes` | `262144` (256 KiB) | enforced while reading the response, not after |
+| `global.agentops.iconFetch.timeoutSeconds` | `5` | per attempt, redirects included |
+
+See [security](security.md#threat-model) crossing 8 for the SSRF floor and
+the sanitization this fetch always applies, whatever these values are set
+to.
+
 ### Who may reach what
 
 Nothing restricts which pods may reach this release's components. Several of

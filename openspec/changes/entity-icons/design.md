@@ -407,10 +407,11 @@ The five pure-spec kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`,
 |---|---|
 | `Accept` header | `image/svg+xml, image/png, image/webp, image/jpeg, image/gif` only |
 | Accepted response | `Content-Type` one of those five, whatever the extension claimed |
-| Size cap | 256 KiB, enforced while reading, not after |
-| Timeout | 5s, per attempt |
+| Size cap | `global.agentops.iconFetch.sizeCapBytes`, default 256 KiB, enforced while reading, not after |
+| Timeout | `global.agentops.iconFetch.timeoutSeconds`, default 5s, per attempt |
 | Redirects | followed up to 3 hops, each re-checked against every rule below |
-| Hosts | the configured icon-service host (`AGENTOPS_ICON_SERVICE`, moved server-side) for a named set, or whatever host a declared URL names |
+| Hosts | `global.agentops.iconFetch.serviceTemplate` (default `https://api.iconify.design/{prefix}/{name}.svg`, replacing the browser-global `AGENTOPS_ICON_SERVICE` D-9 set and moving it server-side) for a named set, or whatever host a declared URL names |
+| On/off | `global.agentops.iconFetch.enabled`, default `true` — `false` leaves every non-`aops:` reference on its kind default, no outbound reach at all |
 | SSRF floor | the resolved IP, every hop, refused if private, loopback or link-local (RFC 1918, 127/8, 169.254/16, their IPv6 equivalents) |
 | SVG | sanitized — no `<script>`, no external reference (`xlink:href`, `<image>`, CSS `url()`), before it is stored or served |
 
@@ -470,8 +471,9 @@ sentence `docs/assets/img/logos/README.md` already carries for the site's
 own, separately-sourced, unaltered copies.
 
 `docs/security.md` gets one new row for D-11's fetch, and `docs/configuration.md`
-gets the manager's new env var for the icon-service host, moved from the
-console's own `AGENTOPS_ICON_SERVICE`.
+gets the new `global.agentops.iconFetch.*` chart values (`enabled`,
+`serviceTemplate`, `sizeCapBytes`, `timeoutSeconds`), replacing the console's
+own browser-global `AGENTOPS_ICON_SERVICE`.
 
 ## Risks / Trade-offs
 

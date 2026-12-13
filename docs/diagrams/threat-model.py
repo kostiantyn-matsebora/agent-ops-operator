@@ -127,6 +127,7 @@ def render(p):
     # Outside the cluster entirely.
     s.append(node(20, 14, 250, "the model provider", "an external API", p))
     s.append(node(282, 14, 300, "chat and signal transports", "outside your control", p))
+    s.append(node(594, 14, 150, "an icon host", "mdi:/URL, opt-in", p))
 
     # The cluster, and a neighbour workload inside it. The neighbour is on the
     # picture because crossing 1 is about what ANY pod can reach.
@@ -182,6 +183,9 @@ def render(p):
 
     s.append(arrow(516, 124, 282, 124, p, tone="brand"))     # 7 neighbour -> state servers
     s.append(badge(399, 124, 7, p, tone="brand"))
+
+    s.append(arrow(700, 190, 669, 62, p, tone="brand"))      # 8 manager -> icon host
+    s.append(badge(686, 126, 8, p, tone="brand"))
 
     s.append(text(20, H - 16,
                   "Green crossings carry a control. Red carries none.",
