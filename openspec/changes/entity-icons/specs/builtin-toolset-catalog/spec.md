@@ -19,7 +19,7 @@ defaulting to on.
 
 The patterns are opaque strings handed to the runtime. `MCPToolset`'s
 wiring still resolves to nothing beyond the objects themselves, so
-shipping one costs nothing more.
+shipping one adds no RBAC and no wiring of its own.
 
 `MCPToolset` now carries a status subresource and a reconciler, both added
 by `entity-icons` design D-11. Their one purpose is fetching and tracking

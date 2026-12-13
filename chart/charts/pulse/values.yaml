@@ -436,7 +436,7 @@ pipelines:
     enabled: true
     name: pulse-operator
     # Its own identity (entity-icons D-8) — see this file's
-    # `profiles.observer.icon` for the same per-object convention.
+    # `profiles.operator.icon` for the same per-object convention.
     icon: aops:pulse-operator-capability
     description: >-
       The Pulse operator-state agent (rcourtman/pulse). Investigates the same

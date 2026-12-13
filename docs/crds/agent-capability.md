@@ -109,6 +109,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, an `AgentCapability` wears the kind's default icon,
+`aops:agent-capability`.
+
 The same fields a `Pipeline` may inline — sharing one capability across
 wirings is worked through in the
 [Coordinate agents]({{ '/guides/coordinate-agents/' | relative_url }}) guide.

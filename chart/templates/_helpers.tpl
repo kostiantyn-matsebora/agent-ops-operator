@@ -222,6 +222,9 @@ and fails its runs naming the choices when there are several. */ -}}
 {{- range ($v.env | default list) }}{{ $env = append $env . }}{{ end -}}
 {{- $entry := omit $v "enabled" "global" "endpoint" "model" "numCtx" "keepAlive" "env" "contextWindow" "maxOutputTokens" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `ollama.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:ollama-runtime" -}}
 {{- toYaml $entry -}}
 {{- end -}}
 
@@ -242,6 +245,9 @@ CR and for the parent's `default` copy, so both carry identical env. */ -}}
 {{- if $cred.name }}{{ $env = append $env (dict "name" ($cred.envName | default "COPILOT_GITHUB_TOKEN") "valueFrom" (dict "secretKeyRef" (dict "name" $cred.name "key" ($cred.key | default "githubToken")))) }}{{ end -}}
 {{- $entry := omit $v "enabled" "global" "model" "maxAiCredits" "env" "credentialsSecret" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `copilot.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:copilot-runtime" -}}
 {{- toYaml $entry -}}
 {{- end -}}
 

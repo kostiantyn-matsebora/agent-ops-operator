@@ -16,7 +16,8 @@ for the source and the reference material beside this file.
   `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
   `SignalAdapter`, `MCPToolset` and `MCPConfig`.** A reference string in one
   of four forms — `aops:<name>` (the built-in set), `<set>:<name>` (a public
-  icon set, fetched client-side), a `http`/`https` URL, or an emoji/text.
+  icon set, fetched and stored once by the manager, never by a browser), a
+  `http`/`https` URL (fetched and stored the same way), or an emoji/text.
   Every chart-shipped object of these kinds now declares one. An object with
   none wears its kind's default. `Conversation` and `Signal` carry no field
   of their own — each inherits the resolved icon of what originated it,

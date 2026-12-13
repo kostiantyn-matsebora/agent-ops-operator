@@ -3,9 +3,10 @@
 
 `entity-icons` (`openspec/changes/entity-icons/specs/entity-icons/spec.md`)
 names a drafted `aops:` set — thirteen kind defaults, ten existing names,
-eight generic ones and a fourth group of chart-object identities, one per
-chart-rendered object that would otherwise share an icon — and says every
-drawing surface that draws `aops:` references carries every name in it.
+eight generic ones, a fourth group of chart-object identities (one per
+chart-rendered object that would otherwise share an icon) and a fifth group
+of product marks — and says every drawing surface that draws `aops:`
+references carries every name in it.
 
 Three copies exist, and nothing but this script reads all of them together:
 
@@ -15,7 +16,7 @@ Three copies exist, and nothing but this script reads all of them together:
     text surface's rendering.
   * `docs/assets/css/agentops.css`'s `.ao-icon-*` block — kind name -> CSS
     mask, the site's copy, KINDS ONLY (the thirteen kind defaults, not the
-    other eighteen names).
+    other names in the set).
 
 This FAILS when:
 
@@ -34,8 +35,10 @@ Usage:
     icon-set-check.py                read the real tree, exit 1 if anything is wrong
     icon-set-check.py --show        ... and print the literal path/mask that disagreed
     icon-set-check.py --counts      per-rule counts, nothing else
-    icon-set-check.py --spec/--console/--telegram/--css/--docs <path>...
-                                     read the named file(s) instead (fixtures)
+    icon-set-check.py --spec/--console/--telegram/--css <path>
+                                     read the named file instead (fixtures)
+    icon-set-check.py --docs <path>...
+                                     read the named markdown file(s) instead (fixtures)
 
 Exit status is 1 when anything is reported.
 """
@@ -93,11 +96,15 @@ def load_spec(path: Path) -> tuple[set[str], dict[str, str]]:
 
     names: set[str] = set()
     kind_defaults: dict[str, str] = {}
+    needs_fence = False
 
     for header, rows in tables:
         if header == ["Group", "Names"]:
             for row in rows:
-                names.update(backticked(row[1]))
+                cell_names = backticked(row[1])
+                names.update(cell_names)
+                if row[0] == "Chart object identities" and not cell_names:
+                    needs_fence = True
         elif header == ["Kind", "Default icon"]:
             for row in rows:
                 kind = backticked(row[0])[0]
@@ -105,13 +112,18 @@ def load_spec(path: Path) -> tuple[set[str], dict[str, str]]:
                 default_name = ref.split(":", 1)[1] if ":" in ref else ref
                 kind_defaults[kind] = default_name
 
+    if needs_fence:
+        fence = re.search(r"```\n(.*?)\n```", text, re.S)
+        if fence:
+            names.update(re.findall(NAME, fence.group(1)))
+
     return names, kind_defaults
 
 
 # ---- the console: BUILTIN_ICONS, name -> SVG path --------------------------
 
 ENTRY = re.compile(
-    r"(?:'(" + NAME + r")'|(" + NAME + r"))\s*:\s*((?:'(?:[^'\\]|\\.)*'\s*\+?\s*)+),"
+    r"(?:'(" + NAME + r")'|(" + NAME + r"))\s*:\s*((?:'(?:[^'\\]|\\.)*'\s*\+?\s*)+),?"
 )
 QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'")
 
@@ -144,7 +156,9 @@ def load_telegram(path: Path) -> dict[str, str]:
 # ... }` names TWO classes with one body, and a regex anchored on one
 # selector immediately before `{` would silently see only the first.
 CSS_RULE = re.compile(r"([^{}]+)\{([^}]*)\}", re.S)
-SELECTOR = re.compile(r"^\.ao-icon-(" + NAME + r")$")
+# Matches the TRAILING `.ao-icon-<name>` token, not the whole selector — a
+# theme-qualified rule (`html.dark .ao-icon-foo { ... }`) still names foo.
+SELECTOR = re.compile(r"\.ao-icon-(" + NAME + r")$")
 # `url(...)` may be double-quoted, single-quoted, or bare — only the first
 # form used to match, so a single-quoted or unquoted glyph read as absent.
 GLYPH_URL = re.compile(

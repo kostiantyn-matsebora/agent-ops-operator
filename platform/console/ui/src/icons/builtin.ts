@@ -160,7 +160,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   // as its `-mark` entry above, top left) plus a role BADGE (bottom-right
   // 8x8, one of a 15-shape vocabulary cycled per product so no two objects
   // of ONE product share a badge). A product's mark never repeats outside
-  // its own product, so the (mark, badge) pair is distinct across all 56
+  // its own product, so the (mark, badge) pair is distinct across all 59
   // without the badge itself needing to be globally unique. See design.md
   // D-8's second supersession.
   'agentops-edit': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5 22.5 19 21 19 19 17 17 19 15.5 19Z',
@@ -169,6 +169,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'alert-investigator-profile': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
   'alertmanager': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
   'alert-source': 'M8 0a5 5 0 0 0-5 5c0 3-1 4.5-1.5 5.2A1 1 0 0 0 2.3 12H13.7A1 1 0 0 0 14.5 10.2C14 9.5 13 8 13 5A5 5 0 0 0 8 0Z' + 'M8 14a2 2 0 0 0 2-2H6a2 2 0 0 0 2 2Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
+  'claude-cli-runtime': 'M8 0 9 6 7 6Z M16 4 11 8 10 6Z M16 12 10 10 11 8Z M8 16 7 10 9 10Z M0 12 6 8 6 10Z M0 4 6 10 6 8Z' + 'M15.7 16H22.3V21.4H15.7Z' + 'M16.8 17.3L19 18.7L16.8 20.1Z' + 'M19.3 19.7H21.3V20.5H19.3Z',
   'claude-runtime': 'M8 0 9 6 7 6Z M16 4 11 8 10 6Z M16 12 10 10 11 8Z M8 16 7 10 9 10Z M0 12 6 8 6 10Z M0 4 6 10 6 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'cluster-events': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M18 15.5H20V18H22.5V20H20V22.5H18V20H15.5V18H18Z',
   'console-adapter': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 22.5H15.5Z',
@@ -178,6 +179,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'coordinate-config': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 16L16.5 15 19 17.5 21.5 15 22.5 16 20 18.5 22.5 21 21.5 22 19 19.5 16.5 22 15.5 21 18 18.5Z',
   'coordinator-profile': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'coordinator-root': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
+  'copilot-runtime': 'M8 1 14 4.5V11.5L8 15 2 11.5V4.5Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'default-runtime': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
   'ha-actions': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 15.5H22.5L19 22.5Z',
   'ha-admin-api': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 15.5L22.5 22.5H15.5Z',
@@ -198,6 +200,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'k8s-observe': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'k8s-observe-pipeline': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
   'k8s-operate': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
+  'ollama-runtime': 'M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'pi-runtime': 'M2 2H16V5H13V16H10V5H8V16H5V5H2Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'prometheus-api': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'prometheus-observability': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',

@@ -37,7 +37,7 @@ Eight flows cross a trust boundary. Seven carry a control. One does not.
 | 5 | agent → context volume | agent container has no mount of it, a sidecar snapshots | needs a runtime that declares context paths, or the whole volume is mounted |
 | 6 | agent → pod logs | none | anyone with `pods/log` reads conversations |
 | 7 | any pod → state or bus server | chart-managed credential, plus network policy. Default: credential on, policy **off** | one shared credential |
-| 8 | manager → icon host | narrow `Accept`/`Content-Type` check, a size cap, a timeout, an SSRF floor (refuses private, loopback and link-local addresses on every redirect hop) and SVG sanitization before storage. See [configuration](configuration.md#icons) | a reachable, allowed host can still serve a hostile but validly-typed image once |
+| 8 | manager → icon host | narrow `Accept`/`Content-Type` check, a size cap, a timeout, an SSRF floor (refuses private, loopback and link-local addresses on every redirect hop) and SVG sanitization before storage. See [icons](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/configuration.md#icons) | a reachable, allowed host can still serve a hostile but validly-typed image once |
 
 "Operator namespace" is the control namespace. A release may run runtime pods in a second, conversations namespace ([Concepts]({{ '/concepts/#where-things-run-the-control-and-conversations-namespaces' | relative_url }})). Every crossing is the same either way: it is deployment topology, not a trust boundary.
 

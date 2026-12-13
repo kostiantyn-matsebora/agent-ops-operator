@@ -76,6 +76,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, a `ChannelAdapter` wears the kind's default icon,
+`aops:channel-adapter`.
+
 An image and its workload knobs, nothing more — what the image owes the
 manager is the
 [ChannelAdapter specification]({{ '/contracts/channel-adapter/' | relative_url }}).

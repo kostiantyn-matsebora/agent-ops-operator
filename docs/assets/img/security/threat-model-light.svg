@@ -39,7 +39,7 @@
 <circle cx="672" cy="369" r="11" fill="#b32c3f"/><text x="672" y="374" fill="#eef1f2" font-size="13" font-weight="700" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">6</text>
 <path d="M516,124 L282,124" stroke="#0d7d76" stroke-width="1.6" fill="none" marker-end="url(#ar-brand)"/>
 <circle cx="399" cy="124" r="11" fill="#0d7d76"/><text x="399" y="129" fill="#eef1f2" font-size="13" font-weight="700" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">7</text>
-<path d="M700,190 L669,62" stroke="#0d7d76" stroke-width="1.6" fill="none" marker-end="url(#ar-brand)"/>
-<circle cx="686" cy="126" r="11" fill="#0d7d76"/><text x="686" y="131" fill="#eef1f2" font-size="13" font-weight="700" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">8</text>
+<path d="M700,190 L700,150 L740,150 L740,70 L669,70 L669,62" stroke="#0d7d76" stroke-width="1.6" fill="none" marker-end="url(#ar-brand)"/>
+<circle cx="705" cy="76" r="11" fill="#0d7d76"/><text x="705" y="81" fill="#eef1f2" font-size="13" font-weight="700" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">8</text>
 <text x="20" y="464" fill="#5c656d" font-size="12" font-weight="400" text-anchor="start" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">Green crossings carry a control. Red carries none.</text>
 </svg>

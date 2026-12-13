@@ -122,11 +122,13 @@ surface:
   # the Pipeline claiming it usually does too — one name for one surface.
   name: k8s-ops
 
-  # Display only, an override for both the Channel and the chat
-  # SignalSource — see kubernetes's `pipelines.observe.icon`. Unset by
-  # default so each keeps its own distinct shipped default (entity-icons
-  # D-8) — setting this to one value would put both back on the same icon.
-  icon: ""
+  # Display only, one key per object this surface ships (entity-icons D-8) —
+  # a single shared key let an override collapse the Channel and the chat
+  # SignalSource onto the same icon, which is exactly the duplicate the
+  # built-in set exists to rule out. Unset by default so each keeps its own
+  # distinct shipped default — see kubernetes's `pipelines.observe.icon`.
+  channelIcon: ""
+  sourceIcon: ""
 
   # REQUIRED when enabled. Telegram chat id (a forum supergroup, so
   # conversations get topics). Its GENERAL SURFACE originates conversations;

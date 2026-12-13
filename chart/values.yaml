@@ -465,6 +465,11 @@ pi:
 # route names its own `runtimeRef`, and the render fails otherwise.
 runtimes: []
 
+# Display only — the `default` AgentRuntime copy's own identity (entity-icons
+# D-8), distinct from the runtime it copies so the two are never one shipped
+# object wearing the same icon twice.
+defaultRuntimeIcon: aops:default-runtime
+
 # Demo advisor: a project-agnostic, read-only "k8s-engineer" agent you can try
 # minutes after install — no chat, no repo, no MCP setup. Requires ONE secret
 # with a Claude credential (claude setup-token output or an Anthropic API key).

@@ -3,9 +3,11 @@ import { testid } from '../src/model/testids'
 import { BUILTIN_ICONS } from '../src/icons/builtin'
 import { startHarness, type Harness } from './support/mock'
 
-// console-entity-icons, scenario "A fetched icon fails to load", and "The
-// built-in set works with no network" — in a real browser, where only the
-// browser (never jsdom) actually fires an `onError` or issues a request.
+// console-entity-icons, scenario "A fetched icon fails to load" (under "One
+// resolution serves every surface"), and "An air-gapped install" (under "No
+// browser ever reaches a third party for an icon") — in a real browser,
+// where only the browser (never jsdom) actually fires an `onError` or
+// issues a request.
 //
 // The conversation list is the surface: every row already carries its
 // pipeline's icon end to end (ConversationRow → EntityIcon →

@@ -49,7 +49,7 @@ eventsAdapter:
   # SignalAdapter CR name — also the ROUTING KEY: SignalSources select this
   # implementation with spec.adapter: <name>.
   name: k8s-events
-  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # Display only — see `pipelines.observe.icon` below. Its own identity
   # (entity-icons D-8): the chart's `aops:kubernetes` is reserved for a
   # user-created object with no icon, never a shipped one.
   icon: aops:k8s-events
@@ -95,7 +95,7 @@ eventsAdapter:
     create: true
     # SignalSource CR name — name it in a pipeline's signalSources.
     name: cluster-events
-    # Display only — see `pipelines.observe.icon` above. Its own identity
+    # Display only — see `pipelines.observe.icon` below. Its own identity
     # (entity-icons D-8).
     icon: aops:cluster-events
     # Event `type` values to act on. Normal events are the cluster's background
@@ -322,7 +322,7 @@ eventsAdapter:
 profile:
   enabled: true
   name: k8s-engineer
-  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # Display only — see `pipelines.observe.icon` below. Its own identity
   # (entity-icons D-8): the kind default is the fallback for a
   # user-created object with no icon, never a shipped one.
   icon: aops:k8s-engineer
@@ -443,7 +443,7 @@ mcp:
   enabled: true
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: k8s-api
-  # Display only — see `pipelines.observe.icon` above. Its own identity
+  # Display only — see `pipelines.observe.icon` below. Its own identity
   # (entity-icons D-8).
   icon: aops:k8s-api
   # The MCP server endpoint. REQUIRED when enabled — unless mcpServers below
@@ -473,7 +473,7 @@ mcp:
     # Reads. Rendered whenever the MCP component is on.
     observe:
       name: k8s-observability
-      # Display only — see `pipelines.observe.icon` above. Its own identity
+      # Display only — see `pipelines.observe.icon` below. Its own identity
       # (entity-icons D-8).
       icon: aops:k8s-observability
       tools:
@@ -501,7 +501,7 @@ mcp:
       # server that you know serves writes.
       enabled: null
       name: k8s-admin
-      # Display only — see `pipelines.observe.icon` above. Its own identity
+      # Display only — see `pipelines.observe.icon` below. Its own identity
       # (entity-icons D-8).
       icon: aops:k8s-admin-toolset
       tools:

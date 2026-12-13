@@ -38,14 +38,37 @@ The built-in `aops:` set SHALL be the closed list below. Every drawing surface t
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
-| Chart object identities | `agentops-edit`, `agentops-observe`, `alert-investigate`, `alert-investigator-profile`, `alert-source`, `alertmanager`, `claude-runtime`, `cluster-events`, `console-adapter`, `console-channel`, `console-signal`, `console-source`, `coordinate-config`, `coordinator-profile`, `coordinator-root`, `default-runtime`, `ha-actions`, `ha-admin-api`, `ha-admin-toolset`, `ha-api`, `ha-control`, `ha-logs`, `ha-observability`, `ha-operator`, `ha-ops`, `ha-user`, `home-assistant-signal`, `k8s-admin-toolset`, `k8s-api`, `k8s-engineer`, `k8s-events`, `k8s-observability`, `k8s-observe`, `k8s-operate`, `pi-runtime`, `prometheus-api`, `prometheus-observability`, `pulse-admin-toolset`, `pulse-observability`, `pulse-observer-capability`, `pulse-observer-mcp`, `pulse-observer-profile`, `pulse-operator-capability`, `pulse-operator-mcp`, `pulse-operator-profile`, `pulse-signal`, `pulse-alerts`, `reaper-capability`, `reaper-cron`, `reaper-profile`, `reaper-sweep`, `telegram-adapter`, `telegram-channel`, `telegram-signal`, `telegram-source`, `k8s-observe-pipeline` |
+| Chart object identities | one per shipped object, listed below |
 | Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `agent-ops-mark` |
 
-**The list is drafted, never closed against growth.** A new chart-rendered object earns a new name in the fourth group the moment it exists.
+The fourth group's names, one per shipped object, none reused:
+
+```
+agentops-edit, agentops-observe, alert-investigate, alert-investigator-profile,
+alert-source, alertmanager, claude-cli-runtime, claude-runtime,
+cluster-events, console-adapter, console-channel, console-signal,
+console-source, coordinate-config, coordinator-profile, coordinator-root,
+copilot-runtime, default-runtime, ha-actions, ha-admin-api, ha-admin-toolset,
+ha-api, ha-control, ha-logs, ha-observability, ha-operator, ha-ops, ha-user,
+home-assistant-signal, k8s-admin-toolset, k8s-api, k8s-engineer, k8s-events,
+k8s-observability, k8s-observe, k8s-operate, k8s-observe-pipeline,
+ollama-runtime, pi-runtime, prometheus-api,
+prometheus-observability, pulse-admin-toolset, pulse-observability,
+pulse-observer-capability, pulse-observer-mcp, pulse-observer-profile,
+pulse-operator-capability, pulse-operator-mcp, pulse-operator-profile,
+pulse-signal, pulse-alerts, reaper-capability, reaper-cron, reaper-profile,
+reaper-sweep, telegram-adapter, telegram-channel, telegram-signal,
+telegram-source
+```
+
+**The list is drafted, never closed against growth.** A new chart-rendered object earns a new name in the fourth and fifth groups the moment it exists.
 
 - **The first three groups** are what a hand-authored object may choose from.
 - **The fourth group** is what the chart itself has already claimed. One name per object, none reused.
+- **The fifth group, product marks,** is chart-only too — a base silhouette with no object of its own, composed under a fourth-group name's badge. A hand-authored object never declares one directly.
 - **Each fourth-group drawing is a product mark plus a role badge**, the badge in the lower-right 8x8. A reader sees the product first, the role second. See `design.md` D-8's second supersession.
+- **`alertmanager` carries no role suffix**, unlike its bundle's other `alert-*` names. It is the SignalAdapter CR's own routing-key name (`adapters.md`), not a free display choice, and the chart's shipped `name:` default is itself the bare word `alertmanager` — a suffixed icon identity would name something the object itself does not.
+- **The vendor names in both chart groups are intentional product identifiers**, naming the real external system each shipped object faces (`kubernetes`, `home-assistant`, `prometheus`, `alertmanager`, `pulse`, `telegram`, `claude`, `pi`), not an accidental leak of vendor detail into the contract.
 
 A surface that draws text only, such as a chat command menu, SHALL map each name to an emoji. A name SHALL be added to this contract and to every surface in the same change.
 

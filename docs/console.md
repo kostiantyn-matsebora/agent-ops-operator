@@ -489,6 +489,10 @@ graph, an object's own declared icon is drawn in its mark — a Pipeline's,
 Coordinator's, SignalSource's, own `spec.icon` — in place of the retired
 per-class glyph the graph used to draw.
 
+**A Components or Infrastructure node naming one domain object wears that
+object's resolved icon too**, not a second glyph set of its own — the same
+lookup the Model view's mark uses, cross-referenced by id.
+
 Everywhere else the name is drawn, the icon sits beside it:
 
 - the Configuration list and detail, the crumb and a reference chip

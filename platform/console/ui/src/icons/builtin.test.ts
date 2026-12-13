@@ -55,7 +55,9 @@ const PRODUCT_GROUPS: Record<string, string[]> = {
     'pulse-alerts',
   ],
   telegram: ['telegram-channel', 'telegram-adapter', 'telegram-signal', 'telegram-source'],
-  claude: ['claude-runtime'],
+  claude: ['claude-runtime', 'claude-cli-runtime'],
+  ollama: ['ollama-runtime'],
+  copilot: ['copilot-runtime'],
   pi: ['pi-runtime'],
   'agent-ops': [
     'coordinator-profile',
@@ -126,7 +128,7 @@ describe('BUILTIN_ICONS product+role distinctness (D-8)', () => {
     },
   )
 
-  it('never repeats a path across the whole 56-member shipped set', () => {
+  it('never repeats a path across the whole 59-member shipped set', () => {
     const seen = new Map<string, string>()
     for (const name of SHIPPED_NAMES) {
       const path = BUILTIN_ICONS[name]

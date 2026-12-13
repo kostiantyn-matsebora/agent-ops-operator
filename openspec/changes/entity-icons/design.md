@@ -205,7 +205,7 @@ Every template rendering an authored kind still gains `icon:` under `spec`,
 read from a value next to that object's `name` value, following
 `pipelines.observe.icon`. The shipped default is never empty.
 
-It is now always one of the 56 names below. Never a kind default. Never a
+It is now always one of the 59 names below. Never a kind default. Never a
 name two chart objects both carry.
 
 **Second correction, 2026-12.** A base-per-lane shape plus a corner badge
@@ -224,9 +224,9 @@ The base must BE the product, never a shape standing in for it.
 | Base, one per PRODUCT | a redrawn, single-colour silhouette of that product's own mark, simplified to the console's existing style — 24-unit, `currentColor`, no per-theme variant. NEVER a copy of the vendor file under `docs/assets/img/logos/`, which stays unaltered for the site's own separate, referential use (`palette-and-mark.md`) |
 | Badge, one per role, the existing 8x8 bottom-right corner | the object's own KIND drawing (the thirteen kind defaults, already settled and screenshot-verified), shrunk to the corner |
 | A product's second object of the SAME kind | splits further by the access level its name already carries — the `observe`/`user` one keeps the bare kind badge, the `operate`/`admin`/`ops` one adds the `aops:operate` wrench stroke beside it |
-| The one pair with no access-level split to borrow | `k8s-observe-pipeline`, the demo showcase's own copy of `k8s-observe` — both AgentCapability, both observe-level. A new badge, `demo`: a small sparkle, since it is a second INSTALLATION of a role, not a second role |
+| The one pair with no access-level split to borrow | `k8s-observe-pipeline` (always a Pipeline), the demo showcase's own copy of `k8s-observe` (a Pipeline or an AgentCapability, by `wiringMode`) — both observe-level. A new badge, `demo`: a small sparkle, since it is a second INSTALLATION of a role, not a second role |
 
-No two of the 56 names share a (base, badge) pair. The base alone
+No two of the 59 names share a (base, badge) pair. The base alone
 separates every object across products.
 
 The badge, plus its access-level split, separates every object within
@@ -261,10 +261,13 @@ named, shrunk into the corner of that product's mark.
 | Kubernetes | `k8s-observe`/`k8s-operate`/`k8s-observe-pipeline` (AgentCapability/Pipeline), `k8s-engineer` (AgentProfile), `k8s-api` (MCPConfig), `k8s-observability`/`k8s-admin-toolset` (MCPToolset), `k8s-events` (SignalAdapter), `cluster-events` (SignalSource) |
 | Home Assistant | `ha-control`/`ha-ops` (AgentCapability), `ha-user`/`ha-operator` (AgentProfile), `ha-api`/`ha-admin-api` (MCPConfig), `ha-observability`/`ha-actions`/`ha-admin-toolset` (MCPToolset), `home-assistant-signal` (SignalAdapter), `ha-logs` (SignalSource) |
 | Prometheus | `prometheus-api` (MCPConfig), `prometheus-observability` (MCPToolset) |
-| Alertmanager | `alert-investigate` (AgentCapability), `alert-investigator-profile` (AgentProfile), `alertmanager` (SignalAdapter), `alert-source` (SignalSource) |
+| Alertmanager | `alert-triage` (AgentCapability), `alert-investigator-profile` (AgentProfile), `alertmanager` (SignalAdapter), `alert-source` (SignalSource) |
 | Pulse | `pulse-observer-capability`/`pulse-operator-capability` (AgentCapability), `pulse-observer-profile`/`pulse-operator-profile` (AgentProfile), `pulse-observer-mcp`/`pulse-operator-mcp` (MCPConfig), `pulse-observability`/`pulse-admin-toolset` (MCPToolset), `pulse-signal` (SignalAdapter), `pulse-alerts` (SignalSource) |
 | Telegram | `telegram-channel` (Channel), `telegram-adapter` (ChannelAdapter), `telegram-signal` (SignalAdapter), `telegram-source` (SignalSource) |
 | Claude | `claude-runtime` (AgentRuntime) |
+| Claude CLI | `claude-cli-runtime` (AgentRuntime) |
+| Ollama | `ollama-runtime` (AgentRuntime) |
+| Copilot | `copilot-runtime` (AgentRuntime) |
 | Pi | `pi-runtime` (AgentRuntime) |
 | agent-ops itself | `coordinator-profile`/`reaper-profile` (AgentProfile), `reaper-capability` (AgentCapability), `default-runtime` (AgentRuntime), `console-channel` (Channel), `console-adapter` (ChannelAdapter), `console-signal`/`reaper-cron` (SignalAdapter), `console-source`/`reaper-sweep` (SignalSource), `coordinator-root` (Coordinator), `coordinate-config` (MCPConfig), `agentops-edit`/`agentops-observe` (MCPToolset) |
 
@@ -287,6 +290,9 @@ named, shrunk into the corner of that product's mark.
 | `pulse-operator` (AgentProfile) | `aops:pulse-operator-profile` |
 | `reaper` (AgentProfile) | `aops:reaper-profile` |
 | `claude` (AgentRuntime) | `aops:claude-runtime` |
+| `claude-cli` (AgentRuntime) | `aops:claude-cli-runtime` |
+| `ollama` (AgentRuntime) | `aops:ollama-runtime` |
+| `copilot` (AgentRuntime) | `aops:copilot-runtime` |
 | `default` (AgentRuntime) | `aops:default-runtime` |
 | `pi` (AgentRuntime) | `aops:pi-runtime` |
 | `console` (Channel) | `aops:console-channel` |

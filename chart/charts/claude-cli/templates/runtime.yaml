@@ -11,5 +11,9 @@ context volume: a bundle contributes domain, and a vendor's runtime is domain.
 */ -}}
 {{- if .Values.enabled }}
 {{- $entry := omit .Values "enabled" "global" }}
+{{- /* Its own identity (entity-icons D-8): clearing `claude-cli.icon` must
+still render this bundle's own default, never the `claude` bundle's and
+never the AgentRuntime kind default — both bundles may be enabled at once. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:claude-cli-runtime" }}
 {{- include "agentops.renderRuntime" (dict "root" $ "entry" $entry) }}
 {{- end }}
