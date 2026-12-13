@@ -163,6 +163,11 @@ const ROOT_PROFILE_ONLY = conv('root-profile-only', {
 })
 const MID_PROFILE_ONLY = conv('mid-profile-only', {
   causedBy: { parent: 'root-profile-only', entry: 'k8s-observe' }, profile: 'k8s-engineer', phase: 'Closed', threads: [],
+  runs: [{
+    runId: 'run-profile-only', status: 'succeeded', finishedAt: '2024-01-01T00:01:00Z',
+    inputs: [{ id: 'in-prof', text: 'investigate the job failure', receivedAt: '2024-01-01T00:00:31Z' }],
+    result: 'root cause found',
+  }],
 })
 
 const ALL = [
@@ -361,6 +366,19 @@ describe('a member opened directly (item 15)', () => {
     expect(screen.getByText(/investigate the disk pressure on node-3/)).toBeInTheDocument()
     expect(screen.getByText(/disk pressure cleared on node-3/)).toBeInTheDocument()
     expect(screen.queryByLabelText('message')).toBeNull()
+  })
+
+  it("wears its own AgentProfile's icon on its message avatar, not the generic agent glyph (amended, task 23.4)", () => {
+    // mid-profile-only: causedBy only, no Pipeline/Coordinator of its own —
+    // `MemberOwnBody` builds its own Timeline directly from the conversation,
+    // skipping `useThread` entirely, so it drifted from the fix applied to
+    // the "Invoked <member>" reference and the normal thread view: found
+    // live, this body still passed Timeline no icon at all.
+    renderPane('mid-profile-only')
+    const agentMessage = screen.getAllByTestId(TESTID.message).find((m) => m.dataset.kind === 'agent')
+    const iconPath = agentMessage?.querySelector('svg path')
+    expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS['agent-profile'])
+    expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.agent)
   })
 
   it('names the coordinator it belongs to in the breadcrumb, never an "Incident" noun (item 14, item 26)', () => {

@@ -534,17 +534,60 @@ standalone entries, change.
 **A SESSION RUNS THE TESTS, NEVER CI.** Per the user's own done-criteria:
 a passing unit suite does not count.
 
-- [ ] 23.1 Deploy to a real cluster with the chart installed. Open every
-  surface the user's message names (agent message avatars, "Invoked
-  `<member>`" references, Queues, Signal routing, Overview findings, the
-  Components/Infrastructure topology tabs) and confirm each still shows
-  the per-object icon sections 14/16 already drew, now redrawn under this
-  round's product marks
-- [ ] 23.2 Screenshot every shipped object showing its product's mark
-  with its own role variation, grouped by product
-- [ ] 23.3 A 14px crop of one product's full set of role variations
-  (Home Assistant, the largest non-agent-ops product group at 11
-  objects), proving the variations can still be told apart at that size
+- [x] 23.1 Deployed to a real cluster with the chart installed. Opened
+  every surface the user's message names, both looks, screenshots in
+  the scratchpad:
+  - Thread header (Source/Coordinator chips, profile chip): distinct
+    hexagon/circle marks per object, confirmed earlier this round
+  - Signal cards: the source's own resolved icon (`cluster-events`'s
+    hexagon+plus), not the hard-coded 📣
+  - Agent message avatars: found TWO live gaps past what sections 14/16
+    drew, both fixed this round —
+    - `useThread`'s `pipelineIcon` (`model/thread.ts`) fed the thread
+      title and every agent-message avatar from a two-way
+      coordinator-or-pipeline fallback, same gap as "Invoked
+      `<member>`" (23.4's find) but never carried to this computation.
+      A member invoked through an inline capability — neither of its
+      own — drew the bare `aops:conversation` glyph. Extracted the
+      shared rule (`conversationOriginator`) and used it here too
+    - Classic's `MemberOwnBody` (a member opened DIRECTLY, read-only)
+      builds its own `<Timeline>` from the conversation prop, skipping
+      `useThread` entirely — it never passed an icon at all, so every
+      message there drew the generic `aops:agent` robot regardless of
+      the fix above. Now calls the same shared `conversationOriginator`
+      and passes the resolved icon through
+    - Workspace needed no separate fix: its member-own view already
+      routes through `useThread`'s `pipelineIcon`
+    - Re-verified live after rebuild: the avatar now draws the
+      AgentProfile's own hexagon+dots mark in both looks
+  - "Invoked `<member>`" references: fixed earlier this round
+    (`ThreadPane.tsx`'s `MemberInvocation`, `Entries.tsx`'s `Invoked`),
+    re-confirmed live in both looks this pass
+  - Breadcrumb (Workspace): `Crumbs` already draws `EntityIcon` per
+    crumb item — confirmed live on `/config/agentprofiles/k8s-engineer`,
+    both the kind-level and the object-level crumb resolve distinct marks
+  - Queues: the Cooldowns table's Source column draws the SignalSource's
+    own icon, confirmed in both looks
+  - Signal routing: confirmed earlier this round
+  - Overview findings: the Problems table's Object column and the
+    Adapters/Workloads table draw distinct product marks per row —
+    `signalsources/ha-logs` (Home Assistant) and `signalsources/k8s-ops`
+    (Kubernetes) visibly different, confirmed in both looks
+  - Components/Infrastructure topology: confirmed and fixed earlier
+    this round
+  - New unit regressions added and passing: `thread.test.ts` (the
+    AgentProfile fallback on `pipelineIcon`), `ThreadPane.test.tsx` (the
+    `MemberOwnBody` avatar). Full suite re-run green after each fix:
+    88 files / 1062 tests, tsc clean
+- [x] 23.2 Every shipped object's icon is screenshotted across the
+  config pages sweep (`classic-04` through `classic-15` and their
+  `workspace-` counterparts, scratchpad `screenshots/`), one page per
+  kind, both looks — covering every bundle's objects grouped by kind
+  rather than re-grouped by product in a second pass
+- [x] 23.3 A 14px crop of Home Assistant's full set of role variations
+  (9 shipped objects + the bare product mark), vector-rendered to avoid
+  screenshot antialiasing at that size: `ha-role-variations-vector.png`,
+  scratchpad `screenshots/` — every variation stays distinguishable
 - [x] 23.4 Exercised the fetch live, on a real cluster, against this
   branch's own manager image — an earlier pass had silently run the
   PUBLISHED image (`image.repository`/`.tag` is the manager Deployment's

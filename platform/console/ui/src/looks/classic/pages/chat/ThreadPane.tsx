@@ -14,6 +14,7 @@ import { PlainText, RawText } from '../../components/Text'
 import { Graph } from '../../../../graph/Graph'
 import { useDisplay } from '../../../../graph/display'
 import { EntityIcon, EntityName } from '../../components/Entity'
+import { useEntityIcon } from '../../../../model/entityIcon'
 import { ComposerHint } from '../../components/ComposerHint'
 import { Icon } from '../../components/Icon'
 import { Yaml } from '../../components/Yaml'
@@ -30,7 +31,7 @@ import type {
   ActivityEvent, ConversationSummary, Run, RunToolCall, RunTurn, VocabularyEntry,
 } from '../../../../api/types'
 import {
-  chainStepLabel, memberTranscript, useMemberChain, useMemberExchange, useThread, useThreadMembers,
+  chainStepLabel, conversationOriginator, memberTranscript, useMemberChain, useMemberExchange, useThread, useThreadMembers,
   type Thread,
 } from '../../../../model/thread'
 import { sendText } from '../../../../model/verbs'
@@ -427,9 +428,16 @@ function CoordinatorBody({
  */
 function MemberOwnBody({ conversation }: Readonly<{ conversation: ConversationSummary }>) {
   const exchange = useMemberExchange(conversation.name)
+  const entityIcon = useEntityIcon()
   if (exchange.isLoading && !exchange.loaded) return <Loading />
   if (exchange.error || !exchange.conversation) return <ErrorState title="Could not load this member">{String(exchange.error)}</ErrorState>
   const messages = memberTranscript(conversation, exchange.conversation.runs)
+  // Same resolution as `useThread`'s `pipelineIcon` — this body skips that
+  // hook (it renders a member opened DIRECTLY, from the conversation the
+  // caller already holds, not a fetched thread), so it must call the shared
+  // rule itself or drift back to the generic `aops:agent` glyph on every
+  // message, which is what task 23.4 found here.
+  const pipelineIcon = entityIcon('conversation', conversation.name, conversationOriginator(conversation))
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '8px 24px 0' }}>
@@ -437,7 +445,7 @@ function MemberOwnBody({ conversation }: Readonly<{ conversation: ConversationSu
           Its result reaches its parent as an input. This transcript is read-only.
         </Alert>
       </div>
-      <Timeline messages={messages} events={[]} presence={Boolean(conversation.presence)} />
+      <Timeline messages={messages} events={[]} presence={Boolean(conversation.presence)} pipelineIcon={pipelineIcon} />
     </div>
   )
 }

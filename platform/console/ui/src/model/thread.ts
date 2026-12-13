@@ -9,9 +9,24 @@ import type {
   ActivityEvent, ConversationDetail, ConversationSummary, Message, RecordedInput, Run,
 } from '../api/types'
 import { confirmRef } from './commands'
-import { kindIcon, useEntityIcon } from './entityIcon'
+import { kindIcon, useEntityIcon, type EntityOriginator } from './entityIcon'
 import { attachRunDetails, useWorkingRun } from './run'
 import { stripLeadingIcon } from './titles'
+
+/**
+ * Who a conversation's icon is inherited from — the Coordinator or Pipeline
+ * that wired it, or, for a member invoked through a Coordinator's inline
+ * capability (neither of its own), its own AgentProfile. The one rule every
+ * caller shares, so a member's message avatars, thread title and "Invoked
+ * <member>" reference never drift apart (found live, task 23.4: each drew
+ * its own two-way coordinator-or-pipeline fallback, with nothing for the
+ * overwhelmingly common inline-capability case).
+ */
+export function conversationOriginator(summary: ConversationSummary): EntityOriginator {
+  if (summary.coordinator) return { kind: 'coordinator', name: summary.coordinator }
+  if (summary.pipeline) return { kind: 'pipeline', name: summary.pipeline }
+  return { kind: 'agentprofile', name: summary.profile }
+}
 
 // THE THREAD MODEL: one conversation's messages — each with the markdown it was
 // sent as — its signals, runs, members and start time, and what the viewer may
@@ -190,7 +205,7 @@ export function useThread(name: string) {
   // resolved icon, live — that originator's own declared icon, or its KIND
   // default (never the Conversation kind's own) when nothing is declared
   // (entity-icons: "A Conversation and a Signal inherit an icon").
-  const originator = summary && (summary.coordinator ? { kind: 'coordinator', name: summary.coordinator } : { kind: 'pipeline', name: summary.pipeline })
+  const originator = summary && conversationOriginator(summary)
   const pipelineIcon = summary ? entityIcon('conversation', summary.name, originator) : undefined
   // The SAME kind default `pipelineIcon` already floors to internally — so a
   // DECLARED image reference that fails to load in the browser (something
