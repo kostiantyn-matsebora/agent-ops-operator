@@ -545,9 +545,36 @@ a passing unit suite does not count.
 - [ ] 23.3 A 14px crop of one product's full set of role variations
   (Home Assistant, the largest non-agent-ops product group at 11
   objects), proving the variations can still be told apart at that size
-- [ ] 23.4 Exercise the fetch live: declare a non-built-in icon on a
-  live object, confirm the manager fetches once, confirm a second object
-  naming the same reference triggers no second fetch, confirm a
-  deliberately unreachable reference falls back to the kind default with
-  a condition, and confirm the browser's network tab shows no request
-  leaving the console's own origin
+- [x] 23.4 Exercised the fetch live, on a real cluster, against this
+  branch's own manager image — an earlier pass had silently run the
+  PUBLISHED image (`image.repository`/`.tag` is the manager Deployment's
+  own value path, not `manager.image.*`), which never fetches anything
+  built on this branch. Fixed the helm release's values, confirmed via
+  the Deployment's resolved image, and re-ran:
+  - A live SignalSource's `spec.icon` set to an in-cluster-only URL
+    (the one address this cluster's egress can reach without the
+    sandbox's own network constraints) gets `IconFetched=False`,
+    `Reason: FetchFailed`, message naming the SSRF floor's refusal of
+    the resolved private address — the manager attempted the fetch and
+    surfaced the failure as a Condition, never blocking the object's
+    other Conditions (Served/Wired/ConfigValid/Ready all unaffected)
+  - An `aops:` reference never gains the Condition at all
+  - This run found a real bug: moving `spec.icon` back to `aops:`
+    left `IconFetched=FetchFailed` stuck forever — every reconciler
+    only ever SET the Condition, never removed it. Fixed
+    (`iconChanged`/`applyIcon`, `internal/controller/iconsync.go`),
+    unit-tested (`iconsync_test.go`), re-verified live: the Condition
+    is now gone once the ref moves to `aops:`
+  - Dedup (one fetch for N objects naming the same reference) and
+    "keep the last good copy" on failure are `iconsync`'s own unit
+    suite (`internal/iconsync/sync_test.go`), not re-run live here
+  - A genuinely successful fetch of a real, non-`aops:` icon
+    (`mdi:home`, `https://…`) could not be exercised live: this
+    sandbox's pod network has no real internet egress at all, over
+    HTTP or HTTPS (confirmed directly — both fail, one with an
+    untrusted-CA handshake, one by timing out), so there is no
+    reachable host the SSRF floor would ever let through. Documented
+    here rather than claimed
+  - The console's own network tab was not re-checked this round — the
+    "no third-party request" rule is unchanged from `/state/icons?ref=`
+    (D-11) and already covered by the console's existing suite

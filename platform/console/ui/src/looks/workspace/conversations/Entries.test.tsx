@@ -132,6 +132,17 @@ describe('an agent reply', () => {
     expect(invoked.querySelector('svg path')).not.toBeNull()
   })
 
+  it("falls back to its own AgentProfile's icon when invoked through an inline capability, neither Pipeline nor Coordinator", () => {
+    vocabulary.value = { icons: { 'agentprofiles/k8s-engineer': 'aops:agent-runtime' } }
+    const withProfile = wrap(<Reply message={REPLY} members={[{ ...member, profile: 'k8s-engineer' }]} details={details} />)
+    const withProfilePath = screen.getByTestId(INVOKED_TESTID('root-triage')).querySelector('svg path')?.getAttribute('d')
+    withProfile.unmount()
+    wrap(<Reply message={REPLY} members={[member]} details={details} />)
+    const barePath = screen.getByTestId(INVOKED_TESTID('root-triage')).querySelector('svg path')?.getAttribute('d')
+    expect(withProfilePath).toBeTruthy()
+    expect(withProfilePath).not.toBe(barePath)
+  })
+
   it("draws the agent's own resolved icon from the conversation's profile, not the plain bot glyph", () => {
     wrap(<Reply message={REPLY} conversation={{ profile: 'ops-agent' }} />)
     const article = screen.getByTestId(TESTID.message)

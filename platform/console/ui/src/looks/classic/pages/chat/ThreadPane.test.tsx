@@ -154,10 +154,21 @@ const ATTRIBUTION_1 = conv('attribution-1', {
   source: 'node-watcher', coordinator: 'triage-bot', profile: 'ops-profile',
   threads: [{ channel: 'console', threadId: 't-attr' }], joined: true,
 })
+// A member invoked through a Coordinator's inline capability — neither
+// Pipeline nor Coordinator of its own, only the AgentProfile that answered
+// (entity-icons task 23.4, found live: the overwhelmingly common `agents[]`
+// invocation shape, which drew the bare Conversation kind default before).
+const ROOT_PROFILE_ONLY = conv('root-profile-only', {
+  coordinator: 'root-profile-only', threads: [{ channel: 'console', threadId: 't-prof' }], joined: true,
+})
+const MID_PROFILE_ONLY = conv('mid-profile-only', {
+  causedBy: { parent: 'root-profile-only', entry: 'k8s-observe' }, profile: 'k8s-engineer', phase: 'Closed', threads: [],
+})
 
 const ALL = [
   ROOT, MID, PLAIN, RICH, ROOT_JOINED, ROOT_INVOKE_ORDER, MID_INVOKE_ORDER, ROOT_CLOCK_SKEW, MID_CLOCK_SKEW,
   UNREAD_JOINED, PRESENCE_WORKING, PRESENCE_IDLE, BRIEF_1, CHOICES_OLDER, ROOT_ESCALATED, ATTRIBUTION_1,
+  ROOT_PROFILE_ONLY, MID_PROFILE_ONLY,
 ]
 const DETAILS: Record<string, ConversationDetail> = {
   'root-1': detailFor(ROOT, {
@@ -206,6 +217,8 @@ const DETAILS: Record<string, ConversationDetail> = {
     ],
   }),
   'attribution-1': detailFor(ATTRIBUTION_1),
+  'root-profile-only': detailFor(ROOT_PROFILE_ONLY),
+  'mid-profile-only': detailFor(MID_PROFILE_ONLY),
   'root-escalated': detailFor(ROOT_ESCALATED, {
     transcript: [{ id: 'm1', thread: 'root-escalated', kind: 'agent', text: 'escalating to a human', at: '2024-01-01T00:09:00Z' }],
     events: [
@@ -744,6 +757,14 @@ describe('a member invocation carries its own resolved icon, not a flat static o
     expect(iconPath).toBeInTheDocument()
     expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS.conversation)
     expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.agent)
+  })
+
+  it('falls back to its own AgentProfile icon when invoked through an inline capability, neither Pipeline nor Coordinator (amended, task 23.4)', () => {
+    renderPane('root-profile-only')
+    const invocation = screen.getByTestId(testid.memberInvocation('mid-profile-only'))
+    const iconPath = invocation.querySelector('svg path')
+    expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS['agent-profile'])
+    expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.conversation)
   })
 })
 

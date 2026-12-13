@@ -206,9 +206,7 @@ func (r *ChannelAdapterReconciler) patchStatus(ctx context.Context,
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, buildDeployedCondition(collisions))
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, buildReadyCondition(deploy, served))
-	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
-		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
-	}
+	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
 	return r.Status().Patch(ctx, adapter, patch)
 }
 

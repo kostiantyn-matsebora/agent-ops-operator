@@ -163,9 +163,7 @@ func (r *SignalAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		ready.Message = fmt.Sprintf("serving %d source(s)", served)
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
-	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
-		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
-	}
+	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &adapter, patch)
 }
 
@@ -212,9 +210,7 @@ func (r *SignalAdapterReconciler) reconcileExternallyServed(ctx context.Context,
 			target.Kind, target.Name)
 	}
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
-	if cond, ok := iconCondition(r.IconSync.Sync(ctx, adapter.Spec.Icon)); ok {
-		apimeta.SetStatusCondition(&adapter.Status.Conditions, cond)
-	}
+	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
 	return r.Status().Patch(ctx, adapter, patch)
 }
 

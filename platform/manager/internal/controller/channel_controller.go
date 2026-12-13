@@ -77,18 +77,16 @@ func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		configCond = validateAgainstAdapter(adapter.Spec.ConfigSchema, ch.Spec.Config, adapter.Name)
 	}
 
-	iconCond, iconOK := iconCondition(r.IconSync.Sync(ctx, ch.Spec.Icon))
-	iconUnchanged := !iconOK || conditionEqual(ch.Status.Conditions, iconCond)
+	iconOutcome := r.IconSync.Sync(ctx, ch.Spec.Icon)
 
-	if servedUnchanged(ch.Status.Conditions, cond) && configValidUnchanged(ch.Status.Conditions, configCond) && iconUnchanged {
+	if servedUnchanged(ch.Status.Conditions, cond) && configValidUnchanged(ch.Status.Conditions, configCond) &&
+		!iconChanged(ch.Status.Conditions, iconOutcome) {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(ch.DeepCopy())
 	apimeta.SetStatusCondition(&ch.Status.Conditions, cond)
 	applyConfigValid(&ch.Status.Conditions, configCond)
-	if iconOK {
-		apimeta.SetStatusCondition(&ch.Status.Conditions, iconCond)
-	}
+	applyIcon(&ch.Status.Conditions, iconOutcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, &ch, patch)
 }
 

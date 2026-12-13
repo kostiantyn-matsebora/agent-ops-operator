@@ -259,6 +259,13 @@ function AgentText({ text }: Readonly<{ text: string }>) {
  * was actually given and what it answered, each a full-width block at
  * ordinary message type scale rather than a cramped side-card (the
  * transcript-concept mockup).
+ *
+ * The icon's originator falls Coordinator → Pipeline → AgentProfile — a
+ * member a Coordinator's `agents[]` invoked through an inline capability
+ * (no named Pipeline) still names a real, distinctly-iconned object: the
+ * AgentProfile that answered. Without this, the member drew the bare
+ * Conversation kind default for the overwhelmingly common inline case
+ * (entity-icons task 23.4, found live).
  */
 function MemberInvocation({ member }: Readonly<{ member: ConversationSummary }>) {
   const [expanded, setExpanded] = useState(false)
@@ -279,7 +286,11 @@ function MemberInvocation({ member }: Readonly<{ member: ConversationSummary }>)
         <EntityIcon
           kind="conversation"
           name={member.name}
-          originator={member.coordinator ? { kind: 'coordinator', name: member.coordinator } : { kind: 'pipeline', name: member.pipeline }}
+          originator={
+            member.coordinator ? { kind: 'coordinator', name: member.coordinator }
+              : member.pipeline ? { kind: 'pipeline', name: member.pipeline }
+                : { kind: 'agentprofile', name: member.profile }
+          }
         />
         <span>
           {'↳ invoked '}

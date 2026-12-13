@@ -160,9 +160,7 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 	}
 	apimeta.SetStatusCondition(&p.Status.Conditions, ready)
-	if cond, ok := iconCondition(r.IconSync.Sync(ctx, p.Spec.Icon)); ok {
-		apimeta.SetStatusCondition(&p.Status.Conditions, cond)
-	}
+	applyIcon(&p.Status.Conditions, r.IconSync.Sync(ctx, p.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &p, patch)
 }
 

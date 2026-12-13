@@ -464,8 +464,21 @@ reference and shared across every object that names it.
 **On failure:** keep the last good copy under that reference. With none,
 the surface draws the kind default.
 
-Either way the object's own `Conditions` gains one entry naming the
-failure. The object's reconcile never blocks on it — an icon is cosmetic.
+An attempted fetch, success or failure, sets one `IconFetched` Condition
+on the object. The object's reconcile never blocks on it — an icon is
+cosmetic.
+
+**Amended, 2026-12: moving off a fetched reference clears the
+Condition.** An `aops:` reference, or an empty one, needs no fetch. The
+object's `IconFetched` Condition must go with it.
+
+Found live (task 23.4): a SignalSource stuck on `FetchFailed` kept that
+Condition forever once `spec.icon` was fixed back to `aops:`. Every
+reconciler only ever SET the Condition, never removed it.
+
+`internal/controller/iconsync.go`'s `iconChanged`/`applyIcon` now decide
+and carry this out. Every reconciler listed above calls through them
+instead of its own `SetStatusCondition`.
 
 **Serving.** The console never fetches a third party for an icon, same as
 today. `GET /state/icons?ref=` joins the manager's existing `/state/*`

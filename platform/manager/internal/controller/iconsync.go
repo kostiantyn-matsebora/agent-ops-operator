@@ -47,6 +47,33 @@ func conditionEqual(conds []metav1.Condition, want metav1.Condition) bool {
 	return existing.Status == want.Status && existing.Reason == want.Reason && existing.Message == want.Message
 }
 
+// iconChanged reports whether applying outcome to conds would change
+// anything — the "unattempted" side as much as the attempted one. An object
+// whose spec.icon moves OFF a fetched reference (back to an aops: name, or
+// cleared) must lose a previously set IconFetched condition, not keep
+// reporting a failure (or a success) for a reference it no longer names;
+// iconCondition's own (cond, false) for that case is silent by design, so
+// the "did anything change" guard has to ask conds directly instead.
+func iconChanged(conds []metav1.Condition, outcome iconsync.Outcome) bool {
+	cond, ok := iconCondition(outcome)
+	if !ok {
+		return apimeta.FindStatusCondition(conds, ConditionIconFetched) != nil
+	}
+	return !conditionEqual(conds, cond)
+}
+
+// applyIcon sets or removes the IconFetched condition on conds for outcome —
+// the one place both directions of iconChanged are actually carried out, so
+// every reconciler's status patch clears a stale condition exactly when
+// iconChanged said it would.
+func applyIcon(conds *[]metav1.Condition, outcome iconsync.Outcome) {
+	if cond, ok := iconCondition(outcome); ok {
+		apimeta.SetStatusCondition(conds, cond)
+		return
+	}
+	apimeta.RemoveStatusCondition(conds, ConditionIconFetched)
+}
+
 // iconSyncBinding is one of the five pure-spec kinds' binding into
 // IconSyncReconciler (entity-icons design D-11, task 20.4): "AgentCapability,
 // AgentProfile, AgentRuntime, MCPToolset, MCPConfig gain a small shared
@@ -56,10 +83,10 @@ func conditionEqual(conds []metav1.Condition, want metav1.Condition) bool {
 // (agentcapability_controller.go) — this is a second, independent
 // controller over the same kind, for a second, independent purpose.
 type iconSyncBinding struct {
-	kind         string
-	newObject    func() client.Object
-	icon         func(client.Object) string
-	setCondition func(client.Object, metav1.Condition)
+	kind       string
+	newObject  func() client.Object
+	icon       func(client.Object) string
+	conditions func(client.Object) *[]metav1.Condition
 }
 
 // iconSyncBindings is every pure-spec kind this controller watches.
@@ -69,45 +96,40 @@ func iconSyncBindings() []iconSyncBinding {
 			kind:      "agentcapability",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentCapability{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentCapability).Spec.Icon },
-			setCondition: func(o client.Object, c metav1.Condition) {
-				obj := o.(*agentopsv1alpha1.AgentCapability)
-				apimeta.SetStatusCondition(&obj.Status.Conditions, c)
+			conditions: func(o client.Object) *[]metav1.Condition {
+				return &o.(*agentopsv1alpha1.AgentCapability).Status.Conditions
 			},
 		},
 		{
 			kind:      "agentprofile",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentProfile{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentProfile).Spec.Icon },
-			setCondition: func(o client.Object, c metav1.Condition) {
-				obj := o.(*agentopsv1alpha1.AgentProfile)
-				apimeta.SetStatusCondition(&obj.Status.Conditions, c)
+			conditions: func(o client.Object) *[]metav1.Condition {
+				return &o.(*agentopsv1alpha1.AgentProfile).Status.Conditions
 			},
 		},
 		{
 			kind:      "agentruntime",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentRuntime{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentRuntime).Spec.Icon },
-			setCondition: func(o client.Object, c metav1.Condition) {
-				obj := o.(*agentopsv1alpha1.AgentRuntime)
-				apimeta.SetStatusCondition(&obj.Status.Conditions, c)
+			conditions: func(o client.Object) *[]metav1.Condition {
+				return &o.(*agentopsv1alpha1.AgentRuntime).Status.Conditions
 			},
 		},
 		{
 			kind:      "mcptoolset",
 			newObject: func() client.Object { return &agentopsv1alpha1.MCPToolset{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.MCPToolset).Spec.Icon },
-			setCondition: func(o client.Object, c metav1.Condition) {
-				obj := o.(*agentopsv1alpha1.MCPToolset)
-				apimeta.SetStatusCondition(&obj.Status.Conditions, c)
+			conditions: func(o client.Object) *[]metav1.Condition {
+				return &o.(*agentopsv1alpha1.MCPToolset).Status.Conditions
 			},
 		},
 		{
 			kind:      "mcpconfig",
 			newObject: func() client.Object { return &agentopsv1alpha1.MCPConfig{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.MCPConfig).Spec.Icon },
-			setCondition: func(o client.Object, c metav1.Condition) {
-				obj := o.(*agentopsv1alpha1.MCPConfig)
-				apimeta.SetStatusCondition(&obj.Status.Conditions, c)
+			conditions: func(o client.Object) *[]metav1.Condition {
+				return &o.(*agentopsv1alpha1.MCPConfig).Status.Conditions
 			},
 		},
 	}
@@ -131,12 +153,13 @@ func (r *IconSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
-	cond, ok := iconCondition(r.Sync.Sync(ctx, r.binding.icon(obj)))
-	if !ok {
+	outcome := r.Sync.Sync(ctx, r.binding.icon(obj))
+	conds := r.binding.conditions(obj)
+	if !iconChanged(*conds, outcome) {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(obj.DeepCopyObject().(client.Object))
-	r.binding.setCondition(obj, cond)
+	applyIcon(conds, outcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, obj, patch)
 }
 

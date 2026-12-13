@@ -174,10 +174,14 @@ function Invoked({ member }: Readonly<{ member: ConversationSummary }>) {
   const entry = member.causedBy?.entry ?? member.name
   // A member wears its own originator's icon — the Pipeline or Coordinator it
   // was invoked through — the same inheritance `model/thread.ts`'s `useThread`
-  // resolves for the root's own mark.
+  // resolves for the root's own mark. A member invoked through an inline
+  // capability names neither: its AgentProfile is the one distinctly-iconned
+  // object it still names (entity-icons task 23.4, found live).
   const originator: EntityOriginator = member.coordinator
     ? { kind: 'coordinator', name: member.coordinator }
-    : { kind: 'pipeline', name: member.pipeline }
+    : member.pipeline
+      ? { kind: 'pipeline', name: member.pipeline }
+      : { kind: 'agentprofile', name: member.profile }
   return (
     <>
       <div className="wk-rm" data-testid={INVOKED_TESTID(member.name)}>

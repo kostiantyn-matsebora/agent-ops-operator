@@ -74,19 +74,17 @@ func (r *SignalSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		configCond = validateAgainstAdapter(adapter.Spec.ConfigSchema, src.Spec.Config, adapter.Name)
 	}
 
-	iconCond, iconOK := iconCondition(r.IconSync.Sync(ctx, src.Spec.Icon))
-	iconUnchanged := !iconOK || conditionEqual(src.Status.Conditions, iconCond)
+	iconOutcome := r.IconSync.Sync(ctx, src.Spec.Icon)
 
-	if servedSame && wiredSame && configValidUnchanged(src.Status.Conditions, configCond) && iconUnchanged {
+	if servedSame && wiredSame && configValidUnchanged(src.Status.Conditions, configCond) &&
+		!iconChanged(src.Status.Conditions, iconOutcome) {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(src.DeepCopy())
 	apimeta.SetStatusCondition(&src.Status.Conditions, cond)
 	apimeta.SetStatusCondition(&src.Status.Conditions, wired)
 	applyConfigValid(&src.Status.Conditions, configCond)
-	if iconOK {
-		apimeta.SetStatusCondition(&src.Status.Conditions, iconCond)
-	}
+	applyIcon(&src.Status.Conditions, iconOutcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, &src, patch)
 }
 

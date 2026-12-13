@@ -89,9 +89,7 @@ func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 	}
 	apimeta.SetStatusCondition(&co.Status.Conditions, ready)
-	if cond, ok := iconCondition(r.IconSync.Sync(ctx, co.Spec.Icon)); ok {
-		apimeta.SetStatusCondition(&co.Status.Conditions, cond)
-	}
+	applyIcon(&co.Status.Conditions, r.IconSync.Sync(ctx, co.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &co, patch)
 }
 
