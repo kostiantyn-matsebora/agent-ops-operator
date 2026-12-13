@@ -179,9 +179,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `mcp.toolsets.observe.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
   icon: "aops:ha-observability"
   tools:
     - mcp__homeassistant__GetLiveContext
@@ -212,9 +213,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `mcp.toolsets.actions.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
   icon: "aops:ha-actions"
   tools:
     - mcp__homeassistant__HassTurnOn
@@ -260,9 +262,9 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `mcp.icon` in values.yaml. Unconditional with its own
+  # fallback, so an explicit empty override still renders this MCPConfig's
+  # own shipped default, never the MCPConfig kind default (entity-icons D-8).
   icon: "aops:ha-api"
   servers:
     homeassistant:
@@ -298,8 +300,8 @@ metadata:
 spec:
   # Display only: how this route is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional with its own
-  # fallback, so an explicit empty override still renders the kind default
-  # (entity-icons D-8).
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
   icon: "aops:ha-control"
   profileRef:
     name: ha-user
@@ -332,8 +334,8 @@ metadata:
 spec:
   # Display only: how this route is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional with its own
-  # fallback, so an explicit empty override still renders the kind default
-  # (entity-icons D-8).
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
   icon: "aops:ha-ops"
   profileRef:
     name: ha-operator

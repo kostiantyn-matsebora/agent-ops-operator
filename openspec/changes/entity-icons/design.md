@@ -281,7 +281,7 @@ to the standalone `AgentCapability` kind) would then exist twice under the
 same `icon` JSON key for anything embedding it.
 
 `controller-gen` does not apply Go's shallower-field-wins shadowing rule when
-it flattens an inline-embedded struct's schema into the host's: it merges
+it flattens an inline-embedded struct's schema into the host's. It merges
 both into one `allOf`-wrapped property and keeps the embedded struct's
 description, producing a wrong, duplicated CRD schema entry — found live
 while regenerating `chart/crds/agentops.dev_pipelines.yaml` and

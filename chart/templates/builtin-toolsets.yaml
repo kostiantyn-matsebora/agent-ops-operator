@@ -30,9 +30,10 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-builtin-toolsets
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `global.builtinToolsets.<key>.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default (chosen by what it actually
+  # grants, above), never the MCPToolset kind default (entity-icons D-8).
   icon: {{ $ts.icon | default (index $icons $key) | quote }}
   tools:
 {{ toYaml $ts.tools | indent 4 }}

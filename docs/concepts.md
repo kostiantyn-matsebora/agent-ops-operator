@@ -807,35 +807,36 @@ The built-in `aops:` set is this closed list. Every drawing surface that draws
 | Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
-| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. The spec's own closed list names every one |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared. `openspec/specs/entity-icons/spec.md`'s own closed list names every one |
 
 #### Kind defaults
 
 Thirteen kinds have a default icon. The default is part of this contract, and
-is never a surface's own choice.
+is never a surface's own choice. Each kind's own spec page states it by name.
 
-| Kind | Default icon |
+| Kind | Spec page |
 |---|---|
-| `Pipeline` | `aops:pipeline` |
-| `Coordinator` | `aops:coordinator` |
-| `AgentCapability` | `aops:agent-capability` |
-| `AgentProfile` | `aops:agent-profile` |
-| `AgentRuntime` | `aops:agent-runtime` |
-| `Channel` | `aops:channel` |
-| `ChannelAdapter` | `aops:channel-adapter` |
-| `SignalSource` | `aops:signal-source` |
-| `SignalAdapter` | `aops:signal-adapter` |
-| `Signal` | `aops:signal` |
-| `Conversation` | `aops:conversation` |
-| `MCPToolset` | `aops:mcp-toolset` |
-| `MCPConfig` | `aops:mcp-config` |
+| `Pipeline` | [spec page](crds/pipeline.md) |
+| `Coordinator` | [spec page](crds/coordinator.md) |
+| `AgentCapability` | [spec page](crds/agent-capability.md) |
+| `AgentProfile` | [spec page](crds/agent-profile.md) |
+| `AgentRuntime` | [spec page](crds/agent-runtime.md) |
+| `Channel` | [spec page](crds/channel.md) |
+| `ChannelAdapter` | [spec page](crds/channel-adapter.md) |
+| `SignalSource` | [spec page](crds/signal-source.md) |
+| `SignalAdapter` | [spec page](crds/signal-adapter.md) |
+| `Signal` | [spec page](crds/signal.md) |
+| `Conversation` | [spec page](crds/conversation.md) |
+| `MCPToolset` | [spec page](crds/mcp-toolset.md) |
+| `MCPConfig` | [spec page](crds/mcp-config.md) |
 
 `ConversationInput` and `ControlPlaneProbe` have no default. No surface shows
 either.
 
-This list is a copy, checked against the real source — never the other way
-round. `platform/console/ui/src/icons/builtin.ts` is the source every name is
-verified against, not this page.
+This list is copied by hand from `openspec/specs/entity-icons/spec.md`'s own
+closed list. `platform/console/ui/src/icons/builtin.ts` is the source of
+truth, and `icon-set-check.py` verifies the console, Telegram and the site's
+CSS against it — never this page.
 
 ## The substrate: the runtime DEFAULTS and the FLOOR
 

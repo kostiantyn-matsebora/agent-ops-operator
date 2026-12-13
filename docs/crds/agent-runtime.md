@@ -101,6 +101,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, an `AgentRuntime` wears the kind's default icon,
+`aops:agent-runtime`.
+
 One example, one table — building an image of your own against the work
 contract is the
 [AgentRuntime specification]({{ '/contracts/runtime/' | relative_url }}).

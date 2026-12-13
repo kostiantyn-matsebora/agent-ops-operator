@@ -39,5 +39,8 @@ spec:
 
 <!-- /generated -->
 
+With none declared, an `MCPToolset` wears the kind's default icon,
+`aops:mcp-toolset`.
+
 One field, one table — granting tools and servers together is the
 [Give your agent tools]({{ '/guides/toolsets/' | relative_url }}) guide.

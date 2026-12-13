@@ -197,10 +197,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-console
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $c.icon | default "aops:console-adapter" | quote }}
+  # Display only — see `console.adapterIcon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the ChannelAdapter kind default
+  # (entity-icons D-8).
+  icon: {{ $c.adapterIcon | default "aops:console-adapter" | quote }}
   image: {{ printf "%s:%s" $c.image.repository (toString $c.image.tag) | quote }}
   # browser-facing surface: the reconciler owns Service agentops-adapter-<name>
   # and injects LISTEN_ADDR
@@ -307,10 +308,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-console
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $c.icon | default "aops:console-channel" | quote }}
+  # Display only — see `console.channelIcon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the Channel kind default
+  # (entity-icons D-8).
+  icon: {{ $c.channelIcon | default "aops:console-channel" | quote }}
   adapter: {{ $c.name }}
   # projected into the console pod as env by the reconciler, kubelet-resolved
   credentialsSecretRef:
@@ -348,10 +350,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-console
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $c.icon | default "aops:console-signal" | quote }}
+  # Display only — see `console.signalIcon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the SignalAdapter kind default
+  # (entity-icons D-8).
+  icon: {{ $c.signalIcon | default "aops:console-signal" | quote }}
   servedBy:
     kind: ChannelAdapter
     name: {{ $c.name }}
@@ -368,10 +371,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-console
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $c.icon | default "aops:console-source" | quote }}
+  # Display only — see `console.sourceIcon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the SignalSource kind default
+  # (entity-icons D-8).
+  icon: {{ $c.sourceIcon | default "aops:console-source" | quote }}
   adapter: {{ $c.name }}
   # Chat: a person asking the same thing twice means it twice, so dedup is off
   # and each message gets its own conversation.

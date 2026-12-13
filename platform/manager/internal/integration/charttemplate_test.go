@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -4834,5 +4835,117 @@ func TestAnEmptyIconOverrideStillRendersTheKindDefault(t *testing.T) {
 	doc := findDocByKindAndName(t, out, "Pipeline", "extra-pipe")
 	if !strings.Contains(doc, `icon: "aops:pipeline"`) {
 		t.Errorf("an empty override must still render the kind default:\n%s", doc)
+	}
+}
+
+// TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefault
+// pins the #596 review finding closed: a chart TEMPLATE's own internal
+// `| default "aops:<kind-default>"` fallback — the safety net for a
+// genuinely user-created object's cleared override — must never be the one a
+// SHIPPED object's sibling routes fall back to, or clearing one (or both)
+// collapses them onto one shared icon. Each bundle route below has its own
+// D-8 name; this clears BOTH siblings of a chart-rendered pair at once and
+// checks each still renders its own, distinct, non-kind-default icon.
+func TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefault(t *testing.T) {
+	cases := []struct {
+		name      string
+		mode      string
+		args      []string
+		kind      string
+		wantIcons map[string]string // object name -> expected icon
+	}{
+		{
+			name: "kubernetes pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "kubernetes.enabled=true", "--set", "kubernetes.wiringEnabled=true",
+				"--set", "kubernetes.allowMutations=true",
+				"--set", "kubernetes.pipelines.observe.enabled=true", "--set", "kubernetes.pipelines.admin.enabled=true",
+				"--set", "kubernetes.pipelines.observe.icon=", "--set", "kubernetes.pipelines.admin.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"k8s-observe": "aops:k8s-observe",
+				"k8s-operate": "aops:k8s-operate",
+			},
+		},
+		{
+			name: "kubernetes capabilities (coordinator mode), both routes cleared",
+			mode: "coordinator",
+			args: []string{
+				"--set", "kubernetes.enabled=true", "--set", "kubernetes.wiringEnabled=true",
+				"--set", "kubernetes.allowMutations=true",
+				"--set", "kubernetes.pipelines.observe.enabled=true", "--set", "kubernetes.pipelines.admin.enabled=true",
+				"--set", "kubernetes.pipelines.observe.icon=", "--set", "kubernetes.pipelines.admin.icon=",
+			},
+			kind: "AgentCapability",
+			wantIcons: map[string]string{
+				"k8s-observe": "aops:k8s-observe",
+				"k8s-operate": "aops:k8s-operate",
+			},
+		},
+		{
+			name: "pulse pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "pulse.enabled=true", "--set", "pulse.wiringEnabled=true",
+				"--set", "pulse.pipelines.observer.icon=", "--set", "pulse.pipelines.operator.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"pulse-observer": "aops:pulse-observer-capability",
+				"pulse-operator": "aops:pulse-operator-capability",
+			},
+		},
+		{
+			name: "pulse capabilities (coordinator mode), both routes cleared",
+			mode: "coordinator",
+			args: []string{
+				"--set", "pulse.enabled=true", "--set", "pulse.wiringEnabled=true",
+				"--set", "pulse.pipelines.observer.icon=", "--set", "pulse.pipelines.operator.icon=",
+			},
+			kind: "AgentCapability",
+			wantIcons: map[string]string{
+				"pulse-observer": "aops:pulse-observer-capability",
+				"pulse-operator": "aops:pulse-operator-capability",
+			},
+		},
+		{
+			name: "home-assistant pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "home-assistant.enabled=true", "--set", "home-assistant.wiringEnabled=true",
+				"--set", "home-assistant.homeAssistant.endpoint=https://ha.example.org",
+				"--set", "home-assistant.homeAssistant.credentials.controlToken=CTOK",
+				"--set", "home-assistant.homeAssistant.credentials.operatorToken=OTOK",
+				"--set", "home-assistant.pipelines.control.icon=", "--set", "home-assistant.pipelines.ops.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"ha-control": "aops:ha-control",
+				"ha-ops":     "aops:ha-ops",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--set", "global.agentops.wiringMode=" + tc.mode}, tc.args...)
+			out := helmTemplate(t, args...)
+			seenIcons := map[string]bool{}
+			for name, want := range tc.wantIcons {
+				doc := findDocByKindAndName(t, out, tc.kind, name)
+				if !strings.Contains(doc, fmt.Sprintf("icon: %q", want)) {
+					t.Errorf("%s/%s: want icon %q, got:\n%s", tc.kind, name, want, doc)
+				}
+				if seenIcons[want] {
+					t.Errorf("icon %q reused across sibling routes — clearing both collapsed them onto one icon", want)
+				}
+				seenIcons[want] = true
+				if iconKindDefaultNames[strings.TrimPrefix(want, "aops:")] {
+					t.Errorf("%s/%s: %q is a KIND DEFAULT, not this object's own shipped identity", tc.kind, name, want)
+				}
+			}
+		})
 	}
 }

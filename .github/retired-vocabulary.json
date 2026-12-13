@@ -1595,8 +1595,8 @@
     },
     {
       "id": "console-kind-glyph-table",
-      "pattern": "class glyph stays\\b|NodeStyle\\.glyph\\b|styleFor\\(kind\\)\\.glyph\\b",
-      "says": "every kind draws its own resolved icon (declared, or its kind default) — EntityIcon/kindIcon, never a per-class glyph on the graph's NodeStyle (entity-icons D-1/D-3)",
+      "pattern": "class glyph stays\\b|styleFor\\(kind\\)\\.glyph\\b|\\bkind\\b[^.\\n]{0,50}NodeStyle\\.glyph\\b|NodeStyle\\.glyph\\b[^.\\n]{0,50}\\bkind\\b",
+      "says": "every kind draws its own resolved icon (declared, or its kind default) — EntityIcon/kindIcon (entity-icons D-1/D-3)",
       "allow": [
         "removed",
         "retired",
@@ -1608,7 +1608,7 @@
         "is now",
         "used to",
         "cleared",
-        "entity-icons"
+        "now-empty"
       ]
     }
   ]

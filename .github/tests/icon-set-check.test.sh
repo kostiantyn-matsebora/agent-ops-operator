@@ -155,5 +155,81 @@ counts0=$(python3 "$CHECK" --spec "$tmp/spec.md" --console "$tmp/builtin.ts" \
 assert_status 0 "$?"
 assert_contains "$counts0" "total: 0"
 
+it "a kind default entirely absent from the CSS is reported, not silently passed"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+cat > "$tmp/agentops.css" <<CSS
+.ao-icon-agent-capability {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg%3E%3Cpath d='$CAPABILITY_PATH'/%3E%3C/svg%3E");
+}
+CSS
+out=$(run "$tmp/empty.md")
+assert_status 1 "$?"
+assert_contains "$out" "css-missing"
+assert_contains "$out" ".ao-icon-pipeline"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+
+it "a CSS class naming no known kind default is reported as orphaned"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+cat >> "$tmp/agentops.css" <<CSS
+
+.ao-icon-nonexistent-kind {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg%3E%3Cpath d='M0 0h1v1H0Z'/%3E%3C/svg%3E");
+}
+CSS
+out=$(run "$tmp/empty.md")
+assert_status 1 "$?"
+assert_contains "$out" "css-orphan-class"
+assert_contains "$out" ".ao-icon-nonexistent-kind"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+
+it "a comma-separated multi-selector rule defines BOTH classes, not just the first"
+cat > "$tmp/agentops.css" <<CSS
+.ao-icon-pipeline, .ao-icon-agent-capability {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg%3E%3Cpath d='$PIPELINE_PATH'/%3E%3C/svg%3E");
+}
+CSS
+cat > "$tmp/builtin.ts" <<TS
+export const BUILTIN_ICONS: Record<string, string> = {
+  kubernetes: 'M0 0h1v1H0Z',
+  schedule: 'M0 0h2v2H0Z',
+  pipeline: '$PIPELINE_PATH',
+  'agent-capability': '$PIPELINE_PATH',
+}
+TS
+out=$(run "$tmp/empty.md")
+assert_not_contains "$out" "css-missing"
+assert_not_contains "$out" "mask-mismatch"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+
+it "a single-quoted url(...) glyph is read, not just the double-quoted form"
+cat > "$tmp/agentops.css" <<CSS
+.ao-icon-pipeline {
+  --ao-glyph: url('data:image/svg+xml,%3Csvg%3E%3Cpath d="$PIPELINE_PATH"/%3E%3C/svg%3E');
+}
+
+.ao-icon-agent-capability {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg%3E%3Cpath d='$CAPABILITY_PATH'/%3E%3C/svg%3E");
+}
+CSS
+out=$(run "$tmp/empty.md")
+assert_not_contains "$out" "css-missing"
+assert_not_contains "$out" "mask-mismatch"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+
+it "a bare, unquoted url(...) glyph is read too"
+cat > "$tmp/agentops.css" <<CSS
+.ao-icon-pipeline {
+  --ao-glyph: url(data:image/svg+xml,%3Csvg%3E%3Cpath d="$PIPELINE_PATH"/%3E%3C/svg%3E);
+}
+
+.ao-icon-agent-capability {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg%3E%3Cpath d='$CAPABILITY_PATH'/%3E%3C/svg%3E");
+}
+CSS
+out=$(run "$tmp/empty.md")
+assert_not_contains "$out" "css-missing"
+assert_not_contains "$out" "mask-mismatch"
+write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
+
 rm -rf "$tmp"
 summary

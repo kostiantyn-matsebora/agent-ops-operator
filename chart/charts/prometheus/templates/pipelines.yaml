@@ -35,9 +35,9 @@ metadata:
 spec:
   # Display only: how this route is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional with its own
-  # fallback, so an explicit empty override still renders the kind default
-  # (entity-icons D-8).
-  icon: {{ $p.icon | default "aops:pipeline" | quote }}
+  # fallback, so an explicit empty override still renders `pipelines.icon`'s
+  # own shipped default, never the Pipeline kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:alert-investigate" | quote }}
   profileRef:
     name: {{ .Values.profile.name }}
   {{- with $p.runtimeRef }}

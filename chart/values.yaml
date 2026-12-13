@@ -1108,12 +1108,15 @@ console:
   # Name of the ChannelAdapter CR — and therefore of the workload, the SA
   # (agentops-adapter-<name>) and the Service.
   name: console
-  # Display only, an override for every object this component renders (the
-  # ChannelAdapter, the Channel, the SignalAdapter and the SignalSource) —
-  # see kubernetes's `pipelines.observe.icon`. Unset by default so each
-  # object keeps its own distinct shipped default (entity-icons D-8) —
-  # setting this to one value would put all four back on the same icon.
-  icon: ""
+  # Display only, ONE KEY PER OBJECT this component renders — the
+  # ChannelAdapter, the Channel, the SignalAdapter and the SignalSource —
+  # because a single shared override would put all four back on one icon,
+  # the exact violation entity-icons D-8 exists to prevent. Each is unset by
+  # default so its object keeps its own distinct shipped default.
+  adapterIcon: ""
+  channelIcon: ""
+  signalIcon: ""
+  sourceIcon: ""
   # Name of the Channel CR pipelines reference (defaults to `name`).
   channelName: ""
   # Name of the SignalSource the console originates from (defaults to `name`).

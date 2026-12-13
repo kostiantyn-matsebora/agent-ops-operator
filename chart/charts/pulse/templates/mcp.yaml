@@ -20,10 +20,11 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $mcp.icon | default "aops:pulse" | quote }}
+  # Display only — see `mcp.observer.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # MCPConfig's own shipped default, never the MCPConfig kind default
+  # (entity-icons D-8).
+  icon: {{ $mcp.icon | default "aops:pulse-observer-mcp" | quote }}
   servers:
     pulse:
       type: http
@@ -40,10 +41,11 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $mcp.toolset.icon | default "aops:observe" | quote }}
+  # Display only — see `mcp.observer.toolset.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
+  icon: {{ $mcp.toolset.icon | default "aops:pulse-observability" | quote }}
   tools:
 {{ toYaml $mcp.toolset.tools | indent 4 }}
 {{- end }}
@@ -60,10 +62,11 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $mcp.icon | default "aops:pulse" | quote }}
+  # Display only — see `mcp.operator.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # MCPConfig's own shipped default, never the MCPConfig kind default
+  # (entity-icons D-8).
+  icon: {{ $mcp.icon | default "aops:pulse-operator-mcp" | quote }}
   servers:
     pulse:
       type: http
@@ -80,10 +83,11 @@ metadata:
     app.kubernetes.io/name: agentops-pulse
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $mcp.toolset.icon | default "aops:operate" | quote }}
+  # Display only — see `mcp.operator.toolset.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
+  icon: {{ $mcp.toolset.icon | default "aops:pulse-admin-toolset" | quote }}
   tools:
 {{ toYaml $mcp.toolset.tools | indent 4 }}
 {{- end }}

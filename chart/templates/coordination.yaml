@@ -102,7 +102,8 @@ metadata:
 spec:
   # Display only, same convention as every other MCPConfig's icon.
   # Unconditional with its own fallback, so an explicit empty override still
-  # renders the kind default (entity-icons D-8).
+  # renders this MCPConfig's own shipped default, never the MCPConfig kind
+  # default (entity-icons D-8).
   icon: {{ $c.icon | default "aops:coordinate-config" | quote }}
   servers:
     aops:

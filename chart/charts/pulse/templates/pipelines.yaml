@@ -46,6 +46,7 @@ ref to a toolset nobody created is how an allowlist rots into fiction. */ -}}
 {{- $routes = append $routes (dict
       "name" $p.observer.name
       "icon" ($p.observer.icon | default "")
+      "fallbackIcon" "aops:pulse-observer-capability"
       "runtimeRef" ($p.observer.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "pulse.routeAccount" (dict "ctx" $ "cfg" $p.observer "p" $p))
       "profile" .Values.profiles.observer.name
@@ -57,6 +58,7 @@ ref to a toolset nobody created is how an allowlist rots into fiction. */ -}}
 {{- $routes = append $routes (dict
       "name" $p.operator.name
       "icon" ($p.operator.icon | default "")
+      "fallbackIcon" "aops:pulse-operator-capability"
       "runtimeRef" ($p.operator.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "pulse.routeAccount" (dict "ctx" $ "cfg" $p.operator "p" $p))
       "profile" .Values.profiles.operator.name
@@ -77,9 +79,9 @@ metadata:
 spec:
   # Display only: how this route is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional with its own
-  # fallback, so an explicit empty override still renders the kind default
-  # (entity-icons D-8).
-  icon: {{ .icon | default "aops:pipeline" | quote }}
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
+  icon: {{ .icon | default .fallbackIcon | quote }}
   profileRef:
     name: {{ .profile }}
   {{- with .runtimeRef }}

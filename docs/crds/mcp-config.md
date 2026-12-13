@@ -63,5 +63,8 @@ spec:
 
 <!-- /generated -->
 
+With none declared, an `MCPConfig` wears the kind's default icon,
+`aops:mcp-config`.
+
 Servers here, patterns in `MCPToolset` — composing the two halves is the
 [Give your agent tools]({{ '/guides/toolsets/' | relative_url }}) guide.

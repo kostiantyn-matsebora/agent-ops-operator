@@ -12,21 +12,23 @@ for the source and the reference material beside this file.
 
 ### Added
 
-- **`spec.icon` on `Pipeline`, `Coordinator`, `AgentCapability`, `AgentProfile`,
-  `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`, `SignalAdapter`,
-  `MCPToolset` and `MCPConfig`.** A reference string in one of four forms —
-  `aops:<name>` (the built-in set), `<set>:<name>` (a public icon set, fetched
-  client-side), a `http`/`https` URL, or an emoji/text. Every chart-shipped
-  object of these kinds now declares one. An object with none wears its
-  kind's default. `Conversation` and `Signal` carry no field of their own —
-  each inherits the resolved icon of what originated it, live.
+- **BREAKING: `spec.icon` on `Pipeline`, `Coordinator`, `AgentCapability`,
+  `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
+  `SignalAdapter`, `MCPToolset` and `MCPConfig`.** A reference string in one
+  of four forms — `aops:<name>` (the built-in set), `<set>:<name>` (a public
+  icon set, fetched client-side), a `http`/`https` URL, or an emoji/text.
+  Every chart-shipped object of these kinds now declares one. An object with
+  none wears its kind's default. `Conversation` and `Signal` carry no field
+  of their own — each inherits the resolved icon of what originated it,
+  live. See [Upgrade](#upgrade).
 
 ### Changed
 
 - **Every console surface draws an icon for every kind**, not only a
-  Pipeline's. The console's and the site's per-class glyph table is gone —
-  an object with no declared icon shows its kind's own default instead of a
-  generic class glyph or a blank space.
+  Pipeline's. The per-CRD-kind glyph table is gone — an object with no
+  declared icon shows its kind's own default instead of a generic class
+  glyph or a blank space. The topology graph's own component and
+  infrastructure classes keep their own glyphs, unchanged.
 
 ### Upgrade
 

@@ -53,6 +53,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, a `SignalSource` wears the kind's default icon,
+`aops:signal-source`.
+
 What `attributeFilters[].key` can name is the signal's `labels` — the map
 the serving adapter sends with every signal, so a key no signal carries
 never matches.

@@ -140,21 +140,45 @@ def load_telegram(path: Path) -> dict[str, str]:
 
 # ---- the site: .ao-icon-<name>, kind name -> CSS mask path ----------------
 
-CSS_RULE = re.compile(r"\.ao-icon-(" + NAME + r")\s*\{([^}]*)\}", re.S)
-GLYPH_URL = re.compile(r"--ao-glyph:\s*url\(\s*\"([^\"]*)\"\s*\)")
+# A rule's full selector list, comma-separated — `.ao-icon-a, .ao-icon-b {
+# ... }` names TWO classes with one body, and a regex anchored on one
+# selector immediately before `{` would silently see only the first.
+CSS_RULE = re.compile(r"([^{}]+)\{([^}]*)\}", re.S)
+SELECTOR = re.compile(r"^\.ao-icon-(" + NAME + r")$")
+# `url(...)` may be double-quoted, single-quoted, or bare — only the first
+# form used to match, so a single-quoted or unquoted glyph read as absent.
+GLYPH_URL = re.compile(
+    r"--ao-glyph:\s*url\(\s*(?:\"([^\"]*)\"|'([^']*)'|([^)\s][^)]*))\s*\)"
+)
 PATH_D = re.compile(r"d=['\"]([^'\"]*)['\"]")
 
 
-def load_site_masks(path: Path) -> dict[str, str]:
+def load_site_masks(path: Path) -> tuple[dict[str, str], set[str]]:
+    """({name -> CSS mask path}, {every `.ao-icon-<name>` class the
+    stylesheet defines}). The second is wider than the first's keys: a class
+    with no `--ao-glyph` body still counts as DEFINED, for the orphan-class
+    check below — only a mask COMPARISON needs the path itself."""
     text = path.read_text(encoding="utf-8")
-    masks = {}
+    masks: dict[str, str] = {}
+    classes: set[str] = set()
     for rule in CSS_RULE.finditer(text):
-        name, body = rule.group(1), rule.group(2)
+        selectors, body = rule.group(1), rule.group(2)
+        names = [
+            m.group(1)
+            for sel in selectors.split(",")
+            if (m := SELECTOR.match(sel.strip()))
+        ]
+        if not names:
+            continue
+        classes.update(names)
         url = GLYPH_URL.search(body)
         if not url:
             continue
-        masks[name] = "".join(PATH_D.findall(url.group(1)))
-    return masks
+        raw = next(g for g in url.groups() if g is not None)
+        mask = "".join(PATH_D.findall(raw))
+        for name in names:
+            masks[name] = mask
+    return masks, classes
 
 
 # ---- docs pages: every `{: .ao-icon-<name>}` kramdown attribute used -------
@@ -186,7 +210,7 @@ def check(spec: Path, console: Path, telegram: Path, css: Path, docs: list[Path]
     names, kind_defaults = load_spec(spec)
     console_icons = load_console(console)
     telegram_emoji = load_telegram(telegram)
-    site_masks = load_site_masks(css)
+    site_masks, site_classes = load_site_masks(css)
 
     for name in sorted(names):
         if name not in console_icons:
@@ -199,15 +223,28 @@ def check(spec: Path, console: Path, telegram: Path, css: Path, docs: list[Path]
             ), None
 
     kind_names = set(kind_defaults.values())
-    for name in sorted(kind_names & site_masks.keys() & console_icons.keys()):
-        if site_masks[name] != console_icons[name]:
+    for name in sorted(kind_names):
+        if name not in site_masks:
+            # Absent entirely, not just differing — a kind the stylesheet
+            # never defines at all used to pass this check silently.
+            yield "css-missing", (
+                f"{css.name}: no .ao-icon-{name} rule defines a kind default icon"
+            ), None
+        elif name in console_icons and site_masks[name] != console_icons[name]:
             yield "mask-mismatch", (
                 f"{css.name}: .ao-icon-{name}'s mask differs from the console's "
                 f"path for the same kind ({console.name})"
             ), f"console: {console_icons[name]!r}\n          site:    {site_masks[name]!r}"
 
+    for name in sorted(site_classes - kind_names):
+        # The reverse direction: a typo'd or orphaned CSS class that names no
+        # real kind default went unnoticed before this loop existed.
+        yield "css-orphan-class", (
+            f"{css.name}: .ao-icon-{name} does not name a known kind default"
+        ), None
+
     for rel, lineno, name in load_doc_usages(docs):
-        if name not in site_masks:
+        if name not in site_classes:
             yield "docs-unknown-class", (
                 f"{rel}:{lineno}: uses .ao-icon-{name}, which {css.name} does not define"
             ), None

@@ -103,6 +103,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, an `AgentProfile` wears the kind's default icon,
+`aops:agent-profile`.
+
 Behaviour only, never reach — `outputFormat`'s full rationale, the blocks
 contract, stays in
 [Concepts](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/concepts.md).

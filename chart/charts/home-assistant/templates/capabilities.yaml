@@ -65,6 +65,7 @@ route binds the doing half too — invoking services IS its job. */ -}}
 {{- $caps = append $caps (dict
       "name" $p.control.name
       "icon" ($p.control.icon | default "")
+      "fallbackIcon" "aops:ha-control"
       "runtimeRef" ($p.control.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.control "p" $p))
       "profile" .Values.profiles.user.name
@@ -75,6 +76,7 @@ route binds the doing half too — invoking services IS its job. */ -}}
 {{- $caps = append $caps (dict
       "name" $p.ops.name
       "icon" ($p.ops.icon | default "")
+      "fallbackIcon" "aops:ha-ops"
       "runtimeRef" ($p.ops.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.ops "p" $p))
       "profile" .Values.profiles.ops.name
@@ -94,9 +96,9 @@ metadata:
 spec:
   # Display only, same convention as `pipelines.control.icon`/`.ops.icon`
   # would have carried as a Pipeline. Unconditional with its own fallback, so
-  # an explicit empty override still renders the kind default (entity-icons
-  # D-8).
-  icon: {{ .icon | default "aops:agent-capability" | quote }}
+  # an explicit empty override still renders THIS route's own shipped
+  # default, never the AgentCapability kind default (entity-icons D-8).
+  icon: {{ .icon | default .fallbackIcon | quote }}
   profileRef:
     name: {{ .profile }}
   {{- with .runtimeRef }}

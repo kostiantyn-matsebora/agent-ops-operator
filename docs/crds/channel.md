@@ -47,6 +47,9 @@ come from the named adapter — its
 [`ChannelAdapter`]({{ '/crds/channel-adapter/' | relative_url }}) publishes
 them as `spec.configSchema` and `spec.credentialKeys`.
 
+With none declared, a `Channel` wears the kind's default icon,
+`aops:channel`.
+
 Three fields, the rest the adapter's — wiring a surface up end to end is the
 [Talk to agents from your own chat]({{ '/guides/channel-adapter/' | relative_url }})
 guide.

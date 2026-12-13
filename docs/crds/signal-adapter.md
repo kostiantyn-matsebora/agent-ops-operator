@@ -81,6 +81,9 @@ spec:
 
 <!-- /generated -->
 
+With none declared, a `SignalAdapter` wears the kind's default icon,
+`aops:signal-adapter`.
+
 An image and its workload knobs, nothing more — what the image owes the
 manager is the
 [SignalAdapter specification]({{ '/contracts/signal-adapter/' | relative_url }}).

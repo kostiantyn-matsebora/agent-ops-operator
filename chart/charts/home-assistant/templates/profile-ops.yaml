@@ -19,10 +19,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
-  icon: {{ $p.icon | default "aops:agent-profile" | quote }}
+  # Display only — see `profiles.ops.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # profile's own shipped default, never the AgentProfile kind default
+  # (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:ha-operator" | quote }}
   maxTurns: {{ $p.maxTurns }}
   {{- /* coordinator-deployment-mode task 3: see kubernetes/templates/profile.yaml
   for why this is appended unconditionally. */ -}}

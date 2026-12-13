@@ -18,9 +18,10 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `channelAdapter.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the ChannelAdapter kind default
+  # (entity-icons D-8).
   icon: {{ $ca.icon | default "aops:telegram-adapter" | quote }}
   image: {{ printf "%s:%s" $ca.image.repository (toString $ca.image.tag) | quote }}
   # Receives forwarded topic updates: the reconciler owns Service
@@ -92,9 +93,10 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  # Display only — see kubernetes's `pipelines.observe.icon`. Unconditional
-  # with its own fallback, so an explicit empty override still renders the
-  # kind default (entity-icons D-8).
+  # Display only — see `signalAdapter.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # object's own shipped default, never the SignalAdapter kind default
+  # (entity-icons D-8).
   icon: {{ $sa.icon | default "aops:telegram-signal" | quote }}
   image: {{ printf "%s:%s" $sa.image.repository (toString $sa.image.tag) | quote }}
   # Receives forwarded general-surface updates.

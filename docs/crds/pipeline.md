@@ -124,5 +124,8 @@ carries one.
 
 <!-- /generated -->
 
+With none declared, a `Pipeline` wears the kind's default icon,
+`aops:pipeline`.
+
 One example, one table — the worked route, with the prose around it, is the
 [Put an agent to work]({{ '/guides/pipeline/' | relative_url }}) guide.

@@ -147,5 +147,8 @@ carries one.
 
 <!-- /generated -->
 
+With none declared, a `Coordinator` wears the kind's default icon,
+`aops:coordinator`.
+
 One example, one table — the composition worked end to end is the
 [Coordinate agents]({{ '/guides/coordinate-agents/' | relative_url }}) guide.
