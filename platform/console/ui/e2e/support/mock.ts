@@ -173,6 +173,16 @@ export async function startHarness(extra: Extra = {}): Promise<Harness> {
       req.on('close', () => live.delete(res))
       return
     }
+    if (path === '/api/icons') {
+      // entity-icons design D-11: this mock stands in for configapi.go's own
+      // proxy, never for a real manager — so it always 404s, same as a
+      // reference the manager has never fetched. Good enough for every spec
+      // here: the point under test is that this request landed on the
+      // console's OWN origin at all, never on a third party.
+      res.writeHead(404)
+      res.end()
+      return
+    }
     if (path.startsWith('/api/')) {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(answer(path, new URLSearchParams(rawQuery ?? ''), extra)))

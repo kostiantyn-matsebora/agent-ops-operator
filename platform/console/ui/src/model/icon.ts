@@ -7,23 +7,16 @@ import { BUILTIN_ICONS } from '../icons/builtin'
 //
 //   aops:<name>   the built-in set, bundled — no network, works air-gapped
 //   <emoji>       drawn as text
-//   https://…     drawn as an image
-//   <lib>:<name>  resolved through the icon service (see ICON_SERVICE)
+//   https://…     drawn as an image, fetched and stored by the MANAGER
+//   <lib>:<name>  same: fetched and stored by the manager, never the browser
 //
 // NOTHING FAILS OVER AN ICON. An unknown reference resolves to nothing.
-
-/**
- * Where a named icon from a public set is fetched from, as a template.
- *
- * Defaults to Iconify's public API, which serves `mdi:`, `si:`, `logos:` and
- * every other set it carries with no bundle cost. It is a BROWSER fetch to a
- * third party, so an install with no egress — or one that would rather not —
- * points this at a mirror or empties it. Emptied, only `aops:`, emoji and
- * explicit URLs draw, which is why the chart ships `aops:`.
- */
-const ICON_SERVICE =
-  (globalThis as { AGENTOPS_ICON_SERVICE?: string }).AGENTOPS_ICON_SERVICE ??
-  'https://api.iconify.design/{prefix}/{name}.svg'
+//
+// entity-icons design D-11: the browser never fetches a third party for an
+// icon. A non-aops: reference resolves to an image pointed at the console's
+// own /api/icons?ref= proxy, which forwards to the manager's /state/icons
+// — the manager fetched and stored the bytes once, at the object's own
+// create or update, keyed on the reference.
 
 /** A reference is a URL when it names a scheme a browser can fetch. */
 function isUrl(ref: string) {
@@ -49,11 +42,11 @@ function resolveOnce(icon?: string): ResolvedIcon | null {
     const d = BUILTIN_ICONS[set.name]
     return d ? { kind: 'path', d } : null
   }
-  if (isUrl(ref)) return { kind: 'image', src: ref }
-  if (set) {
-    if (!ICON_SERVICE) return null
-    const src = ICON_SERVICE.replace('{prefix}', encodeURIComponent(set.prefix)).replace('{name}', encodeURIComponent(set.name))
-    return { kind: 'image', src }
+  // A URL or a <set>:<name> reference: never fetched by this browser, same
+  // console-origin proxy either way, so the resolved src never names a host
+  // outside the console's own origin.
+  if (isUrl(ref) || set) {
+    return { kind: 'image', src: '/api/icons?ref=' + encodeURIComponent(ref) }
   }
   // Anything else is text — which is what an emoji is.
   return { kind: 'text', text: ref }

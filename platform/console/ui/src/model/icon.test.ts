@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { BUILTIN_ICONS } from '../icons/builtin'
 import { resolveIcon } from './icon'
 
@@ -26,29 +26,24 @@ describe('resolveIcon', () => {
     expect(resolveIcon()).toBeNull()
   })
 
-  it('a URL or an emoji need no fallback — both resolve on their own', () => {
-    expect(resolveIcon('https://example.org/logo.svg', 'aops:conversation')).toEqual({ kind: 'image', src: 'https://example.org/logo.svg' })
+  it('an emoji needs no fallback — it resolves on its own', () => {
     expect(resolveIcon('🔎', 'aops:conversation')).toEqual({ kind: 'text', text: '🔎' })
   })
 
-  it('a <set>:<name> reference resolves through the icon service when one is configured, no fallback needed', () => {
-    expect(resolveIcon('mdi:kubernetes', 'aops:conversation')).toEqual({
+  // entity-icons design D-11: the browser never fetches a third party for an
+  // icon. A URL or a <set>:<name> reference resolves to the console's own
+  // /api/icons proxy — never a host outside the console's own origin.
+  it('a URL reference resolves through the console origin, never the third party directly', () => {
+    expect(resolveIcon('https://example.org/logo.svg', 'aops:conversation')).toEqual({
       kind: 'image',
-      src: 'https://api.iconify.design/mdi/kubernetes.svg',
+      src: '/api/icons?ref=' + encodeURIComponent('https://example.org/logo.svg'),
     })
   })
 
-  describe('with the icon service disabled', () => {
-    afterEach(() => {
-      delete (globalThis as { AGENTOPS_ICON_SERVICE?: string }).AGENTOPS_ICON_SERVICE
-      vi.resetModules()
-    })
-
-    it('falls back for a <set>:<name> reference that cannot resolve', async () => {
-      vi.resetModules()
-      ;(globalThis as { AGENTOPS_ICON_SERVICE?: string }).AGENTOPS_ICON_SERVICE = ''
-      const { resolveIcon: resolveWithServiceDisabled } = await import('./icon')
-      expect(resolveWithServiceDisabled('mdi:kubernetes', 'aops:conversation')).toEqual({ kind: 'path', d: BUILTIN_ICONS.conversation })
+  it('a <set>:<name> reference resolves through the console origin too, no fallback needed', () => {
+    expect(resolveIcon('mdi:kubernetes', 'aops:conversation')).toEqual({
+      kind: 'image',
+      src: '/api/icons?ref=' + encodeURIComponent('mdi:kubernetes'),
     })
   })
 })

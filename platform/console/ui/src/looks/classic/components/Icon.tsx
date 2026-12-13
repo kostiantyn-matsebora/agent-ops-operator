@@ -10,8 +10,8 @@ import { resolveIcon } from '../../../model/icon'
  *
  *   aops:<name>   the built-in set, bundled — no network, works air-gapped
  *   <emoji>       drawn as text
- *   https://…     drawn as an image
- *   <lib>:<name>  resolved through the icon service (see ICON_SERVICE)
+ *   https://…     drawn as an image, fetched and stored by the manager
+ *   <lib>:<name>  same: fetched and stored by the manager, never the browser
  *
  * An unknown reference renders nothing at all with no `fallback` given. With
  * one, a failed `aops:` name or image load swaps to it instead

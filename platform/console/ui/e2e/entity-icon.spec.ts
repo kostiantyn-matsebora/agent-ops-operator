@@ -37,18 +37,19 @@ test('a declared icon that fails to load falls back to the kind default', async 
   await expect(row.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
 })
 
-test('with the icon service disabled, a <set>:<name> reference draws the kind default and reaches no other origin', async ({ page }) => {
-  await page.addInitScript(() => {
-    // Same global `model/icon.ts` reads — set before any page script runs.
-    ;(window as unknown as { AGENTOPS_ICON_SERVICE: string }).AGENTOPS_ICON_SERVICE = ''
-  })
+// entity-icons design D-11: the browser never fetches a third party for a
+// <set>:<name> reference — only the console's own /api/icons proxy, which
+// this harness 404s (standing in for a manager that has not fetched it),
+// falling back to the kind default the same way an unreachable image does.
+test('a <set>:<name> reference resolves through the console origin and reaches no other origin', async ({ page }) => {
   h = await startHarness({ icons: { 'pipelines/alert-triage': 'mdi:kubernetes' } })
   const requested: string[] = []
   page.on('request', (r) => requested.push(r.url()))
   await page.goto(`${h.url}/conversations`)
   const row = page.getByTestId(testid.row('pending-1'))
   await expect(row).toBeVisible({ timeout: 15_000 })
-  await expect(row.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline)
+  await expect(row.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
   const foreign = requested.filter((u) => !u.startsWith(h.url) && !u.startsWith('data:'))
   expect(foreign).toEqual([])
+  expect(requested.some((u) => u.startsWith(h.url + '/api/icons?ref='))).toBe(true)
 })

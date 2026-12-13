@@ -355,11 +355,30 @@ standalone entries, change.
   product marks, so it stays unchanged, matching the script's own
   css-missing/css-orphan-class rules staying clean. `go test ./...` in
   `channels/telegram` passes, and `icon-set-check.py` reports clean
-- [ ] 19.4 Update `model/icon.ts`'s `resolveOnce`: a `<set>:<name>` or
+- [x] 19.4 Update `model/icon.ts`'s `resolveOnce`: a `<set>:<name>` or
   `http(s)` reference now resolves to an `image` pointed at the manager's
   new `/state/icons?ref=` surface (via `configapi.go`'s proxy), never
   the third party directly. Verify by a unit test that the resolved `src`
-  never names a host outside the console's own origin
+  never names a host outside the console's own origin — both forms now
+  resolve to `/api/icons?ref=<encoded ref>`, the console's own origin,
+  dropping the browser-global `AGENTOPS_ICON_SERVICE` entirely (the fetch
+  moved server-side, so the browser has nothing left to configure).
+  `platform/console/icons.go`'s `handleIconProxy` is the proxy itself
+  (`GET /api/icons?ref=` → the manager's `GET /state/icons?ref=`, same
+  `?ref=` reasoning as the manager's own route — a URL reference's `//`
+  would otherwise be collapsed by path cleaning), registered in
+  `api.go`'s `Handler`, behind the same `a.auth` every other config read
+  sits behind. Verified: `model/icon.test.ts` (both forms resolve to the
+  console-origin proxy, never the third party), `platform/console`'s
+  `iconproxy_test.go` (the manager request's path/query/Authorization,
+  the body and Content-Type passed through verbatim, a missing `ref` is
+  400, the manager's 404 passes through, a URL reference's embedded
+  slashes reach the manager whole), and
+  `e2e/entity-icon.spec.ts` (real browser, `test:e2e`): a `<set>:<name>`
+  reference's request lands on the console's own origin at
+  `/api/icons?ref=`, never a third party, and the mock's 404 (standing
+  in for a manager that has not fetched it) falls back to the kind
+  default the same way an unreachable image already did
 
 ## 20. The manager-side icon fetch-and-store subsystem — backend-developer
 
