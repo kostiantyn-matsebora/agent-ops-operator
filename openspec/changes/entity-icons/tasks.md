@@ -223,12 +223,35 @@ passing unit suite does not count") — done directly, not dispatched:
   the Resolved capabilities card's bare `Runtime` text. Re-screenshotted
   after each fix, confirming the resolved icon now renders, in both looks
 - [x] 16.3 Extended `e2e-live/35-entity-icons.spec.ts` with the two new
-  cases (reference-column icons, Resolved-capabilities Runtime icon),
-  listed clean in both looks (`--list`, 10 tests total). Execution against
-  a live install is this round's own dispatch to `system-smoke.yml` /
-  the testing station, exactly as section 11.3 recorded for the original
-  round — nothing new here is decided by a cluster that this session's own
-  direct, screenshotted pass did not already prove by hand
+  cases (reference-column icons, Resolved-capabilities Runtime icon) and
+  ran both live, not `--list`. Target: a real k3d cluster, every bundle
+  enabled (kubernetes/home-assistant/prometheus/pulse/telegram, both an
+  observe/admin route and the admin MCP sub-routes, reaper on), a freshly
+  built `agentops-console:dev` deployed to it. Result: all 4 permutations
+  passed (`[classic]`/`[workspace]` × reference-columns/Runtime-icon,
+  628ms–3.0s each).
+
+  Real bugs found along the way, each confirmed fixed by re-running to
+  green:
+  - The new Runtime-icon test's own locator assumed `getByText('Runtime',
+    {exact: true})` always resolves to the `<dt>` itself. True in
+    workspace's bare `<dt>Runtime</dt>`. False in classic, whose
+    PatternFly `DescriptionListTerm` wraps the text one level deeper in
+    an inner span. Fixed to `ancestor-or-self::dt[1]/following-sibling::
+    *[1]`, which lands on the `<dt>` either way.
+  - The harness's `e2e-live/support/manager.ts` predated two unrelated
+    contract changes: `/signal/inbound` now answers 202 only, and
+    `/coordinate/invoke`'s caller identity needs the conversation's Name
+    for the HMAC token but its ID in the request body. Both broke every
+    coordinator fixture this suite arranges, not just this round's two
+    cases. Fixed there, in `support/kube.ts`, in `global-setup.ts`, and in
+    `28-mine-tree-inclusion.spec.ts`, whose one `invoke()` call site
+    needed the same ID.
+  - `support/consoleApi.ts`'s request client and `global-setup.ts`'s own
+    login call gained a small bounded retry on a transient dropped
+    `kubectl port-forward` stream — this sandbox's own documented
+    SPDY-timeout flakiness (`gotchas.md`). The retry fires only on a
+    network-level failure, never on an HTTP error status.
 
 ## 17. Documentation — this round
 

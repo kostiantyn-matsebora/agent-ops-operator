@@ -80,7 +80,12 @@ export function getSecretValue(secretName: string, key: string): string | undefi
 }
 
 interface ConversationObject {
-  metadata: { name: string; creationTimestamp: string }
+  // `uid` is the conversation's `ID` (terminology.md) — the only value
+  // `/coordinate/invoke` accepts as `conversation` (server.go's
+  // `conversationByID`, strictly by ID, never by the reusable display
+  // Name). A real Conversation CR already carries `metadata.uid`; the
+  // manager-forward branch below maps it from the wire record's own `id`.
+  metadata: { name: string; uid: string; creationTimestamp: string }
   spec: {
     coordinatorRef?: { name: string }
     causedBy?: { parent: string; entry: string }
@@ -107,10 +112,10 @@ export function listConversations(): ConversationObject[] {
     maxBuffer: 64 * 1024 * 1024,
   })
   const wire = JSON.parse(out) as {
-    items: { name: string; createdAt: string; spec: ConversationObject['spec']; status?: ConversationObject['status'] }[]
+    items: { name: string; id: string; createdAt: string; spec: ConversationObject['spec']; status?: ConversationObject['status'] }[]
   }
   return wire.items.map((w) => ({
-    metadata: { name: w.name, creationTimestamp: w.createdAt },
+    metadata: { name: w.name, uid: w.id, creationTimestamp: w.createdAt },
     spec: w.spec,
     status: w.status,
   }))
@@ -173,8 +178,18 @@ export function findConversationByTitle(title: string): ConversationObject | und
   return listConversations().find((c) => c.spec.title === title)
 }
 
-export function findMembersOf(parentName: string): ConversationObject[] {
-  return listConversations().filter((c) => c.spec.causedBy?.parent === parentName)
+/** Resolves a conversation's own `ID` from its display Name — a page
+ * renders only the Name, but `/coordinate/invoke`'s request body is
+ * resolved strictly by ID (manager.ts's `invoke` doc), so a spec reading a
+ * root's row off the DOM needs this to call it as that conversation. */
+export function findConversationByName(name: string): ConversationObject | undefined {
+  return listConversations().find((c) => c.metadata.name === name)
+}
+
+/** `causedBy.parent` is the parent conversation's `ID` (terminology.md), never
+ * its reusable display Name — pass `metadata.uid`, not `metadata.name`. */
+export function findMembersOf(parentID: string): ConversationObject[] {
+  return listConversations().filter((c) => c.spec.causedBy?.parent === parentID)
 }
 
 export function runCount(conv: ConversationObject): number {

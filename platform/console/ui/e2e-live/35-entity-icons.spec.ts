@@ -94,7 +94,17 @@ test("a kind table's reference columns draw the resolved icon, not plain text", 
 // drawing the runtime's own icon, unlike every other reference on the page.
 test("a detail's Resolved capabilities card draws the Runtime's own icon", async ({ page }) => {
   await page.goto(`/config/pipelines/${f.conversations.prefixTask.pipeline}`)
-  const runtimeRow = page.getByText('Runtime', { exact: true }).locator('xpath=following-sibling::*[1]')
+  // `ancestor-or-self::dt[1]`, not a fixed number of `..` steps: workspace's
+  // `<dt>Runtime</dt>` IS the matched element (its own parent is the `<dl>`),
+  // but classic's PatternFly `DescriptionListTerm` wraps the text in its own
+  // inner `<span class="pf-v6-c-description-list__text">`, which
+  // `getByText(exact: true)` resolves to instead of the `<dt>` (that span's
+  // parent IS the `<dt>`). One fixed `../following-sibling` either finds the
+  // `<dl>`'s sibling (wrong, in workspace) or the `<dt>`'s sibling (wrong, in
+  // classic) — walking up to the nearest `dt` ancestor-or-self first lands on
+  // the same element in both looks, so its following sibling is always the
+  // `<dd>`.
+  const runtimeRow = page.getByText('Runtime', { exact: true }).locator('xpath=ancestor-or-self::dt[1]/following-sibling::*[1]')
   await expect(runtimeRow.locator('svg path').first()).toBeVisible({ timeout: 20_000 })
 })
 
