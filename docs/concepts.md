@@ -785,7 +785,8 @@ one of four forms:
 | an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched and stored once by the manager, then served from that stored copy |
 | an emoji or text | `🔎` | the string itself |
 
-A browser never reaches a third party for either of the first two forms. See
+A browser never reaches a third party for either the second or the third
+form — a public icon set or a URL. See
 [security](security.md#threat-model) for the fetch's own bounds — the hosts it may
 reach, its size cap and its timeout.
 

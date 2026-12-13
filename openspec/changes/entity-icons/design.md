@@ -177,7 +177,8 @@ console's path. It runs in `ci.yml` and in `.github/tests/run.sh`.
 **Amended, 2026-12.** D-8's second supersession changes neither the three
 copies nor this one script. Only two things move:
 
-- The LIST grows, with every new product-mark and role-badge name.
+- The LIST grows, with every new product-mark name. A role badge carries no
+  name of its own, so it never adds one.
 - The DRAWING under each existing chart-object name changes.
 
 Generating the site block from the console set was considered and deferred.

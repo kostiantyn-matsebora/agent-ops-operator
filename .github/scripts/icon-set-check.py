@@ -63,8 +63,11 @@ NAME = r"[a-z][a-z0-9-]*"
 
 # ---- the spec page: the authoritative name list ---------------------------
 
-def markdown_tables(text: str) -> list[tuple[list[str], list[list[str]]]]:
-    """Every `| ... |` table in `text`, as (header cells, data rows)."""
+def markdown_tables(text: str) -> list[tuple[list[str], list[list[str]], int]]:
+    """Every `| ... |` table in `text`, as (header cells, data rows, the
+    line index right after the table's last row — so a caller needing
+    what follows ONE table never has to re-scan from the top of the
+    document for it)."""
     lines = text.splitlines()
     tables = []
     i = 0
@@ -77,7 +80,7 @@ def markdown_tables(text: str) -> list[tuple[list[str], list[list[str]]]]:
             while j < len(lines) and lines[j].strip().startswith("|"):
                 rows.append([c.strip() for c in lines[j].strip().strip("|").split("|")])
                 j += 1
-            tables.append((header, rows))
+            tables.append((header, rows, j))
             i = j
         else:
             i += 1
@@ -92,19 +95,20 @@ def load_spec(path: Path) -> tuple[set[str], dict[str, str]]:
     """(every closed-set name, {Kind: its default built-in name}) from the
     spec page's two tables — never hardcoded, this IS the authority."""
     text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
     tables = markdown_tables(text)
 
     names: set[str] = set()
     kind_defaults: dict[str, str] = {}
-    needs_fence = False
+    fence_from_line: int | None = None
 
-    for header, rows in tables:
+    for header, rows, end_line in tables:
         if header == ["Group", "Names"]:
             for row in rows:
                 cell_names = backticked(row[1])
                 names.update(cell_names)
                 if row[0] == "Chart object identities" and not cell_names:
-                    needs_fence = True
+                    fence_from_line = end_line
         elif header == ["Kind", "Default icon"]:
             for row in rows:
                 kind = backticked(row[0])[0]
@@ -112,8 +116,11 @@ def load_spec(path: Path) -> tuple[set[str], dict[str, str]]:
                 default_name = ref.split(":", 1)[1] if ":" in ref else ref
                 kind_defaults[kind] = default_name
 
-    if needs_fence:
-        fence = re.search(r"```\n(.*?)\n```", text, re.S)
+    if fence_from_line is not None:
+        # Scoped to AFTER this table's last row — an earlier, unrelated fence
+        # anywhere above it in the document must never be the one matched.
+        rest = "\n".join(lines[fence_from_line:])
+        fence = re.search(r"```\n(.*?)\n```", rest, re.S)
         if fence:
             names.update(re.findall(NAME, fence.group(1)))
 
@@ -167,14 +174,18 @@ GLYPH_URL = re.compile(
 PATH_D = re.compile(r"d=['\"]([^'\"]*)['\"]")
 
 
-def load_site_masks(path: Path) -> tuple[dict[str, str], set[str]]:
+def load_site_masks(path: Path) -> tuple[dict[str, str], set[str], set[str]]:
     """({name -> CSS mask path}, {every `.ao-icon-<name>` class the
-    stylesheet defines}). The second is wider than the first's keys: a class
-    with no `--ao-glyph` body still counts as DEFINED, for the orphan-class
-    check below — only a mask COMPARISON needs the path itself."""
+    stylesheet defines}, {a defined class whose `--ao-glyph` value GLYPH_URL
+    could not parse}). The second is wider than the first's keys: a class
+    with no `--ao-glyph` body at all still counts as DEFINED, for the
+    orphan-class check below — only a mask COMPARISON needs the path itself.
+    The third exists so a glyph this script merely failed to PARSE is never
+    reported the same way as a class that was never defined at all."""
     text = path.read_text(encoding="utf-8")
     masks: dict[str, str] = {}
     classes: set[str] = set()
+    unparsed: set[str] = set()
     for rule in CSS_RULE.finditer(text):
         selectors, body = rule.group(1), rule.group(2)
         names = [
@@ -185,14 +196,17 @@ def load_site_masks(path: Path) -> tuple[dict[str, str], set[str]]:
         if not names:
             continue
         classes.update(names)
+        if "--ao-glyph" not in body:
+            continue
         url = GLYPH_URL.search(body)
         if not url:
+            unparsed.update(names)
             continue
         raw = next(g for g in url.groups() if g is not None)
         mask = "".join(PATH_D.findall(raw))
         for name in names:
             masks[name] = mask
-    return masks, classes
+    return masks, classes, unparsed
 
 
 # ---- docs pages: every `{: .ao-icon-<name>}` kramdown attribute used -------
@@ -224,7 +238,7 @@ def check(spec: Path, console: Path, telegram: Path, css: Path, docs: list[Path]
     names, kind_defaults = load_spec(spec)
     console_icons = load_console(console)
     telegram_emoji = load_telegram(telegram)
-    site_masks, site_classes = load_site_masks(css)
+    site_masks, site_classes, site_unparsed = load_site_masks(css)
 
     for name in sorted(names):
         if name not in console_icons:
@@ -238,7 +252,16 @@ def check(spec: Path, console: Path, telegram: Path, css: Path, docs: list[Path]
 
     kind_names = set(kind_defaults.values())
     for name in sorted(kind_names):
-        if name not in site_masks:
+        if name in site_unparsed:
+            # The rule exists and declares a glyph, but this script's own
+            # GLYPH_URL regex could not read its url(...) form — never
+            # reported the same way as a kind the stylesheet never defines
+            # at all, which would send a maintainer looking for a rule that
+            # is actually already there.
+            yield "css-unparsed-glyph", (
+                f"{css.name}: .ao-icon-{name}'s --ao-glyph value could not be parsed"
+            ), None
+        elif name not in site_masks:
             # Absent entirely, not just differing — a kind the stylesheet
             # never defines at all used to pass this check silently.
             yield "css-missing", (

@@ -574,8 +574,9 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 Every chart-rendered `Pipeline`, `Coordinator`, `AgentCapability` and
 toolset carries an `icon:` value beside its `name:` — `pipelines.observe.icon`
 is one. Purely cosmetic: it changes nothing a reconciler decides, only what
-the console and the site draw. See [concepts](concepts.md#icons) for the
-full reference and the kind-default table.
+the console and the site draw. See
+[concepts](https://kostiantyn-matsebora.github.io/agent-ops-operator/concepts/#icons)
+for the full reference and the kind-default table.
 
 ### Icons
 
@@ -591,9 +592,10 @@ fetches that one, once per distinct reference, and stores the result.
 | `global.agentops.iconFetch.sizeCapBytes` | `262144` (256 KiB) | enforced while reading the response, not after |
 | `global.agentops.iconFetch.timeoutSeconds` | `5` | per attempt, redirects included |
 
-See [security](security.md#threat-model) crossing 8 for the SSRF floor and
-the sanitization this fetch always applies, whatever these values are set
-to.
+See
+[security](https://kostiantyn-matsebora.github.io/agent-ops-operator/security/#threat-model)
+crossing 8 for the SSRF floor and the sanitization this fetch always
+applies, whatever these values are set to.
 
 ### Who may reach what
 

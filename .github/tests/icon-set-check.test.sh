@@ -11,6 +11,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CHECK="$ROOT/.github/scripts/icon-set-check.py"
 
 tmp=$(mktemp -d)
+# `set -u` (lib.sh) turns one unbound-variable reference anywhere below into
+# an immediate exit, which would skip the plain `rm -rf "$tmp"` at the foot
+# of this file and leak the fixture directory — an EXIT trap runs regardless
+# of how the script ends.
+trap 'rm -rf "$tmp"' EXIT
 
 # A small, closed four-name set standing in for the real thirty-one: two kind
 # defaults (pipeline, agent-capability), one existing name, one generic name.
@@ -231,5 +236,4 @@ assert_not_contains "$out" "css-missing"
 assert_not_contains "$out" "mask-mismatch"
 write_fixtures "$PIPELINE_PATH" "$CAPABILITY_PATH"
 
-rm -rf "$tmp"
 summary

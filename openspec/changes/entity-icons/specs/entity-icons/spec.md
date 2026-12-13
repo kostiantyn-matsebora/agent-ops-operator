@@ -19,7 +19,7 @@ An icon SHALL be stated as a reference string in exactly one of four forms, for 
 
 A reference SHALL NOT exceed 256 characters. A reference of the first form SHALL need no network access.
 
-A browser or text surface SHALL NOT reach a third party for the second or third form. See "A non-`aops:` icon is fetched once, by the manager" below.
+A browser or text surface SHALL NOT reach a third party for the second or third form. See "A non-`aops:` icon is fetched once, by the manager, never by a browser" below.
 
 #### Scenario: Each form is a valid reference
 - **WHEN** an object declares `aops:kubernetes`, `mdi:kubernetes`, an `https` URL or an emoji as its icon
