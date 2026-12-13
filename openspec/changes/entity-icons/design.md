@@ -35,8 +35,10 @@ by screenshot.
 
 **Non-Goals:**
 
-- Icons for component and infrastructure classes (manager, pod, gateway,
-  sidecar, model). They are not domain entities and keep their glyphs.
+- Icons for a component or infrastructure node naming no single domain
+  object (manager, a shared runtime image, an external system). They keep
+  their class glyphs. **Amended, 2026-12:** one naming exactly one domain
+  object DOES wear it — see D-6's addendum.
 - `ConversationInput` and `ControlPlaneProbe`. No surface shows either.
 - A kind default on the wire. The manager never substitutes one.
 - Telegram drawing kind defaults. Its menu keeps showing a declared icon or
@@ -138,6 +140,26 @@ gains a check that the icon box fits each CRD kind's outline.
 glyphs are stroked. The graph already mixes them wherever a Pipeline declares
 an icon. The kind drawings are made with that in mind and checked by
 screenshot at graph scale.
+
+**Amended, 2026-12: a component/infrastructure node wears a domain icon
+too, when it names exactly one.**
+
+A component's `implements` already lists the Model-view ids it folds.
+`signal-adapter/alertmanager` implements `signaladapters/alertmanager`. A
+pod running it inherits the same id through its own component.
+
+| `implements` resolves to | Node draws |
+|---|---|
+| exactly one id with an icon in `topo.nodes` | that icon, in place of the class glyph |
+| zero, or two or more (a shared image) | the class glyph, unchanged |
+
+`graph/views/components.ts`'s `implementedIcon` does the lookup. It sets
+the node's `.icon`, and `Canvas.tsx`/`Panel.tsx` (both looks) draw it: the
+gate moves from `style.glyph` alone to `style.glyph && !node.icon`.
+
+No new lookup. The icon comes from the SAME `topo.nodes[].icon` the Model
+view already reads, cross-referenced by id. A Components/Infrastructure
+node and its Model-view counterpart never draw two different things.
 
 ### D-7. The built-in set is a closed list with three checked copies
 

@@ -30,7 +30,7 @@ The surfaces are at least these, in both looks:
 | Queues | each conversation and its Pipeline or Coordinator |
 | New conversation | each Pipeline and Coordinator offered |
 | Vocabulary | each Pipeline and Coordinator entry |
-| Topology | each node of a CRD kind, the panel, the class filters and the legend |
+| Topology | each node of a CRD kind, each Components/Infrastructure node naming exactly one domain object, the panel, the class filters and the legend |
 
 A surface added later that names an entity SHALL draw its icon by the same
 rule.
@@ -106,8 +106,10 @@ keep a separate per-kind glyph for a CRD kind.
 A node's outline SHALL stay what tells classes apart at a distance, and the
 icon SHALL stay inside the outline's clear area.
 
-Component and infrastructure classes are not domain entities. They SHALL keep
-their own glyphs.
+A component or infrastructure node naming no single domain object is not a
+domain entity. It SHALL keep its own glyph. **Amended, 2026-12:** one
+naming EXACTLY ONE SHALL wear that object's resolved icon instead, by the
+same resolution a CRD-kind node uses.
 
 #### Scenario: A node declares nothing
 
@@ -120,9 +122,16 @@ their own glyphs.
 - **WHEN** the Model view draws an MCPToolset declaring `icon: aops:terminal`
 - **THEN** the node's mark holds the `aops:terminal` icon inside its outline
 
-#### Scenario: A pod is not an entity
+#### Scenario: A pod runs one named domain object
 
-- **WHEN** the Infrastructure view draws a pod
+- **WHEN** the Infrastructure view draws a pod whose component implements
+  exactly one SignalAdapter
+- **THEN** it draws that SignalAdapter's resolved icon, not the pod's own
+  glyph
+
+#### Scenario: A pod runs no single domain object
+
+- **WHEN** the Infrastructure view draws the manager's own pod
 - **THEN** it draws the pod's own glyph, unchanged
 
 ### Requirement: An icon never carries meaning alone

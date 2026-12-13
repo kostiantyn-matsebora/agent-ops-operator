@@ -209,12 +209,15 @@ export function NodeMark({ node, at, selected, found, working, dim, badge, role,
           strokeWidth={selected ? 3.2 : node.health === 'bad' ? 2.6 : 1.3}
           strokeDasharray={node.detached ? '3 2' : undefined}
         />
-        {style.glyph ? (
+        {style.glyph && !node.icon ? (
           <path d={(role && ROLE_GLYPH[role]) || style.glyph} fill="none" stroke="var(--ao-text-subtle)" strokeWidth={0.9}
             strokeLinecap="round" strokeLinejoin="round" />
         ) : (
-          // A CRD-kind class carries no glyph: it always takes the icon-box
-          // path, declared icon or the kind's own default (`entity-icons` D-6).
+          // A CRD-kind class carries no glyph, so it always takes the icon-box
+          // path. A component/infrastructure class keeps its own glyph UNLESS
+          // it names exactly one domain object (`implementedIcon`), in which
+          // case that object's resolved icon wins instead (`entity-icons` D-6,
+          // amended: "wherever they name a domain object").
           <MarkIcon icon={node.icon} fallback={kindIcon(node.cls)} />
         )}
       </g>

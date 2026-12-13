@@ -78,8 +78,10 @@ export function Node({
   const style = styleFor(node.cls)
   // A CRD-kind class has no glyph of its own: it always wears its resolved
   // icon, declared or the kind's default (`entity-icons`). A component or
-  // infrastructure class keeps its plain name, its glyph being the mark's job.
-  const icon = style.glyph ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
+  // infrastructure class keeps its plain name UNLESS it names exactly one
+  // domain object, in which case that object's resolved icon (already on
+  // `node.icon`, `implementedIcon`) wears here too.
+  const icon = style.glyph && !node.icon ? undefined : resolveIcon(node.icon) ? node.icon : kindIcon(node.cls)
   const entityIcon = useEntityIcon()
   const rows: [string, ReactNode][] = [
     ['Health', node.health === 'none' ? 'reports none' : <span key="h" className={`wk-pill ${HEALTH_PILL[node.health]}`}>{node.health}</span>],

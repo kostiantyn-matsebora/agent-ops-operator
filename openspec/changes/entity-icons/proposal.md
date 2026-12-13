@@ -36,8 +36,11 @@ by one rule.
   drawing surface carries in full.
 - **The graph's per-kind glyph table is retired for CRD kinds.** A graph node
   of a CRD kind draws its resolved icon through the same resolver as every
-  other surface. Component and infrastructure classes (manager, pod, gateway)
-  are not domain entities and keep their glyphs.
+  other surface. A component or infrastructure node (manager, pod, gateway)
+  keeps its class glyph only when it names no single domain object.
+  **Amended, 2026-12:** one that names EXACTLY ONE — a signal-adapter pod
+  running a named `SignalAdapter`, an MCP server backing a named `MCPConfig`
+  — wears that object's resolved icon instead, same box as a CRD-kind node.
 - **The console draws the icon wherever it names an object or a kind**, in
   both looks: navigation, Configuration, reference chips and crumbs, the
   conversation list and thread, signal cards and Signal routing, Overview,

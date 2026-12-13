@@ -7,17 +7,15 @@ import { BUILTIN_ICONS } from '../icons/builtin'
 import { NodePanel } from './Panel'
 import type { ViewNode } from './types'
 
-// `NodePanel`'s own icon-resolution guard (`entity-icons` D-6): a CRD-kind
-// class (Model view, no `glyph` in `NODE_STYLES`) always wears its resolved
-// icon through this box. A component or infrastructure class — EVERY class
-// `componentsView`/`infrastructureView` ever produce — keeps `glyph` set
-// (`graph/shapes.tsx`'s `NODE_STYLES`), so this same code deliberately never
-// draws one there (`entity-icons`' own Non-Goals: "Icons for component and
-// infrastructure classes… are not domain entities and keep their glyphs").
-// `graph/contract.tsx`'s own test proves this end-to-end against the real
-// Components/Infrastructure views; this one pins the exact guard so a change
-// to it fails here first, whether or not a future Components/Infrastructure
-// node ever starts carrying a `node.icon` value (none does today).
+// `NodePanel`'s own icon-resolution guard (`entity-icons` D-6, amended
+// 2026-12): a CRD-kind class (Model view, no `glyph` in `NODE_STYLES`)
+// always wears its resolved icon through this box. A component or
+// infrastructure class (`graph/shapes.tsx`'s `NODE_STYLES`) keeps its own
+// `glyph` ONLY while the node carries no `.icon` — `componentNode`/the pod
+// builder set one whenever the component names exactly one domain object
+// (`implementedIcon`), and that wins instead. `graph/contract.tsx`'s own
+// test proves this end-to-end against the real Components/Infrastructure
+// views and their fixture topology; this one pins the branch itself.
 
 function node(over: Partial<ViewNode> = {}): ViewNode {
   return { id: 'n', cls: 'signaladapters', name: 'alertmanager', health: 'ok', facts: [], ...over }
@@ -56,19 +54,25 @@ describe('NodePanel', () => {
     expect(document.querySelector('svg[viewBox="0 0 24 24"] path')?.getAttribute('d')).toBe(BUILTIN_ICONS['signal-adapter'])
   })
 
-  it('never draws a resolved icon for a component-class node, even one carrying its own `icon`', () => {
-    // `componentNode()` never sets `.icon` today (confirmed in `components.ts`
-    // — a gap tracked structurally, out of this test's lane), but the guard
-    // itself must hold even if it someday did: `signal-adapter`'s own class
-    // glyph wins regardless.
-    panel(node({ cls: 'signal-adapter', icon: 'aops:kubernetes' }))
+  it('keeps a component-class node’s own glyph when it carries no resolved icon', () => {
+    panel(node({ cls: 'signal-adapter', icon: undefined }))
     expect(screen.getByTestId('node-panel')).toHaveTextContent('alertmanager')
     expect(document.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
   })
 
-  it('never draws a resolved icon for an infrastructure-class node either', () => {
-    panel(node({ cls: 'pod', icon: 'aops:kubernetes' }))
+  it('draws the resolved icon instead, when a component-class node carries one', () => {
+    panel(node({ cls: 'signal-adapter', icon: 'aops:kubernetes' }))
+    expect(document.querySelector('svg[viewBox="0 0 24 24"] path')?.getAttribute('d')).toBe(BUILTIN_ICONS.kubernetes)
+  })
+
+  it('keeps an infrastructure-class node’s own glyph when it carries no resolved icon', () => {
+    panel(node({ cls: 'pod', icon: undefined }))
     expect(document.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
+  })
+
+  it('draws the resolved icon instead, when an infrastructure-class node carries one', () => {
+    panel(node({ cls: 'pod', icon: 'aops:kubernetes' }))
+    expect(document.querySelector('svg[viewBox="0 0 24 24"] path')?.getAttribute('d')).toBe(BUILTIN_ICONS.kubernetes)
   })
 
   // PR #596 review, round 2: the node's own mark correctly keeps its class

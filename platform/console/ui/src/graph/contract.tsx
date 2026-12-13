@@ -364,24 +364,38 @@ export function graphContract(Graph: ComponentType<GraphProps>) {
       }
     })
 
-    // `entity-icons`'s own Non-Goals: "Icons for component and infrastructure
-    // classes (manager, pod, gateway, sidecar, model). They are not domain
-    // entities and keep their glyphs." Components/Infrastructure nodes are
-    // never a CRD-kind class, so `Panel.tsx`'s `style.glyph ? undefined : …`
-    // guard always takes the glyph branch there, end to end — confirmed, not
-    // a gap, by contrast with the SAME adapter's Model-view node two rows up
-    // (`signaladapters/alertmanager`), which DOES draw `aops:signal-adapter`.
-    it('never resolves a per-object icon for a Components- or Infrastructure-view node, unlike its Model-view counterpart', async () => {
+    // `entity-icons`'s Non-Goals were amended, 2026-12: a component or
+    // infrastructure node that NAMES exactly one domain object (its
+    // `implements`, resolved against the Model view's own icons) now wears
+    // THAT object's resolved icon, same box as a CRD-kind node — only a node
+    // naming none or several keeps its plain class glyph (D-6, amended).
+    it('resolves the one domain object a Components- or Infrastructure-view node implements, same icon as its Model-view counterpart', async () => {
       draw()
       await view('Components')
       await userEvent.click(node('signal-adapter/alertmanager'))
       const components = screen.getByTestId('node-panel')
       expect(components).toHaveTextContent('alertmanager')
+      // `signal-adapter/alertmanager` implements exactly `signaladapters/alertmanager`
+      // (`test-fixtures/topology.ts`), which two rows up draws `aops:signal-adapter` —
+      // the SAME path, confirming one resolver serves every view.
+      expect(components.querySelector('svg[viewBox="0 0 24 24"] path')?.getAttribute('d'))
+        .toBe(BUILTIN_ICONS['signal-adapter'])
+      await view('Infrastructure')
+      await userEvent.click(node('pods/agentops-signal-alertmanager-6b7d'))
+      const pod = screen.getByTestId('node-panel')
+      expect(pod).toHaveTextContent('agentops-signal-alertmanager-6b7d')
+      expect(pod.querySelector('svg[viewBox="0 0 24 24"] path')?.getAttribute('d')).toBe(BUILTIN_ICONS['signal-adapter'])
+    })
+
+    it('keeps the plain class glyph for a component/infrastructure node implementing no single domain object', async () => {
+      draw()
+      await view('Components')
+      await userEvent.click(node('manager/manager'))
+      const components = screen.getByTestId('node-panel')
+      expect(components).toHaveTextContent('manager')
       // No `viewBox="0 0 24 24"` mark — the signature every entity icon
       // draws with (never the status Label's own `0 0 32 32` icon, which is
-      // unrelated and stays). `Panel.test.tsx` pins the exact guard this
-      // end-to-end check rests on: `kindIcon('signal-adapter')` has no entry
-      // today, so this check alone would not expose a regressed guard.
+      // unrelated and stays).
       expect(components.querySelector('svg[viewBox="0 0 24 24"]')).toBeNull()
       await view('Infrastructure')
       await userEvent.click(node('pods/agentops-manager-7c9d'))
