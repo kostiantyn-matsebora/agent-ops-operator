@@ -41,12 +41,15 @@ which indents EVERY line uniformly — the pattern `agentops.runtimeReadRules`
 - apiGroups: ["agentops.dev"]
   resources: ["agentprofiles", "mcpconfigs", "channels", "signalsources", "signals", "agentruntimes", "channeladapters", "signaladapters", "pipelines", "agentcapabilities", "coordinators", "controlplaneprobes"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
-# MCPToolset is read-only to the manager: no status to write, nothing owned.
+# MCPToolset's own wiring is read-only to the manager: its patterns are
+# opaque strings handed to the runtime, nothing here resolves them. Its
+# status subresource is writable below, same as every other icon-bearing
+# kind, for the one condition D-11's icon fetch adds.
 - apiGroups: ["agentops.dev"]
   resources: ["mcptoolsets"]
   verbs: ["get", "list", "watch"]
 - apiGroups: ["agentops.dev"]
-  resources: ["agentprofiles/status", "mcpconfigs/status", "channels/status", "signalsources/status", "signals/status", "agentruntimes/status", "channeladapters/status", "signaladapters/status", "pipelines/status", "agentcapabilities/status", "coordinators/status"]
+  resources: ["agentprofiles/status", "mcpconfigs/status", "channels/status", "signalsources/status", "signals/status", "agentruntimes/status", "channeladapters/status", "signaladapters/status", "pipelines/status", "agentcapabilities/status", "coordinators/status", "mcptoolsets/status"]
   verbs: ["get", "update", "patch"]
 # ChannelAdapter reconciler: owns adapter workloads. It creates no
 # ServiceAccount — every adapter identity is a chart-rendered reference
