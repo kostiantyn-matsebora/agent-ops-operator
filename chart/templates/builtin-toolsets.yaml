@@ -12,12 +12,15 @@ so they ship by default and double as live documentation
 */ -}}
 {{- if .Values.global.builtinToolsets.enabled }}
 {{- $bt := .Values.global.builtinToolsets }}
-{{- /* Judged by what each toolset actually grants (entity-icons D-8): Read/
-Grep/Glob is the observing bucket, Bash is the shell/terminal bucket,
-Edit/Write mutates so it is the acting bucket, WebSearch is the search
-bucket, and the aops coordination wildcard falls to the generic "any other
-toolset" default. */ -}}
-{{- $icons := dict "observe" "aops:observe" "shell" "aops:terminal" "edit" "aops:operate" "websearch" "aops:search" "coordinate" "aops:tools" }}
+{{- /* Each toolset's own shipped identity (entity-icons D-8), matching the
+explicit `icon:` values.yaml already declares for observe/edit — an
+explicit empty override must still render THIS toolset's own default,
+never a generic role icon shared with nothing in particular. shell/
+websearch/coordinate carry no explicit values.yaml override, so their
+fallback IS their shipped default: Bash is the shell/terminal bucket,
+WebSearch is the search bucket, and the aops coordination wildcard falls
+to the generic "any other toolset" default. */ -}}
+{{- $icons := dict "observe" "aops:agentops-observe" "shell" "aops:terminal" "edit" "aops:agentops-edit" "websearch" "aops:search" "coordinate" "aops:tools" }}
 {{- range $key := (list "observe" "shell" "edit" "websearch" "coordinate") }}
 {{- $ts := index $bt $key }}
 {{- if $ts.tools }}

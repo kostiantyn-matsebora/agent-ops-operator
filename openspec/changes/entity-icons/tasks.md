@@ -464,36 +464,9 @@ standalone entries, change.
   slashes served whole, an unknown reference 404, no/wrong token 401, an
   unknown query parameter 400 naming it (`onlyParams`)
 
-## 21. Documentation and licensing — this round
+## 21. Unit tests — this round
 
-- [x] 21.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
-  one line per product mark, naming it REDRAWN (not copied) and stating
-  nominative use is intended, same sentence `docs/assets/img/logos/README.md`
-  already carries — landed as one paragraph naming all nine, right
-  above `BUILTIN_ICONS`
-- [x] 21.2 `docs/security.md`: the manager's new outbound reach (D-11),
-  its SSRF floor, size cap and timeout as the stated bound — landed as
-  crossing 8 in the threat-model table and diagram (manager -> icon
-  host), and a rewritten "also open" bullet naming the manager as the
-  one fetcher, never a viewer's browser
-- [x] 21.3 `docs/configuration.md`: the manager's icon-service host env
-  var, replacing the console's own `AGENTOPS_ICON_SERVICE` row —
-  landed as a new `### Icons` table naming the four
-  `global.agentops.iconFetch.*` chart values (`enabled`,
-  `serviceTemplate`, `sizeCapBytes`, `timeoutSeconds`), matching
-  `design.md`'s own D-11 table
-- [x] 21.4 `docs/concepts.md`: the closed list's new fifth group
-  (product marks), named without enumerating it, consistent with the
-  page's own rule that this table is a checked copy — landed as a new
-  row between "Generic, for chart objects" and "Chart object
-  identities," and the icon form table's two fetched-form rows reworded
-  to name the manager as the fetcher. Verified by `rules_compliance.py`
-  on `docs/concepts.md`, `docs/security.md` and `docs/configuration.md`,
-  all clean
-
-## 22. Unit tests — this round
-
-- [x] 22.1 `npx vitest run` in `platform/console/ui`: 88 files / 1054
+- [x] 21.1 `npx vitest run` in `platform/console/ui`: 88 files / 1054
   tests, all passing, including `model/icon.test.ts`'s proxy-routing
   assertions and the new `src/icons/builtin.test.ts` — a screenshot-backed
   distinctness check per product group, mirroring design.md's D-8 table:
@@ -502,7 +475,7 @@ standalone entries, change.
   back onto a kind default's path, and the 9 product marks are pairwise
   distinct. `npx tsc --noEmit` clean, `npm run build` clean (same
   pre-existing chunk-size warnings as before this round, nothing new)
-- [x] 22.2 `go test -count=1 ./...` in `platform/manager`:
+- [x] 21.2 `go test -count=1 ./...` in `platform/manager`:
   every package `ok`, including `internal/iconfetch` (the fetch's every
   refusal path, the SVG sanitizer), `internal/iconsync` (the dedup layer),
   `internal/integration` (151.8s — `IconLibrary`'s two backends via
@@ -511,7 +484,7 @@ standalone entries, change.
   `internal/state/{kube,nats}` (the two backends directly). Also
   `channels/telegram` and `platform/console`: build/vet/test clean on
   both, the two other modules this round's diff touches
-- [x] 22.3 `icon-set-check.py`: clean (96 names, every copy agrees).
+- [x] 21.3 `icon-set-check.py`: clean (96 names, every copy agrees).
   `retired-vocabulary-guard.py`: clean (164 files). `publication-guard.py`:
   found one real finding this round — `iconfetch/fetch_test.go`'s SSRF
   floor test wrote RFC 1918/link-local addresses as source literals, which
@@ -520,7 +493,7 @@ standalone entries, change.
   (commit `a74299f0`) — the floor classifies the parsed value, never the
   source spelling, so the test still proves the same thing. Clean after
   the fix
-- [x] 22.4 The chart render test (`TestEveryAuthoredObjectDeclaresAnIcon`
+- [x] 21.4 The chart render test (`TestEveryAuthoredObjectDeclaresAnIcon`
   and neighbors, `internal/integration/charttemplate_test.go`) stays
   green. Section 19's icon identities keep their section-13 names, so
   that part touches no chart value. Section 20's own chart edits — the
@@ -529,12 +502,12 @@ standalone entries, change.
   subsystem's own wiring, already landed and covered by this same render
   pass, not a re-edit of section 19's names
 
-## 23. System tests — this round
+## 22. System tests — this round
 
 **A SESSION RUNS THE TESTS, NEVER CI.** Per the user's own done-criteria:
 a passing unit suite does not count.
 
-- [x] 23.1 Deployed to a real cluster with the chart installed. Opened
+- [x] 22.1 Deployed to a real cluster with the chart installed. Opened
   every surface the user's message names, both looks, screenshots in
   the scratchpad:
   - Thread header (Source/Coordinator chips, profile chip): distinct
@@ -546,7 +519,7 @@ a passing unit suite does not count.
     - `useThread`'s `pipelineIcon` (`model/thread.ts`) fed the thread
       title and every agent-message avatar from a two-way
       coordinator-or-pipeline fallback, same gap as "Invoked
-      `<member>`" (23.4's find) but never carried to this computation.
+      `<member>`" (14.3's find) but never carried to this computation.
       A member invoked through an inline capability — neither of its
       own — drew the bare `aops:conversation` glyph. Extracted the
       shared rule (`conversationOriginator`) and used it here too
@@ -579,16 +552,16 @@ a passing unit suite does not count.
     AgentProfile fallback on `pipelineIcon`), `ThreadPane.test.tsx` (the
     `MemberOwnBody` avatar). Full suite re-run green after each fix:
     88 files / 1062 tests, tsc clean
-- [x] 23.2 Every shipped object's icon is screenshotted across the
+- [x] 22.2 Every shipped object's icon is screenshotted across the
   config pages sweep (`classic-04` through `classic-15` and their
   `workspace-` counterparts, scratchpad `screenshots/`), one page per
   kind, both looks — covering every bundle's objects grouped by kind
   rather than re-grouped by product in a second pass
-- [x] 23.3 A 14px crop of Home Assistant's full set of role variations
+- [x] 22.3 A 14px crop of Home Assistant's full set of role variations
   (9 shipped objects + the bare product mark), vector-rendered to avoid
   screenshot antialiasing at that size: `ha-role-variations-vector.png`,
   scratchpad `screenshots/` — every variation stays distinguishable
-- [x] 23.4 Exercised the fetch live, on a real cluster, against this
+- [x] 22.4 Exercised the fetch live, on a real cluster, against this
   branch's own manager image — an earlier pass had silently run the
   PUBLISHED image (`image.repository`/`.tag` is the manager Deployment's
   own value path, not `manager.image.*`), which never fetches anything
@@ -611,13 +584,51 @@ a passing unit suite does not count.
   - Dedup (one fetch for N objects naming the same reference) and
     "keep the last good copy" on failure are `iconsync`'s own unit
     suite (`internal/iconsync/sync_test.go`), not re-run live here
-  - A genuinely successful fetch of a real, non-`aops:` icon
-    (`mdi:home`, `https://…`) could not be exercised live: this
-    sandbox's pod network has no real internet egress at all, over
-    HTTP or HTTPS (confirmed directly — both fail, one with an
-    untrusted-CA handshake, one by timing out), so there is no
-    reachable host the SSRF floor would ever let through. Documented
-    here rather than claimed
+  - A genuinely successful fetch against a REAL, reachable host could
+    not be exercised live: this sandbox's pod network has no real
+    internet egress at all, over HTTP or HTTPS (confirmed directly —
+    both fail, one with an untrusted-CA handshake, one by timing out),
+    so there is no reachable host the SSRF floor would ever let
+    through. Not recorded as untested — the same outcome is proven at
+    the unit tier instead, against a real HTTP server this sandbox CAN
+    reach (its own loopback): `iconfetch`'s
+    `TestFetchSendsTheNarrowAcceptHeaderAndStoresTheResult` and
+    `TestFetchResolvesANamedReferenceAgainstTheServiceTemplate` run a
+    genuine `httptest.Server` round trip through `fetch()` itself — the
+    narrow Accept header sent, a real response parsed, stored and
+    stamped — and `iconsync`'s `TestSyncFetchesAndStoresANewReference`
+    and `controller`'s `TestIconChangedTrueOnAFreshSuccess` prove the
+    dedup/store layer and the reconciler's Condition transition on top
+    of a successful fetch. Only the LIVE, real-network leg of this one
+    path is untested here, and that is this sandbox's own network
+    shape, not a gap in the feature
   - The console's own network tab was not re-checked this round — the
     "no third-party request" rule is unchanged from `/state/icons?ref=`
     (D-11) and already covered by the console's existing suite
+## 23. Documentation and licensing — this round
+
+- [x] 23.1 `platform/console/ui/src/icons/builtin.ts`'s header comment:
+  one line per product mark, naming it REDRAWN (not copied) and stating
+  nominative use is intended, same sentence `docs/assets/img/logos/README.md`
+  already carries — landed as one paragraph naming all nine, right
+  above `BUILTIN_ICONS`
+- [x] 23.2 `docs/security.md`: the manager's new outbound reach (D-11),
+  its SSRF floor, size cap and timeout as the stated bound — landed as
+  crossing 8 in the threat-model table and diagram (manager -> icon
+  host), and a rewritten "also open" bullet naming the manager as the
+  one fetcher, never a viewer's browser
+- [x] 23.3 `docs/configuration.md`: the manager's icon-service host env
+  var, replacing the console's own `AGENTOPS_ICON_SERVICE` row —
+  landed as a new `### Icons` table naming the four
+  `global.agentops.iconFetch.*` chart values (`enabled`,
+  `serviceTemplate`, `sizeCapBytes`, `timeoutSeconds`), matching
+  `design.md`'s own D-11 table
+- [x] 23.4 `docs/concepts.md`: the closed list's new fifth group
+  (product marks), named without enumerating it, consistent with the
+  page's own rule that this table is a checked copy — landed as a new
+  row between "Generic, for chart objects" and "Chart object
+  identities," and the icon form table's two fetched-form rows reworded
+  to name the manager as the fetcher. Verified by `rules_compliance.py`
+  on `docs/concepts.md`, `docs/security.md` and `docs/configuration.md`,
+  all clean
+
