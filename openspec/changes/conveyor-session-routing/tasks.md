@@ -9,11 +9,12 @@
 
 ## 2. The decisions — deployment-engineer
 
-- [ ] 2.1 Add the `command` decision to `.github/scripts/conveyor.py`. Facts: command word, actor permission, loop state, binding, context, form (label or comment). Answers: refuse, ignore, deliver, fall back, nothing.
+- [ ] 2.1 Add the `command` decision to `.github/scripts/conveyor.py`, extending the one function that already answers `fire` and `gate`, so a label and a comment command share it. Facts: command word, actor permission, loop state, binding, context, form (label or comment). Answers: refuse, ignore, deliver, fall back, nothing.
 - [ ] 2.2 Add the testing-loop machine: states `running`, `waiting`, `capped`, `stopped`, `passed`, and the events for the four test commands. Keep the issue's `station:testing` pointer.
 - [ ] 2.3 Make keep-going per loop and add the reply naming the new command when the old label hits a capped testing station.
 - [ ] 2.4 Add the echo rules of D-7 as facts: sender is the bot, author is the bot, label consumed.
 - [ ] 2.5 Add the binding facts: station, id, age, gone. Add the delivery-or-fallback answer.
+- [ ] 2.6 Define the named constant `SESSION_AGE_BOUND` in `conveyor.py`, one value per station, with the spec's provisional defaults. Replace them with the result of 1.2.
 
 ## 3. The binding and the delivery — deployment-engineer
 

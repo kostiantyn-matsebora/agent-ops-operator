@@ -81,6 +81,15 @@ Delivery SHALL be authorized exactly as the command is. A command that would be 
 - **WHEN** a message is built for a session
 - **THEN** it contains no token, key or secret value
 
+### Requirement: One decision function answers fire, gate and deliver
+
+The choice between delivering to a live session, starting a new one and falling back SHALL be made by the `command` decision in `conveyor.py`. That is the module that already answers `fire` and `gate`. No workflow SHALL decide it.
+
+#### Scenario: A workflow needs the answer
+
+- **WHEN** a workflow must choose between delivery, a new session and the fallback
+- **THEN** it asks `conveyor.py` for the `command` decision and does what it answers
+
 ### Requirement: Liveness is read, and a gone session is never assumed alive
 
 Liveness SHALL be read only from the delivery attempt's own answer, and no probe SHALL precede it. A session whose liveness cannot be determined SHALL be treated as gone.

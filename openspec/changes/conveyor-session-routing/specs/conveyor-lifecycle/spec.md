@@ -1,3 +1,7 @@
+## Purpose
+
+How a conveyor loop is bounded, extended and routed. It owns each loop's round bound, its extending label, and the rule that one decision function answers every start, gate and delivery.
+
 ## ADDED Requirements
 
 ### Requirement: A command or label that needs a model reaches the live session first

@@ -57,6 +57,19 @@ The stage SHALL be one of these.
 | waiting on a person | an answer is owed |
 | passed, capped or stopped | the phase has ended, and how |
 
+Each stage maps to exactly one label. The label is coarser than the stage.
+
+| Stage | Label |
+|---|---|
+| queued | `testloop:running` |
+| running tiers | `testloop:running` |
+| writing tests | `testloop:running` |
+| fixing | `testloop:running` |
+| waiting on a person | `testloop:waiting` |
+| passed | `testloop:passed` |
+| capped | `testloop:capped` |
+| stopped | `testloop:stopped` |
+
 The summary SHALL name the head it judged. It SHALL say the head is stale once a later head exists.
 
 The state SHALL change on the pull request when the phase changes, and SHALL NOT lag the issue's label.

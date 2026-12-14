@@ -59,7 +59,7 @@ The fire already leaves one comment per station on the issue. That comment becom
 The step runs `claude -p "$message" --cloud "$id" --output-format json`. It reads `{ok, session_id, error}`.
 
 - The credential is a repository secret read by that step alone. No model step, no step running pull-request code, and no job that checks out the head sees it.
-- **The credential's name is `CONVEYOR_CLOUD_TOKEN`, as the spec states. Its form is not settled.** `claude auth login` is interactive and the platform names account credentials. Whether a long-lived token authenticates `--cloud` is the first task, as a spike, before anything is built on it.
+- **The credential's name is `CONVEYOR_CLOUD_TOKEN`, as the spec states. Its form is not settled, and the spec marks the form provisional too.** `claude auth login` is interactive and the platform names account credentials. Whether a long-lived token authenticates `--cloud` is the first task, as a spike, before anything is built on it.
 - If the spike shows CI cannot authenticate, delivery is not buildable as designed. The fallback path (D-6) becomes the only path and this change shrinks to the testing commands and the comment grammar. That is stated now so it is not discovered late.
 
 ### D-3. Liveness is the delivery's own answer
