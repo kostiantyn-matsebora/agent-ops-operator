@@ -11,6 +11,7 @@ import {
   PROBLEM_SOURCE, healthTone, sinceAge, useMetricsBackend, useOverviewPage,
 } from '../../../model/overview'
 import { PlainText } from '../components/Text'
+import { EntityIcon, EntityName } from '../components/Entity'
 import type { Overview, Problem, StreamHealth } from '../../../api/types'
 
 export function OverviewPage() {
@@ -211,7 +212,7 @@ export function OverviewPage() {
                       <Td dataLabel="Kind">{a.kind}</Td>
                       <Td dataLabel="Name">
                         <Link to={`/config/${a.kind}/${a.name}`}>
-                          <PlainText>{a.name}</PlainText>
+                          <EntityName kind={a.kind} name={a.name} />
                         </Link>
                       </Td>
                       <Td dataLabel="Image">
@@ -371,7 +372,10 @@ export function ProblemsCard({ problems }: Readonly<{ problems: Problem[] }>) {
                       <PlainText>{p.name}</PlainText>
                     ) : (
                       <Link to={`/config/${p.kind}/${p.name}`}>
-                        <PlainText>{`${p.kind}/${p.name}`}</PlainText>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <EntityIcon kind={p.kind} name={p.name} />
+                          <PlainText>{`${p.kind}/${p.name}`}</PlainText>
+                        </span>
                       </Link>
                     )}
                   </Td>

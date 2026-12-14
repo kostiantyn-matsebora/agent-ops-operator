@@ -27,6 +27,8 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -323,6 +325,23 @@ func main() {
 		os.Exit(1)
 	}
 
+	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
+	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
+	// every reference then stays on its kind default, with no outbound
+	// reach at all.
+	var iconSync *iconsync.Syncer
+	if envBool("ICON_FETCH_ENABLED") {
+		timeout := envSeconds("ICON_FETCH_TIMEOUT_SECONDS")
+		if timeout == 0 {
+			timeout = iconfetch.DefaultTimeout
+		}
+		iconSync = iconsync.New(stores.Icons, iconfetch.Config{
+			ServiceTemplate: env("ICON_FETCH_SERVICE_TEMPLATE", iconfetch.DefaultServiceTemplate),
+			SizeCap:         int64(envInt("ICON_FETCH_SIZE_CAP_BYTES", int(iconfetch.DefaultSizeCap))),
+			Timeout:         timeout,
+		})
+	}
+
 	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
 	// owns their Deployments (zero-RBAC SA, derived contract token, projected
 	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
@@ -334,6 +353,7 @@ func main() {
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
@@ -342,6 +362,7 @@ func main() {
 		Client:       mgr.GetClient(),
 		Registry:     registry,
 		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
 		os.Exit(1)
@@ -360,6 +381,7 @@ func main() {
 		// value, equal to POD_NAMESPACE in a single-namespace release. Channel
 		// adapters get no such field — they carry no runtime-pod concern.
 		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signaladapter controller")
 		os.Exit(1)
@@ -370,6 +392,7 @@ func main() {
 		Cooldowns:    stores.Cooldowns,
 		Receipts:     stores.Receipts,
 		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
@@ -383,6 +406,7 @@ func main() {
 		// placement rule), so it renders in CONVERSATIONS even though the
 		// Pipeline naming it is control-plane wiring.
 		ConversationsNamespace: namespaces.Conversations,
+		IconSync:               iconSync,
 	}).SetupWithManager(mgr))
 
 	// AgentCapability: validation-only, exactly like Pipeline's own inline
@@ -391,6 +415,11 @@ func main() {
 	exitOnSetupError("agentcapability controller", (&controller.AgentCapabilityReconciler{
 		Client: mgr.GetClient(),
 	}).SetupWithManager(mgr))
+
+	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
+	// otherwise, so one small icon-only reconciler each, sharing iconSync
+	// with every kind above for cross-kind fetch dedup.
+	exitOnSetupError("icon-sync controllers", controller.SetupIconSyncControllers(mgr, iconSync))
 
 	maxActive, deprecatedCap := maxActiveConversations()
 	if deprecatedCap {
@@ -538,8 +567,9 @@ func main() {
 	// its own root to resolve a workspace claim) — the one copy router.Runtime
 	// above already reuses rather than building its own.
 	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
-		Client:  mgr.GetClient(),
-		Runtime: reconciler.Runtime,
+		Client:   mgr.GetClient(),
+		Runtime:  reconciler.Runtime,
+		IconSync: iconSync,
 	}).SetupWithManager(mgr))
 
 	// With no owner reference for the garbage collector to follow, a runtime
@@ -605,6 +635,7 @@ func main() {
 		Runs:          stores.Runs,
 		Blobs:         stores.Blobs,
 		Signals:       stores.Signals,
+		Icons:         stores.Icons,
 		AdapterState:  stores.AdapterState,
 		Namespaces:    namespaces,
 		Addr:          env("API_ADDR", ":8080"),

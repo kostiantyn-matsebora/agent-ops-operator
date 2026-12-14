@@ -1,6 +1,7 @@
 ---
 title: Conversation
 permalink: /crds/conversation/
+kind: conversation
 description: >-
   Every spec field of the Conversation kind — one incident or task, an agent
   session, a serial input queue and a thread per bound channel.

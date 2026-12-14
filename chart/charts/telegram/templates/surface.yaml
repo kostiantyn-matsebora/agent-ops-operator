@@ -48,6 +48,13 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `surface.channelIcon` in values.yaml, its OWN key so
+  # an override here can never collapse onto the chat SignalSource's icon
+  # below. Unconditional with its own fallback, so an explicit empty
+  # override still renders this object's own shipped default — distinct,
+  # never shared with anything else this bundle ships — never the Channel
+  # kind default (entity-icons D-8).
+  icon: {{ $s.channelIcon | default "aops:telegram-channel" | quote }}
   # names the ChannelAdapter serving this surface; that adapter's
   # implementation is what defines and validates `config` below
   adapter: {{ .Values.channelAdapter.name }}
@@ -81,6 +88,13 @@ metadata:
     app.kubernetes.io/name: agentops-telegram
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `surface.sourceIcon` in values.yaml, its OWN key so
+  # an override here can never collapse onto the Channel's icon above.
+  # Unconditional with its own fallback, so an explicit empty override
+  # still renders this object's own shipped default — distinct, never
+  # shared with anything else this bundle ships — never the SignalSource
+  # kind default (entity-icons D-8).
+  icon: {{ $s.sourceIcon | default "aops:telegram-source" | quote }}
   adapter: {{ .Values.signalAdapter.name }}
   # No credentialsSecretRef: signal-telegram never contacts Telegram.
   config:

@@ -34,6 +34,12 @@ func TestSignalCardIsStructured(t *testing.T) {
 		t.Errorf("the route is not stated plainly:\n%s", got)
 	}
 
+	// The title is plain markdown now — the emoji prefix is a UI-drawn entity
+	// icon, not text the manager composes (entity-icons).
+	if strings.Contains(got, "📣") {
+		t.Errorf("the title must not carry a hard-coded emoji prefix:\n%s", got)
+	}
+
 	// LABELS ARE A TABLE, one row each — not a run of k=v on one line.
 	if !strings.Contains(got, "| label | value |") {
 		t.Errorf("labels are not a table:\n%s", got)

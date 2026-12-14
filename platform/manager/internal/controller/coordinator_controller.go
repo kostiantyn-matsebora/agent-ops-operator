@@ -14,6 +14,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -42,6 +43,18 @@ type CoordinatorReconciler struct {
 	// claim, and the zero value answers that exactly as an unconfigured
 	// release would.
 	Runtime runtimepod.Config
+	// IconSync fetches spec.icon (promoted from the inline
+	// AgentCapabilitySpec, exactly as on Pipeline) when it names something
+	// to fetch (entity-icons design D-11). D-11 names "the six kinds with
+	// their own reconciler" as structure.md's older list — Conversation,
+	// ChannelAdapter, SignalAdapter, Channel, SignalSource, Pipeline — but
+	// ConversationSpec carries no icon field at all, while Coordinator
+	// does, through the SAME embed Pipeline uses, and — like Pipeline —
+	// already has a reconciler of its own. Wiring Coordinator here instead
+	// of the no-op Conversation case is this change's own resolution of
+	// that gap, not a literal reading of the six names. Nil in a test
+	// building this reconciler without one.
+	IconSync *iconsync.Syncer
 }
 
 // Reconcile validates one Coordinator.
@@ -85,6 +98,7 @@ func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 		}
 	}
 	apimeta.SetStatusCondition(&co.Status.Conditions, ready)
+	applyIcon(&co.Status.Conditions, r.IconSync.Sync(ctx, co.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &co, patch)
 }
 

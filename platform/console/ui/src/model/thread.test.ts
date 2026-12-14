@@ -23,7 +23,9 @@ vi.mock('../api/hooks', () => ({
   useConversations: () => ({ data: curatedConversations, isLoading: false, error: null }),
   useMarkRead: () => ({ mutate: markRead }),
   useSession: () => ({ data: { canWrite } }),
-  useVocabulary: () => ({ data: { entries: [{ kind: 'pipeline', name: 'k8s-observe', position: 'general', icon: 'aops:k8s' }] } }),
+  useVocabulary: () => ({
+    data: { entries: [], icons: { 'pipelines/k8s-observe': 'aops:kubernetes', 'agentprofiles/k8s-engineer': 'aops:agent-runtime' } },
+  }),
 }))
 vi.mock('../api/stream', () => ({
   useStream: (select: (s: { connected: boolean; events: never[] }) => unknown) => select({ connected: true, events: [] }),
@@ -64,8 +66,14 @@ describe('useThread', () => {
     expect(t.signals.map((m) => m.id)).toEqual(['m1'])
     expect(t.startedAt).toBe(curatedDetail.conversation.created)
     expect(t.title).toBe('checkout-api is restarting')
-    expect(t.pipelineIcon).toBe('aops:k8s')
+    expect(t.pipelineIcon).toBe('aops:kubernetes')
     expect([t.isRoot, t.isMember]).toEqual([false, false])
+  })
+
+  it("falls back to its own AgentProfile's icon when a member has neither Pipeline nor Coordinator of its own (amended, task 23.4)", () => {
+    const { result } = renderHook(() => useThread(`${ROOT}-triage`))
+    expect(result.current.pipelineIcon).toBe('aops:agent-runtime')
+    expect(result.current.pipelineIcon).not.toBe(result.current.pipelineFallback)
   })
 
   it('shapes the runs: the finished one attached to its reply, the inflight one as one fact', () => {

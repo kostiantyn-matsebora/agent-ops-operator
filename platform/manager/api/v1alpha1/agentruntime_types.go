@@ -57,6 +57,11 @@ const (
 // different volumes without cloning it, which is exactly what expressing a
 // second trust level used to require.
 type AgentRuntimeSpec struct {
+	// Icon is how this AgentRuntime is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Image implementing the work contract. Derive your own to add tooling:
 	// what an agent may REACH is wiring, so an image never grants it.
 	// +kubebuilder:validation:MinLength=1

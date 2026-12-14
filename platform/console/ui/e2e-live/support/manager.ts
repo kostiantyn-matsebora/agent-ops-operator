@@ -45,6 +45,12 @@ export class ManagerClient {
       source,
       signals: [signal],
     })
+    // async-signal-ingest: the endpoint only ACCEPTS a signal (202), never
+    // routes or stores it synchronously (contracts/signal-adapter.md's
+    // API-2) — this harness predates that change and checked for the old
+    // synchronous 200, which made every fixture-arranging signal post
+    // throw against a current manager, failing global-setup before any
+    // spec in this suite ever opened a page.
     if (status !== 202) throw new Error(`POST /signal/inbound (${source}): ${status} ${JSON.stringify(json)}`)
     return json
   }
@@ -69,11 +75,18 @@ export class ManagerClient {
   }
 
   /** `/coordinate/invoke`, bearer-authenticated as the CALLER conversation —
-   * the same path `platform/mcp-aops` forwards a tool call through. */
-  async invoke(coordinatorName: string, caller: string, agent: string, task: string): Promise<string> {
-    const token = deriveCoordinatorToken(this.adapterToken, coordinatorName, caller)
-    const { status, json } = await this.post('/coordinate/invoke', token, { conversation: caller, agent, task })
-    if (status !== 200) throw new Error(`invoke(${agent}) from ${caller}: ${status} ${JSON.stringify(json)}`)
+   * the same path `platform/mcp-aops` forwards a tool call through. The two
+   * caller identifiers are NOT interchangeable (terminology.md's Name/ID
+   * pair): the token re-derives `coordinator:<coordinatorName>:<callerName>`
+   * against the conversation's reusable display Name
+   * (`coordinate.go`'s `conv.Name`), while the request body's `conversation`
+   * field is resolved strictly by the conversation's `ID`
+   * (`server.go`'s `conversationByID`) — passing the Name there fails
+   * identically to a wrong token, since the lookup itself finds nothing. */
+  async invoke(coordinatorName: string, callerName: string, callerID: string, agent: string, task: string): Promise<string> {
+    const token = deriveCoordinatorToken(this.adapterToken, coordinatorName, callerName)
+    const { status, json } = await this.post('/coordinate/invoke', token, { conversation: callerID, agent, task })
+    if (status !== 200) throw new Error(`invoke(${agent}) from ${callerName}: ${status} ${JSON.stringify(json)}`)
     const member = json.member
     if (typeof member !== 'string' || !member) throw new Error(`invoke(${agent}): no member name in ${JSON.stringify(json)}`)
     return member

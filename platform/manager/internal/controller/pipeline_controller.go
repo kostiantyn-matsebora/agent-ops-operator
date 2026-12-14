@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -52,6 +53,13 @@ type PipelineReconciler struct {
 	// the Pipeline's own namespace, which is what every pre-split caller
 	// (and every test building this reconciler directly) still gets.
 	ConversationsNamespace string
+	// IconSync fetches spec.icon (promoted from the inline
+	// AgentCapabilitySpec) when it names something to fetch (entity-icons
+	// design D-11). Empty when capabilityRef is set instead — CEL already
+	// refuses the two together — so there is nothing to fetch here; the
+	// referenced AgentCapability gets its own fetch through its own
+	// reconciler. Nil in a test building this reconciler without one.
+	IconSync *iconsync.Syncer
 }
 
 // conversationsNamespace is where ensureClaim renders: the configured value,
@@ -152,6 +160,7 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 	}
 	apimeta.SetStatusCondition(&p.Status.Conditions, ready)
+	applyIcon(&p.Status.Conditions, r.IconSync.Sync(ctx, p.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &p, patch)
 }
 

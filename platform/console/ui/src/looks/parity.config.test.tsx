@@ -32,7 +32,7 @@ vi.mock('../api/hooks', async (orig) => ({
   useKinds: () => ok(KINDS),
   useInventory: () => ok(ROWS),
   useDetail: () => ok(DETAIL),
-  usePipelineIcon: () => () => undefined,
+  useVocabulary: () => ok({ entries: [] }),
 }))
 
 function at(path: string, route: string, el: JSX.Element) {

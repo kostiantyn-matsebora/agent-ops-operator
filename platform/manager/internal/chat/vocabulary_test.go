@@ -201,3 +201,54 @@ func TestRevisionChangesWhenAPipelineBecomesReady(t *testing.T) {
 		t.Fatalf("revision unchanged when a pipeline became addressable (%s)", a)
 	}
 }
+
+// A Coordinator's entry carries the declared icon exactly as a Pipeline's
+// does (channel-adapter-contract: "A declared Coordinator icon is published").
+func TestVocabularyPublishesTheCoordinatorsDeclaredIcon(t *testing.T) {
+	co := coordinator("triage", "responder", true)
+	co.Spec.Icon = "aops:search"
+	r, _, _ := closeFixture(t, co)
+	v := r.Vocabulary(context.Background())
+
+	e, ok := find(v, "triage")
+	if !ok {
+		t.Fatal("ready coordinator missing")
+	}
+	if e.Icon != "aops:search" {
+		t.Fatalf("icon = %q, want the declared string verbatim", e.Icon)
+	}
+}
+
+// No icon declared publishes none — never the kind default
+// (channel-adapter-contract: "No icon declared publishes none").
+func TestVocabularyPublishesNoIconWhenACoordinatorDeclaresNone(t *testing.T) {
+	r, _, _ := closeFixture(t, coordinator("triage", "responder", true))
+	v := r.Vocabulary(context.Background())
+
+	e, ok := find(v, "triage")
+	if !ok {
+		t.Fatal("ready coordinator missing")
+	}
+	if e.Icon != "" {
+		t.Fatalf("icon = %q, want none — the manager must not substitute a kind default", e.Icon)
+	}
+}
+
+// A changed Coordinator icon changes the revision: revisionOf already hashes
+// e.Icon, so this is the Coordinator case of the same guarantee a Pipeline
+// already has (channel-adapter-contract: "A changed icon changes the revision").
+func TestRevisionChangesWhenACoordinatorsIconChanges(t *testing.T) {
+	before := coordinator("triage", "responder", true)
+	before.Spec.Icon = "aops:search"
+	r1, _, _ := closeFixture(t, before)
+	rev1 := r1.Vocabulary(context.Background()).Revision
+
+	after := coordinator("triage", "responder", true)
+	after.Spec.Icon = "aops:observe"
+	r2, _, _ := closeFixture(t, after)
+	rev2 := r2.Vocabulary(context.Background()).Revision
+
+	if rev1 == rev2 {
+		t.Fatalf("revision unchanged when a coordinator's icon changed (%s)", rev1)
+	}
+}

@@ -1,6 +1,7 @@
 ---
 title: Signal
 permalink: /crds/signal/
+kind: signal
 description: >-
   The durable record of one published signal message and its per-claimant
   routing workflow.
@@ -69,9 +70,13 @@ an earlier one. The `Conversation` accumulates an `initiationId`. The optional
 
 `status.claimants[]` is the per-claimant routing workflow (`Routing` →
 `Routed` / `Failed` / `Skipped`), snapshotted once at the first routing
-attempt. `status.phase` is the roll-up over it — `Pending`, `Routed`,
+attempt.
+
+`status.phase` is the roll-up over it — `Pending`, `Routed`,
 `PartiallyRouted`, `Dropped` or `Failed` — recomputed on every status
-write, never authored on its own. A `Dropped` phase carries `status.reason`
+write, never authored on its own.
+
+A `Dropped` phase carries `status.reason`
 (`unclaimed`, `ambiguous`, `cooldown`, `capacity`, `unaddressable`, `overflow` or `exhausted`).
 The consumer and the leader's housekeeping are the only writers of status.
 

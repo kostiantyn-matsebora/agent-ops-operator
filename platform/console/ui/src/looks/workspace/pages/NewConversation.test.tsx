@@ -24,6 +24,13 @@ vi.mock('../../../model/newConversation', async (orig) => ({
   ...(await orig<typeof import('../../../model/newConversation')>()),
   useNewConversation: () => state,
 }))
+// Each destination card's icon resolves through `useEntityIcon()`, which
+// reads the vocabulary off `api/hooks` directly — stubbed here so this file
+// needs no `QueryClientProvider`.
+vi.mock('../../../api/hooks', async (orig) => ({
+  ...(await orig<typeof import('../../../api/hooks')>()),
+  useVocabulary: () => ({ data: { icons: {} } }),
+}))
 
 afterEach(() => start.mockReset())
 

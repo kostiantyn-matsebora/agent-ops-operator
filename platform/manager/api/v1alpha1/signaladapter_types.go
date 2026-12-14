@@ -14,6 +14,12 @@ import (
 // pod by the reconciler, kubelet-resolved, never read through the API).
 // +kubebuilder:validation:XValidation:rule="has(self.image) != has(self.servedBy)",message="set exactly one of image (this adapter runs its own workload) or servedBy (another adapter's pod serves this identity)"
 type SignalAdapterSpec struct {
+	// Icon is how this SignalAdapter is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`. Same category as
+	// `configSchema`: metadata only, never configuration.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Image implementing the signal adapter contract. Required UNLESS servedBy
 	// names the workload that already serves this identity.
 	// +kubebuilder:validation:MinLength=1

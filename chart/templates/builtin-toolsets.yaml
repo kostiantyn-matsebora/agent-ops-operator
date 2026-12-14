@@ -12,6 +12,15 @@ so they ship by default and double as live documentation
 */ -}}
 {{- if .Values.global.builtinToolsets.enabled }}
 {{- $bt := .Values.global.builtinToolsets }}
+{{- /* Each toolset's own shipped identity (entity-icons D-8) — values.yaml
+already declares an explicit `icon:` for all five keys, each matching its
+own shipped default below (Bash is the shell/terminal bucket, WebSearch the
+search bucket, the aops coordination wildcard its own tools icon). This
+dict is the FALLBACK that default still needs: an explicit empty override
+in a user's own values must still render THIS toolset's own identity, never
+the generic MCPToolset kind default a cleared field would otherwise fall
+to. */ -}}
+{{- $icons := dict "observe" "aops:agentops-observe" "shell" "aops:terminal" "edit" "aops:agentops-edit" "websearch" "aops:search" "coordinate" "aops:tools" }}
 {{- range $key := (list "observe" "shell" "edit" "websearch" "coordinate") }}
 {{- $ts := index $bt $key }}
 {{- if $ts.tools }}
@@ -24,6 +33,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops-builtin-toolsets
 spec:
+  # Display only — see `global.builtinToolsets.<key>.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default (chosen by what it actually
+  # grants, above), never the MCPToolset kind default (entity-icons D-8).
+  icon: {{ $ts.icon | default (index $icons $key) | quote }}
   tools:
 {{ toYaml $ts.tools | indent 4 }}
 {{- end }}

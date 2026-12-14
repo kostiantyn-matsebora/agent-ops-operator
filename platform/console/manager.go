@@ -168,7 +168,7 @@ func (m *OpMessage) Render() string {
 		var parts []string
 		shown := map[string]bool{}
 		if m.Title != "" {
-			parts = append(parts, "📣 **"+m.Title+"**")
+			parts = append(parts, "**"+m.Title+"**")
 			for _, w := range strings.Fields(strings.ReplaceAll(m.Title, ":", " ")) {
 				shown[w] = true
 			}

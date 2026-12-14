@@ -179,9 +179,10 @@ func TestStoreDeclarationsAreCompleteAndDeclareTheirIndexes(t *testing.T) {
 		}
 		names[name] = true
 	}
-	// Stores has one more field than Declarations: Blobs, which has no record.
-	if reflect.TypeOf(Stores{}).NumField() != v.NumField()+1 {
-		t.Fatal("every Stores field except Blobs needs a declaration")
+	// Stores has two more fields than Declarations: Blobs and Icons, neither
+	// of which has indexes or an expiry to declare.
+	if reflect.TypeOf(Stores{}).NumField() != v.NumField()+2 {
+		t.Fatal("every Stores field except Blobs and Icons needs a declaration")
 	}
 }
 
