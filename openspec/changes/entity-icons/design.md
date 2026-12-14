@@ -225,7 +225,7 @@ The base must BE the product, never a shape standing in for it.
 | Base, one per PRODUCT | a redrawn, single-colour silhouette of that product's own mark, simplified to the console's existing style — 24-unit, `currentColor`, no per-theme variant. NEVER a copy of the vendor file under `docs/assets/img/logos/`, which stays unaltered for the site's own separate, referential use (`palette-and-mark.md`) |
 | Badge, one per role, the existing 8x8 bottom-right corner | the object's own KIND drawing (the thirteen kind defaults, already settled and screenshot-verified), shrunk to the corner |
 | A product's second object of the SAME kind | splits further by the access level its name already carries — the `observe`/`user` one keeps the bare kind badge, the `operate`/`admin`/`ops` one adds the `aops:operate` wrench stroke beside it |
-| The one pair with no access-level split to borrow | `k8s-observe-pipeline` (always a Pipeline), the demo showcase's own copy of `k8s-observe` (a Pipeline or an AgentCapability, by `wiringMode`) — both observe-level. A new badge, `demo`: a small sparkle, since it is a second INSTALLATION of a role, not a second role |
+| The one pair with no access-level split to borrow | `k8s-observe-pipeline`, the demo showcase. It is always a Pipeline, renders only under coordinator mode, and carries its own name so it never collides with the `k8s-observe` AgentCapability. Both are observe-level. A new badge, `demo`: a small sparkle, since it is a second INSTALLATION of a role, not a second role |
 
 No two of the 59 names share a (base, badge) pair. The base alone
 separates every object across products.

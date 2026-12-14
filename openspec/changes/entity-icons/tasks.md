@@ -284,7 +284,7 @@ NAME but not in READING: a lane-shaped base plus a corner badge reads as
 "a kind, decorated," never as "Kubernetes, observing."
 
 The fix is a second supersession of D-8's drawing, not its per-object
-identities. The 56 names from section 13 are UNCHANGED. Only what each
+identities. The names from section 13 are UNCHANGED. Only what each
 one draws changes.
 
 - [x] 18.1 Supersede D-8's base/badge table in `design.md` a second time:
@@ -324,7 +324,7 @@ one draws changes.
 ## 19. The nine product marks and the corner badges — frontend-developer
 
 No chart value changes this section — every object keeps section 13's
-name. Only the DRAWING under each of the 56 names, plus nine new
+name. Only the DRAWING under each of the 59 names, plus nine new
 standalone entries, change.
 
 - [x] 19.1 Draw the nine product marks into `platform/console/ui/src/icons/builtin.ts`
@@ -337,7 +337,7 @@ standalone entries, change.
   standalone grid, grouped by product, and visually reviewed: each mark
   (hexagon ring, house, flame, bell, heartbeat trace, paper plane,
   sunburst, π, ring-with-flow) reads clearly at both sizes
-- [x] 19.2 Redraw all 56 chart-object-identity paths as that object's
+- [x] 19.2 Redraw all 59 chart-object-identity paths as that object's
   product mark plus its kind's badge (shrunk to the corner), split by
   access level where two objects of one kind share a product, per
   `design.md`'s D-8 table. Verify by screenshot, grouped by product, that
@@ -471,7 +471,7 @@ standalone entries, change.
   assertions and the new `src/icons/builtin.test.ts` — a screenshot-backed
   distinctness check per product group, mirroring design.md's D-8 table:
   every one of the 9 product groups' members render a distinct path, the
-  whole 56-member shipped set never repeats a path, no shipped name falls
+  whole 59-member shipped set never repeats a path, no shipped name falls
   back onto a kind default's path, and the 9 product marks are pairwise
   distinct. `npx tsc --noEmit` clean, `npm run build` clean (same
   pre-existing chunk-size warnings as before this round, nothing new)

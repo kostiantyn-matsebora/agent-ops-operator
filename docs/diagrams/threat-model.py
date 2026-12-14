@@ -139,7 +139,7 @@ def render(p):
     # Outside the cluster entirely.
     s.append(node(20, 14, 250, "the model provider", "an external API", p))
     s.append(node(282, 14, 300, "chat and signal transports", "outside your control", p))
-    s.append(node(594, 14, 150, "an icon host", "SSRF-checked, opt-in", p))
+    s.append(node(594, 14, 150, "an icon host", "opt-in, SSRF-safe", p))
 
     # The cluster, and a neighbour workload inside it. The neighbour is on the
     # picture because crossing 1 is about what ANY pod can reach.

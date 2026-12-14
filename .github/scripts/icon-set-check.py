@@ -139,7 +139,7 @@ def load_console(path: Path) -> dict[str, str]:
     text = path.read_text(encoding="utf-8")
     m = re.search(r"BUILTIN_ICONS\s*:\s*Record<string,\s*string>\s*=\s*\{(.*?)\n\}", text, re.S)
     if not m:
-        return {}
+        raise SystemExit(f"icon-set-check: cannot find BUILTIN_ICONS in {path} — its declaration changed shape, fix the reader, not the file")
     icons = {}
     for em in ENTRY.finditer(m.group(1)):
         name = em.group(1) or em.group(2)
@@ -153,7 +153,7 @@ def load_telegram(path: Path) -> dict[str, str]:
     text = path.read_text(encoding="utf-8")
     m = re.search(r"builtinEmoji\s*=\s*map\[string\]string\{(.*?)\n\}", text, re.S)
     if not m:
-        return {}
+        raise SystemExit(f"icon-set-check: cannot find builtinEmoji in {path} — its declaration changed shape, fix the reader, not the file")
     return dict(re.findall(r'"(' + NAME + r')":\s*"([^"]*)"', m.group(1)))
 
 

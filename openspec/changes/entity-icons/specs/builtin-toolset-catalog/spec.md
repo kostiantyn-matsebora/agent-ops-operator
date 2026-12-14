@@ -20,7 +20,8 @@ Each toolset wears its own icon, one per default name:
 | `agentops-shell` (execution) | `aops:terminal` |
 | `agentops-edit` (workspace mutation) | `aops:agentops-edit` |
 | `agentops-websearch` (outbound web search) | `aops:search` |
-| `agentops-coordinate` (the coordination tool wildcard, not a risk class) | `aops:tools` |
+
+`agentops-coordinate` is not a risk class and this requirement does not render it. The chart's coordinator and reaper templates bind it, and it wears `aops:tools`.
 
 Default names SHALL be values-overridable and each tool list
 values-extendable. Adding a built-in the runtime gains then needs no new CR

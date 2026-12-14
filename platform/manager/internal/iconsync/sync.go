@@ -78,7 +78,16 @@ func (s *Syncer) Sync(ctx context.Context, ref string) Outcome {
 	return Outcome{Attempted: true}
 }
 
+// fetchAndStore runs inside the dedup group. It looks at the library again
+// before it fetches, because the check in Sync and the group are two steps: a
+// caller can pass the first while the library is empty, then enter the group
+// only after an earlier caller's fetch has stored the logo and the group has
+// forgotten it. Without this second look that late caller fetches again, and
+// ten syncs of one reference cost more than one fetch.
 func (s *Syncer) fetchAndStore(ctx context.Context, ref string) error {
+	if _, err := s.library.Get(ctx, state.Key(ref)); err == nil {
+		return nil
+	}
 	icon, err := s.fetchFn(ctx, ref, s.config)
 	if err != nil {
 		return err
