@@ -304,7 +304,8 @@ one draws changes.
   group, nine standalone product-mark names (`k8s-mark`,
   `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`,
   `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`,
-  `agent-ops-mark`), and add the fetch-and-store requirement with its
+  `agent-ops-mark`), and, in the first review round, two more
+  (`ollama-mark`, `copilot-mark`) for the two optional runtimes, and add the fetch-and-store requirement with its
   failure-handling requirement, both with scenarios
 - [x] 18.4 Rewrite `specs/console-entity-icons/spec.md`'s network
   requirement: a browser never fetches a third party for either non-
@@ -321,16 +322,16 @@ one draws changes.
   table in `design.md`. Verified clean by `rules_compliance.py` on both
   pages
 
-## 19. The nine product marks and the corner badges — frontend-developer
+## 19. The eleven product marks and the corner badges — frontend-developer
 
 No chart value changes this section — every object keeps section 13's
 name. Only the DRAWING under each of the 59 names, plus nine new
 standalone entries, change.
 
-- [x] 19.1 Draw the nine product marks into `platform/console/ui/src/icons/builtin.ts`
+- [x] 19.1 Draw the eleven product marks (nine here, `ollama-mark` and `copilot-mark` added in the first review round) into `platform/console/ui/src/icons/builtin.ts`
   as new standalone `aops:` entries (`k8s-mark`, `home-assistant-mark`,
   `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`,
-  `claude-mark`, `pi-mark`, `agent-ops-mark`), redrawn against the
+  `claude-mark`, `pi-mark`, `ollama-mark`, `copilot-mark`, `agent-ops-mark`), redrawn against the
   vendor's own mark in `docs/assets/img/logos/` for fidelity, never
   copied from it. Verify by screenshot at 24px and at 14px, in both
   themes, that each is recognizable as its product — rendered as a
@@ -346,7 +347,7 @@ standalone entries, change.
   assigned by a deterministic per-product cycling order, verified
   programmatically (zero duplicate path values across all 96
   `BUILTIN_ICONS` entries) and by the same grid screenshot above
-- [x] 19.3 Add the nine new names to `channels/telegram/vocabulary.go`'s
+- [x] 19.3 Add the eleven new names to `channels/telegram/vocabulary.go`'s
   `builtinEmoji` and to `docs/assets/css/agentops.css` if the site's own
   existing scope (kind defaults only) grows to include them. Verify
   `icon-set-check.py` stays clean — the 9 names added to `builtinEmoji`

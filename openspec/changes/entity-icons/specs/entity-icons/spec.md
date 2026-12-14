@@ -76,7 +76,7 @@ Three built-in toolsets have no identity of their own in the list above. Each we
 - **The fifth group, product marks,** is chart-only too — a base silhouette with no object of its own, composed under a fourth-group name's badge. A hand-authored object never declares one directly.
 - **Each fourth-group drawing is a product mark plus a role badge**, the badge in the lower-right 8x8. A reader sees the product first, the role second. See `design.md` D-8's second supersession.
 - **`alertmanager` carries no role suffix**, unlike its bundle's other `alert-*` names. It is the SignalAdapter CR's own routing-key name (`adapters.md`), not a free display choice, and the chart's shipped `name:` default is itself the bare word `alertmanager` — a suffixed icon identity would name something the object itself does not.
-- **The vendor names in both chart groups are intentional product identifiers**, naming the real external system each shipped object faces (`kubernetes`, `home-assistant`, `prometheus`, `alertmanager`, `pulse`, `telegram`, `claude`, `pi`), not an accidental leak of vendor detail into the contract.
+- **The vendor names in both chart groups are intentional product identifiers**, naming the real external system each shipped object faces (`kubernetes`, `home-assistant`, `prometheus`, `alertmanager`, `pulse`, `telegram`, `claude`, `ollama`, `copilot`, `pi`), not an accidental leak of vendor detail into the contract.
 
 A surface that draws text only, such as a chat command menu, SHALL map each name to an emoji. A name SHALL be added to this contract and to every surface in the same change.
 
@@ -312,3 +312,25 @@ reference that failed, and that reference is no longer the one in force.
 #### Scenario: A return to a built-in reference clears the stale condition
 - **WHEN** an object carrying a failure condition for a prior reference is edited to name a built-in `aops:` reference, or to clear the field
 - **THEN** the condition a prior failure left is removed, and no new one is set in its place
+
+### Requirement: The manager serves a stored icon by its reference and never fetches on a read
+
+The manager SHALL serve a stored icon at `GET /state/icons?ref=<reference>`, behind the same authorization as its other `/state/*` reads. The reference is a query parameter because a URL reference carries its own `//`.
+
+The response SHALL carry the stored copy's content type and bytes. A reference the manager holds no copy of SHALL answer `404`, and a read SHALL NOT start a fetch. The only parameter accepted is `ref`.
+
+A built-in `aops:` reference SHALL NOT be served here. A surface draws it from its own bundled set.
+
+A browser or any other surface SHALL reach a non-built-in icon through this read alone, and SHALL NOT fetch a third party itself.
+
+#### Scenario: A stored icon is read
+- **WHEN** a caller with `/state/*` access reads `GET /state/icons?ref=mdi:kubernetes` and the manager holds that reference
+- **THEN** the answer is `200` with the stored content type and the stored bytes
+
+#### Scenario: An unknown reference is read
+- **WHEN** a caller reads a reference the manager never fetched, or fetched and failed with no earlier good copy
+- **THEN** the answer is `404` and no fetch is started
+
+#### Scenario: An unknown parameter is sent
+- **WHEN** a caller adds any parameter besides `ref`
+- **THEN** the request is refused
