@@ -442,7 +442,7 @@ The five pure-spec kinds (`AgentCapability`, `AgentProfile`, `AgentRuntime`,
 | Size cap | `global.agentops.iconFetch.sizeCapBytes`, default 256 KiB, enforced while reading, not after |
 | Timeout | `global.agentops.iconFetch.timeoutSeconds`, default 5s, per attempt |
 | Redirects | followed up to 3 hops, each re-checked against every rule below |
-| Hosts | `global.agentops.iconFetch.serviceTemplate` (default `https://api.iconify.design/{prefix}/{name}.svg`, replacing the browser-global `AGENTOPS_ICON_SERVICE` D-9 set and moving it server-side) for a named set, or whatever host a declared URL names |
+| Hosts | `global.agentops.iconFetch.serviceTemplate` (default `https://api.iconify.design/{prefix}/{name}.svg`, replacing the browser-global `AGENTOPS_ICON_SERVICE` the Risks section named and moving it server-side) for a named set, or whatever host a declared URL names |
 | On/off | `global.agentops.iconFetch.enabled`, default `true` — `false` leaves every non-`aops:` reference on its kind default, no outbound reach at all |
 | SSRF floor | the resolved IP, every hop, refused if private, loopback or link-local (RFC 1918, 127/8, 169.254/16, their IPv6 equivalents) |
 | SVG | sanitized — no `<script>`, no external reference (`xlink:href`, `<image>`, CSS `url()`), before it is stored or served |

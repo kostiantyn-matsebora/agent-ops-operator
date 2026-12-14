@@ -12,8 +12,7 @@ alertmanager:
   enabled: true
   # SignalAdapter CR name, and the routing key sources name in spec.adapter.
   name: alertmanager
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:alertmanager
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-alertmanager
@@ -60,8 +59,7 @@ alertmanager:
     enabled: false
     # SignalSource CR name, and the {source} segment of the webhook URL.
     name: alerts
-    # Its own identity (entity-icons D-8) — see kubernetes's
-    # `pipelines.observe.icon`.
+    # Its own identity (entity-icons D-8).
     icon: aops:alert-source
     # Secret holding this source's bearer token; empty = unauthenticated.
     # NOTES.txt prints the matching Alertmanager authorization stanza.
@@ -75,8 +73,7 @@ mcp:
   enabled: false
   # MCPConfig CR name (what Pipelines put in mcpConfigs.refs).
   name: prometheus-api
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:prometheus-api
   # Query endpoint of the MCP server. REQUIRED unless mcpServers deploys one.
   # Never derived: single-node VM serves /api/v1, cluster mode
@@ -89,8 +86,7 @@ mcp:
   headers: []
   toolset:
     name: prometheus-observability
-    # Its own identity (entity-icons D-8) — see kubernetes's
-    # `pipelines.observe.icon`.
+    # Its own identity (entity-icons D-8).
     icon: aops:prometheus-observability
     # Wildcarded, unlike kubernetes's split lists: all six tools this server
     # registers are read-only, so there is no risk boundary to preserve.
@@ -128,8 +124,7 @@ mcpServers:
 profile:
   enabled: true
   name: alert-investigator
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:alert-investigator-profile
   # The agent's OUTPUT CONTRACT. `blocks` appends the operator's shared
   # output-format specification — the block grammar, the fold, the markdown
@@ -180,8 +175,7 @@ wiringEnabled: false
 pipelines:
   # Named for the job, not the channel it answers on.
   name: alert-triage
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:alert-investigate
   # Read under `global.agentops.wiringMode: coordinator` by the chart-rendered
   # Coordinator's own coordinating agent. It states what this agent IS and CAN

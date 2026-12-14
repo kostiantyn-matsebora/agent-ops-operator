@@ -26,7 +26,7 @@ name: claude-cli
 # alone it is the default without the flag. Every runtime is optional.
 default: false
 
-# Display only — see kubernetes's `pipelines.observe.icon`. Its own identity
+# Display only. Its own identity
 # (entity-icons D-8).
 icon: aops:claude-cli-runtime
 

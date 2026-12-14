@@ -25,8 +25,7 @@ channelAdapter:
   # ChannelAdapter CR name — also the ROUTING KEY: Channels select this
   # implementation with spec.adapter: <name>.
   name: telegram
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:telegram-adapter
   image:
     # The IMAGE keeps the component's own name; the Deployment and the Service
@@ -57,8 +56,7 @@ channelAdapter:
 signalAdapter:
   # SignalAdapter CR name — the routing key chat SignalSources select.
   name: telegram
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:telegram-signal
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-telegram
@@ -126,7 +124,7 @@ surface:
   # a single shared key let an override collapse the Channel and the chat
   # SignalSource onto the same icon, which is exactly the duplicate the
   # built-in set exists to rule out. Unset by default so each keeps its own
-  # distinct shipped default — see kubernetes's `pipelines.observe.icon`.
+  # distinct shipped default.
   channelIcon: ""
   sourceIcon: ""
 

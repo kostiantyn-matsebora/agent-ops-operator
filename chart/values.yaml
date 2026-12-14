@@ -1679,8 +1679,7 @@ coordination:
   # that exact key, so a values-driven key could silently strip a
   # Coordinator's own tooling.
   name: aops-coordinate
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:coordinate-config
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-mcp-aops
@@ -1706,8 +1705,7 @@ coordination:
 coordinator:
   # Coordinator CR name.
   name: agentops-coordinator
-  # Its own identity (entity-icons D-8) — see kubernetes's
-  # `pipelines.observe.icon`.
+  # Its own identity (entity-icons D-8).
   icon: aops:coordinator-root
   # Its own AgentProfile name.
   profileName: agentops-coordinator
@@ -1797,8 +1795,7 @@ reaper:
   # this process.
   cronAdapter:
     name: reaper-cron
-    # Its own identity (entity-icons D-8) — see kubernetes's
-    # `pipelines.observe.icon`.
+    # Its own identity (entity-icons D-8).
     icon: aops:reaper-cron
     image:
       repository: ghcr.io/kostiantyn-matsebora/agentops-signal-cron
@@ -1810,8 +1807,7 @@ reaper:
   # a per-entry trigger field.
   source:
     name: reaper-sweep
-    # Its own identity (entity-icons D-8) — see kubernetes's
-    # `pipelines.observe.icon`.
+    # Its own identity (entity-icons D-8).
     icon: aops:reaper-sweep
 
 # CRDs ARE NOT VALUES ANY MORE. They live in `chart/crds/`, which Helm applies

@@ -61,6 +61,14 @@ reaper-sweep, telegram-adapter, telegram-channel, telegram-signal,
 telegram-source
 ```
 
+Three built-in toolsets have no identity of their own in the list above. Each wears one generic-group name that nothing else uses:
+
+| Toolset | Icon |
+|---|---|
+| `agentops-shell` | `aops:terminal` |
+| `agentops-websearch` | `aops:search` |
+| `agentops-coordinate` | `aops:tools` |
+
 **The list is drafted, never closed against growth.** A new chart-rendered object earns a new name in the fourth and fifth groups the moment it exists.
 
 - **The first three groups** are what a hand-authored object may choose from.

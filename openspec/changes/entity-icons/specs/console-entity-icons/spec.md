@@ -106,10 +106,11 @@ keep a separate per-kind glyph for a CRD kind.
 A node's outline SHALL stay what tells classes apart at a distance, and the
 icon SHALL stay inside the outline's clear area.
 
-A component or infrastructure node naming no single domain object is not a
-domain entity. It SHALL keep its own glyph. **Amended, 2026-12:** one
-naming EXACTLY ONE SHALL wear that object's resolved icon instead, by the
-same resolution a CRD-kind node uses.
+A component or infrastructure node that names exactly one domain object SHALL
+wear that object's resolved icon, by the same resolution a CRD-kind node uses.
+
+A node that names none or several is not a domain entity. It SHALL keep its
+own glyph.
 
 #### Scenario: A node declares nothing
 

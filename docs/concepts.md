@@ -818,7 +818,9 @@ The built-in `aops:` set is this closed list. Every drawing surface that draws
 #### Kind defaults
 
 Thirteen kinds have a default icon. The default is part of this contract, and
-is never a surface's own choice. Each kind's own spec page states it by name.
+is never a surface's own choice. Each authored kind's own spec page states it by name.
+
+`Signal` and `Conversation` are runtime records with no `spec.icon`. Their pages state none, and a surface draws their kind default.
 
 | Kind | Spec page |
 |---|---|
