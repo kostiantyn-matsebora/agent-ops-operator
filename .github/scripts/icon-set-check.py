@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The built-in icon set is a closed list with three checked copies.
 
-`entity-icons` (`openspec/changes/entity-icons/specs/entity-icons/spec.md`)
-names a drafted `aops:` set — thirteen kind defaults, ten existing names,
+`entity-icons` (`openspec/specs/entity-icons/spec.md`)
+names the published `aops:` set — thirteen kind defaults, ten existing names,
 eight generic ones, a fourth group of chart-object identities (one per
 chart-rendered object that would otherwise share an icon) and a fifth group
 of product marks — and says every drawing surface that draws `aops:`
@@ -52,7 +52,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-SPEC_DEFAULT = ROOT / "openspec/changes/entity-icons/specs/entity-icons/spec.md"
+SPEC_DEFAULT = ROOT / "openspec/specs/entity-icons/spec.md"
 CONSOLE_DEFAULT = ROOT / "platform/console/ui/src/icons/builtin.ts"
 TELEGRAM_DEFAULT = ROOT / "channels/telegram/vocabulary.go"
 CSS_DEFAULT = ROOT / "docs/assets/css/agentops.css"
