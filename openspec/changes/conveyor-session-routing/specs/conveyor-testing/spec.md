@@ -69,7 +69,7 @@ The state SHALL change on the pull request when the phase changes, and SHALL NOT
 #### Scenario: A new head arrives
 
 - **WHEN** a commit is pushed after the summary was written
-- **THEN** the summary says it judged an earlier head and the phase is shown as restarted or waiting
+- **THEN** the summary says it judged an earlier head and the phase is shown as queued or waiting on a person
 
 #### Scenario: The summary is not duplicated
 
