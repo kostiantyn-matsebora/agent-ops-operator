@@ -39,7 +39,7 @@ The platform now documents the missing half. `claude -p "<message>" --cloud <ses
 | `.github/scripts/` | a delivery program (post to a session), a binding reader and writer, a comment-command parser. Each is an adapter that decides nothing |
 | `.github/workflows/` | a comment trigger beside the label triggers, a delivery step in the label workflows |
 | `.github/conveyor-model/` | `labels.yaml` and `workflows.desired.yaml` gain the test prefix, the command triggers and the binding |
-| `.github/routines/` | the implement and test routines record their own session id and read the messages posted to them |
+| `.github/routines/` | the implement and test routines read the messages posted to them. They never write the binding, the firing workflow alone does |
 | Secrets and variables | a credential for `--cloud` delivery. The design names it and how a session is never given it |
 | `.claude/rules/worktree-delivery.md`, `remote-session.md`, `gotchas.md` | the command table, the session routing, the new failure modes |
 

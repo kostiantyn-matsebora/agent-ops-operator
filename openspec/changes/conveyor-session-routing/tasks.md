@@ -37,7 +37,6 @@
 - [ ] 5.3 Count the testing rounds against their own budget and extend only with the testing keep-going.
 - [ ] 5.4 Put the `testloop:*` label on the pull request and move it with the phase, so it never lags the issue's `station:testing`.
 - [ ] 5.5 Post one marked summary comment on the pull request and edit it in place on every stage change. It names the stage, the round, each tier's result and the head judged, and says when the head is stale. Link it from the issue's coverage comment.
-- [ ] 5.6 Regenerate the conveyor diagrams under `docs/diagrams/`.
 
 ## 6. What the sessions do with a message — deployment-engineer
 
@@ -65,6 +64,7 @@
 - [ ] 9.1.1 `CONTRIBUTING.md`: the command table with both forms, the testing commands, the keep-going split.
 - [ ] 9.1.2 `.claude/rules/worktree-delivery.md`, `remote-session.md` and `gotchas.md`: the commands, the session routing, the new failure modes.
 - [ ] 9.1.3 `docs/diagrams/conveyor-lifecycle*.mmd`: regenerated.
+- [ ] 9.1.5 `docs/security.md`: the `--cloud` delivery credential, that only the delivery step holds it, and the isolation guarantee.
 - [ ] 9.1.4 `docs/CHANGELOG.md`: the breaking keep-going change, newest first.
 
 ### 9.2 Adopter site

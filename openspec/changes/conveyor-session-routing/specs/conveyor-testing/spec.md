@@ -81,18 +81,18 @@ The state SHALL change on the pull request when the phase changes, and SHALL NOT
 ### Requirement: The testing station loops until the tests pass, within its own budget
 
 Each round SHALL run the three tiers, then fix or write according to the result, then
-run the tiers again. The station SHALL have a budget of 5 rounds, counted apart from the
+run the tiers again. The phase SHALL have a budget of 5 rounds, counted apart from the
 fixing loop's rounds.
 
-The testing phase's own keep-going command SHALL extend a capped testing station by another 5 rounds. The fixing loop's keep-going SHALL NOT extend it and the testing phase's SHALL NOT extend the fixing loop.
+The testing phase's own keep-going command SHALL extend a capped testing phase by another 5 rounds. The fixing loop's keep-going SHALL NOT extend it and the testing phase's SHALL NOT extend the fixing loop.
 
 A round in which no model ran SHALL spend nothing. A round that changes nothing SHALL
-end the station early.
+end the phase early.
 
 #### Scenario: The budget is spent
 
 - **WHEN** the fifth testing round ends with a tier still failing
-- **THEN** the station ends with its budget spent, the issue label becomes `station:stalled` and the report names the failing tier
+- **THEN** the phase ends with its budget spent, the issue label becomes `station:stalled`, the pull request's label becomes `testloop:capped` (the first is the issue's station state, the second the testing loop's own) and the report names the failing tier
 
 #### Scenario: A round in which no model ran
 
@@ -102,14 +102,19 @@ end the station early.
 #### Scenario: A round that changes nothing
 
 - **WHEN** a round ends with the tree unchanged and a tier still failing
-- **THEN** the station ends early, because the next round would read the same tree
+- **THEN** the phase ends early, because the next round would read the same tree
 
 #### Scenario: Keep-going extends the budget
 
-- **WHEN** a person gives the testing keep-going command on a capped testing station
+- **WHEN** a person gives the testing keep-going command on a capped testing phase
 - **THEN** another 5 rounds are allowed, the label is consumed and the fixing loop's budget is unchanged
+
+#### Scenario: The old keep-going label on a capped testing phase
+
+- **WHEN** a writer places `conveyor:keep-going` on an issue whose testing phase is capped
+- **THEN** the testing phase stays capped and one reply names `conveyor:test-keep-going` as the command that extends it
 
 #### Scenario: The fixing loop's keep-going does not reach the testing phase
 
-- **WHEN** a person gives the fixing loop's keep-going command while the testing station is capped
-- **THEN** the testing station stays capped
+- **WHEN** a person gives the fixing loop's keep-going command while the testing phase is capped
+- **THEN** the testing phase stays capped

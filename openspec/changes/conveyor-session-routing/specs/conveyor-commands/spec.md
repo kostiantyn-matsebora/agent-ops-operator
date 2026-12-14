@@ -12,9 +12,12 @@ Every command the conveyor takes by label SHALL also be given by a comment menti
 |---|---|
 | `@conveyor fix` | placing `conveyor:fix` |
 | `@conveyor test` | placing `conveyor:test` |
-| `@conveyor keep-going` | placing the keep-going label of the loop that is spent |
+| `@conveyor keep-going` | placing `conveyor:keep-going`, which extends the fixing loop alone |
+| `@conveyor test-keep-going` | placing `conveyor:test-keep-going` |
+| `@conveyor test-stop` | placing `conveyor:test-stop` |
+| `@conveyor test-restart` | placing `conveyor:test-restart` |
 | `@conveyor archive` | placing `conveyor:archive` |
-| `@conveyor stop` | ending the running loop |
+| `@conveyor stop` | ending the fixing loop at the end of its round in progress. The testing phase is ended by `test-stop` alone |
 
 A command SHALL be read from the first line of a comment that begins with the mention. The rest of that line and every line after it SHALL be the command's context.
 
@@ -94,7 +97,7 @@ An accepted command SHALL receive a reply on the same issue or pull request sayi
 
 A command SHALL be visible in both forms once it has been accepted, whichever form it was given in.
 
-- A comment command SHALL place the label that stands for it. The label is the state the rest of the conveyor reads.
+- A comment command SHALL place the label that stands for it. The label is the state the rest of the conveyor reads. `stop` is the one exception: it places no label of its own, and the loop's state label moving to its ended state is its mark.
 - A label placed by a person with write access SHALL be answered by one comment recording the command, who gave it and what it did.
 
 The two forms SHALL NOT disagree. A comment command whose label cannot be placed SHALL be reported in its reply and SHALL NOT take effect.

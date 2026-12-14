@@ -14,6 +14,8 @@ A binding SHALL be written by the workflow that fired the session and by nothing
 
 One change MAY hold one binding per station at a time. Starting a new session for a station SHALL replace that station's binding and keep the old one readable as history.
 
+The conveyor SHALL NOT end the superseded session. It stays running but is no longer addressed.
+
 #### Scenario: A session is fired
 
 - **WHEN** the workflow fires a session for the implement station of a change

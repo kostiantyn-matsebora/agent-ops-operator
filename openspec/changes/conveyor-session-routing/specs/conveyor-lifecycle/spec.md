@@ -9,7 +9,7 @@ a summary saying so and naming what remains.
 A stated label SHALL grant another set of rounds and SHALL be REMOVED when it
 takes effect.
 
-Each loop SHALL have its own. The fixing loop's keep-going extends the fixing loop alone.
+Each loop SHALL have its own bound and its own extending label. The fixing loop's keep-going extends the fixing loop alone.
 
 The same grant SHALL be given as a comment command and SHALL take effect once.
 

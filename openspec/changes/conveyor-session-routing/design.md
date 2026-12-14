@@ -40,7 +40,7 @@ The platform facts that shape this, read from its documentation:
 The fire already leaves one comment per station on the issue. That comment becomes the binding and carries a machine-readable marker.
 
 ```
-<!-- conveyor:session station=implement id=session_01... at=2026-12-12T10:41Z pr=596 -->
+<!-- conveyor:session station=implement id=session_01... link=https://claude.ai/code/session_01... at=2026-12-12T10:41Z pr=596 -->
 ```
 
 - Only comments by `github-actions[bot]` are read as bindings. A session cannot write one.
