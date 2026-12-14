@@ -1,4 +1,4 @@
-import { useDetail, useInventory, useKinds, usePipelineIcon } from '../api/hooks'
+import { useDetail, useInventory, useKinds } from '../api/hooks'
 import type { Detail, InventoryRow } from '../api/types'
 import { FILTER_ALL, filterSignalRows, signalFilterOptions } from './signals'
 
@@ -23,11 +23,6 @@ export function useConfigInventory(kind: string) {
 /** One object: its health, conditions, findings, references and YAML. */
 export function useConfigDetail(kind: string, name: string) {
   return useDetail(kind, name)
-}
-
-/** A Pipeline's declared icon by name, from the shared vocabulary. */
-export function usePipelineIconOf(): (name?: string) => string | undefined {
-  return usePipelineIcon()
 }
 
 /**
@@ -82,6 +77,41 @@ export const CHIP_COLUMNS: ReadonlySet<string> = new Set([
 
 /** Columns whose value is a True/False verdict. */
 export const STATUS_COLUMNS: ReadonlySet<string> = new Set(['served', 'wired'])
+
+/**
+ * A single-valued column that names another authored object, by the kind it
+ * names — so the kind table's cell draws that object's resolved icon beside
+ * it (console-entity-icons: "Configuration kind table | ... each reference
+ * cell"), the same as the object's own detail page already does.
+ */
+export const REFERENCE_COLUMN_KIND: Readonly<Record<string, string>> = {
+  profile: 'agentprofiles',
+  capability: 'agentcapabilities',
+  runtime: 'agentruntimes',
+  coordinator: 'coordinators',
+  source: 'signalsources',
+}
+
+/**
+ * A chip-list column that names other authored objects, by the kind it
+ * lists. `escalatesTo` is a Coordinator's own name for its `channelRefs`.
+ */
+export const CHIP_COLUMN_KIND: Readonly<Record<string, string>> = {
+  sources: 'signalsources',
+  channels: 'channels',
+  escalatesTo: 'channels',
+  toolsets: 'mcptoolsets',
+  mcpConfigs: 'mcpconfigs',
+}
+
+/**
+ * `adapter`'s own kind depends on the ROW's kind — a Channel's adapter is a
+ * ChannelAdapter, a SignalSource's is a SignalAdapter. The only column this
+ * change gives a per-table-kind reference rather than a fixed one.
+ */
+export function adapterColumnKind(tableKind: string): string {
+  return tableKind === 'signalsources' ? 'signaladapters' : 'channeladapters'
+}
 
 /** A chip column's value, as its parts. */
 export function chipParts(value: string): string[] {
@@ -138,11 +168,13 @@ export function kindTable(kind: string, data: InventoryRow[], source = FILTER_AL
 }
 
 /**
- * A Pipeline's own declared icon, read off its spec: a Pipeline that is not
- * Ready is absent from the vocabulary and still has its icon here.
+ * An object's own declared icon, read off its spec, for ANY kind — an object
+ * that is not Ready is absent from the vocabulary and still has its icon
+ * here. Empty for Conversation/Signal, which inherit one instead (design
+ * D-4) rather than declaring their own.
  */
-export function declaredIcon(kind: string, detail: Detail): string | undefined {
-  return kind === 'pipelines' ? (detail.object.spec as { icon?: string } | undefined)?.icon : undefined
+export function declaredIcon(detail: Detail): string | undefined {
+  return (detail.object.spec as { icon?: string } | undefined)?.icon
 }
 
 /** The consumer and delivery history of a Signal, only what the manager recorded. */

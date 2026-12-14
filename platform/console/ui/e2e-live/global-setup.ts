@@ -158,10 +158,12 @@ async function arrangeFixtures(
   await manager.postChatCommand(SOURCE_CONSOLE, 'console', `e2e-ui-coord-open-${stamp}`, `/${COORD_OPEN} echo coordopen-${stamp}`)
   const coordOpenRoot = await waitFor('the open coordinator root', () => findConversationByCoordinatorRoot(COORD_OPEN, start))
   // Two DISTINCT members (see fixtureYAML's comment on why two entries).
-  const member1 = await manager.invoke(COORD_OPEN, coordOpenRoot.metadata.name, 'domain', `echo member-domain-${stamp}`)
-  const member2 = await manager.invoke(COORD_OPEN, coordOpenRoot.metadata.name, 'support', `echo member-support-${stamp}`)
+  // The token derives against the caller's Name, the request body resolves
+  // strictly by its ID (manager.ts's `invoke` doc) — both are needed.
+  const member1 = await manager.invoke(COORD_OPEN, coordOpenRoot.metadata.name, coordOpenRoot.metadata.uid, 'domain', `echo member-domain-${stamp}`)
+  const member2 = await manager.invoke(COORD_OPEN, coordOpenRoot.metadata.name, coordOpenRoot.metadata.uid, 'support', `echo member-support-${stamp}`)
   await waitFor('both coordinator members to finish their first run', () => {
-    const members = findMembersOf(coordOpenRoot.metadata.name)
+    const members = findMembersOf(coordOpenRoot.metadata.uid)
     const m1 = members.find((m) => m.metadata.name === member1)
     const m2 = members.find((m) => m.metadata.name === member2)
     return m1 && m2 && runCount(m1) >= 1 && runCount(m2) >= 1 ? true : undefined
@@ -251,7 +253,20 @@ async function arrangeFixtures(
   mkdirSync(authDir, { recursive: true })
   const storageStatePath = path.join(authDir, 'state.json')
   const apiContext = await request.newContext({ baseURL: consoleUrl })
-  const loginRes = await apiContext.post('/api/login', { data: { token: uiToken } })
+  // Same transient port-forward drop `consoleApi.ts`'s `request()` retries —
+  // a dropped SPDY stream surfaces here as a thrown network error (never a
+  // non-ok response, which is a real answer from the server and is not
+  // retried below).
+  let loginRes
+  for (let attempt = 0; ; attempt++) {
+    try {
+      loginRes = await apiContext.post('/api/login', { data: { token: uiToken } })
+      break
+    } catch (err) {
+      if (attempt >= 3) throw err
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+    }
+  }
   if (!loginRes.ok()) {
     throw new Error(`console login failed: ${loginRes.status()} ${await loginRes.text()}`)
   }

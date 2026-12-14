@@ -25,6 +25,10 @@ name: ollama
 # one is the default without the flag. Every runtime is optional.
 default: false
 
+# Display only. Its own identity
+# (entity-icons D-8).
+icon: aops:ollama-runtime
+
 # The runtime image, and the one place its tag is written. NO domain tooling in
 # it: what an agent may reach is wiring — see docs/concepts.md#runtime-images-are-generic.
 image: ghcr.io/kostiantyn-matsebora/agentops-runtime-ollama:0.3.0

@@ -30,7 +30,7 @@ The surfaces are at least these, in both looks:
 | Queues | each conversation and its Pipeline or Coordinator |
 | New conversation | each Pipeline and Coordinator offered |
 | Vocabulary | each Pipeline and Coordinator entry |
-| Topology | each node of a CRD kind, the panel, the class filters and the legend |
+| Topology | each node of a CRD kind, each Components/Infrastructure node naming exactly one domain object, the panel, the class filters and the legend |
 
 A surface added later that names an entity SHALL draw its icon by the same
 rule.
@@ -81,8 +81,8 @@ its own kind's default when the originator no longer exists.
 
 #### Scenario: A fetched icon fails to load
 
-- **WHEN** an AgentProfile declares `icon: mdi:no-such-name` and the icon
-  service answers not found
+- **WHEN** an AgentProfile declares `icon: mdi:no-such-name` and the
+  manager has no stored copy for that reference
 - **THEN** the profile shows the AgentProfile kind's default icon
 - **AND** no broken-image mark and no error is shown
 
@@ -106,8 +106,11 @@ keep a separate per-kind glyph for a CRD kind.
 A node's outline SHALL stay what tells classes apart at a distance, and the
 icon SHALL stay inside the outline's clear area.
 
-Component and infrastructure classes are not domain entities. They SHALL keep
-their own glyphs.
+A component or infrastructure node that names exactly one domain object SHALL
+wear that object's resolved icon, by the same resolution a CRD-kind node uses.
+
+A node that names none or several is not a domain entity. It SHALL keep its
+own glyph.
 
 #### Scenario: A node declares nothing
 
@@ -120,9 +123,16 @@ their own glyphs.
 - **WHEN** the Model view draws an MCPToolset declaring `icon: aops:terminal`
 - **THEN** the node's mark holds the `aops:terminal` icon inside its outline
 
-#### Scenario: A pod is not an entity
+#### Scenario: A pod runs one named domain object
 
-- **WHEN** the Infrastructure view draws a pod
+- **WHEN** the Infrastructure view draws a pod whose component implements
+  exactly one SignalAdapter
+- **THEN** it draws that SignalAdapter's resolved icon, not the pod's own
+  glyph
+
+#### Scenario: A pod runs no single domain object
+
+- **WHEN** the Infrastructure view draws the manager's own pod
 - **THEN** it draws the pod's own glyph, unchanged
 
 ### Requirement: An icon never carries meaning alone
@@ -148,25 +158,40 @@ theme with no per-theme variant.
 - **WHEN** the navigation is collapsed to icons
 - **THEN** each kind's icon carries the kind's title as its accessible label
 
-### Requirement: The built-in set works with no network
+### Requirement: No browser ever reaches a third party for an icon
 
-The console SHALL draw every built-in icon from its own bundle. An install
-whose browsers reach no third party SHALL draw every kind default and every
-chart-shipped object's icon.
+The console SHALL draw every built-in icon from its own bundle.
 
-A named public set SHALL be fetched only for an object that declares one, and
-an install MAY redirect or disable that fetch. Disabled, such an object SHALL
-show its kind's default.
+A browser SHALL NOT fetch a named public set or a URL icon directly.
+Either form SHALL draw from the manager's own origin, which serves a copy
+it already fetched and stored (`entity-icons`'s manager-side fetch
+requirement).
+
+An install whose browsers reach no third party SHALL draw every kind
+default and every chart-shipped object's icon, since the chart declares
+`aops:` references only.
+
+The manager MAY redirect or disable the icon-service host it fetches a
+named set from.
+
+Disabled, an object naming one SHALL show its kind's default, same as an
+object naming a reference the manager could not reach at all.
 
 #### Scenario: An air-gapped install
 
-- **WHEN** the console is opened with the icon service disabled and only
-  chart-shipped objects installed
-- **THEN** every object shows an icon and the browser requests nothing outside
-  the console's own origin
+- **WHEN** the console is opened with only chart-shipped objects installed
+  and the manager's icon-service host unset
+- **THEN** every object shows an icon and the browser requests nothing
+  outside the console's own origin
 
-#### Scenario: A public set with the fetch disabled
+#### Scenario: A public set with the manager's fetch disabled
 
-- **WHEN** an object declares `icon: mdi:kubernetes` and the icon service is
-  disabled
+- **WHEN** an object declares `icon: mdi:kubernetes` and the manager's
+  icon-service host is disabled
 - **THEN** the object shows its kind's default icon
+
+#### Scenario: A browser never dials a third party, even for a declared URL
+
+- **WHEN** an object declares `icon: https://example.org/logo.svg`
+- **THEN** the browser's request for that icon goes to the manager's own
+  origin, never to `example.org`

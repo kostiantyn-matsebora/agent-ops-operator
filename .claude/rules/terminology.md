@@ -13,6 +13,7 @@
 | `AgentProfile` selecting execution/capabilities | the Pipeline routing it | profile = BEHAVIOUR, Pipeline = REACH |
 | write-once `runtimeContextId` | LATEST-WINS | a run may end in a different context than it was asked to continue |
 | `spec.runtimeRef` on the profile | `Pipeline.spec.runtimeRef` (deprecated on profile) | an `AgentRuntime` carries the SA, so choosing one is choosing cluster power |
+| a per-CRD-kind glyph on the topology graph | the resolved icon (`EntityIcon`, `kindIcon`) | one drawing system, declared-or-kind-default, instead of two |
 | "identity only" for what a profile lacks | REACH | the system prompt IS the agent's judgement, not a label |
 
 ### The six conversation-shaped kinds

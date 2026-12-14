@@ -359,3 +359,15 @@ type Blob struct {
 	Labels           map[string]string
 	Severity         string
 }
+
+// Icon is a fetched icon's validated body (entity-icons design D-11): the
+// bytes of a non-aops: reference, their validated Content-Type, and when
+// they were fetched. Keyed by the reference that named it, never by which
+// object declared it, so ten objects naming mdi:kubernetes share one Icon.
+// An aops: reference never reaches an IconLibrary — it resolves from the
+// console's own bundled set, drawn client-side.
+type Icon struct {
+	ContentType string
+	Data        []byte
+	FetchedAt   time.Time
+}

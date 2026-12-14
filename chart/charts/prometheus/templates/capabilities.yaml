@@ -37,6 +37,11 @@ metadata:
     app.kubernetes.io/name: agentops-prometheus
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only, same convention as `pipelines.icon` would have carried as
+  # a Pipeline. Unconditional with its own fallback, so an explicit empty
+  # override still renders this route's own shipped default, never the
+  # AgentCapability kind default (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:alert-investigate" | quote }}
   profileRef:
     name: {{ .Values.profile.name }}
   {{- with $p.runtimeRef }}

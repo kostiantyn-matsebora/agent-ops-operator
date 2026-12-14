@@ -1046,6 +1046,13 @@ html[data-look='workspace'] #root {
   margin-left: auto;
 }
 
+.wk-th-origin {
+  padding: 0 14px 6px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .wk-brief {
   padding: 0 14px 8px;
   color: var(--ao-text-subtle);
@@ -1459,6 +1466,25 @@ html[data-look='workspace'] #root {
 
 .wk-inc .wk-av.sev-info {
   color: var(--ao-text-subtle);
+}
+
+/* The severity badge sits in the avatar's corner, over the source's own
+   glyph — the same corner a row's presence dot occupies (`.wk-av .d`). */
+.wk-inc .wk-av .wk-av-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ao-surface);
+  display: grid;
+  place-items: center;
+}
+
+.wk-inc .wk-av .wk-av-badge .wk-i {
+  width: 12px;
+  height: 12px;
 }
 
 .wk-msg.sig {

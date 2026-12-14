@@ -281,6 +281,7 @@ func commandFingerprint(cmds []BotCommand) string {
 // console resolves the same reference into an inline SVG. The manager publishes
 // one string and neither surface asks it to know what a surface can draw.
 var builtinEmoji = map[string]string{
+	// Existing.
 	"kubernetes": "☸",
 	"observe":    "🔎",
 	"operate":    "🔧",
@@ -291,6 +292,112 @@ var builtinEmoji = map[string]string{
 	"user":       "👤",
 	"agent":      "🤖",
 	"system":     "⚙",
+
+	// Kind defaults (entity-icons, `aops:<kind>` is the kind's own default).
+	"pipeline":         "🧵",
+	"coordinator":      "🪢",
+	"agent-capability": "🧩",
+	"agent-profile":    "🪪",
+	"agent-runtime":    "🏗",
+	"channel":          "📡",
+	"channel-adapter":  "🔌",
+	"signal-source":    "📶",
+	"signal-adapter":   "🔗",
+	"signal":           "🔔",
+	"conversation":     "💭",
+	"mcp-toolset":      "🧰",
+	"mcp-config":       "🗂",
+
+	// Generic, for chart objects (entity-icons D-8).
+	"schedule": "⏰",
+	"webhook":  "🪝",
+	"events":   "🗞",
+	"send":     "📨",
+	"pulse":    "📈",
+	"search":   "🔍",
+	"terminal": "🖥",
+	"tools":    "🛠",
+
+	// Product marks (entity-icons D-8, second supersession) — one per
+	// product a shipped object represents. Reused verbatim as the chart
+	// object identities' own emoji below, same as the console reuses the
+	// product mark as the base of every one of that product's icons.
+	"k8s-mark":            "☸",
+	"home-assistant-mark": "🏠",
+	"prometheus-mark":     "🔥",
+	"alertmanager-mark":   "🔔",
+	"pulse-mark":          "💓",
+	"telegram-mark":       "✈",
+	"claude-mark":         "✴",
+	"pi-mark":             "π",
+	"ollama-mark":         "🦙",
+	"copilot-mark":        "🥽",
+	"agent-ops-mark":      "🌀",
+
+	// Chart object identities (entity-icons D-8) — one per chart-rendered
+	// object that would otherwise share an icon with another. Emoji reuse
+	// across this group is fine: the contract only requires every name to
+	// map to SOME emoji, and a text-only surface was never the one asked
+	// to tell these 56 apart (the spec/bar request names a BROWSER surface).
+	"agentops-edit":              "🔧",
+	"agentops-observe":           "🔎",
+	"alert-investigate":          "🚨",
+	"alert-investigator-profile": "🪪",
+	"alertmanager":               "🚨",
+	"claude-cli-runtime":         "🏗",
+	"claude-runtime":             "🏗",
+	"cluster-events":             "☸",
+	"console-adapter":            "🔌",
+	"console-channel":            "📡",
+	"console-signal":             "🔗",
+	"console-source":             "📶",
+	"coordinate-config":          "🗂",
+	"coordinator-profile":        "🪪",
+	"coordinator-root":           "🪢",
+	"copilot-runtime":            "🏗",
+	"default-runtime":            "🏗",
+	"ha-actions":                 "🔧",
+	"ha-admin-api":               "🏠",
+	"ha-admin-toolset":           "🔧",
+	"ha-api":                     "🏠",
+	"ha-control":                 "🏠",
+	"ha-logs":                    "🏠",
+	"ha-observability":           "🔎",
+	"ha-operator":                "🪪",
+	"ha-ops":                     "🔧",
+	"ha-user":                    "🪪",
+	"home-assistant-signal":      "🏠",
+	"k8s-admin-toolset":          "🔧",
+	"k8s-api":                    "☸",
+	"k8s-engineer":               "🪪",
+	"k8s-events":                 "☸",
+	"k8s-observability":          "🔎",
+	"k8s-observe":                "🔎",
+	"k8s-operate":                "🔧",
+	"ollama-runtime":             "🏗",
+	"pi-runtime":                 "🏗",
+	"prometheus-api":             "🚨",
+	"prometheus-observability":   "🔎",
+	"pulse-admin-toolset":        "🔧",
+	"pulse-observability":        "🔎",
+	"pulse-observer-capability":  "🔎",
+	"pulse-observer-mcp":         "📈",
+	"pulse-observer-profile":     "🪪",
+	"pulse-operator-capability":  "🔧",
+	"pulse-operator-mcp":         "📈",
+	"pulse-operator-profile":     "🪪",
+	"pulse-signal":               "📈",
+	"reaper-capability":          "⏰",
+	"reaper-cron":                "⏰",
+	"reaper-profile":             "🪪",
+	"reaper-sweep":               "⏰",
+	"alert-source":               "🚨",
+	"pulse-alerts":               "💓",
+	"k8s-observe-pipeline":       "☸️",
+	"telegram-adapter":           "📨",
+	"telegram-channel":           "📨",
+	"telegram-signal":            "📨",
+	"telegram-source":            "📨",
 }
 
 // emojiFor renders an icon reference as something Telegram can show, or "" when

@@ -1091,6 +1091,12 @@ type Entry struct {
 // It is not scoped to the console's own signal source, because addressing is
 // not scoped either — a command resolves by NAME, with no claim check. Scoping
 // the list would hide pipelines that would in fact answer.
+//
+// The response also carries "icons", a (kind, name) → icon map covering
+// every authored kind (entity-icons, design D-4's fourth bullet) — for a
+// surface that holds only a name, such as a conversation row showing its
+// originating Pipeline's icon or a signal card showing its SignalSource's,
+// neither of which otherwise fetches that object.
 func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 	// PROJECTED FROM THE MANAGER'S OWN VOCABULARY, not walked from the Pipeline
 	// cache a second time. The typeahead here and a chat transport's command
@@ -1106,7 +1112,9 @@ func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 			sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-			writeJSON(w, http.StatusOK, map[string]any{"entries": out, "revision": v.Revision})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"entries": out, "revision": v.Revision, "icons": a.entityIcons(),
+			})
 			return
 		}
 	}
@@ -1122,12 +1130,11 @@ func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 		profile := decodeSpec[pipelineSpec](p.Spec).ProfileRef.Name
 		out = append(out, Entry{
 			Kind: "pipeline", Name: p.Metadata.Name, Position: "general",
-			Description: profile, Profile: profile,
-			Icon: decodeSpec[pipelineSpec](p.Spec).Icon,
+			Description: profile, Profile: profile, Icon: iconOf(p),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
+	writeJSON(w, http.StatusOK, map[string]any{"entries": out, "icons": a.entityIcons()})
 }
 
 // plural renders "1 source" / "2 sources".

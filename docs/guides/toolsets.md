@@ -179,6 +179,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see `mcp.toolsets.observe.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
+  icon: "aops:ha-observability"
   tools:
     - mcp__homeassistant__GetLiveContext
     - mcp__homeassistant__HassGetState
@@ -208,6 +213,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see `mcp.toolsets.actions.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
+  icon: "aops:ha-actions"
   tools:
     - mcp__homeassistant__HassTurnOn
     - mcp__homeassistant__HassTurnOff
@@ -252,6 +262,10 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
+  # Display only — see `mcp.icon` in values.yaml. Unconditional with its own
+  # fallback, so an explicit empty override still renders this MCPConfig's
+  # own shipped default, never the MCPConfig kind default (entity-icons D-8).
+  icon: "aops:ha-api"
   servers:
     homeassistant:
       type: http
@@ -285,8 +299,10 @@ metadata:
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
-  icon: "aops:home"
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
+  icon: "aops:ha-control"
   profileRef:
     name: ha-user
   # Declared, not inherited: profiles carry no capabilities and nothing supplies
@@ -317,8 +333,10 @@ metadata:
     helm.sh/chart: "home-assistant-0.2.3"
 spec:
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
-  icon: "aops:operate"
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
+  icon: "aops:ha-ops"
   profileRef:
     name: ha-operator
   # Wiring is pipeline-only: without a claim a source reports Wired=False and

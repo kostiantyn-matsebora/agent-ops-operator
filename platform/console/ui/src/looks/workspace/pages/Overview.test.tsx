@@ -11,6 +11,14 @@ vi.mock('../../../model/overview', async (orig) => ({
   useOverviewPage: () => state.value,
   useMetricsBackend: () => state.backend,
 }))
+// An Adapters/Problems row now draws an EntityName, which resolves through
+// `useEntityIcon()` — stub the vocabulary fetch it reads, mutable so one
+// test can declare an icon for a specific object.
+let vocabularyIcons: Record<string, string> = {}
+vi.mock('../../../api/hooks', async (orig) => ({
+  ...(await orig<typeof import('../../../api/hooks')>()),
+  useVocabulary: () => ({ data: { icons: vocabularyIcons } }),
+}))
 
 const since = new Date(Date.now() - 2 * 3600 * 1000).toISOString()
 
@@ -44,6 +52,7 @@ const page = (ui: React.ReactElement) => render(<MemoryRouter>{ui}</MemoryRouter
 beforeEach(() => {
   state.value = { data: overview() }
   state.backend = false
+  vocabularyIcons = {}
 })
 
 describe('workspace OverviewPage', () => {
@@ -73,6 +82,22 @@ describe('workspace OverviewPage', () => {
     expect(problems.getByText(/ago/)).toBeInTheDocument()
     expect(problems.getByText('—')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it("draws a problem row's named object's own declared icon, not just its kind default", () => {
+    // Pins the lookup key the Problems row's icon resolves by: `apiKind/name`
+    // for the OBJECT alone, never the "kind/name" string the cell displays —
+    // a regression this exact row caught once already (the display text and
+    // the icon-lookup name are two different things EntityIcon takes).
+    vocabularyIcons = { 'signalsources/bench-sensors': '🚨' }
+    state.value = {
+      data: overview({
+        problems: [{ kind: 'signalsources', name: 'bench-sensors', type: 'Ready', source: 'reported' }],
+      }),
+    }
+    page(<OverviewPage />)
+    const problems = within(screen.getByRole('table', { name: 'problems' }))
+    expect(problems.getByText('🚨')).toBeInTheDocument()
   })
 
   it('links the charts when a metrics backend answers', () => {

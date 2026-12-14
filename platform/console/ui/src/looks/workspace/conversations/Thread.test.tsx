@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { ConversationSummary, Message, VocabularyEntry } from '../../../api/types'
 import { TESTID } from '../../../model/testids'
 import { ThreadView, type ThreadViewProps } from './Thread'
+
+// A bound channel chip now draws an EntityName, which resolves through
+// `useEntityIcon()` — stub the vocabulary fetch it reads.
+vi.mock('../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
 
 const conv = (over: Partial<ConversationSummary> = {}): ConversationSummary => ({
   name: 'c1', title: 'disk pressure', phase: 'Idle', runCount: 1, queued: 0, joined: true, errored: false,
@@ -346,6 +350,25 @@ describe('what the classic thread shows that the workspace thread must too', () 
     mount({ conversation: conv({ threads: [{ channel: 'console' }, { channel: 'home-telegram' }] } as Partial<ConversationSummary>), pipelineIcon: '🛠' })
     expect(screen.getByTestId('bound-channels')).toHaveTextContent('console · home-telegram')
     expect(screen.getByRole('heading', { name: /disk pressure/ }).querySelector('.wk-pmark')).not.toBeNull()
+  })
+
+  it('names the signal source, the coordinator and the profile below the title, each its own resolved icon', () => {
+    mount({ conversation: conv({ source: 'cron', coordinator: 'incident', profile: 'triage-profile' }) })
+    const origin = screen.getByTestId('thread-origin')
+    const source = within(origin).getByTestId('thread-origin-source')
+    expect(source).toHaveTextContent('cron')
+    expect(source.querySelector('svg path')).not.toBeNull()
+    const coordinator = within(origin).getByTestId('thread-origin-coordinator')
+    expect(coordinator).toHaveTextContent('incident')
+    expect(coordinator.querySelector('svg path')).not.toBeNull()
+    const profile = within(origin).getByTestId('thread-origin-profile')
+    expect(profile).toHaveTextContent('triage-profile')
+    expect(profile.querySelector('svg path')).not.toBeNull()
+  })
+
+  it('shows no origin line when the conversation names no source, coordinator or profile', () => {
+    mount()
+    expect(screen.queryByTestId('thread-origin')).toBeNull()
   })
 
   it('says why a reply was not sent, until it is dismissed', async () => {

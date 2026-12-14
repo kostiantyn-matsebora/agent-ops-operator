@@ -1,6 +1,7 @@
 ---
 title: Coordinator
 permalink: /crds/coordinator/
+kind: coordinator
 description: >-
   Every spec field of the Coordinator kind — wiring for a composition, a
   capability plus the agents its root conversation may invoke.
@@ -31,6 +32,7 @@ spec:
     name: <name>
   channelRefs:                              # the surfaces a ROOT conversation this Coordinator opens binds at …
   - name: <name>
+  icon: <icon>                              # how this object is RECOGNISED in a list of them
   limits:                                   # limits bounds this Coordinator's own conversation tree
     deadline: <deadline>
     maxAgents: 1
@@ -97,6 +99,7 @@ carries one.
 | `capabilityRef.name` | `string` | **yes** | Name of the referenced object. |
 | `channelRefs` | `[]object` |  | The surfaces a ROOT conversation this Coordinator opens binds at creation — reached only when the root escalates, and never bound by a caused member. |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
+| `icon` | `string` |  | How this object is RECOGNISED in a list of them. |
 | `limits` | `object` |  | Limits bounds this Coordinator's own conversation tree. |
 | `limits.deadline` | `string` |  | How long after creation this Coordinator's own conversation may run after each root input before it escalates `budget-exceeded`. |
 | `limits.maxAgents` | `integer` |  | The ceiling on how many agents this Coordinator's own conversation may invoke over its lifetime (`status.budget.agentsInvoked`). |
@@ -143,6 +146,9 @@ carries one.
 | `workingDir` | `string` |  | WorkingDir names a Repositories entry this capability's conversations start in, instead of the workspace root — same rule as AgentProfileSpec.WorkingDir. |
 
 <!-- /generated -->
+
+With none declared, a `Coordinator` wears the kind's default icon,
+`aops:coordinator`.
 
 One example, one table — the composition worked end to end is the
 [Coordinate agents]({{ '/guides/coordinate-agents/' | relative_url }}) guide.

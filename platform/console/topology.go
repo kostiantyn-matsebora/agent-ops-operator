@@ -29,10 +29,11 @@ type Ref struct {
 // them, and the graph draws one "capability" edge to the AgentCapability
 // instead of drawing these directly — see capabilityFrom.
 type pipelineSpec struct {
-	// Icon is display metadata: how this Pipeline is recognised in a list.
-	Icon             string `json:"icon,omitempty"`
-	SignalSourceRefs []Ref  `json:"signalSourceRefs,omitempty"`
-	ChannelRefs      []Ref  `json:"channelRefs,omitempty"`
+	// Icon is NOT decoded here — iconOf (configapi.go) reads `spec.icon`
+	// kind-blind, for every authored kind alike, so it has its own minimal
+	// shape rather than riding on this one.
+	SignalSourceRefs []Ref `json:"signalSourceRefs,omitempty"`
+	ChannelRefs      []Ref `json:"channelRefs,omitempty"`
 	// CapabilityRef names an AgentCapability INSTEAD of inlining the fields
 	// below.
 	CapabilityRef *Ref `json:"capabilityRef,omitempty"`
@@ -203,8 +204,11 @@ type Node struct {
 	Active int `json:"active"`
 	Recent int `json:"recent"`
 
-	// Icon is a Pipeline's declared icon reference, verbatim: the graph draws
-	// it in the pipeline's mark, as the list draws it beside the name.
+	// Icon is the object's declared icon reference, verbatim, for every
+	// CRD-kind node: the graph draws it in the node's mark, as the list draws
+	// it beside the name. Empty for a kind whose spec carries no icon, or an
+	// object that declares none — the kind default is the DRAWING SURFACE's
+	// job (entity-icons, design D-4), never substituted here.
 	Icon string `json:"icon,omitempty"`
 	// Bundle is the chart bundle that installs the object, read from its
 	// `helm.sh/chart` label with the version dropped. Empty for the parent
@@ -465,11 +469,9 @@ func newNode(obj *Object) Node {
 	h, reason, msg := health(obj)
 	n := Node{
 		ID: nodeID(obj.Kind, obj.Metadata.Name), Kind: obj.Kind, Name: obj.Metadata.Name,
-		Health: h, Reason: reason, Message: msg, Bundle: bundleOf(obj),
+		Health: h, Reason: reason, Message: msg, Bundle: bundleOf(obj), Icon: iconOf(obj),
 	}
 	switch obj.Kind {
-	case "pipelines":
-		n.Icon = iconOf(obj)
 	case "channeladapters", "signaladapters":
 		spec := decodeSpec[adapterSpec](obj.Spec)
 		n.Image, n.Externals = spec.Image, spec.Externals

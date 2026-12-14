@@ -5,6 +5,7 @@ import {
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table'
 import { Link } from 'react-router-dom'
 import { PlainText } from '../components/Text'
+import { EntityName } from '../components/Entity'
 import { Empty } from '../components/States'
 import type { SignalStatusWire } from '../../../api/types'
 import { deliveryHistory } from '../../../model/config'
@@ -111,7 +112,7 @@ export function SignalRoutingCard({ status }: Readonly<{ status: SignalStatusWir
               {claimants.map((c) => (
                 <Tr key={`${c.ref.kind}/${c.ref.name}`}>
                   <Td dataLabel="Kind">{c.ref.kind}</Td>
-                  <Td dataLabel="Name"><PlainText>{c.ref.name}</PlainText></Td>
+                  <Td dataLabel="Name"><EntityName kind={c.ref.kind} name={c.ref.name} /></Td>
                   <Td dataLabel="State">
                     <Label isCompact status={claimantStateStatus(c.state)}>
                       {c.state}

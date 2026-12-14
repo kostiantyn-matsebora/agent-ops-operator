@@ -131,6 +131,11 @@ type AgentFileRef struct {
 // +kubebuilder:validation:XValidation:rule="!(has(self.repository) && has(self.repositories))",message="repository and repositories are mutually exclusive: repository is the deprecated one-entry shorthand repositories replaces"
 // +kubebuilder:validation:XValidation:rule="!(has(self.agent) && has(self.agentFile))",message="agent and agentFile are mutually exclusive: agent is the conventional single-repository name form, agentFile names a file by location"
 type AgentProfileSpec struct {
+	// Icon is how this AgentProfile is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Repository is the single-repository shorthand for Repositories above
 	// — resolving as a one-entry list named `default`, inert since there
 	// is only one entry (multi-repo-workspace).

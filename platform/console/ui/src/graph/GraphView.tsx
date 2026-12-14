@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ActivityEvent, EdgeTraffic, Topology } from '../api/types'
+import { kindIcon } from '../model/entityIcon'
+import { resolveIcon } from '../model/icon'
 import { plain } from '../model/text'
 import { ArrowDefs, BoxRect, EdgeLine, NodeMark, TrafficLayer } from './Canvas'
 import { useDisplay } from './display'
@@ -301,11 +303,16 @@ export function GraphView({ chrome, topology, events, bufferStart, conversation,
   }, [events, tEnd, g, index])
   const activeByPipeline = useMemo(() => new Map(topology.nodes.map((n) => [n.id, n.active])), [topology])
   // A pipeline's declared icon, from the graph's own nodes: the same source the mark draws from.
+  // Undeclared, unknown or otherwise undrawable falls back to the Pipeline kind
+  // default (entity-icons: a node always has SOMETHING to draw).
   const pipelineIcons = useMemo(
     () => new Map(topology.nodes.filter((n) => n.kind === 'pipelines' && n.icon).map((n) => [n.name, n.icon!])),
     [topology],
   )
-  const pipelineIcon = (name: string) => pipelineIcons.get(name)
+  const pipelineIcon = (name: string) => {
+    const declared = pipelineIcons.get(name)
+    return resolveIcon(declared) ? (declared as string) : kindIcon('pipeline')
+  }
 
   // ---- the panel -------------------------------------------------------------------------
   const nodeById = useMemo(() => new Map(g.nodes.map((n) => [n.id, n])), [g])

@@ -9,7 +9,7 @@ import { NEW_CONVERSATION, startConversation } from '../../../model/verbs'
 import { TESTID, testid } from '../../../model/testids'
 import { PlainText } from '../components/Text'
 import { ComposerHint } from '../components/ComposerHint'
-import { Icon } from '../components/Icon'
+import { EntityIcon } from '../components/Entity'
 import { ADDRESS_PREFIX } from '../../../model/slash'
 import { useComposerIntent } from './chat/composerIntent'
 import type { VocabularyEntry } from '../../../api/types'
@@ -49,13 +49,15 @@ import type { VocabularyEntry } from '../../../api/types'
 // re-exported so this look's callers keep one import.
 export { matchEntries } from '../../../model/slash'
 
-/** A destination card's icon: the Pipeline's own, or a shape naming its KIND. */
+/**
+ * A destination card's icon: the Pipeline/Coordinator's own declared icon,
+ * or its kind's default — never the hardcoded ◆/⚙ placeholder this used to
+ * fall back to, which drew neither a declared nor a real kind-default icon.
+ */
 function DestinationIcon({ entry }: Readonly<{ entry: VocabularyEntry }>) {
   const isCoordinator = entry.kind === 'coordinator'
-  const fallbackGlyph = isCoordinator ? '◆' : '⚙'
   return (
     <span
-      aria-hidden
       style={{
         width: '1.75rem',
         height: '1.75rem',
@@ -70,7 +72,7 @@ function DestinationIcon({ entry }: Readonly<{ entry: VocabularyEntry }>) {
         color: isCoordinator ? 'var(--ao-accent)' : 'var(--ao-brand-strong)',
       }}
     >
-      {entry.icon ? <Icon icon={entry.icon} /> : fallbackGlyph}
+      <EntityIcon kind={entry.kind} icon={entry.icon} />
     </span>
   )
 }

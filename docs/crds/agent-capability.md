@@ -1,6 +1,7 @@
 ---
 title: AgentCapability
 permalink: /crds/agent-capability/
+kind: agent-capability
 description: >-
   Every spec field of the AgentCapability kind — the capability factored
   out, declared once and referenced by Pipelines and Coordinators.
@@ -24,6 +25,7 @@ metadata:
 spec:
   agentFile:                                # agentFile names the agent definition file by its location, taking …
     path: <path>
+  icon: <icon>                              # how this object is RECOGNISED in a list of them
   maxTurnsPerRun: 1                         # the ceiling on the model turns of ONE run of this capability's …
   mcpConfigs:                               # MCPConfigs binds MCPConfig CRs supplying this capability's MCP …
     refs:
@@ -67,6 +69,7 @@ spec:
 | `agentFile` | `object` |  | AgentFile names the agent definition file by its location, taking precedence over both the profile's AgentFile and its Agent name form when set. |
 | `agentFile.path` | `string` | **yes** | Path to the file, relative to Repo's root. |
 | `agentFile.repo` | `string` |  | Repo names the `repositories[]` entry holding the file. |
+| `icon` | `string` |  | How this object is RECOGNISED in a list of them. |
 | `maxTurnsPerRun` | `integer` |  | The ceiling on the model turns of ONE run of this capability's conversations. |
 | `mcpConfigs` | `object` |  | MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers, overlaid per server key in ref order (later wins). |
 | `mcpConfigs.refs` | `[]object` | **yes** | Applied in order: MCP server keys are overlaid with the later ref winning a collision. |
@@ -105,6 +108,9 @@ spec:
 | `workingDir` | `string` |  | WorkingDir names a Repositories entry this capability's conversations start in, instead of the workspace root — same rule as AgentProfileSpec.WorkingDir. |
 
 <!-- /generated -->
+
+With none declared, an `AgentCapability` wears the kind's default icon,
+`aops:agent-capability`.
 
 The same fields a `Pipeline` may inline — sharing one capability across
 wirings is worked through in the

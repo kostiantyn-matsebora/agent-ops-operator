@@ -11,19 +11,36 @@ export class ConsoleApiClient {
   ) {}
 
   private async request(method: string, path: string, body?: unknown): Promise<{ status: number; json: unknown }> {
-    const res = await fetch(this.baseUrl + path, {
-      method,
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.uiToken}` },
-      body: body ? JSON.stringify(body) : undefined,
-    })
-    const text = await res.text()
-    let json: unknown
-    try {
-      json = text ? JSON.parse(text) : undefined
-    } catch {
-      json = text
+    // `kubectl port-forward`'s own tunnel drops a connection mid-stream every
+    // so often in this sandbox (gotchas.md's documented SPDY stream timeout),
+    // surfacing here as `fetch failed` / ECONNRESET on an otherwise-healthy
+    // target — the pod itself never restarts. A fixed, small retry on that
+    // transient failure alone (never on an HTTP error status, which is a real
+    // answer from the server) is the same tolerance `support/kube.ts`'s own
+    // `Forward` already gives the manager's port-forward, extended to this
+    // client's calls too, since arranging fixtures makes many of them in a row.
+    let lastErr: unknown
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        const res = await fetch(this.baseUrl + path, {
+          method,
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${this.uiToken}` },
+          body: body ? JSON.stringify(body) : undefined,
+        })
+        const text = await res.text()
+        let json: unknown
+        try {
+          json = text ? JSON.parse(text) : undefined
+        } catch {
+          json = text
+        }
+        return { status: res.status, json }
+      } catch (err) {
+        lastErr = err
+        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+      }
     }
-    return { status: res.status, json }
+    throw lastErr
   }
 
   async get(path: string): Promise<unknown> {

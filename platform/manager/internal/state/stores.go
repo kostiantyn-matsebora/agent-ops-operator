@@ -39,6 +39,9 @@ type Stores struct {
 	AdapterState Collection[string]
 	// Blobs holds the out-of-line payload of a queued input.
 	Blobs Blobs
+	// Icons holds a fetched icon's bytes, keyed by the reference that named
+	// it (entity-icons design D-11). An aops: reference is never a key here.
+	Icons IconLibrary
 }
 
 // Declarations is every Stores field's Decl, beside the inventory so reading

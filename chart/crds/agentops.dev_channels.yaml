@@ -97,6 +97,12 @@ spec:
                     type: string
                 type: object
                 x-kubernetes-map-type: atomic
+              icon:
+                description: |-
+                  Icon is how this Channel is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
             required:
             - adapter
             type: object

@@ -1,7 +1,7 @@
 import type { ActivityEvent, Pod, Topology } from '../../api/types'
 import { chain, edgeId, type Leg, type ViewEdge, type ViewGraph, type ViewNode } from '../types'
 import { MANAGER, SPINE_CLASS } from './classes'
-import { componentClass, componentNode, substrate } from './components'
+import { componentClass, componentNode, implementedIcon, substrate, type Substrate } from './components'
 
 // INFRASTRUCTURE: every pod that runs, and the systems outside the cluster.
 // Nothing from the model is a node. A pod's pipeline and conversation are
@@ -21,6 +21,12 @@ export function containerId(pod: Pod, key: string): string {
 }
 
 const podPreference = (p: Pod) => (p.phase === 'Running' ? 0 : p.phase === 'Pending' ? 1 : 2)
+
+/** The domain object a pod runs, when its component resolves to exactly one — same rule as a component node's own icon. */
+function podIcon(p: Pod, s: Substrate): string | undefined {
+  const c = p.component ? s.byId.get(p.component) : undefined
+  return c ? implementedIcon(c, s.iconByModelId) : undefined
+}
 
 export function infrastructureView(topo: Topology, expanded: ReadonlySet<string> = new Set()): ViewGraph {
   const s = substrate(topo)
@@ -61,11 +67,12 @@ export function infrastructureView(topo: Topology, expanded: ReadonlySet<string>
     nodes.push({
       ...base, id: p.id, cls: 'pod', name: p.name, collapsed: Boolean(p.conversation) || undefined,
       caption: p.conversation ? `agent · ${p.pipeline || p.conversation}` : role ? componentClass(role) : undefined,
+      icon: podIcon(p, s),
       facts: attrs,
     })
   }
   const outside = (topo.components ?? []).filter((c) => OUTSIDE.has(c.role) || (c.role === 'mcp-server' && !podOf.has(c.id)))
-  for (const c of outside) nodes.push({ ...componentNode(c), count: undefined })
+  for (const c of outside) nodes.push({ ...componentNode(c, s.iconByModelId), count: undefined })
 
   const ids = new Set(nodes.map((n) => n.id))
   const target = (compId?: string): string | undefined => {

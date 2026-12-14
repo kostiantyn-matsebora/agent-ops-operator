@@ -773,6 +773,78 @@ exists solely to prove the `/control-plane/*` HTTP surface end to end
 - **Deleted or renamed**, never grown in place, once a real first resident is
   proposed.
 
+### Icons
+
+**Every domain-entity kind draws one icon**, stated as a reference string in
+one of four forms:
+
+| Form | Example | Drawn from |
+|---|---|---|
+| `aops:<name>` | `aops:kubernetes` | the built-in set, shipped inside each drawing surface |
+| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched and stored once by the manager, then served from that stored copy |
+| an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched and stored once by the manager, then served from that stored copy |
+| an emoji or text | `🔎` | the string itself |
+
+A browser never reaches a third party for either the second or the third
+form — a public icon set or a URL. See
+[security](security.md#threat-model) for the fetch's own bounds — the address classes
+it refuses, its size cap and its timeout.
+
+`spec.icon` is optional on `Pipeline`, `Coordinator`, `AgentCapability`,
+`AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
+`SignalAdapter`, `MCPToolset` and `MCPConfig`. An object with no declared icon
+wears its kind's default.
+
+`Conversation` and `Signal` carry no field. Each inherits the resolved icon of
+what originated it, live. It falls back to its own kind's default once the
+originator is gone.
+
+The manager publishes the declared string verbatim and resolves no default.
+Each drawing surface resolves `declared ?? kindDefault(kind)` on its own.
+
+#### The built-in set
+
+The built-in `aops:` set is this closed list. Every drawing surface that draws
+`aops:` references carries every name in it.
+
+| Group | Names |
+|---|---|
+| Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
+| Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
+| Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
+| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `ollama-mark`, `copilot-mark`, `agent-ops-mark` — one per product a shipped object represents, hand-redrawn in the console's own style. NEVER a copy of `docs/assets/img/logos/`'s unaltered vendor files. See `platform/console/ui/src/icons/builtin.ts`'s header comment for provenance and the nominative-use statement each one stands in for |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared with another shipped object. Each is its product's mark plus a role badge, so a reader sees the product first and the role second. `platform/console/ui/src/icons/builtin.ts`'s own closed list names every one |
+
+#### Kind defaults
+
+Thirteen kinds have a default icon. The default is part of this contract, and
+is never a surface's own choice. Each authored kind's own spec page states it by name.
+
+`Signal` and `Conversation` are runtime records with no `spec.icon`. Their pages state none, and a surface draws their kind default.
+
+| Kind | Spec page |
+|---|---|
+| `Pipeline` | [spec page](crds/pipeline.md) |
+| `Coordinator` | [spec page](crds/coordinator.md) |
+| `AgentCapability` | [spec page](crds/agent-capability.md) |
+| `AgentProfile` | [spec page](crds/agent-profile.md) |
+| `AgentRuntime` | [spec page](crds/agent-runtime.md) |
+| `Channel` | [spec page](crds/channel.md) |
+| `ChannelAdapter` | [spec page](crds/channel-adapter.md) |
+| `SignalSource` | [spec page](crds/signal-source.md) |
+| `SignalAdapter` | [spec page](crds/signal-adapter.md) |
+| `Signal` | [spec page](crds/signal.md) |
+| `Conversation` | [spec page](crds/conversation.md) |
+| `MCPToolset` | [spec page](crds/mcp-toolset.md) |
+| `MCPConfig` | [spec page](crds/mcp-config.md) |
+
+`ConversationInput` and `ControlPlaneProbe` have no default. No surface shows
+either.
+
+This list is copied by hand from `platform/console/ui/src/icons/builtin.ts`,
+the source of truth. `icon-set-check.py` verifies the console, Telegram and
+the site's CSS against it — never this page.
+
 ## The substrate: the runtime DEFAULTS and the FLOOR
 
 **The parent chart contributes the substrate, bundles contribute domain.**

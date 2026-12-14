@@ -29,11 +29,11 @@ metadata:
   labels:
     app.kubernetes.io/name: agentops
 spec:
-  {{- with .icon }}
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
-  icon: {{ . | quote }}
-  {{- end }}
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders the kind default
+  # (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:pipeline" | quote }}
   profileRef:
     name: {{ $p.profile }}
   {{- with $p.runtimeRef }}

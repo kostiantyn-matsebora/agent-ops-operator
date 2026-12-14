@@ -13,6 +13,8 @@ vi.mock('../../api/hooks', () => ({
   useSession: () => ({ isLoading: false, data: { authenticated: true, configured: true }, refetch: () => {} }),
   useLiveStream: () => true,
   useInboxCounts: () => ({ data: { unreadTotal: 3 } }),
+  useKinds: () => ({ data: [{ kind: 'pipelines', title: 'Pipelines', count: 1, synced: true }], isLoading: false }),
+  useVocabulary: () => ({ data: { icons: {} } }),
 }))
 vi.mock('../../api/client', () => ({ api: {} }))
 vi.mock('./components/ThemeSwitcher', () => ({ ThemeSwitcher: () => null }))
@@ -47,11 +49,17 @@ beforeEach(() => {
 })
 
 describe('the navigation', () => {
-  it('names every view, with the unread count on Conversations', () => {
+  it('names every view, with the unread count on Conversations', async () => {
     shell()
-    for (const label of ['Overview', 'Queues', 'Configuration', 'Topology', 'Conversations']) {
+    for (const label of ['Overview', 'Queues', 'Topology', 'Conversations']) {
       expect(screen.getByRole('link', { name: new RegExp(`^${label}`) })).toHaveTextContent(label)
     }
+    // Configuration is now an expandable group — its own kinds underneath,
+    // one link per kind, each wearing that kind's icon, revealed on expand.
+    const configButton = screen.getByRole('button', { name: 'Configuration' })
+    expect(configButton).toBeInTheDocument()
+    await userEvent.click(configButton)
+    expect(screen.getByRole('link', { name: 'Pipelines' })).toHaveAttribute('href', '/config/pipelines')
     expect(screen.getByTestId('unread-badge')).toHaveTextContent('3')
   })
 

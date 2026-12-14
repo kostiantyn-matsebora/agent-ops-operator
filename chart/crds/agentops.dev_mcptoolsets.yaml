@@ -24,9 +24,9 @@ spec:
     schema:
       openAPIV3Schema:
         description: |-
-          MCPToolset is a named tool allowlist referenced by Pipelines. It has no
-          status: there is nothing to resolve — the patterns are opaque strings handed
-          to the runtime.
+          MCPToolset is a named tool allowlist referenced by Pipelines. Its wiring
+          resolves nothing — the patterns are opaque strings handed to the
+          runtime — so Status carries only the icon-fetch condition D-11 adds.
         properties:
           apiVersion:
             description: |-
@@ -50,6 +50,12 @@ spec:
               MCPToolsetSpec is a named, reusable list of tool patterns. It carries NO
               server definitions — those belong exclusively to MCPConfig CRs.
             properties:
+              icon:
+                description: |-
+                  Icon is how this MCPToolset is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`.
+                maxLength: 256
+                type: string
               tools:
                 description: |-
                   Tools this toolset grants: MCP namespaces ("mcp__victorialogs__*") or
@@ -63,7 +69,73 @@ spec:
             required:
             - tools
             type: object
+          status:
+            description: |-
+              MCPToolsetStatus carries nothing about the toolset's own wiring — the
+              patterns stay opaque strings handed to the runtime — only whether its
+              spec.icon (entity-icons design D-11) was fetched. Added alongside D-11's
+              icon-fetch trigger, on the same shape MCPConfigStatus already carries,
+              since nothing before this change had anything to put here.
+            properties:
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+            type: object
         type: object
     served: true
     storage: true
-    subresources: {}
+    subresources:
+      status: {}

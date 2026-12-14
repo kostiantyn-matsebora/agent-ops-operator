@@ -19,6 +19,22 @@ let session: { data?: Session; isLoading: boolean } = { data: SESSION, isLoading
 let inFlight = 0
 let connection: 'connected' | 'disconnected' = 'connected'
 
+vi.mock('../../api/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/hooks')>()),
+  // The nav's per-kind entries resolve their icon through `useEntityIcon()`,
+  // which reads the vocabulary directly off `api/hooks` — mocked here so a
+  // Shell render needs no `QueryClientProvider`, same as every other hook
+  // this file already stubs at its own boundary.
+  useVocabulary: () => ({ data: { icons: {}, entries: [] } }),
+}))
+vi.mock('../../model/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../model/config')>()),
+  useConfigKinds: () => ({
+    data: [{ kind: 'pipelines', title: 'Pipelines', count: 1, synced: true }],
+    isLoading: false,
+    error: null,
+  }),
+}))
 vi.mock('../../model/session', () => ({
   GENERAL_FEED_NAME: 'channel:general',
   useConsoleSession: () => ({ ...session, refetch: vi.fn() }),
@@ -145,8 +161,14 @@ describe('the navigation panel', () => {
   it('carries the pages, the channel, the scopes with their counts, the pipelines and Closed', () => {
     mount()
     const nav = screen.getByTestId(TESTID.appNav)
-    for (const page of ['Overview', 'Queues', 'Configuration', 'Topology']) expect(within(nav).getByRole('link', { name: page })).toBeInTheDocument()
+    for (const page of ['Overview', 'Queues', 'Topology']) expect(within(nav).getByRole('link', { name: page })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
+    // Configuration is its own section now — every kind listed underneath,
+    // each wearing its own icon (console-entity-icons: "Navigation | each
+    // kind under Configuration").
+    expect(within(nav).getByText('Configuration')).toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'All kinds' })).toHaveAttribute('href', '/config')
+    expect(within(nav).getByRole('link', { name: 'Pipelines' })).toHaveAttribute('href', '/config/pipelines')
     expect(within(nav).getByTestId(testid.scope('General feed'))).toBeInTheDocument()
     expect(within(nav).getByTestId(testid.scope('Open'))).toHaveTextContent('7')
     expect(within(nav).getByTestId(testid.scope('k8s-observe'))).toHaveTextContent('3')
@@ -159,6 +181,11 @@ describe('the navigation panel', () => {
     const nav = screen.getByTestId(TESTID.appNav)
     expect(nav).toHaveClass('collapsed')
     expect(within(nav).queryByText('Pages')).toBeNull()
+    // console-entity-icons' "An icon never carries meaning alone": folded to
+    // its icon, a kind's nav entry still carries its kind's title as its
+    // accessible name — same pattern this look already uses for a folded
+    // scope button (`Working, 2` above).
+    expect(within(nav).getByRole('link', { name: 'Pipelines' })).toHaveAccessibleName('Pipelines')
     expect(within(nav).getByTestId(testid.scope('Open'))).toHaveTextContent('7')
     expect(within(nav).getByTestId(testid.scope('Working'))).toHaveAccessibleName('Working, 2')
     expect(within(nav).getByTestId(testid.scope('k8s-observe'))).toHaveTextContent('3')

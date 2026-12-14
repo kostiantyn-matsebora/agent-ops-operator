@@ -188,6 +188,10 @@ func (a *API) Handler(ui http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/charts/{chart}", a.auth(a.handleHistory))
 	mux.HandleFunc("GET /api/sources", a.auth(a.handleOriginationSources))
 	mux.HandleFunc("GET /api/vocabulary", a.auth(a.handleVocabulary))
+	// entity-icons design D-11: the one door a browser reaches for a
+	// non-aops: icon reference's bytes — proxied, never the manager
+	// directly, and never a third party.
+	mux.HandleFunc("GET /api/icons", a.auth(a.handleIconProxy))
 	// The channel's GENERAL feed: thread-less sends the manager fanned out
 	// with no conversation behind them (an /agents reply, say), which the
 	// adapter already parks on a pseudo-thread rather than dropping. See
