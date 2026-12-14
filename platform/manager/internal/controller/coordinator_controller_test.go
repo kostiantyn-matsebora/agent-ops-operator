@@ -94,6 +94,48 @@ func TestSharedWorkspaceProblemsReturnsNilWhenOwnCapabilityDoesNotResolve(t *tes
 	}
 }
 
+func sharedEntryCoordinator() *agentopsv1alpha1.Coordinator {
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-a", "ns-a"
+	co.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "profile-a"}
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{
+		{Name: "isolated", Description: "own workspace", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-a"}},
+		{Name: "backend", Description: "edits the service code", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-b"}, Workspace: agentopsv1alpha1.WorkspaceShared},
+		{Name: "frontend", Description: "edits the ui", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-c"}, Workspace: agentopsv1alpha1.WorkspaceShared},
+	}
+	return co
+}
+
+// No entry declaring `shared` means nothing to check.
+func TestSharedWorkspaceProblemsNoSharedEntryReportsNothing(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	co := sharedEntryCoordinator()
+	co.Spec.Agents = co.Spec.Agents[:1]
+	if got := sharedWorkspaceProblems(context.Background(), c, co, runtimepod.Config{}); got != nil {
+		t.Fatalf("want nil, got %v", got)
+	}
+}
+
+// A `shared` entry on a root resolving no workspace claim is named once per entry.
+func TestSharedWorkspaceProblemsNamesEachSharedEntryWithoutAClaim(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	got := sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator(), runtimepod.Config{})
+	if len(got) != 2 ||
+		got[0] != "agents[backend]: workspace: shared requires a workspace claim, none resolves" ||
+		got[1] != "agents[frontend]: workspace: shared requires a workspace claim, none resolves" {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// The release's default workspace claim satisfies a `shared` entry.
+func TestSharedWorkspaceProblemsReleaseDefaultClaimResolves(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	got := sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator(), runtimepod.Config{WorkspacePVC: "agentops-workspace"})
+	if got != nil {
+		t.Fatalf("want nil, got %v", got)
+	}
+}
+
 // An agents[] entry naming neither ref is refused at admission by CEL
 // (integration test), so the default case in coordinatorEntryProblems is
 // reachable only through a client that skips that validation — exactly what
