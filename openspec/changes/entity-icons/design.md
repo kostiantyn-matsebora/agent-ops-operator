@@ -260,7 +260,7 @@ A role badge needs no name of its own, same as the first supersession's
 badges never had one. It is always the object's own kind drawing, already
 named, shrunk into the corner of that product's mark.
 
-| Product | Members (kind) |
+| Product | Icon names, each with the kind of object it is for |
 |---|---|
 | Kubernetes | `k8s-observe`/`k8s-operate`/`k8s-observe-pipeline` (AgentCapability/Pipeline), `k8s-engineer` (AgentProfile), `k8s-api` (MCPConfig), `k8s-observability`/`k8s-admin-toolset` (MCPToolset), `k8s-events` (SignalAdapter), `cluster-events` (SignalSource) |
 | Home Assistant | `ha-control`/`ha-ops` (AgentCapability), `ha-user`/`ha-operator` (AgentProfile), `ha-api`/`ha-admin-api` (MCPConfig), `ha-observability`/`ha-actions`/`ha-admin-toolset` (MCPToolset), `home-assistant-signal` (SignalAdapter), `ha-logs` (SignalSource) |

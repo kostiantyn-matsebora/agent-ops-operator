@@ -572,7 +572,7 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 ### A bundle route's icon
 
 Every chart-rendered `Pipeline`, `Coordinator`, `AgentCapability` and
-toolset carries an `icon:` value beside its `name:` — `pipelines.observe.icon`
+toolset carries an `icon:` value beside its `name:` — `kubernetes.pipelines.observe.icon`
 is one. Purely cosmetic: it changes nothing a reconciler decides, only what
 the console and the site draw. See
 [concepts](https://kostiantyn-matsebora.github.io/agent-ops-operator/concepts/#icons)

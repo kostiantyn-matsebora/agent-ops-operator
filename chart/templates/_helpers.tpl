@@ -687,7 +687,7 @@ metadata:
 spec:
   # Display only: how this runtime is recognised in a chat command menu or the
   # console's typeahead. Nothing routes on it. Unconditional, with its own
-  # fallback. A bundle-shipped runtime (claude, pi) sets `fallbackIcon` to its
+  # fallback. Every bundle-shipped runtime sets `fallbackIcon` to its
   # own D-8 identity, so clearing its override still renders THAT, never the
   # AgentRuntime kind default — the kind default is reserved for a runtime the
   # release itself declared under `runtimes:` (entity-icons D-8).

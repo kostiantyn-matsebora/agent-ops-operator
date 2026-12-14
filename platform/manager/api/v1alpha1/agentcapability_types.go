@@ -13,11 +13,11 @@ import (
 // a Coordinator adds around it. An AgentCapability nothing wires is inert —
 // unwired is the ordinary state of one that exists only to be REFERENCED.
 type AgentCapabilitySpec struct {
-	// Icon is how this capability's holder — a Pipeline, a Coordinator, or a
-	// standalone AgentCapability referenced by one — is RECOGNISED in a list
-	// of them: one of `aops:<name>` (the built-in set), `mdi:<name>` (a public
-	// icon set), an image URL or an emoji. Optional, and purely how the name
-	// is presented.
+	// Icon is how this object is RECOGNISED in a list of them. On a Pipeline or
+	// a Coordinator it is that route's own icon, and on a standalone
+	// AgentCapability it is that capability's own. It is one of `aops:<name>`
+	// (the built-in set), `mdi:<name>` (a public icon set), an image URL or an
+	// emoji. Optional, and purely how the name is presented.
 	//
 	// A REFERENCE, not an image. Four forms, and the manager tells them apart
 	// not at all — it publishes the string and interprets it no further:

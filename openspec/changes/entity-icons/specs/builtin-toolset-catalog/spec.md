@@ -12,6 +12,16 @@ tools, split by risk rather than as one list:
 | workspace mutation | `Edit`, `Write` |
 | outbound web search | `WebSearch` |
 
+Each toolset wears its own icon, one per default name:
+
+| Toolset | Icon |
+|---|---|
+| `agentops-observe` (observation) | `aops:agentops-observe` |
+| `agentops-shell` (execution) | `aops:terminal` |
+| `agentops-edit` (workspace mutation) | `aops:agentops-edit` |
+| `agentops-websearch` (outbound web search) | `aops:search` |
+| `agentops-coordinate` (the coordination tool wildcard, not a risk class) | `aops:tools` |
+
 Default names SHALL be values-overridable and each tool list
 values-extendable. Adding a built-in the runtime gains then needs no new CR
 kind and no chart change. Rendering SHALL be gated on a values flag
