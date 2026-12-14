@@ -37,8 +37,9 @@ A command that needs a model SHALL be delivered to the bound session of the stat
 
 | Command | Station it reaches |
 |---|---|
-| fix, keep-going on the fixing loop | implement |
-| test, keep-going on the testing loop | test |
+| fix on the fixing loop | implement |
+| test, test-keep-going, test-stop, test-restart on the testing phase | test |
+| keep-going on the fixing loop | implement |
 | archive | archive |
 
 The delivered message SHALL carry the command, the pull request and the head it concerns, and who gave it. When the command came as a comment, the message SHALL also carry that person's context, marked as their words. It SHALL NOT carry a credential.
@@ -70,6 +71,13 @@ Delivery SHALL be authorized exactly as the command is. A command that would be 
 Before delivering, the conveyor SHALL determine whether the bound session is alive. A session whose liveness cannot be determined SHALL be treated as gone.
 
 A delivery that the platform refuses or that reports no such session SHALL mark that station's binding gone.
+
+A binding older than its station's age bound SHALL be treated as gone without a delivery being attempted.
+
+#### Scenario: The binding is older than its age bound
+
+- **WHEN** the bound session's binding is older than its station's age bound
+- **THEN** the binding is marked gone, no delivery is attempted and the command takes the fallback
 
 #### Scenario: The session has ended
 

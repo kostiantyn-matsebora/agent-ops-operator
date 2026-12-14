@@ -64,8 +64,8 @@
 - [ ] 9.1.1 `CONTRIBUTING.md`: the command table with both forms, the testing commands, the keep-going split.
 - [ ] 9.1.2 `.claude/rules/worktree-delivery.md`, `remote-session.md` and `gotchas.md`: the commands, the session routing, the new failure modes.
 - [ ] 9.1.3 `docs/diagrams/conveyor-lifecycle*.mmd`: regenerated.
-- [ ] 9.1.5 `docs/security.md`: the `--cloud` delivery credential, that only the delivery step holds it, and the isolation guarantee.
-- [ ] 9.1.4 `docs/CHANGELOG.md`: the breaking keep-going change, newest first.
+- [ ] 9.1.4 `docs/security.md`: the `--cloud` delivery credential, that only the delivery step holds it, and the isolation guarantee.
+- [ ] 9.1.5 `docs/CHANGELOG.md`: the breaking keep-going change, newest first.
 
 ### 9.2 Adopter site
 
