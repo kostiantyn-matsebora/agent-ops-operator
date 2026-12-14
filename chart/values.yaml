@@ -1132,12 +1132,13 @@ console:
   # Display only, ONE KEY PER OBJECT this component renders — the
   # ChannelAdapter, the Channel, the SignalAdapter and the SignalSource —
   # because a single shared override would put all four back on one icon,
-  # the exact violation entity-icons D-8 exists to prevent. Each is unset by
-  # default so its object keeps its own distinct shipped default.
-  adapterIcon: ""
-  channelIcon: ""
-  signalIcon: ""
-  sourceIcon: ""
+  # the exact violation entity-icons D-8 exists to prevent. Each ships its own
+  # distinct default. Clearing one to "" still renders that same default, so an
+  # override can never leave an object on the kind default.
+  adapterIcon: aops:console-adapter
+  channelIcon: aops:console-channel
+  signalIcon: aops:console-signal
+  sourceIcon: aops:console-source
   # Name of the Channel CR pipelines reference (defaults to `name`).
   channelName: ""
   # Name of the SignalSource the console originates from (defaults to `name`).

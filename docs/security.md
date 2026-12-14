@@ -73,7 +73,7 @@ Beyond the Catch column above:
 - **No signing or attestation.** No image is signed, and the chart is not attested.
 - **Coordination depth.** Nothing bounds the number of levels, only a repeated Coordinator is refused.
 - **Consent is a prompt, not a gate.** An invoked member is told not to act past its task. The manager enforces who may be invoked, never what it does.
-- **A declared icon reaches eleven fields, and a URL icon is author-controlled.** `spec.icon` exists on every authored kind. A public icon set (`mdi:kubernetes`) or a URL (`https://…`) is fetched once by the MANAGER, never a viewer's browser — crossing 8 above. The result is stored, keyed by the reference, and every surface reads that stored copy from then on. The `aops:` form is the only one that fetches nothing, ever, which is why every shipped object wears one.
+- **A declared icon reaches eleven fields, and a URL icon is author-controlled.** `spec.icon` exists on every authored kind. A public icon set (`mdi:kubernetes`) or a URL (`https://…`) is fetched once by the **manager**, never a viewer's browser — crossing 8 above. The result is stored, keyed by the reference, and every surface reads that stored copy from then on. The `aops:` form is the only one that fetches nothing, ever, which is why every shipped object wears one.
 
 ## Reporting
 

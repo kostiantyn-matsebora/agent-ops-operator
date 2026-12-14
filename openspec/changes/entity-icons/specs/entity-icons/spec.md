@@ -39,7 +39,7 @@ The built-in `aops:` set SHALL be the closed list below. Every drawing surface t
 | Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
 | Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
 | Chart object identities | one per shipped object, listed below |
-| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `agent-ops-mark` |
+| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `ollama-mark`, `copilot-mark`, `agent-ops-mark` |
 
 The fourth group's names, one per shipped object, none reused:
 

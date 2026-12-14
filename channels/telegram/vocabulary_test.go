@@ -681,7 +681,7 @@ func TestBuiltinEmojiCoversTheClosedNameList(t *testing.T) {
 		// Product marks (entity-icons D-8, second supersession) — one per
 		// product a shipped object represents.
 		"k8s-mark", "home-assistant-mark", "prometheus-mark", "alertmanager-mark",
-		"pulse-mark", "telegram-mark", "claude-mark", "pi-mark", "agent-ops-mark",
+		"pulse-mark", "telegram-mark", "claude-mark", "pi-mark", "ollama-mark", "copilot-mark", "agent-ops-mark",
 		// Chart object identities (entity-icons D-8) — one per chart-rendered
 		// object that would otherwise share an icon with another.
 		"agentops-edit", "agentops-observe", "alert-investigate",

@@ -12,10 +12,10 @@
  * Keep this SMALL and generic. It covers the domains the charts ship; anything
  * else is a `mdi:` name or a URL, which is exactly why those forms exist.
  *
- * NINE ENTRIES ARE PRODUCT MARKS (entity-icons D-8's second supersession,
+ * ELEVEN ENTRIES ARE PRODUCT MARKS (entity-icons D-8's second supersession,
  * D-12): `k8s-mark`, `home-assistant-mark`, `prometheus-mark`,
  * `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`,
- * `pi-mark`, `agent-ops-mark`. Each is REDRAWN BY HAND IN THIS FILE'S OWN
+ * `pi-mark`, `ollama-mark`, `copilot-mark`, `agent-ops-mark`. Each is REDRAWN BY HAND IN THIS FILE'S OWN
  * STYLE — never copied from the product's real logo, and never a copy of
  * `docs/assets/img/logos/`'s own unaltered vendor files, which stay
  * referential for the site's separate use. Because these are redrawn, no
@@ -149,6 +149,16 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'claude-mark':
     'M8 0 9 6 7 6Z M16 4 11 8 10 6Z M16 12 10 10 11 8Z M8 16 7 10 9 10Z M0 12 6 8 6 10Z M0 4 6 10 6 8Z',
   'pi-mark': 'M2 2H16V5H13V16H10V5H8V16H5V5H2Z',
+  // A llama's head: two upright ears, a long head, two eye holes. The holes are
+  // wound against the outline so a nonzero fill leaves them open.
+  'ollama-mark':
+    'M3 0H6V5H10V0H13V6.4C13 7.4 12.6 8.2 12 8.8V10.5C12 12.5 10.4 14 8 14C5.6 14 4 12.5 4 10.5V8.8C3.4 8.2 3 7.4 3 6.4Z'
+    + 'M5.4 7.2V8.8H6.8V7.2Z' + 'M9.2 7.2V8.8H10.6V7.2Z',
+  // A rounded visor with its two upright eye slots, the shape of the Copilot
+  // face. The slots are wound against the outline so they stay open.
+  'copilot-mark':
+    'M4 2H12A3.5 3.5 0 0 1 15.5 5.5V10.5A3.5 3.5 0 0 1 12 14H4A3.5 3.5 0 0 1 0.5 10.5V5.5A3.5 3.5 0 0 1 4 2Z'
+    + 'M4.5 5.5V10H6.5V5.5Z' + 'M9.5 5.5V10H11.5V5.5Z',
   'agent-ops-mark':
     'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z'
     + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z'
@@ -179,7 +189,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'coordinate-config': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 16L16.5 15 19 17.5 21.5 15 22.5 16 20 18.5 22.5 21 21.5 22 19 19.5 16.5 22 15.5 21 18 18.5Z',
   'coordinator-profile': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'coordinator-root': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M19 16A3 3 0 1 0 19 22A3 3 0 1 0 19 16Z',
-  'copilot-runtime': 'M8 1 14 4.5V11.5L8 15 2 11.5V4.5Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'copilot-runtime': 'M4 2H12A3.5 3.5 0 0 1 15.5 5.5V10.5A3.5 3.5 0 0 1 12 14H4A3.5 3.5 0 0 1 0.5 10.5V5.5A3.5 3.5 0 0 1 4 2Z' + 'M4.5 5.5V10H6.5V5.5Z' + 'M9.5 5.5V10H11.5V5.5Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'default-runtime': 'M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0Zm0 2a6 6 0 1 1 0 12A6 6 0 1 1 8 2Z' + 'M2 7.3H6V8.7H2Z' + 'M10 7.3H14V8.7H10Z' + 'M8 4 11 6.5V9.5L8 12 5 9.5V6.5Z' + 'M6.8 8A1.2 1.2 0 1 0 9.2 8A1.2 1.2 0 1 0 6.8 8Z' + 'M15.5 15.5H17V17H15.5ZM21 15.5H22.5V17H21ZM15.5 21H17V22.5H15.5ZM21 21H22.5V22.5H21Z',
   'ha-actions': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M15.5 15.5H22.5L19 22.5Z',
   'ha-admin-api': 'M8 0 1 6H4V16H12V6H15Z' + 'M6.5 1.5 8 0.3 9.5 1.5 8 2.7Z' + 'M19 15.5L22.5 22.5H15.5Z',
@@ -200,7 +210,7 @@ export const BUILTIN_ICONS: Record<string, string> = {
   'k8s-observe': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'k8s-observe-pipeline': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 16.5H22.5V18.2H15.5ZM15.5 19.8H22.5V21.5H15.5Z',
   'k8s-operate': 'M8 0 15 3.6V12.4L8 17 1 12.4V3.6Z' + 'M8 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm0 1.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 0 1 0-3.6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',
-  'ollama-runtime': 'M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
+  'ollama-runtime': 'M3 0H6V5H10V0H13V6.4C13 7.4 12.6 8.2 12 8.8V10.5C12 12.5 10.4 14 8 14C5.6 14 4 12.5 4 10.5V8.8C3.4 8.2 3 7.4 3 6.4Z' + 'M5.4 7.2V8.8H6.8V7.2Z' + 'M9.2 7.2V8.8H10.6V7.2Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'pi-runtime': 'M2 2H16V5H13V16H10V5H8V16H5V5H2Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'prometheus-api': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M19 15.5L22.5 19L19 22.5L15.5 19Z',
   'prometheus-observability': 'M8 0 12 6 9 6 11 12 6 12 8 6 4 6Z' + 'M15.5 15.5H22.5V22.5H15.5ZM17 17H21V21H17Z',

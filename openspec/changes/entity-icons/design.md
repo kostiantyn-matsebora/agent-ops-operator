@@ -251,6 +251,9 @@ own, not only composed with a badge:
 | Telegram | `aops:telegram-mark` | the paper plane |
 | Claude | `aops:claude-mark` | Anthropic's sunburst mark, simplified to straight rays |
 | Pi | `aops:pi-mark` | the lowercase π glyph |
+| Ollama | `aops:ollama-mark` | a llama's head with upright ears, redrawn |
+| Copilot | `aops:copilot-mark` | the rounded visor with its two eye slots, redrawn |
+| Claude CLI | `aops:claude-mark` | the same base as Claude. It is the same vendor's mark, told apart by its own role badge, so it needs no mark of its own |
 | agent-ops itself | `aops:agent-ops-mark` | this project's own mark (`Logo.tsx`'s circle and pipeline arrow), simplified to share the box with a corner badge |
 
 A role badge needs no name of its own, same as the first supersession's

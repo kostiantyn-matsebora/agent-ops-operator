@@ -86,6 +86,8 @@ const PRODUCT_MARKS = [
   'telegram-mark',
   'claude-mark',
   'pi-mark',
+  'ollama-mark',
+  'copilot-mark',
   'agent-ops-mark',
 ]
 

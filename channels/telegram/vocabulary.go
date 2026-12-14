@@ -330,6 +330,8 @@ var builtinEmoji = map[string]string{
 	"telegram-mark":       "✈",
 	"claude-mark":         "✴",
 	"pi-mark":             "π",
+	"ollama-mark":         "🦙",
+	"copilot-mark":        "🥽",
 	"agent-ops-mark":      "🌀",
 
 	// Chart object identities (entity-icons D-8) — one per chart-rendered

@@ -510,6 +510,7 @@ different icon from the next, and nothing resolves a default of its own.
 | an emoji | text |
 | nothing declared | the kind's own default — never blank, and never the retired class glyph |
 | a declared image that fails to load | the kind default, the same floor |
+| an `aops:` name the built-in set does not hold | the kind default, the same floor |
 
 #### What crossed: the hop feed and the content panel
 
