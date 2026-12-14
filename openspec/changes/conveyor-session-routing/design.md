@@ -112,13 +112,13 @@ A change implemented on a workstation has no binding and takes the fallback with
 
 - A label event and a comment event both build the same facts and call it.
 - A comment command's effect is performed directly by the comment workflow. It does not wait for the label event, because a label the workflow places with `GITHUB_TOKEN` does not fire the label workflow.
-- The label is still placed, as the state the rest of the conveyor reads and as the visible mark. The comment workflow places it after performing the effect, and records that it did.
+- The label is still placed, as the state the rest of the conveyor reads and as the visible mark. The comment workflow places it after performing the effect, and records that it did. `stop` is the one exception: it places no label, and the loop's state label moving to its ended state is its mark.
 - A label event whose sender is the workflow bot posts no comment. A comment whose author is the bot is never a command.
 - A consumed label, removed by the conveyor as it takes it, is never echoed as a comment.
 
 | Event | Sender | Does |
 |---|---|---|
-| comment | writer | decide, perform, place the label, reply |
+| comment | writer | decide, perform, place the label (not for `stop`, whose mark is the loop's ended state label), reply |
 | comment | bot | nothing |
 | label placed | writer | decide, perform, post the record comment |
 | label placed | the workflow | nothing, it is an echo |
