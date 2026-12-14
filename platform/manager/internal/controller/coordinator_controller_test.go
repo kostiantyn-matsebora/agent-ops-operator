@@ -149,3 +149,89 @@ func TestCoordinatorEntryProblemsNeitherRefIsUnreachableBranch(t *testing.T) {
 		t.Fatalf("coordinatorEntryProblems(neither ref) = %v, want [%q]", got, want)
 	}
 }
+
+func readyCapability(name string) *agentopsv1alpha1.AgentCapability {
+	capability := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns-a"}}
+	capability.Status.Conditions = []metav1.Condition{{Type: "Ready", Status: metav1.ConditionTrue}}
+	return capability
+}
+
+// coordinatorEntryProblems names a missing capability, an unready one, and
+// accepts a Ready one.
+func TestCoordinatorEntryProblemsCapabilityRef(t *testing.T) {
+	notReady := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "cap-unready", Namespace: "ns-a"}}
+	c := fakeCoordinatorClient(t, readyCapability("cap-ok"), notReady).Build()
+	cases := map[string]string{
+		"cap-ok":      "",
+		"cap-unready": "agents[e]: agentcapability/cap-unready not ready",
+		"cap-gone":    "agents[e]: agentcapability/cap-gone",
+	}
+	for ref, want := range cases {
+		entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "e", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: ref}}
+		got := coordinatorEntryProblems(context.Background(), c, "ns-a", entry, map[string]bool{}, runtimepod.Config{})
+		if want == "" && len(got) != 0 || want != "" && (len(got) != 1 || got[0] != want) {
+			t.Fatalf("ref %s: got %v, want %q", ref, got, want)
+		}
+	}
+}
+
+// A coordinatorRef is reported missing, as a cycle, or not ready, and a Ready
+// nested Coordinator is accepted.
+func TestCoordinatorEntryProblemsCoordinatorRef(t *testing.T) {
+	good := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "good", Namespace: "ns-a"}}
+	good.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "cap-ok"}
+	bad := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "bad", Namespace: "ns-a"}}
+	c := fakeCoordinatorClient(t, readyCapability("cap-ok"), good, bad).Build()
+	run := func(ref string, visited map[string]bool) []string {
+		entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "e", CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: ref}}
+		return coordinatorEntryProblems(context.Background(), c, "ns-a", entry, visited, runtimepod.Config{})
+	}
+	if got := run("good", map[string]bool{}); len(got) != 0 {
+		t.Fatalf("ready nested coordinator: got %v", got)
+	}
+	if got := run("gone", map[string]bool{}); len(got) != 1 || got[0] != "agents[e]: coordinator/gone" {
+		t.Fatalf("missing: got %v", got)
+	}
+	if got := run("good", map[string]bool{"good": true}); len(got) != 1 || got[0] != "agents[e]: coordinator/good cycle" {
+		t.Fatalf("cycle: got %v", got)
+	}
+	if got := run("bad", map[string]bool{}); len(got) != 1 || got[0] != "agents[e]: coordinator/bad not ready" {
+		t.Fatalf("not ready: got %v", got)
+	}
+}
+
+// coordinatorProblems names every dangling reference of one Coordinator.
+func TestCoordinatorProblemsNamesEveryDanglingReference(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	co := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
+	co.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "cap-gone"}
+	co.Spec.SignalSourceRefs = []agentopsv1alpha1.ObjectRef{{Name: "src"}}
+	co.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan"}}
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{Name: "e", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-x"}}}
+	got := coordinatorProblems(context.Background(), c, co, map[string]bool{}, runtimepod.Config{})
+	want := []string{"agentcapability/cap-gone", "signalsource/src", "channel/chan", "agents[e]: agentcapability/cap-x"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}
+
+// A Coordinator with no capability or profile, and one whose capability is
+// not Ready, are each reported.
+func TestCoordinatorProblemsRootCapability(t *testing.T) {
+	notReady := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "cap-unready", Namespace: "ns-a"}}
+	c := fakeCoordinatorClient(t, notReady).Build()
+	none := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
+	if got := coordinatorProblems(context.Background(), c, none, map[string]bool{}, runtimepod.Config{}); len(got) != 1 || got[0] != "profileRef or capabilityRef" {
+		t.Fatalf("got %v", got)
+	}
+	unready := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
+	unready.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "cap-unready"}
+	if got := coordinatorProblems(context.Background(), c, unready, map[string]bool{}, runtimepod.Config{}); len(got) != 1 || got[0] != "agentcapability/cap-unready not ready" {
+		t.Fatalf("got %v", got)
+	}
+}
