@@ -589,22 +589,26 @@ func TestWorkUnitSendsRepoContextOnlyForOmit(t *testing.T) {
 		{"omit", agentopsv1alpha1.RepoContextOmit, agentopsv1alpha1.RepoContextOmit},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
-			c.RepoContext = tc.record
-			u, _, ok, err := dispatchNext(c, profile())
-			if err != nil || !ok {
-				t.Fatal(err, ok)
-			}
-			if u.RepoContext != tc.want {
-				t.Fatalf("record RepoContext %q: got unit RepoContext %q, want %q", tc.record, u.RepoContext, tc.want)
-			}
-			if tc.want == "" {
-				if b, err := json.Marshal(u); err != nil || strings.Contains(string(b), "repoContext") {
-					t.Fatalf("repoContext must be omitted from the wire shape, got %s (err=%v)", b, err)
-				}
-			}
-		})
+		t.Run(tc.name, func(t *testing.T) { checkRepoContextOnUnit(t, tc.record, tc.want) })
+	}
+}
+
+func checkRepoContextOnUnit(t *testing.T, record, want string) {
+	t.Helper()
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.RepoContext = record
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.RepoContext != want {
+		t.Fatalf("record RepoContext %q: got unit RepoContext %q, want %q", record, u.RepoContext, want)
+	}
+	if want != "" {
+		return
+	}
+	if b, err := json.Marshal(u); err != nil || strings.Contains(string(b), "repoContext") {
+		t.Fatalf("repoContext must be omitted from the wire shape, got %s (err=%v)", b, err)
 	}
 }
 

@@ -86,8 +86,8 @@ backend member's diff, say.
 
 Choose `omit` alongside it when that member should see only the shared tree
 and its own task, not the orchestrator's CLAUDE.md, rules, skills or
-commands. Neither field is a privilege grant — tools and identity stay the
-entry's own `toolsets`/`serviceAccountName`.
+commands. Neither field is a privilege grant. Tools and identity still come
+from the referenced capability, never from the entry.
 
 See [Coordinate agents]({{ '/guides/coordinate-agents/#share-a-workspace' |
 relative_url }}) for a worked example.

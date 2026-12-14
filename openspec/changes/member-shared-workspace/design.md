@@ -195,7 +195,14 @@ The member's result returns to the parent as an input and an attach reuses a liv
 
 ## Open Questions
 
-- **`claude-cli` suppression is verified.** `claude --help` documents `--setting-sources <sources>` as a comma-separated list of setting sources to load. Passing `''` loads zero sources, stopping `CLAUDE.md`, skills, custom commands and settings-defined hooks from loading, without touching `--mcp-config` or the agent definition `agent`/`agentFile` names (read by this runtime's own code, never by CLI discovery). `claude-cli` conforms to `RT-5`/`RT-5.1` via that flag.
-- **`copilot` suppression is verified.** `getClient()` builds its SDK client with `mode: 'empty'` unconditionally, and `sessionConfig()` adds `skipCustomInstructions: true`/`enableConfigDiscovery: false` on every session. Neither reads any per-unit field, so this runtime never loads repository instructions, skills or custom agents regardless of `repoContext`. `copilot` conforms to `RT-5`/`RT-5.1` by construction.
+- **`claude-cli` suppression is verified.** `claude --help` documents `--setting-sources <sources>` as a comma-separated list of setting sources to load.
+  - Passing `''` loads zero sources.
+  - That stops `CLAUDE.md`, skills, custom commands and settings-defined hooks from loading.
+  - It leaves `--mcp-config` and the `agent`/`agentFile` definition untouched, since this runtime's own code reads those, never CLI discovery.
+  - `claude-cli` conforms to `RT-5`/`RT-5.1` via that flag.
+- **`copilot` suppression is verified.** `getClient()` builds its SDK client with `mode: 'empty'` unconditionally.
+  - `sessionConfig()` adds `skipCustomInstructions: true` and `enableConfigDiscovery: false` on every session.
+  - Neither reads any per-unit field, so this runtime never loads repository instructions, skills or custom agents regardless of `repoContext`.
+  - `copilot` conforms to `RT-5`/`RT-5.1` by construction.
 - **Approval of the `docs/contracts/runtime.md` edit** is needed from the user before the tasks reach it. The delta spec is the interim record.
 - **Name of the record field** (`WorkspaceOwnerID` is proposed) and of the `/state/conversations` JSON key is settled with `docs/contracts.md` when the surface is edited. The specs require only that it is readable and that absent reads as the conversation itself.

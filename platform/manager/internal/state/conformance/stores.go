@@ -141,6 +141,8 @@ func testNoMultiRecordAtomicity(t *testing.T, open func() state.Stores) {
 	}
 }
 
+const workspaceOwnerFixtureID = "owner-conv-uid-1"
+
 // testWorkspaceOwnerAndRepoContextRoundTrip proves WorkspaceOwnerID and
 // RepoContext (member-shared-workspace) round-trip through Create/Get like
 // any other snapshotted field, and that leaving them unset reads back as
@@ -151,7 +153,7 @@ func testWorkspaceOwnerAndRepoContextRoundTrip(t *testing.T, open func() state.S
 	s := open()
 
 	sharing := conversationFixture.New()
-	sharing.WorkspaceOwnerID = "owner-conv-uid-1"
+	sharing.WorkspaceOwnerID = workspaceOwnerFixtureID
 	sharing.RepoContext = "omit"
 	sharingKey := state.Key("workspace-sharing-set")
 	if _, _, err := s.Conversations.Create(ctx, sharingKey, sharing); err != nil {
@@ -161,8 +163,8 @@ func testWorkspaceOwnerAndRepoContextRoundTrip(t *testing.T, open func() state.S
 	if err != nil {
 		t.Fatalf("Get (set): %v", err)
 	}
-	if got.WorkspaceOwnerID != "owner-conv-uid-1" {
-		t.Fatalf("WorkspaceOwnerID = %q, want %q", got.WorkspaceOwnerID, "owner-conv-uid-1")
+	if got.WorkspaceOwnerID != workspaceOwnerFixtureID {
+		t.Fatalf("WorkspaceOwnerID = %q, want %q", got.WorkspaceOwnerID, workspaceOwnerFixtureID)
 	}
 	if got.RepoContext != "omit" {
 		t.Fatalf("RepoContext = %q, want %q", got.RepoContext, "omit")

@@ -217,7 +217,6 @@ func sharedWorkspaceFixture(t *testing.T, e *Env, suffix string) (coordName, src
 func TestCoordinatorMemberSharesOwnersWorkspaceTreeBothWays(t *testing.T) {
 	fullTier(t)
 	e := requireEnv(t)
-	ctx := context.Background()
 	stamp := fmt.Sprint(time.Now().UnixNano())
 	coordName, srcName := sharedWorkspaceFixture(t, e, "rw-"+stamp)
 
@@ -257,13 +256,20 @@ func TestCoordinatorMemberSharesOwnersWorkspaceTreeBothWays(t *testing.T) {
 		t.Fatalf("the member's own write must succeed: %+v", run)
 	}
 
-	// The owner reads the member's write back, over its own console thread
-	// (coordinatorObjWithChannels binds it at creation).
+	assertOwnerReadsMemberWrite(t, e, root.Name, memberContent)
+}
+
+// assertOwnerReadsMemberWrite has the owner read the member's write back,
+// over its own console thread (coordinatorObjWithChannels binds it at
+// creation).
+func assertOwnerReadsMemberWrite(t *testing.T, e *Env, rootName, memberContent string) {
+	t.Helper()
+	ctx := context.Background()
 	waitFor(t, "the root's console thread bound", 2*time.Minute, func() (bool, error) {
-		c, err := e.K.Conversation(ctx, root.Name)
+		c, err := e.K.Conversation(ctx, rootName)
 		return err == nil && len(c.Status.Threads) >= 1, err
 	})
-	if code, out := e.ConsoleSend(t, root.Name, "read member.txt"); code/100 != 2 {
+	if code, out := e.ConsoleSend(t, rootName, "read member.txt"); code/100 != 2 {
 		t.Fatalf("console send: %d %s", code, out)
 	}
 	// A coordinator-rooted conversation's run COUNT is not predictable here:
@@ -276,7 +282,7 @@ func TestCoordinatorMemberSharesOwnersWorkspaceTreeBothWays(t *testing.T) {
 	// count or position.
 	wantBack := "[stub] read member.txt content=[" + memberContent + "]"
 	waitFor(t, "the owner's console-triggered read of the member's write", 3*time.Minute, func() (bool, error) {
-		c, err := e.K.Conversation(ctx, root.Name)
+		c, err := e.K.Conversation(ctx, rootName)
 		if err != nil {
 			return false, err
 		}

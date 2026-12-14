@@ -742,7 +742,7 @@ invokes named members from `spec.agents[]`.
 
   The **workspace owner** is the conversation whose subdirectory a `shared`
   member mounts. It is resolved once, at the member's creation, by walking
-  one hop up `causedBy` — never re-walked afterward.
+  `causedBy` to the first non-sharing conversation — never re-walked afterward.
 - **It declares its own capability inline**, the same `AgentCapabilitySpec`
   fields as a Pipeline: `profileRef`, `runtimeRef`, `serviceAccountName`,
   `toolsets`, `mcpConfigs` and `persistence`.

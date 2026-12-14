@@ -14,12 +14,14 @@ for the source and the reference material beside this file.
 
 - **A Coordinator entry may share its parent's workspace.** `agents[].workspace: shared`
   mounts the member on its workspace OWNER's subdirectory instead of resolving
-  its own, with no init container, credential or clone of its own. The owner
-  is resolved once, at the member's creation, by walking one hop up `causedBy`.
+  its own. The member gets no init container, credential or clone of its own.
+  The owner is the first non-sharing ancestor along `causedBy`, resolved once
+  at the member's creation.
   `agents[].repoContext: omit` additionally stops the member's runtime from
-  loading the checkout's repository context — CLAUDE.md, rules, skills,
-  commands, hooks and settings. Both fields default to today's behaviour
-  (`own`, `load`), so no existing Coordinator changes.
+  loading the checkout's repository context. That covers CLAUDE.md, rules,
+  skills, commands, hooks and settings.
+  Both fields default to today's behaviour (`own`, `load`), so no existing
+  Coordinator changes.
 
 - **BREAKING: `spec.icon` on `Pipeline`, `Coordinator`, `AgentCapability`,
   `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,

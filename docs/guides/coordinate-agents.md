@@ -104,10 +104,10 @@ its workspace OWNER's directory instead — the first ancestor along
 - **`repoContext: omit` is independent of sharing**, but the two are usually
   set together. Omit it for a member that only needs the shared tree and its
   own task, not the orchestrator's CLAUDE.md, rules, skills or commands.
-- **Closing the owner leaves a sharing member's tree readable.** `/close`
+- **Closing the owner leaves a sharing member's tree mounted and usable.** `/close`
   tears down only the pod, ConfigMap and slot.
 
-See [Security](/agent-ops-operator/security/) for what sharing does not
+See [Security]({{ '/security/' | relative_url }}) for what sharing does not
 control.
 
 ## The budget
