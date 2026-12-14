@@ -636,7 +636,7 @@ gives a default to, and for no other name. A check SHALL fail the build when
 the site's copy and the console's set disagree on a kind's drawing, so a
 changed icon cannot ship in one place only.
 
-#### Scenario: A glyph must follow the theme
+#### Scenario: An icon must follow the theme
 
 - **WHEN** a kind's icon is rendered in either theme
 - **THEN** it takes the theme's own colour, and no colour is baked into the
