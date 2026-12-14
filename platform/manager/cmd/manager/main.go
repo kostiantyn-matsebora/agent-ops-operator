@@ -32,6 +32,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
@@ -201,6 +202,53 @@ func exitOnSetupError(step string, err error) {
 	}
 }
 
+// setupAdapterControllers registers the channel and signal adapter stacks and
+// the Channel/SignalSource reconcilers, stopping the process on a failure.
+//
+// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
+// owns their Deployments (zero-RBAC SA, derived contract token, projected
+// per-channel credentials — all kubelet-resolved, zero Secret API reads).
+// SignalAdapter is the inbound-only sibling with the same machinery.
+func setupAdapterControllers(mgr ctrl.Manager, stores state.Stores, registry *chat.Registry, controlURL string, namespaces namespace.Namespaces, iconSync *iconsync.Syncer) {
+	exitOnSetupError("channeladapter controller", (&controller.ChannelAdapterReconciler{
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		ManagerURL:  controlURL,
+		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		// The identity an adapter naming none runs as. The CHART owns the name.
+		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
+		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
+	}).SetupWithManager(mgr))
+	exitOnSetupError("channel controller", (&controller.ChannelReconciler{
+		Client:       mgr.GetClient(),
+		Registry:     registry,
+		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
+	}).SetupWithManager(mgr))
+	exitOnSetupError("signaladapter controller", (&controller.SignalAdapterReconciler{
+		Client:      mgr.GetClient(),
+		Scheme:      mgr.GetScheme(),
+		ManagerURL:  controlURL,
+		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		// The identity an adapter naming none runs as. The CHART owns the name.
+		FloorServiceAccount: os.Getenv(controller.FloorServiceAccountEnv),
+		// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
+		// value, equal to POD_NAMESPACE in a single-namespace release. Channel
+		// adapters get no such field — they carry no runtime-pod concern.
+		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
+	}).SetupWithManager(mgr))
+	exitOnSetupError("signalsource controller", (&controller.SignalSourceReconciler{
+		Client:       mgr.GetClient(),
+		Signals:      stores.Signals,
+		Cooldowns:    stores.Cooldowns,
+		Receipts:     stores.Receipts,
+		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
+	}).SetupWithManager(mgr))
+}
+
 func main() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
 	setupLog := ctrl.Log.WithName("setup")
@@ -342,61 +390,7 @@ func main() {
 		})
 	}
 
-	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
-	// owns their Deployments (zero-RBAC SA, derived contract token, projected
-	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
-	if err := (&controller.ChannelAdapterReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
-		// The identity an adapter naming none runs as. The CHART owns the name.
-		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
-		ConversationNamespace: namespaces.Conversations,
-		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "channeladapter controller")
-		os.Exit(1)
-	}
-	if err := (&controller.ChannelReconciler{
-		Client:       mgr.GetClient(),
-		Registry:     registry,
-		AdapterState: stores.AdapterState,
-		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "channel controller")
-		os.Exit(1)
-	}
-
-	// SignalAdapter lifecycle: the signal sibling of the channel adapter stack
-	// (inbound-only contract; same workload machinery and security posture).
-	if err := (&controller.SignalAdapterReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
-		// The identity an adapter naming none runs as. The CHART owns the name.
-		FloorServiceAccount: os.Getenv(controller.FloorServiceAccountEnv),
-		// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
-		// value, equal to POD_NAMESPACE in a single-namespace release. Channel
-		// adapters get no such field — they carry no runtime-pod concern.
-		ConversationNamespace: namespaces.Conversations,
-		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "signaladapter controller")
-		os.Exit(1)
-	}
-	if err := (&controller.SignalSourceReconciler{
-		Client:       mgr.GetClient(),
-		Signals:      stores.Signals,
-		Cooldowns:    stores.Cooldowns,
-		Receipts:     stores.Receipts,
-		AdapterState: stores.AdapterState,
-		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "signalsource controller")
-		os.Exit(1)
-	}
+	setupAdapterControllers(mgr, stores, registry, controlURL, namespaces, iconSync)
 
 	// Pipeline wiring: validation-only reconciler; routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
