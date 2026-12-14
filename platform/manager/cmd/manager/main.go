@@ -320,7 +320,10 @@ func main() {
 	// one consumer.Pool per Registry-registered in-process channel type —
 	// on EVERY replica, never gated on leader election, the same posture
 	// the "conv" pool below already has.
-	exitOnSetupError("channel op queue", mgr.Add(manager.RunnableFunc(ops.Run)))
+	if err := mgr.Add(manager.RunnableFunc(ops.Run)); err != nil {
+		setupLog.Error(err, "channel op queue")
+		os.Exit(1)
+	}
 
 	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
 	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
@@ -342,7 +345,7 @@ func main() {
 	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
 	// owns their Deployments (zero-RBAC SA, derived contract token, projected
 	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
-	exitOnSetupError("channeladapter controller", (&controller.ChannelAdapterReconciler{
+	if err := (&controller.ChannelAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
@@ -351,17 +354,23 @@ func main() {
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr))
-	exitOnSetupError("channel controller", (&controller.ChannelReconciler{
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "channeladapter controller")
+		os.Exit(1)
+	}
+	if err := (&controller.ChannelReconciler{
 		Client:       mgr.GetClient(),
 		Registry:     registry,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr))
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "channel controller")
+		os.Exit(1)
+	}
 
 	// SignalAdapter lifecycle: the signal sibling of the channel adapter stack
 	// (inbound-only contract; same workload machinery and security posture).
-	exitOnSetupError("signaladapter controller", (&controller.SignalAdapterReconciler{
+	if err := (&controller.SignalAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
@@ -373,15 +382,21 @@ func main() {
 		// adapters get no such field — they carry no runtime-pod concern.
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr))
-	exitOnSetupError("signalsource controller", (&controller.SignalSourceReconciler{
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "signaladapter controller")
+		os.Exit(1)
+	}
+	if err := (&controller.SignalSourceReconciler{
 		Client:       mgr.GetClient(),
 		Signals:      stores.Signals,
 		Cooldowns:    stores.Cooldowns,
 		Receipts:     stores.Receipts,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr))
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "signalsource controller")
+		os.Exit(1)
+	}
 
 	// Pipeline wiring: validation-only reconciler; routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
@@ -538,7 +553,10 @@ func main() {
 	// two spellings of one fact. /exit uses it for exactly one question — whether
 	// a released conversation keeps its context.
 	router.Runtime = reconciler.Runtime
-	exitOnSetupError("conversation controller", reconciler.SetupWithManager(mgr))
+	if err := reconciler.SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "conversation controller")
+		os.Exit(1)
+	}
 
 	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
 	// It originates no conversation itself — that lands with the `invoke`
@@ -578,7 +596,7 @@ func main() {
 	// conversation reconciler resolves against, so a consumer can never
 	// disagree with it about what a claimant's conversation looks like.
 	cooldowns := ingest.NewCooldownBook()
-	exitOnSetupError("signal controller", (&controller.SignalReconciler{
+	if err := (&controller.SignalReconciler{
 		Client:          mgr.GetClient(),
 		Reader:          mgr.GetAPIReader(),
 		Conversations:   stores.Conversations,
@@ -605,7 +623,10 @@ func main() {
 		TTLRouted:     envDurationOr("SIGNAL_TTL_ROUTED", controller.DefaultSignalTTLRouted),
 		TTLDropped:    envDurationOr("SIGNAL_TTL_DROPPED", controller.DefaultSignalTTLDropped),
 		TTLFailed:     envDurationOr("SIGNAL_TTL_FAILED", controller.DefaultSignalTTLFailed),
-	}).SetupWithManager(mgr))
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "signal controller")
+		os.Exit(1)
+	}
 
 	api := &httpapi.Server{
 		Client:        mgr.GetClient(),
@@ -650,7 +671,10 @@ func main() {
 		// Handler.
 		Bus: bus,
 	}
-	exitOnSetupError("http api", mgr.Add(api))
+	if err := mgr.Add(api); err != nil {
+		setupLog.Error(err, "http api")
+		os.Exit(1)
+	}
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
@@ -663,8 +687,14 @@ func main() {
 		Bus: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
 		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
 	})
-	exitOnSetupError("conv task consumer", err)
-	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
+	if err != nil {
+		setupLog.Error(err, "conv task consumer")
+		os.Exit(1)
+	}
+	if err := mgr.Add(manager.RunnableFunc(convPool.Run)); err != nil {
+		setupLog.Error(err, "conv task consumer")
+		os.Exit(1)
+	}
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same
@@ -688,7 +718,10 @@ func main() {
 	utilruntime.Must(mgr.AddReadyzCheck("readyz", healthz.Ping))
 
 	setupLog.Info("starting agentops manager", "controlNamespace", namespaces.Control, "conversationsNamespace", namespaces.Conversations)
-	exitOnSetupError("run", mgr.Start(ctrl.SetupSignalHandler()))
+	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+		setupLog.Error(err, "run")
+		os.Exit(1)
+	}
 }
 
 // legacyConfigMapNamespaces is where an earlier release built MCP ConfigMaps
