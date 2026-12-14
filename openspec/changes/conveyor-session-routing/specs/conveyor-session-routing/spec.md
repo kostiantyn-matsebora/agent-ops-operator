@@ -83,7 +83,7 @@ Delivery SHALL be authorized exactly as the command is. A command that would be 
 
 ### Requirement: Liveness is read, and a gone session is never assumed alive
 
-Before delivering, the conveyor SHALL determine whether the bound session is alive. A session whose liveness cannot be determined SHALL be treated as gone.
+Liveness SHALL be read only from the delivery attempt's own answer, and no probe SHALL precede it. A session whose liveness cannot be determined SHALL be treated as gone.
 
 A delivery that the platform refuses or that reports no such session SHALL mark that station's binding gone.
 
@@ -133,6 +133,8 @@ A fallback SHALL NOT be silent, and a command SHALL NOT be dropped.
 ### Requirement: Delivery uses a credential a session never holds
 
 The credential that posts into a session SHALL be the repository secret `CONVEYOR_CLOUD_TOKEN`, read by the delivery step only. A session, a model step or a step that runs code from the pull request SHALL NOT see it.
+
+The secret's name is fixed. The form of the credential it holds is provisional until the first task's spike settles it.
 
 #### Scenario: A model step runs in the same job
 

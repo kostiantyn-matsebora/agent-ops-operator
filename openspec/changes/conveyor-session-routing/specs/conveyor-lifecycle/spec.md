@@ -1,3 +1,16 @@
+## ADDED Requirements
+
+### Requirement: A command or label that needs a model reaches the live session first
+
+A label or command that starts model work on a change SHALL be offered to the change's live remote session before a new session or the Actions fixer is used. The routing is owned by `conveyor-session-routing`.
+
+The decision whether to deliver, start or fall back SHALL be made by the one decision function that already answers `fire` and `gate`. No workflow SHALL decide it.
+
+#### Scenario: One function decides
+
+- **WHEN** a label and a comment command give the same instruction with the same facts
+- **THEN** the function answers the same delivery decision for both
+
 ## MODIFIED Requirements
 
 ### Requirement: An unattended loop is bounded, and extended by one consumed label
@@ -80,15 +93,3 @@ evidence.
 - **WHEN** the fixing loop's keep-going is given while the testing phase is capped
 - **THEN** only the fixing loop is extended
 
-## ADDED Requirements
-
-### Requirement: A command or label that needs a model reaches the live session first
-
-A label or command that starts model work on a change SHALL be offered to the change's live remote session before a new session or the Actions fixer is used. The routing is owned by `conveyor-session-routing`.
-
-The decision whether to deliver, start or fall back SHALL be made by the one decision function that already answers `fire` and `gate`. No workflow SHALL decide it.
-
-#### Scenario: One function decides
-
-- **WHEN** a label and a comment command give the same instruction with the same facts
-- **THEN** the function answers the same delivery decision for both

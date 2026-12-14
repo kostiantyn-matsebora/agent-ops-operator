@@ -3,7 +3,7 @@
 - [ ] 1.1 From an Actions job, authenticate and run `claude -p "ping" --cloud <session-id> --output-format json` against a throwaway cloud session. Record which credential form works and that the step needs nothing the repository's model steps hold.
 - [ ] 1.2 Send a message to a session that has finished and record what the platform answers and whether anything acts on it. Set the binding's age bound from the result.
 - [ ] 1.3 Send a second message while the session is mid-turn and record the order the session reads them in.
-- [ ] 1.4 Post `@conveyor fix` in a comment on a scratch pull request and record what GitHub does with the mention for the existing `conveyor` organisation. The default prefix is `@conveyor`, and the result decides only whether the vocabulary file must override it (D-9).
+- [ ] 1.4 Post `@conveyor fix` in a comment on a scratch pull request and record what GitHub does with the mention for the existing `conveyor` organisation. The prefix is `@conveyor` as the spec states, and the result decides only whether the vocabulary file must override it (D-9).
 - [ ] 1.5 Decide D-11 with the owner: the session does a delivered `fix` round and pushes, or returns a patch that the model-free job lands. Record the answer in `design.md`.
 - [ ] 1.6 If 1.1 shows CI cannot authenticate, stop and re-plan. Sections 3 and 6 shrink to the fallback path.
 

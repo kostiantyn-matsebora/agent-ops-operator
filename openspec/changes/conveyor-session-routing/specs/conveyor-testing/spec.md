@@ -27,6 +27,11 @@ The testing phase's labels SHALL sit on a prefix of their own, apart from the fi
 - **WHEN** a writer gives the stop command during a round
 - **THEN** the round finishes, no further round starts and the report says it was stopped by a person
 
+#### Scenario: The phase is restarted
+
+- **WHEN** a writer gives `conveyor:test-restart` on a change whose testing phase has ended or has a stale head
+- **THEN** the phase judges the current head again from the first round, the round count returns to zero and the stage reads queued
+
 #### Scenario: The two loops are in different states
 
 - **WHEN** the testing phase is capped and the fixing loop is running
