@@ -320,10 +320,7 @@ func main() {
 	// one consumer.Pool per Registry-registered in-process channel type —
 	// on EVERY replica, never gated on leader election, the same posture
 	// the "conv" pool below already has.
-	if err := mgr.Add(manager.RunnableFunc(ops.Run)); err != nil {
-		setupLog.Error(err, "channel op queue")
-		os.Exit(1)
-	}
+	exitOnSetupError("channel op queue", mgr.Add(manager.RunnableFunc(ops.Run)))
 
 	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
 	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
@@ -671,10 +668,7 @@ func main() {
 		// Handler.
 		Bus: bus,
 	}
-	if err := mgr.Add(api); err != nil {
-		setupLog.Error(err, "http api")
-		os.Exit(1)
-	}
+	exitOnSetupError("http api", mgr.Add(api))
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
@@ -691,10 +685,7 @@ func main() {
 		setupLog.Error(err, "conv task consumer")
 		os.Exit(1)
 	}
-	if err := mgr.Add(manager.RunnableFunc(convPool.Run)); err != nil {
-		setupLog.Error(err, "conv task consumer")
-		os.Exit(1)
-	}
+	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same
