@@ -11,7 +11,7 @@ The platform now documents the missing half. `claude -p "<message>" --cloud <ses
 
 ## What Changes
 
-- **The testing phase gets its own commands and its own loop state.** `conveyor:test` starts it, and it has its own keep-going, stop and restart commands. Its labels live on their own prefix, apart from the fixing loop's `loop:*` labels.
+- **The testing phase gets its own commands and its own loop state.** `conveyor:test` starts it, and it has its own keep-going, stop and restart commands. Its labels live on their own `testloop:*` prefix, apart from the fixing loop's `loop:*` labels.
 - **Every command reaches the session that holds the context.** A label or a comment command, delivered by a workflow, is posted into the existing implement or test session of that change. It is posted only when the change was started remotely and the session is still alive.
 - **The correlation is stored on GitHub.** Each session fired for a change is recorded against its tracking issue and its pull request, with its station and its id. A command reads that record. A session that is gone is detected and reconciled, never assumed.
 - **A command can be a comment.** `@conveyor <command>` on an issue or a pull request does what the label does. The same decision function answers for both, and only write access may give one.
@@ -40,7 +40,7 @@ The platform now documents the missing half. `claude -p "<message>" --cloud <ses
 | `.github/workflows/` | a comment trigger beside the label triggers, a delivery step in the label workflows |
 | `.github/conveyor-model/` | `labels.yaml` and `workflows.desired.yaml` gain the test prefix, the command triggers and the binding |
 | `.github/routines/` | the implement and test routines read the messages posted to them. They never write the binding, the firing workflow alone does |
-| Secrets and variables | a credential for `--cloud` delivery. The design names it and how a session is never given it |
+| Secrets and variables | the repository secret `CONVEYOR_CLOUD_TOKEN` for `--cloud` delivery, read by the delivery step alone. Its form is settled by the first task's spike |
 | `.claude/rules/worktree-delivery.md`, `remote-session.md`, `gotchas.md` | the command table, the session routing, the new failure modes |
 
 **Documents this change makes untrue, both halves.**

@@ -2,14 +2,14 @@
 
 ### Requirement: A fire records the session as a binding on the issue
 
-When the workflow starts a session for a station, the issue's record of that fire SHALL be the change's binding for that station, as `conveyor-session-routing` defines it.
+When the workflow starts a session for a station, the issue's record of that fire SHALL be the binding `conveyor-session-routing` defines, which that capability alone specifies. This requirement adds only that the fire's one record is that binding.
 
 The form SHALL be one a later workflow run can read without parsing prose. The record SHALL still be written once per station fired.
 
 #### Scenario: The fire comment is a binding
 
 - **WHEN** a session is started for the implement station
-- **THEN** the issue's one record of that fire carries the session id, the link, the station and the start time
+- **THEN** the issue's one record of that fire carries the session id, the station, the start time and the pull request once it exists
 
 #### Scenario: A later workflow run reads it
 

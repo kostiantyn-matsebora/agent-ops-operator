@@ -44,6 +44,21 @@ A command that needs a model SHALL be delivered to the bound session of the stat
 
 The delivered message SHALL carry the command, the pull request and the head it concerns, and who gave it. When the command came as a comment, the message SHALL also carry that person's context, marked as their words. It SHALL NOT carry a credential.
 
+The message SHALL be plain text of this grammar, one `key: value` line each in this order, then an optional context block:
+
+```
+conveyor-command: <command from the closed list>
+pull-request: <number>
+head: <commit sha>
+given-by: <login>
+via: <label|comment>
+--- context from <login>, written by them, not by the conveyor ---
+<their words, capped in length>
+--- end of context ---
+```
+
+The command SHALL come from the closed list of `conveyor-commands`, never from a comment's text. The context block SHALL be present only when `via` is `comment` and the writer gave words, and its text SHALL be cut at the length cap.
+
 Delivery SHALL be authorized exactly as the command is. A command that would be refused as a label or a comment is refused here, before anything is sent.
 
 #### Scenario: A fix command with a live implement session
@@ -73,6 +88,14 @@ Before delivering, the conveyor SHALL determine whether the bound session is ali
 A delivery that the platform refuses or that reports no such session SHALL mark that station's binding gone.
 
 A binding older than its station's age bound SHALL be treated as gone without a delivery being attempted.
+
+The age bound is the named constant `SESSION_AGE_BOUND` in `conveyor.py`, one value per station. The first task's spike confirms or replaces these provisional defaults:
+
+| Station | Default |
+|---|---|
+| `implement` | 12 hours |
+| `test` | 6 hours |
+| `archive` | 2 hours |
 
 #### Scenario: The binding is older than its age bound
 
@@ -109,7 +132,7 @@ A fallback SHALL NOT be silent, and a command SHALL NOT be dropped.
 
 ### Requirement: Delivery uses a credential a session never holds
 
-The credential that posts into a session SHALL be a repository secret read by the delivery step only. A session, a model step or a step that runs code from the pull request SHALL NOT see it.
+The credential that posts into a session SHALL be the repository secret `CONVEYOR_CLOUD_TOKEN`, read by the delivery step only. A session, a model step or a step that runs code from the pull request SHALL NOT see it.
 
 #### Scenario: A model step runs in the same job
 
