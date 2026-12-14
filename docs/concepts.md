@@ -787,8 +787,8 @@ one of four forms:
 
 A browser never reaches a third party for either the second or the third
 form — a public icon set or a URL. See
-[security](security.md#threat-model) for the fetch's own bounds — the hosts it may
-reach, its size cap and its timeout.
+[security](security.md#threat-model) for the fetch's own bounds — the address classes
+it refuses, its size cap and its timeout.
 
 `spec.icon` is optional on `Pipeline`, `Coordinator`, `AgentCapability`,
 `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,

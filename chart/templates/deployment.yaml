@@ -184,14 +184,15 @@ spec:
               value: {{ .Values.rbac.drainAware | quote }}
             # D-11's icon fetch: false leaves every non-aops: icon reference
             # on its kind default, with no outbound reach at all.
+            {{- $iconFetch := dig "agentops" "iconFetch" dict (.Values.global | default dict) }}
             - name: ICON_FETCH_ENABLED
-              value: {{ .Values.global.agentops.iconFetch.enabled | quote }}
+              value: {{ dig "enabled" true $iconFetch | quote }}
             - name: ICON_FETCH_SERVICE_TEMPLATE
-              value: {{ .Values.global.agentops.iconFetch.serviceTemplate | quote }}
+              value: {{ dig "serviceTemplate" "https://api.iconify.design/{prefix}/{name}.svg" $iconFetch | quote }}
             - name: ICON_FETCH_SIZE_CAP_BYTES
-              value: {{ .Values.global.agentops.iconFetch.sizeCapBytes | quote }}
+              value: {{ dig "sizeCapBytes" 262144 $iconFetch | quote }}
             - name: ICON_FETCH_TIMEOUT_SECONDS
-              value: {{ .Values.global.agentops.iconFetch.timeoutSeconds | quote }}
+              value: {{ dig "timeoutSeconds" 5 $iconFetch | quote }}
             {{- /* THE SIDECAR AND PROXY IMAGES ARE RELEASE-WIDE, not per runtime:
             they implement a contract the manager builds pods against, and the
             manager reads them once as bootstrap configuration. What is PER

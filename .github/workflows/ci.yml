@@ -686,6 +686,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Every built-in name is in every surface, and the site agrees with the console
         run: python3 .github/scripts/icon-set-check.py
 
