@@ -55,10 +55,10 @@
 
 ## 9. Unit tests
 
-- [ ] 9.1 Run `go build ./... && go vet ./... && go test ./...` in every Go module touched: `platform/manager`, `platform/console`, `channels/telegram`, `signals/telegram` and `gateways/telegram`. Every package passes.
-- [ ] 9.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
-- [ ] 9.3 Run the chart render tests for the new Secret, the equality failure and the policy flow. They pass.
-- [ ] 9.4 Run the console's mocked browser tier, `npm run test:e2e` in `platform/console/ui`, and `npm test`. Both pass.
+- [x] 9.1 Run `go build ./... && go vet ./... && go test ./...` in every Go module touched: `platform/manager`, `platform/console`, `channels/telegram`, `signals/telegram` and `gateways/telegram`. Every package passes.
+- [x] 9.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
+- [x] 9.3 Run the chart render tests for the new Secret, the equality failure and the policy flow. They pass.
+- [x] 9.4 Run the console's mocked browser tier, `npm run test:e2e` in `platform/console/ui`, and `npm test`. Both pass.
 - [ ] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py`. Both report no findings.
 
 ## 10. System tests
