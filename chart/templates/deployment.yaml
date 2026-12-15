@@ -277,6 +277,17 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.stateReadAuth.existingSecret | default .Values.stateReadAuth.secretName }}
                   key: token
+            # /command/*'s own credential (conversation-commands) — a FOURTH
+            # Secret, never ADAPTER_TOKEN, CONTROL_PLANE_TOKEN or
+            # STATE_READ_TOKEN. The console cannot receive this the same way
+            # (a ChannelAdapter carries no env of its own), so it gets a copy
+            # written into its own credential Secret instead — see
+            # command-auth.yaml and console.yaml.
+            - name: COMMAND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.commandAuth.existingSecret | default .Values.commandAuth.secretName }}
+                  key: token
             {{- /* THE FLOOR ACCOUNT, by name. An adapter naming none runs as it —
             bound to nothing, refused as a binding target, token mounted.
 

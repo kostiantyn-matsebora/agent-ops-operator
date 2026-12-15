@@ -152,7 +152,50 @@ the existing object in that path, so adding a salt never signs a browser out.
 */}}
 {{- $needSalt := and (not .Release.IsInstall) $existing (not $existingSalt) (not $explicitSalt) }}
 {{- include "agentops.generatedSecretGuard" (dict "root" . "name" $secretName "explicit" $explicit "existing" $existing "existingVal" $existingVal "key" "uiToken" "setting" "console.auth.uiToken") }}
-{{- if or $explicit .Release.IsInstall $needSalt }}
+{{- /*
+THE COMMAND CREDENTIAL'S COPY (conversation-commands D-a). The console holds
+no env of its own — a ChannelAdapter is pure implementation — so the only way
+it receives commandAuth's value is as a further key of THIS Secret, the one
+its Channel already reads.
+
+NEVER GENERATED HERE. command-auth.yaml owns generation; this block only
+ever re-derives the SAME explicit value or the SAME live Secret commandAuth's
+own template reads, so the two Secrets cannot disagree by construction. On a
+fresh install (or the first upgrade that introduces commandAuth) neither an
+explicit value nor a live Secret exists yet, so $cmdValB64 is empty and the
+key is simply omitted this round — it appears on the next connected render,
+once command-auth.yaml's own Secret is live, the same way `readerSalt` above
+appears one upgrade after the release that first needed it.
+
+A STALE copy — one already written, that no longer matches the live
+commandAuth value — FAILS rather than being silently overwritten: an operator
+who edited this Secret by hand gets told, instead of the chart erasing
+whatever they set.
+*/}}
+{{- $cmdSecretName := .Values.commandAuth.existingSecret | default .Values.commandAuth.secretName }}
+{{- $cmdExplicit := .Values.commandAuth.token | default "" }}
+{{- $cmdExistingVal := "" }}
+{{- if not $cmdExplicit }}
+{{- $cmdExisting := lookup "v1" "Secret" .Release.Namespace $cmdSecretName }}
+{{- if and $cmdExisting $cmdExisting.data }}
+{{- $cmdExistingVal = index $cmdExisting.data "token" | default "" }}
+{{- end }}
+{{- end }}
+{{- $cmdValB64 := "" }}
+{{- if $cmdExplicit }}
+{{- $cmdValB64 = $cmdExplicit | b64enc }}
+{{- else if $cmdExistingVal }}
+{{- $cmdValB64 = $cmdExistingVal }}
+{{- end }}
+{{- $existingCmdToken := "" }}
+{{- if and $existing $existing.data }}
+{{- $existingCmdToken = index $existing.data "commandToken" | default "" }}
+{{- end }}
+{{- if and $cmdValB64 $existingCmdToken (ne $existingCmdToken $cmdValB64) }}
+{{- fail (printf "Secret %q (namespace %q) key \"commandToken\" does not match the live value of commandAuth's own Secret %q — the console's copy has drifted from the credential it must mirror. Remove the stale key (or the whole Secret, if chart-managed) and upgrade again to repair it." $secretName .Release.Namespace $cmdSecretName) }}
+{{- end }}
+{{- $needCommandToken := and $cmdValB64 (ne $existingCmdToken $cmdValB64) }}
+{{- if or $explicit .Release.IsInstall $needSalt $needCommandToken }}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -183,6 +226,9 @@ data:
   readerSalt: {{ $existingSalt }}
   {{- else }}
   readerSalt: {{ randAlphaNum 40 | b64enc }}
+  {{- end }}
+  {{- with $cmdValB64 }}
+  commandToken: {{ . }}
   {{- end }}
 ---
 {{- end }}
@@ -292,6 +338,15 @@ spec:
         viewer shares one watermark. Never rotate it casually: a new salt
         orphans every stored key and silently resets everyone to the
         channel-wide mark.
+    - key: commandToken
+      required: false
+      description: >-
+        A copy of the manager's /command/* credential (conversation-commands),
+        kept equal to commandAuth's own Secret. Projected into the console pod
+        by the reconciler as AGENTOPS_CRED_<CHANNEL>_commandToken. Absent means
+        no command credential has reached this install yet (one connected
+        upgrade after commandAuth's Secret itself appears) — the console then
+        serves every read and shows each command action as unavailable.
 ---
 # The console surface itself. A Channel CARRIES conversations and originates
 # nothing, so there is no wiring here either.
