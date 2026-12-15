@@ -1,9 +1,33 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
+
+// exitOnSetupError is every setup step's one failure path: a nil error is
+// a no-op, a non-nil one stops the process with status 1. The exit runs in
+// a re-executed test binary, since os.Exit would end this one.
+func TestExitOnSetupErrorNilIsANoOp(t *testing.T) {
+	exitOnSetupError("a step that succeeded", nil)
+}
+
+func TestExitOnSetupErrorExitsWithStatusOne(t *testing.T) {
+	if os.Getenv("AGENTOPS_TEST_EXIT_ON_SETUP_ERROR") == "1" {
+		exitOnSetupError("a step that failed", errors.New("boom"))
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExitOnSetupErrorExitsWithStatusOne$")
+	cmd.Env = append(os.Environ(), "AGENTOPS_TEST_EXIT_ON_SETUP_ERROR=1")
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("a failed setup step must exit with status 1, got %v", err)
+	}
+}
 
 // The env-reading helpers main() wires the whole process from -- pure enough
 // to need no mocking, but never pinned, which is why every one of them still

@@ -34,6 +34,12 @@
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/rules_compliance.py",
             "timeout": 10,
             "statusMessage": "Checking the writing rules"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/go_lint.py",
+            "timeout": 70,
+            "statusMessage": "Checking the Go gate"
           }
         ]
       }

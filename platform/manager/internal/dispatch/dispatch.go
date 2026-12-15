@@ -93,8 +93,11 @@ type WorkUnit struct {
 	// or report that you could not — where it is stored is the runtime's
 	// business and the manager assumes nothing about it.
 	//
-	// Empty means "start fresh, nothing is being continued", which is also what
-	// a deployment that cannot carry context sends every time, deliberately.
+	// Present on EVERY unit of a conversation once it has one, whatever the
+	// unit's input type — a member's result and a signal continue the same
+	// context a reply does. Empty means "start fresh, nothing is being
+	// continued": the conversation's first unit, or a deployment that cannot
+	// carry context, which sends none every time, deliberately.
 	RuntimeContextID string `json:"runtimeContextId,omitempty"`
 	// ResumeSessionID is the former name of `runtimeContextId`, sent alongside
 	// it for ONE release so a runtime image can be upgraded independently of
@@ -140,6 +143,10 @@ type WorkUnit struct {
 	// A runtime that does not enforce `maxTurns` MUST still stop the run here,
 	// and report it as failed. Absent means the manager imposes none.
 	TurnLimit int32 `json:"turnLimit,omitempty"`
+	// RepoContext is "omit" when the conversation's wiring asks the runtime to
+	// load none of the repository context (member-repo-context). Sent only for
+	// "omit" — absent reads as "load", the way an absent toolsMode reads merge.
+	RepoContext string `json:"repoContext,omitempty"`
 }
 
 // LowerLimit is the smaller of two ceilings where zero means unset.
@@ -374,7 +381,23 @@ func ToolsModeOfRecord(b *state.ToolsetBinding) string {
 // it, because whether continuity is possible depends on the execution backend —
 // which runtime, and whether this deployment gives it somewhere to keep context
 // — and resolving that here would put runtime knowledge in the prompt builder.
+//
+// EVERY unit of a conversation carries the handle once one exists, whatever the
+// input's type. A conversation's runtime sees its own context on every turn —
+// a member's result, a signal or a task as much as a reply. A unit that
+// omitted it ran in a fresh context, and its report (latest-wins) then
+// replaced the conversation's real handle with that empty one.
 func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
+	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
+	unit, ids, ok, err := next(c, profile, tools, resolve, now, contextID)
+	if ok && err == nil && contextID != "" {
+		unit.RuntimeContextID = contextID
+		unit.ResumeSessionID = contextID
+	}
+	return unit, ids, ok, err
+}
+
+func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
 	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
 
 	if c.Inflight != nil {
@@ -395,6 +418,12 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
 		TurnLimit:    c.TurnLimit,
 		SystemPrompt: profile.Spec.SystemPrompt,
+	}
+	// Sent only for "omit" (member-repo-context design D6) — "load" and
+	// absent both reach the runtime as an absent field, the way an unset
+	// ToolsMode reads merge.
+	if c.RepoContext == agentopsv1alpha1.RepoContextOmit {
+		unit.RepoContext = c.RepoContext
 	}
 	// ONE call, before any lane branches: both prompt lanes get the same
 	// treatment, and a new lane cannot forget it.

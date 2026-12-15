@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -570,5 +571,75 @@ func TestWorkUnitHasNoTurnLimitWhenTheManagerImposesNone(t *testing.T) {
 	u, _, _, _ = dispatchNext(c, p)
 	if u.MaxTurns != 9 {
 		t.Fatalf("a profile with no maxTurns takes the limit, got %d", u.MaxTurns)
+	}
+}
+
+// TestWorkUnitSendsRepoContextOnlyForOmit pins design D6
+// (member-shared-workspace): the field rides the work unit only for "omit" —
+// both an absent record field and an explicit "load" must reach the runtime
+// as an absent repoContext, the way an unset ToolsMode reads merge.
+func TestWorkUnitSendsRepoContextOnlyForOmit(t *testing.T) {
+	cases := []struct {
+		name   string
+		record string
+		want   string
+	}{
+		{"absent", "", ""},
+		{"load", agentopsv1alpha1.RepoContextLoad, ""},
+		{"omit", agentopsv1alpha1.RepoContextOmit, agentopsv1alpha1.RepoContextOmit},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { checkRepoContextOnUnit(t, tc.record, tc.want) })
+	}
+}
+
+func checkRepoContextOnUnit(t *testing.T, record, want string) {
+	t.Helper()
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.RepoContext = record
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.RepoContext != want {
+		t.Fatalf("record RepoContext %q: got unit RepoContext %q, want %q", record, u.RepoContext, want)
+	}
+	if want != "" {
+		return
+	}
+	if b, err := json.Marshal(u); err != nil || strings.Contains(string(b), "repoContext") {
+		t.Fatalf("repoContext must be omitted from the wire shape, got %s (err=%v)", b, err)
+	}
+}
+
+// A conversation's runtime sees its own context on EVERY unit once one exists,
+// whatever the input's type — a member's result arrives as a task, a signal as
+// an alert or a job. Without the handle the unit ran in a fresh context and
+// its report (latest-wins) replaced the conversation's real handle.
+func TestEveryInputTypeCarriesTheConversationsContextHandle(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply, state.InputRecurrence} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		c.SetContextID("ctx-1")
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "ctx-1" || u.ResumeSessionID != "ctx-1" {
+			t.Fatalf("%s unit dropped the context handle: %+v", typ, u)
+		}
+	}
+}
+
+// Nothing to continue yet: the first unit starts fresh, whatever its type.
+func TestAConversationWithNoContextYetStartsFresh(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "" || u.ResumeSessionID != "" {
+			t.Fatalf("%s: a conversation with no context yet must start fresh: %+v", typ, u)
+		}
 	}
 }

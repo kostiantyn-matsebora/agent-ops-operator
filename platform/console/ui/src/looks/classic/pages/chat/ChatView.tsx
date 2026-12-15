@@ -3,8 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { Button, SearchInput } from '@patternfly/react-core'
 import { BarsIcon } from '@patternfly/react-icons'
 import {
-  useMarkRead, useMarkUnread, usePipelineIcon, useReopenConversation, useSession,
+  useMarkRead, useMarkUnread, useReopenConversation, useSession,
 } from '../../../../api/hooks'
+import { kindIcon, useEntityIcon } from '../../../../model/entityIcon'
 import { useShell } from '../../../../shell'
 import { Empty, ErrorState, Loading } from '../../components/States'
 import {
@@ -161,7 +162,7 @@ export function ChatView() {
     scope, search, flatten, collapsedRoots,
   })
   const session = useSession()
-  const iconFor = usePipelineIcon()
+  const entityIcon = useEntityIcon()
   const canWrite = session.data?.canWrite ?? false
   // close/reopen/delete and the read marks now run over the command
   // credential (channel-output-only task 6.4) — absent, the row menu must
@@ -422,7 +423,12 @@ export function ChatView() {
                       highlighted={highlighted === row.name || name === row.name}
                       onSelect={(checked) => toggleSelect(row.name, checked)}
                       onOpen={(e) => openRow(row.name, Boolean(row.causedBy), e)}
-                      pipelineIcon={iconFor(row.pipeline)}
+                      pipelineIcon={entityIcon(
+                        'conversation',
+                        row.name,
+                        row.coordinator ? { kind: 'coordinator', name: row.coordinator } : { kind: 'pipeline', name: row.pipeline },
+                      )}
+                      pipelineFallback={kindIcon(row.coordinator ? 'coordinator' : 'pipeline')}
                       canWrite={canWrite}
                       canCommand={canCommand}
                       hasReader={hasReader}

@@ -65,6 +65,11 @@ Everything else here is a `helm upgrade` away.
 **Turning context off is a supported configuration.** Conversations then answer
 each message fresh and say so, and nothing else needs changing to match.
 
+**A `workspace: shared` Coordinator entry needs the workspace claim on
+`ReadWriteMany`.** See [Installation](https://kostiantyn-matsebora.github.io/agent-ops-operator/installation/#storage)
+for the access-mode decision, and [Coordinate agents](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/#share-a-workspace)
+for the field itself.
+
 ### Pointing a volume at storage the chart did not create
 
 **Both volumes accept all three forms:**
@@ -440,7 +445,7 @@ global:
   agentops:
     runtimeDefaults:
       # the agent backend — swap it to change vendor
-      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
+      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
       credentialsSecret:
         # read by the kubelet, never by the operator
         name: agentops-claude
@@ -568,6 +573,34 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 - See [Coordinate agents](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/)
   for what each mode deploys and what to watch for when trying `coordinator`
   mode.
+
+### A bundle route's icon
+
+Every chart-rendered authored object (every kind that declares `spec.icon`)
+carries an `icon:` value beside its `name:` — `kubernetes.pipelines.observe.icon`
+is one. Purely cosmetic: it changes nothing a reconciler decides, only what
+the console and the site draw. See
+[concepts](https://kostiantyn-matsebora.github.io/agent-ops-operator/concepts/#icons)
+for the full reference and the kind-default table.
+
+### Icons
+
+A chart-rendered object's `icon:` is always a built-in `aops:` name, so it
+never triggers a fetch. An adopter-authored object may instead name a
+public icon set (`mdi:kubernetes`) or an `https://…` URL — the MANAGER
+fetches that one, once per distinct reference, and stores the result.
+
+| Key | Default | Bounds |
+|---|---|---|
+| `global.agentops.iconFetch.enabled` | `true` | whether the manager fetches a non-`aops:` reference at all. `false` leaves every such object on its kind default |
+| `global.agentops.iconFetch.serviceTemplate` | `https://api.iconify.design/{prefix}/{name}.svg` | the host a `<set>:<name>` reference resolves against. An `https://…` reference ignores this and names its own host |
+| `global.agentops.iconFetch.sizeCapBytes` | `262144` (256 KiB) | enforced while reading the response, not after |
+| `global.agentops.iconFetch.timeoutSeconds` | `5` | per attempt, redirects included |
+
+See
+[security](https://kostiantyn-matsebora.github.io/agent-ops-operator/security/#threat-model)
+crossing 8 for the SSRF floor and the sanitization this fetch always
+applies, whatever these values are set to.
 
 ### Who may reach what
 

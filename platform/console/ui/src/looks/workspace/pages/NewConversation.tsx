@@ -2,8 +2,8 @@ import { type KeyboardEvent, type ReactElement, useId, useRef, useState } from '
 import { Link, useNavigate } from 'react-router-dom'
 import { Chevron, Icon } from '../icons'
 import type { VocabularyEntry } from '../../../api/types'
-import { resolveIcon } from '../../../model/icon'
 import { filterEntries, useNewConversation } from '../../../model/newConversation'
+import { EntityIcon } from './config/parts'
 import { TESTID, testid } from '../../../model/testids'
 import './NewConversation.css'
 
@@ -20,21 +20,15 @@ import './NewConversation.css'
 // identity — because "no button" and "unavailable, here is why" are different
 // messages and only one is actionable.
 
+/**
+ * The destination's own declared icon, or its kind's default — never the
+ * hardcoded ◆/⚙ placeholder this used to fall back to.
+ */
 function DestinationIcon({ entry }: Readonly<{ entry: VocabularyEntry }>): ReactElement {
   const kind = entry.kind === 'coordinator' ? 'co' : 'pl'
-  const icon = resolveIcon(entry.icon)
-  let glyph: ReactElement | string = entry.kind === 'coordinator' ? '◆' : '⚙'
-  if (icon?.kind === 'path') {
-    glyph = (
-      <svg viewBox="0 0 24 24" className="wk-nc-svg">
-        <path d={icon.d} />
-      </svg>
-    )
-  } else if (icon?.kind === 'image') glyph = <img src={icon.src} alt="" className="wk-nc-img" />
-  else if (icon?.kind === 'text') glyph = icon.text
   return (
-    <span className={`wk-nc-av ${kind}`} aria-hidden="true">
-      {glyph}
+    <span className={`wk-nc-av ${kind}`}>
+      <EntityIcon kind={entry.kind} icon={entry.icon} />
     </span>
   )
 }

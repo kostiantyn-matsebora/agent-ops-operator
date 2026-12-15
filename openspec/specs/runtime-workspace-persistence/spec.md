@@ -110,11 +110,18 @@ This requirement names the subdirectory only. Where the checkout is mounted, and
 - **WHEN** a runtime pod for an open conversation is deleted and recreated
 - **THEN** the new pod mounts the subdirectory named for the same `ID`
 
-### Requirement: Concurrent runtime pods never share one checkout
+### Requirement: Concurrent runtime pods never share one checkout, except a declared workspace share
 When a workspace claim is used, each conversation SHALL receive its own
 subdirectory within the claim, mounted so that no two runtime pods can observe
 or modify each other's checkout. A shared working tree across concurrent agents
-SHALL NOT be possible by configuration.
+SHALL NOT be possible by configuration, with exactly one exception: a member
+whose `Coordinator` entry declares `workspace: shared` mounts its workspace
+owner's subdirectory (`member-workspace-sharing`).
+
+The exception SHALL be declared on the Coordinator entry and nowhere else. No
+chart value, `Pipeline` field, runtime setting or equality of two claim names
+SHALL make two conversations share a subdirectory. The claim ROOT SHALL remain
+unreachable to agent code, shared or not.
 
 #### Scenario: Two conversations, two trees
 - **WHEN** two conversations run concurrently against the same workspace claim
@@ -123,6 +130,18 @@ SHALL NOT be possible by configuration.
 #### Scenario: Restart mid-conversation keeps the tree
 - **WHEN** a runtime pod for a conversation is deleted and recreated while the conversation is still open
 - **THEN** the new pod sees the same checkout, including work not yet committed
+
+#### Scenario: Two Coordinators' members on one claim stay separate
+- **WHEN** two members of different roots resolve the same workspace claim and neither entry declares `workspace: shared`
+- **THEN** each sees only its own subdirectory
+
+#### Scenario: A declared share is the only share
+- **WHEN** a member's entry declares `workspace: shared`
+- **THEN** it and its owner see the same subdirectory, and no third conversation does
+
+#### Scenario: The claim root is still unreachable
+- **WHEN** a member shares its owner's tree
+- **THEN** its pod mounts only the owner's subdirectory, never the claim root
 
 ### Requirement: Workspace persistence is opt-in and provisioned by the chart
 The chart SHALL expose a workspace persistence block that is disabled by

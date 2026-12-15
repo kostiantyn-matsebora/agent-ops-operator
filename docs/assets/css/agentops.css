@@ -1063,11 +1063,19 @@ a:hover {
   color: var(--ao-text);
 }
 
-/* The kind glyphs, COPIED from console/ui/src/graph/shapes.tsx — the same
-   silhouettes the console draws, so a reader who has used it recognises a
-   concept before reading its name. One-directional and deliberate, on the same
-   terms as the palette and the mark: a Jekyll site must not need a Node build
-   to publish a paragraph. Changing a glyph is a two-file change.
+/* The kind glyphs, COPIED from console/ui/src/icons/builtin.ts's
+   BUILTIN_ICONS — the same thirteen kind-default silhouettes the console
+   draws, so a reader who has used it recognises a concept before reading its
+   name. One-directional and deliberate, on the same terms as the palette and
+   the mark: a Jekyll site must not need a Node build to publish a paragraph.
+   Changing a glyph is a two-file change, checked by `icon-set-check.py`.
+
+   The console's paths are FILLED 24x24 shapes, not stroked outlines, so each
+   mask below wraps the transcribed path in `fill='%23000'` with no stroke.
+   The thirteen names are the contract's kebab kind names: pipeline,
+   coordinator, agent-capability, agent-profile, agent-runtime, channel,
+   channel-adapter, signal-source, signal-adapter, signal, conversation,
+   mcp-toolset, mcp-config.
 
    Drawn as a MASK, not a background image: a data-URI image cannot inherit
    currentColor, and these have to follow the theme. A card names its icon with
@@ -1084,40 +1092,72 @@ a:hover {
   mask: var(--ao-glyph) center / contain no-repeat;
 }
 
-.ao-icon-profile {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 a4 4 0 1 1 0 8 a4 4 0 0 1 0-8 M4 21 a8 8 0 0 1 16 0 z'/%3E%3C/svg%3E");
-}
-
-.ao-icon-source {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 2 L4 14 h6 l-1 8 9-12 h-6 z'/%3E%3C/svg%3E");
-}
-
-.ao-icon-toolset {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 5 a5 5 0 0 1 -6.5 6.5 L5 20 l-1-1 8.5-8.5 A5 5 0 0 1 19 4 l-3 3 1 1 3-3 z'/%3E%3C/svg%3E");
-}
-
-.ao-icon-channel {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 4 h16 v11 h-9 l-5 4 v-4 h-2 z'/%3E%3C/svg%3E");
-}
-
-.ao-icon-runtime {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3 v2 M15 3 v2 M9 19 v2 M15 19 v2 M3 9 h2 M3 15 h2 M19 9 h2 M19 15 h2 M5 5 h14 v14 h-14 z M9 9 h6 v6 h-6 z'/%3E%3C/svg%3E");
-}
-
-.ao-icon-conversation {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3 h9 l4 4 v14 h-13 z M15 3 v4 h4 M9 12 h7 M9 16 h5'/%3E%3C/svg%3E");
+/* A STANDALONE kind glyph, for a spot that is not a card title — the sidebar's
+   nav entry (entry.kind in nav.yml) and a spec page's <h1>. Carries the same
+   `.ao-icon-<kind>` class to read its `--ao-glyph`, so the mask-drawing
+   declaration above is not duplicated. The element itself is the mask, no
+   `::before` needed since nothing else needs to render on it. */
+.ao-kind-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 0.35em;
+  vertical-align: -0.12em;
+  background-color: var(--ao-brand);
+  -webkit-mask: var(--ao-glyph) center / contain no-repeat;
+  mask: var(--ao-glyph) center / contain no-repeat;
 }
 
 .ao-icon-pipeline {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6 h7 a4 4 0 0 1 4 4 v4 a4 4 0 0 0 4 4 h3 M18 15 l3 3 -3 3'/%3E%3C/svg%3E");
-}
-
-.ao-icon-capability {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 5 a2 2 0 1 0 0.01 0 M9 7 v9 M9 14 h3 M9 17 h2'/%3E%3C/svg%3E");
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2 9h20v2H2Zm0 4h20v2H2ZM9 7l7 5-7 5V7Z'/%3E%3C/svg%3E");
 }
 
 .ao-icon-coordinator {
-  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12 h4 M9 12 l5 -6 M9 12 l5 0 M9 12 l5 6'/%3E%3C/svg%3E");
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M11 13h2v9h-2ZM6 11h12v3H6ZM6 2h2v10H6ZM11 2h2v11h-2ZM16 2h2v10h-2Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-agent-capability {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M12 2 20 7v10l-8 5-8-5V7Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-agent-profile {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2 5h20v1.4H2ZM2 17.6h20v1.4H2ZM2 5h1.4v14H2ZM20.6 5h1.4v14h-1.4ZM4.7 11A2.3 2.3 0 1 0 9.3 11A2.3 2.3 0 1 0 4.7 11ZM11 9h8v1.6h-8ZM11 12.5h8v1.6h-8ZM4 15.5h16v1.4H4Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-agent-runtime {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M6 6h12v12H6ZM2 2h3v3H2ZM19 2h3v3h-3ZM2 19h3v3H2ZM19 19h3v3h-3Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-channel {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M7 3h2.2v18H7ZM14.8 3h2.2v18h-2.2ZM2 7h20v2.2H2ZM2 14.8h20v2.2H2Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-channel-adapter {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2 9h6v6H2ZM16 9h6v6h-6ZM8 10.5h8v3H8Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-signal-source {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3.5 18A2.5 2.5 0 1 0 8.5 18A2.5 2.5 0 1 0 3.5 18ZM9 15 12 11 10 16ZM13 11 17 6 14 13ZM17 7 21 2 18 9Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-signal-adapter {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M2 4h20l-8 10h-4ZM10 14h4v8h-4Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-signal {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3 14h3v6H3ZM8 9h3v11H8ZM13 5h3v15h-3ZM18 10h3v10h-3Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-conversation {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M3 4h18v1.6H3ZM3 14.4h18v1.6H3ZM3 4h1.6v12H3ZM19.4 4h1.6v12h-1.6ZM5 16h4l-3 5ZM6.7 10A1.3 1.3 0 1 0 9.3 10A1.3 1.3 0 1 0 6.7 10ZM10.7 10A1.3 1.3 0 1 0 13.3 10A1.3 1.3 0 1 0 10.7 10ZM14.7 10A1.3 1.3 0 1 0 17.3 10A1.3 1.3 0 1 0 14.7 10Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-mcp-toolset {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M8 2h8l-3 4h-2ZM11 6h2v10h-2ZM9 16h6v6H9Z'/%3E%3C/svg%3E");
+}
+
+.ao-icon-mcp-config {
+  --ao-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23000' d='M8 10h8v10H8ZM10 4h1.6v6H10ZM13 4h1.6v6h-1.6ZM11 20h2v3h-2Z'/%3E%3C/svg%3E");
 }
 
 /* The title carries the card's colour, not the link colour: the whole card is

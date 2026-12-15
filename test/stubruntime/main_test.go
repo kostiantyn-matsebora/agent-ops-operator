@@ -44,7 +44,7 @@ func TestSameInputSameReport(t *testing.T) {
 	if !reflect.DeepEqual(a, b) {
 		t.Fatalf("reports differ:\n%+v\n%+v", a, b)
 	}
-	if a.Result != "[stub] hello there" || a.Status != "succeeded" || a.Continuity != "new" || a.RuntimeContextID != "stub-ctx-c" {
+	if a.Result != "[stub] hello there" || a.Status != "succeeded" || a.Continuity != "new" || a.RuntimeContextID != "stub-ctx-c-r1" {
 		t.Fatalf("echo report: %+v", a)
 	}
 }
@@ -200,7 +200,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]"
+		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -217,7 +217,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta]"
+		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta] repoContext=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -238,7 +238,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {
 		t.Setenv("MCP_CONFIG", t.TempDir()+"/absent.json")
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "wiring"}})
-		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]" {
+		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[]" {
 			t.Fatalf("wiring with an absent MCP_CONFIG: %+v", r)
 		}
 	})
@@ -251,7 +251,21 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 			t.Fatalf("wiring: %+v", r)
 		}
 		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[/workspace/infra/agents/ops.md] " +
-			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[]"
+			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[] repoContext=[]"
+		if r.Result != want {
+			t.Fatalf("wiring result: got %q want %q", r.Result, want)
+		}
+	})
+	// member-shared-workspace, task 10.3: repoContext rides the unit exactly as
+	// allowedTools/toolsMode/agentFile do — decoded and echoed back verbatim,
+	// never interpreted (this stub loads no repository context either way).
+	t.Run("repoContext omit is echoed verbatim", func(t *testing.T) {
+		r, ok := perform(unit{RunID: "r", Convo: "c", RepoContext: "omit",
+			PromptVars: map[string]string{"USER_TASK": "wiring"}})
+		if !ok || r.Status != "succeeded" {
+			t.Fatalf("wiring: %+v", r)
+		}
+		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[omit]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -460,4 +474,21 @@ func (s *safeBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.buf.String()
+}
+
+// A unit sent WITHOUT the handle starts a context of its own, and says so. The
+// stub once reported the conversation's handle back however it was asked, so a
+// manager that forgot to send it looked exactly like one that did.
+func TestAUnitWithoutTheHandleIsAFreshContextNotAContinuedOne(t *testing.T) {
+	withHome(t)
+	text := "# Direct task\n\nThe user sent this task:\n\n> echo hi\n\nYou are running headless.\n"
+	first, _ := perform(unit{RunID: "r1", Convo: "c", PromptText: text})
+	second, _ := perform(unit{RunID: "r2", Convo: "c", PromptText: text}) // no handle sent
+	if second.RuntimeContextID == first.RuntimeContextID || second.Continuity != "new" {
+		t.Fatalf("a unit with no handle must be a fresh context: first=%+v second=%+v", first, second)
+	}
+	third, _ := perform(unit{RunID: "r3", Convo: "c", RuntimeContextID: first.RuntimeContextID, PromptText: text})
+	if third.RuntimeContextID != first.RuntimeContextID || third.Continuity != "continued" {
+		t.Fatalf("a unit carrying the handle must continue it: %+v", third)
+	}
 }

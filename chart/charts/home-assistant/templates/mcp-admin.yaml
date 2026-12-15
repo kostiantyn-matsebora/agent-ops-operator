@@ -19,6 +19,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `adminMcp.icon` in values.yaml. Unconditional with
+  # its own fallback, so an explicit empty override still renders this
+  # MCPConfig's own shipped default, never the MCPConfig kind default
+  # (entity-icons D-8).
+  icon: {{ $a.icon | default "aops:ha-admin-api" | quote }}
   servers:
     homeassistant_admin:
       type: {{ $a.transport }}
@@ -37,6 +42,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `adminMcp.toolset.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this toolset's own shipped default, never the MCPToolset kind
+  # default (entity-icons D-8).
+  icon: {{ $a.toolset.icon | default "aops:ha-admin-toolset" | quote }}
   # ENUMERATED from the server's real tool list. A wildcard here would grant
   # restarting Home Assistant, deleting registry objects and installing HACS
   # packages in one line.

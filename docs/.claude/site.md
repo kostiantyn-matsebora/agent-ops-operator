@@ -122,13 +122,17 @@ The active nav entry is a pill. The on-this-page rail sits bare on the canvas.
 The palette is unchanged, and the type is the console's stack: Inter, then the
 system face. The `--wk-*` tokens are the console's alone and are NOT copied here.
 
-**A nav entry may carry an icon** — today the Integrations and Runtimes
-groups do.
+**A nav entry may carry an icon** — the Integrations and Runtimes groups do.
 
 - `_data/nav.yml` names the file from `assets/img/logos/`, never the
   stylesheet — same rule as the chip sets.
 - The sidebar renders it at `1em` with an empty `alt`, and a themed pair is
   named by its `-light` file for `themed.js` to resolve.
+- **The CRDs group carries an icon too, a different way.** Each entry names
+  the kind's own `kind:` key, the contract's kebab name, and the sidebar
+  draws it as an `.ao-icon-<kind>` mask (entity-icons D-7) — the kind's
+  default, never a file from `assets/img/logos/`. `ConversationInput` has
+  no default and carries no `kind:`.
 
 **Astro Starlight's geometry**, read off that site's own stylesheet and verified
 against it live: BOTH rails 18.75rem, and the leftover SPLIT EVENLY between the

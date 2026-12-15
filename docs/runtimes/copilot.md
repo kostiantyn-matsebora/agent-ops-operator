@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops runs a route on GitHub Copilot.** Each
 conversation gets a `runtime-copilot` pod, and the manager hands it work.
@@ -174,6 +174,15 @@ so a run works on pod-local storage and the durable volume holds a snapshot.
 it would make it reproducible — and then a lost context could never be replaced
 by a fresh one, which is the failure the manager's latest-wins rule exists to
 undo.
+
+## A Coordinator member with no repository context
+
+This runtime builds its SDK client with `mode: 'empty'` and sets
+`skipCustomInstructions`/`enableConfigDiscovery: false` on every session —
+unconditionally, for every unit. It never loads repository instructions,
+skills or custom agents in the first place, so a Coordinator entry marked
+`repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) changes nothing here.
 
 ## What it costs
 

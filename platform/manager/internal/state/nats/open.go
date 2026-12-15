@@ -23,6 +23,7 @@ const (
 	bucketReceipts      = "receipts"
 	bucketAdapterState  = "adapterstate"
 	objectStoreBlobs    = "blobs"
+	objectStoreIcons    = "icons"
 )
 
 // legacyBuckets are buckets an earlier release created and no code opens now:
@@ -125,6 +126,7 @@ type Backend struct {
 	// Retired names the legacy buckets this open removed, for the manager to log.
 	Retired    []string
 	blobsStore jetstream.ObjectStore
+	iconsStore jetstream.ObjectStore
 
 	sweeps []interface{ Run(context.Context) }
 
@@ -220,6 +222,19 @@ func OpenStores(ctx context.Context, conn *Conn, scope string, opts ...Option) (
 		return nil, fmt.Errorf("nats: open object store %q: %w", blobsBucket, err)
 	}
 
+	iconsBucket := bucketName(scope, objectStoreIcons)
+	iconsStore, err := conn.js.CreateOrUpdateObjectStore(ctx, jetstream.ObjectStoreConfig{
+		Bucket: iconsBucket, Replicas: replicas})
+	if err != nil {
+		return nil, fmt.Errorf("nats: bootstrap object store %q: %w", iconsBucket, err)
+	}
+	if err := leaderReadsOnly(ctx, conn.js, objectStreamName(iconsBucket)); err != nil {
+		return nil, fmt.Errorf("nats: object store %q direct reads: %w", iconsBucket, err)
+	}
+	if iconsStore, err = conn.js.ObjectStore(ctx, iconsBucket); err != nil {
+		return nil, fmt.Errorf("nats: open object store %q: %w", iconsBucket, err)
+	}
+
 	b.Stores = state.Stores{
 		Conversations: conversations,
 		Runs:          runsAppended,
@@ -228,9 +243,10 @@ func OpenStores(ctx context.Context, conn *Conn, scope string, opts ...Option) (
 		Receipts:      receipts,
 		AdapterState:  adapterState,
 		Blobs:         newBlobs(blobsStore),
+		Icons:         newIconLibrary(iconsStore),
 	}
 	b.adapterStateKV, b.conversations, b.signals, b.cooldowns, b.receipts, b.adapterState = adapterStateKV, conversations, signalsColl, cooldowns, receipts, adapterState
-	b.runsKV, b.blobsStore = runsKV, blobsStore
+	b.runsKV, b.blobsStore, b.iconsStore = runsKV, blobsStore, iconsStore
 	b.runsMirrorStop = runsAppended.items.stop
 	owned := &children{conversations: conversations, runsKV: runsKV, runs: runsAppended, runLimit: runsAppended.limit, blobs: blobsStore, now: time.Now}
 	b.owned = owned

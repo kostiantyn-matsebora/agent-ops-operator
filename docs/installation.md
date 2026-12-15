@@ -37,13 +37,13 @@ read-only demo on your cluster in fifteen minutes.
    ```sh
    helm install agent-ops \
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator \
-     --version 27.0.0 -n agent-ops
+     --version 28.0.0 -n agent-ops
    ```
 
    ```powershell
    helm install agent-ops `
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator `
-     --version 27.0.0 -n agent-ops
+     --version 28.0.0 -n agent-ops
    ```
 
 3. **Create the model credential.** The chart has created the conversations
@@ -122,6 +122,14 @@ you install. Everything else is a `helm upgrade` away — every value is in the
 The state servers need at least three pods (`nats.replicas`). Only the demo runs one. Two more keys are fixed once their claims exist: `persistence.context.storageClassName`
 and `nats.persistence.storageClassName`. Empty uses the cluster's default
 provisioner.
+
+**`persistence.workspace` takes the same two access modes**, set the same
+way under `persistence.workspace.accessModes[0]`.
+
+A [`workspace: shared`]({{ '/guides/coordinate-agents/#share-a-workspace' |
+relative_url }}) Coordinator entry mounts one owner's claim from more than
+one pod at once, so sharing needs `ReadWriteMany`. Decide this before you
+enable `persistence.workspace`, for the same reason as the context claim.
 
 ## Upgrade and uninstall
 

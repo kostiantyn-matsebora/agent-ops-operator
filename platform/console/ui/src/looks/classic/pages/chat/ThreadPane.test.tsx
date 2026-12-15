@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { ThreadPane } from './ThreadPane'
 import { TESTID, testid } from '../../../../model/testids'
 import type { ConversationDetail, ConversationSummary } from '../../../../api/types'
+import { BUILTIN_ICONS } from '../../../../icons/builtin'
 
 function conv(name: string, over: Partial<ConversationSummary> = {}): ConversationSummary {
   return {
@@ -146,10 +147,33 @@ const ROOT_ESCALATED = conv('root-escalated', {
   coordinator: 'root-escalated', threads: [{ channel: 'console', threadId: 't-esc' }], joined: true,
   budget: { maxTurns: 4, turns: 4, deadline: '2024-06-01T00:00:00Z' }, escalatedAt: '2024-01-01T00:10:00Z',
 })
+// Carries every field the header's attribution sub-line (item 3) can show at
+// once — the SignalSource that opened it, the Coordinator it is a root of,
+// and the Profile it runs as.
+const ATTRIBUTION_1 = conv('attribution-1', {
+  source: 'node-watcher', coordinator: 'triage-bot', profile: 'ops-profile',
+  threads: [{ channel: 'console', threadId: 't-attr' }], joined: true,
+})
+// A member invoked through a Coordinator's inline capability — neither
+// Pipeline nor Coordinator of its own, only the AgentProfile that answered
+// (entity-icons task 23.4, found live: the overwhelmingly common `agents[]`
+// invocation shape, which drew the bare Conversation kind default before).
+const ROOT_PROFILE_ONLY = conv('root-profile-only', {
+  coordinator: 'root-profile-only', threads: [{ channel: 'console', threadId: 't-prof' }], joined: true,
+})
+const MID_PROFILE_ONLY = conv('mid-profile-only', {
+  causedBy: { parent: 'root-profile-only', entry: 'k8s-observe' }, profile: 'k8s-engineer', phase: 'Closed', threads: [],
+  runs: [{
+    runId: 'run-profile-only', status: 'succeeded', finishedAt: '2024-01-01T00:01:00Z',
+    inputs: [{ id: 'in-prof', text: 'investigate the job failure', receivedAt: '2024-01-01T00:00:31Z' }],
+    result: 'root cause found',
+  }],
+})
 
 const ALL = [
   ROOT, MID, PLAIN, RICH, ROOT_JOINED, ROOT_INVOKE_ORDER, MID_INVOKE_ORDER, ROOT_CLOCK_SKEW, MID_CLOCK_SKEW,
-  UNREAD_JOINED, PRESENCE_WORKING, PRESENCE_IDLE, BRIEF_1, CHOICES_OLDER, ROOT_ESCALATED,
+  UNREAD_JOINED, PRESENCE_WORKING, PRESENCE_IDLE, BRIEF_1, CHOICES_OLDER, ROOT_ESCALATED, ATTRIBUTION_1,
+  ROOT_PROFILE_ONLY, MID_PROFILE_ONLY,
 ]
 const DETAILS: Record<string, ConversationDetail> = {
   'root-1': detailFor(ROOT, {
@@ -197,6 +221,9 @@ const DETAILS: Record<string, ConversationDetail> = {
       },
     ],
   }),
+  'attribution-1': detailFor(ATTRIBUTION_1),
+  'root-profile-only': detailFor(ROOT_PROFILE_ONLY),
+  'mid-profile-only': detailFor(MID_PROFILE_ONLY),
   'root-escalated': detailFor(ROOT_ESCALATED, {
     transcript: [{ id: 'm1', thread: 'root-escalated', kind: 'agent', text: 'escalating to a human', at: '2024-01-01T00:09:00Z' }],
     events: [
@@ -224,7 +251,6 @@ vi.mock('../../../../api/hooks', () => ({
   useConversations: () => ({ data: { items: ALL, total: ALL.length, unreadTotal: 0, offset: 0, limit: 200, facets: {} }, isLoading: false, error: null }),
   useConversationGraph: (name: string) => GRAPH_STATE[name] ?? { data: undefined, isLoading: false, error: 'not needed here' },
   useMarkRead: () => ({ mutate: markReadMutate }),
-  usePipelineIcon: () => () => undefined,
   useSession: () => ({ data: { canWrite: true, canOriginate: true } }),
   useSources: () => ({ data: { sources: [] } }),
   useTopology: () => TOPOLOGY_STATE.current,
@@ -340,6 +366,19 @@ describe('a member opened directly (item 15)', () => {
     expect(screen.getByText(/investigate the disk pressure on node-3/)).toBeInTheDocument()
     expect(screen.getByText(/disk pressure cleared on node-3/)).toBeInTheDocument()
     expect(screen.queryByLabelText('message')).toBeNull()
+  })
+
+  it("wears its own AgentProfile's icon on its message avatar, not the generic agent glyph (amended, task 23.4)", () => {
+    // mid-profile-only: causedBy only, no Pipeline/Coordinator of its own —
+    // `MemberOwnBody` builds its own Timeline directly from the conversation,
+    // skipping `useThread` entirely, so it drifted from the fix applied to
+    // the "Invoked <member>" reference and the normal thread view: found
+    // live, this body still passed Timeline no icon at all.
+    renderPane('mid-profile-only')
+    const agentMessage = screen.getAllByTestId(TESTID.message).find((m) => m.dataset.kind === 'agent')
+    const iconPath = agentMessage?.querySelector('svg path')
+    expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS['agent-profile'])
+    expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.agent)
   })
 
   it('names the coordinator it belongs to in the breadcrumb, never an "Incident" noun (item 14, item 26)', () => {
@@ -725,6 +764,58 @@ describe('the Sequence tab', () => {
     expect(screen.getByText('∅ → ∅')).toBeInTheDocument()
     expect(screen.getByText('error')).toBeInTheDocument()
     expect(screen.getByText('1.50s')).toBeInTheDocument()
+  })
+})
+
+describe('a member invocation carries its own resolved icon, not a flat static one (item 2)', () => {
+  it('resolves an icon through EntityIcon rather than drawing the same aops:agent glyph for every member', () => {
+    renderPane('root-1')
+    const invocation = screen.getByTestId(testid.memberInvocation('mid-1'))
+    const iconPath = invocation.querySelector('svg path')
+    expect(iconPath).toBeInTheDocument()
+    expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS.conversation)
+    expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.agent)
+  })
+
+  it('falls back to its own AgentProfile icon when invoked through an inline capability, neither Pipeline nor Coordinator (amended, task 23.4)', () => {
+    renderPane('root-profile-only')
+    const invocation = screen.getByTestId(testid.memberInvocation('mid-profile-only'))
+    const iconPath = invocation.querySelector('svg path')
+    expect(iconPath).toHaveAttribute('d', BUILTIN_ICONS['agent-profile'])
+    expect(iconPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.conversation)
+  })
+})
+
+describe('the header names the conversation\'s source, coordinator and profile (item 3)', () => {
+  it('shows an icon+name chip for each field the conversation carries', () => {
+    renderPane('attribution-1')
+    const source = screen.getByText('node-watcher')
+    const coordinator = screen.getByText('triage-bot')
+    const profile = screen.getByText('ops-profile')
+    expect(source).toBeInTheDocument()
+    expect(coordinator).toBeInTheDocument()
+    expect(profile).toBeInTheDocument()
+    expect(source.parentElement?.querySelector('svg')).toBeInTheDocument()
+    expect(coordinator.parentElement?.querySelector('svg')).toBeInTheDocument()
+    expect(profile.parentElement?.querySelector('svg')).toBeInTheDocument()
+  })
+
+  it('renders none of the three chips when the conversation carries none of the fields', () => {
+    renderPane('plain-1')
+    expect(screen.queryByText('node-watcher')).toBeNull()
+    expect(screen.queryByText('triage-bot')).toBeNull()
+    expect(screen.queryByText('ops-profile')).toBeNull()
+  })
+})
+
+describe('the member crumb draws its own coordinator\'s icon, not a generic one (item 4)', () => {
+  it('resolves the coordinator\'s own icon rather than the static agent glyph', () => {
+    renderPane('mid-1')
+    // The crumb is the first thing in the header, so its own leading icon is
+    // the first `svg` the page renders.
+    const crumbIcon = document.querySelectorAll('svg path')[0]
+    expect(crumbIcon.getAttribute('d')).toBe(BUILTIN_ICONS.coordinator)
+    expect(crumbIcon.getAttribute('d')).not.toBe(BUILTIN_ICONS.agent)
   })
 })
 

@@ -236,6 +236,17 @@ for m in $(.github/components.sh modules | jq -r '.[]'); do
 done
 ```
 
+**The Go gate judges the lines your change adds or touches**, not the whole
+tree, which predates it. One config, `.golangci.yml`, for every module, and
+`.claude/rules/go.md` holds the reasoning:
+
+```sh
+# from a module, before pushing — the same ratchet CI applies
+golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/master ./...
+```
+
+A suppression names its linter and its reason: `//nolint:gosec // fixed argv`.
+
 The operator lives in `platform/manager/`:
 
 ```sh
@@ -276,6 +287,7 @@ go test -tags system -count=1 -timeout 45m -v ./test/system/
 ```
 
 On every pull request CI runs the module, operator, UI and chart checks above,
+the Go gate on added lines inside the module and operator jobs,
 plus `kubeconform` over each rendered chart permutation and the two guards
 over the published tree, below.
 
@@ -563,9 +575,9 @@ get CI on a draft on purpose.
 **CI RUNS WHAT YOUR DIFF TOUCHED, AND `ci-green` IS THE REQUIRED CHECK.** The
 jobs are derived from the tree, not listed: a change under one component builds
 and tests that component alone, and a paragraph in a markdown file runs neither
-the operator's envtest suite nor any image build. Four paths deliberately
+the operator's envtest suite nor any image build. Five paths deliberately
 rebuild everything — `.github/docker/`, `.github/components.sh`,
-`.github/workflows/ci.yml` and `.github/actions/` — because each of them can
+`.github/workflows/ci.yml`, `.github/actions/` and `.golangci.yml` — because each of them can
 change how anything else is built or scanned.
 
 **A path-filtered job that did not run reports NO status**, so a required check

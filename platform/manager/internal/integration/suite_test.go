@@ -208,6 +208,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
 		Client: routingClient, Reader: k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: stores.Signals,
+		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
 		Namespaces:   namespace.Namespaces{Control: ns, Conversations: ns},
 		// A deployment that CAN carry context: continuity is now promised only

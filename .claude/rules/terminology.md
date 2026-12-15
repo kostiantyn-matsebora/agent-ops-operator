@@ -13,6 +13,7 @@
 | `AgentProfile` selecting execution/capabilities | the Pipeline routing it | profile = BEHAVIOUR, Pipeline = REACH |
 | write-once `runtimeContextId` | LATEST-WINS | a run may end in a different context than it was asked to continue |
 | `spec.runtimeRef` on the profile | `Pipeline.spec.runtimeRef` (deprecated on profile) | an `AgentRuntime` carries the SA, so choosing one is choosing cluster power |
+| a per-CRD-kind glyph on the topology graph | the resolved icon (`EntityIcon`, `kindIcon`) | one drawing system, declared-or-kind-default, instead of two |
 | "identity only" for what a profile lacks | REACH | the system prompt IS the agent's judgement, not a label |
 
 ### The six conversation-shaped kinds
@@ -34,7 +35,7 @@ re-wire mid-flight must never move an inflight pod's privilege.
 | Identifier | Is |
 |---|---|
 | `Name` | the readable word-chain — the store key and the pod name (`agentops-conv-<name>`). What a person types. Unique only among LIVE records |
-| `ID` | the system identity — backend-minted at `Create` (`metadata.uid` on kube), new for every life of a `Name`. What the system holds everywhere it refers to a conversation internally — the workspace subpath, `CONVO_ID`, the pod label, op ids, `causedBy.Parent` |
+| `ID` | the system identity — backend-minted at `Create` (`metadata.uid` on kube), new for every life of a `Name`. What the system holds everywhere it refers to a conversation internally — the workspace subpath, `CONVO_ID`, the pod label, op ids, `causedBy.Parent`. One exception: a `workspace: shared` member's subpath is its workspace OWNER's `ID` |
 | `CorrelationID` | the signal's adopted `initiationId` — a correlation key many conversations can share over time, never the identity |
 
 ### `Coordinator`: root, member, escalate

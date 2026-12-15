@@ -19,6 +19,11 @@ metadata:
     app.kubernetes.io/name: agentops-kubernetes
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `profile.icon` in values.yaml. Unconditional with
+  # its own fallback, so an explicit empty override still renders this
+  # profile's own shipped default, never the AgentProfile kind default
+  # (entity-icons D-8).
+  icon: {{ $p.icon | default "aops:k8s-engineer" | quote }}
   # Behaviour only — no repository, and no capabilities. What this agent may DO
   # comes from the Pipelines routing it: the bundle's own wiring component when
   # it is on, otherwise whatever the install declared.

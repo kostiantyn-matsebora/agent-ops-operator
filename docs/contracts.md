@@ -469,6 +469,15 @@ Signals have no single-record route and carry no items: nothing reads one
 signal on its own, or a signal's history. Conversation listings and feed
 events do carry a record's `runs[].inputs[]`.
 
+**A sharing member's record names its workspace owner.** `spec.workspaceOwnerID`
+on a Conversation holds the owner's conversation `ID`, absent for every
+non-sharing conversation.
+
+Housekeeping reads it from `/state/conversations` to keep the owner's
+directory live while any sharing member still runs. Dispatch copies the same
+conversation's `repoContext` onto every work unit it hands the runtime — see
+the runtime contract for that wire shape.
+
 **`GET /state/tasks` reports counts, not identities.** The command bus
 contract has no call to list every current task. It can only read one back
 by UID, watch the feed forward, or list dead letters.

@@ -2,6 +2,7 @@ import { type FormEvent, type KeyboardEvent, type ReactElement, useEffect, useRe
 import type { VocabularyEntry } from '../../../api/types'
 import { matchEntries } from '../../../model/slash'
 import { TESTID } from '../../../model/testids'
+import { EntityIcon } from '../pages/config/parts'
 
 // THE REPLY BOX: a textarea sent with Shift+Enter, the slash-typed command
 // listing above it, and the thread's own commands as chips beneath. What the
@@ -94,6 +95,7 @@ export function Composer({
             {options.map((o, i) => (
               <li key={o.name} role="none">
                 <button type="button" role="option" aria-selected={i === active} onMouseDown={(ev) => ev.preventDefault()} onClick={() => choose(o)}>
+                  <EntityIcon kind={o.kind} icon={o.icon} />
                   <code>/{o.name}</code>
                   {o.description && <span className="d">{o.description}</span>}
                 </button>

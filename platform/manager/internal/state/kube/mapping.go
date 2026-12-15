@@ -43,6 +43,8 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 		ServiceAccountName:    s.ServiceAccountName,
 		ContextClaimName:      s.ContextClaimName,
 		WorkspaceClaimName:    s.WorkspaceClaimName,
+		WorkspaceOwnerID:      s.WorkspaceOwnerID,
+		RepoContext:           s.RepoContext,
 		Repositories:          toStateRepositories(s.Repositories),
 		AgentFile:             toStateAgentFile(s.AgentFile),
 		WorkingDir:            s.WorkingDir,
@@ -178,6 +180,8 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 	s.ServiceAccountName = rec.ServiceAccountName
 	s.ContextClaimName = rec.ContextClaimName
 	s.WorkspaceClaimName = rec.WorkspaceClaimName
+	s.WorkspaceOwnerID = rec.WorkspaceOwnerID
+	s.RepoContext = rec.RepoContext
 	s.Repositories = toAPIRepositories(rec.Repositories)
 	s.AgentFile = toAPIAgentFile(rec.AgentFile)
 	s.WorkingDir = rec.WorkingDir

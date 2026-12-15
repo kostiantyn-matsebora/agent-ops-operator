@@ -80,7 +80,7 @@ already in it.
   on your bench. Documented HTTP contracts, no fork.
 
 - Any model you can run
-  {: .ao-icon-runtime}
+  {: .ao-icon-agent-runtime}
 
   Claude Code, Ollama, GitHub Copilot and pi ship with it. Point it at your
   own image and the work contract is unchanged.
@@ -94,7 +94,7 @@ already in it.
   The conversations namespace holds no manager or adapter credential.
 
 - Tools that come from the wiring
-  {: .ao-icon-toolset}
+  {: .ao-icon-mcp-toolset}
 
   Not from the prompt. An agent holds the cluster identity its route named and
   nothing else, and the operator never reads a Secret.

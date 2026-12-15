@@ -113,6 +113,10 @@ type Server struct {
 	Blobs         state.Blobs
 	// Signals is the only way publication stores a Signal.
 	Signals state.Expiring[state.SignalRecord]
+	// Icons is the only way GET /state/icons/{ref} reaches a fetched icon's
+	// stored bytes (entity-icons design D-11). Nil is usable: every lookup
+	// then reports not-found, same as an empty library.
+	Icons state.IconLibrary
 	// AdapterState is the only way /channel/state and /signal/state read or
 	// write an adapter's cursor (design D-4) — keyed by state.AdapterStateKey,
 	// never a raw annotation patch.
@@ -290,6 +294,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /state/conversations/{name}", s.stateAuth(s.handleStateConversationGet))
 	mux.HandleFunc("GET /state/signals", s.stateAuth(s.handleStateSignalsList))
 	mux.HandleFunc("GET /state/signals/stream", s.stateAuth(s.handleStateSignalsStream))
+	// ?ref=, not a path segment: net/http's ServeMux cleans a request path
+	// before matching it against any pattern — including {ref...} — and
+	// collapses the "//" a URL reference's own scheme carries, redirecting
+	// instead of ever reaching the handler. A query parameter is never
+	// path-cleaned.
+	mux.HandleFunc("GET /state/icons", s.stateAuth(s.handleStateIconGet))
 	// async-command-bus task 5.8: read-only, same /state/* token scheme.
 	mux.HandleFunc("GET /state/tasks", s.stateAuth(s.handleStateTasksList))
 	mux.HandleFunc("GET /state/tasks/stream", s.stateAuth(s.handleStateTasksStream))

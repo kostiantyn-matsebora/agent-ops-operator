@@ -27,6 +27,8 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -318,9 +320,23 @@ func main() {
 	// one consumer.Pool per Registry-registered in-process channel type —
 	// on EVERY replica, never gated on leader election, the same posture
 	// the "conv" pool below already has.
-	if err := mgr.Add(manager.RunnableFunc(ops.Run)); err != nil {
-		setupLog.Error(err, "channel op queue")
-		os.Exit(1)
+	exitOnSetupError("channel op queue", mgr.Add(manager.RunnableFunc(ops.Run)))
+
+	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
+	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
+	// every reference then stays on its kind default, with no outbound
+	// reach at all.
+	var iconSync *iconsync.Syncer
+	if envBool("ICON_FETCH_ENABLED") {
+		timeout := envSeconds("ICON_FETCH_TIMEOUT_SECONDS")
+		if timeout == 0 {
+			timeout = iconfetch.DefaultTimeout
+		}
+		iconSync = iconsync.New(stores.Icons, iconfetch.Config{
+			ServiceTemplate: env("ICON_FETCH_SERVICE_TEMPLATE", iconfetch.DefaultServiceTemplate),
+			SizeCap:         int64(envInt("ICON_FETCH_SIZE_CAP_BYTES", int(iconfetch.DefaultSizeCap))),
+			Timeout:         timeout,
+		})
 	}
 
 	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
@@ -334,6 +350,7 @@ func main() {
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
@@ -342,6 +359,7 @@ func main() {
 		Client:       mgr.GetClient(),
 		Registry:     registry,
 		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
 		os.Exit(1)
@@ -360,6 +378,7 @@ func main() {
 		// value, equal to POD_NAMESPACE in a single-namespace release. Channel
 		// adapters get no such field — they carry no runtime-pod concern.
 		ConversationNamespace: namespaces.Conversations,
+		IconSync:              iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signaladapter controller")
 		os.Exit(1)
@@ -370,6 +389,7 @@ func main() {
 		Cooldowns:    stores.Cooldowns,
 		Receipts:     stores.Receipts,
 		AdapterState: stores.AdapterState,
+		IconSync:     iconSync,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
@@ -383,6 +403,7 @@ func main() {
 		// placement rule), so it renders in CONVERSATIONS even though the
 		// Pipeline naming it is control-plane wiring.
 		ConversationsNamespace: namespaces.Conversations,
+		IconSync:               iconSync,
 	}).SetupWithManager(mgr))
 
 	// AgentCapability: validation-only, exactly like Pipeline's own inline
@@ -392,12 +413,10 @@ func main() {
 		Client: mgr.GetClient(),
 	}).SetupWithManager(mgr))
 
-	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
-	// It originates no conversation itself — that lands with the `invoke`
-	// surface in a later phase of coordinated-agents (design D-B onward).
-	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
-		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr))
+	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
+	// otherwise, so one small icon-only reconciler each, sharing iconSync
+	// with every kind above for cross-kind fetch dedup.
+	exitOnSetupError("icon-sync controllers", controller.SetupIconSyncControllers(mgr, iconSync))
 
 	maxActive, deprecatedCap := maxActiveConversations()
 	if deprecatedCap {
@@ -535,6 +554,21 @@ func main() {
 		setupLog.Error(err, "conversation controller")
 		os.Exit(1)
 	}
+
+	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
+	// It originates no conversation itself — that lands with the `invoke`
+	// surface in a later phase of coordinated-agents (design D-B onward).
+	// Built here, after reconciler.Runtime exists, so it can answer the
+	// SAME bootstrap-config question SnapshotFor resolves a member's claim
+	// against (member-workspace-sharing design D3: a `shared` entry needs
+	// its own root to resolve a workspace claim) — the one copy router.Runtime
+	// above already reuses rather than building its own.
+	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
+		Client:   mgr.GetClient(),
+		Runtime:  reconciler.Runtime,
+		IconSync: iconSync,
+	}).SetupWithManager(mgr))
+
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
 	if backend == backendNats {
@@ -598,6 +632,7 @@ func main() {
 		Runs:          stores.Runs,
 		Blobs:         stores.Blobs,
 		Signals:       stores.Signals,
+		Icons:         stores.Icons,
 		AdapterState:  stores.AdapterState,
 		Namespaces:    namespaces,
 		Addr:          env("API_ADDR", ":8080"),
@@ -643,10 +678,7 @@ func main() {
 		// release has passed.
 		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
-	if err := mgr.Add(api); err != nil {
-		setupLog.Error(err, "http api")
-		os.Exit(1)
-	}
+	exitOnSetupError("http api", mgr.Add(api))
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
@@ -663,10 +695,7 @@ func main() {
 		setupLog.Error(err, "conv task consumer")
 		os.Exit(1)
 	}
-	if err := mgr.Add(manager.RunnableFunc(convPool.Run)); err != nil {
-		setupLog.Error(err, "conv task consumer")
-		os.Exit(1)
-	}
+	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same

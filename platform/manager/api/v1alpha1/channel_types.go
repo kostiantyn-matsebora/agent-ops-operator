@@ -18,6 +18,11 @@ import (
 // signal from a chat SignalSource, and the Pipeline claiming that source
 // declares who answers.
 type ChannelSpec struct {
+	// Icon is how this Channel is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Adapter names the ChannelAdapter serving this surface — a REFERENCE, not
 	// an attribute: the named adapter's implementation is what defines and
 	// validates Config's schema. The operator never interprets it beyond

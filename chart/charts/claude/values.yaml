@@ -19,6 +19,10 @@ enabled: true
 # The AgentRuntime CR name, what a Pipeline's `runtimeRef` selects.
 name: claude
 
+# Display only. Its own identity
+# (entity-icons D-8).
+icon: aops:claude-runtime
+
 # WHICH RUNTIME IS `default` — the one a Pipeline naming no `runtimeRef` runs
 # on. The parent renders a CR of that name as a copy of the runtime flagged
 # here, or of the FIRST configured when none is flagged. This bundle is the
@@ -76,7 +80,9 @@ default: false
 # a Coordinator root's work unit as coordination.
 # 0.14.0 works across the repositories the manager snapshots onto a
 # conversation, cloned by the workspace-sync init container.
-image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
+# 0.15.0 honours `repoContext: omit` (runtime specification 5.1.0): a member
+# whose Coordinator entry asks for it loads none of the checkout's context.
+image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
 
 # WHERE THIS RUNTIME KEEPS ITS CONTEXT — include globs relative to $HOME, and
 # the declaration that turns context synchronisation ON.

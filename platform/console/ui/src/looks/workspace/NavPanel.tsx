@@ -1,9 +1,11 @@
 import type { ReactElement } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { sameScope, scopeKey, useInboxScopes, type Scope, type ScopeEntry } from '../../model/conversationList'
+import { useConfigKinds } from '../../model/config'
 import { GENERAL_FEED_NAME } from '../../model/session'
 import { testid } from '../../model/testids'
 import { Chevron, Icon, type IconName } from './icons'
+import { EntityIcon } from './pages/config/parts'
 import { useWorkspaceScope } from './layout'
 
 // THE NAVIGATION PANEL: the pages, the channel, the conversation scopes with
@@ -14,7 +16,6 @@ import { useWorkspaceScope } from './layout'
 const PAGES: { to: string; label: string; icon: IconName }[] = [
   { to: '/overview', label: 'Overview', icon: 'overview' },
   { to: '/queues', label: 'Queues', icon: 'queues' },
-  { to: '/config', label: 'Configuration', icon: 'config' },
   { to: '/topology', label: 'Topology', icon: 'topology' },
 ]
 
@@ -52,6 +53,7 @@ export function NavPanel({
   const scope = useWorkspaceScope((s) => s.scope)
   const setScope = useWorkspaceScope((s) => s.setScope)
   const { general, fixed, targets, closed } = useInboxScopes()
+  const { data: kinds } = useConfigKinds()
   const folded = collapsed && !drawer
   const onConversations = pathname.startsWith('/conversations')
   const onFeed = pathname === `/conversations/${GENERAL_FEED_NAME}` || pathname === `/conversations/${encodeURIComponent(GENERAL_FEED_NAME)}`
@@ -104,6 +106,36 @@ export function NavPanel({
                 onClick={onPicked}
               >
                 <Label icon={p.icon} label={p.label} />
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+        {heading('Configuration')}
+        <ul>
+          <li>
+            <NavLink
+              to="/config"
+              className="wk-nv"
+              aria-label={folded ? 'All kinds' : undefined}
+              title={folded ? 'All kinds' : undefined}
+              onClick={onPicked}
+            >
+              <Label icon="config" label="All kinds" />
+            </NavLink>
+          </li>
+          {(Array.isArray(kinds) ? kinds : []).map((k) => (
+            <li key={k.kind}>
+              <NavLink
+                to={`/config/${k.kind}`}
+                className="wk-nv"
+                aria-label={folded ? k.title : undefined}
+                title={folded ? k.title : undefined}
+                onClick={onPicked}
+              >
+                <span className="lb">
+                  <EntityIcon kind={k.kind} />
+                  {!folded && <span>{k.title}</span>}
+                </span>
               </NavLink>
             </li>
           ))}

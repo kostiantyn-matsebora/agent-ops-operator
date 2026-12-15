@@ -19,7 +19,7 @@ path. Plugins are limited to the set Pages enables by default.
 | `getting-started.md` | the read-only DEMO walkthrough, console-first |
 | `console-guide.md` | what the console is FOR: its views, and the authentication decision |
 | `security.md` | the THREAT MODEL — trust boundaries, the flows that cross them, the control on each, the platform's own posture and the residual risk. **No values table, no default, no control YAML**: those are `installation.md`'s |
-| `installation.md` | the REAL install: the commands, the first route, the storage access mode — one decision, three keys (`accessModes`, `storageClassName`, and the state servers' own `nats.persistence.storageClassName`) — and the conversations namespace (`global.agentops.conversationNamespace`, `global.agentops.createConversationNamespace`). **No exhaustive values** |
+| `installation.md` | the REAL install: the commands, the first route, the storage access mode — one decision, four keys (`accessModes`, `storageClassName`, the state servers' own `nats.persistence.storageClassName`, and `persistence.workspace.accessModes` for a shared workspace) — and the conversations namespace (`global.agentops.conversationNamespace`, `global.agentops.createConversationNamespace`). **No exhaustive values** |
 | `configuration.md` | every value the chart takes — a REFERENCE page read on GitHub, not a site page |
 | `integrations/<system>.md` | one integration each: what starts work, what it may reach, where it answers, what turning it on costs |
 | `runtimes/<vendor>.md` | one runtime each: what it EXECUTES, what it NEEDS from you, where its context lives, what turning it on costs |
@@ -275,7 +275,7 @@ style, no script in a page.
 | `{: .ao-cards}` | a two-column card grid, stated not derived. An odd count leaves the last card at normal width |
 | `{: .ao-callout}` | a blockquote that EMPHASISES. The plain one is an ASIDE in `--ao-text-subtle`, so rendering a load-bearing claim in it puts a footnote where the weight belongs |
 | `{: .ao-tabs}` | a list becomes tabbed panels, each item's leading bold phrase the label. With no script it stays the labelled list, so every word and image lives in the page |
-| `{: .ao-icon-*}` | a kind glyph on a card title, copied from the console |
+| `{: .ao-icon-*}` | a kind's default icon on a card title, class named for the contract's own kebab kind name (`.ao-icon-agent-runtime`, `.ao-icon-mcp-toolset`), copied from the console |
 | `{: .ao-diagram}` | an exported drawing inside a panel. Below the measure it scrolls in its own frame rather than shrinking its labels. The landing page shows none — its model is the readme-flow picture in the tab strip |
 | `{: .ao-demo}` | on a LINK whose target is a recording and whose content is the poster image, it becomes a player. With no script it stays the poster, linking to the file |
 | `{: .ao-chipsets}` | a list of GROUPS becomes labelled chip rows — each item's leading bold phrase is the label, its nested list the chips. A chip may carry an ordinary markdown image, and the PAGE names that file. With no CSS it stays a labelled list of names |

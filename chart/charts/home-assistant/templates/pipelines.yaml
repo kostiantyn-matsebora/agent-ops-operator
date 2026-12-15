@@ -82,6 +82,7 @@ everyday agent needs nothing beyond the intents. */ -}}
 {{- $routes = append $routes (dict
       "name" $p.control.name
       "icon" ($p.control.icon | default "")
+      "fallbackIcon" "aops:ha-control"
       "runtimeRef" ($p.control.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.control "p" $p))
       "profile" .Values.profiles.user.name
@@ -93,6 +94,7 @@ everyday agent needs nothing beyond the intents. */ -}}
 {{- $routes = append $routes (dict
       "name" $p.ops.name
       "icon" ($p.ops.icon | default "")
+      "fallbackIcon" "aops:ha-ops"
       "runtimeRef" ($p.ops.runtimeRef | default $p.runtimeRef | default "")
       "serviceAccountName" (include "home-assistant.routeAccount" (dict "ctx" $ "cfg" $p.ops "p" $p))
       "profile" .Values.profiles.ops.name
@@ -111,11 +113,11 @@ metadata:
     app.kubernetes.io/name: agentops-home-assistant
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
-  {{- with .icon }}
   # Display only: how this route is recognised in a chat command menu or the
-  # console's typeahead. Nothing routes on it.
-  icon: {{ . | quote }}
-  {{- end }}
+  # console's typeahead. Nothing routes on it. Unconditional with its own
+  # fallback, so an explicit empty override still renders THIS route's own
+  # shipped default, never the Pipeline kind default (entity-icons D-8).
+  icon: {{ .icon | default .fallbackIcon | quote }}
   profileRef:
     name: {{ .profile }}
   {{- with .runtimeRef }}

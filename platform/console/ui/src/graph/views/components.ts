@@ -1,4 +1,5 @@
 import type { ActivityEvent, Component, Topology } from '../../api/types'
+import { kindIcon } from '../../model/entityIcon'
 import { chain, edgeId, type Leg, type ViewEdge, type ViewGraph, type ViewNode } from '../types'
 import { MANAGER, SPINE_CLASS } from './classes'
 
@@ -24,7 +25,24 @@ export function shortName(name: string): string {
   return seg.replace(/\.git$/, '') || name
 }
 
-export function componentNode(c: Component): ViewNode {
+/**
+ * The resolved icon of the ONE domain object this component implements, when
+ * exactly one of its `implements` ids is a Model node the topology already
+ * carries an icon for (`entity-icons`'s "Components/Infrastructure wherever
+ * they name a domain object") — never a second lookup, just the Model view's
+ * own node data, cross-referenced by id. Two or more implementers (an image
+ * several AgentRuntimes share) stay ambiguous on purpose and draw the
+ * class's own glyph instead, unchanged.
+ */
+export function implementedIcon(c: Component, iconByModelId: ReadonlyMap<string, string>): string | undefined {
+  const ids = (c.implements ?? []).filter((id) => iconByModelId.has(id))
+  if (ids.length !== 1) return undefined
+  const id = ids[0]
+  const apiKind = id.slice(0, id.indexOf('/'))
+  return iconByModelId.get(id) || kindIcon(apiKind)
+}
+
+export function componentNode(c: Component, iconByModelId: ReadonlyMap<string, string> = new Map()): ViewNode {
   const facts: [string, string][] = []
   if (c.image) facts.push(['Image', c.image])
   if (c.harness) facts.push(['Harness', c.harness])
@@ -38,6 +56,7 @@ export function componentNode(c: Component): ViewNode {
   const long = c.role === 'runtime-image' || c.role === 'repository'
   return {
     id: c.id, cls: componentClass(c.role), name: c.name, label: long ? shortName(c.name) : undefined,
+    icon: implementedIcon(c, iconByModelId),
     health: c.health, reason: c.reason, message: c.message, bundle: c.bundle,
     count: c.role === 'runtime-image' || componentClass(c.role) === 'sidecar' ? c.count : undefined,
     facts,
@@ -58,11 +77,14 @@ export interface Substrate {
   pipelineOfConv: Map<string, string>
   /** Models each runtime image was observed calling. */
   modelsOfImage: Map<string, Set<string>>
+  /** A Model node's own declared icon (possibly empty — "declares none"), by its id. */
+  iconByModelId: Map<string, string>
 }
 
 export function substrate(topo: Topology): Substrate {
   const comps = topo.components ?? []
   const byId = new Map(comps.map((c) => [c.id, c]))
+  const iconByModelId = new Map((topo.nodes ?? []).map((n) => [n.id, n.icon ?? '']))
   const impl = new Map<string, string[]>()
   for (const c of comps) for (const m of c.implements ?? []) impl.set(m, [...(impl.get(m) ?? []), c.id])
   const runtimeOf = new Map<string, string>()
@@ -85,7 +107,7 @@ export function substrate(topo: Topology): Substrate {
     byId,
     implementer: (id) => impl.get(id) ?? [],
     kubernetes: comps.find((c) => c.role === 'external' && c.externalKind === 'kubernetes')?.id,
-    runtimeOf, profileOf, configsOf, pipelineOfConv, modelsOfImage,
+    runtimeOf, profileOf, configsOf, pipelineOfConv, modelsOfImage, iconByModelId,
   }
 }
 
@@ -107,7 +129,7 @@ export function routeOfEvent(s: Substrate, ev: ActivityEvent): string | undefine
 export function componentsView(topo: Topology): ViewGraph {
   const s = substrate(topo)
   const comps = topo.components ?? []
-  const nodes = comps.map(componentNode)
+  const nodes = comps.map((c) => componentNode(c, s.iconByModelId))
   const has = (id?: string) => Boolean(id && s.byId.has(id))
   const mgr = has(MANAGER) ? MANAGER : undefined
   const ctx = has(CONTEXT_SYNC) ? CONTEXT_SYNC : undefined
