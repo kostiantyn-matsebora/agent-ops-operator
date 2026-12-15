@@ -74,13 +74,13 @@
 
 - [ ] 11.1.1 Update `docs/contracts/channel-adapter.md` to 4.0.0: remove `IN-1` to `IN-4`, reword `ADA-5`, `ADA-14` and `MGR-6.1`, move `MGR-7`, `MGR-8` and `READ-1` to `READ-6`, and add the changelog entry with the migration steps for third-party adapters.
 - [ ] 11.1.2 Update `docs/contracts/signal-adapter.md` to 2.7.0: the `conversationId` field, the four drop reasons, the cooldown exemption, `GET /signal/threads`, the version header and the compat line.
-- [ ] 11.1.3 Add the command surface and the fourth credential to `docs/contracts.md`, its HTTP table and `docs/security.md`, and update `docs/concepts.md` and `docs/console.md` where they describe input.
-- [ ] 11.1.4 Update `docs/guides/channel-adapter.md`, `docs/guides/signal-adapter.md` and `docs/integrations/telegram.md`.
-- [ ] 11.1.5 Add the breaking-change entry and upgrade steps to `docs/CHANGELOG.md`, newest first, and name the release that ends the grace period.
-- [ ] 11.1.6 Re-run `python3 .github/scripts/docs-generate.py` for any chart value, and `python3 .github/scripts/docs-generate.py --check`. It passes.
+- [x] 11.1.3 Add the command surface and the fourth credential to `docs/contracts.md`, its HTTP table and `docs/security.md`, and update `docs/concepts.md` and `docs/console.md` where they describe input.
+- [x] 11.1.4 Update `docs/guides/channel-adapter.md`, `docs/guides/signal-adapter.md` and `docs/integrations/telegram.md`.
+- [x] 11.1.5 Add the breaking-change entry and upgrade steps to `docs/CHANGELOG.md`, newest first, and name the release that ends the grace period.
+- [x] 11.1.6 Re-run `python3 .github/scripts/docs-generate.py` for any chart value, and `python3 .github/scripts/docs-generate.py --check`. It passes.
 
 ### 11.2 Adopter site
 
-- [ ] 11.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` wherever they describe how a surface sends input or which credentials an install holds.
-- [ ] 11.2.2 Update `docs/console-guide.md` for replies as signals, the command actions and the unavailable state without the credential, and check `README.md` against its line budget.
+- [x] 11.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` wherever they describe how a surface sends input or which credentials an install holds.
+- [x] 11.2.2 Update `docs/console-guide.md` for replies as signals, the command actions and the unavailable state without the credential, and check `README.md` against its line budget.
 - [ ] 11.2.3 At archive, hand-edit the stale `## Purpose` text in `channel-adapter-contract`, `conversation-read-state`, `console-adapter`, `conversation-close` and `chat-signal-origination`. Verify with `openspec validate` after the archive.
