@@ -36,8 +36,8 @@ read the files it names.
    density and idiom.
 4. Validate with the lane's own gates, from `.claude/rules/build-test.md`:
    `go build ./... && go vet ./... && go test ./...` in every module
-   touched, `golangci-lint run --new-from-rev=HEAD ./...` in each (the
-   ratchet, `go.md`), `node --test` in a Node runtime, envtest where the manager's
+   touched, `golangci-lint run --config ../../.golangci.yml
+   --new-from-merge-base=origin/master ./...` in each (the ratchet, `go.md`), `node --test` in a Node runtime, envtest where the manager's
    integration suite covers the change.
 5. Write unit tests for what you changed. The wider tiers belong to the
    testing role.

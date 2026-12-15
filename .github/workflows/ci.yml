@@ -152,7 +152,9 @@ jobs:
         with:
           dir: ${{ env.ENVTEST_MODULE }}
       # The gate still rejects a known piece of spaghetti. Once, here, since the
-      # config is shared by every module, and a change to it runs this job.
+      # config is shared by every module. A change to `.golangci.yml` marks
+      # operator=true through ci-discover.sh's rebuild-everything paths, which
+      # `ci-discover.test.sh` pins, so this step never skips on a config edit.
       - name: The Go gate rejects the known spaghetti
         working-directory: .
         run: bash .github/tests/go-quality/canary.sh

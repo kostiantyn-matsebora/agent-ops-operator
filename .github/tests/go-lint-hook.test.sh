@@ -7,8 +7,11 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 HOOK="$ROOT/.claude/hooks/go_lint.py"
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 
-run() { printf '%s' "$1" | PATH="$dir/empty:/usr/bin:/bin" python3 "$HOOK" >/dev/null 2>&1; echo $?; }
+# PATH is the empty directory ALONE, so no real golangci-lint can leak in. The
+# interpreter and git are named by path instead.
 mkdir -p "$dir/empty"
+PYTHON=$(command -v python3)
+run() { printf '%s' "$1" | PATH="$dir/empty" "$PYTHON" "$HOOK" >/dev/null 2>&1; echo $?; }
 
 it "a payload that is not JSON passes"
 assert_status 0 "$(run 'not json')"

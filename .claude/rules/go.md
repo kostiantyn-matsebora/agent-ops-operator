@@ -23,7 +23,7 @@ paths:
 
 **The limits are the evidence.** `.github/tests/go-quality/canary.sh` feeds the linter a known piece of spaghetti and a forbidden import. Loosening a limit until it passes fails that test.
 
-**The ratchet.** CI and the edit hook judge only the lines a change adds or touches. Existing code is cleaned up apart from the change that touches it.
+**The ratchet.** CI and the edit hook judge only the lines a change adds or touches, both against `origin/master`'s merge base. Existing code is cleaned up apart from the change that touches it.
 
 - **A touched function is the author's to fix.** The ratchet reports a line, and the remedy is the whole function.
 - **A suppression names its linter and its reason.** `//nolint:gosec // fixed argv, no input` passes. A bare `//nolint` fails `nolintlint`.

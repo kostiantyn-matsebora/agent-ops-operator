@@ -6,9 +6,10 @@ WHY A HOOK. The Go gate runs in CI, a round trip later. This runs it on the
 edit itself, so the model fixes the function while it still holds it. The
 limits are CI's own: one config, one version, `.claude/rules/go.md`.
 
-THE RATCHET, LOCALLY. `--new-from-rev=HEAD` judges only what differs from the
-last commit, the same lines CI judges against the merge base. A file nobody
-has committed is judged whole, which is the point for new code.
+THE RATCHET, LOCALLY. `--new-from-merge-base=origin/master` judges the lines
+this branch adds, the very lines CI judges. Where `origin/master` is not
+there, `--new-from-rev=HEAD` judges what differs from the last commit instead.
+A file nobody has committed is judged whole, which is the point for new code.
 
 EXIT 2 IS THE ANSWER, as in `rules_compliance.py`: stderr goes back to the
 model, which fixes the file. Nothing is undone here.
@@ -50,10 +51,22 @@ def go_file(payload: object) -> pathlib.Path | None:
     return path if path.is_file() else None
 
 
+def ratchet(module: pathlib.Path) -> str:
+    """CI's own ratchet when the base branch is known here, the last commit if not."""
+    try:
+        known = subprocess.run(  # noqa: S603
+            ["git", "rev-parse", "--verify", "--quiet", "origin/master"],  # noqa: S607
+            cwd=module, capture_output=True, timeout=TIMEOUT_SECONDS, check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        known = False
+    return "--new-from-merge-base=origin/master" if known else "--new-from-rev=HEAD"
+
+
 def lint(module: pathlib.Path, config: pathlib.Path) -> subprocess.CompletedProcess[str] | None:
     command = [
         "golangci-lint", "run", "--config", str(config),
-        "--new-from-rev=HEAD", "--output.text.colors=false", "./...",
+        ratchet(module), "--output.text.colors=false", "./...",
     ]
     try:
         return subprocess.run(  # noqa: S603
