@@ -1,0 +1,44 @@
+package sample
+
+import "fmt"
+
+var registry = map[string]int{}
+
+func init() { registry["boot"] = 1 }
+
+// Process is the shape of function this gate exists to refuse: every branch
+// nested in the last, six parameters, a swallowed error, an unchecked assertion.
+func Process(kind string, a, b, c, d, e int, raw any) int {
+	total := 0
+	if kind == "x" {
+		for i := 0; i < a; i++ {
+			if i%2 == 0 {
+				for j := 0; j < b; j++ {
+					if j > c {
+						if d > e {
+							total += raw.(int)
+						} else if d < e {
+							total -= i
+						} else {
+							total += j
+						}
+					} else if j == c {
+						switch {
+						case i > 3:
+							total++
+						case i > 2:
+							total--
+						case i > 1:
+							total += 2
+						}
+					}
+				}
+			}
+		}
+	} else if kind == "y" {
+		_, _ = fmt.Println(total)
+	} else if kind == "z" {
+		fmt.Sscanf(kind, "%d", &total)
+	}
+	return total
+}

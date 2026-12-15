@@ -30,9 +30,10 @@ everything() {
 # THE PATHS THAT REBUILD EVERYTHING. The shared Dockerfile is nine components'
 # recipe, `components.sh` decides what exists at all, this workflow decides how
 # any of it is tested, this script decides what runs, and the scan action runs
-# against every image. None sits in a component directory.
+# against every image. The Go gate's config is shared by every module, so it is
+# here too. None sits in a component directory.
 if [ -z "$changed_file" ] || ! grep -q . "$changed_file" 2>/dev/null \
-   || grep -qE '^\.github/(docker/|components\.sh|workflows/ci\.yml|scripts/ci-discover\.sh|actions/)' "$changed_file"; then
+   || grep -qE '^(\.golangci\.yml$|\.github/(docker/|components\.sh|workflows/ci\.yml|scripts/ci-discover\.sh|actions/))' "$changed_file"; then
   everything
   exit 0
 fi
@@ -45,7 +46,7 @@ echo "modules=$(echo "$ALL_MODULES" | jq -c --rawfile c "$changed_file" '
 # Each flag is `true` or empty; a job reads its own and nothing else. `operator`
 # provisions envtest and its tests render the CHART, so it watches both trees.
 m() { grep -qE "$1" "$changed_file" && echo true || true; }
-echo "operator=$(m '^(platform/manager/|chart/)')"
+echo "operator=$(m '^(platform/manager/|chart/|\.github/tests/go-quality/)')"
 echo "chart=$(m '^(chart/|platform/manager/api/)')"
 echo "docs=$(m '^(docs/|chart/|platform/manager/api/|\.github/scripts/docs-generate)')"
 echo "site=$(m '^docs/')"

@@ -31,6 +31,12 @@ assert_contains "$out" "docs=true"
 it "...with no image"
 assert_contains "$out" "images=[]"
 
+it "the Go gate's config rebuilds everything, since every module is linted by it"
+out=$(run .golangci.yml)
+assert_contains "$out" "operator=true"
+it "...and a canary change runs the operator job that hosts it"
+assert_contains "$(run .github/tests/go-quality/canary.sh)" "operator=true"
+
 it "the shared Dockerfile rebuilds everything"
 out=$(run .github/docker/go-module.Dockerfile)
 assert_contains "$out" "operator=true"

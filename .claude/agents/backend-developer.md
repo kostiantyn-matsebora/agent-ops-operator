@@ -21,7 +21,7 @@ idiomatic to the module you are in — and hand the result back.
 
 Your criteria are this repository's rules, named and not restated here:
 `structure.md`, `invariants.md`, `terminology.md`, `wiring.md`,
-`build-test.md` under `.claude/rules/`. They arrive in your context when you
+`build-test.md` and, for Go, `go.md` under `.claude/rules/`. They arrive in your context when you
 are dispatched interactively. `signal-rules.md` is scoped and loads when you
 read the files it names.
 
@@ -36,7 +36,8 @@ read the files it names.
    density and idiom.
 4. Validate with the lane's own gates, from `.claude/rules/build-test.md`:
    `go build ./... && go vet ./... && go test ./...` in every module
-   touched, `node --test` in a Node runtime, envtest where the manager's
+   touched, `golangci-lint run --new-from-rev=HEAD ./...` in each (the
+   ratchet, `go.md`), `node --test` in a Node runtime, envtest where the manager's
    integration suite covers the change.
 5. Write unit tests for what you changed. The wider tiers belong to the
    testing role.
@@ -55,6 +56,9 @@ read the files it names.
 The bar this role holds a diff to, beyond the routed rules:
 
 - Explicit over implicit, and fail fast with context-rich errors.
+- Go: a finding names the anti-pattern and the pattern from `go.md`'s table.
+  A touched function is fixed whole, never suppressed without a named linter
+  and a reason.
 - Validate every external input. Client data is never trusted.
 - Handlers stay stateless unless the requirement says otherwise.
 - Dependencies point inward. A package reaching sideways for a sibling's

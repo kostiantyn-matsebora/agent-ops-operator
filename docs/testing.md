@@ -186,6 +186,13 @@ Tests written for the real model assert outcomes, never wording.
 `go test`, deterministic, with no secret, so it runs for every pull request —
 from a fork too — and reports through `ci-green`, the one required check.
 
+**The Go gate gates the same way, inside each module's own job.**
+
+- `golangci-lint` judges only the lines a pull request adds or touches.
+- Existing code never blocks a change that did not write it.
+- A canary in the `operator` job feeds it a known piece of spaghetti and a forbidden import, so a loosened limit fails the build.
+- `.claude/rules/go.md` owns the rules.
+
 The console's mocked-API browser smoke (`console-e2e`) gates the same way,
 for a console pull request only — a real browser, but no cluster either.
 
