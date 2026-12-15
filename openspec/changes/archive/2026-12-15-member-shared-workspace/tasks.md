@@ -41,9 +41,9 @@
 
 ## 8. The runtime contract edit — the session, behind approval
 
-- [ ] 8.1 Ask the user for explicit approval to edit `docs/contracts/runtime.md`, and make no edit before it is given
-- [ ] 8.2 After approval, add `RT-5` and `RT-5.1`, the `repoContext` work-unit field, the MINOR version bump with a changelog row and the two checklist items, and move the claimed version on every runtime page under `docs/runtimes/`
-- [ ] 8.3 Bring all five runtimes into conformance in this same change and verify with the runtime conformance suite, since the change is not archivable before that
+- [x] 8.1 Ask the user for explicit approval to edit `docs/contracts/runtime.md`, and make no edit before it is given — approved in the archive session
+- [x] 8.2 After approval, add `RT-5` and `RT-5.1`, the `repoContext` work-unit field, the MINOR version bump with a changelog row and the two checklist items, and move the claimed version on every runtime page under `docs/runtimes/`
+- [x] 8.3 Bring all five runtimes into conformance in this same change and verify with the runtime conformance suite, since the change is not archivable before that
 
 ## 9. Unit tests
 
