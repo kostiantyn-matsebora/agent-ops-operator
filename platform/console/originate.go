@@ -85,6 +85,14 @@ func FreshInitiationID() string {
 	return "console-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
+// FreshSignalID mints a per-MESSAGE id, distinct from the conversation-wide
+// correlationId a reply's initiationId carries: signal-adapter-contract's
+// `signalId` names one message, stable across a re-send of it, never the
+// many messages one conversation shares.
+func FreshSignalID() string {
+	return "console-reply-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
 // Start emits one chat signal carrying initiationID verbatim — minted fresh
 // by the caller for a new task, or a conversation's own stamped correlationId
 // for a continuation. Start never mints or derives one itself: which case
@@ -120,4 +128,47 @@ func (o *Originator) Start(ctx context.Context, channel, sender, reader, task, i
 		return "", err
 	}
 	return out.Reason, nil
+}
+
+// Reply posts a person's typed message to an EXISTING conversation as a
+// chat signal addressed by id (design D-g/D-i of channel-output-only) —
+// the console's one other write, both through this same signal identity
+// now that /channel/inbound is retired. The conversation's own
+// correlationId travels as initiationId exactly as a fresh origination's
+// does (ADP-2: the same id, propagated rather than minted), and the new
+// conversationId field carries the conversation's system identity so the
+// manager addresses THAT conversation rather than opening another one
+// under the same correlationId.
+//
+// The manager decides the rest asynchronously (resolveReply's four ordered
+// checks — unknown, correlation mismatch, closed, channel not bound) and
+// answers 202 either way; a reply drop reason is not in this response; the
+// only error this returns is "nothing was posted".
+func (o *Originator) Reply(ctx context.Context, channel, correlationID, conversationID, sender, reader, text string) error {
+	if o == nil {
+		return fmt.Errorf("this console holds no signal identity: declare a SignalAdapter with " +
+			"servedBy pointing at this ChannelAdapter, and set SIGNAL_SOURCE_NAME")
+	}
+	if channel == "" {
+		return fmt.Errorf("no console Channel is served, so a reply would have nowhere to go")
+	}
+	if correlationID == "" || conversationID == "" {
+		return fmt.Errorf("this conversation predates correlation ids, so a reply cannot be routed to it")
+	}
+	_, err := o.mgr.do(ctx, "POST", "/signal/inbound", map[string]any{
+		"source": o.source,
+		"signals": []map[string]any{{
+			"initiationId":   correlationID,
+			"conversationId": conversationID,
+			"signalId":       FreshSignalID(),
+			"kind":           "chat",
+			"payload":        text,
+			"reader":         reader,
+			"labels": map[string]string{
+				labelChatChannel: channel,
+				labelChatSender:  sender,
+			},
+		}},
+	}, nil)
+	return err
 }

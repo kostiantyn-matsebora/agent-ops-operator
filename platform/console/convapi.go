@@ -714,7 +714,33 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text is required"})
 		return
 	}
-	msg, err := a.adapter.Send(r.Context(), r.PathValue("name"), Identity(r), in.Text)
+	name := r.PathValue("name")
+	obj := a.cache.Get("conversations", name)
+	if obj == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		return
+	}
+	// Joined is checked FIRST: an observed conversation's refusal must say how
+	// to join it, not report a correlation gap that is beside the point for a
+	// conversation this console can never reply to anyway.
+	if _, _, ok := a.adapter.ThreadFor(name); !ok {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
+		})
+		return
+	}
+	correlationID := conversationView(obj).Spec.CorrelationID
+	if correlationID == "" {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "this conversation predates correlation ids, so a reply cannot be routed to it",
+		})
+		return
+	}
+	identity := Identity(r)
+	// A reply posts through the console's SIGNAL identity now (design D-g,
+	// channel-output-only) — channel-output-only retired /channel/inbound.
+	msg, err := a.adapter.Send(r.Context(), a.originator, name, correlationID, obj.Metadata.UID, identity,
+		a.adapter.ReaderKey(identity), in.Text)
 	if err != nil {
 		if errors.Is(err, errNotJoined) {
 			writeJSON(w, http.StatusConflict, map[string]string{
@@ -722,7 +748,7 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		log.Printf("inbound send: %s", sanitizeLog(err))
+		log.Printf("reply signal: %s", sanitizeLog(err))
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "sending failed"})
 		return
 	}
@@ -730,7 +756,7 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 	// this the conversation you just replied to comes back unread to you the
 	// moment the manager stamps lastActivity — while staying correctly unread
 	// for colleagues who have not seen the exchange.
-	a.stampRead(r, r.PathValue("name"))
+	a.stampRead(r, name)
 	writeJSON(w, http.StatusAccepted, msg)
 }
 
@@ -752,7 +778,7 @@ func (a *API) stampRead(r *http.Request, name string) {
 	if s.ConsoleThread == "" {
 		return
 	}
-	if _, err := a.adapter.ReportRead(r.Context(), reader,
+	if _, err := a.adapter.ReportRead(r.Context(), Identity(r), reader,
 		[]ReadReport{{Conversation: name, ReadAt: s.readReportTime()}}); err != nil {
 		log.Printf("stamp read %s: %v", name, err)
 	}
@@ -870,10 +896,9 @@ func (a *API) closeOne(r *http.Request, name string, includeWorking bool, identi
 	if _, _, ok := a.adapter.ThreadFor(name); !ok {
 		return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
 	}
-	if _, err := a.adapter.Send(r.Context(), name, identity, "/close"); err != nil {
-		if errors.Is(err, errNotJoined) {
-			// lost the thread between the check and the post — the same answer
-			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	if err := a.adapter.Close(r.Context(), name, identity); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: noCommandReason}
 		}
 		log.Printf("bulk close %s: %v", name, err)
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed, Reason: "closing failed"}
@@ -910,6 +935,9 @@ func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if !a.requireIdentity(w, r) {
+		return
+	}
 
 	consoleChannel := a.adapter.PrimaryChannel()
 	pipelines := a.cache.List("pipelines")
@@ -928,12 +956,16 @@ func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 		reports = append(reports, ReadReport{Conversation: name, ReadAt: s.readReportTime()})
 	}
 	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), reader, reports)
+		out, err := a.adapter.ReportRead(r.Context(), Identity(r), reader, reports)
 		if err != nil {
+			reason := "marking read failed"
+			if errors.Is(err, errNoCommandCredential) {
+				reason = noCommandReason
+			}
 			log.Printf("mark read: %v", err)
 			for _, rep := range reports {
 				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: "marking read failed"})
+					Outcome: closeOutcomeFailed, Reason: reason})
 			}
 		} else {
 			results = append(results, out...)
@@ -1000,6 +1032,9 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.requireIdentity(w, r) {
+		return
+	}
 
 	consoleChannel := a.adapter.PrimaryChannel()
 	pipelines := a.cache.List("pipelines")
@@ -1023,12 +1058,16 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 		reports = append(reports, ReadReport{Conversation: name, ReadAt: at, Rewind: true})
 	}
 	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), reader, reports)
+		out, err := a.adapter.ReportRead(r.Context(), Identity(r), reader, reports)
 		if err != nil {
+			reason := "marking unread failed"
+			if errors.Is(err, errNoCommandCredential) {
+				reason = noCommandReason
+			}
 			log.Printf("mark unread: %v", err)
 			for _, rep := range reports {
 				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: "marking unread failed"})
+					Outcome: closeOutcomeFailed, Reason: reason})
 			}
 		} else {
 			results = append(results, out...)
@@ -1050,6 +1089,13 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 // pipeline's channels[].
 const notJoinedReason = "the console holds no thread on this conversation — " +
 	"add the console channel to its pipeline's channels[] to join it"
+
+// noCommandReason names the FIX for the one command-layer precondition this
+// console cannot satisfy on its own: the chart projects commandToken from the
+// manager's own commandAuth Secret, and until that copy lands every command
+// action is unavailable rather than erroring.
+const noCommandReason = "this console holds no command credential yet — " +
+	"commands are unavailable until the chart's commandAuth credential reaches it"
 
 // Agent is one addressable pipeline offered by the composer's typeahead.
 // Entry is one thing a person may type, as the composer offers it.
@@ -1210,9 +1256,16 @@ func (a *API) deleteOne(r *http.Request, name, identity string) CloseResult {
 		return CloseResult{Name: name, Outcome: closeOutcomeSkipped,
 			Reason: "close it first — deleting removes its recorded answers, which is not something to do to a live conversation"}
 	}
-	if err := a.adapter.Delete(r.Context(), name); err != nil {
-		if errors.Is(err, errNotJoined) {
-			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	// PrimaryChannel rather than ThreadFor: a closed conversation's thread is
+	// archived and may be gone, so requiring a live thread binding would
+	// refuse every conversation this verb exists for (matches the console's
+	// pre-/command/* reach for delete/reopen).
+	if a.adapter.PrimaryChannel() == "" {
+		return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	}
+	if err := a.adapter.Delete(r.Context(), name, identity); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: noCommandReason}
 		}
 		log.Printf("bulk delete %s: %v", name, err)
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed, Reason: "deleting failed"}
@@ -1235,9 +1288,13 @@ func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
 			"error": "only a closed conversation can be reopened; this one is " + strings.ToLower(phase)})
 		return
 	}
-	if err := a.adapter.Reopen(r.Context(), name); err != nil {
-		if errors.Is(err, errNotJoined) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": notJoinedReason})
+	if a.adapter.PrimaryChannel() == "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": notJoinedReason})
+		return
+	}
+	if err := a.adapter.Reopen(r.Context(), name, Identity(r)); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
 			return
 		}
 		// The manager refuses a reopen whose wiring is gone and NAMES the
@@ -1248,6 +1305,32 @@ func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("console write: action=reopen identity=%s conversation=%s", Identity(r), name)
 	writeJSON(w, http.StatusOK, map[string]string{"outcome": "reopened", "name": name})
+}
+
+// handleResetContext drops a conversation's stored context, over the command
+// credential (design D-g) — the console's one other per-conversation command
+// beside close/reopen/delete. No thread/joined check: a context reset names
+// no channel at all, and the command layer's reach is the credential alone.
+func (a *API) handleResetContext(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	obj := a.cache.Get("conversations", name)
+	if obj == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		return
+	}
+	if err := a.adapter.ResetContext(r.Context(), name, Identity(r)); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
+			return
+		}
+		// The manager refuses a reset it cannot perform and NAMES why (no
+		// context ever promised, already running); pass that through rather
+		// than flattening it, matching reopen's own error-passthrough.
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	log.Printf("console write: action=reset-context identity=%s conversation=%s", Identity(r), name)
+	writeJSON(w, http.StatusAccepted, map[string]string{"outcome": "reset-context", "name": name})
 }
 
 // pageByTree returns the limit trees starting at offset, every row of each.

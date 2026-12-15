@@ -163,6 +163,10 @@ export function ChatView() {
   const session = useSession()
   const iconFor = usePipelineIcon()
   const canWrite = session.data?.canWrite ?? false
+  // close/reopen/delete and the read marks now run over the command
+  // credential (channel-output-only task 6.4) — absent, the row menu must
+  // omit them rather than let a click land on a 503.
+  const canCommand = session.data?.canCommand ?? false
   const hasReader = Boolean(session.data?.identity)
   const reopen = useReopenConversation()
   const markRead = useMarkRead()
@@ -395,6 +399,7 @@ export function ChatView() {
                 items={items}
                 selected={selected}
                 canWrite={canWrite}
+                canCommand={canCommand}
                 hasReader={hasReader}
                 onClear={() => setSelected(new Set())}
                 onDone={() => setSelected(new Set())}
@@ -419,6 +424,7 @@ export function ChatView() {
                       onOpen={(e) => openRow(row.name, Boolean(row.causedBy), e)}
                       pipelineIcon={iconFor(row.pipeline)}
                       canWrite={canWrite}
+                      canCommand={canCommand}
                       hasReader={hasReader}
                       onMarkRead={() => markRead.mutate({ names: [row.name] })}
                       onMarkUnread={() => markUnread.mutate({ names: [row.name] })}

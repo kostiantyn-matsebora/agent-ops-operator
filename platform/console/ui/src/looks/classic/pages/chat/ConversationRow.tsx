@@ -140,6 +140,9 @@ export interface ConversationRowProps {
   onToggleCollapse?: () => void
   /** Whether the viewer may write at all — RowMenu omits every write action otherwise. */
   canWrite: boolean
+  /** Whether close/reopen/delete and the read marks have a command credential
+   * to run over (channel-output-only task 6.4) — RowMenu omits them otherwise. */
+  canCommand: boolean
   /** A per-person watermark exists to rewind — absent under a shared token (RowMenu, design D-E). */
   hasReader: boolean
   onMarkRead: () => void
@@ -196,7 +199,7 @@ export const ConversationRow = forwardRef<HTMLButtonElement, ConversationRowProp
   {
     row, depth, memberCount, parentMissing, isNew, selectionMode, selected, highlighted,
     onSelect, onOpen, pipelineIcon, collapsed, onToggleCollapse,
-    canWrite, hasReader, onMarkRead, onMarkUnread, onReopen, onExitRuntime, onClose, onDelete,
+    canWrite, canCommand, hasReader, onMarkRead, onMarkUnread, onReopen, onExitRuntime, onClose, onDelete,
   },
   ref,
 ) {
@@ -377,6 +380,7 @@ export const ConversationRow = forwardRef<HTMLButtonElement, ConversationRowProp
         <RowMenu
           row={row}
           canWrite={canWrite}
+          canCommand={canCommand}
           hasReader={hasReader}
           onMarkRead={onMarkRead}
           onMarkUnread={onMarkUnread}

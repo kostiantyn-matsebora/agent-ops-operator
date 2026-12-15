@@ -160,18 +160,31 @@ func (a *API) write(action string, next http.HandlerFunc) http.HandlerFunc {
 			})
 			return
 		}
-		if Identity(r) == "" {
-			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "writes need an identity: this console authenticates nobody itself (" +
-					a.externalAuthenticatorName() + " does) and the request carries no forward-auth " +
-					"identity header, so there is nothing to record this write against. " +
-					"Configure the proxy to forward one (X-Forwarded-Email or X-Auth-Request-User).",
-			})
+		if !a.requireIdentity(w, r) {
 			return
 		}
 		log.Printf("console write: action=%s identity=%s path=%s", action, Identity(r), r.URL.Path)
 		next(w, r)
 	})
+}
+
+// requireIdentity refuses the request with 403 and writes that refusal when no
+// forward-auth identity resolved, returning false. Shared by every write AND
+// by the two read-mark endpoints (mark read/unread): neither is gated by
+// console.write.enabled — a watermark instructs no agent — but both now carry
+// their actor on to /command/*, which refuses an empty one, so there is
+// nothing to attribute a command to without an identity either.
+func (a *API) requireIdentity(w http.ResponseWriter, r *http.Request) bool {
+	if Identity(r) != "" {
+		return true
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error": "writes need an identity: this console authenticates nobody itself (" +
+			a.externalAuthenticatorName() + " does) and the request carries no forward-auth " +
+			"identity header, so there is nothing to record this write against. " +
+			"Configure the proxy to forward one (X-Forwarded-Email or X-Auth-Request-User).",
+	})
+	return false
 }
 
 // admit is THE authentication decision, and it is one decision rather than two
@@ -321,6 +334,13 @@ func (a *API) handleSession(w http.ResponseWriter, r *http.Request) {
 		"canWrite":     a.writesAllowed() && identity != "",
 		"canOriginate": a.originator != nil,
 		"metrics":      a.metricsBackend() != nil,
+		// canCommand gates close/reopen/delete/reset-context and the read
+		// marks (design D-g, channel-output-only task 6.4) — distinct from
+		// canWrite because it needs no console.write.enabled at all for the
+		// read marks, but it DOES need the chart's commandToken to have
+		// reached this console. Absent, every command action renders
+		// unavailable rather than erroring on first use.
+		"canCommand": a.adapter.CommandAvailable() && identity != "",
 	}
 	// omitted rather than empty when the install names no known look, so the
 	// browser's own resolution order is the only one that applies

@@ -24,22 +24,30 @@ type fakeManager struct {
 	ops      []Op
 	next     int
 	done     []map[string]string
+	// inbound records every chat signal posted to /signal/inbound — both an
+	// origination and a reply travel this one path now (channel-output-only
+	// retired /channel/inbound). Each entry carries the signal's own fields
+	// PLUS "text" (an alias of "payload") and "sender"/"channel" (pulled out
+	// of "labels"), so the many tests written against the old
+	// /channel/inbound shape keep reading the same two names.
 	inbound  []map[string]any
 	channels []ChannelInfo
 	server   *httptest.Server
-	// failInbound refuses posts to these thread ids, so a test can make ONE
-	// item of a batch fail while its neighbours succeed.
+	// failInbound refuses a signal whose payload is this text, so a test can
+	// make ONE item of a batch fail while its neighbours succeed.
 	failInbound map[string]bool
-	// verbs records the manager-side reopen/delete calls as "<verb>:<name>".
-	// They are the only console calls that are not /channel/inbound, because a
-	// CLOSED conversation holds no thread to post a command on.
+	// verbs records every /command/* call as "<verb>:<name>".
 	verbs []string
 	// failVerb refuses the verb for these conversation names.
 	failVerb map[string]bool
-	// reads records every {threadId, readAt} the console reported, and
-	// skipReads names threads the fake answers `skipped` for — the manager's
-	// monotonic rule, from the console's side of the wire.
-	reads     []ReadEntry
+	// commandUnavailable makes every /command/* route answer 503, as the real
+	// manager does with COMMAND_TOKEN unset — a test opts in deliberately,
+	// since the fake otherwise always has a command credential configured.
+	commandUnavailable bool
+	// reads records every CommandReadEntry the console reported, and
+	// skipReads names CONVERSATIONS the fake answers `skipped` for — the
+	// manager's monotonic rule, from the console's side of the wire.
+	reads     []CommandReadEntry
 	skipReads map[string]bool
 	failRead  bool
 	// vocabRevisions is consumed one entry per /channel/ops call (last entry
@@ -51,6 +59,12 @@ type fakeManager struct {
 	ackedSet       map[string]bool
 }
 
+func (f *fakeManager) commandUnavailableNow() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.commandUnavailable
+}
+
 func (f *fakeManager) setVocabRevisions(revs ...string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -59,7 +73,10 @@ func (f *fakeManager) setVocabRevisions(revs ...string) {
 
 func newFakeManager(t *testing.T, channels ...ChannelInfo) *fakeManager {
 	t.Helper()
-	f := &fakeManager{channels: channels, failInbound: map[string]bool{}, skipReads: map[string]bool{}, ackedSet: map[string]bool{}}
+	f := &fakeManager{
+		channels: channels, failInbound: map[string]bool{}, skipReads: map[string]bool{},
+		ackedSet: map[string]bool{}, failVerb: map[string]bool{},
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /channel/ops/stream", f.serveStream)
 	// The console's acknowledgement is its receipt of the op. It reports no done:
@@ -77,24 +94,45 @@ func newFakeManager(t *testing.T, channels ...ChannelInfo) *fakeManager {
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /channel/inbound", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
+	// /signal/inbound serves BOTH origination (Originator.Start) and reply
+	// (Originator.Reply) — the console's one write surface left after
+	// channel-output-only, both through the SIGNAL identity.
+	mux.HandleFunc("POST /signal/inbound", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Source  string           `json:"source"`
+			Signals []map[string]any `json:"signals"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		thread, _ := body["threadId"].(string)
 		f.mu.Lock()
-		fail := f.failInbound[thread]
-		if !fail {
-			f.inbound = append(f.inbound, body)
+		defer f.mu.Unlock()
+		for _, s := range body.Signals {
+			text, _ := s["payload"].(string)
+			if f.failInbound[text] {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "signal refused"})
+				return
+			}
+			rec := map[string]any{"source": body.Source, "text": text}
+			for k, v := range s {
+				rec[k] = v
+			}
+			if labels, ok := s["labels"].(map[string]any); ok {
+				if v, ok := labels[labelChatSender]; ok {
+					rec["sender"] = v
+				}
+				if v, ok := labels[labelChatChannel]; ok {
+					rec["channel"] = v
+				}
+			}
+			f.inbound = append(f.inbound, rec)
 		}
-		f.mu.Unlock()
-		if fail {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, http.StatusAccepted, map[string]any{"queued": len(body.Signals), "conversations": 1})
 	})
 	verb := func(kind string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
+			if f.commandUnavailableNow() {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "command auth not configured"})
+				return
+			}
 			name := r.PathValue("name")
 			f.mu.Lock()
 			fail := f.failVerb[name]
@@ -106,11 +144,13 @@ func newFakeManager(t *testing.T, channels ...ChannelInfo) *fakeManager {
 				writeJSON(w, http.StatusConflict, map[string]string{"error": kind + " refused for " + name})
 				return
 			}
-			w.WriteHeader(http.StatusAccepted)
+			writeJSON(w, http.StatusAccepted, commandResponse{OK: true, InvocationID: "inv-" + name})
 		}
 	}
-	mux.HandleFunc("POST /channel/conversations/{name}/reopen", verb("reopen"))
-	mux.HandleFunc("POST /channel/conversations/{name}/delete", verb("delete"))
+	mux.HandleFunc("POST /command/conversations/{name}/close", verb("close"))
+	mux.HandleFunc("POST /command/conversations/{name}/reopen", verb("reopen"))
+	mux.HandleFunc("POST /command/conversations/{name}/delete", verb("delete"))
+	mux.HandleFunc("POST /command/conversations/{name}/reset-context", verb("reset-context"))
 	mux.HandleFunc("GET /channel/channels", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -119,10 +159,14 @@ func newFakeManager(t *testing.T, channels ...ChannelInfo) *fakeManager {
 	mux.HandleFunc("POST /channel/channels/{name}/status", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
-	mux.HandleFunc("POST /channel/read", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /command/conversations/read", func(w http.ResponseWriter, r *http.Request) {
+		if f.commandUnavailableNow() {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "command auth not configured"})
+			return
+		}
 		var body struct {
-			Channel string      `json:"channel"`
-			Reads   []ReadEntry `json:"reads"`
+			Actor string             `json:"actor"`
+			Reads []CommandReadEntry `json:"reads"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		f.mu.Lock()
@@ -132,10 +176,10 @@ func newFakeManager(t *testing.T, channels ...ChannelInfo) *fakeManager {
 			return
 		}
 		f.reads = append(f.reads, body.Reads...)
-		out := make([]ReadOutcome, 0, len(body.Reads))
+		out := make([]CommandReadOutcome, 0, len(body.Reads))
 		for _, e := range body.Reads {
-			o := ReadOutcome{ThreadID: e.ThreadID, Outcome: "marked"}
-			if f.skipReads[e.ThreadID] {
+			o := CommandReadOutcome{Conversation: e.Conversation, Channel: e.Channel, Reader: e.Reader, Outcome: "marked"}
+			if f.skipReads[e.Conversation] {
 				o.Outcome, o.Reason = "skipped", "the watermark would not advance"
 			}
 			out = append(out, o)
@@ -220,10 +264,10 @@ func (f *fakeManager) serveStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (f *fakeManager) reported() []ReadEntry {
+func (f *fakeManager) reported() []CommandReadEntry {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	out := make([]ReadEntry, len(f.reads))
+	out := make([]CommandReadEntry, len(f.reads))
 	copy(out, f.reads)
 	return out
 }
@@ -256,6 +300,10 @@ func consoleUnderTest(t *testing.T, f *fakeManager, objs ...*Object) (*Adapter, 
 	}
 	tr := NewTranscripts()
 	a := NewAdapter(NewManager(f.server.URL, "token"), cache, tr, "console")
+	// A command credential is projected by default, as the chart's
+	// commandToken copy normally is — a test that wants the "unavailable"
+	// path sets f.commandUnavailable AND clears this directly.
+	a.commandToken = "cmd-token"
 	return a, tr, cache
 }
 
@@ -354,13 +402,14 @@ func TestNoRelayLoop(t *testing.T) {
 
 func TestSendMarksPendingThenConfirms(t *testing.T) {
 	f := newFakeManager(t, ChannelInfo{Name: "console"})
-	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"}}`,
+	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"},"correlationId":"corr-1"}`,
 		`{"threads":[{"channel":"console","threadId":"console-uid-1"}]}`)
 	a, tr, _ := consoleUnderTest(t, f, conv)
 	// serve the channel list so PrimaryChannel resolves
 	a.refreshChannels(context.Background())
+	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), "conv", "kim", "restart it"); err != nil {
+	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "restart it"); err != nil {
 		t.Fatal(err)
 	}
 	msgs := tr.Thread("console-uid-1")
@@ -368,7 +417,7 @@ func TestSendMarksPendingThenConfirms(t *testing.T) {
 		t.Fatalf("local message should be pending: %+v", msgs)
 	}
 	in := f.inbounds()
-	if len(in) != 1 || in[0]["threadId"] != "console-uid-1" || in[0]["text"] != "restart it" || in[0]["sender"] != "kim" {
+	if len(in) != 1 || in[0]["conversationId"] != "uid-conv" || in[0]["text"] != "restart it" || in[0]["sender"] != "kim" {
 		t.Fatalf("inbound payload wrong: %+v", in)
 	}
 
@@ -390,13 +439,14 @@ func TestSendMarksPendingThenConfirms(t *testing.T) {
 // comparing text to anything.
 func TestOwnMessageDeliveredBackConfirmsInsteadOfDuplicating(t *testing.T) {
 	f := newFakeManager(t, ChannelInfo{Name: "console"})
-	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"}}`,
+	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"},"correlationId":"corr-1"}`,
 		`{"threads":[{"channel":"console","threadId":"console-uid-1"}]}`)
 	a, tr, _ := consoleUnderTest(t, f, conv)
 	a.refreshChannels(context.Background())
 	thread := "console-uid-1"
+	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), "conv", "kim", "restart it"); err != nil {
+	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "restart it"); err != nil {
 		t.Fatal(err)
 	}
 	// the manager delivers that same message back to this surface
@@ -440,12 +490,13 @@ func TestDeliveredMessageFromAnotherSurfaceStaysARelay(t *testing.T) {
 func TestSendRefusedForObservedConversation(t *testing.T) {
 	f := newFakeManager(t, ChannelInfo{Name: "console"})
 	// bound to telegram only: no console thread, so nothing to reply into
-	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"}}`,
+	conv := obj("conversations", "conv", "1", `{"profileRef":{"name":"ops"},"correlationId":"corr-1"}`,
 		`{"threads":[{"channel":"telegram","threadId":"55"}]}`)
 	a, _, _ := consoleUnderTest(t, f, conv)
 	a.refreshChannels(context.Background())
+	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), "conv", "kim", "hello"); err != errNotJoined {
+	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "hello"); err != errNotJoined {
 		t.Fatalf("observed conversations must refuse sends, got %v", err)
 	}
 	if got := f.inbounds(); len(got) != 0 {
@@ -466,6 +517,28 @@ func TestUITokenComesFromProjectedChannelCredentials(t *testing.T) {
 	}
 }
 
+// commandToken is projected the SAME way uiToken is — through the served
+// Channel's own CredentialEnvPrefix, discovered by refreshChannels rather
+// than fixed at construction, because the chart's copy can land after this
+// pod starts.
+func TestCommandTokenComesFromProjectedChannelCredentials(t *testing.T) {
+	prefix := "AGENTOPS_CRED_CONSOLE_"
+	t.Setenv(prefix+"commandToken", "cmd-s3cret")
+	f := newFakeManager(t, ChannelInfo{Name: "console", CredentialEnvPrefix: prefix})
+	cache := staticCache()
+	for _, k := range ConfigurableKinds {
+		cache.replace(k, cache.List(k))
+	}
+	a := NewAdapter(NewManager(f.server.URL, "token"), cache, NewTranscripts(), "console")
+	// Unlike consoleUnderTest, start with NO command token so this test
+	// proves refreshChannels is what adopts it, not the test harness default.
+	a.commandToken = ""
+	a.refreshChannels(context.Background())
+	if got := a.CommandToken(); got != "cmd-s3cret" {
+		t.Fatalf("commandToken not resolved from projected channel credentials: %q", got)
+	}
+}
+
 func TestChannelNoticeWithoutThreadIsStillVisible(t *testing.T) {
 	f := newFakeManager(t, ChannelInfo{Name: "console"})
 	a, tr, _ := consoleUnderTest(t, f)
@@ -482,18 +555,35 @@ func TestChannelNoticeWithoutThreadIsStillVisible(t *testing.T) {
 func TestProjectedCredentialsAreReadFromTheEnvironment(t *testing.T) {
 	t.Setenv("AGENTOPS_CRED_CONSOLE_uiToken", "tok-from-env")
 	t.Setenv("AGENTOPS_CRED_CONSOLE_readerSalt", "salt-from-env")
+	t.Setenv("AGENTOPS_CRED_CONSOLE_commandToken", "cmd-from-env")
 
 	a := NewAdapter(nil, nil, nil, "console")
 	a.adoptProjectedCredentials()
 
 	a.mu.Lock()
-	tok, salt := a.uiToken, a.readerSalt
+	tok, salt, cmd := a.uiToken, a.readerSalt, a.commandToken
 	a.mu.Unlock()
 	if tok != "tok-from-env" {
 		t.Fatalf("token not adopted from the environment: %q", tok)
 	}
 	if salt != "salt-from-env" {
 		t.Fatalf("reader salt not adopted from the environment: %q", salt)
+	}
+	if cmd != "cmd-from-env" {
+		t.Fatalf("command token not adopted from the environment: %q", cmd)
+	}
+	if !a.CommandAvailable() {
+		t.Fatal("a console holding a projected commandToken must report commands available")
+	}
+}
+
+// Absent the chart's commandToken projection, the console must say so rather
+// than erroring on first use (task 6.4) — CommandAvailable is the one place
+// every caller checks before reaching /command/*.
+func TestCommandUnavailableWithNoProjectedToken(t *testing.T) {
+	a := NewAdapter(nil, nil, nil, "console")
+	if a.CommandAvailable() {
+		t.Fatal("a fresh adapter with no projected commandToken must report commands unavailable")
 	}
 }
 

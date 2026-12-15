@@ -43,13 +43,14 @@ func outcomes(res []CloseResult) map[string]CloseResult {
 	return out
 }
 
-// closes lists the conversations `/close` was actually posted for, in order.
+// closes lists the conversations closed over /command/*, in order — the
+// console's close verb since channel-output-only, no longer a posted
+// "/close" chat command.
 func closes(f *fakeManager) []string {
 	var out []string
-	for _, in := range f.inbounds() {
-		if in["text"] == "/close" {
-			thread, _ := in["threadId"].(string)
-			out = append(out, thread)
+	for _, v := range f.calledVerbs() {
+		if name, ok := strings.CutPrefix(v, "close:"); ok {
+			out = append(out, name)
 		}
 	}
 	return out
@@ -70,14 +71,12 @@ func TestBulkCloseClosesJoinedConversations(t *testing.T) {
 		t.Fatalf("totals: %+v", out)
 	}
 	if got := closes(f); len(got) != 3 {
-		t.Fatalf("one /close per conversation, got %v", got)
+		t.Fatalf("one close command per conversation, got %v", got)
 	}
-	// the text is the COMMAND, not a paraphrase: the manager intercepts it on
-	// the reply path, and anything else becomes an input to the agent
-	for _, in := range f.inbounds() {
-		if in["text"] != "/close" {
-			t.Fatalf("bulk close must post the literal command, got %v", in["text"])
-		}
+	// channel-output-only's whole point: nothing closes by posting a chat
+	// message anymore, over the signal identity or otherwise.
+	if len(f.inbounds()) != 0 {
+		t.Fatalf("closing must never reach /signal/inbound, got %v", f.inbounds())
 	}
 }
 
@@ -123,7 +122,7 @@ func TestBulkCloseExcludesWorkingUnlessOptedIn(t *testing.T) {
 	if reason := outcomes(out.Results)["busy"].Reason; !strings.Contains(reason, "working") {
 		t.Fatalf("the skip must say it is working, got %q", reason)
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("nothing may be posted for a skipped conversation")
 	}
 
@@ -151,7 +150,7 @@ func TestBulkCloseReadsThePhaseFromClusterState(t *testing.T) {
 	if out.Skipped != 1 || out.Closed != 0 {
 		t.Fatalf("a client-asserted phase must not decide anything: %+v", out)
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("nothing may be posted for a conversation the server judged working")
 	}
 }
@@ -178,7 +177,7 @@ func TestBulkCloseRefusesEmptyAndOversizedBatches(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("%d names: want 400, got %d %s", len(names), rec.Code, rec.Body.String())
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("a refused request must close nothing")
 	}
 }
@@ -188,7 +187,7 @@ func TestBulkCloseRefusesEmptyAndOversizedBatches(t *testing.T) {
 func TestBulkCloseContinuesPastAFailure(t *testing.T) {
 	api, f, _, _ := apiWithOptions(t, "tok", true,
 		joinedConversation("a"), joinedConversation("bad"), joinedConversation("b"))
-	f.failInbound["console-uid-bad"] = true
+	f.failVerb["bad"] = true
 	h := api.Handler(http.NotFoundHandler())
 
 	_, out := postClose(t, h, `{"names":["a","bad","b","gone"]}`)
@@ -222,7 +221,7 @@ func TestBulkCloseIsGatedLikeEveryOtherWrite(t *testing.T) {
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "read-only") {
 		t.Fatalf("want a 403 naming the reason, got %d %s", rec.Code, rec.Body.String())
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("nothing may reach the manager with writes disabled")
 	}
 
@@ -244,10 +243,10 @@ func TestBulkCloseIsGatedLikeEveryOtherWrite(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("want 403, got %d %s", rec.Code, rec.Body.String())
 	}
-	if len(extF.inbounds()) != 0 {
+	if len(extF.calledVerbs()) != 0 {
 		t.Fatal("nothing may be closed without an identity")
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("the unauthenticated request closed something")
 	}
 }
@@ -264,8 +263,8 @@ func TestBulkCloseSkipsAConversationBeingDeleted(t *testing.T) {
 	if out.Skipped != 1 || out.Closed != 0 {
 		t.Fatalf("a closing conversation must be skipped: %+v", out)
 	}
-	if len(f.inbounds()) != 0 {
-		t.Fatal("no second /close may be posted")
+	if len(f.calledVerbs()) != 0 {
+		t.Fatal("no second close may be posted")
 	}
 }
 
@@ -289,7 +288,7 @@ func TestBulkCloseSkipsAThreadNotYetEstablished(t *testing.T) {
 	if reason := outcomes(out.Results)["pending"].Reason; reason != notJoinedReason {
 		t.Fatalf("the skip must read as not joined, got %q", reason)
 	}
-	if len(f.inbounds()) != 0 {
+	if len(f.calledVerbs()) != 0 {
 		t.Fatal("nothing may be posted for a thread with no id yet")
 	}
 }

@@ -16,6 +16,7 @@ function renderMenu(row: ConversationSummary, over: Partial<React.ComponentProps
     <RowMenu
       row={row}
       canWrite
+      canCommand
       hasReader
       onMarkRead={vi.fn()}
       onMarkUnread={vi.fn()}

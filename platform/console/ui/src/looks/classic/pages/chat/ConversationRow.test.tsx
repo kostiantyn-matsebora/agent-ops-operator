@@ -28,6 +28,7 @@ function renderRow(row: ConversationSummary, over: Partial<React.ComponentProps<
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         canWrite
+        canCommand
         hasReader
         onMarkRead={vi.fn()}
         onMarkUnread={vi.fn()}
