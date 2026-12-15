@@ -5,10 +5,10 @@
 
 ## 2. Manager: the command surface — backend-developer
 
-- [ ] 2.1 Add the `/command/*` routes (close, reopen, delete, reset-context, one read batch) behind the fourth credential, constant-time compared, `503` when unset, `401` for any other credential. Verify with handler tests that no other credential opens it and the command credential opens nothing else.
-- [ ] 2.2 Require `actor` on every command, refuse a missing one with `400`, and record it on the task record, the activity event and the log. Verify with a test per command that the actor is recorded and is never written onto the Conversation.
-- [ ] 2.3 Port the reopen, delete (already-Closed only), reset-context and read-mark rules from the channel verbs. Keep the `READ-1` to `READ-6` semantics and the optional `conversationId` precondition (`409` on a stale name). Verify with the existing verb tests moved to the new routes.
-- [ ] 2.4 Make every command a converted verb: it answers `202` or `200` as accepted and runs later, per the accept-and-process rule. Verify with the bus-backed test that the reply precedes the work.
+- [x] 2.1 Add the `/command/*` routes (close, reopen, delete, reset-context, one read batch) behind the fourth credential, constant-time compared, `503` when unset, `401` for any other credential. Verify with handler tests that no other credential opens it and the command credential opens nothing else.
+- [x] 2.2 Require `actor` on every command, refuse a missing one with `400`, and record it on the task record, the activity event and the log. Verify with a test per command that the actor is recorded and is never written onto the Conversation.
+- [x] 2.3 Port the reopen, delete (already-Closed only), reset-context and read-mark rules from the channel verbs. Keep the `READ-1` to `READ-6` semantics and the optional `conversationId` precondition (`409` on a stale name). Verify with the existing verb tests moved to the new routes.
+- [x] 2.4 Make every command a converted verb: it answers `202` or `200` as accepted and runs later, per the accept-and-process rule. Verify with the bus-backed test that the reply precedes the work.
 
 ## 3. Manager: replies as signals — backend-developer
 
