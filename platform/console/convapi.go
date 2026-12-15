@@ -821,16 +821,15 @@ type CloseResult struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-// handleBulkClose ends a batch of conversations by posting `/close` on each
-// one's console thread — the same command, the same code path, the same
-// archiving and teardown a person typing it gets.
+// handleBulkClose ends a batch of conversations by calling close on each one
+// through the command surface (design D-a, channel-output-only) — the same
+// command, the same code path, the same archiving and teardown a person
+// typing it gets.
 //
-// It is a FAN-OUT OF `/close`, deliberately, and not a manager-side batch verb:
-// a second implementation of ending a conversation would be free to drift from
-// the first, and the first divergence (a farewell not posted, a finalizer not
-// run, a slot not released) would be found in production. It also keeps the
-// console's defining invariant literally true — its only write anywhere is
-// POST /channel/inbound.
+// It is a FAN-OUT, deliberately, and not a manager-side batch verb: a second
+// implementation of ending a conversation would be free to drift from the
+// first, and the first divergence (a farewell not posted, a finalizer not
+// run, a slot not released) would be found in production.
 //
 // The walk is sequential and never aborts: a failing name is recorded and the
 // walk continues, because a batch that stops on its first bad row is a batch

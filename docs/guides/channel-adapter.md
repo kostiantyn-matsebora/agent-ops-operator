@@ -25,16 +25,16 @@ Write one for conversations on a surface nothing here serves. Review [the specif
 
 ## 1. Read an operation, then acknowledge it
 
-Long-poll [GET /channel/ops]({{ '/contracts/channel-adapter/' | relative_url }}#get-channelops) with `contract=3` (`204` = nothing queued, `200` = [operation envelope]({{ '/contracts/channel-adapter/' | relative_url }}#the-operation-envelope)). **Acknowledge before you act** (`OPS-18`). Retry `204`/`503` at once (`OPS-1`, `OPS-2`).
+Long-poll [GET /channel/ops]({{ '/contracts/channel-adapter/' | relative_url }}#get-channelops) with `contract=4` (`204` = nothing queued, `200` = [operation envelope]({{ '/contracts/channel-adapter/' | relative_url }}#the-operation-envelope)). **Acknowledge before you act** (`OPS-18`). Retry `204`/`503` at once (`OPS-1`, `OPS-2`).
 
 ```sh
 curl -H "Authorization: Bearer $ADAPTER_TOKEN" \
-  "$MANAGER_URL/channel/ops?adapter=$ADAPTER_NAME&contract=3&wait=25"
+  "$MANAGER_URL/channel/ops?adapter=$ADAPTER_NAME&contract=4&wait=25"
 ```
 
 ```powershell
 curl -H "Authorization: Bearer $env:ADAPTER_TOKEN" `
-  "$env:MANAGER_URL/channel/ops?adapter=$env:ADAPTER_NAME&contract=3&wait=25"
+  "$env:MANAGER_URL/channel/ops?adapter=$env:ADAPTER_NAME&contract=4&wait=25"
 ```
 
 ```sh
@@ -53,24 +53,31 @@ curl -X POST -H "Authorization: Bearer $ADAPTER_TOKEN" \
 {: .ao-callout}
 > **Never drop `choices`** (`ADA-8`).
 
-## 4. Push replies back
+## 4. Push replies back — through the signal lane, not this contract
 
-[POST /channel/inbound]({{ '/contracts/channel-adapter/' | relative_url }}#post-channelinbound). Replies echo back only if `echoesOwnMessages: false` (`ADA-5`).
+**A channel adapter is output only.** It renders operations and reports
+read state. It never posts a reply itself.
 
-```sh
-curl -X POST -H "Authorization: Bearer $ADAPTER_TOKEN" \
-  "$MANAGER_URL/channel/inbound" \
-  -d '{"channel":"my-surface","threadId":"t-42","text":"…"}'
-```
+A reply reaches the manager as a `chat` signal carrying the conversation's
+`conversationId`. A **signal adapter** sends it — most often a second,
+paired component serving the same transport.
 
-```powershell
-curl -X POST -H "Authorization: Bearer $env:ADAPTER_TOKEN" `
-  "$env:MANAGER_URL/channel/inbound" `
-  -d '{\"channel\":\"my-surface\",\"threadId\":\"t-42\",\"text\":\"…\"}'
-```
+[Replying to a
+thread]({{ '/guides/signal-adapter/' | relative_url }}#replying-to-a-thread-opt-in)
+in the signal adapter guide covers the wire shape: resolving
+`conversationId` from your own thread id via `GET /signal/threads`, then
+posting it on `/signal/inbound`.
+
+[`channels/telegram`]({{ 'https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/channels/telegram/' }})
+and its paired
+[`signals/telegram`]({{ 'https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/signals/telegram/' }})
+are the shipped example of this split: the channel renders and reports
+read state, the signal adapter owns every reply.
 
 {: .ao-callout}
-> **`threadId` required** (`IN-1`). Unknown threads dropped (`IN-2`).
+> **`POST /channel/inbound` is retired.** A channel adapter that still
+> calls it is answered `410` naming its replacement, for one manager
+> release, then `404`.
 
 ## 5. Declare the ChannelAdapter
 
@@ -133,7 +140,9 @@ kubectl -n agent-ops logs deploy/agentops-adapter-my-adapter -f
 1. **Long-poll**: `204` when idle, `200` with op when conversation starts. Read twice without ack → same op returns
 2. **Thread lifecycle**: `ensure-topic` → Conversation records thread ID. No `threadId`/`error` → fails (`OPS-6`)
 3. **Rendering**: `answer` with tags → handled. No tags → plain prose (`ADA-12`)
-4. **Inbound**: unknown thread → dropped. Real thread → reaches other surfaces, not origin
+4. **Output only**: this adapter never posts a reply. A paired signal
+   adapter does, over the [signal
+   lane]({{ '/guides/signal-adapter/' | relative_url }}#replying-to-a-thread-opt-in)
 
 ## What comes next
 

@@ -1668,9 +1668,11 @@ name, and never anything its own `agents[]` does not list.
 surface directly — only its UNCAUSED root's own bound channels ever show a
 human anything, whether that root's agent escalates or not (see below).
 
-**A conversation never receives its own output as input.** `/channel/inbound`
-refuses an inbound message whose origin surface is its own target
-conversation.
+**A conversation never receives its own output as input.** An addressed reply
+(a chat signal naming its conversation's `conversationId`) whose origin
+channel is its own target conversation drops as `self_input`, before it
+reaches the Router (see [the signal adapter
+contract](contracts/signal-adapter.md)).
 
 **A member reporting after its parent is `Closed` is dropped.** No input is
 appended, and the result stays on the member's own record.
@@ -2528,9 +2530,11 @@ bad:
 - **Be deleted**, throwing away its threads and its whole history for an
   unrelated reason.
 
-`POST /channel/conversations/{name}/reset-context` is the third. It clears the
-handle, keeps the conversation, its threads, its inputs and its recorded runs,
-and states the loss on every bound thread.
+`POST /command/conversations/{name}/reset-context` is the third (the
+[conversation commands contract](contracts.md#the-conversation-commands-contract)).
+The route was `/channel/conversations/{name}/reset-context`, now retired. It
+clears the handle, keeps the conversation, its threads, its inputs and its
+recorded runs, and states the loss on every bound thread.
 
 **It is explicit and operator-initiated, always.** A failed continuation never
 triggers it.
@@ -2609,8 +2613,9 @@ exactly as it stores `threadId` and `runtimeContextId`: verbatim,
 uninterpreted, never derived here.
 
 So a conversation records THAT someone read it and when, and never WHO. No
-address reaches etcd, a backup, or the console's YAML tab. `/channel/read`
-refuses a key containing `@`, since it cannot otherwise tell a hash from a
+address reaches etcd, a backup, or the console's YAML tab. `POST
+/command/conversations/read` refuses a key containing `@`, since it cannot
+otherwise tell a hash from a
 plaintext address.
 
 **A reader with no entry inherits the channel-wide mark** — a teammate who
@@ -2646,8 +2651,9 @@ Reading it on one channel says nothing about any other.
 **A channel with no binding on a conversation is never unread there.** With no
 thread there is no watermark and no claim to make.
 
-**The watermark is written only by the manager**, on an adapter's report to
-[`POST /channel/read`](contracts/channel-adapter.md#post-channelread). No adapter and no console
+**The watermark is written only by the manager**, on a report to [`POST
+/command/conversations/read`](contracts.md#the-conversation-commands-contract)
+(the route was `/channel/read`, now retired). No reporter and no console
 writes it to the Kubernetes API.
 
 Two rules make it safe to report from a browser:
@@ -2679,10 +2685,11 @@ which kinds count, and the per-conversation `unreadCount` it derives from
 them — is [the console's own](console.md#unread), built on this watermark
 rather than replacing it.
 
-A reader may also RECLAIM a message as unread. `POST /channel/read` accepts
-`rewind` beside `readAt`, moving that reader's own watermark backward
-instead of forward, still named and still clamped — see
-[the rewind rule](contracts/channel-adapter.md#post-channelread).
+A reader may also RECLAIM a message as unread. `POST
+/command/conversations/read` accepts `rewind` beside `readAt`, moving that
+reader's own watermark backward instead of forward, still named and still
+clamped — see [the conversation commands
+contract](contracts.md#the-conversation-commands-contract).
 
 ### Telemetry says where it lost the thread
 
@@ -2880,9 +2887,20 @@ conversations at once — the console's [bulk close](console.md#closing-a-batch)
 sends each of them the same `/close` on the thread it holds, so all of the above
 happens per conversation, identically.
 
-**There is deliberately no remote close verb.** No HTTP endpoint, no adapter
-contract operation and no CRD field ends a conversation, so a surface's
-reach is exactly the threads it holds.
+**A channel's own reach is exactly the threads it holds.** No adapter
+contract operation and no CRD field lets a channel close a conversation it
+does not hold a thread on.
 
-A conversation it merely observes cannot be closed from it, because
-`/channel/inbound` is reply-only and there is nowhere to post the command.
+An addressed reply is the only input a channel can post. That path answers
+nothing but a typed `/close` or `/exit`, on a thread the channel already
+has.
+
+**The one remote close verb sits outside that reach entirely.** `POST
+/command/conversations/{name}/close` (the [conversation commands
+contract](contracts.md#the-conversation-commands-contract)) closes a
+conversation by name.
+
+It is reached by the dedicated command credential alone — never a
+channel's own token, and never gated by which thread a channel holds. That
+is why the credential is scoped and guarded separately from every adapter
+token.

@@ -157,7 +157,10 @@ names the ONE HOP parent (D3), never the tree's top.
 
 - `wiring.md`: "no other CR carries wiring" → "two CRs carry wiring".
 - Conversation REUSE scopes on `causedBy` as on `pipelineRef`.
-- `/channel/inbound` refuses an input whose origin is its own target conversation.
+- The inbound path refuses an input whose origin is its own target
+  conversation. `/channel/inbound` carried this check, retired since
+  (`channel-output-only`) in favor of the `self_input` drop reason on an
+  addressed reply.
 - `DeliverInputs` mirrors member results to every channel on the root.
 - Root context grows per member result. Concise member output is the control.
 - New component: the aops MCP server — reads, plus async `invoke` / `close` /
