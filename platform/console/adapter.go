@@ -558,6 +558,20 @@ func (a *Adapter) SubscribeVocabulary() (<-chan struct{}, func()) {
 	}
 }
 
+// SendRequest is what Send needs to route a person's typed message —
+// Conversation names which thread it replies on, the rest is ReplyRequest's
+// own clump, passed through once Send has resolved the channel itself.
+type SendRequest struct {
+	// Conversation is the console-facing name Send resolves to a joined
+	// thread via ThreadFor.
+	Conversation   string
+	CorrelationID  string
+	ConversationID string
+	Sender         string
+	Reader         string
+	Text           string
+}
+
 // Send posts a person's typed message as a REPLY chat signal through the
 // console's SIGNAL identity (design D-g) — channel-output-only retired
 // /channel/inbound, so this is no longer a call on a.mgr at all. The
@@ -569,15 +583,19 @@ func (a *Adapter) SubscribeVocabulary() (<-chan struct{}, func()) {
 // Ops arriving on the outbound path never reach this method, so a relay of
 // a console user's own message cannot loop back out — it can only confirm
 // the pending bubble (see execute's "send" case).
-func (a *Adapter) Send(ctx context.Context, originator *Originator, conversation, correlationID, conversationID, sender, reader, text string) (Message, error) {
-	channel, thread, ok := a.ThreadFor(conversation)
+func (a *Adapter) Send(ctx context.Context, originator *Originator, req SendRequest) (Message, error) {
+	channel, thread, ok := a.ThreadFor(req.Conversation)
 	if !ok {
 		return Message{}, errNotJoined
 	}
-	if err := originator.Reply(ctx, channel, correlationID, conversationID, sender, reader, text); err != nil {
+	err := originator.Reply(ctx, ReplyRequest{
+		Channel: channel, CorrelationID: req.CorrelationID, ConversationID: req.ConversationID,
+		Sender: req.Sender, Reader: req.Reader, Text: req.Text,
+	})
+	if err != nil {
 		return Message{}, err
 	}
-	return a.transcripts.AppendLocal("local:"+nowRFC3339(), thread, sender, strings.TrimSpace(text)), nil
+	return a.transcripts.AppendLocal("local:"+nowRFC3339(), thread, req.Sender, strings.TrimSpace(req.Text)), nil
 }
 
 // ReaderKey turns a resolved identity into the opaque key sent upstream.

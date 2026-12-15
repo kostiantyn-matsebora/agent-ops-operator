@@ -739,8 +739,10 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 	identity := Identity(r)
 	// A reply posts through the console's SIGNAL identity now (design D-g,
 	// channel-output-only) — channel-output-only retired /channel/inbound.
-	msg, err := a.adapter.Send(r.Context(), a.originator, name, correlationID, obj.Metadata.UID, identity,
-		a.adapter.ReaderKey(identity), in.Text)
+	msg, err := a.adapter.Send(r.Context(), a.originator, SendRequest{
+		Conversation: name, CorrelationID: correlationID, ConversationID: obj.Metadata.UID,
+		Sender: identity, Reader: a.adapter.ReaderKey(identity), Text: in.Text,
+	})
 	if err != nil {
 		if errors.Is(err, errNotJoined) {
 			writeJSON(w, http.StatusConflict, map[string]string{

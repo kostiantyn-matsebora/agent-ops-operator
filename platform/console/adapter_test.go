@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -409,7 +410,11 @@ func TestSendMarksPendingThenConfirms(t *testing.T) {
 	a.refreshChannels(context.Background())
 	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "restart it"); err != nil {
+	sendReq := SendRequest{
+		Conversation: "conv", CorrelationID: "corr-1", ConversationID: "uid-conv",
+		Sender: "kim", Reader: "kim", Text: "restart it",
+	}
+	if _, err := a.Send(context.Background(), originator, sendReq); err != nil {
 		t.Fatal(err)
 	}
 	msgs := tr.Thread("console-uid-1")
@@ -446,7 +451,11 @@ func TestOwnMessageDeliveredBackConfirmsInsteadOfDuplicating(t *testing.T) {
 	thread := "console-uid-1"
 	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "restart it"); err != nil {
+	sendReq := SendRequest{
+		Conversation: "conv", CorrelationID: "corr-1", ConversationID: "uid-conv",
+		Sender: "kim", Reader: "kim", Text: "restart it",
+	}
+	if _, err := a.Send(context.Background(), originator, sendReq); err != nil {
 		t.Fatal(err)
 	}
 	// the manager delivers that same message back to this surface
@@ -496,7 +505,11 @@ func TestSendRefusedForObservedConversation(t *testing.T) {
 	a.refreshChannels(context.Background())
 	originator := NewOriginator(f.server.URL, "signal-token", "console")
 
-	if _, err := a.Send(context.Background(), originator, "conv", "corr-1", "uid-conv", "kim", "kim", "hello"); err != errNotJoined {
+	sendReq := SendRequest{
+		Conversation: "conv", CorrelationID: "corr-1", ConversationID: "uid-conv",
+		Sender: "kim", Reader: "kim", Text: "hello",
+	}
+	if _, err := a.Send(context.Background(), originator, sendReq); !errors.Is(err, errNotJoined) {
 		t.Fatalf("observed conversations must refuse sends, got %v", err)
 	}
 	if got := f.inbounds(); len(got) != 0 {

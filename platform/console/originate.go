@@ -130,43 +130,59 @@ func (o *Originator) Start(ctx context.Context, channel, sender, reader, task, i
 	return out.Reason, nil
 }
 
+// ReplyRequest is what Reply needs to route a person's typed message to an
+// already-open conversation — a data clump of six strings, named once here
+// rather than repeated at every call site and flagged by the parameter-count
+// linter at the one that mattered least (revive's argument-limit).
+type ReplyRequest struct {
+	// Channel is the console Channel the reply travels through.
+	Channel string
+	// CorrelationID is the conversation's own correlationId, carried as
+	// initiationId exactly as a fresh origination's does (ADP-2: the same id,
+	// propagated rather than minted).
+	CorrelationID string
+	// ConversationID is the conversation's system identity (conversationId),
+	// so the manager addresses THAT conversation rather than opening another
+	// one under the same correlationId.
+	ConversationID string
+	Sender         string
+	// Reader is the opaque per-person key, empty when no salt is projected.
+	Reader string
+	Text   string
+}
+
 // Reply posts a person's typed message to an EXISTING conversation as a
 // chat signal addressed by id (design D-g/D-i of channel-output-only) —
 // the console's one other write, both through this same signal identity
-// now that /channel/inbound is retired. The conversation's own
-// correlationId travels as initiationId exactly as a fresh origination's
-// does (ADP-2: the same id, propagated rather than minted), and the new
-// conversationId field carries the conversation's system identity so the
-// manager addresses THAT conversation rather than opening another one
-// under the same correlationId.
+// now that /channel/inbound is retired.
 //
 // The manager decides the rest asynchronously (resolveReply's four ordered
 // checks — unknown, correlation mismatch, closed, channel not bound) and
 // answers 202 either way; a reply drop reason is not in this response; the
 // only error this returns is "nothing was posted".
-func (o *Originator) Reply(ctx context.Context, channel, correlationID, conversationID, sender, reader, text string) error {
+func (o *Originator) Reply(ctx context.Context, req ReplyRequest) error {
 	if o == nil {
 		return fmt.Errorf("this console holds no signal identity: declare a SignalAdapter with " +
 			"servedBy pointing at this ChannelAdapter, and set SIGNAL_SOURCE_NAME")
 	}
-	if channel == "" {
+	if req.Channel == "" {
 		return fmt.Errorf("no console Channel is served, so a reply would have nowhere to go")
 	}
-	if correlationID == "" || conversationID == "" {
+	if req.CorrelationID == "" || req.ConversationID == "" {
 		return fmt.Errorf("this conversation predates correlation ids, so a reply cannot be routed to it")
 	}
 	_, err := o.mgr.do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
 		"signals": []map[string]any{{
-			"initiationId":   correlationID,
-			"conversationId": conversationID,
+			"initiationId":   req.CorrelationID,
+			"conversationId": req.ConversationID,
 			"signalId":       FreshSignalID(),
 			"kind":           "chat",
-			"payload":        text,
-			"reader":         reader,
+			"payload":        req.Text,
+			"reader":         req.Reader,
 			"labels": map[string]string{
-				labelChatChannel: channel,
-				labelChatSender:  sender,
+				labelChatChannel: req.Channel,
+				labelChatSender:  req.Sender,
 			},
 		}},
 	}, nil)

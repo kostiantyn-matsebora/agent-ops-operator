@@ -37,10 +37,10 @@
 
 ## 6. Console: migrate the single process in place — backend-developer
 
-- [ ] 6.1 Post a new conversation and a reply through the console's signal identity, a reply carrying its conversation's `ID` in `conversationId` and the console channel label. Verify with the BFF tests that no request goes to `/channel/inbound`.
-- [ ] 6.2 Call close, reopen, delete, reset-context and the read marks on `/command/*` with the command credential and the `actor` taken from the forwarded identity. Refuse a write with no forwarded identity with `403`, as bulk close already does. Verify with a test per action.
-- [ ] 6.3 Declare `echoesOwnMessages: false` so the console's own message returns and confirms the pending one. Verify the transcript shows the message once.
-- [ ] 6.4 With no command credential, serve every read and show each command as unavailable. Verify with a render test and the mocked browser tier.
+- [x] 6.1 Post a new conversation and a reply through the console's signal identity, a reply carrying its conversation's `ID` in `conversationId` and the console channel label. Verify with the BFF tests that no request goes to `/channel/inbound`.
+- [x] 6.2 Call close, reopen, delete, reset-context and the read marks on `/command/*` with the command credential and the `actor` taken from the forwarded identity. Refuse a write with no forwarded identity with `403`, as bulk close already does. Verify with a test per action.
+- [x] 6.3 Declare `echoesOwnMessages: false` so the console's own message returns and confirms the pending one. Verify the transcript shows the message once.
+- [x] 6.4 With no command credential, serve every read and show each command as unavailable. Verify with a render test and the mocked browser tier.
 
 ## 7. Chart: the credential — deployment-engineer
 
