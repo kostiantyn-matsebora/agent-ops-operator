@@ -146,6 +146,17 @@ func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel
 	if isExitCommand(text) {
 		return r.ReleaseRuntime(ctx, conv)
 	}
+	return r.appendReplyInput(ctx, ch, conv, text, msg.Sender)
+}
+
+// appendReplyInput queues text as an ordinary reply input on conv, attributed
+// to ch and sender, then fans it out and acks every bound channel. The one
+// tail a channel-inbound reply (HandleMessage) and an addressed reply signal
+// (HandleAddressedReply) share, once self-input, a Closed target and any
+// typed command have already been ruled out — so the two lanes can never
+// drift apart on what an ordinary reply DOES, only on how its conversation
+// was found.
+func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
 	busy := conv.Inflight != nil || len(conv.Inputs) > 0
 	inputID := newInputID()
 	if err := r.appendInput(ctx, conv, state.InputItem{
@@ -156,7 +167,7 @@ func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel
 		// a second delivery path — in memory, lost on a restart, and unable to
 		// reach a surface that renders nothing it is not sent.
 		Origin: &state.InputOrigin{
-			Kind: state.OriginChannel, Name: ch.Name, Sender: msg.Sender,
+			Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
 		},
 	}); err != nil {
 		return err
@@ -188,6 +199,45 @@ func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel
 	}
 	r.FanOutSend(ctx, conv, Notice(ack))
 	return nil
+}
+
+// ReplyOutcome reports what HandleAddressedReply did, for the signal lane's
+// own Signal bookkeeping (signals.go's recordReplySignal) — the
+// channel-inbound lane stores no Signal and never needs to tell the two
+// outcomes apart.
+type ReplyOutcome int
+
+const (
+	// ReplyAppended means the text became an ordinary reply input.
+	ReplyAppended ReplyOutcome = iota
+	// ReplyCommandPerformed means a typed /close or /exit was interpreted
+	// and performed instead. It opens and continues nothing, so nothing was
+	// queued — mirroring answerCommands' own in-place-answered commands on
+	// a general surface.
+	ReplyCommandPerformed
+)
+
+// HandleAddressedReply is the reply-signal lane's counterpart of
+// HandleMessage (design D-i/D-j of channel-output-only). ch and conv are
+// ALREADY resolved — conv by its own id, ch by the agentops.dev/channel
+// label — and self-input, a Closed target and the channel binding have
+// already been ruled out by the caller (httpapi's resolveReply), in the
+// order signal-adapter-contract's own validation table states; a bound
+// thread's message proves the same three a different way, through
+// convByThread and the checks above.
+//
+// What is left is exactly what a bound-thread message already goes
+// through: a typed /close or /exit is interpreted before anything becomes
+// an input, and otherwise the text is an ordinary reply with its busy-ack.
+func (r *Router) HandleAddressedReply(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) (ReplyOutcome, error) {
+	text = strings.TrimSpace(text)
+	if isCloseCommand(text) {
+		return ReplyCommandPerformed, r.CloseConversation(ctx, conv)
+	}
+	if isExitCommand(text) {
+		return ReplyCommandPerformed, r.ReleaseRuntime(ctx, conv)
+	}
+	return ReplyAppended, r.appendReplyInput(ctx, ch, conv, text, sender)
 }
 
 // ListCommand is the name the Pipeline listing parses to.
@@ -846,6 +896,15 @@ func ClosedConversationNotice() Message {
 // (self-input, a closed thread) immediate rather than deferred.
 func (r *Router) ConversationByThread(ctx context.Context, ch *agentopsv1alpha1.Channel, threadID string) (*state.ConversationRecord, error) {
 	return r.convByThread(ctx, ch, threadID)
+}
+
+// ConversationByID resolves a conversation by its own identity — a plain
+// lookup, no claim check and no Ready check (design D-i of
+// channel-output-only): an addressed reply signal finds its conversation the
+// same way addressing a Pipeline or Coordinator by name already does.
+// state.ErrNotFound means none exists.
+func (r *Router) ConversationByID(ctx context.Context, id string) (*state.ConversationRecord, error) {
+	return r.conversationByID(ctx, id)
 }
 
 // convByThread resolves a (channel, thread) pair to its conversation. Thread

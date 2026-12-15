@@ -12,14 +12,14 @@
 
 ## 3. Manager: replies as signals — backend-developer
 
-- [ ] 3.1 Add the optional `conversationId` field to the signal schema, accepted on `chat` only. Refuse a non-string, an empty string or a non-chat kind with `400` naming the field. Verify with schema tests for each case, and that absent or null routes exactly as today.
-- [ ] 3.2 Route an addressed signal by plain lookup of that ID, with no claim check, no Ready check and no pipeline check. Apply the four validation steps in order and drop with the named reasons `conversation_unknown`, `correlation_mismatch`, `conversation_closed` and `channel_not_bound`. Verify with one test per reason, and that no reason opens a conversation.
-- [ ] 3.3 Exempt an addressed reply from cooldown and never open a window for it. Verify with a source configured with a non-zero `cooldownHours`: two quick replies both land, while a new request still cools down.
-- [ ] 3.4 Drive echo exclusion from the `agentops.dev/channel` label, restate the busy-ack, and drop a reply whose origin is its own target conversation as `self_input`. Verify with a multi-channel test that the origin channel receives nothing back and the others each receive the input.
-- [ ] 3.5 Post the visible notice for `conversation_closed` on the thread, naming reopen, and open nothing. Verify the notice reaches every bound channel's queue and the conversation stays Closed.
-- [ ] 3.6 Serve `GET /signal/threads?channel=&threadId=`, answering `conversationId` and `correlationId` only, `404` for unknown and unbound alike, `409` for a conversation without a correlation id. Verify the three statuses and that the body holds no other field.
-- [ ] 3.7 Send `X-Agentops-Signal-Contract` on every `/signal/*` response. Verify on success, refusal and `401` responses.
-- [ ] 3.8 Interpret a typed `/close` or `/exit` that arrives as an addressed reply, so no surface needs command knowledge. Verify both commands through the signal lane produce the same outcome as today's typed commands.
+- [x] 3.1 Add the optional `conversationId` field to the signal schema, accepted on `chat` only. Refuse a non-string, an empty string or a non-chat kind with `400` naming the field. Verify with schema tests for each case, and that absent or null routes exactly as today.
+- [x] 3.2 Route an addressed signal by plain lookup of that ID, with no claim check, no Ready check and no pipeline check. Apply the four validation steps in order and drop with the named reasons `conversation_unknown`, `correlation_mismatch`, `conversation_closed` and `channel_not_bound`. Verify with one test per reason, and that no reason opens a conversation.
+- [x] 3.3 Exempt an addressed reply from cooldown and never open a window for it. Verify with a source configured with a non-zero `cooldownHours`: two quick replies both land, while a new request still cools down.
+- [x] 3.4 Drive echo exclusion from the `agentops.dev/channel` label, restate the busy-ack, and drop a reply whose origin is its own target conversation as `self_input`. Verify with a multi-channel test that the origin channel receives nothing back and the others each receive the input.
+- [x] 3.5 Post the visible notice for `conversation_closed` on the thread, naming reopen, and open nothing. Verify the notice reaches every bound channel's queue and the conversation stays Closed.
+- [x] 3.6 Serve `GET /signal/threads?channel=&threadId=`, answering `conversationId` and `correlationId` only, `404` for unknown and unbound alike, `409` for a conversation without a correlation id. Verify the three statuses and that the body holds no other field.
+- [x] 3.7 Send `X-Agentops-Signal-Contract` on every `/signal/*` response. Verify on success, refusal and `401` responses.
+- [x] 3.8 Interpret a typed `/close` or `/exit` that arrives as an addressed reply, so no surface needs command knowledge. Verify both commands through the signal lane produce the same outcome as today's typed commands.
 
 ## 4. Manager: retire the channel write routes — backend-developer
 

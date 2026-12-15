@@ -260,6 +260,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStateGet))
 	mux.HandleFunc("PUT /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStatePut))
 	mux.HandleFunc("POST /signal/sources/{name}/status", s.signalAuth(s.handleSignalStatus))
+	// GET /signal/threads (design D-d/D-i, channel-output-only): a signal
+	// adapter that carries replies learns a thread's ids without reading any
+	// conversation record — signalAuth already refuses a derived channel-
+	// adapter token, which never validates against the SignalAdapter list.
+	mux.HandleFunc("GET /signal/threads", s.signalAuth(s.handleSignalThreads))
 	mux.HandleFunc("GET /state/conversations", s.stateAuth(s.handleStateConversationsList))
 	mux.HandleFunc("GET /state/conversations/stream", s.stateAuth(s.handleStateConversationsStream))
 	mux.HandleFunc("GET /state/conversations/{name}", s.stateAuth(s.handleStateConversationGet))

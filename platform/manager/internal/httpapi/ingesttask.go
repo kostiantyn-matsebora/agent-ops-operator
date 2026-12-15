@@ -91,6 +91,24 @@ func (s *Server) HandleIngestSignalTask(ctx context.Context, task commandbus.Tas
 		}
 		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
 	}
+	// An ADDRESSED chat signal (conversationId set) is a reply (design D-i,
+	// channel-output-only): it bypasses the claim/admit/route machinery
+	// entirely, so it never reaches answerCommands below — that recognizes a
+	// command on a GENERAL surface (no conversation to act on yet), which is
+	// not the reply lane's own, stricter recognition (router.go's
+	// isCloseCommand/isExitCommand, reached through handleReplySignal) — or
+	// publish, which stores every OTHER signal Pending for a later routing
+	// pass this lane has no use for, its whole outcome already decided here.
+	cid, err := p.Signal.ConversationID()
+	if err != nil {
+		// Already refused at accept (validateSignals); reachable only from a
+		// hand-built task payload, never a real adapter.
+		return consumer.WithCode(commandbus.CodeInvalidCommand,
+			fmt.Errorf("ingest-signal task %s: %w", task.UID, err))
+	}
+	if cid != "" {
+		return s.handleReplySignal(ctx, &source, &p.Signal, cid, task.UID)
+	}
 	answered, rest, err := s.answerCommands(ctx, []NormalizedSignal{p.Signal})
 	if err != nil {
 		return err
