@@ -8,7 +8,7 @@
 # The depguard half proves the layer contracts bite: a package outside the two backends
 # importing the nats transport is refused, and a backend importing it is not.
 #
-# Needs golangci-lint on PATH, so CI's `operator` job runs it, after the go-lint action, and run.sh does not.
+# Needs golangci-lint on PATH, so CI's `operator` job runs it, after the go-lint action. `run.sh` runs only the `*.test.sh` files beside it, never this subdirectory.
 # A change to the fixtures alone does not start that job. A change to `.golangci.yml` does, which is the one
 # that can loosen a limit.
 . "$(dirname "$0")/../lib.sh"
