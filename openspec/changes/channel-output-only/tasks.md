@@ -1,7 +1,7 @@
 ## 1. Confirm the contract before code — api-architect
 
-- [ ] 1.1 Re-run the audit of every spec and doc that names `/channel/inbound`, the three conversation verbs or `/channel/read`. Settle the final capability list in `design.md` and verify with `openspec validate channel-output-only --strict`.
-- [ ] 1.2 Write the OpenAPI-level shape of `/command/*` and `GET /signal/threads` into the two contract pages' drafts under this change. Verify each route, status code and refusal reason in the specs appears once, with no route left undefined.
+- [x] 1.1 Re-run the audit of every spec and doc that names `/channel/inbound`, the three conversation verbs or `/channel/read`. Settle the final capability list in `design.md` and verify with `openspec validate channel-output-only --strict`.
+- [x] 1.2 Write the OpenAPI-level shape of `/command/*` and `GET /signal/threads` into the two contract pages' drafts under this change. Verify each route, status code and refusal reason in the specs appears once, with no route left undefined.
 
 ## 2. Manager: the command surface — backend-developer
 
