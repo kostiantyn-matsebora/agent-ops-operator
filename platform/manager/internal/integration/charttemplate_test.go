@@ -694,6 +694,47 @@ func TestStateReadTokenMustDifferFromTheOtherTwoCredentials(t *testing.T) {
 	}
 }
 
+// conversation-commands D-a: the console cannot hold env of its own, so its
+// copy of the command credential is a second key on its OWN Secret, written
+// by console.yaml re-deriving the value command-auth.yaml's own template
+// computes — never a value shared across the two templates in one render,
+// since `lookup` cannot see a sibling template's not-yet-applied output.
+// Pinned on both an install and an upgrade, because the upgrade path is the
+// one where a stale written copy could silently diverge from a rotated
+// explicit value.
+func TestConsoleCommandTokenCopyMatchesCommandAuthSecret(t *testing.T) {
+	assertCopiesMatch := func(t *testing.T, out string) {
+		t.Helper()
+		commandDoc := secretDoc(out, "agentops-command-token")
+		if commandDoc == "" {
+			t.Fatalf("agentops-command-token was not rendered:\n%s", out)
+		}
+		consoleDoc := secretDoc(out, "agentops-console-console")
+		if consoleDoc == "" {
+			t.Fatalf("agentops-console-console was not rendered:\n%s", out)
+		}
+		want := "token: " + base64.StdEncoding.EncodeToString([]byte("pinned-command-token"))
+		if !strings.Contains(commandDoc, want) {
+			t.Fatalf("agentops-command-token must carry the configured value (%s):\n%s", want, commandDoc)
+		}
+		wantCopy := "commandToken: " + base64.StdEncoding.EncodeToString([]byte("pinned-command-token"))
+		if !strings.Contains(consoleDoc, wantCopy) {
+			t.Fatalf("the console's Secret must carry the SAME value as a copy (%s):\n%s", wantCopy, consoleDoc)
+		}
+	}
+
+	t.Run("install", func(t *testing.T) {
+		assertCopiesMatch(t, helmTemplate(t, "--set", "commandAuth.token=pinned-command-token"))
+	})
+	// An upgrade with the value rotated explicitly still carries both copies,
+	// and they still agree — the case console.yaml's own `fail` guard exists
+	// to catch is a copy that STOPS agreeing, never one correctly re-derived
+	// from a changed explicit value.
+	t.Run("upgrade", func(t *testing.T) {
+		assertCopiesMatch(t, helmTemplate(t, "--is-upgrade", "--set", "commandAuth.token=pinned-command-token"))
+	})
+}
+
 func TestStateReadTokenEnvWiresToItsOwnSecret(t *testing.T) {
 	want := func(secret string) string {
 		return "name: STATE_READ_TOKEN\n              valueFrom:\n                secretKeyRef:\n                  name: " + secret + "\n                  key: token"
