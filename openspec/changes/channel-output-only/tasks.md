@@ -50,8 +50,8 @@
 
 ## 8. Conformance harness — testing-specialist
 
-- [ ] 8.1 Update the fake manager and the system client to serve the removed and added routes, and keep the conformance suite's channel scenarios output only. Verify `go test -tags conformance -count=1 ./test/conformance/` passes.
-- [ ] 8.2 Add conformance scenarios for the reply lane: the four drop reasons, cooldown exemption and echo exclusion. Verify they fail against a manager that skips each rule.
+- [x] 8.1 Update the fake manager and the system client to serve the removed and added routes, and keep the conformance suite's channel scenarios output only. Verify `go test -tags conformance -count=1 ./test/conformance/` passes.
+- [x] 8.2 Add conformance scenarios for the reply lane: the four drop reasons, cooldown exemption and echo exclusion. Verify they fail against a manager that skips each rule.
 
 ## 9. Unit tests
 
