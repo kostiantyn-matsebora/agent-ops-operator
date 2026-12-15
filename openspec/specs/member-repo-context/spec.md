@@ -1,7 +1,9 @@
 # member-repo-context Specification
 
 ## Purpose
-TBD - created by archiving change member-shared-workspace. Update Purpose after archive.
+Lets a Coordinator entry decide whether its members load the checkout's own agent context (`CLAUDE.md`, rules, skills, commands, hooks and settings).
+
+The choice is declared on the entry, defaults to loading, and is honoured by every shipped runtime.
 
 ## Requirements
 

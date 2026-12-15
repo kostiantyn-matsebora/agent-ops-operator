@@ -161,7 +161,7 @@ Where the vendor SDK offers no way to stop it loading a class of repository cont
 
 #### Scenario: Omit suppresses repository context
 - **WHEN** a unit carries `repoContext: omit` and the checkout holds repository instruction files and skills
-- **THEN** none of them is in the session, and the unit's agent definition is
+- **THEN** none of them is in the session, and the unit's agent definition is still present
 
 #### Scenario: An unsuppressable class fails the run
 - **WHEN** a unit carries `repoContext: omit` and the SDK cannot be told to skip a class of repository context the checkout holds

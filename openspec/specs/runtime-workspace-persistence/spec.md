@@ -110,7 +110,7 @@ This requirement names the subdirectory only. Where the checkout is mounted, and
 - **WHEN** a runtime pod for an open conversation is deleted and recreated
 - **THEN** the new pod mounts the subdirectory named for the same `ID`
 
-### Requirement: Concurrent runtime pods never share one checkout
+### Requirement: Concurrent runtime pods never share one checkout, except a declared workspace share
 When a workspace claim is used, each conversation SHALL receive its own
 subdirectory within the claim, mounted so that no two runtime pods can observe
 or modify each other's checkout. A shared working tree across concurrent agents

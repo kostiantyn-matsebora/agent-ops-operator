@@ -1,7 +1,9 @@
 # member-workspace-sharing Specification
 
 ## Purpose
-TBD - created by archiving change member-shared-workspace. Update Purpose after archive.
+Lets a Coordinator member work on the same workspace tree as its parent, so work that edits one checkout together can be delegated.
+
+The sharing is declared on the Coordinator's `agents[]` entry, defaults to the member's own directory, and never follows from a chart value or a claim name.
 
 ## Requirements
 

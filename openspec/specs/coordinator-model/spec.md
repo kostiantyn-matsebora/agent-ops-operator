@@ -39,6 +39,10 @@ other object of any kind.
 - **WHEN** the coordinating agent asks to invoke an AgentCapability or Coordinator its own Coordinator does not list
 - **THEN** the request is refused naming the Coordinator, and no conversation is created
 
+#### Scenario: An entry omits the checkout's context
+- **WHEN** an `agents[]` entry declares `repoContext: omit` and the checkout holds a `CLAUDE.md` and skills
+- **THEN** that entry's members run without them, and another Coordinator listing the same capability without the field still loads them
+
 #### Scenario: The two new fields default to today's behaviour
 - **WHEN** an entry omits `workspace` and `repoContext`
 - **THEN** its members own their workspace directory and load the checkout's context
