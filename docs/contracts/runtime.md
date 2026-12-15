@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/agent-runtime/
 ---
 
-**Version 5.0.0**
+**Version 5.1.0**
 
 This specification gives everything necessary to build and maintain an
 `AgentRuntime` — a harness agent-ops does not ship.
@@ -218,6 +218,8 @@ the poll loop.
 | ID | Requirement |
 |---|---|
 | `RT-4` | A runtime MUST NOT clone a repository, MUST NOT read a git credential and MUST NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*` variable. It starts in `START_DIR` when set, otherwise in `WORKSPACE`. |
+| `RT-5` | When the unit carries `repoContext: omit`, load none of the repository context into the run. Absent or `load` behaves as before. Repository context is the checkout's `CLAUDE.md` and `AGENTS.md`, its rules, skills, commands, hooks and settings, and every agent definition other than the one `agent` or `agentFile` names. That definition, `systemPrompt` and `allowedTools` are not repository context and still apply. |
+| `RT-5.1` | A runtime that cannot guarantee `omit` MUST fail the run with a reason naming `repoContext`. It MUST NOT load the context silently. A runtime that never loads repository context at all conforms by construction. |
 | `RT-2` | Execute the returned unit, streaming progress to **stdout**, never a transport of its own. |
 | `RT-3` | Compose the tool allowlist as `toolsMode` directs — see [Composing the allowlist](#composing-the-allowlist). |
 
@@ -383,11 +385,14 @@ verdict, never an impression of the whole:
 35. A runtime ignores work-unit fields it does not know (`COMPAT-1`).
 36. The manager ignores report fields it does not know (`COMPAT-2`).
 37. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
+38. A unit carrying `repoContext: omit` loads none of the repository context, and the agent definition, `systemPrompt` and `allowedTools` still apply (`RT-5`).
+39. A runtime that cannot guarantee `omit` fails the run naming `repoContext` instead of loading the context silently (`RT-5.1`).
 
 ## Changelog
 
 | Version | Date | Changed |
 |---|---|---|
+| 5.1.0 | 2026-12-15 | Added `RT-5` and `RT-5.1` and the `repoContext` work-unit field (`member-shared-workspace`): a unit may ask the runtime to load none of the checkout's repository context. A runtime ignoring the unknown field keeps working, so this is MINOR. Every shipped runtime conforms. |
 | 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle; a runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |
 | 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
 | 3.0.0 | 2026-11-22 | BREAKING: `CONVO_ID` now carries the conversation's system identity (its `ID`), never its display name (`conversation-identity`), so the value's meaning changed. The "always present" row is unchanged and a runtime holding the value opaque keeps working, but one that parsed it as the name stops conforming. |
