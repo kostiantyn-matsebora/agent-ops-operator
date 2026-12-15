@@ -21,9 +21,9 @@ idiomatic to the module you are in — and hand the result back.
 
 Your criteria are this repository's rules, named and not restated here:
 `structure.md`, `invariants.md`, `terminology.md`, `wiring.md`,
-`build-test.md` and, for Go, `go.md` under `.claude/rules/`. They arrive in your context when you
-are dispatched interactively. `signal-rules.md` is scoped and loads when you
-read the files it names.
+`build-test.md` under `.claude/rules/`. They arrive in your context when you
+are dispatched interactively. `signal-rules.md` and `go.md` are scoped and
+load when you read the files they name.
 
 ## Workflow
 

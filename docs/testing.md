@@ -188,9 +188,10 @@ from a fork too — and reports through `ci-green`, the one required check.
 
 **The Go gate gates the same way, inside each module's own job.**
 
+- Every module's job runs the `go-lint` action after `go vet`.
 - `golangci-lint` judges only the lines a pull request adds or touches.
 - Existing code never blocks a change that did not write it.
-- A canary in the `operator` job feeds it a known piece of spaghetti and a forbidden import, so a loosened limit fails the build.
+- A canary runs once, in the `operator` job only, because the config is shared. It feeds the gate a known piece of spaghetti and a forbidden import, so a loosened limit fails the build.
 - `.claude/rules/go.md` owns the rules.
 
 The console's mocked-API browser smoke (`console-e2e`) gates the same way,

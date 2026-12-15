@@ -1,12 +1,13 @@
 ## Build / test
 
 ```sh
-# every module, discovered rather than listed:
+# every module, discovered rather than listed. The Go gate (go.md) judges
+# added lines only, against the same base CI uses:
+root=$PWD
 for m in $(.github/components.sh modules | jq -r '.[]'); do
-  (cd $m && go build ./... && go vet ./... && go test ./...)
+  (cd $m && go build ./... && go vet ./... && go test ./... \
+    && golangci-lint run --config "$root/.golangci.yml" --new-from-merge-base=origin/master ./...)
 done
-# the Go gate, on added lines only (go.md), one module at a time
-(cd platform/manager && golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/master ./...)
 cd platform/manager    # the operator
 # regen after editing api/v1alpha1/ (deepcopy + CRDs):
 go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.16.5 object paths=./api/...
