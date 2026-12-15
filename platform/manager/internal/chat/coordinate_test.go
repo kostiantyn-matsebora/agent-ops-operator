@@ -763,6 +763,252 @@ func TestInvokeMemberIgnoresAClosedMemberWithTheSameCorrelationID(t *testing.T) 
 	}
 }
 
+// member-workspace-sharing design D2 — resolveWorkspaceSharing, the owner
+// resolution createMember runs on every invoke. ONE HOP: a member that
+// shares its parent's own tree, since the parent is not itself sharing.
+func TestCreateMemberSharedOneHopMountsTheCallersOwnClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, _ := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceClaimName != "ws-root" {
+		t.Fatalf("a shared member must mount the owner's (here, the caller's own) claim, got %q", member.WorkspaceClaimName)
+	}
+	if member.WorkspaceOwnerID != "root-1" {
+		t.Fatalf("a one-hop share must record the caller as the owner, got %q", member.WorkspaceOwnerID)
+	}
+}
+
+// A chain of sharing members has ONE owner (design D2): a member of a
+// sharing member resolves to its PARENT's already-resolved owner, never to
+// its parent — flattened as it is built, no walk needed.
+func TestCreateMemberSharedChainFlattensToTheGrandparent(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "grandchild", Description: "a second hop of sharing",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-grandchild"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	grandparent := coordinatorRoot("root-1", "co-a")
+	grandparent.Spec.WorkspaceClaimName = "ws-grand"
+	// parent already shares the grandparent's tree — exactly what its own
+	// creation would have recorded, had this test run that invoke too.
+	parent := causedMember("member-1", grandparent.Name, "child")
+	parent.Spec.WorkspaceClaimName = "ws-grand"
+	parent.Spec.WorkspaceOwnerID = "root-1"
+	r, _ := coordFixture(t, co, grandparent, parent,
+		testCapability("cap-grandchild", "profile-grandchild"), testProfile("profile-grandchild"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, parent.Name), "grandchild", "go deeper")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceOwnerID != "root-1" {
+		t.Fatalf("a chain of sharing members must resolve to the GRANDPARENT, never the parent, got owner %q", member.WorkspaceOwnerID)
+	}
+	if member.WorkspaceClaimName != "ws-grand" {
+		t.Fatalf("the grandchild must mount the grandparent's claim, got %q", member.WorkspaceClaimName)
+	}
+}
+
+// The default, `workspace: own`, is unaffected by sharing: the member's own
+// capability's claim is mounted, and the caller's own claim (even when set)
+// is never consulted.
+func TestCreateMemberOwnEntryIgnoresTheCallersClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "reviewer", Description: "reads and comments, never edits",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-reviewer"},
+		// Workspace left at its default ("own") — the field under test.
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	reviewerCap := testCapability("cap-reviewer", "profile-reviewer")
+	reviewerCap.Spec.Persistence = &agentopsv1alpha1.PipelinePersistence{
+		Workspace: &agentopsv1alpha1.PersistenceBinding{ClaimName: "ws-own"},
+	}
+	r, _ := coordFixture(t, co, caller, reviewerCap, testProfile("profile-reviewer"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "reviewer", "look")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceOwnerID != "" {
+		t.Fatalf("an own entry must be its own owner, absent reading as itself, got %q", member.WorkspaceOwnerID)
+	}
+	if member.WorkspaceClaimName != "ws-own" {
+		t.Fatalf("an own entry must mount its OWN capability's claim, not the caller's, got %q", member.WorkspaceClaimName)
+	}
+}
+
+// member-workspace-sharing design D3, the invoke-time refusal: a `shared`
+// entry whose resolved owner has no workspace claim is refused naming the
+// entry, and creates no conversation. This is D3's second refusal point —
+// the Coordinator's own readiness (internal/controller.sharedWorkspaceProblems)
+// is the first and catches the common case before any slot is spent.
+func TestInvokeMemberRefusesSharedWhenTheOwnerHasNoWorkspaceClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// No WorkspaceClaimName on the caller: an ephemeral per-pod volume,
+	// which cannot be shared.
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it"); err == nil {
+		t.Fatal("want a refusal when the owner resolves no workspace claim")
+	} else if !strings.Contains(err.Error(), "agents[backend]") || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("the refusal must name the entry and the reason, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Name != caller.Name {
+			t.Fatalf("no conversation must be created for the refused invoke, found %s", conv.Name)
+		}
+	}
+}
+
+// The same refusal, reached through a NESTED Coordinator entry (D3: "This
+// covers an owner reached through a nested Coordinator") — the owner is
+// only known at invoke time here, since readiness checks the OUTER
+// Coordinator's own root, never the nested one the entry names.
+func TestInvokeMemberRefusesSharedNestedCoordinatorWhenOwnerHasNoClaim(t *testing.T) {
+	coB := testCoordinator("co-b")
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "nested", Description: "delegates to another coordinator, sharing the tree",
+		CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: "co-b"},
+		Workspace:      agentopsv1alpha1.WorkspaceShared,
+	}
+	coA := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// No WorkspaceClaimName on the caller: nothing for the nested member to share.
+	r, c := coordFixture(t, coA, coB, caller)
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "nested", "go"); err == nil {
+		t.Fatal("want a refusal when the shared owner resolves no workspace claim")
+	} else if !strings.Contains(err.Error(), "agents[nested]") {
+		t.Fatalf("the refusal must name the entry, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Spec.CoordinatorRef != nil && conv.Spec.CoordinatorRef.Name == "co-b" {
+			t.Fatalf("no conversation must be created for the refused nested member, found %s", conv.Name)
+		}
+	}
+}
+
+// resolveWorkspaceSharing's owner lookup (design D2) can itself fail: a
+// caller recording a WorkspaceOwnerID that no live conversation carries
+// (the owner's record vanished, or the id is simply wrong) must refuse the
+// invoke naming the entry and wrapping the lookup failure, not create a
+// member against an owner it never actually read.
+func TestInvokeMemberRefusesSharedWhenTheOwnerCannotBeFetched(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// A recorded owner id that resolves to no live conversation — ownerID !=
+	// caller.ID, so resolveWorkspaceSharing must call conversationByID and
+	// get state.ErrNotFound back.
+	caller.Spec.WorkspaceOwnerID = "ghost-owner-id"
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it"); err == nil {
+		t.Fatal("want a refusal when the recorded owner cannot be fetched")
+	} else if !strings.Contains(err.Error(), "agents[backend]") || !strings.Contains(err.Error(), "resolve owner") {
+		t.Fatalf("the refusal must name the entry and the resolve-owner step, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Name != caller.Name {
+			t.Fatalf("no conversation must be created for the refused invoke, found %s", conv.Name)
+		}
+	}
+}
+
+// member-workspace-sharing / coordinator-model D10: refs are snapshotted at
+// creation, never re-resolved. An attach to a live member must keep its
+// recorded WorkspaceOwnerID/RepoContext even after the Coordinator's own
+// entry is edited — createMember runs ONCE, at creation, and an attach never
+// calls it again.
+func TestInvokeMemberAttachKeepsRecordedWorkspaceSharingAfterTheEntryChanges(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		RepoContext:   agentopsv1alpha1.RepoContextOmit,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "first task")
+	if err != nil {
+		t.Fatalf("first invoke: %v", err)
+	}
+	firstMember := recOf(t, r.Conversations, first.Member)
+	if firstMember.WorkspaceOwnerID == "" || firstMember.RepoContext != agentopsv1alpha1.RepoContextOmit {
+		t.Fatalf("the member must snapshot sharing and repoContext at creation, got %+v", firstMember)
+	}
+
+	// The Coordinator's own entry is re-wired to own/load AFTER the member
+	// exists (member-workspace-sharing: "The owner SHALL NOT be resolved
+	// again... A later edit... SHALL NOT move an existing member").
+	var gotCo agentopsv1alpha1.Coordinator
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "co-a"}, &gotCo); err != nil {
+		t.Fatal(err)
+	}
+	gotCo.Spec.Agents[0].Workspace = agentopsv1alpha1.WorkspaceOwn
+	gotCo.Spec.Agents[0].RepoContext = agentopsv1alpha1.RepoContextLoad
+	if err := c.Update(context.Background(), &gotCo); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "second task")
+	if err != nil {
+		t.Fatalf("second invoke: %v", err)
+	}
+	if second.Member != first.Member {
+		t.Fatalf("the second invoke must attach to the SAME live member, got %s vs %s", second.Member, first.Member)
+	}
+	secondMember := recOf(t, r.Conversations, second.Member)
+	if secondMember.WorkspaceOwnerID != firstMember.WorkspaceOwnerID || secondMember.WorkspaceClaimName != firstMember.WorkspaceClaimName {
+		t.Fatalf("an attach must never re-resolve workspace sharing, got %+v, want it unchanged from %+v", secondMember, firstMember)
+	}
+	if secondMember.RepoContext != agentopsv1alpha1.RepoContextOmit {
+		t.Fatalf("an attach must keep the member's own recorded repoContext, got %q", secondMember.RepoContext)
+	}
+}
+
 func TestInvokeMemberFailsWhenTheCapabilityIsMissing(t *testing.T) {
 	entry := agentopsv1alpha1.CoordinatorAgentEntry{
 		Name: "worker", Description: "does the work",

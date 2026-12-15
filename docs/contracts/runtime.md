@@ -80,6 +80,7 @@ Long-polls for this conversation's next work unit.
 | `toolsMode` | `string` |  | "merge" or "overwrite", directing how `allowedTools` composes with the agent definition's own declared tools. |
 | `maxTurns` | `integer` |  | The profile's turn budget for this run, when set. |
 | `turnLimit` | `integer` |  | A HARD ceiling on the model turns of this run, set only when the manager imposes one (a coordinator's `limits.maxMemberTurns`). |
+| `repoContext` | `string` |  | "omit" when the conversation's wiring asks the runtime to load none of the repository context (member-repo-context). |
 
 <!-- /generated -->
 

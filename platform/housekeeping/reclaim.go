@@ -91,8 +91,15 @@ func (r Report) String() string {
 	return s
 }
 
-// ReclaimWorkspaces removes <root>/<id> directories with no Conversation of
-// that ID.
+// ReclaimWorkspaces removes <root>/<id> directories with no Conversation
+// that carries that ID, OR records it as its workspace owner.
+//
+// A SHARED DIRECTORY STAYS LIVE WHILE ANY MEMBER MOUNTS IT
+// (member-shared-workspace, design D8). An owner's directory is mounted by
+// every conversation that shares it, so deleting the owner's own object
+// must not orphan a sharing member's tree — liveIDs folds both a
+// conversation's own ID and every OwnerID any conversation records into one
+// set, so the membership check below needs no second pass.
 //
 // NAMED FOR THE ID, NOT THE NAME (conversation-identity Decision 1/7): a
 // runtime pod's workspace subPath is the conversation's own backend-minted
@@ -173,12 +180,19 @@ func conversationDirs(entries []os.DirEntry) []string {
 	return dirs
 }
 
-// liveIDs is the set of IDs of every listed conversation.
+// liveIDs is the set of directory IDs kept alive by the listing: a
+// conversation's own ID (it owns that directory), and every OwnerID a
+// conversation records (member-shared-workspace, design D8 — a sharing
+// member keeps its owner's directory alive, even an owner deleted out from
+// under it, for as long as any such member exists, in any phase).
 func liveIDs(convs []Conversation) map[string]bool {
 	live := make(map[string]bool, len(convs))
 	for _, c := range convs {
 		if c.ID != "" {
 			live[c.ID] = true
+		}
+		if c.OwnerID != "" {
+			live[c.OwnerID] = true
 		}
 	}
 	return live

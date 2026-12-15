@@ -36,27 +36,36 @@ func NewState(baseURL, token string) *State {
 
 // Conversation is the slice of a Conversation this job reads. Deliberately
 // tiny: a name (display only now — see ReclaimWorkspaces), the ID a
-// workspace directory is actually named for, and the context handle that
-// keeps a transcript referenced.
+// workspace directory is actually named for, the context handle that keeps
+// a transcript referenced, and the owner this conversation's own workspace
+// mounts when it shares one (member-shared-workspace, design D8).
 //
 // NOTE the absence of a phase field, and keep it absent. See ListConversations.
 type Conversation struct {
 	Name      string
 	ID        string
 	ContextID string
+	// OwnerID is the resolved `spec.workspaceOwnerID` this conversation's
+	// workspace mounts — the conversation ID whose directory this one
+	// shares, never its own. Empty when this conversation owns its own
+	// workspace, i.e. isn't sharing.
+	OwnerID string
 }
 
 // stateConversationsEnvelope is the wire shape of GET /state/conversations:
 // {"revision", "items": [record]} — see design D-5. Only the fields this job
-// reads are decoded; the rest of each record (spec, the run history) is
+// reads are decoded; the rest of each record (status run history) is
 // ignored. `id` is the manager's own backend-minted system identity
 // (conversation-identity Decision 1/7) — a runtime pod's workspace subPath
 // is named for it, not for `name`, since a name can be reused across two
 // different lives of a conversation and the ID never is.
 type stateConversationsEnvelope struct {
 	Items []struct {
-		Name   string `json:"name"`
-		ID     string `json:"id"`
+		Name string `json:"name"`
+		ID   string `json:"id"`
+		Spec struct {
+			WorkspaceOwnerID string `json:"workspaceOwnerID"`
+		} `json:"spec"`
 		Status struct {
 			RuntimeContextID string `json:"runtimeContextId"`
 			SessionID        string `json:"sessionId"`
@@ -100,7 +109,7 @@ func (s *State) ListConversations(ctx context.Context) ([]Conversation, error) {
 		if id == "" {
 			id = it.Status.SessionID
 		}
-		out = append(out, Conversation{Name: it.Name, ID: it.ID, ContextID: id})
+		out = append(out, Conversation{Name: it.Name, ID: it.ID, ContextID: id, OwnerID: it.Spec.WorkspaceOwnerID})
 	}
 	return out, nil
 }

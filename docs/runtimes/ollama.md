@@ -167,6 +167,14 @@ on pod-local storage and the durable volume holds a snapshot.
 window, the oldest exchanges are left out of the request and the log says how
 many. The transcript itself keeps everything.
 
+## A Coordinator member with no repository context
+
+This runtime builds its prompt from the system prompt and the task alone —
+it never reads CLAUDE.md, rules, skills, commands or settings from the
+checkout, for any unit. A Coordinator entry marked `repoContext: omit`
+([Coordinate agents]({{ '/guides/coordinate-agents/' | relative_url }}))
+changes nothing here.
+
 ## What it costs
 
 | Fact | Consequence |

@@ -65,6 +65,11 @@ Everything else here is a `helm upgrade` away.
 **Turning context off is a supported configuration.** Conversations then answer
 each message fresh and say so, and nothing else needs changing to match.
 
+**A `workspace: shared` Coordinator entry needs the workspace claim on
+`ReadWriteMany`.** See [Installation](https://kostiantyn-matsebora.github.io/agent-ops-operator/installation/#storage)
+for the access-mode decision, and [Coordinate agents](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/#share-a-workspace)
+for the field itself.
+
 ### Pointing a volume at storage the chart did not create
 
 **Both volumes accept all three forms:**

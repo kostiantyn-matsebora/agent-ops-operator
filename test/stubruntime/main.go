@@ -26,17 +26,19 @@
 //	                how long it held — the window a lane needs to act on a run while it is
 //	                still running
 //	wiring          succeed; result names the wiring this unit actually carried — the
-//	                composed allowedTools/toolsMode/agentFile wire fields (dispatch.WorkUnit),
-//	                the WORKSPACE/START_DIR env vars this pod actually started with (set by
-//	                workspace-sync's init container, multi-repo-workspace — never cloned or
-//	                resolved by this stub), and the MCP server keys found in the file
-//	                MCP_CONFIG names, i.e. what the pod actually mounts. A scoped shell
+//	                composed allowedTools/toolsMode/agentFile/repoContext wire fields
+//	                (dispatch.WorkUnit), the WORKSPACE/START_DIR env vars this pod actually
+//	                started with (set by workspace-sync's init container, multi-repo-workspace
+//	                — never cloned or resolved by this stub), and the MCP server keys found in
+//	                the file MCP_CONFIG names, i.e. what the pod actually mounts. A scoped shell
 //	                pattern ("Bash(...)") is logged as a narrowing. This mirrors, rather than
 //	                replicates, runtimes/pi's own vocabulary.js: the per-tool mapping and real
 //	                MCP reachability are pinned at the unit and conformance tiers already
 //	                (runtimes/pi's own tests, platform/manager/test/conformance/runtimepi_test.go);
 //	                this directive proves only that the WIRING the manager composed reaches
-//	                the pod — the one fact only a real cluster can show.
+//	                the pod — the one fact only a real cluster can show. repoContext is the
+//	                same: the vendor-side suppression (member-shared-workspace, RT-5) is pinned
+//	                at each runtime's own unit tier, never re-proven here.
 //	write <path> <content>
 //	                succeed; writes content (everything after the first space) to
 //	                path, relative to WORKSPACE — multi-repo-workspace's own
@@ -98,6 +100,15 @@ type unit struct {
 	// field this stub has never read (multi-repo-workspace). Decoded only so
 	// the `wiring` directive can echo it back.
 	AgentFile string `json:"agentFile,omitempty"`
+	// RepoContext carries dispatch.WorkUnit's own field (member-shared-workspace):
+	// "omit" when the conversation's wiring asks the runtime to load none of
+	// the repository context, absent otherwise (reads as "load"). This stub
+	// never loads repository context either way — it has none to load — so
+	// decoding it is only so the `wiring` directive can echo back what the
+	// MANAGER actually composed onto this unit, which is the one fact only a
+	// real cluster can show; the vendor-side suppression itself is pinned at
+	// each runtime's own unit tier.
+	RepoContext string `json:"repoContext,omitempty"`
 }
 
 type report struct {
@@ -343,7 +354,7 @@ func keep(convo, runID, handle string) string {
 func wiringReport(u unit) string {
 	return "wiring allowedTools=[" + u.AllowedTools + "] toolsMode=[" + u.ToolsMode + "] agentFile=[" + u.AgentFile +
 		"] workspace=[" + os.Getenv("WORKSPACE") + "] startDir=[" + os.Getenv("START_DIR") +
-		"] mcp=[" + strings.Join(mcpServerKeys(), ",") + "]"
+		"] mcp=[" + strings.Join(mcpServerKeys(), ",") + "] repoContext=[" + u.RepoContext + "]"
 }
 
 // mcpServerKeys reads the file MCP_CONFIG names (the manager's own compiled

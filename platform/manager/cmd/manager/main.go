@@ -320,10 +320,7 @@ func main() {
 	// one consumer.Pool per Registry-registered in-process channel type —
 	// on EVERY replica, never gated on leader election, the same posture
 	// the "conv" pool below already has.
-	if err := mgr.Add(manager.RunnableFunc(ops.Run)); err != nil {
-		setupLog.Error(err, "channel op queue")
-		os.Exit(1)
-	}
+	exitOnSetupError("channel op queue", mgr.Add(manager.RunnableFunc(ops.Run)))
 
 	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
 	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
@@ -414,14 +411,6 @@ func main() {
 	// channels, nothing to route.
 	exitOnSetupError("agentcapability controller", (&controller.AgentCapabilityReconciler{
 		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr))
-
-	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
-	// It originates no conversation itself — that lands with the `invoke`
-	// surface in a later phase of coordinated-agents (design D-B onward).
-	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
-		Client:   mgr.GetClient(),
-		IconSync: iconSync,
 	}).SetupWithManager(mgr))
 
 	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
@@ -565,6 +554,21 @@ func main() {
 		setupLog.Error(err, "conversation controller")
 		os.Exit(1)
 	}
+
+	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
+	// It originates no conversation itself — that lands with the `invoke`
+	// surface in a later phase of coordinated-agents (design D-B onward).
+	// Built here, after reconciler.Runtime exists, so it can answer the
+	// SAME bootstrap-config question SnapshotFor resolves a member's claim
+	// against (member-workspace-sharing design D3: a `shared` entry needs
+	// its own root to resolve a workspace claim) — the one copy router.Runtime
+	// above already reuses rather than building its own.
+	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
+		Client:   mgr.GetClient(),
+		Runtime:  reconciler.Runtime,
+		IconSync: iconSync,
+	}).SetupWithManager(mgr))
+
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
 	if backend == backendNats {
@@ -664,10 +668,7 @@ func main() {
 		// Handler.
 		Bus: bus,
 	}
-	if err := mgr.Add(api); err != nil {
-		setupLog.Error(err, "http api")
-		os.Exit(1)
-	}
+	exitOnSetupError("http api", mgr.Add(api))
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
@@ -684,10 +685,7 @@ func main() {
 		setupLog.Error(err, "conv task consumer")
 		os.Exit(1)
 	}
-	if err := mgr.Add(manager.RunnableFunc(convPool.Run)); err != nil {
-		setupLog.Error(err, "conv task consumer")
-		os.Exit(1)
-	}
+	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same

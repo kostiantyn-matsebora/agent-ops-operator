@@ -41,7 +41,51 @@ type CoordinatorAgentEntry struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=2048
 	Description string `json:"description"`
+	// Workspace declares whether this entry's member gets its OWN workspace
+	// directory (`own`, the default) or mounts its workspace OWNER's claim and
+	// `subPath` instead of resolving its own (`shared`). The owner is found by
+	// following `causedBy` to the first ancestor that does not itself share
+	// (member-workspace-sharing).
+	//
+	// Silence grants nothing: an absent field, a Coordinator-level setting and
+	// two members resolving the same claim never make a member share a tree —
+	// only this field on THIS entry does.
+	// +kubebuilder:validation:Enum=own;shared
+	// +kubebuilder:default=own
+	// +optional
+	Workspace string `json:"workspace,omitempty"`
+	// RepoContext declares whether this entry's member loads the checkout's
+	// repository context (`load`, the default) or none of it (`omit`).
+	//
+	// Repository context is every instruction file, rule, skill, command,
+	// hook and setting the checkout carries, and every agent definition
+	// except the one `agent`/`agentFile` names for this member — defined once
+	// in member-repo-context. With `omit`, the member still receives its own
+	// capability's prompt and resolved agent definition.
+	// +kubebuilder:validation:Enum=load;omit
+	// +kubebuilder:default=load
+	// +optional
+	RepoContext string `json:"repoContext,omitempty"`
 }
+
+// Workspace-sharing modes for CoordinatorAgentEntry.Workspace.
+const (
+	// WorkspaceOwn resolves the member's own workspace claim and subPath, as
+	// every conversation does without this field.
+	WorkspaceOwn = "own"
+	// WorkspaceShared mounts the workspace owner's claim and subPath instead
+	// of resolving the member's own.
+	WorkspaceShared = "shared"
+)
+
+// Repository-context modes for CoordinatorAgentEntry.RepoContext.
+const (
+	// RepoContextLoad loads the checkout's repository context, as today.
+	RepoContextLoad = "load"
+	// RepoContextOmit loads none of the checkout's repository context into
+	// this member's run.
+	RepoContextOmit = "omit"
+)
 
 // CoordinatorLimits bounds ONE Coordinator's own conversation tree, evaluated
 // per level: a member that is itself a Coordinator's root enforces its OWN

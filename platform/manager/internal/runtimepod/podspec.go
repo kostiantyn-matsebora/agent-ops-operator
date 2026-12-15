@@ -424,7 +424,20 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		volumes = append(volumes, corev1.Volume{Name: "workspace", VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.WorkspacePVC},
 		}})
+		// subPath names WHOSE tree this mount reaches, so a sharing member
+		// (member-shared-workspace design D2/D3) mounts the OWNER's subPath
+		// instead of its own — the whole point of sharing is landing on the
+		// same directory the owner already populated. WorkspaceOwnerID is
+		// resolved ONCE, at creation (chat.createMember), exactly like
+		// WorkspaceClaimName itself; it is never re-resolved here, so a later
+		// edit to the causedBy chain cannot re-wire a running member onto a
+		// different tree. Empty — every conversation that owns its own
+		// workspace, which includes every conversation that predates this
+		// field — keeps today's behaviour: its own ID.
 		workspaceMount.SubPath = conv.ID
+		if conv.WorkspaceOwnerID != "" {
+			workspaceMount.SubPath = conv.WorkspaceOwnerID
+		}
 	} else {
 		volumes = append(volumes, corev1.Volume{Name: "workspace",
 			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
@@ -486,7 +499,16 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	// calls a half-upgraded install unsupported), but an unconfigured image
 	// must build TODAY'S pod rather than one the API server refuses outright
 	// for an empty container image.
-	if len(conv.Repositories) > 0 && cfg.WorkspaceSyncImage != "" {
+	//
+	// A SHARING MEMBER gets none of this regardless of what its own
+	// capability's repositories would otherwise have produced
+	// (member-shared-workspace design D4): the owner has already run at
+	// least one unit, so its tree is populated before any member exists, and
+	// re-running the clone here would either touch a tree D6
+	// (multi-repo-workspace) says is never touched again, or — worse — pull
+	// in a different repository list and a different credential than the
+	// tree the member is about to mount.
+	if len(conv.Repositories) > 0 && cfg.WorkspaceSyncImage != "" && conv.WorkspaceOwnerID == "" {
 		initContainers = append(initContainers, workspaceSyncContainer(conv, cfg, workspaceMount))
 	}
 	// ORDER MATTERS and is the fail-closed property: the redirect is installed

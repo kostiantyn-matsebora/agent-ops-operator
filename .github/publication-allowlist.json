@@ -153,6 +153,7 @@
       "*.victoriametrics.com",
       "kubebuilder.io",
       "*.kubebuilder.io",
+      "rancher.io",
       "argoproj.github.io",
       "_comment: TOOLCHAIN, VENDOR AND STANDARDS HOSTS this repository legitimately names.",
       "golang.org",

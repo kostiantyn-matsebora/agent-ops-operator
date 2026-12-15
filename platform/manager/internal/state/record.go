@@ -320,6 +320,8 @@ type ConversationRecord struct {
 	ServiceAccountName    string
 	ContextClaimName      string
 	WorkspaceClaimName    string
+	WorkspaceOwnerID      string
+	RepoContext           string
 	Repositories          []RepositoryEntry
 	AgentFile             *AgentFileRef
 	WorkingDir            string

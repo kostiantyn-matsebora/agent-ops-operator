@@ -41,6 +41,14 @@ type WorkUnit struct {
 	AllowedTools string `json:"allowedTools,omitempty"`
 	ToolsMode    string `json:"toolsMode,omitempty"`
 	MaxTurns     int32  `json:"maxTurns,omitempty"`
+	// RepoContext mirrors internal/dispatch.WorkUnit's own field (member-shared-workspace,
+	// runtime-contract RT-5/RT-5.1): sent only for "omit", absent for "load"/unset, the
+	// same convention ToolsMode's absent-means-merge already uses. This runtime has no
+	// path that loads repository context (CLAUDE.md, rules, skills, commands, hooks,
+	// settings) in the first place -- see repocontext_test.go -- so the field is read
+	// nowhere else; it exists on this struct only so a test can construct a unit
+	// carrying it.
+	RepoContext string `json:"repoContext,omitempty"`
 }
 
 // ContextID reads the handle under its current name, falling back to the

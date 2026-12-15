@@ -200,7 +200,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]"
+		want := "[stub] wiring allowedTools=[Read,Grep,Glob] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -217,7 +217,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		if !ok || r.Status != "succeeded" {
 			t.Fatalf("wiring: %+v", r)
 		}
-		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta]"
+		want := "[stub] wiring allowedTools=[Bash(kubectl:*)] toolsMode=[overwrite] agentFile=[] workspace=[] startDir=[] mcp=[alpha,zeta] repoContext=[]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
@@ -238,7 +238,7 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {
 		t.Setenv("MCP_CONFIG", t.TempDir()+"/absent.json")
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "wiring"}})
-		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[]" {
+		if !ok || r.Status != "succeeded" || r.Result != "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[]" {
 			t.Fatalf("wiring with an absent MCP_CONFIG: %+v", r)
 		}
 	})
@@ -251,7 +251,21 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 			t.Fatalf("wiring: %+v", r)
 		}
 		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[/workspace/infra/agents/ops.md] " +
-			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[]"
+			"workspace=[/workspace] startDir=[/workspace/services/api] mcp=[] repoContext=[]"
+		if r.Result != want {
+			t.Fatalf("wiring result: got %q want %q", r.Result, want)
+		}
+	})
+	// member-shared-workspace, task 10.3: repoContext rides the unit exactly as
+	// allowedTools/toolsMode/agentFile do — decoded and echoed back verbatim,
+	// never interpreted (this stub loads no repository context either way).
+	t.Run("repoContext omit is echoed verbatim", func(t *testing.T) {
+		r, ok := perform(unit{RunID: "r", Convo: "c", RepoContext: "omit",
+			PromptVars: map[string]string{"USER_TASK": "wiring"}})
+		if !ok || r.Status != "succeeded" {
+			t.Fatalf("wiring: %+v", r)
+		}
+		want := "[stub] wiring allowedTools=[] toolsMode=[] agentFile=[] workspace=[] startDir=[] mcp=[] repoContext=[omit]"
 		if r.Result != want {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}

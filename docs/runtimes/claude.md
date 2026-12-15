@@ -123,6 +123,17 @@ successful-looking run answered from whatever the session already held.
   arguments is trying something.
 - Set the limit to `0` to disable the breaker without disabling the counting.
 
+## A Coordinator member with no repository context
+
+A Coordinator entry marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) tells this runtime to pass
+`settingSources: []` to the Agent SDK for that unit, instead of leaving it
+unset. The session then loads none of the checkout's CLAUDE.md, rules,
+skills, commands or settings.
+
+The member still gets its own named agent definition and its declared
+tools — narrowing the context never narrows who the member is.
+
 ## Deriving your own image
 
 What an agent may REACH is wiring, so adding tooling to an image never grants

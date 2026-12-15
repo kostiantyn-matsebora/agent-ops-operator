@@ -39,6 +39,51 @@ test('on approves the workspace in the agent dir and returns the package path', 
   assert.ok(fs.existsSync(path.join(piCodeDir(), 'package.json')));
 });
 
+// task 5.3: PI_CODE_ENABLED is a ceiling over a unit's `repoContext` — the
+// chart-wide env and the per-unit field each independently can turn
+// pi-code off, and only "both say on" turns it on. `runtime.js`'s call
+// site folds `repoContext: 'omit'` into the `env` this function reads
+// (`PI_CODE_ENABLED: 'false'`), which is what `withRepoContext` mimics here.
+function withRepoContext(envEnabled, repoContext) {
+  const env = { PI_CODE_ENABLED: envEnabled ? 'true' : 'false' };
+  return repoContext === 'omit' ? { ...env, PI_CODE_ENABLED: 'false' } : env;
+}
+
+function loadWith(env) {
+  const calls = [];
+  const sdk = { ProjectTrustStore: class { set() { calls.push('set'); } } };
+  const opts = loaderOptions(sdk, { agentDir: '/a', workspace: '/w', env });
+  return { opts, calls };
+}
+
+test('env on, unit load (or absent): pi-code loads, as today', () => {
+  for (const repoContext of ['load', undefined]) {
+    const { opts, calls } = loadWith(withRepoContext(true, repoContext));
+    assert.deepStrictEqual(opts, { additionalExtensionPaths: [piCodeDir()] }, `repoContext ${repoContext}`);
+    assert.deepStrictEqual(calls, ['set'], `repoContext ${repoContext}: workspace approved`);
+  }
+});
+
+test('env on, unit omit: pi-code does not load, and the workspace is never approved', () => {
+  const { opts, calls } = loadWith(withRepoContext(true, 'omit'));
+  assert.deepStrictEqual(opts, {});
+  assert.deepStrictEqual(calls, [], 'approveWorkspace/ProjectTrustStore.set must not run when omitted');
+});
+
+test('env off, unit load (or absent): pi-code does not load, as today — the env is a ceiling, not a floor', () => {
+  for (const repoContext of ['load', undefined]) {
+    const { opts, calls } = loadWith(withRepoContext(false, repoContext));
+    assert.deepStrictEqual(opts, {}, `repoContext ${repoContext}`);
+    assert.deepStrictEqual(calls, [], `repoContext ${repoContext}: no approval recorded`);
+  }
+});
+
+test('env off, unit omit: pi-code does not load — both independently say off', () => {
+  const { opts, calls } = loadWith(withRepoContext(false, 'omit'));
+  assert.deepStrictEqual(opts, {});
+  assert.deepStrictEqual(calls, []);
+});
+
 // The real SDK loads the real package: no load error, and the Claude-compat
 // surface is registered. Skipped, with its reason, when the SDK is absent.
 test('the real package loads through the SDK without a load error', async (t) => {
