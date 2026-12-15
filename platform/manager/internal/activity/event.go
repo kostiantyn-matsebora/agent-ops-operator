@@ -108,6 +108,18 @@ const (
 	// requirement that Failed is as loud as the unwired drop. Only the
 	// consumer and housekeeping (internal/controller) produce it.
 	KindSignalFailed = "signal.failed" // signal-source -> nothing
+
+	// Command hops (channel-output-only design D-c): one per /command/*
+	// verb, emitted only once its task's Actor is set — a typed chat
+	// /close, the idle timer and the budget edge all leave Actor empty, so
+	// they never produce these. From is always the manager itself: the
+	// caller is an operator application holding the command credential,
+	// never a graph node this install already draws.
+	KindCommandClose        = "command.close"         // manager -> conversation
+	KindCommandReopen       = "command.reopen"        // manager -> conversation
+	KindCommandDelete       = "command.delete"        // manager -> conversation
+	KindCommandResetContext = "command.reset-context" // manager -> conversation
+	KindCommandRead         = "command.read"          // manager -> conversation
 )
 
 // Context checkpoint codes — BOUNDED, so they are safe as metric labels.

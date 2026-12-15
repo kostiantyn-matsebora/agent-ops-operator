@@ -97,6 +97,14 @@ type Payload struct {
 	ThreadID *string `json:"threadId,omitempty"`
 	Text     string  `json:"text,omitempty"`
 	Sender   string  `json:"sender,omitempty"`
+
+	// Actor is the /command/* caller's own attribution (channel-output-only
+	// design D-c): the task record's own copy of who asked for this verb.
+	// Every OTHER producer — a typed chat /close, the idle timer, a budget
+	// edge — leaves it empty, since only the command surface knows a caller
+	// to attribute. NEVER written onto the Conversation record itself; this
+	// Payload, kept on the task, is its one durable home.
+	Actor string `json:"actor,omitempty"`
 }
 
 // Encode marshals p for commandbus.SubmitRequest.Payload. Never fails — a

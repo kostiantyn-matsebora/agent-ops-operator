@@ -27,8 +27,10 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
@@ -36,6 +38,26 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
+
+// emitCommandActivity records a /command/* verb's attribution (design D-c of
+// channel-output-only): the activity event the command emits, and the log
+// line beside it. A no-op when actor is empty — every OTHER producer of a
+// "conv" task (a typed chat /close, the idle timer, a budget edge) leaves
+// Payload.Actor unset, and this is the one place that distinction matters,
+// since those must stay exactly as silent here as they always have been.
+func (s *Server) emitCommandActivity(ctx context.Context, kind, conversation, actor string) {
+	if actor == "" {
+		return
+	}
+	s.Activity.Emit(activity.Event{
+		Kind:         kind,
+		From:         activity.Node(activity.NodeManager, activity.NodeManager),
+		To:           activity.Node(activity.NodeConversation, conversation),
+		Conversation: conversation,
+		Data:         map[string]string{"actor": actor},
+	})
+	log.FromContext(ctx).Info("command applied", "kind", kind, "conversation", conversation, "actor", actor)
+}
 
 // HandleConvTask decodes task.Payload (convtask.Decode) and dispatches on
 // its Verb. An unreadable payload or an unknown verb is
@@ -126,7 +148,11 @@ func (s *Server) taskClose(ctx context.Context, p *convtask.Payload) error {
 	case convtask.CloseBudgetExceeded:
 		return codeForRouterErr(s.Router.EscalateBudgetExceeded(ctx, conv, p.Reason))
 	default: // convtask.CloseManual, and the empty default — a plain human close.
-		return codeForRouterErr(s.Router.CloseConversation(ctx, conv))
+		if err := s.Router.CloseConversation(ctx, conv); err != nil {
+			return codeForRouterErr(err)
+		}
+		s.emitCommandActivity(ctx, activity.KindCommandClose, conv.Name, p.Actor)
+		return nil
 	}
 }
 
@@ -154,6 +180,7 @@ func (s *Server) taskReopen(ctx context.Context, p *convtask.Payload) error {
 		}
 		return consumer.WithCode(commandbus.CodePreconditionFailed, err)
 	}
+	s.emitCommandActivity(ctx, activity.KindCommandReopen, conv.Name, p.Actor)
 	return nil
 }
 
@@ -166,11 +193,16 @@ func (s *Server) taskDelete(ctx context.Context, p *convtask.Payload) error {
 	if s.Router != nil {
 		// Leaves first, re-listed at run time: a member opened or created since
 		// accept is removed before its parent, never orphaned.
-		return s.Router.DeleteTree(ctx, p.Conversation)
+		if err := s.Router.DeleteTree(ctx, p.Conversation); err != nil {
+			return err
+		}
+		s.emitCommandActivity(ctx, activity.KindCommandDelete, p.Conversation, p.Actor)
+		return nil
 	}
 	if err := s.Conversations.Delete(ctx, state.Key(p.Conversation)); err != nil && !errors.Is(err, state.ErrNotFound) {
 		return err // unparsed: Fail's own ParseErrorCode falls back to internal, retried
 	}
+	s.emitCommandActivity(ctx, activity.KindCommandDelete, p.Conversation, p.Actor)
 	return nil
 }
 
@@ -180,7 +212,10 @@ func (s *Server) taskResetContext(ctx context.Context, p *convtask.Payload) erro
 		return codeForRouterErr(err)
 	}
 	if conv.ContextID() == "" {
-		return nil // nothing to clear — the same "cleared: false" success contextreset.go reported inline
+		// nothing to clear — the same "cleared: false" success contextreset.go
+		// reported inline. Still a performed command: its actor is recorded.
+		s.emitCommandActivity(ctx, activity.KindCommandResetContext, conv.Name, p.Actor)
+		return nil
 	}
 	if err := state.Patch(ctx, s.Conversations, conv, func(c *state.ConversationRecord) {
 		c.RuntimeContextID = ""
@@ -196,6 +231,7 @@ func (s *Server) taskResetContext(ctx context.Context, p *convtask.Payload) erro
 		return codeForRouterErr(err)
 	}
 	s.announceContextReset(ctx, conv)
+	s.emitCommandActivity(ctx, activity.KindCommandResetContext, conv.Name, p.Actor)
 	return nil
 }
 

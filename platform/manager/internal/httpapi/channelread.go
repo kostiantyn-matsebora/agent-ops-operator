@@ -181,7 +181,9 @@ func (s *Server) handleChannelRead(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for _, name := range order {
-		s.markThreadRead(ctx, name, ch.Name, groups[name], results)
+		s.markThreadRead(ctx, name, ch.Name, groups[name], func(i int, outcome, reason string) {
+			results[i].Outcome, results[i].Reason = outcome, reason
+		})
 	}
 	marked, skipped, failed := 0, 0, 0
 	for _, res := range results {
@@ -199,19 +201,23 @@ func (s *Server) handleChannelRead(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// markThreadRead moves one binding's watermarks forward, or reports why they did
-// not, writing the outcome into results at each target's request positions.
+// markThreadRead moves one binding's watermarks forward, or reports why they
+// did not, reporting the outcome through setOutcome at each target's request
+// positions. setOutcome is a callback rather than a concrete results slice so
+// this one implementation serves both /channel/read's readOutcome and
+// /command/conversations/read's own commandReadOutcome (channel-output-only)
+// — two wire shapes over the identical READ-1 to READ-6 rules.
 //
 // The monotonic check is made against a STRONG read inside the retry loop, not
 // against the listing: a batch resolved a moment ago must not overwrite a
 // watermark another reporter advanced in between. It compares against the
 // READER's own watermark, so one reader's report is never skipped because
 // another reader is further ahead.
-func (s *Server) markThreadRead(ctx context.Context, name, channel string, targets []*readTarget, results []readOutcome) {
+func (s *Server) markThreadRead(ctx context.Context, name, channel string, targets []*readTarget, setOutcome func(i int, outcome, reason string)) {
 	fail := func(reason string) {
 		for _, t := range targets {
 			for _, i := range t.results {
-				results[i].Outcome, results[i].Reason = readFailed, reason
+				setOutcome(i, readFailed, reason)
 			}
 		}
 	}
@@ -235,7 +241,7 @@ func (s *Server) markThreadRead(ctx context.Context, name, channel string, targe
 				if cur := t.Watermark(target.reader); cur != nil {
 					if curTime, ok := state.ParseWatermark(*cur); ok && !target.at.After(curTime) {
 						for _, i := range target.results {
-							results[i].Outcome, results[i].Reason = readSkipped, "the watermark would not advance"
+							setOutcome(i, readSkipped, "the watermark would not advance")
 						}
 						continue
 					}
@@ -270,7 +276,7 @@ func (s *Server) markThreadRead(ctx context.Context, name, channel string, targe
 	// another reporter advanced in between.
 	for target := range pending {
 		for _, i := range target.results {
-			results[i].Outcome, results[i].Reason = readMarked, ""
+			setOutcome(i, readMarked, "")
 		}
 	}
 }

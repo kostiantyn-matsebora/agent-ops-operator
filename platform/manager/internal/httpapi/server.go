@@ -40,6 +40,19 @@
 // conformant and its threads simply carry no watermark. The manager owns the
 // write — the adapter reports how far a thread has been seen and issues no
 // Kubernetes write of its own.
+//
+// plus the conversation-commands surface (command.go; design D-a/D-b),
+// guarded by commandAuth, its own fourth credential — reach is the
+// credential alone, never a channel binding:
+//
+//	POST /command/conversations/{name}/close          202, accepted
+//	POST /command/conversations/{name}/reopen         202, accepted
+//	POST /command/conversations/{name}/delete         202, accepted
+//	POST /command/conversations/{name}/reset-context  202, accepted
+//	POST /command/conversations/read                  200, per-entry outcomes
+//
+// Every command body carries "actor" (required) and MAY carry
+// "conversationId" (refused 409 when stale).
 package httpapi
 
 import (
@@ -139,6 +152,17 @@ type Server struct {
 	// still open the surface.
 	StateReadToken string
 
+	// CommandToken guards /command/* (conversation-commands design D-a): the
+	// FOURTH credential, its own env var COMMAND_TOKEN, read by
+	// cmd/manager/main.go only and never from a Secret. Deliberately
+	// isolated from AdapterToken, ControlPlaneToken and StateReadToken — a
+	// command caller (an operator application, the console) is bounded by
+	// this credential ALONE, never by a channel binding, so it must never
+	// collapse into one of the other three. Empty disables the surface
+	// (503), the same unconfigured-is-unauthorized rule every other
+	// credential here follows.
+	CommandToken string
+
 	// Activity is the per-hop telemetry log served by /activity*. A nil log is
 	// inert, so every emission site can call it unguarded.
 	Activity *activity.Log
@@ -224,6 +248,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /channel/state/{channel}/{key}", s.adapterAuth(s.handleStatePut))
 	mux.HandleFunc("POST /channel/channels/{name}/status", s.adapterAuth(s.handleChannelStatus))
 	mux.HandleFunc("POST /channel/read", s.adapterAuth(s.handleChannelRead))
+	// /command/*: conversation-commands' own surface, the fourth credential
+	// (commandAuth). Reach is the credential alone — see command.go.
+	mux.HandleFunc("POST /command/conversations/{name}/close", s.commandAuth(s.handleCommandClose))
+	mux.HandleFunc("POST /command/conversations/{name}/reopen", s.commandAuth(s.handleCommandReopen))
+	mux.HandleFunc("POST /command/conversations/{name}/delete", s.commandAuth(s.handleCommandDelete))
+	mux.HandleFunc("POST /command/conversations/{name}/reset-context", s.commandAuth(s.handleCommandResetContext))
+	mux.HandleFunc("POST /command/conversations/read", s.commandAuth(s.handleCommandRead))
 	mux.HandleFunc("POST /signal/inbound", s.signalAuth(s.handleSignalInbound))
 	mux.HandleFunc("GET /signal/sources", s.signalAuth(s.handleSignalSources))
 	mux.HandleFunc("GET /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStateGet))
@@ -1173,6 +1204,32 @@ func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// ---- command surface auth ---------------------------------------------------
+
+const errCommandAuthUnset = "command auth not configured"
+
+// commandAuth guards /command/* (constant-time): ONE flat shared secret,
+// CommandToken/COMMAND_TOKEN — distinct from AdapterToken, ControlPlaneToken
+// and StateReadToken (conversation-commands design D-a), so a caller holding
+// any of the other three reaches nothing here, and this one reaches nothing
+// of theirs. Unlike adapterAuth there is no per-adapter derivation: reach is
+// stated by the credential alone, the WHOLE install (design D-b) — a command
+// caller is an operator application, not a channel with a binding to prove.
+func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.CommandToken == "" {
+			writeJSON(w, 503, map[string]string{"error": errCommandAuthUnset})
+			return
+		}
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.CommandToken)) == 1 {
+			next(w, r)
+			return
+		}
+		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
+	}
+}
+
 // ---- state read surface auth ------------------------------------------------
 
 // stateAuth guards /state/* (design D-6, constant-time): the master token
@@ -1616,6 +1673,17 @@ func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request
 // excludes an empty Parent), so the walk degenerates to "just the root's
 // own delete" rather than erroring.
 func (s *Server) deleteCascadeRequests(ctx context.Context, rootName string) ([]commandbus.SubmitRequest, error) {
+	return s.deleteCascadeRequestsForActor(ctx, rootName, "")
+}
+
+// deleteCascadeRequestsForActor is deleteCascadeRequests' own body, with one
+// addition: actor (the /command/* caller's own attribution, channel-
+// output-only design D-c) is stamped onto EVERY request's Payload, cascade
+// members included — so a command-surface delete's attribution survives into
+// every task the cascade enqueues, not only the one naming the caller's own
+// named target. The old /channel/* route (deleteCascadeRequests above) still
+// calls through with an empty actor, unchanged.
+func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, actor string) ([]commandbus.SubmitRequest, error) {
 	var rootID string
 	if root, _, err := s.Conversations.Get(ctx, state.Key(rootName)); err == nil {
 		rootID = root.ID
@@ -1643,7 +1711,7 @@ func (s *Server) deleteCascadeRequests(ctx context.Context, rootName string) ([]
 			Queue:     ConvQueue,
 			CommandID: commandbus.CommandID(id),
 			Key:       commandbus.Key(rootName),
-			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name}.Encode(),
+			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
 		})
 	}
 	return reqs, nil

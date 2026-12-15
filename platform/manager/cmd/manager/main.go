@@ -623,6 +623,11 @@ func main() {
 		// own, read from the kubelet-projected env only, never a Secret the
 		// manager itself reads.
 		StateReadToken: os.Getenv("STATE_READ_TOKEN"),
+		// /command/*'s own fourth credential (conversation-commands design
+		// D-a) — the console (and any other operator application) holds it,
+		// read from the kubelet-projected env only, never a Secret the
+		// manager itself reads.
+		CommandToken: os.Getenv("COMMAND_TOKEN"),
 		// durable-chat-ops-broker: the SAME identity the reconciler's claims
 		// carry, so a replica that is not the current Lease holder rejects a
 		// channel-ops poll (503) instead of answering from an OpQueue the
