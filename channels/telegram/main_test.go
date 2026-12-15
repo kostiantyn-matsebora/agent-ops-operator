@@ -7,27 +7,19 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 )
 
-// inboundCapture stands in for the manager, recording what reached
-// /channel/inbound.
-type inboundCapture struct {
-	Channel  string  `json:"channel"`
-	ThreadID *string `json:"threadId"`
-	Text     string  `json:"text"`
-}
-
-func testAdapter(t *testing.T, channels map[string]channelConfig) (*adapter, *[]inboundCapture) {
+// testAdapter stands in for the manager. It fails the test outright if
+// anything ever reaches /channel/inbound — that route is retired
+// (channel-output-only, design D-h), and this adapter holds no signal
+// identity to post one with in the first place.
+func testAdapter(t *testing.T, channels map[string]channelConfig) *adapter {
 	t.Helper()
-	var got []inboundCapture
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/channel/inbound" {
-			var in inboundCapture
-			_ = json.NewDecoder(r.Body).Decode(&in)
-			got = append(got, in)
+			t.Fatalf("channels/telegram must never call the retired %s", r.URL.Path)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -42,85 +34,7 @@ func testAdapter(t *testing.T, channels map[string]channelConfig) (*adapter, *[]
 	for name, cfg := range channels {
 		a.channels[name] = servedChannel{cfg: cfg}
 	}
-	return a, &got
-}
-
-func mustUpdate(t *testing.T, raw string) tgUpdate {
-	t.Helper()
-	var u tgUpdate
-	if err := json.Unmarshal([]byte(raw), &u); err != nil {
-		t.Fatal(err)
-	}
-	return u
-}
-
-// TestChatIDAndApproverFiltering is the MIRROR of signal-telegram's test of
-// the same name. Both adapters run these two rules against their own contract
-// listing, because the router deliberately carries no channel policy. Keep the
-// tables in step — drift shows up in production as messages silently ignored.
-func TestChatIDAndApproverFiltering(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{
-		"telegram-ops": {ChatID: "-1001", Approvers: []int64{42, 43}},
-	})
-	cases := []struct {
-		name string
-		raw  string
-		want bool
-	}{
-		{"approved sender in the matching chat", `{"update_id":1,"message":{"text":"go","chat":{"id":-1001},"from":{"id":42},"is_topic_message":true,"message_thread_id":7}}`, true},
-		{"other approved sender", `{"update_id":2,"message":{"text":"go","chat":{"id":-1001},"from":{"id":43},"is_topic_message":true,"message_thread_id":7}}`, true},
-		{"unapproved sender is dropped", `{"update_id":3,"message":{"text":"go","chat":{"id":-1001},"from":{"id":99},"is_topic_message":true,"message_thread_id":7}}`, false},
-		{"missing sender with approvers set is dropped", `{"update_id":4,"message":{"text":"go","chat":{"id":-1001},"is_topic_message":true,"message_thread_id":7}}`, false},
-		{"unknown chat is dropped", `{"update_id":5,"message":{"text":"go","chat":{"id":-2002},"from":{"id":42},"is_topic_message":true,"message_thread_id":7}}`, false},
-		{"empty text is dropped", `{"update_id":6,"message":{"text":"","chat":{"id":-1001},"from":{"id":42},"is_topic_message":true,"message_thread_id":7}}`, false},
-		{"non-message update is dropped", `{"update_id":7}`, false},
-		{"general surface belongs to the signal adapter", `{"update_id":8,"message":{"text":"go","chat":{"id":-1001},"from":{"id":42}}}`, false},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			before := len(*got)
-			a.dispatch(context.Background(), mustUpdate(t, tc.raw))
-			delivered := len(*got) > before
-			if delivered != tc.want {
-				t.Fatalf("delivered = %v, want %v", delivered, tc.want)
-			}
-		})
-	}
-}
-
-// TestNoApproversMeansAnyone: an empty approver list is "the whole chat", not
-// "nobody".
-func TestNoApproversMeansAnyone(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{"telegram-ops": {ChatID: "-1001"}})
-	a.dispatch(context.Background(), mustUpdate(t,
-		`{"update_id":1,"message":{"text":"go","chat":{"id":-1001},"from":{"id":99},"is_topic_message":true,"message_thread_id":7}}`))
-	if len(*got) != 1 {
-		t.Fatal("empty approvers must accept anyone in the chat")
-	}
-}
-
-// TestTopicMessageCarriesItsThreadID: the thread id is what makes this a
-// CONTINUATION — /channel/inbound now rejects a message without one.
-func TestTopicMessageCarriesItsThreadID(t *testing.T) {
-	// The CANONICAL captured topic update, shared with the system pack: the
-	// fake Bot API replays exactly this and the router forwards it verbatim.
-	// Test-only relative read, no go.mod entry.
-	raw, err := os.ReadFile("../../test/fixtures/telegram-update-topic.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, got := testAdapter(t, map[string]channelConfig{"telegram-ops": {ChatID: "-1001234567890"}})
-	a.dispatch(context.Background(), mustUpdate(t, string(raw)))
-	if len(*got) != 1 {
-		t.Fatal("topic message should be delivered")
-	}
-	in := (*got)[0]
-	if in.ThreadID == nil || *in.ThreadID != "42" {
-		t.Fatalf("threadId = %v, want 42", in.ThreadID)
-	}
-	if in.Channel != "telegram-ops" {
-		t.Fatalf("channel = %q", in.Channel)
-	}
+	return a
 }
 
 // TestOffsetRoundTripsThroughTheStateAPI: the router delegates persistence
@@ -254,7 +168,7 @@ func TestDeleteConversationReopensPostsAndClosesAgain(t *testing.T) {
 	}))
 	defer tg.Close()
 
-	a, _ := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
+	a := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
@@ -286,7 +200,7 @@ func TestDeleteConversationReopensPostsAndClosesAgain(t *testing.T) {
 
 // A thread id is required: without one there is nothing to mark.
 func TestDeleteConversationWithoutAThreadIsReported(t *testing.T) {
-	a, _ := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
+	a := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
 	a.clients["|"] = NewTelegram("http://unused", "gw-token")
 	if _, opErr := a.execute(context.Background(), &Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "conv-1",
@@ -305,7 +219,7 @@ func TestDeleteConversationDeletesTheTopicWhenOptedIn(t *testing.T) {
 	}))
 	defer tg.Close()
 
-	a, _ := testAdapter(t, map[string]channelConfig{
+	a := testAdapter(t, map[string]channelConfig{
 		"tg": {ChatID: "-100", DeleteTopicOnConversationDelete: true},
 	})
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
@@ -341,7 +255,7 @@ func TestDeleteTopicFailureIsReportedNotSoftened(t *testing.T) {
 	}))
 	defer tg.Close()
 
-	a, _ := testAdapter(t, map[string]channelConfig{
+	a := testAdapter(t, map[string]channelConfig{
 		"tg": {ChatID: "-100", DeleteTopicOnConversationDelete: true},
 	})
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
@@ -371,7 +285,7 @@ func TestEachSurfaceFollowsItsOwnConfig(t *testing.T) {
 	}))
 	defer tg.Close()
 
-	a, _ := testAdapter(t, map[string]channelConfig{
+	a := testAdapter(t, map[string]channelConfig{
 		"keeps":   {ChatID: "-100"},
 		"deletes": {ChatID: "-101", DeleteTopicOnConversationDelete: true},
 	})
@@ -444,7 +358,7 @@ func TestDeletingTheTopicLeavesATraceOnTheGeneralSurface(t *testing.T) {
 	}))
 	defer tg.Close()
 
-	a, _ := testAdapter(t, map[string]channelConfig{
+	a := testAdapter(t, map[string]channelConfig{
 		"tg": {ChatID: "-100", DeleteTopicOnConversationDelete: true},
 	})
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")

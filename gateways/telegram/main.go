@@ -1,20 +1,22 @@
-// gateway-telegram: the single getUpdates consumer for a bot token, and the
-// only component that knows what a Telegram topic MEANS.
+// gateway-telegram: the single getUpdates consumer for a bot token.
 //
-//	Telegram getUpdates ─▶ gateway-telegram ─┬─ no topic ─▶ signal-telegram  ─▶ /signal/inbound
-//	                                        └─ topic    ─▶ channel-telegram ─▶ /channel/inbound
+//	Telegram getUpdates ─▶ gateway-telegram ─▶ signal-telegram ─┬─ no topic ─▶ /signal/inbound (new request)
+//	                                                            └─ topic    ─▶ /signal/inbound (reply, both ids)
 //
 // Why this process exists: Telegram serves exactly one update stream per bot
 // token — a second concurrent getUpdates gets 409, and passing `offset`
-// destructively confirms updates for every reader. So origination (general
-// surface) and continuation (forum topic) cannot each poll for themselves;
-// one process must read the stream and fan it out.
+// destructively confirms updates for every reader. So an origination (general
+// surface) and a reply (forum topic) cannot each poll for themselves; one
+// process must read the stream and fan it out.
 //
-// Its whole job is that fan-out. It classifies on is_topic_message, which
-// rides on the update itself, so the decision is LOCAL. It forwards updates
-// verbatim and holds no channel configuration: chat-id matching and approver
-// filtering stay in the receiving adapters, each against its own contract
-// listing.
+// Its whole job, now, is forwarding every update — message and selection
+// alike, topic or not — to signal-telegram alone (design D-h,
+// channel-output-only). It no longer classifies by topic presence: that
+// decision, and the reply lane it drives, moved to the signal adapter, which
+// is also why channel-telegram receives nothing from this process any more.
+// It forwards updates verbatim and holds no channel configuration: chat-id
+// matching and approver filtering stay in the receiving adapter, against its
+// own contract listing.
 //
 // It now ALSO holds the OUTBOUND half (chat-ops-broker-telegram-gateway):
 // channel-telegram no longer keeps its own copy of the bot token to send
@@ -42,8 +44,8 @@
 //
 //	TELEGRAM_API_BASE    optional: the Bot API root, default https://api.telegram.org
 //	TELEGRAM_BOT_TOKEN   the bot to poll and send as; or AGENTOPS_CRED_<PREFIX>botToken
-//	SIGNAL_TARGET        base URL of signal-telegram  (originations)
-//	CHANNEL_TARGET       base URL of channel-telegram (continuations + offset)
+//	SIGNAL_TARGET        base URL of signal-telegram  (every update, new request and reply alike)
+//	CHANNEL_TARGET       base URL of channel-telegram (offset persistence only — see D-h)
 //	TELEGRAM_CALL_TOKEN  shared secret channel-telegram authenticates /telegram/call with
 //	LISTEN_ADDR          optional: where /telegram/call is served, default :8080
 package main
@@ -65,10 +67,15 @@ import (
 // renders, and the bot token is projected from the same Secret the Channel
 // sends with.
 type config struct {
-	// SignalTarget receives general-surface updates (originations).
+	// SignalTarget receives EVERY update, message and selection alike,
+	// topic or not — the router forwards all of it here now and nowhere
+	// else (design D-h). signal-telegram is the one that splits a new
+	// request from a reply, by topic presence.
 	SignalTarget string
-	// ChannelTarget receives topic updates (continuations) and persists the
-	// offset on the router's behalf.
+	// ChannelTarget is no longer an update target: the router keeps calling
+	// it only to persist the router's own getUpdates offset, which is the
+	// channel adapter's own cursor state and the one piece of continuity a
+	// pure output channel still carries on the router's behalf.
 	ChannelTarget string
 	// Token is the bot whose stream this process owns, exclusively.
 	Token string
@@ -170,8 +177,8 @@ func main() {
 }
 
 // poll is the single getUpdates consumer for this bot token: read the
-// persisted offset once, then poll → classify → forward → report the confirmed
-// offset downstream.
+// persisted offset once, then poll → forward → report the confirmed offset
+// downstream.
 func (r *router) poll(ctx context.Context) {
 	offset := int64(-1) // -1 = not yet obtained
 	for ctx.Err() == nil {
@@ -240,14 +247,16 @@ func (r *router) deliverUpdates(ctx context.Context, updates []update, offset in
 	return offset
 }
 
-// route is the entire routing rule: topic → continuation → channel adapter;
-// general surface → origination → signal adapter. The update goes on verbatim.
+// route forwards every message and every selection to signals/telegram,
+// verbatim, and nowhere else (design D-h, channel-output-only). The router no
+// longer classifies by topic presence — that decision, and the reply lane it
+// drives, belongs to the signal adapter now, which is also the only reason
+// channels/telegram no longer receives anything here.
 //
-// A SELECTION takes the same rule, on the message its control was attached to,
-// and is acknowledged FIRST — Telegram spins the tapper's client until the bot
-// answers, and the downstream result may take longer than they should watch a
-// spinner for. The acknowledgement says nothing; what they see is the message
-// that follows.
+// A SELECTION is acknowledged FIRST, on the message its control was attached
+// to — Telegram spins the tapper's client until the bot answers, and the
+// downstream result may take longer than they should watch a spinner for.
+// The acknowledgement says nothing; what they see is the message that follows.
 func (r *router) route(ctx context.Context, upd update) {
 	if upd.CallbackID != "" {
 		if err := r.tg.Acknowledge(ctx, upd.CallbackID); err != nil {
@@ -257,11 +266,7 @@ func (r *router) route(ctx context.Context, upd update) {
 			log.Printf("acknowledge selection on update %d: %v", upd.UpdateID, err)
 		}
 	}
-	target := r.cfg.SignalTarget
-	if upd.IsTopicMessage {
-		target = r.cfg.ChannelTarget
-	}
-	if err := r.down.Forward(ctx, target, upd.Raw); err != nil {
+	if err := r.down.Forward(ctx, r.cfg.SignalTarget, upd.Raw); err != nil {
 		log.Printf("forward update %d: %v", upd.UpdateID, err)
 	}
 }

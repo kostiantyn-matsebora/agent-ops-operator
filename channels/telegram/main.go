@@ -1,18 +1,20 @@
-// channel-telegram: the reference channel adapter. Serves Channels with
-// spec.adapter=telegram against the operator's adapter contract — no Kubernetes
-// access, no operator changes needed to run more instances of this pattern
-// for other transports (Slack, Teams, …).
+// channel-telegram: the reference channel adapter, OUTPUT ONLY (design D-h,
+// channel-output-only). Serves Channels with spec.adapter=telegram against
+// the operator's adapter contract — no Kubernetes access, no operator
+// changes needed to run more instances of this pattern for other transports
+// (Slack, Teams, …).
 //
 //	outbound: GET /channel/ops?adapter=telegram, POST .../ack, Bot API calls, POST .../done
-//	inbound:  POST /updates (from gateway-telegram)         ->  POST /channel/inbound
 //	offset:   GET/PUT /offset (for the router)             ->  adapter state API
 //
-// This adapter DOES NOT POLL. Telegram serves exactly one update stream per
-// bot token, so gateway-telegram owns the single getUpdates loop and forwards
-// each update to whichever component it belongs to: a forum-topic message
-// CONTINUES a conversation and comes here; a general-surface message
-// ORIGINATES one and goes to signal-telegram instead. Conversations are born
-// on the signal path only — this adapter carries them, it never starts one.
+// This adapter DOES NOT POLL and receives no update at all. Telegram serves
+// exactly one update stream per bot token, so gateway-telegram owns the
+// single getUpdates loop and forwards EVERY update — general surface or
+// forum topic alike — to signals/telegram now, never here. This process
+// posts no message, no read mark and no command to the manager, and holds no
+// signal credential or identity of any kind: it carries a conversation's
+// outbound side only, and never starts or continues one from anything
+// Telegram sends it.
 //
 // It still persists the router's offset, because it is the component holding
 // a Channel to annotate: the router reports each confirmed offset through
@@ -82,10 +84,15 @@ func sanitizeLog(err error) string {
 // There is no pollingEnabled any more: this adapter never polls, so a channel
 // cannot opt into a loop that no longer exists here. Ingest is enabled by
 // running gateway-telegram against the bot token.
+//
+// There is no Approvers any more either (design D-h, channel-output-only):
+// this adapter receives no update to filter in the first place, so approver
+// filtering by Telegram user id lives in signals/telegram now, against its
+// own SignalSource config — a stale `approvers` left in an old Channel's
+// opaque config is simply never read here.
 type channelConfig struct {
-	ChatID       string  `json:"chatId"`
-	FeedThreadID *int64  `json:"feedThreadId,omitempty"`
-	Approvers    []int64 `json:"approvers,omitempty"`
+	ChatID       string `json:"chatId"`
+	FeedThreadID *int64 `json:"feedThreadId,omitempty"`
 	// DeleteTopicOnConversationDelete opts this SURFACE out of keeping the
 	// forum topic when its conversation is deleted. Absent = false = the topic
 	// survives with a tombstone, which is the default because the transcript
@@ -270,7 +277,6 @@ func (a *adapter) handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
-	mux.HandleFunc("POST /updates", a.handleUpdate)
 	mux.HandleFunc("GET /offset", a.handleOffsetGet)
 	mux.HandleFunc("PUT /offset", a.handleOffsetPut)
 	return mux
@@ -664,115 +670,6 @@ func (a *adapter) execute(ctx context.Context, op *Op) (threadID, opErr string) 
 	return "", "unknown op kind " + op.Kind
 }
 
-// ---- inbound: topic updates forwarded by the router -------------------------
-
-// handleUpdate takes one raw update the router classified as a CONTINUATION.
-//
-// Always 204, even when filtered: the router is a dumb pipe and a non-2xx
-// would only make it log. Whether a message is policy-eligible is this
-// adapter's business, not the router's.
-func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	if err != nil {
-		http.Error(w, "read body", http.StatusBadRequest)
-		return
-	}
-	var upd tgUpdate
-	if err := json.Unmarshal(body, &upd); err != nil {
-		http.Error(w, "not a telegram update", http.StatusBadRequest)
-		return
-	}
-	a.dispatch(r.Context(), upd)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// dispatch routes one forwarded update to the channel whose chatId matches.
-//
-// Chat-id matching and approver filtering live here, and the SAME two rules
-// live in signal-telegram for the origination side. The duplication is
-// deliberate — it is what lets the router stay configuration-free — so both
-// sides carry the same test table.
-func (a *adapter) dispatch(ctx context.Context, upd tgUpdate) {
-	if cq := upd.CallbackQuery; cq != nil {
-		a.dispatchCallback(ctx, cq)
-		return
-	}
-	m := upd.Message
-	if m == nil || m.Chat == nil || m.Text == "" {
-		return
-	}
-	// A general-surface message must never arrive here — that is the router's
-	// origination branch, and adopting it would recreate the very path this
-	// design removed: a conversation born on a channel, answered by whichever
-	// pipeline happened to be oldest.
-	if !m.IsTopicMessage {
-		return
-	}
-	chatID := strconv.FormatInt(m.Chat.ID, 10)
-	for _, name := range a.channelNames() {
-		sc, ok := a.channel(name)
-		if !ok || sc.cfg.ChatID != chatID {
-			continue
-		}
-		if len(sc.cfg.Approvers) > 0 && (m.From == nil || !containsID(sc.cfg.Approvers, m.From.ID)) {
-			return // not an approved user — ignore silently
-		}
-		threadID := strconv.FormatInt(m.MessageThreadID, 10)
-		if err := a.mgr.Inbound(ctx, name, &threadID, m.Text); err != nil {
-			log.Printf("inbound %s: %s", sanitizeLogText(name), sanitizeLog(err))
-		}
-		return // first matching channel wins
-	}
-}
-
-// dispatchCallback turns a tapped inline button back into the command it
-// stands for, and pushes it inbound exactly as if the reader had typed it —
-// never Telegram's own callback_data encoding, which means nothing to the
-// manager (A6). choicePrefix is inlineKeyboard's own marker: data this stack
-// did not encode belongs to nothing this adapter attached, and is ignored.
-//
-// A SELECTION ON THE GENERAL SURFACE IS INERT HERE, for the same reason a
-// typed message is: origination is the signal path's, and this adapter must
-// never start a conversation from a tap any more than from a typed word.
-func (a *adapter) dispatchCallback(ctx context.Context, cq *tgCallbackQuery) {
-	if cq.Message == nil || cq.Message.Chat == nil || !cq.Message.IsTopicMessage {
-		return
-	}
-	cmd, ok := strings.CutPrefix(cq.Data, choicePrefix)
-	if !ok {
-		return
-	}
-	chatID := strconv.FormatInt(cq.Message.Chat.ID, 10)
-	for _, name := range a.channelNames() {
-		sc, ok := a.channel(name)
-		if !ok || sc.cfg.ChatID != chatID {
-			continue
-		}
-		if len(sc.cfg.Approvers) > 0 && (cq.From == nil || !containsID(sc.cfg.Approvers, cq.From.ID)) {
-			a.answerCallback(ctx, sc, cq.ID)
-			return // not an approved user — acknowledge, but ignore the tap
-		}
-		threadID := strconv.FormatInt(cq.Message.MessageThreadID, 10)
-		if err := a.mgr.Inbound(ctx, name, &threadID, "/"+cmd); err != nil {
-			log.Printf("inbound callback %s: %s", sanitizeLogText(name), sanitizeLog(err))
-		}
-		a.answerCallback(ctx, sc, cq.ID)
-		return // first matching channel wins
-	}
-}
-
-// answerCallback clears Telegram's own loading spinner on the tapped button.
-// Best-effort: the inbound push already happened, and failing the update over
-// a UI courtesy would make the manager retry work that already landed.
-func (a *adapter) answerCallback(ctx context.Context, sc servedChannel, id string) {
-	if id == "" {
-		return
-	}
-	if _, err := a.client(sc).API(ctx, "answerCallbackQuery", map[string]any{"callback_query_id": id}); err != nil {
-		log.Printf("answerCallbackQuery: %s", sanitizeLog(err))
-	}
-}
-
 // channelNames lists served channels sorted by name, so the pick among
 // channels sharing a chat id is stable.
 func (a *adapter) channelNames() []string {
@@ -787,6 +684,14 @@ func (a *adapter) channelNames() []string {
 }
 
 // ---- offset: persistence delegated FROM the router --------------------------
+//
+// There is no inbound handler here any more (design D-h, channel-output-only):
+// the router forwards every update to signals/telegram now, never to this
+// process, and this adapter posts no message, no read mark and no command to
+// the manager. What survives from the split-ingest era is persistence ALONE —
+// the router still has no ServiceAccount token or CR of its own to hold its
+// getUpdates offset on, so it keeps reporting it here, through the same
+// adapter state API this process already speaks for every other purpose.
 
 // offsetChannel picks the channel whose annotation carries the cursor: the
 // first served channel by name. Stable across restarts, and safe if it
@@ -842,15 +747,6 @@ func (a *adapter) handleOffsetPut(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func containsID(list []int64, id int64) bool {
-	for _, v := range list {
-		if v == id {
-			return true
-		}
-	}
-	return false
 }
 
 // sleepCtx waits, reporting false when the context ended first — which is how

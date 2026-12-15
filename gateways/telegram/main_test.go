@@ -231,7 +231,7 @@ func TestRouteAcknowledgesASelectionBeforeForwarding(t *testing.T) {
 	r := &router{cfg: cfg, down: NewDownstream(), tg: NewTelegram("t", tgSrv.URL)}
 
 	raw := `{"update_id":30,"callback_query":{"id":"cb-9","data":"p:x","message":{"chat":{"id":1}}}}`
-	u, err := classifyUpdate(json.RawMessage(raw))
+	u, err := parseUpdate(json.RawMessage(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestRouteStillForwardsWhenAcknowledgeFails(t *testing.T) {
 	r := &router{cfg: cfg, down: NewDownstream(), tg: NewTelegram("t", tgSrv.URL)}
 
 	raw := `{"update_id":31,"callback_query":{"id":"cb-10","data":"p:x"}}`
-	u, err := classifyUpdate(json.RawMessage(raw))
+	u, err := parseUpdate(json.RawMessage(raw))
 	if err != nil {
 		t.Fatal(err)
 	}

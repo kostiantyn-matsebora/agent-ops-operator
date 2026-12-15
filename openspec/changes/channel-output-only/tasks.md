@@ -30,10 +30,10 @@
 
 ## 5. Telegram: replies through the signal lane — backend-developer
 
-- [ ] 5.1 Make the router forward every message and selection to `signals/telegram`, and stop pushing to `channels/telegram`. Keep the router's offset with the channel adapter's cursor state. Verify with the router tests and the fake Bot API that every update reaches only the signal adapter.
-- [ ] 5.2 Make `signals/telegram` split by topic presence. No topic is a new request. A topic is a reply: filter chat and approver, look the topic up through `/signal/threads`, post a chat signal with both ids and the channel label, and post nothing on `404`. Verify with a test per branch, including a reply to a closed conversation.
-- [ ] 5.3 Make `channels/telegram` output only. Verify it makes no call to a retired route and holds no signal identity, by a test that fails on any `/channel/inbound` request.
-- [ ] 5.4 Send a reply only after the `X-Agentops-Signal-Contract` header at `2.7.0` or later has been seen. Verify an older-manager fixture produces no reply.
+- [x] 5.1 Make the router forward every message and selection to `signals/telegram`, and stop pushing to `channels/telegram`. Keep the router's offset with the channel adapter's cursor state. Verify with the router tests and the fake Bot API that every update reaches only the signal adapter.
+- [x] 5.2 Make `signals/telegram` split by topic presence. No topic is a new request. A topic is a reply: filter chat and approver, look the topic up through `/signal/threads`, post a chat signal with both ids and the channel label, and post nothing on `404`. Verify with a test per branch, including a reply to a closed conversation.
+- [x] 5.3 Make `channels/telegram` output only. Verify it makes no call to a retired route and holds no signal identity, by a test that fails on any `/channel/inbound` request.
+- [x] 5.4 Send a reply only after the `X-Agentops-Signal-Contract` header at `2.7.0` or later has been seen. Verify an older-manager fixture produces no reply.
 
 ## 6. Console: migrate the single process in place — backend-developer
 

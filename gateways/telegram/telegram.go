@@ -93,13 +93,19 @@ func (t *Telegram) API(ctx context.Context, method string, body any) (json.RawMe
 	return out.Result, nil
 }
 
-// update is one getUpdates result: the fields the router classifies on, plus
-// the VERBATIM JSON. The router forwards Raw untouched — receiving adapters
-// parse what they need (chat id, sender, text, thread id), so the wire shape
-// stays theirs and the router never becomes a place Telegram semantics accrue.
+// update is one getUpdates result: the one field the router still acts on,
+// plus the VERBATIM JSON. The router forwards Raw untouched — receiving
+// adapters parse what they need (chat id, sender, text, thread id, topic
+// presence), so the wire shape stays theirs and the router never becomes a
+// place Telegram semantics accrue.
+//
+// There is no topic classification here any more (design D-h,
+// channel-output-only): every update goes to signals/telegram regardless of
+// is_topic_message, and that adapter is the one that decides, by topic
+// presence, whether it is a new request or a reply. The router needs no
+// manager round-trip and no CR to make that call, because it no longer makes it.
 type update struct {
-	UpdateID       int64
-	IsTopicMessage bool
+	UpdateID int64
 	// CallbackID is set when this update is a SELECTION on a control. Telegram
 	// spins the tapper's client until the bot answers, so the router
 	// acknowledges it — see Acknowledge.
@@ -107,40 +113,22 @@ type update struct {
 	Raw        json.RawMessage
 }
 
-// classifyUpdate reads the only field the router cares about. A message in a
-// forum topic is a CONTINUATION of a conversation the manager already knows;
-// anything else (the general surface) is an ORIGINATION. Telegram puts
-// is_topic_message on the message itself, so this needs no manager state —
-// which is the whole reason the ingest split is possible.
-//
-// A SELECTION on a control is classified by the SAME rule, read from the
-// message the control was attached to. There is no second rule: a tap on the
-// general surface is an origination and a tap inside a topic is a continuation,
-// exactly as the message would have been.
-func classifyUpdate(raw json.RawMessage) (update, error) {
-	type msg struct {
-		IsTopicMessage bool `json:"is_topic_message"`
-	}
+// parseUpdate reads the one field the router still cares about — the
+// callback id, for the unconditional acknowledgement selections get — from an
+// update whose Raw JSON the router otherwise forwards untouched.
+func parseUpdate(raw json.RawMessage) (update, error) {
 	var parsed struct {
 		UpdateID      int64 `json:"update_id"`
-		Message       *msg  `json:"message"`
 		CallbackQuery *struct {
-			ID      string `json:"id"`
-			Message *msg   `json:"message"`
+			ID string `json:"id"`
 		} `json:"callback_query"`
 	}
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return update{}, err
 	}
 	u := update{UpdateID: parsed.UpdateID, Raw: raw}
-	switch {
-	case parsed.CallbackQuery != nil:
+	if parsed.CallbackQuery != nil {
 		u.CallbackID = parsed.CallbackQuery.ID
-		if parsed.CallbackQuery.Message != nil {
-			u.IsTopicMessage = parsed.CallbackQuery.Message.IsTopicMessage
-		}
-	case parsed.Message != nil:
-		u.IsTopicMessage = parsed.Message.IsTopicMessage
 	}
 	return u, nil
 }
@@ -217,7 +205,7 @@ func (t *Telegram) GetUpdates(ctx context.Context, offset int64) ([]update, erro
 	}
 	updates := make([]update, 0, len(raws))
 	for _, raw := range raws {
-		u, err := classifyUpdate(raw)
+		u, err := parseUpdate(raw)
 		if err != nil {
 			return nil, err
 		}

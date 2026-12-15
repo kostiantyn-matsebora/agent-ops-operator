@@ -42,7 +42,12 @@ func NewManager(baseURL, token string) *Manager {
 // correlation key moves to a new `correlationId` field. This adapter reads
 // neither for its own logic, but an adapter still declaring 2 would be handed
 // a `conversationId` that quietly means something else, so it must move too.
-const ContractVersion = "3"
+//
+// Version 4 (channel-output-only, design D-f): this adapter posts no
+// message, no read mark and no command to the manager any more — the five
+// retired write routes, `POST /channel/inbound` foremost — so it now
+// conforms to the obligations "3" no longer describes.
+const ContractVersion = "4"
 
 // MessageKind names what the manager is saying.
 type MessageKind string
@@ -335,13 +340,12 @@ func (m *Manager) CompleteOp(ctx context.Context, opID, threadID, opErr string) 
 	return err
 }
 
-// Inbound pushes one user message into the manager's router.
-func (m *Manager) Inbound(ctx context.Context, channel string, threadID *string, text string) error {
-	_, err := m.do(ctx, "POST", "/channel/inbound", map[string]any{
-		"channel": channel, "threadId": threadID, "text": text,
-	}, nil)
-	return err
-}
+// There is no Inbound method any more (design D-h, channel-output-only):
+// POST /channel/inbound is a retired route, and this adapter has no update
+// to push into it in the first place — the router forwards every one to
+// signals/telegram now. This adapter posts no message, no read mark and no
+// command to the manager; it holds the channel-adapter token for the ops
+// contract alone, never a signal identity.
 
 // Channels lists the channels of this adapter's type.
 func (m *Manager) Channels(ctx context.Context, channelType string) ([]ChannelInfo, error) {

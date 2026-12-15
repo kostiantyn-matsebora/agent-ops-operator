@@ -365,72 +365,12 @@ func TestSetCommandsIsScopedToTheChat(t *testing.T) {
 	}
 }
 
-// A SELECTION on the general surface belongs to signal-telegram — origination
-// is the signal path's, and this adapter must never start a conversation. A
-// forwarded callback is therefore inert here.
-func TestForwardedSelectionIsInertInTheChannelAdapter(t *testing.T) {
-	a := &adapter{channels: map[string]servedChannel{}, reported: map[string]string{}}
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":30,"callback_query":{"id":"cb-1","data":"p:k8s-observe",
-		"message":{"message_id":9,"chat":{"id":-100}}}}`, &upd)
-	// No panic, no inbound, nothing started.
-	a.dispatch(context.Background(), upd)
-}
-
-// A6: tapping a choice INSIDE A TOPIC sends the ORIGINAL command back
-// inbound, never Telegram's own callback_data encoding — the manager has no
-// idea what "p:k8s-observe" means, only what the choice itself said ("/k8s-observe").
-func TestTappedChoiceDispatchesTheOriginalCommandInbound(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{"telegram-ops": {ChatID: "-1001"}})
-	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	}))
-	defer bot.Close()
-	a.clients["|"] = NewTelegram(bot.URL, "gw-token")
-
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":31,"callback_query":{"id":"cb-2","data":"p:k8s-observe",
-		"from":{"id":42},
-		"message":{"chat":{"id":-1001},"is_topic_message":true,"message_thread_id":7}}}`, &upd)
-	a.dispatch(context.Background(), upd)
-
-	if len(*got) != 1 {
-		t.Fatalf("want one inbound push from the tap, got %d", len(*got))
-	}
-	in := (*got)[0]
-	if in.Text != "/k8s-observe" {
-		t.Fatalf("text = %q, want the ORIGINAL command, not callback_data's own encoding", in.Text)
-	}
-	if in.ThreadID == nil || *in.ThreadID != "7" {
-		t.Fatalf("threadId = %v, want 7", in.ThreadID)
-	}
-	if in.Channel != "telegram-ops" {
-		t.Fatalf("channel = %q", in.Channel)
-	}
-}
-
-// An unapproved tapper's selection is dropped exactly like an unapproved
-// typed message — the same approver gate, exercised on the tap path.
-func TestTappedChoiceRespectsApprovers(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{
-		"telegram-ops": {ChatID: "-1001", Approvers: []int64{42}},
-	})
-	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	}))
-	defer bot.Close()
-	a.clients["|"] = NewTelegram(bot.URL, "gw-token")
-
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":32,"callback_query":{"id":"cb-3","data":"p:k8s-observe",
-		"from":{"id":99},
-		"message":{"chat":{"id":-1001},"is_topic_message":true,"message_thread_id":7}}}`, &upd)
-	a.dispatch(context.Background(), upd)
-
-	if len(*got) != 0 {
-		t.Fatalf("an unapproved tap must not reach inbound: %v", *got)
-	}
-}
+// There is no forwarded-selection or tapped-choice test here any more
+// (design D-h, channel-output-only): this adapter receives no callback_query
+// at all — the router forwards every one to signals/telegram now, which
+// splits general-surface taps (origination) from in-topic taps (a reply) by
+// its own copy of the approver/chat filter. testAdapter above fails outright
+// if anything still reaches /channel/inbound.
 
 func botAPI(t *testing.T, body *map[string]any) *httptest.Server {
 	t.Helper()
@@ -439,13 +379,6 @@ func botAPI(t *testing.T, body *map[string]any) *httptest.Server {
 		_ = json.Unmarshal(raw, body)
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
-}
-
-func mustJSON(t *testing.T, raw string, out any) {
-	t.Helper()
-	if err := json.Unmarshal([]byte(raw), out); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // PIPELINES FIRST. Telegram lists commands in the order given, and typing `/`
