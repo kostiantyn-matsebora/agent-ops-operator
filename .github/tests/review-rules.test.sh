@@ -20,6 +20,13 @@ assert_contains "$(r signals/cron/Dockerfile)" ".claude/rules/structure.md"
 assert_contains "$(r runtimes/ollama/go.mod)" ".claude/rules/structure.md"
 assert_not_contains "$(r README.md)" "structure.md"
 
+it "every Go file gets the Go rule, a test file the coverage rule beside it"
+assert_contains "$(r signals/cron/main.go)" ".claude/rules/go.md"
+assert_contains "$(r platform/manager/internal/chat/router_test.go)" ".claude/rules/go.md"
+assert_contains "$(r platform/manager/internal/chat/router_test.go)" ".claude/rules/test-coverage.md"
+assert_contains "$(r .golangci.yml)" ".claude/rules/go.md"
+assert_not_contains "$(r docs/concepts.md)" ".claude/rules/go.md"
+
 it "an ingest file adds the signal rules"
 assert_contains "$(r platform/manager/internal/ingest/group.go)" ".claude/rules/signal-rules.md"
 

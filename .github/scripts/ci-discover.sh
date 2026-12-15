@@ -30,9 +30,10 @@ everything() {
 # THE PATHS THAT REBUILD EVERYTHING. The shared Dockerfile is nine components'
 # recipe, `components.sh` decides what exists at all, this workflow decides how
 # any of it is tested, this script decides what runs, and the scan action runs
-# against every image. None sits in a component directory.
+# against every image. The Go gate's config is shared by every module, so it is
+# here too. None sits in a component directory.
 if [ -z "$changed_file" ] || ! grep -q . "$changed_file" 2>/dev/null \
-   || grep -qE '^\.github/(docker/|components\.sh|workflows/ci\.yml|scripts/ci-discover\.sh|actions/)' "$changed_file"; then
+   || grep -qE '^(\.golangci\.yml$|\.github/(docker/|components\.sh|workflows/ci\.yml|scripts/ci-discover\.sh|actions/))' "$changed_file"; then
   everything
   exit 0
 fi

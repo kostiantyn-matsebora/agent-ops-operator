@@ -1,0 +1,164 @@
+# THE GO GATE. One config for every module, run per module by CI and by the edit hook.
+# `.claude/rules/go.md` owns the reasoning, and this file is the enforcement.
+#
+# THE RATCHET LIVES IN THE COMMAND, NOT HERE. CI passes `--new-from-merge-base` and the
+# hook passes `--new-from-rev=HEAD`, so only lines a change adds or touches are judged.
+# The tree predates this file, and the cleanup is a separate change.
+version: "2"
+
+run:
+  timeout: 10m
+  tests: true
+
+linters:
+  default: none
+  enable:
+    # correctness
+    - govet
+    - staticcheck
+    - errcheck
+    - unused
+    - ineffassign
+    - bodyclose
+    - noctx
+    - contextcheck
+    - nilnil
+    - exhaustive
+    - forcetypeassert
+    # errors
+    - errorlint
+    - wrapcheck
+    # style and idiom
+    - revive
+    - gocritic
+    - nolintlint
+    # complexity
+    - cyclop
+    - gocognit
+    - funlen
+    - nestif
+    # security
+    - gosec
+    # no hidden state
+    - gochecknoglobals
+    - gochecknoinits
+    # layer boundaries
+    - depguard
+    # tests
+    - thelper
+    - tparallel
+
+  settings:
+    cyclop:
+      max-complexity: 10
+    gocognit:
+      min-complexity: 15
+    funlen:
+      lines: 60
+      statements: 40
+    nestif:
+      min-complexity: 4
+    exhaustive:
+      default-signifies-exhaustive: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    revive:
+      rules:
+        - name: argument-limit
+          arguments: [5]
+        - name: function-result-limit
+          arguments: [3]
+        - name: exported
+        - name: package-comments
+          disabled: true
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: error-naming
+        - name: error-strings
+        - name: error-return
+        - name: indent-error-flow
+        - name: var-naming
+        - name: receiver-naming
+        - name: unexported-return
+    wrapcheck:
+      ignore-package-globs:
+        - github.com/kostiantyn-matsebora/agent-ops-operator/*
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    gocritic:
+      enabled-tags: [diagnostic, performance, style]
+      disabled-checks:
+        - hugeParam
+        - paramTypeCombine
+        - unnamedResult
+    depguard:
+      rules:
+        # nats.go is the transport. Only the two backends that wrap it may import it.
+        # `internal/state/static_test.go` holds the same line from the other side.
+        nats-transport:
+          list-mode: lax
+          files:
+            - "$all"
+            - "!**/internal/commandbus/nats/**"
+            - "!**/internal/state/nats/**"
+          deny:
+            - pkg: github.com/nats-io/nats.go
+              desc: only internal/commandbus/nats and internal/state/nats import the transport
+        # The command bus is independent of the state store (structure.md).
+        bus-independent-of-state:
+          list-mode: lax
+          files:
+            - "**/internal/commandbus/**"
+          deny:
+            - pkg: github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state
+              desc: internal/commandbus does not depend on internal/state
+        # Modules are self-contained. Nothing outside the manager imports its api package.
+        manager-api-is-private:
+          list-mode: lax
+          files:
+            - "!**/platform/manager/**"
+          deny:
+            - pkg: github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager
+              desc: components are self-contained modules and import nothing from the manager
+
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - gosec
+          - wrapcheck
+          - funlen
+          - gochecknoglobals
+          - cyclop
+          - gocognit
+          - forcetypeassert
+      - path: /test/
+        linters:
+          - gosec
+          - wrapcheck
+          - funlen
+          - gochecknoglobals
+          - cyclop
+          - gocognit
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/kostiantyn-matsebora/agent-ops-operator
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # One line, several linters: every one reports, so the canary can name each.
+  uniq-by-line: false

@@ -147,6 +147,17 @@ jobs:
           echo "KUBEBUILDER_ASSETS=$ASSETS" >> "$GITHUB_ENV"
       - run: go build ./...
       - run: go vet ./...
+      # The Go gate, on the lines this change adds (.github/actions/go-lint).
+      - uses: ./.github/actions/go-lint
+        with:
+          dir: ${{ env.ENVTEST_MODULE }}
+      # The gate still rejects a known piece of spaghetti. Once, here, since the
+      # config is shared by every module. A change to `.golangci.yml` marks
+      # operator=true through ci-discover.sh's rebuild-everything paths, which
+      # `ci-discover.test.sh` pins, so this step never skips on a config edit.
+      - name: The Go gate rejects the known spaghetti
+        working-directory: .
+        run: bash .github/tests/go-quality/canary.sh
       # -count=1 so a cached PASS can never stand in for a run that did not
       # happen; the integration suite must actually execute.
       # -coverprofile because THIS is the one run of the envtest suite, and the
@@ -227,6 +238,9 @@ jobs:
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - run: go build ./...
       - run: go vet ./...
+      - uses: ./.github/actions/go-lint
+        with:
+          dir: ${{ matrix.module }}
       # -coverpkg for the same reason the operator carries it: coverage is
       # attributed to every package a test exercises, not only to the package
       # the test belongs to. These modules are single-package suites today, so

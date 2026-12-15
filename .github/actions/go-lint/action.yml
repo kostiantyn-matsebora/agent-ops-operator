@@ -1,0 +1,50 @@
+name: go-lint
+description: >-
+  The Go gate on one module, from the job that already built and tested it: the
+  checkout (FULL HISTORY, the ratchet diffs against a base commit) and the Go
+  toolchain are already there. `.golangci.yml` holds the limits and
+  `.claude/rules/go.md` the reasoning.
+
+  THE RATCHET IS IN THE COMMAND. The tree predates the config, so a pull request is
+  judged against where its branch left the base branch, a push against the commit
+  before it, and a hand run against master. Only added or touched lines count.
+inputs:
+  dir:
+    description: The module directory
+    required: true
+  version:
+    description: golangci-lint version
+    required: false
+    default: v2.16.0
+runs:
+  using: composite
+  steps:
+    - name: Install golangci-lint
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        command -v golangci-lint >/dev/null && exit 0
+        go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${VERSION}"
+        echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+    - name: Judge the lines this change adds
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE_REF: ${{ github.event.pull_request.base.ref }}
+        PUSH_BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+        export PATH="$PATH:$(go env GOPATH)/bin"
+        if [ "$EVENT" = pull_request ]; then
+          git fetch --no-tags origin "$BASE_REF"
+          ratchet="--new-from-merge-base=origin/$BASE_REF"
+        elif [ "$EVENT" = push ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+          ratchet="--new-from-rev=$PUSH_BEFORE"
+        else
+          git fetch --no-tags origin master
+          ratchet="--new-from-merge-base=origin/master"
+        fi
+        golangci-lint run --config "$GITHUB_WORKSPACE/.golangci.yml" "$ratchet" ./...
