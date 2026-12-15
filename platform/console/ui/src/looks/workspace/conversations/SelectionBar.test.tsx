@@ -46,7 +46,7 @@ beforeEach(() => {
 
 function renderBar(items: ConversationSummary[], selected: Set<string>, over: Partial<React.ComponentProps<typeof SelectionBar>> = {}) {
   return render(
-    <SelectionBar items={items} selected={selected} canWrite hasReader onClear={vi.fn()} onDone={vi.fn()} {...over} />,
+    <SelectionBar items={items} selected={selected} canWrite canCommand hasReader onClear={vi.fn()} onDone={vi.fn()} {...over} />,
   )
 }
 
@@ -66,6 +66,18 @@ describe('the selection label and buttons count roots', () => {
     expect(screen.getByText('2 selected')).toBeInTheDocument()
     expect(screen.getByTestId('close-selected')).toHaveTextContent('Close… (2)')
     expect(screen.getByTestId('delete-selected')).toHaveTextContent('Delete (2)')
+  })
+})
+
+describe('with no command credential (task 6.4)', () => {
+  it('omits mark read, mark unread, close and delete, leaving only Clear', () => {
+    const items = [conv('a'), conv('b', { phase: 'Closed' })]
+    renderBar(items, new Set(['a', 'b']), { canCommand: false })
+    expect(screen.queryByTestId('mark-read')).toBeNull()
+    expect(screen.queryByTestId('mark-unread')).toBeNull()
+    expect(screen.queryByTestId('close-selected')).toBeNull()
+    expect(screen.queryByTestId('delete-selected')).toBeNull()
+    expect(screen.getByText('Clear')).toBeInTheDocument()
   })
 })
 

@@ -94,3 +94,20 @@ it('a read-only console offers no close, exit, reopen or delete', async () => {
   expect(screen.queryByText('Reopen')).toBeNull()
   expect(screen.queryByText('Delete')).toBeNull()
 })
+
+it('with no command credential, offers no close, reopen, delete or mark actions, but keeps navigation (task 6.4)', async () => {
+  renderMenu(conv('d', { phase: 'Closed' }), { canCommand: false })
+  await open('d')
+  expect(screen.queryByText('Reopen')).toBeNull()
+  expect(screen.queryByText('Delete')).toBeNull()
+  expect(screen.getByText('Open in new tab')).toBeInTheDocument()
+  expect(screen.getByText('Copy link')).toBeInTheDocument()
+})
+
+it('with no command credential on a working row, still offers exit runtime — a typed chat command, not a command-credential call', async () => {
+  renderMenu(conv('e', { unreadCount: 3, unread: true }), { canCommand: false })
+  await open('e')
+  expect(screen.queryByText('Mark read')).toBeNull()
+  expect(screen.queryByText('Close')).toBeNull()
+  expect(screen.getByText('Exit runtime')).toBeInTheDocument()
+})

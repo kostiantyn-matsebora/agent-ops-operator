@@ -13,7 +13,7 @@ import { Shell } from './Shell'
 
 const SESSION: Session = {
   authenticated: true, configured: true, identity: 'dana@example.com', identitySource: 'forward-auth',
-  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canOriginate: true, metrics: false,
+  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canCommand: true, canOriginate: true, metrics: false,
 }
 let session: { data?: Session; isLoading: boolean } = { data: SESSION, isLoading: false }
 let inFlight = 0
