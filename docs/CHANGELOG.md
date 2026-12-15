@@ -10,6 +10,16 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+## [28.0.0] — 2026-12-15
+
+**BREAKING.** Every object kind that has a spec gains `spec.icon`, and the CRDs
+must be applied before `helm upgrade`. Read [Upgrade](#upgrade) first.
+
+Images: `manager` 0.68.0, `console` 0.48.0, `channel-telegram` 0.29.0,
+`housekeeping` 0.5.0, `runtime-pi` 0.4.0, `runtime-claude` 0.15.0,
+`runtime-claude-cli` 0.3.0, `runtime-ollama` 0.3.1. Every other image is
+unchanged.
+
 ### Added
 
 - **A Coordinator entry may share its parent's workspace.** `agents[].workspace: shared`
@@ -42,10 +52,16 @@ for the source and the reference material beside this file.
   glyph or a blank space. The topology graph's own component and
   infrastructure classes keep their own glyphs, unchanged.
 
+- **The runtime specification is version 5.1.0.** It adds `RT-5` and `RT-5.1` for
+  the new `repoContext` work-unit field. A runtime that ignores the field keeps
+  working. Every shipped runtime conforms.
+
 ### Upgrade
 
-1. `agents[].workspace` and `agents[].repoContext` are new CRD fields. Apply
-   the CRDs:
+1. **Apply the CRDs before `helm upgrade`.** Helm never upgrades an installed
+   CRD, and without the new `spec.icon`, `agents[].workspace` and
+   `agents[].repoContext` fields the API server silently prunes them from any
+   object that declares them.
 
    ```sh
    kubectl apply -f chart/crds/
@@ -55,9 +71,11 @@ for the source and the reference material beside this file.
    kubectl apply -f chart/crds/
    ```
 
-- **`kubectl apply -f chart/crds/` before `helm upgrade`.** Helm never
-  upgrades an installed CRD, and the new `spec.icon` field needs the CRDs
-  applied directly or it is silently pruned from any object that declares it.
+2. **The manager now fetches an icon on its own.** A `<set>:<name>` or URL
+   reference is fetched once, by the manager, from `api.iconify.design` or the
+   named host. The fetch is on by default. To run fully air-gapped, set
+   `global.agentops.iconFetch.enabled: false` and every such reference stays on
+   its kind's default icon.
 
 ## [27.0.1] — 2026-12-11
 
@@ -621,40 +639,11 @@ still carries `resource-policy: keep`.
 promised context it no longer has fails its run rather than answering
 fresh, same as any other `promised-and-lost` case.
 
-## [19.0.1] — 2026-11-14
-
-A security patch. Six images are rebuilt on current base images, with no
-source change, so every published image passes the weekly vulnerability scan
-again.
-
-- `context-sync` 0.2.6, `egress-proxy` 0.2.7, `gateway-telegram` 0.7.1,
-  `mcp-pulse` 0.1.1, `runtime-claude-cli` 0.1.1, `runtime-ollama` 0.1.4.
-- Bundles `telegram` 0.6.1 and `pulse` 0.2.2, each shipping its rebuilt
-  image, above.
-
-### Security
-
-- Go standard library CVE-2026-111943 (`crypto/x509`), fixed by building
-  with Go 1.27.4. Affected `context-sync`, `egress-proxy`,
-  `gateway-telegram` and `mcp-pulse`.
-- Debian `apt` CVE-2026-109518, fixed in apt 2.6.2. Affected
-  `egress-proxy`, `runtime-claude-cli` and `runtime-ollama`.
-- Debian `libssl3` CVE-2026-84782, fixed in 3.0.22-1~deb12u2. Affected
-  `runtime-claude-cli` and `runtime-ollama`.
-
-### Fixed
-
-- The weekly image scan picked a component's newest tag by version sort,
-  which ranks a pre-release tag above its release. It judged
-  `manager` 0.62.0-state-store.1, an image no chart ships, and failed on a
-  finding `manager` 0.62.0 does not have. It now scans release tags only.
-
-No values or CRDs change. Upgrade with `helm upgrade` as usual.
-
 ## Older versions
 
 | Archive | Covers |
 |---|---|
+| [CHANGELOG-19.0.1.md](changelog/CHANGELOG-19.0.1.md) | chart 19.0.1 |
 | [CHANGELOG-19.0.0.md](changelog/CHANGELOG-19.0.0.md) | chart 19.0.0 |
 | [CHANGELOG-18.0.1.md](changelog/CHANGELOG-18.0.1.md) | chart 18.0.1 |
 | [CHANGELOG-17.0.0-18.0.0.md](changelog/CHANGELOG-17.0.0-18.0.0.md) | chart 17.0.0 through 18.0.0 |

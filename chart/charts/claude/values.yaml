@@ -80,7 +80,7 @@ default: false
 # a Coordinator root's work unit as coordination.
 # 0.14.0 works across the repositories the manager snapshots onto a
 # conversation, cloned by the workspace-sync init container.
-image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.14.0
+image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
 
 # WHERE THIS RUNTIME KEEPS ITS CONTEXT — include globs relative to $HOME, and
 # the declaration that turns context synchronisation ON.
