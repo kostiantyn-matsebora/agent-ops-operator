@@ -46,7 +46,7 @@ echo "modules=$(echo "$ALL_MODULES" | jq -c --rawfile c "$changed_file" '
 # Each flag is `true` or empty; a job reads its own and nothing else. `operator`
 # provisions envtest and its tests render the CHART, so it watches both trees.
 m() { grep -qE "$1" "$changed_file" && echo true || true; }
-echo "operator=$(m '^(platform/manager/|chart/|\.github/tests/go-quality/)')"
+echo "operator=$(m '^(platform/manager/|chart/)')"
 echo "chart=$(m '^(chart/|platform/manager/api/)')"
 echo "docs=$(m '^(docs/|chart/|platform/manager/api/|\.github/scripts/docs-generate)')"
 echo "site=$(m '^docs/')"

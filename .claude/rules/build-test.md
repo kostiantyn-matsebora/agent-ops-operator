@@ -5,8 +5,8 @@
 for m in $(.github/components.sh modules | jq -r '.[]'); do
   (cd $m && go build ./... && go vet ./... && go test ./...)
 done
-# the Go gate, on added lines only (go.md): from a module
-golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/master ./...
+# the Go gate, on added lines only (go.md), one module at a time
+(cd platform/manager && golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/master ./...)
 cd platform/manager    # the operator
 # regen after editing api/v1alpha1/ (deepcopy + CRDs):
 go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.16.5 object paths=./api/...
