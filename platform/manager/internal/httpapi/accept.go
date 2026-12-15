@@ -12,9 +12,7 @@
 // key table to whoever wires the manager's own verbs onto it):
 //
 //	Command                                   Queue  Key
-//	/close, /exit (chat, on a bound thread)    conv   the conversation
-//	a plain inbound chat reply                 conv   the conversation
-//	reopen, delete, reset-context               conv   the conversation
+//	reopen, delete, reset-context (/command/*)  conv   the conversation
 //	the idle timer's auto-close                 conv   the conversation (root)
 //	a budget-exceeded close+escalate             conv   the conversation (root)
 //	                                                    (always a Coordinator
@@ -23,6 +21,11 @@
 //	/coordinate/escalate                        conv   the conversation
 //	/signal/inbound, one admitted signal   in.signal   source + initiationId
 //	  (async-signal-ingest)
+//	/close, /exit, or a plain reply, on an      in.signal  source + initiationId
+//	  addressed reply signal (channel-output-
+//	  only design D-i) — handleReplySignal,
+//	  the SAME "in.signal" branch any other
+//	  admitted signal runs on
 //
 // A conversation is its own cascade's root for every close-shaped verb
 // this package or internal/controller enqueues (design D-7, task 5.3):
@@ -43,16 +46,17 @@
 //
 // A plain chat `/close` (and the console's bulk close, N individual chat
 // closes) is the one close-shaped verb this does NOT reach: it is
-// discovered only by parsing text inside chat.Router.HandleMessage, which
-// already runs INSIDE a single "conv" task with no commandbus.Bus of its
+// discovered only by parsing text inside chat.Router.HandleAddressedReply,
+// which already runs INSIDE the "in.signal" consumer's addressed-reply
+// branch (handleReplySignal, replysignal.go) with no commandbus.Bus of its
 // own to reach — see closecascade.go's own doc comment for why. It still
 // cascades correctly, wholesale, inside that one task.
 //
 // DELETE is decomposed per D-7's letter too, over an already fully-closed
 // subtree with no run-time re-check needed (a Closed conversation can
-// invoke no new member): handleConversationDelete enqueues one task per
-// already-closed descendant, deepest-first, ending with the target itself,
-// all sharing the target's name as Key (task 5.10).
+// invoke no new member): handleCommandDelete (command.go) enqueues one task
+// per already-closed descendant, deepest-first, ending with the target
+// itself, all sharing the target's name as Key (task 5.10).
 //
 // in.signal now has both a producer and a consumer (async-signal-ingest):
 // handleSignalInbound (publish.go) is the accept step, enqueuing one

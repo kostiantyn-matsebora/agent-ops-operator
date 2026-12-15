@@ -1,4 +1,5 @@
-// POST /channel/read against a real API server: the field must round-trip off
+// POST /command/conversations/read against a real API server (migrated off
+// the retired POST /channel/read, design D-f): the field must round-trip off
 // the object, which is what catches CRDs that were not re-applied — a pruned
 // field answers 200 and changes nothing, so a fake client could not see it.
 package integration
@@ -21,9 +22,10 @@ import (
 
 type readResp struct {
 	Results []struct {
-		ThreadID string `json:"threadId"`
-		Outcome  string `json:"outcome"`
-		Reason   string `json:"reason"`
+		Conversation string `json:"conversation"`
+		Channel      string `json:"channel"`
+		Outcome      string `json:"outcome"`
+		Reason       string `json:"reason"`
 	} `json:"results"`
 	Marked  int `json:"marked"`
 	Skipped int `json:"skipped"`
@@ -54,10 +56,14 @@ func mkBoundConv(t *testing.T, name, channel, threadID string, activity time.Tim
 	return conv
 }
 
-func postRead(t *testing.T, srv *httpapi.Server, channel string, reads []map[string]any, token string) (int, readResp) {
+// postReadEntries is the command surface itself — POST
+// /command/conversations/read (design D-f migrated this off POST
+// /channel/read), one entry per (conversation, channel) pair, addressed
+// DIRECTLY rather than resolved from a threadId.
+func postReadEntries(t *testing.T, srv *httpapi.Server, entries []map[string]any, token string) (int, readResp) {
 	t.Helper()
-	rec := adapterReq(srv, "POST", "/channel/read",
-		map[string]any{"channel": channel, "reads": reads}, token)
+	rec := adapterReq(srv, "POST", "/command/conversations/read",
+		map[string]any{"actor": "test-actor", "reads": entries}, token)
 	var out readResp
 	if rec.Code == 200 {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -65,6 +71,21 @@ func postRead(t *testing.T, srv *httpapi.Server, channel string, reads []map[str
 		}
 	}
 	return rec.Code, out
+}
+
+// postRead is postReadEntries' convenience form for the common case: every
+// entry in reads names the SAME conversation and channel.
+func postRead(t *testing.T, srv *httpapi.Server, conv, channel string, reads []map[string]any, token string) (int, readResp) {
+	t.Helper()
+	entries := make([]map[string]any, len(reads))
+	for i, r := range reads {
+		e := map[string]any{"conversation": conv, "channel": channel}
+		for k, v := range r {
+			e[k] = v
+		}
+		entries[i] = e
+	}
+	return postReadEntries(t, srv, entries, token)
 }
 
 func threadOf(t *testing.T, name, channel string) agentopsv1alpha1.ThreadBinding {
@@ -97,8 +118,8 @@ func TestChannelReadMarksAndIsPerChannel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, out := postRead(t, srv, "chan-read",
-		[]map[string]any{{"threadId": "77", "readAt": activity.Format(time.RFC3339)}}, "test-adapter-token")
+	code, out := postRead(t, srv, "conv-read", "chan-read",
+		[]map[string]any{{"readAt": activity.Format(time.RFC3339)}}, testCommandToken)
 	if code != 200 || out.Marked != 1 || out.Results[0].Outcome != "marked" {
 		t.Fatalf("mark: %d %+v", code, out)
 	}
@@ -135,21 +156,21 @@ func TestChannelReadIsMonotonic(t *testing.T) {
 	t2 := time.Now().Add(-time.Minute)
 	mkBoundConv(t, "conv-mono", "chan-mono", "10", t2)
 
-	if code, out := postRead(t, srv, "chan-mono",
-		[]map[string]any{{"threadId": "10", "readAt": t2.Format(time.RFC3339)}}, "test-adapter-token"); code != 200 || out.Marked != 1 {
+	if code, out := postRead(t, srv, "conv-mono", "chan-mono",
+		[]map[string]any{{"readAt": t2.Format(time.RFC3339)}}, testCommandToken); code != 200 || out.Marked != 1 {
 		t.Fatalf("first report: %d %+v", code, out)
 	}
 	stored := *threadOf(t, "conv-mono", "chan-mono").ReadAt
 
 	// an earlier watermark from a stale view
-	code, out := postRead(t, srv, "chan-mono",
-		[]map[string]any{{"threadId": "10", "readAt": t2.Add(-30 * time.Minute).Format(time.RFC3339)}}, "test-adapter-token")
+	code, out := postRead(t, srv, "conv-mono", "chan-mono",
+		[]map[string]any{{"readAt": t2.Add(-30 * time.Minute).Format(time.RFC3339)}}, testCommandToken)
 	if code != 200 || out.Skipped != 1 || out.Results[0].Outcome != "skipped" {
 		t.Fatalf("stale report must skip: %d %+v", code, out)
 	}
 	// the same watermark again writes nothing either
-	if _, out := postRead(t, srv, "chan-mono",
-		[]map[string]any{{"threadId": "10", "readAt": t2.Format(time.RFC3339)}}, "test-adapter-token"); out.Skipped != 1 {
+	if _, out := postRead(t, srv, "conv-mono", "chan-mono",
+		[]map[string]any{{"readAt": t2.Format(time.RFC3339)}}, testCommandToken); out.Skipped != 1 {
 		t.Fatalf("unchanged watermark must skip: %+v", out)
 	}
 	if now := threadOf(t, "conv-mono", "chan-mono").ReadAt; now == nil || *now != stored {
@@ -166,8 +187,8 @@ func TestChannelReadClampsTheFuture(t *testing.T) {
 	mkBoundConv(t, "conv-clamp", "chan-clamp", "20", time.Now().Add(-time.Hour))
 
 	future := time.Now().Add(48 * time.Hour)
-	if code, out := postRead(t, srv, "chan-clamp",
-		[]map[string]any{{"threadId": "20", "readAt": future.Format(time.RFC3339)}}, "test-adapter-token"); code != 200 || out.Marked != 1 {
+	if code, out := postRead(t, srv, "conv-clamp", "chan-clamp",
+		[]map[string]any{{"readAt": future.Format(time.RFC3339)}}, testCommandToken); code != 200 || out.Marked != 1 {
 		t.Fatalf("clamped report: %d %+v", code, out)
 	}
 	got := threadOf(t, "conv-clamp", "chan-clamp")
@@ -181,7 +202,10 @@ func TestChannelReadClampsTheFuture(t *testing.T) {
 }
 
 // A mixed batch is a success with per-entry detail, and one bad entry never
-// stops the rest.
+// stops the rest. "ghost" is now a conversation name holding no thread on
+// the channel, rather than an unknown threadId — the command surface
+// addresses a conversation directly (design D-b), so there is no threadId
+// lookup left to fail.
 func TestChannelReadMixedBatchAndBounds(t *testing.T) {
 	mkProfile(t, "read-prof-batch")
 	mkChannel(t, "chan-batch", "tg-batch")
@@ -190,78 +214,77 @@ func TestChannelReadMixedBatchAndBounds(t *testing.T) {
 	mkBoundConv(t, "conv-batch-a", "chan-batch", "a1", at)
 	mkBoundConv(t, "conv-batch-b", "chan-batch", "b1", at)
 
-	// b1 is already read up to `at`; a1 is not, and "ghost" belongs to nobody
-	if _, out := postRead(t, srv, "chan-batch",
-		[]map[string]any{{"threadId": "b1", "readAt": at.Format(time.RFC3339)}}, "test-adapter-token"); out.Marked != 1 {
+	// conv-batch-b is already read up to `at`; conv-batch-a is not, and
+	// conv-batch-ghost holds no thread on chan-batch at all
+	if _, out := postRead(t, srv, "conv-batch-b", "chan-batch",
+		[]map[string]any{{"readAt": at.Format(time.RFC3339)}}, testCommandToken); out.Marked != 1 {
 		t.Fatalf("seed: %+v", out)
 	}
-	code, out := postRead(t, srv, "chan-batch", []map[string]any{
-		{"threadId": "a1", "readAt": at.Format(time.RFC3339)},
-		{"threadId": "b1", "readAt": at.Format(time.RFC3339)},
-		{"threadId": "ghost", "readAt": at.Format(time.RFC3339)},
-	}, "test-adapter-token")
+	code, out := postReadEntries(t, srv, []map[string]any{
+		{"conversation": "conv-batch-a", "channel": "chan-batch", "readAt": at.Format(time.RFC3339)},
+		{"conversation": "conv-batch-b", "channel": "chan-batch", "readAt": at.Format(time.RFC3339)},
+		{"conversation": "conv-batch-ghost", "channel": "chan-batch", "readAt": at.Format(time.RFC3339)},
+	}, testCommandToken)
 	if code != 200 {
 		t.Fatalf("mixed batch must be a 200: %d", code)
 	}
 	if out.Marked != 1 || out.Skipped != 1 || out.Failed != 1 {
 		t.Fatalf("mixed batch totals: %+v", out)
 	}
-	byThread := map[string]string{}
+	byConv := map[string]string{}
 	for _, r := range out.Results {
-		byThread[r.ThreadID] = r.Outcome
+		byConv[r.Conversation] = r.Outcome
 		if r.Outcome != "marked" && r.Reason == "" {
-			t.Fatalf("%s: %s with no reason", r.ThreadID, r.Outcome)
+			t.Fatalf("%s: %s with no reason", r.Conversation, r.Outcome)
 		}
 	}
-	if byThread["a1"] != "marked" || byThread["b1"] != "skipped" || byThread["ghost"] != "failed" {
-		t.Fatalf("per-entry outcomes: %+v", byThread)
+	if byConv["conv-batch-a"] != "marked" || byConv["conv-batch-b"] != "skipped" || byConv["conv-batch-ghost"] != "failed" {
+		t.Fatalf("per-entry outcomes: %+v", byConv)
 	}
 	if threadOf(t, "conv-batch-a", "chan-batch").ReadAt == nil {
-		t.Fatal("an unknown thread in the batch stopped a good entry being marked")
+		t.Fatal("an unknown conversation in the batch stopped a good entry being marked")
 	}
 
 	// empty and oversized batches are refused outright
-	if rec := adapterReq(srv, "POST", "/channel/read",
-		map[string]any{"channel": "chan-batch", "reads": []any{}}, "test-adapter-token"); rec.Code != 400 {
+	if rec := adapterReq(srv, "POST", "/command/conversations/read",
+		map[string]any{"actor": "test-actor", "reads": []any{}}, testCommandToken); rec.Code != 400 {
 		t.Fatalf("empty batch: %d", rec.Code)
 	}
 	over := make([]map[string]any, httpapi.MaxReadBatch+1)
 	for i := range over {
-		over[i] = map[string]any{"threadId": "a1", "readAt": at.Format(time.RFC3339)}
+		over[i] = map[string]any{"conversation": "conv-batch-a", "channel": "chan-batch", "readAt": at.Format(time.RFC3339)}
 	}
-	if rec := adapterReq(srv, "POST", "/channel/read",
-		map[string]any{"channel": "chan-batch", "reads": over}, "test-adapter-token"); rec.Code != 400 {
+	if rec := adapterReq(srv, "POST", "/command/conversations/read",
+		map[string]any{"actor": "test-actor", "reads": over}, testCommandToken); rec.Code != 400 {
 		t.Fatalf("oversized batch: %d", rec.Code)
 	}
 }
 
-// Same auth and channel scope as every other /channel/* route.
+// The command surface's auth (design D-a/D-b): ONE flat CommandToken, no
+// per-adapter derivation and no channel-binding check — unlike /channel/*'s
+// scoped adapter tokens, any OTHER credential (including the adapter
+// master token itself) reaches nothing here.
 func TestChannelReadAuthAndScope(t *testing.T) {
 	mkProfile(t, "read-prof-auth")
 	mkChannel(t, "chan-auth", "tg-auth-read")
-	mkAdapter(t, "read-other-adapter")
 	srv := apiServer()
 	at := time.Now().Add(-time.Hour)
 	mkBoundConv(t, "conv-auth", "chan-auth", "z1", at)
-	body := map[string]any{"channel": "chan-auth",
-		"reads": []map[string]any{{"threadId": "z1", "readAt": at.Format(time.RFC3339)}}}
+	body := map[string]any{"actor": "test-actor", "reads": []map[string]any{
+		{"conversation": "conv-auth", "channel": "chan-auth", "readAt": at.Format(time.RFC3339)},
+	}}
 
-	if rec := adapterReq(srv, "POST", "/channel/read", body, ""); rec.Code != 401 {
+	if rec := adapterReq(srv, "POST", "/command/conversations/read", body, ""); rec.Code != 401 {
 		t.Fatalf("unauthenticated: %d", rec.Code)
 	}
-	if rec := adapterReq(srv, "POST", "/channel/read", body, "nonsense"); rec.Code != 401 {
+	if rec := adapterReq(srv, "POST", "/command/conversations/read", body, "nonsense"); rec.Code != 401 {
 		t.Fatalf("bad token: %d", rec.Code)
 	}
-	other := chat.DeriveAdapterToken(testMasterToken, "read-other-adapter")
-	if rec := adapterReq(srv, "POST", "/channel/read", body, other); rec.Code != 403 {
-		t.Fatalf("cross-adapter scope: want 403, got %d %s", rec.Code, rec.Body.String())
+	if rec := adapterReq(srv, "POST", "/command/conversations/read", body, testMasterToken); rec.Code != 401 {
+		t.Fatalf("the adapter master token must not reach the command surface: %d", rec.Code)
 	}
 	if threadOf(t, "conv-auth", "chan-auth").ReadAt != nil {
 		t.Fatal("a refused report wrote a watermark")
-	}
-	if rec := adapterReq(srv, "POST", "/channel/read",
-		map[string]any{"channel": "chan-nope", "reads": body["reads"]}, testMasterToken); rec.Code != 404 {
-		t.Fatalf("unknown channel: %d", rec.Code)
 	}
 }
 
@@ -283,13 +306,13 @@ func TestUntrackedBindingIsRead(t *testing.T) {
 
 // ---- per-identity overlay -----------------------------------------------------
 
-func postReaderRead(t *testing.T, srv *httpapi.Server, channel, thread, reader string, at time.Time) readResp {
+func postReaderRead(t *testing.T, srv *httpapi.Server, conv, channel, reader string, at time.Time) readResp {
 	t.Helper()
-	e := map[string]any{"threadId": thread, "readAt": at.Format(time.RFC3339)}
+	e := map[string]any{"readAt": at.Format(time.RFC3339)}
 	if reader != "" {
 		e["reader"] = reader
 	}
-	code, out := postRead(t, srv, channel, []map[string]any{e}, "test-adapter-token")
+	code, out := postRead(t, srv, conv, channel, []map[string]any{e}, testCommandToken)
 	if code != 200 {
 		t.Fatalf("read (%s): %d", reader, code)
 	}
@@ -305,7 +328,7 @@ func TestReadersAreIndependent(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	mkBoundConv(t, "conv-two", "chan-two", "r1", at)
 
-	if out := postReaderRead(t, srv, "chan-two", "r1", "sha256:alice", at); out.Marked != 1 {
+	if out := postReaderRead(t, srv, "conv-two", "chan-two", "sha256:alice", at); out.Marked != 1 {
 		t.Fatalf("alice: %+v", out)
 	}
 	got := threadOf(t, "conv-two", "chan-two")
@@ -328,11 +351,11 @@ func TestReadersAreIndependent(t *testing.T) {
 	}
 
 	// bob's report is NOT skipped just because alice is further ahead
-	if out := postReaderRead(t, srv, "chan-two", "r1", "sha256:bob", at); out.Marked != 1 {
+	if out := postReaderRead(t, srv, "conv-two", "chan-two", "sha256:bob", at); out.Marked != 1 {
 		t.Fatalf("bob must be able to mark independently: %+v", out)
 	}
 	// ...and his own re-report still skips
-	if out := postReaderRead(t, srv, "chan-two", "r1", "sha256:bob", at); out.Skipped != 1 {
+	if out := postReaderRead(t, srv, "conv-two", "chan-two", "sha256:bob", at); out.Skipped != 1 {
 		t.Fatalf("bob's unchanged watermark must skip: %+v", out)
 	}
 }
@@ -347,7 +370,7 @@ func TestUnknownReaderFallsBackToTheChannelMark(t *testing.T) {
 	mkBoundConv(t, "conv-fb", "chan-fb", "f1", at)
 
 	// a reader-less report: the channel as a whole has now seen it
-	if out := postReaderRead(t, srv, "chan-fb", "f1", "", at); out.Marked != 1 {
+	if out := postReaderRead(t, srv, "conv-fb", "chan-fb", "", at); out.Marked != 1 {
 		t.Fatalf("channel-wide report: %+v", out)
 	}
 	var conv agentopsv1alpha1.Conversation
@@ -358,7 +381,7 @@ func TestUnknownReaderFallsBackToTheChannelMark(t *testing.T) {
 		t.Fatal("a reader with no entry must inherit the channel mark, not a backlog")
 	}
 	// and a report that would not pass the inherited mark is not an advance
-	if out := postReaderRead(t, srv, "chan-fb", "f1", "sha256:newcomer", at.Add(-time.Minute)); out.Skipped != 1 {
+	if out := postReaderRead(t, srv, "conv-fb", "chan-fb", "sha256:newcomer", at.Add(-time.Minute)); out.Skipped != 1 {
 		t.Fatalf("a report behind the inherited mark must skip: %+v", out)
 	}
 }
@@ -373,12 +396,12 @@ func TestReaderListIsBounded(t *testing.T) {
 
 	for i := 0; i < agentopsv1alpha1.MaxReadersPerThread; i++ {
 		// ascending watermarks, so reader 0 is the oldest and evicted first
-		postReaderRead(t, srv, "chan-readcap", "c1", fmt.Sprintf("sha256:r%02d", i), at.Add(time.Duration(i)*time.Minute))
+		postReaderRead(t, srv, "conv-readcap", "chan-readcap", fmt.Sprintf("sha256:r%02d", i), at.Add(time.Duration(i)*time.Minute))
 	}
 	if n := len(threadOf(t, "conv-readcap", "chan-readcap").Readers); n != agentopsv1alpha1.MaxReadersPerThread {
 		t.Fatalf("want %d readers, got %d", agentopsv1alpha1.MaxReadersPerThread, n)
 	}
-	postReaderRead(t, srv, "chan-readcap", "c1", "sha256:last", at.Add(-time.Hour))
+	postReaderRead(t, srv, "conv-readcap", "chan-readcap", "sha256:last", at.Add(-time.Hour))
 
 	got := threadOf(t, "conv-readcap", "chan-readcap")
 	if len(got.Readers) != agentopsv1alpha1.MaxReadersPerThread {
@@ -406,13 +429,13 @@ func TestReaderKeyMustNotBeAnIdentity(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	mkBoundConv(t, "conv-pii", "chan-pii", "p1", at)
 
-	rec := adapterReq(srv, "POST", "/channel/read", map[string]any{
-		"channel": "chan-pii",
+	rec := adapterReq(srv, "POST", "/command/conversations/read", map[string]any{
+		"actor": "test-actor",
 		"reads": []map[string]any{
-			{"threadId": "p1", "readAt": at.Format(time.RFC3339), "reader": "sha256:fine"},
-			{"threadId": "p1", "readAt": at.Format(time.RFC3339), "reader": "alice@example.com"},
+			{"conversation": "conv-pii", "channel": "chan-pii", "readAt": at.Format(time.RFC3339), "reader": "sha256:fine"},
+			{"conversation": "conv-pii", "channel": "chan-pii", "readAt": at.Format(time.RFC3339), "reader": "alice@example.com"},
 		},
-	}, "test-adapter-token")
+	}, testCommandToken)
 	if rec.Code != 400 {
 		t.Fatalf("an address as a reader key must be refused: %d %s", rec.Code, rec.Body.String())
 	}
@@ -431,13 +454,13 @@ func TestChannelReadRewind(t *testing.T) {
 	mkBoundConv(t, "conv-rewind", "chan-rewind", "rw1", at)
 
 	later := at.Add(30 * time.Minute)
-	if out := postReaderRead(t, srv, "chan-rewind", "rw1", "sha256:rewinder", later); out.Marked != 1 {
+	if out := postReaderRead(t, srv, "conv-rewind", "chan-rewind", "sha256:rewinder", later); out.Marked != 1 {
 		t.Fatalf("seed: %+v", out)
 	}
 	earlier := at.Add(-10 * time.Minute)
-	code, out := postRead(t, srv, "chan-rewind", []map[string]any{
-		{"threadId": "rw1", "readAt": earlier.Format(time.RFC3339), "reader": "sha256:rewinder", "rewind": true},
-	}, "test-adapter-token")
+	code, out := postRead(t, srv, "conv-rewind", "chan-rewind", []map[string]any{
+		{"readAt": earlier.Format(time.RFC3339), "reader": "sha256:rewinder", "rewind": true},
+	}, testCommandToken)
 	if code != 200 || out.Marked != 1 || out.Results[0].Outcome != "marked" {
 		t.Fatalf("rewind: %d %+v", code, out)
 	}
@@ -479,9 +502,9 @@ func TestChannelReadRewindRequiresAReader(t *testing.T) {
 	at := time.Now().Add(-time.Hour)
 	mkBoundConv(t, "conv-rewind-nr", "chan-rewind-nr", "rwnr1", at)
 
-	code, out := postRead(t, srv, "chan-rewind-nr", []map[string]any{
-		{"threadId": "rwnr1", "readAt": at.Format(time.RFC3339), "rewind": true},
-	}, "test-adapter-token")
+	code, out := postRead(t, srv, "conv-rewind-nr", "chan-rewind-nr", []map[string]any{
+		{"readAt": at.Format(time.RFC3339), "rewind": true},
+	}, testCommandToken)
 	if code != 200 || out.Failed != 1 || out.Results[0].Outcome != "failed" {
 		t.Fatalf("a rewind with no reader must be refused: %d %+v", code, out)
 	}
@@ -510,9 +533,9 @@ func TestChannelReadPreservesSubSecondPrecision(t *testing.T) {
 
 	// The CHANNEL-WIDE mark, via an ordinary (non-rewind) advance.
 	precise := base.Add(time.Hour + 123456789*time.Nanosecond)
-	code, out := postRead(t, srv, "chan-precision", []map[string]any{
-		{"threadId": "pr1", "readAt": precise.Format(time.RFC3339Nano)},
-	}, "test-adapter-token")
+	code, out := postRead(t, srv, "conv-precision", "chan-precision", []map[string]any{
+		{"readAt": precise.Format(time.RFC3339Nano)},
+	}, testCommandToken)
 	if code != 200 || out.Marked != 1 {
 		t.Fatalf("ordinary read: %d %+v", code, out)
 	}
@@ -532,9 +555,9 @@ func TestChannelReadPreservesSubSecondPrecision(t *testing.T) {
 	// envtest suite every pull request runs, rather than only in the manual
 	// e2e-live/system pack.
 	preciseRewind := base.Add(30*time.Minute + 987654321*time.Nanosecond)
-	code, out = postRead(t, srv, "chan-precision", []map[string]any{
-		{"threadId": "pr1", "readAt": preciseRewind.Format(time.RFC3339Nano), "reader": "sha256:precise-reader", "rewind": true},
-	}, "test-adapter-token")
+	code, out = postRead(t, srv, "conv-precision", "chan-precision", []map[string]any{
+		{"readAt": preciseRewind.Format(time.RFC3339Nano), "reader": "sha256:precise-reader", "rewind": true},
+	}, testCommandToken)
 	if code != 200 || out.Marked != 1 {
 		t.Fatalf("rewind: %d %+v", code, out)
 	}

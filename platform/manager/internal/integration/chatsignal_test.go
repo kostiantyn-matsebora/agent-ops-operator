@@ -85,6 +85,40 @@ func mkChatSource(t *testing.T, name, channel string) {
 	}
 }
 
+var addressedReplySeq int
+
+// addressedReply posts one ADDRESSED reply (channel-output-only design D-i)
+// against an already-open conversation — the replacement for the retired
+// POST /channel/inbound's threaded-reply shape (design D-f), correlationId/
+// conversationId taking over from threadId.
+func addressedReply(t *testing.T, srv *httpapi.Server, source, channel, correlationID, conversationID, text string) *httptest.ResponseRecorder {
+	t.Helper()
+	return addressedReplyFrom(t, srv, source, channel, correlationID, conversationID, text, "")
+}
+
+// addressedReplyFrom is addressedReply plus the originating surface's own
+// sender attribution (sig.Labels[LabelChatSender], replysignal.go) — kept
+// separate so the common case stays a five-argument call.
+func addressedReplyFrom(t *testing.T, srv *httpapi.Server, source, channel, correlationID, conversationID, text, sender string) *httptest.ResponseRecorder {
+	t.Helper()
+	addressedReplySeq++
+	labels := map[string]string{"agentops.dev/channel": channel}
+	if sender != "" {
+		labels["agentops.dev/sender"] = sender
+	}
+	return adapterReq(srv, "POST", "/signal/inbound", map[string]any{
+		"source": source,
+		"signals": []map[string]any{{
+			"initiationId":   correlationID,
+			"conversationId": conversationID,
+			"kind":           "chat",
+			"payload":        text,
+			"signalId":       fmt.Sprintf("reply-%d", addressedReplySeq),
+			"labels":         labels,
+		}},
+	}, testMasterToken)
+}
+
 func convsBoundTo(t *testing.T, channel string) []agentopsv1alpha1.Conversation {
 	t.Helper()
 	var list agentopsv1alpha1.ConversationList
@@ -194,34 +228,15 @@ func TestResolutionIsByClaimNotCreationOrder(t *testing.T) {
 	}
 }
 
-// 7.4: /channel/inbound is reply-only. A missing threadId is refused with a
-// message naming the signal path, and an unknown thread is not adopted.
-func TestChannelInboundIsReplyOnly(t *testing.T) {
-	mkProfile(t, "prof-replyonly")
-	mkChannel(t, "chan-replyonly", "telegram")
-	mkPipeline(t, "replyonly-pipe", nil, []string{"chan-replyonly"}, "prof-replyonly")
-	reconcilePipeline(t, "replyonly-pipe")
-	srv := apiServer()
-
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-replyonly", "text": "start something"}, "test-adapter-token")
-	if rec.Code != 400 {
-		t.Fatalf("missing threadId must be refused: %d %s", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "/signal/inbound") {
-		t.Fatalf("rejection must name the signal path: %s", rec.Body.String())
-	}
-
-	// unknown thread: accepted by the contract, adopted by nothing
-	rec = adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-replyonly", "threadId": "9999", "text": "hello?"}, "test-adapter-token")
-	if rec.Code != 202 {
-		t.Fatalf("unknown thread: %d %s", rec.Code, rec.Body.String())
-	}
-	if n := len(convsBoundTo(t, "chan-replyonly")); n != 0 {
-		t.Fatalf("unknown thread must not be adopted, got %d conversation(s)", n)
-	}
-}
+// 7.4 named /channel/inbound's own reply-only contract (a missing threadId
+// refused, an unknown thread not adopted) — REMOVED along with the route
+// itself (channel-output-only design D-f, "Inbound messages enter through
+// the shared router" in specs/channel-adapter-contract/spec.md's own
+// REMOVED section): a channel is output-only now, so the route answers 410
+// unconditionally and never looks at its body at all.
+// TestRetiredRouteAnswers410NamingItsReplacement
+// (platform/manager/internal/httpapi/acceptendpoints_test.go) is where that
+// retirement is tested.
 
 // 7.6: a command that only produces a response answers in place and creates
 // nothing; an addressed pipeline still opens a conversation.

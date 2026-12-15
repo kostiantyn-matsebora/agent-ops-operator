@@ -1572,6 +1572,91 @@
         "REPO_CRED",
         "gone"
       ]
+    },
+    {
+      "id": "channel-inbound-route",
+      "pattern": "POST /channel/inbound\\b|`/channel/inbound`",
+      "says": "a reply is a chat signal — POST /signal/inbound with kind chat (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "signal/inbound",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-reopen-route",
+      "pattern": "POST /channel/conversations/\\{?name\\}?/reopen\\b",
+      "says": "reopening a conversation is a command — POST /command/conversations/{name}/reopen (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-delete-route",
+      "pattern": "POST /channel/conversations/\\{?name\\}?/delete\\b",
+      "says": "deleting a conversation is a command — POST /command/conversations/{name}/delete (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-reset-context-route",
+      "pattern": "POST /channel/conversations/\\{?name\\}?/reset-context\\b",
+      "says": "resetting context is a command — POST /command/conversations/{name}/reset-context (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-read-route",
+      "pattern": "POST /channel/read\\b|`/channel/read`",
+      "says": "marking a thread read is a command — POST /command/conversations/read (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
     }
   ]
 }

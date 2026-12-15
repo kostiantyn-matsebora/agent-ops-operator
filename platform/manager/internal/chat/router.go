@@ -1,11 +1,14 @@
-// Transport-neutral inbound routing shared by every channel type (external
-// adapters via POST /channel/inbound, built-ins via their own surfaces):
+// Transport-neutral inbound routing shared by every channel type. A channel
+// carries conversations OUTPUT ONLY now (channel-output-only design D-f):
+// there is no channel-side inbound route any more, and every reply reaches
+// the manager as a chat signal carrying conversationId, resolved by the
+// httpapi reply-signal lane (resolveReply, HandleAddressedReply below) —
 //
-//	message inside a known thread  -> reply input on that conversation
-//	message in an unknown thread   -> dropped (nothing to continue)
+//	addressed reply, known conversation  -> reply input on that conversation
+//	addressed reply, unknown/unbound/closed/mismatched -> refused upstream
 //
-// CHANNELS DO NOT ORIGINATE. A Conversation is born only from a signal routed
-// against a SignalSource some Ready Pipeline claims, so who answers is
+// CHANNELS DO NOT ORIGINATE EITHER. A Conversation is born only from a signal
+// routed against a SignalSource some Ready Pipeline claims, so who answers is
 // DECLARED by that claim rather than inferred. Chat is no exception: a message
 // on a channel's general surface reaches the manager as a chat signal from a
 // chat source (see internal/httpapi/signals.go), through the same claim check,
@@ -53,17 +56,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// InboundMessage is one user message, already stripped of transport framing.
-type InboundMessage struct {
-	// ThreadID pins the message to a conversation thread; nil = the channel's
-	// general surface.
-	ThreadID *string
-	Text     string
-	// Sender is an optional transport-side identity, recorded on the input for
-	// attribution when the message is delivered to the other bound surfaces.
-	Sender string
-}
-
 // Router turns inbound messages into Conversations and inputs.
 type Router struct {
 	Client client.Client
@@ -88,74 +80,13 @@ type Router struct {
 	Runtime runtimepod.Config
 }
 
-// HandleMessage routes one inbound message arriving on a channel. Reply-only:
-// a message continues the conversation bound to its thread, or it is dropped.
-//
-// ThreadID is required by POST /channel/inbound — a nil one cannot reach here
-// through the contract. An UNKNOWN thread is dropped rather than adopted:
-// adoption was origination wearing a different name.
-func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel, msg InboundMessage) error {
-	text := strings.TrimSpace(msg.Text)
-	if text == "" || msg.ThreadID == nil {
-		return nil
-	}
-	conv, err := r.convByThread(ctx, ch, *msg.ThreadID)
-	if err != nil {
-		// Not "no conversation here": the store could not be read, so whether
-		// there is one is unknown. Say so, so the caller retries instead of
-		// being told its message was accepted.
-		return fmt.Errorf("find the conversation for thread %q: %w", *msg.ThreadID, err)
-	}
-	if conv == nil {
-		// Dropped by contract (IN-2), but never silently: a reply that goes
-		// nowhere has to leave a trace, or it is indistinguishable from one
-		// that worked.
-		log.FromContext(ctx).Info("inbound message dropped, no conversation is bound to the thread",
-			"channel", ch.Name, "thread", *msg.ThreadID)
-		return nil // no conversation in this thread — nothing to continue
-	}
-	// A conversation must never receive its own output as an input
-	// (coordination-loop): an origin channel named identically to its own
-	// target conversation is the shape a self-feeding loop takes.
-	if ch.Name == conv.Name {
-		return ErrSelfInput
-	}
-	// /close ends the conversation. Intercepted BEFORE the text becomes a reply
-	// input: handing it to the agent would both dispatch a work unit for a
-	// command and leave the conversation open.
-	if isCloseCommand(text) {
-		return r.CloseConversation(ctx, conv)
-	}
-	// A CLOSED conversation is inert, so an input appended here would sit
-	// forever and never dispatch — a silent black hole on a surface where
-	// somebody is waiting for an answer. Say so instead, and create nothing:
-	// the same shape every command whose whole result is a reply already takes.
-	//
-	// Deliberately NOT an implicit reopen: reopening re-materialises threads on
-	// every bound channel, which is a decision, not something a stray "thanks"
-	// in an archived topic should trigger.
-	if conv.Phase == state.PhaseClosed {
-		r.Ops.EnqueueMessage(ctx, ch, conv, msg.ThreadID, ClosedConversationNotice())
-		return nil
-	}
-	// /exit releases the runtime and keeps the conversation. Intercepted for the
-	// same reason /close is — the command must not become an input — but placed
-	// AFTER the closed check on purpose: a closed conversation's pod is already
-	// gone, so answering "nothing to release" would be technically true and
-	// useless. Everything typed into a closed thread gets one answer.
-	if isExitCommand(text) {
-		return r.ReleaseRuntime(ctx, conv)
-	}
-	return r.appendReplyInput(ctx, ch, conv, text, msg.Sender)
-}
-
 // appendReplyInput queues text as an ordinary reply input on conv, attributed
-// to ch and sender, then fans it out and acks every bound channel. The one
-// tail a channel-inbound reply (HandleMessage) and an addressed reply signal
-// (HandleAddressedReply) share, once self-input, a Closed target and any
-// typed command have already been ruled out — so the two lanes can never
-// drift apart on what an ordinary reply DOES, only on how its conversation
-// was found.
+// to ch and sender, then fans it out and acks every bound channel. The tail
+// every reply shares once self-input, a Closed target and any typed command
+// have already been ruled out — HandleAddressedReply (below) is the one
+// caller now that a channel carries no inbound route of its own
+// (channel-output-only design D-f retired HandleMessage, the bound-thread
+// counterpart this used to share with).
 func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
 	busy := conv.Inflight != nil || len(conv.Inputs) > 0
 	inputID := newInputID()
@@ -883,8 +814,8 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 // ClosedConversationNotice is the fixed reply a message into a Closed
 // conversation's thread gets — read-only, no state change, which is what
 // lets httpapi's accept step (async-command-bus design D-9) answer it
-// immediately, with no task, exactly as HandleMessage's own closed branch
-// does when it reaches the same state on a race.
+// immediately, with no task, exactly as resolveReply's own closed branch
+// (replysignal.go) does when it reaches the same state on a race.
 func ClosedConversationNotice() Message {
 	return Notice("This conversation is closed, so nothing here reaches the agent. " +
 		"Reopen it from the console to continue with its history.")

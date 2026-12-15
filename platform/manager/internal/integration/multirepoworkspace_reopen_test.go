@@ -80,8 +80,8 @@ func TestReopenLeavesTheWorkspaceSnapshotUntouched(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-reopen-mrw/reopen",
-		map[string]string{"channel": "verb-ch-mrw"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-reopen-mrw/reopen",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("reopen: %d %s", rec.Code, rec.Body.String())
 	}

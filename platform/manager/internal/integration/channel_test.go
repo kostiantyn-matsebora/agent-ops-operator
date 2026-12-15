@@ -277,16 +277,23 @@ func assertDuplicateDoneKeepsThread(t *testing.T, srv *httpapi.Server, opID stri
 	}
 }
 
+// A reply now travels addressed, as a chat signal carrying conversationId
+// (channel-output-only design D-i) rather than through the retired
+// /channel/inbound — ported from this test's own former POST to that route
+// (taskInboundMessage, removed with it): the queueing and the busy ack are
+// otherwise unchanged.
 func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	ctx := context.Background()
 	mkProfile(t, "prof-reply")
 	mkChannel(t, "chan-reply", "tg-reply")
+	mkChatSource(t, "src-reply", "chan-reply")
 	srv := apiServer()
 
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = "reply-1", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-reply"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-reply"}}
+	conv.Spec.CorrelationID = "corr-reply-1"
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
@@ -297,15 +304,21 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-reply", "threadId": "4242", "text": "also check the disks"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/signal/inbound", map[string]any{
+		"source": "src-reply",
+		"signals": []map[string]any{{
+			"initiationId": "corr-reply-1", "conversationId": string(conv.UID), "kind": "chat",
+			"payload": "also check the disks", "signalId": "reply-1-msg",
+			"labels": map[string]string{"agentops.dev/channel": "chan-reply"},
+		}},
+	}, "test-adapter-token")
 	if rec.Code != 202 {
-		t.Fatalf("threaded inbound: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: /channel/inbound only ACCEPTS synchronously now; the
-	// replay of HandleMessage (the reply input, the busy ack) runs inside the
-	// "conv" queue's own task (taskInboundMessage).
-	drainConvTasks(t)
+	// async-signal-ingest: /signal/inbound only ACCEPTS synchronously now;
+	// the append (the reply input, the busy ack) runs inside the
+	// "in.signal" queue's own consumer (handleReplySignal, replysignal.go).
+	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
 	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
@@ -313,7 +326,7 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	}
 
 	// busy ack queued for the adapter, addressed to the thread
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=3&wait=0", nil, "test-adapter-token")
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=4&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("busy ack op expected: %d", rec.Code)
 	}

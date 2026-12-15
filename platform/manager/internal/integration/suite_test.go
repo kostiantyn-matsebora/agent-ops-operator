@@ -222,6 +222,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// and it must not answer that differently from dispatch.
 		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
 		AdapterToken:           "test-adapter-token",
+		CommandToken:           testCommandToken,
 		Activity:               acts,
 		Version:                "test",
 		MaxActiveConversations: 5,

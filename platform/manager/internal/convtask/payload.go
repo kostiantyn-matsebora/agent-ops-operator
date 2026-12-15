@@ -29,12 +29,11 @@ const Queue = commandbus.Queue("conv")
 type Verb string
 
 const (
-	VerbClose          Verb = "close"
-	VerbExit           Verb = "exit"
-	VerbReopen         Verb = "reopen"
-	VerbDelete         Verb = "delete"
-	VerbResetContext   Verb = "reset-context"
-	VerbInboundMessage Verb = "inbound-message"
+	VerbClose        Verb = "close"
+	VerbExit         Verb = "exit"
+	VerbReopen       Verb = "reopen"
+	VerbDelete       Verb = "delete"
+	VerbResetContext Verb = "reset-context"
 	// VerbCloseCoordinated is /coordinate/close's own task (async-command-bus
 	// task 5.2/5.5): calls chat.Router.CloseCoordinated, which the HTTP
 	// handler used to call inline. Carries BOTH names a plain VerbClose
@@ -91,12 +90,6 @@ type Payload struct {
 
 	// VerbCloseCoordinated. Conversation (above) is the TARGET.
 	Caller string `json:"caller,omitempty"`
-
-	// VerbInboundMessage
-	Channel  string  `json:"channel,omitempty"`
-	ThreadID *string `json:"threadId,omitempty"`
-	Text     string  `json:"text,omitempty"`
-	Sender   string  `json:"sender,omitempty"`
 
 	// Actor is the /command/* caller's own attribution (channel-output-only
 	// design D-c): the task record's own copy of who asked for this verb.

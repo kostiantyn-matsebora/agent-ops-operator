@@ -19,19 +19,13 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
@@ -80,8 +74,6 @@ func (s *Server) HandleConvTask(ctx context.Context, task commandbus.Task) error
 		return s.taskDelete(ctx, &p)
 	case convtask.VerbResetContext:
 		return s.taskResetContext(ctx, &p)
-	case convtask.VerbInboundMessage:
-		return s.taskInboundMessage(ctx, &p)
 	case convtask.VerbCloseCoordinated:
 		return s.taskCloseCoordinated(ctx, &p)
 	case convtask.VerbEscalate:
@@ -235,31 +227,6 @@ func (s *Server) taskResetContext(ctx context.Context, p *convtask.Payload) erro
 	return nil
 }
 
-// taskInboundMessage replays HandleMessage WHOLESALE rather than redoing
-// only "what's left" after accept's own self-input/closed checks
-// (handleChannelInbound): HandleMessage already re-derives both from fresh
-// state and is idempotent either way, so calling it unchanged is simpler
-// and safer than forking its logic in two places that must then be kept in
-// step. Accept's own checks exist to answer the COMMON case immediately,
-// with no task at all — this is what runs on every message that cleared
-// them.
-func (s *Server) taskInboundMessage(ctx context.Context, p *convtask.Payload) error {
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: p.Channel}, &ch); err != nil {
-		if apierrors.IsNotFound(err) {
-			return consumer.WithCode(commandbus.CodeNotFound, err)
-		}
-		return err
-	}
-	if err := s.Router.HandleMessage(ctx, &ch, chat.InboundMessage{ThreadID: p.ThreadID, Text: p.Text, Sender: p.Sender}); err != nil {
-		if errors.Is(err, chat.ErrSelfInput) {
-			return consumer.WithCode(commandbus.CodeInvalidCommand, err)
-		}
-		return err
-	}
-	return nil
-}
-
 // taskCloseCoordinated is /coordinate/close's own task (async-command-bus
 // task 5.2/5.5, replacing what handleCoordinateClose used to call inline):
 // re-reads the ACTING caller fresh by name — a task runs some time after
@@ -310,22 +277,4 @@ func codeForCoordinateErr(err error) error {
 	default:
 		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
 	}
-}
-
-// inboundMessageCommandID is design D-9's inbound-dedup rule for a channel
-// message: the caller's own Idempotency-Key when it presented one, else a
-// key derived from channel, thread, text and sender — "no adapter has to
-// change" (D-9), so this is computed manager-side, never required of the
-// caller.
-//
-// Hashed rather than carried verbatim: a CommandID is compared for equality
-// only (commandbus.CommandID's own doc), and the raw text can be arbitrarily
-// long, carry newlines, or exceed whatever a backend is comfortable using as
-// a map/bucket key.
-func inboundMessageCommandID(idempotencyKey, channel, threadID, text, sender string) commandbus.CommandID {
-	if idempotencyKey != "" {
-		return commandbus.CommandID("inbound:" + idempotencyKey)
-	}
-	h := sha256.Sum256([]byte(channel + "\x00" + threadID + "\x00" + text + "\x00" + sender))
-	return commandbus.CommandID("inbound:" + hex.EncodeToString(h[:]))
 }

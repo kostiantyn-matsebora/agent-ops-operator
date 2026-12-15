@@ -2,12 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
@@ -17,33 +14,6 @@ import (
 // MaxReadBatch bounds one read report. The blast radius is one screen of
 // conversations — the same bound, for the same reason, as bulk close.
 const MaxReadBatch = 50
-
-type readEntry struct {
-	ThreadID string `json:"threadId"`
-	// ReadAt is an opaque RFC3339(-Nano) timestamp string, never a metav1.Time
-	// — see ThreadBinding.ReadAt's comment for why that distinction is load
-	// bearing here.
-	ReadAt *string `json:"readAt"`
-	// Reader is OPTIONAL and OPAQUE: the adapter's own key for whoever read the
-	// thread. Absent means the CHANNEL-WIDE mark, which is the only thing a
-	// transport with no reader identity can report — and is exactly the
-	// behaviour every adapter had before this field existed.
-	Reader string `json:"reader,omitempty"`
-	// Rewind asks for "mark unread" instead of the ordinary monotonic
-	// advance: the named reader's OWN entry is set to ReadAt even where that
-	// is earlier than what is stored. It never touches the channel-wide
-	// mark, and naming no reader is refused — there would be no per-reader
-	// entry to rewind, and rewinding the channel-wide mark would un-read a
-	// thread for every OTHER reader too.
-	Rewind bool `json:"rewind,omitempty"`
-}
-
-type readOutcome struct {
-	ThreadID string `json:"threadId"`
-	Reader   string `json:"reader,omitempty"`
-	Outcome  string `json:"outcome"`
-	Reason   string `json:"reason,omitempty"`
-}
 
 const (
 	readMarked  = "marked"
@@ -60,145 +30,17 @@ type readTarget struct {
 	results []int
 }
 
-// handleChannelRead records how far an adapter's threads have been seen.
-//
-// The adapter reports; the manager writes. The watermark is MONOTONIC and
-// clamped to the manager's own clock: without monotonicity two browsers racing
-// would un-read a thread one of them just cleared, and without the clamp a
-// client with a skewed clock would mark all future activity read forever.
-//
-// A mixed batch is a SUCCESS — per-entry outcomes, because "some marked, some
-// skipped, one failed" is the ordinary result and one verdict cannot carry the
-// reasons.
+// handleChannelRead answered a channel's own read-mark report directly. See
+// handleConversationReopen's doc comment (server.go) for the shared
+// migration/retirement story: marking a thread read is a conversation
+// command now (POST /command/conversations/read, command.go's
+// handleCommandRead and this file's own markThreadRead, which it still
+// shares with this retired handler's replacement).
 func (s *Server) handleChannelRead(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in struct {
-		Channel string      `json:"channel"`
-		Reads   []readEntry `json:"reads"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil || in.Channel == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"channel","reads":[{"threadId","readAt","reader"?}]}`})
-		return
-	}
-	if len(in.Reads) == 0 {
-		writeJSON(w, 400, map[string]string{"error": "reads is empty: nothing to mark"})
-		return
-	}
-	if len(in.Reads) > MaxReadBatch {
-		writeJSON(w, 400, map[string]string{"error": fmt.Sprintf(
-			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)})
-		return
-	}
-	// A reader key is an OPAQUE token the adapter derived — never the identity
-	// itself. The manager cannot tell a hash from a plaintext address, so it
-	// refuses the one shape that is obviously the latter, loudly and for the
-	// whole request: an adapter sending addresses is a bug to fix at the
-	// author's desk, not a per-entry data condition.
-	for _, e := range in.Reads {
-		if strings.Contains(e.Reader, "@") {
-			writeJSON(w, 400, map[string]string{"error": "reader must be an OPAQUE key derived by the adapter, " +
-				"never an identity: the manager stores it verbatim and must not learn who read a conversation"})
-			return
-		}
-	}
-	ch := s.stateChannel(r, w, in.Channel)
-	if ch == nil {
-		return
-	}
-
-	ctx := r.Context()
-	now := time.Now()
-
-	all, err := s.Conversations.List(ctx, state.ByAll, "")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	byThread := map[string]string{}
-	for i := range all {
-		c := &all[i]
-		if t := c.Thread(ch.Name); t != nil && t.ThreadID != "" {
-			byThread[t.ThreadID] = c.Name
-		}
-	}
-
-	// Resolve first, write second: entries hitting one conversation share a
-	// single patch, and within it each reader keeps its own highest watermark.
-	results := make([]readOutcome, len(in.Reads))
-	groups := map[string][]*readTarget{}
-	order := []string{}
-	for i, e := range in.Reads {
-		results[i] = readOutcome{ThreadID: e.ThreadID, Reader: e.Reader}
-		if e.ThreadID == "" || e.ReadAt == nil || *e.ReadAt == "" {
-			results[i].Outcome = readFailed
-			results[i].Reason = "each read needs a threadId and a readAt"
-			continue
-		}
-		// Full precision matters here: this is the message's own timestamp,
-		// and it is compared later against the stored watermark at the same
-		// precision it is reported at — see ThreadBinding.ReadAt.
-		at, err := time.Parse(time.RFC3339Nano, *e.ReadAt)
-		if err != nil {
-			results[i].Outcome = readFailed
-			results[i].Reason = "readAt must be an RFC3339 timestamp"
-			continue
-		}
-		if e.Rewind && e.Reader == "" {
-			// The only watermark a rewind could move with no reader named is
-			// the channel-wide one, and a rewind is never allowed to move
-			// that — it would un-read the thread for every OTHER reader too.
-			results[i].Outcome = readFailed
-			results[i].Reason = "a rewind must name a reader"
-			continue
-		}
-		name, ok := byThread[e.ThreadID]
-		if !ok {
-			results[i].Outcome = readFailed
-			results[i].Reason = fmt.Sprintf("no conversation on channel %q holds thread %q", ch.Name, e.ThreadID)
-			continue
-		}
-		if at.After(now) {
-			at = now
-		}
-		if _, seen := groups[name]; !seen {
-			order = append(order, name)
-		}
-		var target *readTarget
-		for _, t := range groups[name] {
-			if t.reader == e.Reader {
-				target = t
-				break
-			}
-		}
-		if target == nil {
-			target = &readTarget{reader: e.Reader, at: at, rewind: e.Rewind}
-			groups[name] = append(groups[name], target)
-		} else if at.After(target.at) {
-			target.at = at
-			target.rewind = target.rewind || e.Rewind
-		}
-		target.results = append(target.results, i)
-	}
-
-	for _, name := range order {
-		s.markThreadRead(ctx, name, ch.Name, groups[name], func(i int, outcome, reason string) {
-			results[i].Outcome, results[i].Reason = outcome, reason
-		})
-	}
-	marked, skipped, failed := 0, 0, 0
-	for _, res := range results {
-		switch res.Outcome {
-		case readMarked:
-			marked++
-		case readSkipped:
-			skipped++
-		default:
-			failed++
-		}
-	}
-	writeJSON(w, 200, map[string]any{
-		"results": results, "marked": marked, "skipped": skipped, "failed": failed,
-	})
+	s.retiredChannelRoute(retiredReply{
+		Error:       "retired in channel contract 4.0.0: marking a thread read is a command",
+		Replacement: "POST /command/conversations/read",
+	})(w, r)
 }
 
 // markThreadRead moves one binding's watermarks forward, or reports why they

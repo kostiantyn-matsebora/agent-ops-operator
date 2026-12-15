@@ -442,13 +442,14 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 		t.Fatalf("the send op must carry the member's later result, got %+v", resultOp.Message)
 	}
 
-	// A person's reply on that thread is an ordinary root input.
-	if rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "esc3-desk", "threadId": "esc3-thread-1", "text": "who is handling this?"},
-		srv.AdapterToken); rec.Code != 202 {
-		t.Fatalf("channel/inbound: %d %s", rec.Code, rec.Body.String())
+	// A person's reply on that thread is an ordinary root input — an
+	// ADDRESSED reply now (design D-i), migrated off the retired
+	// POST /channel/inbound (design D-f).
+	if rec := addressedReply(t, srv, "src-esc3", "esc3-desk",
+		root.Spec.CorrelationID, string(root.UID), "who is handling this?"); rec.Code != 202 {
+		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
-	drainConvTasks(t)
+	drainIngestTasks(t)
 	assertRootHasInput(t, root.Name, "who is handling this?")
 }
 
@@ -466,6 +467,7 @@ func mkEsc3Root(t *testing.T) *agentopsv1alpha1.Conversation {
 	mkCapability(t, "cap-esc3-worker", "prof-esc3-co")
 	reconcileCapability(t, "cap-esc3-worker")
 	mkChannel(t, "esc3-desk", "esc3-ta")
+	mkChatSource(t, "src-esc3", "esc3-desk")
 	mkCoordinator(t, "co-esc3", nil, []string{"esc3-desk"}, "prof-esc3-co", nil)
 	co := reconcileCoordinator(t, "co-esc3")
 	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{
@@ -484,6 +486,9 @@ func mkEsc3Root(t *testing.T) *agentopsv1alpha1.Conversation {
 	root.Spec.RuntimeRef = &agentopsv1alpha1.ObjectRef{Name: "esc3-rt"}
 	root.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "esc3-desk"}}
 	root.Spec.EscalationChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "esc3-desk"}}
+	// an addressed reply (design D-i) needs a correlationId to reply
+	// against — real origination would have set one; this fixture must too.
+	root.Spec.CorrelationID = "corr-esc3-root-1"
 	if err := k8sClient.Create(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}

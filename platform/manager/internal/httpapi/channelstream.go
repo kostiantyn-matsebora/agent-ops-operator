@@ -41,7 +41,7 @@ func (s *Server) channelStreamPreflight(w http.ResponseWriter, r *http.Request) 
 		forbidScope(w)
 		return "", nil, false
 	}
-	if !contractOK(w, r) || !onlyParams(w, r, "adapter", "contract") {
+	if !s.contractOK(w, r) || !onlyParams(w, r, "adapter", "contract") {
 		return "", nil, false
 	}
 	if !s.Ops.IsReceipt(adapter) {

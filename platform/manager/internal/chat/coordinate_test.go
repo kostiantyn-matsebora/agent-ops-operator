@@ -696,18 +696,6 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 	}
 }
 
-func TestHandleMessageRefusesAnOriginNamedForItsOwnConversation(t *testing.T) {
-	conv := boundConv("conv-1", "conv-1") // deliberately: channel name == conversation name
-	r, _, _ := closeFixture(t, nsChannel("conv-1", "telegram"), conv)
-
-	thread := "thread-conv-1"
-	err := r.HandleMessage(context.Background(), nsChannel("conv-1", "telegram"),
-		InboundMessage{ThreadID: &thread, Text: "hello"})
-	if err != ErrSelfInput {
-		t.Fatalf("want ErrSelfInput, got %v", err)
-	}
-}
-
 func TestInvokeMemberFailsWhenTheCallersOwnCoordinatorIsMissing(t *testing.T) {
 	caller := coordinatorRoot("root-1", "co-missing")
 	r, _ := coordFixture(t, caller) // no Coordinator object exists for "co-missing"

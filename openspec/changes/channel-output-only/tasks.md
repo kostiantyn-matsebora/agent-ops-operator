@@ -23,9 +23,9 @@
 
 ## 4. Manager: retire the channel write routes — backend-developer
 
-- [ ] 4.1 Answer `POST /channel/inbound`, the three `/channel/conversations/{name}/…` verbs and `POST /channel/read` with `410` and `{error, replacement}` for one release, `401` still first. Verify with a test per route, including an unauthenticated caller.
-- [ ] 4.2 Accept wire `contract` `3` and `4` for one release and refuse `3` afterwards with the existing `400`. Verify both values are accepted and the refusal path is covered by a table test keyed on the release flag.
-- [ ] 4.3 Remove the inbound handling from the router, keeping no dead code path. Verify `go vet ./...` and the unused-code check are clean and `go test ./...` passes in `platform/manager`.
+- [x] 4.1 Answer `POST /channel/inbound`, the three `/channel/conversations/{name}/…` verbs and `POST /channel/read` with `410` and `{error, replacement}` for one release, `401` still first. Verify with a test per route, including an unauthenticated caller.
+- [x] 4.2 Accept wire `contract` `3` and `4` for one release and refuse `3` afterwards with the existing `400`. Verify both values are accepted and the refusal path is covered by a table test keyed on the release flag.
+- [x] 4.3 Remove the inbound handling from the router, keeping no dead code path. Verify `go vet ./...` and the unused-code check are clean and `go test ./...` passes in `platform/manager`.
 - [ ] 4.4 Add the retired route names to `.github/retired-vocabulary.json` with their replacements and record-marker words. Verify `python3 .github/scripts/retired-vocabulary-guard.py` passes.
 
 ## 5. Telegram: replies through the signal lane — backend-developer

@@ -19,6 +19,11 @@ import (
 
 const testMasterToken = "test-adapter-token"
 
+// testCommandToken is the shared fixture's CommandToken (conversation-commands
+// design D-a) — distinct from testMasterToken so a cross-credential test can
+// tell the two surfaces apart, same pattern as httpapi's own cmdTestToken.
+const testCommandToken = "test-command-token"
+
 func adapterReconciler() *controller.ChannelAdapterReconciler {
 	return &controller.ChannelAdapterReconciler{
 		Client: k8sClient, Scheme: scheme,

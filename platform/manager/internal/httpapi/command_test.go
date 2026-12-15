@@ -265,6 +265,38 @@ func TestCommandReopenAcceptsThenReopens(t *testing.T) {
 	}
 }
 
+// A Closed conversation is still a live match (conversation-identity
+// Decision 5: "A Closed conversation is live") — reopen is the one verb
+// whose whole job is to act on exactly that state, so a typed name landing
+// on one must resolve, never 404 as if the name were absent. Ported from
+// the retired /channel/* route's own TestHandleConversationReopenOnA
+// ClosedMatchResolvesRatherThanNotFound — commandConversation's Live()
+// check carries the same rule.
+func TestCommandReopenOnAClosedMatchResolvesRatherThanNotFound(t *testing.T) {
+	conv := convTestBoundConv("conv-1", "c1", "t1")
+	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
+	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	if rec.Code != 202 {
+		t.Fatalf("a Closed match must resolve and accept, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A conversation a finalizer is still holding (DeletionTimestamp set) is
+// NOT a live match (Decision 5) — reopening it would fight a delete already
+// in flight, so the typed name must answer exactly as an absent one does.
+// Ported from the retired /channel/* route's own
+// TestHandleConversationReopenOnADeletionMarkedConversationIsRefusedAsUnknown.
+func TestCommandReopenOnADeletionMarkedConversationIsRefusedAsUnknown(t *testing.T) {
+	conv := markDeleting(convTestBoundConv("conv-1", "c1", "t1"))
+	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
+	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	if rec.Code != 404 {
+		t.Fatalf("a deletion-marked record must be treated as unknown, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestCommandCloseAcceptsThenCloses(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
@@ -306,6 +338,24 @@ func TestCommandDeleteRefusesANotYetClosedConversationImmediately(t *testing.T) 
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
 	if rec.Code != 409 {
 		t.Fatalf("want 409 for a conversation that is not Closed, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A target already on its way out under a finalizer is the outcome delete
+// wanted, same idempotent success as a genuinely absent name. Ported from
+// the retired /channel/* route's own
+// TestHandleConversationDeleteOfADeletionMarkedConversationSucceedsWithNoTask.
+func TestCommandDeleteOfADeletionMarkedConversationSucceedsWithNoTask(t *testing.T) {
+	conv := markDeleting(convTestBoundConv("conv-1", "c1", "t1"))
+	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
+	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
+	if rec.Code != 202 {
+		t.Fatalf("a target already on its way out is the outcome delete wanted, got %d: %s", rec.Code, rec.Body.String())
+	}
+	ids := acceptedIDs(t, rec)
+	if len(ids) != 0 {
+		t.Fatalf("nothing to do means no task, got %v", ids)
 	}
 }
 

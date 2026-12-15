@@ -637,6 +637,11 @@ func main() {
 		// and HandleConvTask below is the "conv" queue's own consumer.Pool
 		// Handler.
 		Bus: bus,
+		// channel-output-only design D-f: the retired /channel/* routes and
+		// wire contract 3 are served for one manager release, then refused.
+		// Off by default (grace active) — an operator flips it once that
+		// release has passed.
+		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
 	if err := mgr.Add(api); err != nil {
 		setupLog.Error(err, "http api")
