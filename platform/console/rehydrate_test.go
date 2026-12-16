@@ -382,8 +382,13 @@ func TestRecordedSignalIsACard(t *testing.T) {
 	if !strings.Contains(got.Text, "**Source** `cluster-events`") {
 		t.Errorf("the source is not on the rebuilt card:\n%s", got.Text)
 	}
-	if !strings.Contains(got.Text, "📣 **BackOff: jellyfin**") {
+	if !strings.Contains(got.Text, "**BackOff: jellyfin**") {
 		t.Errorf("the title is missing:\n%s", got.Text)
+	}
+	// The title is plain markdown now — the emoji prefix is a UI-drawn entity
+	// icon, not text the manager composes (entity-icons).
+	if strings.Contains(got.Text, "📣") {
+		t.Errorf("the title must not carry a hard-coded emoji prefix:\n%s", got.Text)
 	}
 	// The payload travels APART, so the browser collapses it instead of
 	// printing a JSON document as prose.

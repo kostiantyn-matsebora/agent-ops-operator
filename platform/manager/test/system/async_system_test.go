@@ -33,8 +33,8 @@ import (
 // 9's own end-to-end flows through the real HTTP surface
 // (async_e2e_test.go, same package — every helper this file needs
 // (openTaskStream, taskPut, awaitTaskUIDSucceeded, getTask, waitTaskState,
-// deadLetters, postChannelInbound, acceptedWire, waitThreadOn,
-// postInboundDuringRestart, restartManagerSchedulable) is reused from
+// deadLetters, postCommandClose, postReplySignal, acceptedWire, waitThreadOn,
+// postDuringRestart, restartManagerSchedulable) is reused from
 // there, never redefined) and replicas_test.go's own manager-replica
 // mechanics (scaleManagerReplicas, assertManagerRunsAtLeastNReadyReplicas,
 // clearAdmissionPoolForReplicaLane).
@@ -303,7 +303,7 @@ func TestAsyncClaimOnOneReplicaCompletesOnAnother(t *testing.T) {
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	e.WaitRun(t, conv.Name, 1, 3*time.Minute)
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
 
 	// A second, live sibling, added while `original` keeps running —
 	// forceManagerRollout (replicas_test.go) leaves an already
@@ -317,7 +317,7 @@ func TestAsyncClaimOnOneReplicaCompletesOnAnother(t *testing.T) {
 	defer resp.Body.Close()
 	frames := streamFrames(resp)
 
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "system-pack-11.3")
+	code, accepted := postCommandClose(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("accepting the close: %d %+v", code, accepted)
 	}
@@ -345,20 +345,22 @@ func TestAsyncClaimOnOneReplicaCompletesOnAnother(t *testing.T) {
 // ---- 11.4 -------------------------------------------------------------
 
 // 11.4 Ordering holds under parallel consumers, across two manager
-// replicas running at once: several inbound messages submitted in rapid
+// replicas running at once: several reply signals submitted in rapid
 // succession against the SAME conversation — one Key
 // (commandbus/commandbus.go's own Key doc comment: "the next is not
 // claimable until the previous has settled") — must settle in the order
 // they were submitted even while two independent consumer.Pools are
-// genuinely racing to claim from the SAME "conv" queue. This watches
-// design D-2's own claim-time rule hold ("A consumer claims a task only
-// when no earlier task of its key is unsettled"), rather than assuming
-// which replica wins any one race — unlike 11.3, there is no artificial
-// construction needed here: the ordering guarantee is about SUBMIT order
-// versus SETTLE order, and taskInboundMessage's own processing
-// (convtasks.go: "replays HandleMessage wholesale") is a fast, synchronous
-// enqueue, not a wait for the eventual agent run — exactly the layer this
-// lane means to pin.
+// genuinely racing to claim from the SAME "in.signal" queue (design D-i's
+// own command->queue->key table: a plain reply on an addressed reply
+// signal keys on source + initiationId, never the "conv" queue a typed
+// /close still uses — this lane's own final close below still proves that
+// one). This watches design D-2's own claim-time rule hold ("A consumer
+// claims a task only when no earlier task of its key is unsettled"),
+// rather than assuming which replica wins any one race — unlike 11.3,
+// there is no artificial construction needed here: the ordering guarantee
+// is about SUBMIT order versus SETTLE order, and handleReplySignal's own
+// processing is a fast, synchronous append, not a wait for the eventual
+// agent run — exactly the layer this lane means to pin.
 func TestAsyncOrderingHoldsAcrossTwoReplicasUnderParallelConsumers(t *testing.T) {
 	fullTier(t)
 	e := requireEnv(t)
@@ -373,7 +375,7 @@ func TestAsyncOrderingHoldsAcrossTwoReplicasUnderParallelConsumers(t *testing.T)
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	e.WaitRun(t, conv.Name, 1, 3*time.Minute)
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
 
 	resp := openTaskStream(t, ctx, e, auth)
 	defer resp.Body.Close()
@@ -383,7 +385,7 @@ func TestAsyncOrderingHoldsAcrossTwoReplicasUnderParallelConsumers(t *testing.T)
 	var submitted []string
 	for i := 0; i < n; i++ {
 		text := fmt.Sprintf("echo order-step-%d-%s", i, stamp)
-		code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, text, "system-pack-11.4")
+		code, accepted := postReplySignal(t, e, SourceConsole, conv, ChannelConsole, text, "system-pack-11.4")
 		if code != 202 || len(accepted.TaskIDs) != 1 {
 			t.Fatalf("accepting step %d: %d %+v", i, code, accepted)
 		}
@@ -398,7 +400,7 @@ func TestAsyncOrderingHoldsAcrossTwoReplicasUnderParallelConsumers(t *testing.T)
 		}
 	}
 
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "system-pack-11.4")
+	code, accepted := postCommandClose(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("closing: %d %+v", code, accepted)
 	}
@@ -440,7 +442,7 @@ func awaitSettleOrder(t *testing.T, frames <-chan string, submitted []string) []
 //
 // The manager half reuses EXACTLY the mechanism section 9.6's own
 // TestAsyncManagerRestartLosesNothingDuplicatesNothing already pins at the
-// end-to-end tier (restartManagerSchedulable + postInboundDuringRestart,
+// end-to-end tier (restartManagerSchedulable + postDuringRestart,
 // both async_e2e_test.go, same package): this is the SAME underlying fact,
 // asked for again at the SYSTEM tier by design D-14's own table ("System:
 // ... restart durability"). Kept minimal here rather than re-deriving a
@@ -480,9 +482,11 @@ func assertManagerRestartLosesNoAcceptedTask(t *testing.T, ctx context.Context, 
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	e.WaitRun(t, conv.Name, 1, 3*time.Minute)
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
 
-	body, _ := json.Marshal(map[string]any{"channel": ChannelConsole, "threadId": thread, "text": "/close", "sender": "system-pack-11.5"})
+	body, _ := json.Marshal(map[string]any{"actor": commandActor})
+	closeURL := e.Manager.URL() + "/command/conversations/" + url.PathEscape(conv.Name) + "/close"
+	commandBearer := bearerPrefix + e.Values.CommandToken
 
 	var closeCode int
 	var closeAccepted acceptedWire
@@ -491,7 +495,7 @@ func assertManagerRestartLosesNoAcceptedTask(t *testing.T, ctx context.Context, 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		closeCode, closeAccepted, closeErr = postInboundDuringRestart(ctx, e.Manager.URL()+"/channel/inbound", auth, body, 6*time.Minute)
+		closeCode, closeAccepted, closeErr = postDuringRestart(ctx, closeURL, commandBearer, body, 6*time.Minute)
 	}()
 	if err := restartManagerSchedulable(ctx, e.Cluster); err != nil {
 		t.Fatalf("restart the manager: %v", err)
@@ -516,7 +520,7 @@ func assertBusServerRollingRestartLosesNoAcceptedTask(t *testing.T, ctx context.
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	e.WaitRun(t, conv.Name, 1, 3*time.Minute)
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
 
 	resp := openTaskStream(t, ctx, e, auth)
 	defer resp.Body.Close()
@@ -542,7 +546,7 @@ func assertBusServerRollingRestartLosesNoAcceptedTask(t *testing.T, ctx context.
 	var submitted []string
 	for i, name := range names {
 		text := fmt.Sprintf("echo bus-roll-%d-%s", i, stamp)
-		code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, text, "system-pack-11.5")
+		code, accepted := postReplySignal(t, e, SourceConsole, conv, ChannelConsole, text, "system-pack-11.5")
 		if code != 202 || len(accepted.TaskIDs) != 1 {
 			t.Fatalf("accepting step %d: %d %+v", i, code, accepted)
 		}
@@ -559,7 +563,7 @@ func assertBusServerRollingRestartLosesNoAcceptedTask(t *testing.T, ctx context.
 		awaitTaskUIDSucceeded(t, frames, uid, 3*time.Minute)
 	}
 
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "system-pack-11.5")
+	code, accepted := postCommandClose(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("closing: %d %+v", code, accepted)
 	}
@@ -810,7 +814,7 @@ func readConsoleOpStream(t *testing.T, e *Env, auth string, want int, idle, limi
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	url := e.Manager.URL() + "/channel/ops/stream?adapter=console&contract=2"
+	url := e.Manager.URL() + "/channel/ops/stream?adapter=console&contract=3"
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	req.Header.Set("Authorization", auth)
 	resp, err := http.DefaultClient.Do(req)
@@ -907,7 +911,7 @@ func sendOwnEnsureTopic(ctx context.Context, data string, frames chan<- consoleO
 // report follows.
 func ackConsoleOp(t *testing.T, e *Env, auth string, f consoleOpFrame) {
 	t.Helper()
-	code, out := e.do(t, "POST", e.Manager.URL()+"/channel/ops/"+url.PathEscape(f.OpID)+"/ack?adapter=console&contract=2", nil, auth)
+	code, out := e.do(t, "POST", e.Manager.URL()+"/channel/ops/"+url.PathEscape(f.OpID)+"/ack?adapter=console&contract=3", nil, auth)
 	if code != 200 || !strings.Contains(out, `"consumed":true`) {
 		t.Fatalf("acknowledging %s: %d %s (a receipt adapter's acknowledgement must consume it)", f.OpID, code, out)
 	}

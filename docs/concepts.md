@@ -12,10 +12,12 @@ work together.
 **Who the agent is and how it behaves.** Behaviour, never reach — the tools,
 MCP servers and channels are the Pipeline's:
 
-- **Git repository** — private OK, SSH key or HTTPS PAT via `secretRef`.
-- **Agent role file** in that repo — `.claude/agents/<name>.md` for the
-  claude, claude-cli, ollama and pi runtimes, `.github/agents/<name>.agent.md` for
-  copilot.
+- **One or more git repositories** — `repositories[]`, each private OK, SSH
+  key or HTTPS PAT via `secretRef`. `repository` stays as deprecated
+  shorthand for a one-entry list.
+- **Agent role file, named by location** — `agentFile: {repo, path}`, or
+  `agent` naming `.claude/agents/<name>.md` (claude, claude-cli, ollama, pi)
+  or `.github/agents/<name>.agent.md` (copilot) in the sole repository.
 - **Credentials** as `env[]` with `valueFrom`.
 - **Prompts and limits.**
 
@@ -50,16 +52,18 @@ The two volumes, and where each is mounted:
 | volume | mounts at | release default | absent means |
 |---|---|---|---|
 | context | `/data/context` | **on** (`persistence.context.enabled`) | a conversation's accumulated context dies with the pod, so a resume finds nothing and answers without it |
-| workspace | `/data/workspace` | **off** (`persistence.workspace.enabled`) | the repository checkout is re-cloned per pod |
+| workspace | `/workspace` | **off** (`persistence.workspace.enabled`) | the repository checkout is re-cloned per pod |
 
 **The volume is named for what it HOLDS**, and so is the path it mounts at. It
 holds the context `runtimeContextId` is a handle into and `contextStorage`
 promises continuity on. `$HOME` points at it because that is where the reference
 image's backend writes.
 
-**`/data/workspace` is the load-bearing path and it does NOT move.** The stored
-transcript directory is named for the WORKING directory — `-data-workspace` — so
-relocating THAT would strand every stored context.
+**`/workspace` is the load-bearing path for the checkout.** The stored
+transcript directory is named for the WORKING directory — `-workspace` — so
+relocating it again would strand every stored context. It replaced
+`/data/workspace` in the `multi-repo-workspace` change, with no migration —
+see that change's `design.md` for why.
 
 The context path was once believed load-bearing for the same reason, and is not.
 A claim's contents appear AT the mount path, so the same volume mounted
@@ -78,6 +82,15 @@ mid-conversation.
 mounted with a `subPath`. Concurrent runtime pods can never observe or modify
 each other's tree.
 
+**One declared exception.** A Coordinator entry marked `workspace: shared`
+mounts its member on the workspace OWNER's subdirectory instead of its own.
+
+The member gets no workspace-sync init container, no git credential and no
+clone of its own. The owner's tree is already populated.
+
+See [Coordinator](#coordinator) above, and `docs/security.md` for what
+sharing does not control.
+
 **The mount path itself does not move.** claude-code keys sessions by working
 directory, which is why isolation is bought with `subPath` rather than with a
 per-conversation path.
@@ -91,8 +104,9 @@ Nothing reclaims a conversation's workspace directory after it is deleted.
 
 The reference image carries:
 
-- **git and openssh-client** — for the repository checkout, which is a runtime
-  responsibility.
+- **git and openssh-client** — so the agent can run git itself against its
+  checkout. The `platform/workspace-sync` init container does the cloning
+  now, not the runtime.
 - **Generic shell utilities.**
 - **No domain tooling.** Image `0.5.0` dropped the `kubectl` binary earlier
   versions shipped.
@@ -113,7 +127,7 @@ just stops being a second door to the API.
 exists so the runtime is swappable. Derive one:
 
 ```dockerfile
-FROM ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+FROM ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
 USER root
 RUN curl -fsSL -o /usr/local/bin/kubectl https://dl.k8s.io/release/<ver>/bin/linux/amd64/kubectl \
  && chmod 0755 /usr/local/bin/kubectl
@@ -190,7 +204,7 @@ the Pipeline still cannot re-wire a conversation already running.
 
 **It exists because [sources are shareable](#sharing-a-source).** Two Pipelines
 listing one source both open a conversation per signal, and those conversations
-carry the same `conversationId`.
+carry the same `correlationId`.
 
 Without the ref, the second Pipeline's next signal would be absorbed by the
 first Pipeline's conversation and run under the wrong profile with the wrong
@@ -292,8 +306,16 @@ names them all, and a signal opens a conversation on each — see
 propagated verbatim on a round trip.
 
 The manager only compares it for equality. An open conversation whose
-`conversationId` matches gets the signal as a recurrence, resuming the
+`correlationId` matches gets the signal as a recurrence, resuming the
 session. It parses no label and owns no grouping policy of its own.
+
+**A conversation has three identifiers.**
+
+| Identifier | Is |
+|---|---|
+| `Name` | the readable word-chain, the store key and the pod name. Unique only among live records |
+| `ID` | the system identity, backend-minted at create and new for every life of a `Name`. Held by the workspace subpath, the pod label and op ids |
+| `correlationId` | the signal's adopted `initiationId`. Many conversations can share one, so it is never the identity |
 
 **Every signal type is adapter-served** — the manager hosts no signal
 transports.
@@ -685,6 +707,15 @@ is the [AgentCapability spec page](crds/agent-capability.md)'s.
 
 - **It carries no wiring.** No signal sources and no channels, so one nothing
   references is inert.
+- **It may declare its own `repositories`, `agentFile` and `workingDir`.** A
+  non-empty list REPLACES the profile's, never merges — see
+  [AgentProfile](#agentprofile).
+- **`maxTurnsPerRun` bounds one run.** A run is one signal or one message, so a
+  conversation a person keeps answering gets a fresh count each time. It is a
+  hard ceiling: the run stops, fails and says why. The conversation snapshots
+  it as `spec.turnLimit`, and a coordinator's member takes the lower of it and
+  `limits.maxMemberTurns`. It differs from the profile's `maxTurns`, which only
+  some runtimes honour.
 - **`Ready` reports whether every reference it names resolves.**
 - **Precedence and snapshots are the Pipeline's.** The conversation freezes the
   resolved runtime, account and claims at creation.
@@ -701,6 +732,17 @@ invokes named members from `spec.agents[]`.
 - **Each `agents[]` entry names ONE of `capabilityRef` or `coordinatorRef`.**
   The second nests: the member is that Coordinator's own root. Every
   entry's `description` is required and capped at 2048 bytes.
+- **Each entry also states `workspace` and `repoContext`, both optional.**
+  See [`crds/coordinator.md`](crds/coordinator.md) for the field reference.
+
+  | Field | Default | Other value |
+  |---|---|---|
+  | `workspace` | `own` — the member resolves its own workspace claim | `shared` — mounts the workspace OWNER's claim and `subPath` instead |
+  | `repoContext` | `load` — the runtime loads the checkout's repository context as today | `omit` — the runtime loads none of it |
+
+  The **workspace owner** is the conversation whose subdirectory a `shared`
+  member mounts. It is resolved once, at the member's creation, by walking
+  `causedBy` to the first non-sharing conversation — never re-walked afterward.
 - **It declares its own capability inline**, the same `AgentCapabilitySpec`
   fields as a Pipeline: `profileRef`, `runtimeRef`, `serviceAccountName`,
   `toolsets`, `mcpConfigs` and `persistence`.
@@ -751,6 +793,78 @@ exists solely to prove the `/control-plane/*` HTTP surface end to end
 - **Deleted or renamed**, never grown in place, once a real first resident is
   proposed.
 
+### Icons
+
+**Every domain-entity kind draws one icon**, stated as a reference string in
+one of four forms:
+
+| Form | Example | Drawn from |
+|---|---|---|
+| `aops:<name>` | `aops:kubernetes` | the built-in set, shipped inside each drawing surface |
+| `<set>:<name>` | `mdi:kubernetes` | a public icon set, fetched and stored once by the manager, then served from that stored copy |
+| an `http`/`https` URL | `https://example.org/logo.svg` | the URL, fetched and stored once by the manager, then served from that stored copy |
+| an emoji or text | `🔎` | the string itself |
+
+A browser never reaches a third party for either the second or the third
+form — a public icon set or a URL. See
+[security](security.md#threat-model) for the fetch's own bounds — the address classes
+it refuses, its size cap and its timeout.
+
+`spec.icon` is optional on `Pipeline`, `Coordinator`, `AgentCapability`,
+`AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
+`SignalAdapter`, `MCPToolset` and `MCPConfig`. An object with no declared icon
+wears its kind's default.
+
+`Conversation` and `Signal` carry no field. Each inherits the resolved icon of
+what originated it, live. It falls back to its own kind's default once the
+originator is gone.
+
+The manager publishes the declared string verbatim and resolves no default.
+Each drawing surface resolves `declared ?? kindDefault(kind)` on its own.
+
+#### The built-in set
+
+The built-in `aops:` set is this closed list. Every drawing surface that draws
+`aops:` references carries every name in it.
+
+| Group | Names |
+|---|---|
+| Kind defaults | `pipeline`, `coordinator`, `agent-capability`, `agent-profile`, `agent-runtime`, `channel`, `channel-adapter`, `signal-source`, `signal-adapter`, `signal`, `conversation`, `mcp-toolset`, `mcp-config` |
+| Existing | `kubernetes`, `observe`, `operate`, `alert`, `home`, `chat`, `user`, `agent`, `system`, `workload` |
+| Generic, for chart objects | `schedule`, `webhook`, `events`, `send`, `pulse`, `search`, `terminal`, `tools` |
+| Product marks | `k8s-mark`, `home-assistant-mark`, `prometheus-mark`, `alertmanager-mark`, `pulse-mark`, `telegram-mark`, `claude-mark`, `pi-mark`, `ollama-mark`, `copilot-mark`, `agent-ops-mark` — one per product a shipped object represents, hand-redrawn in the console's own style. NEVER a copy of `docs/assets/img/logos/`'s unaltered vendor files. See `platform/console/ui/src/icons/builtin.ts`'s header comment for provenance and the nominative-use statement each one stands in for |
+| Chart object identities | one name per object the chart itself ships — never a kind default, never shared with another shipped object. Each is its product's mark plus a role badge, so a reader sees the product first and the role second. `platform/console/ui/src/icons/builtin.ts`'s own closed list names every one |
+
+#### Kind defaults
+
+Thirteen kinds have a default icon. The default is part of this contract, and
+is never a surface's own choice. Each authored kind's own spec page states it by name.
+
+`Signal` and `Conversation` are runtime records with no `spec.icon`. Their pages state none, and a surface draws their kind default.
+
+| Kind | Spec page |
+|---|---|
+| `Pipeline` | [spec page](crds/pipeline.md) |
+| `Coordinator` | [spec page](crds/coordinator.md) |
+| `AgentCapability` | [spec page](crds/agent-capability.md) |
+| `AgentProfile` | [spec page](crds/agent-profile.md) |
+| `AgentRuntime` | [spec page](crds/agent-runtime.md) |
+| `Channel` | [spec page](crds/channel.md) |
+| `ChannelAdapter` | [spec page](crds/channel-adapter.md) |
+| `SignalSource` | [spec page](crds/signal-source.md) |
+| `SignalAdapter` | [spec page](crds/signal-adapter.md) |
+| `Signal` | [spec page](crds/signal.md) |
+| `Conversation` | [spec page](crds/conversation.md) |
+| `MCPToolset` | [spec page](crds/mcp-toolset.md) |
+| `MCPConfig` | [spec page](crds/mcp-config.md) |
+
+`ConversationInput` and `ControlPlaneProbe` have no default. No surface shows
+either.
+
+This list is copied by hand from `platform/console/ui/src/icons/builtin.ts`,
+the source of truth. `icon-set-check.py` verifies the console, Telegram and
+the site's CSS against it — never this page.
+
 ## The substrate: the runtime DEFAULTS and the FLOOR
 
 **The parent chart contributes the substrate, bundles contribute domain.**
@@ -783,7 +897,7 @@ nothing" a claim no single file checks.
 global:
   agentops:
     runtimeDefaults:
-      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
       contextStorage: volume      # does this backend use a disk at all
       idleTtlMinutes: 1
       nodeSelector: {}
@@ -1088,7 +1202,7 @@ release, which the release that ships the split documents.
 
 ## Capabilities are wiring
 
-An `AgentProfile` is an identity — repository, agent role, prompts, env, limits.
+An `AgentProfile` is an identity — repositories, agent role, prompts, env, limits.
 It declares **no tools and no MCP servers**.
 
 ### `outputFormat` — how the agent SPEAKS
@@ -1156,11 +1270,12 @@ keys are overlaid, with the later ref winning a collision.
 ### `toolsets.mode` — what the route composes against
 
 The `toolsets` stanza carries a `mode`, and the thing it composes against is the
-**agent's own definition**: the `tools:` frontmatter of the agent's file in the
-profile's repository — `.claude/agents/<agent>.md` on the claude, claude-cli, ollama and
-pi runtimes, `.github/agents/<agent>.agent.md` on copilot.
+**agent's own definition**: the `tools:` frontmatter of the resolved agent
+file — `agentFile: {repo, path}`, or `agent` naming
+`.claude/agents/<agent>.md` (claude, claude-cli, ollama, pi) or
+`.github/agents/<agent>.agent.md` (copilot) in the sole repository.
 
-The path is the runtime's fact. The composition rule is the same on all of them.
+The composition rule is the same on every runtime.
 
 **Not the profile** — the profile carries no capabilities at all.
 
@@ -1178,13 +1293,14 @@ The path is the runtime's fact. The composition rule is the same on all of them.
 **`merge` is the default because it is additive.** Granting a toolset extends
 the agent rather than silently stripping what it declared for itself.
 
-An agent definition that declares no `tools:`, or a profile with no repository,
-contributes nothing, so `merge` degrades to the route's tools alone.
+An agent definition that declares no `tools:`, or a profile with no
+repositories resolved, contributes nothing, so `merge` degrades to the route's
+tools alone.
 
-**The composition happens in the runtime, not the manager** — the runtime is the
-only component with the repository checked out. The manager resolves the route's
-half and states the mode. `allowedTools` on the work unit is that half, not the
-final answer.
+**The composition happens in the runtime, not the manager** — the runtime pod
+is the only place the repository is checked out. The manager resolves the
+route's half and states the mode. `allowedTools` on the work unit is that
+half, not the final answer.
 
 #### Who the allowlist actually binds
 
@@ -1531,8 +1647,8 @@ time.** No field names the root directly, so a viewer or a budget check
 follows the chain rather than reading it as already resolved.
 
 **Reuse is scoped by `causedBy`, at one hop.** Two uncaused conversations with
-one `conversationId` stay two conversations. Two members invoked by the same
-parent through the same entry, with one `conversationId`, attach to the same
+one `correlationId` stay two conversations. Two members invoked by the same
+parent through the same entry, with one `correlationId`, attach to the same
 conversation.
 
 ### The loop: invoke, result, close
@@ -1552,9 +1668,11 @@ name, and never anything its own `agents[]` does not list.
 surface directly — only its UNCAUSED root's own bound channels ever show a
 human anything, whether that root's agent escalates or not (see below).
 
-**A conversation never receives its own output as input.** `/channel/inbound`
-refuses an inbound message whose origin surface is its own target
-conversation.
+**A conversation never receives its own output as input.** An addressed reply
+(a chat signal naming its conversation's `conversationId`) whose origin
+channel is its own target conversation drops as `self_input`, before it
+reaches the Router (see [the signal adapter
+contract](contracts/signal-adapter.md)).
 
 **A member reporting after its parent is `Closed` is dropped.** No input is
 appended, and the result stays on the member's own record.
@@ -1656,14 +1774,33 @@ levels.**
 
 | Limit | Bounds | Enforced |
 |---|---|---|
-| `maxAgents` | agents this conversation may invoke over its lifetime | the `invoke` verb, before creating another member |
-| `maxTurns` | this conversation's own completed runs | after each of its own runs is recorded |
-| `deadline` | this conversation's age | the reconciler, on a requeue at the deadline |
+| `maxAgents` | distinct agents this conversation may invoke over its lifetime. Re-tasking an existing member does not count. Never reset | the `invoke` verb, before creating another member |
+| `maxTurns` | this conversation's own completed runs since its last root input | after each of its own runs is recorded |
+| `deadline` | time since its last root input, until the root has escalated | the reconciler, on a requeue at the deadline |
+| `maxMemberTurns` | model turns one member may take for one task it is handed | the member's runtime, mid-run |
+| `maxParallelMembers` | members working at once | the `invoke` verb, before creating or re-tasking an idle member |
 
-Past any limit the manager closes that conversation `budget-exceeded`, closes
-every live member with it (same reason, recursively), and calls `escalate`
-with a manager-written digest — never a separate close, since `escalate`
-already performs one of the two outcomes above.
+**A limit left unset is unlimited.** The chart-rendered Coordinator states
+`maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 10`, `maxParallelMembers: 5`
+and `deadline: 2h` by default
+(`coordinator.limits`). A hand-written Coordinator carries only what it states.
+
+`maxMemberTurns` and `maxParallelMembers` are not like the first three.
+Neither closes the conversation.
+
+- **`maxMemberTurns`** is snapshotted onto each member as `spec.turnLimit`. It reaches the runtime as the work unit's `turnLimit` and fails that one run.
+- **`maxParallelMembers`** refuses an `invoke` with a retryable 409. It counts only members with work pending or running.
+- **Enforcement.** The pi, claude, claude-cli and ollama runtimes enforce `turnLimit`. The copilot runtime cannot and logs that it did not.
+
+Past `maxAgents`, `maxTurns` or `deadline` the manager calls `escalate` on the root, once, with a
+manager-written digest. It closes nothing. The root stays open, waiting on a person, and its members
+stay alive and idle.
+
+- **A root input opens a fresh budget window.** That is a person's message, the initial signal or a
+  recurrence. `turns` restart from zero, and `deadline` moves to the input plus its window.
+- **A member's result is not a root input.**
+- **After an escalation the deadline no longer applies.** An expired budget never holds back dispatch.
+- **A member that is itself a Coordinator's root** still closes with its result when it escalates.
 
 **Turns count on the conversation whose own status they are.** A member's run
 finishing increments the member's own `turns`, not its parent's. Several
@@ -1802,17 +1939,35 @@ for the full verb and bound table.
 
 ## Capacity: how many run at once
 
-**A conversation is active while a runtime pod exists for it.** That is the only
-thing the cap counts.
+**A conversation is active while a runtime pod exists for it.** That is the
+only thing either cap below counts.
 
-- **`maxActiveConversations`** (env `MAX_ACTIVE_CONVERSATIONS`, default **5**)
-  is measured from the live pod list, never from conversation status. A pod
-  stuck unschedulable, or a status patch lost to a conflict, cannot invent
-  capacity.
+**Two independent pools, never one shared number:**
+
+| Pool | Env | Default | Counts |
+|---|---|---|---|
+| conversations | `MAX_ACTIVE_CONVERSATIONS` | **5** | an uncaused conversation, no `spec.causedBy` |
+| members | `MAX_ACTIVE_MEMBERS` | **5** | a Coordinator member — a conversation an `invoke` created, `spec.causedBy` set |
+
+- **Each is measured from the live pod list, never from conversation
+  status.** A pod stuck unschedulable, or a status patch lost to a conflict,
+  cannot invent capacity in either pool.
+- **A full pool never blocks the other.** Admission, FIFO ordering, idle
+  eviction and the freed-slot pickup below each run per pool, so five busy
+  Coordinator roots cannot leave every member `Pending` behind them, and a
+  full members pool cannot stall an ordinary conversation either.
+- **Total simultaneous pods can reach the sum of both** — 10 by default,
+  where it was 5 before the members pool existed.
+- **A pod whose conversation record cannot be read counts toward
+  conversations.** That is the conservative reading. It never invents
+  capacity for a member.
 - **A conversation that finished and let its pod exit is `Idle`.** It costs
-  nothing and does not count, which is what makes a small default safe.
-- **`maxRuntimes` / `MAX_RUNTIMES` is the deprecated spelling**, honored for one
-  release when the new key is unset. The manager logs it at startup.
+  nothing and does not count in either pool, which is what makes a small
+  default safe.
+- **`maxRuntimes` / `MAX_RUNTIMES` is the deprecated spelling of
+  `maxActiveConversations`**, honored for one release when the new key is
+  unset, and it feeds the conversations pool only. The manager logs it at
+  startup.
 
 **Over-cap work queues, it is not dropped.** A conversation that cannot be
 admitted gets phase `Pending`: no runtime pod, no chat topic, no MCP ConfigMap,
@@ -1820,19 +1975,23 @@ no dispatch.
 
 - **Suppressing the topic is the point.** It is what stops a thousand signals
   becoming a thousand chat threads before anyone has read the first one.
-- **Its inputs, `conversationId` and pipeline wiring snapshot are kept**, so
+- **Its inputs, `correlationId` and pipeline wiring snapshot are kept**, so
   equality routing treats it exactly like an admitted conversation — a
   matching signal recurs onto it rather than opening a second one.
 - **The Conversation CR *is* the queue**, so the backlog survives a manager
   restart with no extra CRD.
 
-**Admission is FIFO by creation time.** A pending conversation takes a slot only
-when one is free and no older waiter needs it. No priority, no fairness classes
-between pipelines.
+**Admission is FIFO by creation time, within a conversation's own pool.** A
+pending conversation takes a slot only when one is free in its pool, and
+only when no older waiter of that SAME pool needs it first.
 
-A freed slot is filled at once — the reconciler watches
-runtime pod deletions — with a periodic requeue as the backstop. On admission
-the conversation proceeds normally: topic, MCP, pod, dispatch.
+No priority, no fairness classes between pipelines, and no borrowing across
+pools.
+
+A freed slot is filled at once, from the same pool the freed pod belonged to
+— the reconciler watches runtime pod deletions — with a periodic requeue as
+the backstop. On admission the conversation proceeds normally: topic, MCP,
+pod, dispatch.
 
 **A pending conversation has no thread**, so one notice goes to the originating
 channel's general surface when it enters `Pending`, and only then.
@@ -2275,7 +2434,7 @@ moves to pod-local storage, and the volume keeps a **snapshot** instead:
 spec:
   contextStorage: volume
   contextSync:
-    paths: [".claude/projects/-data-workspace/**"]   # include globs, relative to HOME
+    paths: [".claude/projects/-workspace/**"]         # include globs, relative to HOME
     exclude: ["**/*.lock"]                            # churn inside those paths
     interval: 2m                                      # "0s" = work boundaries only
     retain: 3                                         # previous copies kept
@@ -2371,9 +2530,11 @@ bad:
 - **Be deleted**, throwing away its threads and its whole history for an
   unrelated reason.
 
-`POST /channel/conversations/{name}/reset-context` is the third. It clears the
-handle, keeps the conversation, its threads, its inputs and its recorded runs,
-and states the loss on every bound thread.
+`POST /command/conversations/{name}/reset-context` is the third (the
+[conversation commands contract](contracts.md#the-conversation-commands-contract)).
+The route was `/channel/conversations/{name}/reset-context`, now retired. It
+clears the handle, keeps the conversation, its threads, its inputs and its
+recorded runs, and states the loss on every bound thread.
 
 **It is explicit and operator-initiated, always.** A failed continuation never
 triggers it.
@@ -2452,8 +2613,9 @@ exactly as it stores `threadId` and `runtimeContextId`: verbatim,
 uninterpreted, never derived here.
 
 So a conversation records THAT someone read it and when, and never WHO. No
-address reaches etcd, a backup, or the console's YAML tab. `/channel/read`
-refuses a key containing `@`, since it cannot otherwise tell a hash from a
+address reaches etcd, a backup, or the console's YAML tab. `POST
+/command/conversations/read` refuses a key containing `@`, since it cannot
+otherwise tell a hash from a
 plaintext address.
 
 **A reader with no entry inherits the channel-wide mark** — a teammate who
@@ -2489,8 +2651,9 @@ Reading it on one channel says nothing about any other.
 **A channel with no binding on a conversation is never unread there.** With no
 thread there is no watermark and no claim to make.
 
-**The watermark is written only by the manager**, on an adapter's report to
-[`POST /channel/read`](contracts/channel-adapter.md#post-channelread). No adapter and no console
+**The watermark is written only by the manager**, on a report to [`POST
+/command/conversations/read`](contracts.md#the-conversation-commands-contract)
+(the route was `/channel/read`, now retired). No reporter and no console
 writes it to the Kubernetes API.
 
 Two rules make it safe to report from a browser:
@@ -2522,10 +2685,11 @@ which kinds count, and the per-conversation `unreadCount` it derives from
 them — is [the console's own](console.md#unread), built on this watermark
 rather than replacing it.
 
-A reader may also RECLAIM a message as unread. `POST /channel/read` accepts
-`rewind` beside `readAt`, moving that reader's own watermark backward
-instead of forward, still named and still clamped — see
-[the rewind rule](contracts/channel-adapter.md#post-channelread).
+A reader may also RECLAIM a message as unread. `POST
+/command/conversations/read` accepts `rewind` beside `readAt`, moving that
+reader's own watermark backward instead of forward, still named and still
+clamped — see [the conversation commands
+contract](contracts.md#the-conversation-commands-contract).
 
 ### Telemetry says where it lost the thread
 
@@ -2723,9 +2887,20 @@ conversations at once — the console's [bulk close](console.md#closing-a-batch)
 sends each of them the same `/close` on the thread it holds, so all of the above
 happens per conversation, identically.
 
-**There is deliberately no remote close verb.** No HTTP endpoint, no adapter
-contract operation and no CRD field ends a conversation, so a surface's
-reach is exactly the threads it holds.
+**A channel's own reach is exactly the threads it holds.** No adapter
+contract operation and no CRD field lets a channel close a conversation it
+does not hold a thread on.
 
-A conversation it merely observes cannot be closed from it, because
-`/channel/inbound` is reply-only and there is nowhere to post the command.
+An addressed reply is the only input a channel can post. That path answers
+nothing but a typed `/close` or `/exit`, on a thread the channel already
+has.
+
+**The one remote close verb sits outside that reach entirely.** `POST
+/command/conversations/{name}/close` (the [conversation commands
+contract](contracts.md#the-conversation-commands-contract)) closes a
+conversation by name.
+
+It is reached by the dedicated command credential alone — never a
+channel's own token, and never gated by which thread a channel holds. That
+is why the credential is scoped and guarded separately from every adapter
+token.

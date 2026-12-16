@@ -201,6 +201,126 @@ func TestRepeatedStartFailuresBackOff(t *testing.T) {
 	}
 }
 
+// failInitContainer gives a pod the status a kubelet writes when an
+// ordinary init container (RestartPolicy: Never, as every runtime pod
+// builds) exits non-zero: the whole pod phase moves to Failed in seconds,
+// long before any start deadline — an unreachable repository is exactly
+// this shape (multi-repo-workspace design D9).
+func failInitContainer(t *testing.T, conv, container, message string) {
+	t.Helper()
+	var pod corev1.Pod
+	key := types.NamespacedName{Namespace: ns, Name: "agentops-conv-" + conv}
+	if err := k8sClient.Get(context.Background(), key, &pod); err != nil {
+		t.Fatalf("get pod for %s: %v", conv, err)
+	}
+	patch := client.MergeFrom(pod.DeepCopy())
+	pod.Status.Phase = corev1.PodFailed
+	pod.Status.Conditions = []corev1.PodCondition{
+		{Type: corev1.PodScheduled, Status: corev1.ConditionTrue, LastTransitionTime: metav1.Now()},
+	}
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: container,
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			ExitCode: 1, Message: message,
+		}},
+	}}
+	// The agent container never ran — this IS the gap task 4.4 closes: no
+	// entry at all, exactly as the kubelet never having created it reads.
+	pod.Status.ContainerStatuses = nil
+	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
+		t.Fatalf("patch pod status for %s: %v", conv, err)
+	}
+}
+
+// TestUnreachableRepositoryFailsThePodAndSaysWhy is multi-repo-workspace
+// task 4.4's own test: an init container clone failure reaps the pod WITHOUT
+// waiting for any start deadline (phase Failed arrives in seconds under
+// RestartPolicy: Never), and the condition carries the kubelet's own
+// termination message verbatim — never swallowed by the ordinary "worker
+// exited" deletion a ran-then-crashed agent takes instead.
+func TestUnreachableRepositoryFailsThePodAndSaysWhy(t *testing.T) {
+	r := reconcilerWithCap(nil, 100)
+	r.RuntimeStartDeadline = time.Hour // irrelevant here: Failed is reaped on sight
+
+	mkProfile(t, "p-clone-fail")
+	mkChanConv(t, "clone-fail-1", "p-clone-fail")
+	reconcileWith(t, r, "clone-fail-1")
+	if !podExists(t, "clone-fail-1") {
+		t.Fatal("expected a runtime pod on first reconcile")
+	}
+	failInitContainer(t, "clone-fail-1", "workspace-sync",
+		`repository "infra": clone failed: authentication required`)
+
+	reconcileWith(t, r, "clone-fail-1")
+	if podExists(t, "clone-fail-1") {
+		t.Fatal("a pod whose clone failed must be reaped, not left around")
+	}
+
+	cond := conditionOf(t, "clone-fail-1", controller.ConditionRuntimeStarted)
+	if cond == nil {
+		t.Fatal("no RuntimeStarted condition: an unmet clone must not fail silently")
+	}
+	if cond.Status != metav1.ConditionFalse {
+		t.Fatalf("RuntimeStarted = %v, want False", cond.Status)
+	}
+	if cond.Reason != controller.ReasonInitContainerFailed {
+		t.Fatalf("reason = %q, want %q", cond.Reason, controller.ReasonInitContainerFailed)
+	}
+	if want := `repository "infra": clone failed: authentication required`; !strings.Contains(cond.Message, want) {
+		t.Fatalf("condition message must quote the kubelet verbatim: got %q, want it to contain %q",
+			cond.Message, want)
+	}
+	if !strings.Contains(cond.Message, "workspace-sync") {
+		t.Fatalf("condition message must name the failing container, got %q", cond.Message)
+	}
+}
+
+// TestAWorkerThatRanAndExitedIsNotMisreportedAsAnInitFailure pins the half
+// that must NOT change: an agent that actually ran and then exited non-zero
+// is the ordinary "worker exited" case, not a start failure — no
+// RuntimeStarted condition, and the SAME cleanup as before (the failed pod
+// is deleted and, since this conversation still has pending work, a fresh
+// one takes its place in the same pass — "inflight re-dispatches").
+func TestAWorkerThatRanAndExitedIsNotMisreportedAsAnInitFailure(t *testing.T) {
+	r := reconcilerWithCap(nil, 100)
+	r.RuntimeStartDeadline = time.Hour
+
+	mkProfile(t, "p-worker-crash")
+	mkChanConv(t, "worker-crash-1", "p-worker-crash")
+	reconcileWith(t, r, "worker-crash-1")
+	if !podExists(t, "worker-crash-1") {
+		t.Fatal("expected a runtime pod on first reconcile")
+	}
+
+	var pod corev1.Pod
+	key := types.NamespacedName{Namespace: ns, Name: "agentops-conv-worker-crash-1"}
+	if err := k8sClient.Get(context.Background(), key, &pod); err != nil {
+		t.Fatal(err)
+	}
+	firstPodUID := pod.UID
+	patch := client.MergeFrom(pod.DeepCopy())
+	pod.Status.Phase = corev1.PodFailed
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		Name:  "worker",
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+	}}
+	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileWith(t, r, "worker-crash-1")
+
+	// The ORIGINAL failed pod is gone — replaced, not left around — and
+	// nothing claims a start failure for it.
+	var after corev1.Pod
+	if err := k8sClient.Get(context.Background(), key, &after); err == nil && after.UID == firstPodUID {
+		t.Fatal("the exited pod must have been deleted, not left in place")
+	}
+	if cond := conditionOf(t, "worker-crash-1", controller.ConditionRuntimeStarted); cond != nil {
+		t.Fatalf("an agent that ran and crashed must not be reported as a start failure: %+v", cond)
+	}
+}
+
 // markPodImagePullFailure gives a pod the status a kubelet writes when the
 // image cannot be pulled: scheduled, volumes fine, container stuck on the
 // registry. Deliberately distinct from the volume case, because the whole

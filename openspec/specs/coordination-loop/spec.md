@@ -40,13 +40,13 @@ solely on the tree's UNCAUSED root — never on a nested member, however deep.
 
 ### Requirement: A conversation never receives its own output as input
 
-`/channel/inbound` SHALL refuse an input whose origin surface is the target
-conversation itself, and the manager SHALL never append a root's own result to
-the root.
+A reply signal SHALL be refused when its origin surface is the target conversation itself, and the manager SHALL never append a root's own result to the root.
+
+The refusal SHALL drop the signal with reason `self_input`, record it on its `Signal`, and append no input.
 
 #### Scenario: Self-input refused
-- **WHEN** an inbound message names a thread and carries an origin identifying the same conversation
-- **THEN** it is refused with a reason, and no input is appended
+- **WHEN** a reply names a thread and carries an origin identifying the same conversation
+- **THEN** it is refused with reason `self_input`, and no input is appended
 
 ### Requirement: Three limits bound a coordination at every level
 
@@ -82,7 +82,7 @@ Invoking an AgentCapability SHALL return the created (or reused) member conversa
 identity at once and SHALL NOT wait for a result. The invoke SHALL report
 whether it created a conversation or attached to an existing one.
 
-The member's `conversationId` SHALL be minted by the invoke itself,
+The member's `correlationId` SHALL be minted by the invoke itself,
 deterministically from the `agents[]` entry name, never from the signal
 that opened the root — `conversation-provenance` records the field, this
 requirement owns how it is minted.
@@ -92,7 +92,7 @@ reason: the same id-equality rule every signal routes by.
 
 #### Scenario: Attach reported
 - **WHEN** a coordinator invokes the same `agents[]` entry a live member was already invoked as
-- **THEN** the invoke returns that member's name and reports `attached`, because both invokes mint the same id
+- **THEN** the invoke returns that member's `ID` and reports `attached`, because both invokes mint the same id
 
 ### Requirement: Every root turn ends in a move
 

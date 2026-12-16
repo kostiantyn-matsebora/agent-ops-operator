@@ -19,6 +19,10 @@ export interface SelectionBarProps {
   items: ConversationSummary[]
   selected: Set<string>
   canWrite: boolean
+  /** Close/delete and the read marks run over the command credential
+   * (channel-output-only task 6.4) — absent, every one of these buttons is
+   * omitted rather than left to fail on click. */
+  canCommand: boolean
   hasReader: boolean
   onClear: () => void
   onDone: () => void
@@ -28,7 +32,9 @@ function countSuffix(n: number): string {
   return n > 0 ? ` (${n})` : ''
 }
 
-export function SelectionBar({ items, selected, canWrite, hasReader, onClear, onDone }: Readonly<SelectionBarProps>) {
+export function SelectionBar({
+  items, selected, canWrite, canCommand, hasReader, onClear, onDone,
+}: Readonly<SelectionBarProps>) {
   const close = useCloseConversations()
   const del = useDeleteConversations()
   const markRead = useMarkRead()
@@ -86,16 +92,18 @@ export function SelectionBar({ items, selected, canWrite, hasReader, onClear, on
       }}
     >
       <strong>{names.length} selected</strong>
-      <Button
-        variant="secondary"
-        size="sm"
-        isDisabled={names.length === 0 || markRead.isPending}
-        onClick={() => markRead.mutate({ names }, { onSuccess: onDone })}
-        data-testid={TESTID.markRead}
-      >
-        Mark read
-      </Button>
-      {hasReader && (
+      {canCommand && (
+        <Button
+          variant="secondary"
+          size="sm"
+          isDisabled={names.length === 0 || markRead.isPending}
+          onClick={() => markRead.mutate({ names }, { onSuccess: onDone })}
+          data-testid={TESTID.markRead}
+        >
+          Mark read
+        </Button>
+      )}
+      {hasReader && canCommand && (
         <Button
           variant="secondary"
           size="sm"
@@ -106,7 +114,7 @@ export function SelectionBar({ items, selected, canWrite, hasReader, onClear, on
           Mark unread
         </Button>
       )}
-      {canWrite && (
+      {canWrite && canCommand && (
         <Button
           variant="secondary"
           size="sm"
@@ -118,7 +126,7 @@ export function SelectionBar({ items, selected, canWrite, hasReader, onClear, on
           {`Close…${countSuffix(names.length)}`}
         </Button>
       )}
-      {canWrite && (
+      {canWrite && canCommand && (
         <Button
           variant="secondary"
           size="sm"

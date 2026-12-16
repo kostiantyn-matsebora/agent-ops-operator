@@ -321,6 +321,72 @@ func TestCoordinatorDanglingSourceAndChannelRefsFailReady(t *testing.T) {
 	}
 }
 
+// member-workspace-sharing design D3 — the FIRST of the two refusal points:
+// a Coordinator listing a `workspace: shared` entry is Ready=False, naming
+// the entry, when its own root resolves no workspace claim at all (an
+// ephemeral per-pod volume, which cannot be shared).
+func TestCoordinatorSharedEntryWithNoWorkspaceClaimFailsReady(t *testing.T) {
+	mkProfile(t, "co-shared-none-prof")
+	mkProfile(t, "co-shared-none-backend-prof")
+	mkCapability(t, "co-shared-none-backend-cap", "co-shared-none-backend-prof")
+	if c := reconcileCapability(t, "co-shared-none-backend-cap"); !apimeta.IsStatusConditionTrue(c.Status.Conditions, "Ready") {
+		t.Fatalf("capability must be Ready: %+v", c.Status.Conditions)
+	}
+
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-shared-none", ns
+	co.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "co-shared-none-prof"}
+	// No persistence on the Coordinator's own capability, and the
+	// reconciler's own Runtime carries no release-default workspace claim
+	// either — exactly the ephemeral case the refusal names.
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{
+		Name:          "backend",
+		Description:   "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "co-shared-none-backend-cap"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}}
+	if err := k8sClient.Create(context.Background(), co); err != nil {
+		t.Fatal(err)
+	}
+	got := reconcileCoordinator(t, "co-shared-none")
+	ready := apimeta.FindStatusCondition(got.Status.Conditions, "Ready")
+	if ready == nil || ready.Status != "False" ||
+		!strings.Contains(ready.Message, "agents[backend]: workspace: shared requires a workspace claim") {
+		t.Fatalf("a shared entry with no resolvable claim must fail Ready naming the entry: %+v", got.Status.Conditions)
+	}
+}
+
+// The other half of the same scenario — a Coordinator whose OWN root
+// resolves a workspace claim stays Ready with a `shared` entry, since there
+// is something to share.
+func TestCoordinatorSharedEntryWithAWorkspaceClaimStaysReady(t *testing.T) {
+	mkProfile(t, "co-shared-ok-prof")
+	mkProfile(t, "co-shared-ok-backend-prof")
+	mkCapability(t, "co-shared-ok-backend-cap", "co-shared-ok-backend-prof")
+	if c := reconcileCapability(t, "co-shared-ok-backend-cap"); !apimeta.IsStatusConditionTrue(c.Status.Conditions, "Ready") {
+		t.Fatalf("capability must be Ready: %+v", c.Status.Conditions)
+	}
+
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-shared-ok", ns
+	co.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "co-shared-ok-prof"}
+	co.Spec.Persistence = &agentopsv1alpha1.PipelinePersistence{
+		Workspace: &agentopsv1alpha1.PersistenceBinding{ClaimName: "co-shared-ok-claim"},
+	}
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{
+		Name:          "backend",
+		Description:   "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "co-shared-ok-backend-cap"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}}
+	if err := k8sClient.Create(context.Background(), co); err != nil {
+		t.Fatal(err)
+	}
+	if got := reconcileCoordinator(t, "co-shared-ok"); !apimeta.IsStatusConditionTrue(got.Status.Conditions, "Ready") {
+		t.Fatalf("a shared entry must not affect Ready once the Coordinator's own root resolves a claim: %+v", got.Status.Conditions)
+	}
+}
+
 // 2.1 — an agents[] entry naming neither ref is refused at ADMISSION by CEL,
 // never left for Ready to catch, exactly like the top-level capability xor.
 func TestCoordinatorAgentEntryNeitherRefIsRefusedAtAdmission(t *testing.T) {

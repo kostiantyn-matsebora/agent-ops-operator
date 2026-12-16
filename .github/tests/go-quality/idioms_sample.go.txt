@@ -1,0 +1,26 @@
+package sample
+
+import (
+	"fmt"
+	"net/http"
+)
+
+// Fetch carries the small idiom slips the second tier of linters exists to refuse: a
+// formatted error with nothing to format, a method name spelled as a string, a slice
+// grown from a known length, a flag argument, and a bare return.
+func Fetch(names []string, verbose bool) (out []string, err error) {
+	var picked []string
+	for _, name := range names {
+		picked = append(picked, name)
+	}
+	out = picked
+	if verbose {
+		return out, fmt.Errorf("nothing to fetch")
+	}
+	req, err := http.NewRequest("GET", "http://example.test", nil)
+	if err != nil {
+		return
+	}
+	_ = req
+	return out, nil
+}

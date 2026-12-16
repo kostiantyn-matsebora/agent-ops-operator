@@ -67,12 +67,15 @@ func decodeCoordinateInvokeResponse(t *testing.T, rec *httptest.ResponseRecorder
 
 // assertMemberCausedByInvoke checks that a member conversation created by
 // /coordinate/invoke round-trips its provenance through the real schema.
-func assertMemberCausedByInvoke(t *testing.T, member *agentopsv1alpha1.Conversation, rootName string) {
+// rootID is the root's own UID: CausedBy.Parent holds the parent's ID, not
+// its Name (conversation-identity Decision 6), and the mirrored label
+// (kube/mapping.go's applySpecAndMeta) carries exactly what the field does.
+func assertMemberCausedByInvoke(t *testing.T, member *agentopsv1alpha1.Conversation, rootID string) {
 	t.Helper()
-	if member.Spec.CausedBy == nil || member.Spec.CausedBy.Parent != rootName || member.Spec.CausedBy.Entry != "worker" {
+	if member.Spec.CausedBy == nil || member.Spec.CausedBy.Parent != rootID || member.Spec.CausedBy.Entry != "worker" {
 		t.Fatalf("causedBy must round-trip through the real schema: %+v", member.Spec.CausedBy)
 	}
-	if member.Labels[agentopsv1alpha1.LabelCausedBy] != rootName {
+	if member.Labels[agentopsv1alpha1.LabelCausedBy] != rootID {
 		t.Fatalf("the caused-by label must be set for the close cascade to find it: %+v", member.Labels)
 	}
 	if len(member.Spec.Inputs) != 1 || member.Spec.Inputs[0].Origin == nil ||
@@ -107,10 +110,10 @@ func TestCoordinateInvokeCreatesAMemberAndRoutesItsResultBack(t *testing.T) {
 	srv := apiServer()
 	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-invoke", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
-		map[string]any{"conversation": root.Name, "agent": "worker", "task": "look into the disk usage"})
+		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "look into the disk usage"})
 	out := decodeCoordinateInvokeResponse(t, rec)
 	member := getConv(t, out["member"])
-	assertMemberCausedByInvoke(t, member, root.Name)
+	assertMemberCausedByInvoke(t, member, string(root.UID))
 
 	// Report the member's work done, and the fast path in /work/done must route
 	// the result to the parent as an input, admitted by the real CRD schema.
@@ -119,7 +122,7 @@ func TestCoordinateInvokeCreatesAMemberAndRoutesItsResultBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec2 := adapterReq(srv, "POST", "/work/done", map[string]any{
-		"convo": member.Name, "runId": "r1", "status": "succeeded", "result": "disk is at 40%, nothing to worry about",
+		"convo": string(member.UID), "runId": "r1", "status": "succeeded", "result": "disk is at 40%, nothing to worry about",
 	}, srv.AdapterToken)
 	if rec2.Code != 200 {
 		t.Fatalf("work/done: %d %s", rec2.Code, rec2.Body.String())
@@ -154,8 +157,11 @@ func TestCoordinateReconcileBackstopRoutesAMissedMemberResult(t *testing.T) {
 	member := &agentopsv1alpha1.Conversation{}
 	member.Name, member.Namespace = "co-backstop-member", ns
 	member.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-backstop-co"}
-	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: root.Name, Entry: "worker"}
-	member.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: root.Name}
+	// CausedBy.Parent holds the parent's ID, not its Name
+	// (conversation-identity Decision 6) — root.UID, minted by the real
+	// apiserver on the Create just above.
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: string(root.UID), Entry: "worker"}
+	member.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: string(root.UID)}
 	if err := k8sClient.Create(context.Background(), member); err != nil {
 		t.Fatal(err)
 	}
@@ -202,16 +208,18 @@ func TestCoordinateCloseCascadesThroughTheRealAPI(t *testing.T) {
 	member := &agentopsv1alpha1.Conversation{}
 	member.Name, member.Namespace = "co-close-member", ns
 	member.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-close-co"}
-	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: root.Name, Entry: "worker"}
-	member.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: root.Name}
+	// CausedBy.Parent holds the parent's ID, not its Name
+	// (conversation-identity Decision 6).
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: string(root.UID), Entry: "worker"}
+	member.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: string(root.UID)}
 	if err := k8sClient.Create(context.Background(), member); err != nil {
 		t.Fatal(err)
 	}
 	grandchild := &agentopsv1alpha1.Conversation{}
 	grandchild.Name, grandchild.Namespace = "co-close-grandchild", ns
 	grandchild.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-close-co"}
-	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: member.Name, Entry: "helper"}
-	grandchild.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: member.Name}
+	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: string(member.UID), Entry: "helper"}
+	grandchild.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: string(member.UID)}
 	if err := k8sClient.Create(context.Background(), grandchild); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +227,7 @@ func TestCoordinateCloseCascadesThroughTheRealAPI(t *testing.T) {
 	srv := apiServer()
 	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-close", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/close", token,
-		map[string]any{"conversation": root.Name, "target": member.Name, "reason": "resolved: done"})
+		map[string]any{"conversation": string(root.UID), "target": member.Name, "reason": "resolved: done"})
 	if rec.Code != 200 {
 		t.Fatalf("close: %d %s", rec.Code, rec.Body.String())
 	}
@@ -262,7 +270,7 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 	// The topic exists BEFORE any escalate call — the channel was bound at
 	// creation, not by escalating.
 	reconcileConversation(t, srv, root.Name)
-	opRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=2&wait=0", nil, srv.AdapterToken)
+	opRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=3&wait=0", nil, srv.AdapterToken)
 	var topicOp chat.Op
 	if err := json.Unmarshal(opRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != chat.OpEnsureTopic {
 		t.Fatalf("want an ensure-topic op before any escalation, got %d %s", opRec.Code, opRec.Body.String())
@@ -275,7 +283,7 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 
 	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-esc", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/escalate", token,
-		map[string]any{"conversation": root.Name, "message": "three members failed, see the tree"})
+		map[string]any{"conversation": string(root.UID), "message": "three members failed, see the tree"})
 	if rec.Code != 200 {
 		t.Fatalf("escalate: %d %s", rec.Code, rec.Body.String())
 	}
@@ -293,7 +301,7 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 	// The thread already existed, so the digest is queued as an ordinary send
 	// op into it — never a second ensure-topic.
 	reconcileConversation(t, srv, root.Name)
-	msgRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=2&wait=0", nil, srv.AdapterToken)
+	msgRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=3&wait=0", nil, srv.AdapterToken)
 	var msgOp chat.Op
 	if err := json.Unmarshal(msgRec.Body.Bytes(), &msgOp); err != nil || msgOp.Kind != chat.OpSend {
 		t.Fatalf("want the digest queued as a send op, got %d %s", msgRec.Code, msgRec.Body.String())
@@ -395,7 +403,7 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 	// Invoke and finish BEFORE any escalate call: this member's result must
 	// reach the thread right away, with no fence to hold it.
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
-		map[string]any{"conversation": root.Name, "agent": "worker", "task": "look into the disk usage"})
+		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "look into the disk usage"})
 	member := decodeCoordinateInvokeResponse(t, rec)["member"]
 	finishMemberRun(t, srv, member, "r1", "early result, delivered at once")
 	reconcileConversation(t, srv, root.Name)
@@ -409,7 +417,7 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 
 	// escalate posts its digest into the SAME thread — no second ensure-topic.
 	rec = postCoordinateReq(t, srv, "/coordinate/escalate", token,
-		map[string]any{"conversation": root.Name, "message": "three members failed, see the tree"})
+		map[string]any{"conversation": string(root.UID), "message": "three members failed, see the tree"})
 	if rec.Code != 200 {
 		t.Fatalf("escalate: %d %s", rec.Code, rec.Body.String())
 	}
@@ -434,13 +442,15 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 		t.Fatalf("the send op must carry the member's later result, got %+v", resultOp.Message)
 	}
 
-	// A person's reply on that thread is an ordinary root input.
-	if rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "esc3-desk", "threadId": "esc3-thread-1", "text": "who is handling this?"},
-		srv.AdapterToken); rec.Code != 202 {
-		t.Fatalf("channel/inbound: %d %s", rec.Code, rec.Body.String())
+	// A person's reply on that thread is an ordinary root input — an
+	// ADDRESSED reply now (design D-i), migrated off the retired
+	// POST /channel/inbound (design D-f).
+	if rec := addressedReply(t, srv, addressedReplySpec{
+		Source: "src-esc3", Channel: "esc3-desk", CorrelationID: root.Spec.CorrelationID, ConversationID: string(root.UID), Text: "who is handling this?",
+	}); rec.Code != 202 {
+		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
-	drainConvTasks(t)
+	drainIngestTasks(t)
 	assertRootHasInput(t, root.Name, "who is handling this?")
 }
 
@@ -458,6 +468,7 @@ func mkEsc3Root(t *testing.T) *agentopsv1alpha1.Conversation {
 	mkCapability(t, "cap-esc3-worker", "prof-esc3-co")
 	reconcileCapability(t, "cap-esc3-worker")
 	mkChannel(t, "esc3-desk", "esc3-ta")
+	mkChatSource(t, "src-esc3", "esc3-desk")
 	mkCoordinator(t, "co-esc3", nil, []string{"esc3-desk"}, "prof-esc3-co", nil)
 	co := reconcileCoordinator(t, "co-esc3")
 	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{
@@ -476,6 +487,9 @@ func mkEsc3Root(t *testing.T) *agentopsv1alpha1.Conversation {
 	root.Spec.RuntimeRef = &agentopsv1alpha1.ObjectRef{Name: "esc3-rt"}
 	root.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "esc3-desk"}}
 	root.Spec.EscalationChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "esc3-desk"}}
+	// an addressed reply (design D-i) needs a correlationId to reply
+	// against — real origination would have set one; this fixture must too.
+	root.Spec.CorrelationID = "corr-esc3-root-1"
 	if err := k8sClient.Create(context.Background(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +505,7 @@ func finishMemberRun(t *testing.T, srv *httpapi.Server, member, runID, result st
 		t.Fatal(err)
 	}
 	if rec := adapterReq(srv, "POST", "/work/done", map[string]any{
-		"convo": member, "runId": runID, "status": "succeeded", "result": result,
+		"convo": string(memberConv.UID), "runId": runID, "status": "succeeded", "result": result,
 	}, srv.AdapterToken); rec.Code != 200 {
 		t.Fatalf("work/done: %d %s", rec.Code, rec.Body.String())
 	}
@@ -502,7 +516,7 @@ func finishMemberRun(t *testing.T, srv *httpapi.Server, member, runID, result st
 func openEsc3Thread(t *testing.T, srv *httpapi.Server, root string) {
 	t.Helper()
 	reconcileConversation(t, srv, root)
-	topicRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=2&wait=0", nil, srv.AdapterToken)
+	topicRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=3&wait=0", nil, srv.AdapterToken)
 	var topicOp chat.Op
 	if err := json.Unmarshal(topicRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != chat.OpEnsureTopic {
 		t.Fatalf("want an ensure-topic op, got %d %s", topicRec.Code, topicRec.Body.String())
@@ -517,7 +531,7 @@ func openEsc3Thread(t *testing.T, srv *httpapi.Server, root string) {
 // nextEsc3SendOp reads the next queued op for the esc3 adapter and requires a send.
 func nextEsc3SendOp(t *testing.T, srv *httpapi.Server, want string) chat.Op {
 	t.Helper()
-	rec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=2&wait=0", nil, srv.AdapterToken)
+	rec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=3&wait=0", nil, srv.AdapterToken)
 	var op chat.Op
 	if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || op.Kind != chat.OpSend {
 		t.Fatalf("want %s, got %d %s", want, rec.Code, rec.Body.String())
@@ -553,8 +567,40 @@ func TestCoordinateInvokeRefusesAChannelReaderTokenThroughTheRealAPI(t *testing.
 	srv := apiServer()
 	token := chat.DeriveChannelReaderToken(srv.AdapterToken, "chread-desk")
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
-		map[string]any{"conversation": root.Name, "agent": "worker", "task": "do it"})
+		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "do it"})
 	if rec.Code != 401 {
 		t.Fatalf("a channel-reader token must be refused for invoke, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// A root that has ALREADY escalated since its window opened is waiting on a
+// person: a passed deadline neither re-escalates it nor stops the pass, so an
+// input a person sent afterwards is still dispatched. This is the stuck
+// conversation: the deadline passed while the root waited for an answer.
+func TestCoordinatePassedDeadlineAfterAnEscalationDoesNotBlockTheReconcile(t *testing.T) {
+	mkProfile(t, "prof-dl-esc")
+	root := &agentopsv1alpha1.Conversation{}
+	root.Name, root.Namespace = "dl-esc-root", ns
+	root.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-dl-esc"}
+	if err := k8sClient.Create(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+	past := metav1.NewTime(metav1.Now().Add(-time.Hour))
+	escalated := metav1.NewTime(metav1.Now().Add(-30 * time.Minute))
+	root.Status.EscalatedAt = &escalated
+	root.Status.EscalationMessage = "waiting for you"
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxAgents: 5, Deadline: &past}
+	if err := k8sClient.Status().Update(context.Background(), root); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileConversation(t, apiServer(), root.Name)
+
+	got := getConv(t, root.Name)
+	if got.Status.EscalationMessage != "waiting for you" {
+		t.Fatalf("an escalated root must not escalate again, got %q", got.Status.EscalationMessage)
+	}
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a passed deadline must never close the root")
 	}
 }

@@ -20,7 +20,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops runs a route on pi.** Each conversation gets a
 `runtime-pi` pod, and the manager hands it work.
@@ -114,6 +114,7 @@ pi stays selectable as `runtimeRef: pi`.
 | `pi.model` | the model, by the chosen provider's own id. Default `claude-sonnet-5`. Setting it empty fails the render |
 | `pi.credentialsSecret.token` | the provider's credential. Set, the Secret is created. Empty, the named Secret is yours to create |
 | `pi.piCode` | `true` by default. Lets pi read a checkout's `.claude/` the way Claude Code does, through the `pi-code` package. `false` turns it off |
+| `pi.contextWindow`, `pi.maxOutputTokens` | the model's input window and output ceiling in tokens, written into the model's `models.json` entry. They ship DEFINED — `400000` and `128000`, for the default model — so change them with `pi.model`. Without them pi assumes a 128000 window and 16384 output tokens, and a request that outgrows the window gets `max_tokens` of 1 and stops on `length`. `0` leaves the entry bare, pi's defaults. A turn that stops on `length` with no text fails the run, naming the token counts. `global.agentops.runtimeDefaults` takes the same two keys for every runtime that has a setting, and the bundle's own value wins |
 | `pi.env` | further knobs, as env entries — `PI_RUN_TIMEOUT_S` (default 3600), and `PI_PROVIDER_API` / `PI_BASE_URL` for a self-hosted or BYOK endpoint |
 
 **`PI_BASE_URL` points at a self-hosted or BYOK endpoint for the chosen
@@ -131,6 +132,13 @@ The runtime logs the turns a route asked for, but enforces none of them. A
 run is bounded by `PI_RUN_TIMEOUT_S` (default an hour) and the pod's idle TTL
 instead.
 
+**One ceiling is enforced: `turnLimit`.** A coordinator's `limits.maxMemberTurns`
+reaches a member's run as the work unit's `turnLimit`.
+
+- pi stops the run when it has used that many model turns and still wants to call a tool.
+- The run is reported `failed`. It says it stopped at the limit and carries what the agent had said so far.
+- A run that answers on its last turn is a success.
+
 ## Reading the checkout's `.claude/`
 
 With `pi.piCode` on, pi loads a repository's CLAUDE.md and its imports,
@@ -141,12 +149,21 @@ does. The image carries the `pi-code` package for this, pinned to one version.
 names, so the todo, web and subagent tools the package registers are never
 offered to the model, and the permission decision still answers every call.
 
-**It runs what the repository ships.** The package loads nothing from a project
-until the project is approved, and a run with no one to ask cannot approve. The
-runtime therefore approves its own workspace, the repository the profile names.
-A hook in that repository's `.claude/settings.json` is a shell command, and it
-runs outside the tool allowlist. Set `pi.piCode: false` when you do not trust
-what the repositories your profiles name ship.
+**It runs what the repositories ship.** The package loads nothing from a
+project until the project is approved, and a run with no one to ask cannot
+approve. The runtime therefore approves its own workspace — every repository
+the conversation resolves, under `/workspace`.
+
+A hook in any of their `.claude/settings.json` is a shell command, and it runs
+outside the tool allowlist. Set `pi.piCode: false` when you do not trust what
+the repositories your profiles name ship.
+
+**A Coordinator member with no repository context.** A Coordinator entry
+marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) skips `pi-code` and its
+workspace approval for that unit alone, even with `pi.piCode: true`. `piCode`
+stays a ceiling — `false` turns it off for every unit regardless of
+`repoContext`.
 
 ## The tools it gives
 

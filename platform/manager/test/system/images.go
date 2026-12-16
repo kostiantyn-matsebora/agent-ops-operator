@@ -43,6 +43,12 @@ func neededImages(tier string) map[string]bool {
 		"manager": true, "console": true, "context-sync": true, "egress-proxy": true,
 		"channel-telegram": true, "gateway-telegram": true, "signal-telegram": true,
 		"signal-alertmanager": true, "signal-k8s-events": true, "signal-cron": true,
+		// workspace-sync (multi-repo-workspace, task 8): the init container a
+		// conversation with any resolved repository gets, gating tier
+		// included — workspace_test.go's layout/credential/reap/restart lane
+		// needs the REAL image, never the ghcr default install.go's
+		// valuesYAML points at (nothing would import or build that one here).
+		"workspace-sync": true,
 	}
 	if tier == "full" {
 		need["runtime-claude"] = true
@@ -99,6 +105,9 @@ func BuildAndImport(ctx context.Context, c *Cluster, need map[string]bool) error
 	sort.Strings(skipped)
 	fmt.Fprintf(os.Stderr, "building %d images: %s\nNOT built for this tier (not installed by it): %s\n",
 		len(chosen), strings.Join(build, " "), strings.Join(skipped, " "))
+	if err := prepareBuildCA(ctx, chosen); err != nil {
+		return err
+	}
 	for _, img := range chosen {
 		if err := dockerBuild(ctx, img); err != nil {
 			return err
@@ -112,8 +121,12 @@ func dockerBuild(ctx context.Context, img Image) error {
 	root := repoRoot()
 	args := []string{"buildx", "build", "--load",
 		"-f", filepath.Join(root, img.Dockerfile),
-		"-t", img.Tag,
-		filepath.Join(root, img.Context)}
+		"-t", img.Tag}
+	// THE COVERAGE RUN's manager is built with `go build -cover` (cover.go).
+	if coverEnabled() && img.Component == "manager" {
+		args = append(args, "--build-arg", "GOCOVER=1")
+	}
+	args = append(args, filepath.Join(root, img.Context))
 	cmd := exec.CommandContext(ctx, lookPath("docker"), args...)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	fmt.Fprintf(os.Stderr, "== docker build %s (%s)\n", img.Tag, img.Context)

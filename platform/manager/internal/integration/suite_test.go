@@ -154,12 +154,27 @@ func reconcilerWithOps(ops *chat.OpQueue) *controller.ConversationReconciler {
 	return reconcilerWithCap(ops, 100)
 }
 
+// reconcilerWithCap wires the conversations pool's own cap only. The members
+// pool's cap is left far above anything a non-capacity test creates (100,
+// the same margin reconcilerWithOps gives the conversations pool) — nothing
+// here is testing member admission, so it must never pend one on this
+// reconciler's zero value (separate-member-slot-pool).
 func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationReconciler {
+	return reconcilerWithPoolCaps(ops, cap, 100)
+}
+
+// reconcilerWithPoolCaps wires BOTH independent pools' own caps
+// (separate-member-slot-pool design D-1/D-2) — the capacity tests that are
+// actually about the split (member pool admission, FIFO and eviction
+// scoping) need control over both ceilings at once, which reconcilerWithCap's
+// single parameter cannot express.
+func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
-		MaxActiveConversations: cap,
+		MaxActiveConversations: convCap,
+		MaxActiveMembers:       memberCap,
 		Ops:                    ops,
 		Runtime: runtimepod.Config{
 			Image: "busybox:stub", ServiceAccount: "default",
@@ -193,6 +208,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
 		Client: routingClient, Reader: k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: stores.Signals,
+		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
 		Namespaces:   namespace.Namespaces{Control: ns, Conversations: ns},
 		// A deployment that CAN carry context: continuity is now promised only
@@ -207,6 +223,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// and it must not answer that differently from dispatch.
 		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
 		AdapterToken:           "test-adapter-token",
+		CommandToken:           testCommandToken,
 		Activity:               acts,
 		Version:                "test",
 		MaxActiveConversations: 5,
@@ -331,6 +348,11 @@ func drainConvTasks(t *testing.T) {
 // pendingSignalRouteBefore's own comment for why that hop moved here.
 func drainIngestTasks(t *testing.T) {
 	t.Helper()
+	drainIngestTasksCtx(t.Context(), t)
+}
+
+func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
+	t.Helper()
 	srv := lastServer
 	if srv == nil || srv.Bus == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
@@ -342,15 +364,15 @@ func drainIngestTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("drainIngestTasks: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pool.Run(ctx)
+		_ = pool.Run(runCtx)
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(context.Background(), httpapi.SignalIngestQueue, commandbus.KindDefault)
+		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, commandbus.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -371,7 +393,7 @@ func drainIngestTasks(t *testing.T) {
 	if pendingSignalRouteBefore != nil {
 		before := pendingSignalRouteBefore
 		pendingSignalRouteBefore = nil
-		consumeNewSignals(before)
+		consumeNewSignals(ctx, before)
 	}
 }
 
@@ -394,7 +416,7 @@ func mkProfile(t *testing.T, name string) {
 	t.Helper()
 	p := &agentopsv1alpha1.AgentProfile{}
 	p.Name, p.Namespace = name, ns
-	p.Spec.Repository = agentopsv1alpha1.RepositorySpec{URL: "https://example.com/repo.git", Ref: "main"}
+	p.Spec.Repository = &agentopsv1alpha1.RepositorySpec{URL: "https://example.com/repo.git", Ref: "main"}
 	p.Spec.Agent = "tester"
 	p.Spec.MaxTurns = 5
 	// REQUIRED, no default — the API refuses a profile that omits it. `none`
@@ -412,6 +434,19 @@ func reconcile(t *testing.T, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// convoID reads a Conversation's own backend-minted UID off the real API
+// server — the value a runtime pod is actually handed as CONVO_ID and polls
+// /work and reports /work/done with, never the display Name a test fixture
+// is addressed by (conversation-identity Decision 1/7).
+func convoID(t *testing.T, name string) string {
+	t.Helper()
+	var conv agentopsv1alpha1.Conversation
+	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
+		t.Fatal(err)
+	}
+	return string(conv.UID)
 }
 
 // waitForRoutingCacheToObserve blocks until routingClient's informer cache has
@@ -505,9 +540,11 @@ func TestConversationLifecycle(t *testing.T) {
 		t.Fatalf("ownerRef missing: %+v", pod.OwnerReferences)
 	}
 
-	// dispatch via /work
+	// dispatch via /work -- convo= is the runtime's own CONVO_ID (the
+	// Conversation's UID), never its Name (conversation-identity Decision
+	// 1/7); a real pod never sends the Name here.
 	srv := apiServer()
-	req := httptest.NewRequest("GET", "/work?convo=life-1&pod="+pod.Name+"&wait=0", nil)
+	req := httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&pod="+pod.Name+"&wait=0", nil)
 	rec := httptest.NewRecorder()
 	srvStartMux(srv).ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -524,14 +561,14 @@ func TestConversationLifecycle(t *testing.T) {
 
 	// second /work while inflight -> 204 (strictly serial)
 	rec2 := httptest.NewRecorder()
-	srvStartMux(srv).ServeHTTP(rec2, httptest.NewRequest("GET", "/work?convo=life-1&wait=0", nil))
+	srvStartMux(srv).ServeHTTP(rec2, httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&wait=0", nil))
 	if rec2.Code != 204 {
 		t.Fatalf("expected 204 while inflight, got %d", rec2.Code)
 	}
 
 	// done
 	done, _ := json.Marshal(map[string]any{
-		"convo": "life-1", "runId": unit.RunID, "status": "succeeded",
+		"convo": string(conv.UID), "runId": unit.RunID, "status": "succeeded",
 		"sessionId": "sess-life", "result": "all good",
 	})
 	rec3 := httptest.NewRecorder()
@@ -559,7 +596,7 @@ func TestConversationLifecycle(t *testing.T) {
 // batch shape: several signals in ONE POST that share a single sender-minted
 // initiationId (a sender's own aggregation, e.g. several readings under one
 // incident) collapse to ONE conversation with ONE combined input — adopting
-// that id as spec.conversationId, never a derived signature. A repeat of the
+// that id as spec.correlationId, never a derived signature. A repeat of the
 // SAME id outside cooldown lands on that same OPEN conversation as a
 // recurrence.
 func TestSignalBatchSharingOneInitiationIDCombines(t *testing.T) {
@@ -595,7 +632,7 @@ func postBatchAndFindCombinedConversation(t *testing.T, ctx context.Context, h h
 	_ = k8sClient.List(ctx, &list, client.InNamespace(ns))
 	var conv *agentopsv1alpha1.Conversation
 	for i := range list.Items {
-		if list.Items[i].Spec.ConversationID == "batch-a" {
+		if list.Items[i].Spec.CorrelationID == "batch-a" {
 			conv = &list.Items[i]
 		}
 	}
@@ -657,13 +694,13 @@ func assertRepeatOutsideCooldownBecomesRecurrence(t *testing.T, ctx context.Cont
 	_ = k8sClient.List(ctx, &list, client.InNamespace(ns))
 	count := 0
 	for i := range list.Items {
-		if list.Items[i].Spec.ConversationID == "batch-a" {
+		if list.Items[i].Spec.CorrelationID == "batch-a" {
 			count++
 			conv = &list.Items[i]
 		}
 	}
 	if count != 1 {
-		t.Fatalf("duplicate conversation created: %d for one conversationId", count)
+		t.Fatalf("duplicate conversation created: %d for one correlationId", count)
 	}
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, conv)
 	if len(conv.Spec.Inputs) != 2 || conv.Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {

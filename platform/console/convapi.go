@@ -133,8 +133,11 @@ func (a *API) handleConversations(w http.ResponseWriter, r *http.Request) {
 	var all []ConversationSummary
 	parents := map[string]string{}
 	scopes := map[string]int{}
-	for _, o := range a.cache.List("conversations") {
+	convs := a.cache.List("conversations")
+	ids := conversationNamesByID(convs)
+	for _, o := range convs {
 		s := summarize(o, pipelines, coordinators, consoleChannel, reader, a.transcripts)
+		nameTheParent(&s, ids)
 		s.RunCount = len(s.Runs)
 		// Run history is DROPPED from list rows: a result is a whole agent
 		// message, and thousands of them do not belong in a listing.
@@ -346,6 +349,7 @@ func (a *API) handleChannelFeed(w http.ResponseWriter, r *http.Request) {
 // later delta.
 func (a *API) ConversationView(obj *Object, reader string) map[string]any {
 	summary := summarize(obj, a.cache.List("pipelines"), a.cache.List("coordinators"), a.adapter.PrimaryChannel(), reader, a.transcripts)
+	nameTheParent(&summary, conversationNamesByID(a.cache.List("conversations")))
 	// Per-run model/tool-call diagnostics, derived here so the STREAMED view
 	// carries them exactly as the REST snapshot does. This used to run only in
 	// handleConversation, so the moment any delta touched an open
@@ -401,6 +405,7 @@ func (a *API) ConversationView(obj *Object, reader string) map[string]any {
 // heavier than the re-fetch it replaces.
 func (a *API) ConversationRow(obj *Object, reader string) ConversationSummary {
 	s := summarize(obj, a.cache.List("pipelines"), a.cache.List("coordinators"), a.adapter.PrimaryChannel(), reader, a.transcripts)
+	nameTheParent(&s, conversationNamesByID(a.cache.List("conversations")))
 	s.RunCount = len(s.Runs)
 	s.Runs = nil
 	return s
@@ -676,7 +681,7 @@ func (a *API) handleStart(w http.ResponseWriter, r *http.Request) {
 	// the as-typed recovery were all standing in for.
 	// A fresh task from the start form is its own aggregation unit — a new
 	// conversation by construction, never a continuation of one the console
-	// already displays (that case propagates the bound conversationId
+	// already displays (that case propagates the bound correlationId
 	// instead; see Originator.Start).
 	reason, err := a.originator.Start(r.Context(), a.adapter.PrimaryChannel(), Identity(r),
 		a.adapter.ReaderKey(Identity(r)), in.Task, FreshInitiationID())
@@ -709,7 +714,35 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text is required"})
 		return
 	}
-	msg, err := a.adapter.Send(r.Context(), r.PathValue("name"), Identity(r), in.Text)
+	name := r.PathValue("name")
+	obj := a.cache.Get("conversations", name)
+	if obj == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		return
+	}
+	// Joined is checked FIRST: an observed conversation's refusal must say how
+	// to join it, not report a correlation gap that is beside the point for a
+	// conversation this console can never reply to anyway.
+	if _, _, ok := a.adapter.ThreadFor(name); !ok {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
+		})
+		return
+	}
+	correlationID := conversationView(obj).Spec.CorrelationID
+	if correlationID == "" {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "this conversation predates correlation ids, so a reply cannot be routed to it",
+		})
+		return
+	}
+	identity := Identity(r)
+	// A reply posts through the console's SIGNAL identity now (design D-g,
+	// channel-output-only) — channel-output-only retired /channel/inbound.
+	msg, err := a.adapter.Send(r.Context(), a.originator, SendRequest{
+		Conversation: name, CorrelationID: correlationID, ConversationID: obj.Metadata.UID,
+		Sender: identity, Reader: a.adapter.ReaderKey(identity), Text: in.Text,
+	})
 	if err != nil {
 		if errors.Is(err, errNotJoined) {
 			writeJSON(w, http.StatusConflict, map[string]string{
@@ -717,7 +750,7 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		log.Printf("inbound send: %s", sanitizeLog(err))
+		log.Printf("reply signal: %s", sanitizeLog(err))
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "sending failed"})
 		return
 	}
@@ -725,7 +758,7 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 	// this the conversation you just replied to comes back unread to you the
 	// moment the manager stamps lastActivity — while staying correctly unread
 	// for colleagues who have not seen the exchange.
-	a.stampRead(r, r.PathValue("name"))
+	a.stampRead(r, name)
 	writeJSON(w, http.StatusAccepted, msg)
 }
 
@@ -747,7 +780,7 @@ func (a *API) stampRead(r *http.Request, name string) {
 	if s.ConsoleThread == "" {
 		return
 	}
-	if _, err := a.adapter.ReportRead(r.Context(), reader,
+	if _, err := a.adapter.ReportRead(r.Context(), Identity(r), reader,
 		[]ReadReport{{Conversation: name, ReadAt: s.readReportTime()}}); err != nil {
 		log.Printf("stamp read %s: %v", name, err)
 	}
@@ -788,16 +821,15 @@ type CloseResult struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-// handleBulkClose ends a batch of conversations by posting `/close` on each
-// one's console thread — the same command, the same code path, the same
-// archiving and teardown a person typing it gets.
+// handleBulkClose ends a batch of conversations by calling close on each one
+// through the command surface (design D-a, channel-output-only) — the same
+// command, the same code path, the same archiving and teardown a person
+// typing it gets.
 //
-// It is a FAN-OUT OF `/close`, deliberately, and not a manager-side batch verb:
-// a second implementation of ending a conversation would be free to drift from
-// the first, and the first divergence (a farewell not posted, a finalizer not
-// run, a slot not released) would be found in production. It also keeps the
-// console's defining invariant literally true — its only write anywhere is
-// POST /channel/inbound.
+// It is a FAN-OUT, deliberately, and not a manager-side batch verb: a second
+// implementation of ending a conversation would be free to drift from the
+// first, and the first divergence (a farewell not posted, a finalizer not
+// run, a slot not released) would be found in production.
 //
 // The walk is sequential and never aborts: a failing name is recorded and the
 // walk continues, because a batch that stops on its first bad row is a batch
@@ -865,10 +897,9 @@ func (a *API) closeOne(r *http.Request, name string, includeWorking bool, identi
 	if _, _, ok := a.adapter.ThreadFor(name); !ok {
 		return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
 	}
-	if _, err := a.adapter.Send(r.Context(), name, identity, "/close"); err != nil {
-		if errors.Is(err, errNotJoined) {
-			// lost the thread between the check and the post — the same answer
-			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	if err := a.adapter.Close(r.Context(), name, identity); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: noCommandReason}
 		}
 		log.Printf("bulk close %s: %v", name, err)
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed, Reason: "closing failed"}
@@ -887,64 +918,120 @@ func (a *API) closeOne(r *http.Request, name string, includeWorking bool, identi
 // Selection-scoped and bounded at one page, for the reason bulk close is: there
 // is no "mark everything matching the filter", because the blast radius must
 // equal one screen of conversations.
-func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Names []string `json:"names"`
-	}
+type markReadRequest struct {
+	Names []string `json:"names"`
+}
+
+// decodeMarkRead validates a mark-read request. It has written the refusal
+// itself when it returns false.
+func (a *API) decodeMarkRead(w http.ResponseWriter, r *http.Request) (markReadRequest, bool) {
+	var in markReadRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
-		return
+		return in, false
 	}
 	if len(in.Names) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
-		return
+		return in, false
 	}
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "a read batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
-		return
+		return in, false
 	}
+	return in, true
+}
 
-	consoleChannel := a.adapter.PrimaryChannel()
-	pipelines := a.cache.List("pipelines")
-	coordinators := a.cache.List("coordinators")
-	reader := a.adapter.ReaderKey(Identity(r))
-	reports := make([]ReadReport, 0, len(in.Names))
-	results := make([]ReadResult, 0, len(in.Names))
-	for _, name := range in.Names {
+// markContext bundles the lookups mark-read and mark-unread both need, to
+// stay under revive's five-argument limit on the functions that take it.
+type markContext struct {
+	pipelines, coordinators []*Object
+	consoleChannel, reader  string
+}
+
+// buildMarkReadReports resolves each named conversation's read report, or
+// records why it could not be read.
+func (a *API) buildMarkReadReports(names []string, mc markContext) ([]ReadReport, []ReadResult) {
+	reports := make([]ReadReport, 0, len(names))
+	results := make([]ReadResult, 0, len(names))
+	for _, name := range names {
 		obj := a.cache.Get("conversations", name)
 		if obj == nil {
 			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
 				Reason: errNoSuchConversation})
 			continue
 		}
-		s := summarize(obj, pipelines, coordinators, consoleChannel, reader, a.transcripts)
+		s := summarize(obj, mc.pipelines, mc.coordinators, mc.consoleChannel, mc.reader, a.transcripts)
 		reports = append(reports, ReadReport{Conversation: name, ReadAt: s.readReportTime()})
 	}
-	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), reader, reports)
-		if err != nil {
-			log.Printf("mark read: %v", err)
-			for _, rep := range reports {
-				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: "marking read failed"})
-			}
-		} else {
-			results = append(results, out...)
-		}
+	return reports, results
+}
+
+// readSubmission names the reader a report is filed as, and the one log
+// line and failure reason its action uses.
+type readSubmission struct {
+	reader, logAction, failReason string
+}
+
+// submitReadReports hands a non-empty batch to the adapter, folding any
+// failure into results per conversation under the given reason.
+func (a *API) submitReadReports(r *http.Request, reports []ReadReport, results []ReadResult, sub readSubmission) []ReadResult {
+	if len(reports) == 0 {
+		return results
 	}
+	out, err := a.adapter.ReportRead(r.Context(), Identity(r), sub.reader, reports)
+	if err != nil {
+		reason := sub.failReason
+		if errors.Is(err, errNoCommandCredential) {
+			reason = noCommandReason
+		}
+		log.Printf("%s: %v", sub.logAction, err)
+		for _, rep := range reports {
+			results = append(results, ReadResult{Name: rep.Conversation,
+				Outcome: closeOutcomeFailed, Reason: reason})
+		}
+		return results
+	}
+	return append(results, out...)
+}
+
+// writeReadResults totals the batch's outcomes, logs the action, and
+// answers the caller. Attributed like every other action this console
+// takes, and NOT behind the write gate: a watermark instructs no agent and
+// starts no work.
+func (a *API) writeReadResults(w http.ResponseWriter, r *http.Request, action string, names []string, results []ReadResult) {
 	totals := map[string]int{}
 	for _, res := range results {
 		totals[res.Outcome]++
 	}
-	// Attributed like every other action this console takes, and NOT behind the
-	// write gate: a watermark instructs no agent and starts no work.
-	log.Printf("console read: action=mark-read identity=%s conversations=%d", Identity(r), len(in.Names))
+	log.Printf("console read: action=%s identity=%s conversations=%d", action, Identity(r), len(names))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"results": results,
 		"marked":  totals["marked"], "skipped": totals[closeOutcomeSkipped], "failed": totals[closeOutcomeFailed],
 	})
+}
+
+func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.decodeMarkRead(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireIdentity(w, r) {
+		return
+	}
+
+	mc := markContext{
+		pipelines:      a.cache.List("pipelines"),
+		coordinators:   a.cache.List("coordinators"),
+		consoleChannel: a.adapter.PrimaryChannel(),
+		reader:         a.adapter.ReaderKey(Identity(r)),
+	}
+	reports, results := a.buildMarkReadReports(in.Names, mc)
+	results = a.submitReadReports(r, reports, results, readSubmission{
+		reader: mc.reader, logAction: "mark read", failReason: "marking read failed",
+	})
+	a.writeReadResults(w, r, "mark-read", in.Names, results)
 }
 
 type markUnreadRequest struct {
@@ -979,6 +1066,30 @@ func (a *API) decodeMarkUnread(w http.ResponseWriter, r *http.Request) (markUnre
 	return in, reader, true
 }
 
+// buildMarkUnreadReports resolves each named conversation's rewind target
+// for the acting reader, or records why it has nothing to rewind.
+func (a *API) buildMarkUnreadReports(names []string, mc markContext) ([]ReadReport, []ReadResult) {
+	reports := make([]ReadReport, 0, len(names))
+	results := make([]ReadResult, 0, len(names))
+	for _, name := range names {
+		obj := a.cache.Get("conversations", name)
+		if obj == nil {
+			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
+				Reason: errNoSuchConversation})
+			continue
+		}
+		s := summarize(obj, mc.pipelines, mc.coordinators, mc.consoleChannel, mc.reader, a.transcripts)
+		at, ok := s.RewindTarget()
+		if !ok {
+			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeSkipped,
+				Reason: "nothing on this console thread has to be read yet"})
+			continue
+		}
+		reports = append(reports, ReadReport{Conversation: name, ReadAt: at, Rewind: true})
+	}
+	return reports, results
+}
+
 // handleMarkUnread rewinds the selection's console-thread watermark for the
 // ACTING reader alone — design D-E's reader-scoped "mark unread". Bounded
 // and attributed exactly as mark read is, and mirrors its shape: names only,
@@ -995,49 +1106,21 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !a.requireIdentity(w, r) {
+		return
+	}
 
-	consoleChannel := a.adapter.PrimaryChannel()
-	pipelines := a.cache.List("pipelines")
-	coordinators := a.cache.List("coordinators")
-	reports := make([]ReadReport, 0, len(in.Names))
-	results := make([]ReadResult, 0, len(in.Names))
-	for _, name := range in.Names {
-		obj := a.cache.Get("conversations", name)
-		if obj == nil {
-			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
-				Reason: errNoSuchConversation})
-			continue
-		}
-		s := summarize(obj, pipelines, coordinators, consoleChannel, reader, a.transcripts)
-		at, ok := s.RewindTarget()
-		if !ok {
-			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeSkipped,
-				Reason: "nothing on this console thread has to be read yet"})
-			continue
-		}
-		reports = append(reports, ReadReport{Conversation: name, ReadAt: at, Rewind: true})
+	mc := markContext{
+		pipelines:      a.cache.List("pipelines"),
+		coordinators:   a.cache.List("coordinators"),
+		consoleChannel: a.adapter.PrimaryChannel(),
+		reader:         reader,
 	}
-	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), reader, reports)
-		if err != nil {
-			log.Printf("mark unread: %v", err)
-			for _, rep := range reports {
-				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: "marking unread failed"})
-			}
-		} else {
-			results = append(results, out...)
-		}
-	}
-	totals := map[string]int{}
-	for _, res := range results {
-		totals[res.Outcome]++
-	}
-	log.Printf("console read: action=mark-unread identity=%s conversations=%d", Identity(r), len(in.Names))
-	writeJSON(w, http.StatusOK, map[string]any{
-		"results": results,
-		"marked":  totals["marked"], "skipped": totals[closeOutcomeSkipped], "failed": totals[closeOutcomeFailed],
+	reports, results := a.buildMarkUnreadReports(in.Names, mc)
+	results = a.submitReadReports(r, reports, results, readSubmission{
+		reader: reader, logAction: "mark unread", failReason: "marking unread failed",
 	})
+	a.writeReadResults(w, r, "mark-unread", in.Names, results)
 }
 
 // notJoinedReason names the FIX rather than the failure: reach is bounded by
@@ -1045,6 +1128,13 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 // pipeline's channels[].
 const notJoinedReason = "the console holds no thread on this conversation — " +
 	"add the console channel to its pipeline's channels[] to join it"
+
+// noCommandReason names the FIX for the one command-layer precondition this
+// console cannot satisfy on its own: the chart projects commandToken from the
+// manager's own commandAuth Secret, and until that copy lands every command
+// action is unavailable rather than erroring.
+const noCommandReason = "this console holds no command credential yet — " +
+	"commands are unavailable until the chart's commandAuth credential reaches it"
 
 // Agent is one addressable pipeline offered by the composer's typeahead.
 // Entry is one thing a person may type, as the composer offers it.
@@ -1086,6 +1176,12 @@ type Entry struct {
 // It is not scoped to the console's own signal source, because addressing is
 // not scoped either — a command resolves by NAME, with no claim check. Scoping
 // the list would hide pipelines that would in fact answer.
+//
+// The response also carries "icons", a (kind, name) → icon map covering
+// every authored kind (entity-icons, design D-4's fourth bullet) — for a
+// surface that holds only a name, such as a conversation row showing its
+// originating Pipeline's icon or a signal card showing its SignalSource's,
+// neither of which otherwise fetches that object.
 func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 	// PROJECTED FROM THE MANAGER'S OWN VOCABULARY, not walked from the Pipeline
 	// cache a second time. The typeahead here and a chat transport's command
@@ -1101,7 +1197,9 @@ func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 			sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-			writeJSON(w, http.StatusOK, map[string]any{"entries": out, "revision": v.Revision})
+			writeJSON(w, http.StatusOK, map[string]any{
+				"entries": out, "revision": v.Revision, "icons": a.entityIcons(),
+			})
 			return
 		}
 	}
@@ -1117,12 +1215,11 @@ func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 		profile := decodeSpec[pipelineSpec](p.Spec).ProfileRef.Name
 		out = append(out, Entry{
 			Kind: "pipeline", Name: p.Metadata.Name, Position: "general",
-			Description: profile, Profile: profile,
-			Icon: decodeSpec[pipelineSpec](p.Spec).Icon,
+			Description: profile, Profile: profile, Icon: iconOf(p),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
+	writeJSON(w, http.StatusOK, map[string]any{"entries": out, "icons": a.entityIcons()})
 }
 
 // plural renders "1 source" / "2 sources".
@@ -1205,9 +1302,16 @@ func (a *API) deleteOne(r *http.Request, name, identity string) CloseResult {
 		return CloseResult{Name: name, Outcome: closeOutcomeSkipped,
 			Reason: "close it first — deleting removes its recorded answers, which is not something to do to a live conversation"}
 	}
-	if err := a.adapter.Delete(r.Context(), name); err != nil {
-		if errors.Is(err, errNotJoined) {
-			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	// PrimaryChannel rather than ThreadFor: a closed conversation's thread is
+	// archived and may be gone, so requiring a live thread binding would
+	// refuse every conversation this verb exists for (matches the console's
+	// pre-/command/* reach for delete/reopen).
+	if a.adapter.PrimaryChannel() == "" {
+		return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: notJoinedReason}
+	}
+	if err := a.adapter.Delete(r.Context(), name, identity); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			return CloseResult{Name: name, Outcome: closeOutcomeSkipped, Reason: noCommandReason}
 		}
 		log.Printf("bulk delete %s: %v", name, err)
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed, Reason: "deleting failed"}
@@ -1230,9 +1334,13 @@ func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
 			"error": "only a closed conversation can be reopened; this one is " + strings.ToLower(phase)})
 		return
 	}
-	if err := a.adapter.Reopen(r.Context(), name); err != nil {
-		if errors.Is(err, errNotJoined) {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": notJoinedReason})
+	if a.adapter.PrimaryChannel() == "" {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": notJoinedReason})
+		return
+	}
+	if err := a.adapter.Reopen(r.Context(), name, Identity(r)); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
 			return
 		}
 		// The manager refuses a reopen whose wiring is gone and NAMES the
@@ -1243,6 +1351,32 @@ func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("console write: action=reopen identity=%s conversation=%s", Identity(r), name)
 	writeJSON(w, http.StatusOK, map[string]string{"outcome": "reopened", "name": name})
+}
+
+// handleResetContext drops a conversation's stored context, over the command
+// credential (design D-g) — the console's one other per-conversation command
+// beside close/reopen/delete. No thread/joined check: a context reset names
+// no channel at all, and the command layer's reach is the credential alone.
+func (a *API) handleResetContext(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	obj := a.cache.Get("conversations", name)
+	if obj == nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		return
+	}
+	if err := a.adapter.ResetContext(r.Context(), name, Identity(r)); err != nil {
+		if errors.Is(err, errNoCommandCredential) {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
+			return
+		}
+		// The manager refuses a reset it cannot perform and NAMES why (no
+		// context ever promised, already running); pass that through rather
+		// than flattening it, matching reopen's own error-passthrough.
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	log.Printf("console write: action=reset-context identity=%s conversation=%s", Identity(r), name)
+	writeJSON(w, http.StatusAccepted, map[string]string{"outcome": "reset-context", "name": name})
 }
 
 // pageByTree returns the limit trees starting at offset, every row of each.
@@ -1282,4 +1416,33 @@ func pageByTree(rows []ConversationSummary, parents map[string]string, offset, l
 		page = append(page, trees[root]...)
 	}
 	return page
+}
+
+// conversationNamesByID maps each conversation's system ID (its UID here) to
+// its name. A member's spec.causedBy.parent holds its parent's ID since
+// conversation-identity, while every console surface keys a conversation by
+// name.
+func conversationNamesByID(convs []*Object) map[string]string {
+	ids := make(map[string]string, len(convs))
+	for _, o := range convs {
+		if o.Metadata.UID != "" {
+			ids[o.Metadata.UID] = o.Metadata.Name
+		}
+	}
+	return ids
+}
+
+// nameTheParent rewrites a member's causedBy.parent from the parent's ID to
+// the parent's name, which is what the console's API has always carried and
+// what the browser's tree, scopes and breadcrumbs resolve against. A parent
+// the cache does not hold, or one already a name, is left as it was.
+func nameTheParent(s *ConversationSummary, ids map[string]string) {
+	if s.CausedBy == nil {
+		return
+	}
+	if name, ok := ids[s.CausedBy.Parent]; ok {
+		p := *s.CausedBy
+		p.Parent = name
+		s.CausedBy = &p
+	}
 }

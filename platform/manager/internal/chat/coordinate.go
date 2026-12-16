@@ -38,6 +38,10 @@ var (
 	ErrUnknownAgent       = fmt.Errorf("no such agents[] entry")
 	ErrCoordinatorCycle   = fmt.Errorf("would repeat a Coordinator already in this coordination")
 	ErrMaxAgents          = fmt.Errorf("maxAgents reached")
+	// ErrMaxParallelMembers is a RETRYABLE refusal, unlike ErrMaxAgents: the
+	// conversation stays open and the same invoke succeeds once a working
+	// member has reported.
+	ErrMaxParallelMembers = fmt.Errorf("maxParallelMembers reached: wait for a working member to report its result, then invoke again")
 	ErrOutOfScope         = fmt.Errorf("out of scope: not the caller itself, a direct member, or an open root of the caller's own Coordinator")
 	// ErrOutOfSubtree refuses `read` and `get_tree` — narrower than
 	// ErrOutOfScope. Those two verbs' bound is the caller's own subtree
@@ -123,8 +127,11 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 	// (parent, entry) by construction, so a different entry or a different
 	// caller never collides on it.
 	initiationID := "invoke:" + entry.Name
-	member, err := r.findReusableMember(ctx, caller.Name, entry.Name, initiationID)
+	member, err := r.findReusableMember(ctx, caller.ID, entry.Name, initiationID)
 	if err != nil {
+		return nil, err
+	}
+	if err := r.refuseSpentParallelism(ctx, caller, member); err != nil {
 		return nil, err
 	}
 	if member != nil {
@@ -134,6 +141,7 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 		}); err != nil {
 			return nil, err
 		}
+		r.emitAgentInvoked(&co, entry, member.Name)
 		return &InvokeResult{Member: member.Name, Created: false}, nil
 	}
 
@@ -147,7 +155,30 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 	if err := r.closeMemberIfCallerClosed(ctx, caller.Name, created); err != nil {
 		return nil, err
 	}
+	r.emitAgentInvoked(&co, entry, created.Name)
 	return &InvokeResult{Member: created.Name, Created: true}, nil
+}
+
+// emitAgentInvoked records the hop the topology draws: the Coordinator to the
+// agent its entry names. It fires for EVERY invoke, a fresh member and a task
+// handed to a live one alike — conversation.created joins two conversations,
+// neither a wiring node, and exists only for a new member, so on its own the
+// edge stayed dark for most calls.
+func (r *Router) emitAgentInvoked(co *agentopsv1alpha1.Coordinator, entry *agentopsv1alpha1.CoordinatorAgentEntry, member string) {
+	target := activity.Node(activity.NodeCapability, "")
+	switch {
+	case entry.CapabilityRef != nil:
+		target = activity.Node(activity.NodeCapability, entry.CapabilityRef.Name)
+	case entry.CoordinatorRef != nil:
+		target = activity.Node(activity.NodeCoordinator, entry.CoordinatorRef.Name)
+	}
+	r.Activity.Emit(activity.Event{
+		Kind:         activity.KindAgentInvoked,
+		From:         activity.Node(activity.NodeCoordinator, co.Name),
+		To:           target,
+		Conversation: member,
+		Detail:       "invoked as " + entry.Name,
+	})
 }
 
 // closeMemberIfCallerClosed is the other half of ErrCallerClosed. The check at
@@ -202,10 +233,53 @@ func (r *Router) refuseCycleOrSpentBudget(ctx context.Context, caller *state.Con
 	}
 	if budget := caller.Budget; budget != nil && budget.MaxAgents > 0 && budget.AgentsInvoked >= budget.MaxAgents {
 		digest := fmt.Sprintf("budget-exceeded: maxAgents (%d) reached", budget.MaxAgents)
-		if err := r.CloseBudgetExceeded(ctx, caller, digest); err != nil {
-			return fmt.Errorf("%w, and closing on it failed: %v", ErrMaxAgents, err)
+		if err := r.EscalateBudgetExceeded(ctx, caller, digest); err != nil {
+			return fmt.Errorf("%w, and escalating on it failed: %v", ErrMaxAgents, err)
 		}
 		return ErrMaxAgents
+	}
+	return nil
+}
+
+// refuseSpentParallelism enforces `limits.maxParallelMembers`: an invoke that
+// would put one more member to work than the cap allows is refused with a
+// retryable error, and nothing is closed.
+//
+// WORKING means a live direct member with a task pending or running
+// (dispatch.NeedsWorker, the one definition of busy). An idle member does not
+// count, so a coordinator that keeps finished members around is never starved
+// by them. Re-tasking a member that is ALREADY working adds no parallelism and
+// is never refused. target is that member, or nil for an invoke that will
+// create one.
+//
+// The count and the append are not one atomic step. Two invokes landing in the
+// same instant can both pass and overshoot the cap by the width of that race.
+// The cap is a bound on cost, not an exclusion lock, so it does not pay for
+// serialising every invoke on one record.
+func (r *Router) refuseSpentParallelism(ctx context.Context, caller, target *state.ConversationRecord) error {
+	budget := caller.Budget
+	if budget == nil || budget.MaxParallelMembers <= 0 {
+		return nil
+	}
+	if target != nil && dispatch.NeedsWorker(target) {
+		return nil
+	}
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, caller.ID)
+	if err != nil {
+		return err
+	}
+	working := int32(0)
+	for i := range list {
+		m := &list[i]
+		if m.Phase == state.PhaseClosed || m.CausedBy == nil || m.CausedBy.Parent != caller.ID {
+			continue // the index is a hint; the field is the fact
+		}
+		if dispatch.NeedsWorker(m) {
+			working++
+		}
+	}
+	if working >= budget.MaxParallelMembers {
+		return fmt.Errorf("%w (%d working, limit %d)", ErrMaxParallelMembers, working, budget.MaxParallelMembers)
 	}
 	return nil
 }
@@ -226,16 +300,22 @@ func (r *Router) CoordinatorAgents(ctx context.Context, caller *state.Conversati
 	return co.Spec.Agents, nil
 }
 
-// Descendants lists every conversation in rootName's own subtree, at any
-// depth, DOWNWARD only — never rootName's ancestors or their other branches
+// Descendants lists every conversation in rootID's own subtree, at any
+// depth, DOWNWARD only — never the root's ancestors or their other branches
 // (aops-mcp-server's `get_tree` bound). BFS by LabelCausedBy, each hit
 // verified against the CausedBy field itself — the label is a hint, the same
 // pattern cascadeCloseMembers already uses to close a subtree. Bounded
 // defensively against a malformed causedBy graph, exactly as descendsFrom is.
-func (r *Router) Descendants(ctx context.Context, rootName string) ([]state.ConversationRecord, error) {
+//
+// rootID is the root's ID, not its Name (conversation-identity Decision 6):
+// CausedBy.Parent holds the ID, so a deleted root's subtree is never
+// adopted by a new conversation created under its old Name. An empty rootID
+// (an unresolved or already-gone root) returns no descendants — ByCausedBy
+// never indexes an empty Parent, so the walk is harmless rather than wrong.
+func (r *Router) Descendants(ctx context.Context, rootID string) ([]state.ConversationRecord, error) {
 	var out []state.ConversationRecord
-	seen := map[string]bool{rootName: true}
-	frontier := []string{rootName}
+	seen := map[string]bool{rootID: true}
+	frontier := []string{rootID}
 	for i := 0; i < 1000 && len(frontier) > 0; i++ {
 		var next []string
 		for _, parent := range frontier {
@@ -245,12 +325,12 @@ func (r *Router) Descendants(ctx context.Context, rootName string) ([]state.Conv
 			}
 			for j := range members {
 				m := members[j]
-				if m.CausedBy == nil || m.CausedBy.Parent != parent || seen[m.Name] {
+				if m.CausedBy == nil || m.CausedBy.Parent != parent || seen[m.ID] {
 					continue // the index is a hint; the field is the fact
 				}
-				seen[m.Name] = true
+				seen[m.ID] = true
 				out = append(out, m)
-				next = append(next, m.Name)
+				next = append(next, m.ID)
 			}
 		}
 		frontier = next
@@ -272,14 +352,32 @@ func (r *Router) causedByAncestry(ctx context.Context, conv *state.ConversationR
 		if cur.CausedBy == nil {
 			return chain, nil
 		}
-		parent, _, err := r.Conversations.Get(ctx, state.Key(cur.CausedBy.Parent))
+		// By ID, not by Get-by-name (conversation-identity Decision 6):
+		// CausedBy.Parent names the parent's ID, so a deleted parent stays
+		// deleted when a new conversation takes its old Name.
+		parent, err := r.conversationByID(ctx, cur.CausedBy.Parent)
 		if err != nil {
 			return nil, err
 		}
-		chain = append(chain, &parent)
-		cur = &parent
+		chain = append(chain, parent)
+		cur = parent
 	}
 	return nil, fmt.Errorf("causedBy chain from %s did not terminate", conv.Name)
+}
+
+// conversationByID resolves a conversation by its own backend-minted ID
+// (state.ByID), never by Get-by-name — the one lookup every stored
+// cross-reference (causedBy.Parent) resolves through. state.ErrNotFound
+// when no live record carries id.
+func (r *Router) conversationByID(ctx context.Context, id string) (*state.ConversationRecord, error) {
+	list, err := r.Conversations.List(ctx, state.ByID, id)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, state.ErrNotFound
+	}
+	return &list[0], nil
 }
 
 // coordinatorChain collects the calling conversation's OWN coordinatorRef,
@@ -400,7 +498,7 @@ func (r *Router) ListOpenRoots(ctx context.Context, caller *state.ConversationRe
 		if !isOpenSiblingRoot(c, scope) {
 			continue
 		}
-		members, err := r.directMemberEntries(ctx, c.Name)
+		members, err := r.directMemberEntries(ctx, c.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -429,12 +527,13 @@ func isOpenSiblingRoot(c *state.ConversationRecord, scope ActingCoordinator) boo
 	return c.Phase != state.PhaseClosed
 }
 
-// directMemberEntries lists the agents[] entry names of rootName's own DIRECT
+// directMemberEntries lists the agents[] entry names of rootID's own DIRECT
 // members only — one hop, never a grandchild — deduplicated so an entry
 // reattached to more than once (or re-invoked after its first member closed)
 // is named once. The reaper re-invokes exactly these entries to re-check them.
-func (r *Router) directMemberEntries(ctx context.Context, rootName string) ([]string, error) {
-	list, err := r.Conversations.List(ctx, state.ByCausedBy, rootName)
+// rootID is the root's ID, matching what CausedBy.Parent now holds.
+func (r *Router) directMemberEntries(ctx context.Context, rootID string) ([]string, error) {
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, rootID)
 	if err != nil {
 		return nil, err
 	}
@@ -442,7 +541,7 @@ func (r *Router) directMemberEntries(ctx context.Context, rootName string) ([]st
 	var out []string
 	for i := range list {
 		m := &list[i]
-		if m.CausedBy == nil || m.CausedBy.Parent != rootName || seen[m.CausedBy.Entry] {
+		if m.CausedBy == nil || m.CausedBy.Parent != rootID || seen[m.CausedBy.Entry] {
 			continue // the index is a hint; the field is the fact
 		}
 		seen[m.CausedBy.Entry] = true
@@ -500,12 +599,14 @@ func isHumanInitiated(c *state.ConversationRecord) bool {
 }
 
 // findReusableMember is conversation-provenance's reuse rule: a live
-// conversation with the same conversationId AND the same (parent, entry) —
-// depth plays no part. Reads the same conversationId index equality routing
-// does (state.ByConversationID), never the removed
-// agentops.dev/signature-hash label.
-func (r *Router) findReusableMember(ctx context.Context, parentName, entryName, initiationID string) (*state.ConversationRecord, error) {
-	list, err := r.Conversations.List(ctx, state.ByConversationID, initiationID)
+// conversation with the same correlationId AND the same (parent, entry) —
+// depth plays no part. Reads the same correlationId index equality routing
+// does (state.ByCorrelationID), never the removed
+// agentops.dev/signature-hash label. parentID is the caller's ID
+// (conversation-identity Decision 6): CausedBy.Parent holds the ID, never
+// the Name, so a reused name never reattaches to a prior life's member.
+func (r *Router) findReusableMember(ctx context.Context, parentID, entryName, initiationID string) (*state.ConversationRecord, error) {
+	list, err := r.Conversations.List(ctx, state.ByCorrelationID, initiationID)
 	if err != nil {
 		return nil, err
 	}
@@ -514,11 +615,58 @@ func (r *Router) findReusableMember(ctx context.Context, parentName, entryName, 
 		if c.Phase == state.PhaseClosed {
 			continue
 		}
-		if c.CausedBy != nil && c.CausedBy.Parent == parentName && c.CausedBy.Entry == entryName {
+		if c.CausedBy != nil && c.CausedBy.Parent == parentID && c.CausedBy.Entry == entryName {
 			return c, nil
 		}
 	}
 	return nil, nil
+}
+
+// resolveWorkspaceSharing is `member-workspace-sharing`'s owner resolution
+// (design D2), ONE HOP: an entry declaring `workspace: own` (or omitting
+// the field, its default) makes the member its own owner — ownClaimName,
+// the member's own capability's resolved claim, unchanged, and an empty
+// WorkspaceOwnerID ("absent reads as the conversation itself").
+//
+// An entry declaring `workspace: shared` resolves the owner from the
+// CALLER's own already-resolved WorkspaceOwnerID when it carries one,
+// falling through to the caller's own ID otherwise. This is what flattens
+// a chain of sharing members onto one owner as it is built (a member of a
+// sharing member resolves to its parent's owner, never to its parent) —
+// the caller's WorkspaceOwnerID is itself never re-resolved, so no walk is
+// needed here either.
+//
+// The returned claim is always read off the OWNER's own record — never
+// ownClaimName, which is the member's OWN capability's claim and is
+// deliberately not consulted once sharing is declared (D3: shared FORCES
+// the owner's claim, equal or not). A resolved owner with no workspace
+// claim — an ephemeral per-pod volume, which cannot be shared — refuses the
+// invoke naming the entry and the reason: this is D3's second refusal
+// point, the Coordinator's own readiness (workspaceLayoutProblem's sibling
+// in internal/controller) being the first and catching the common case
+// before a slot is ever spent.
+func (r *Router) resolveWorkspaceSharing(ctx context.Context, caller *state.ConversationRecord,
+	entry *agentopsv1alpha1.CoordinatorAgentEntry, ownClaimName string) (claimName, ownerID string, err error) {
+
+	if entry.Workspace != agentopsv1alpha1.WorkspaceShared {
+		return ownClaimName, "", nil
+	}
+	ownerID = caller.WorkspaceOwnerID
+	if ownerID == "" {
+		ownerID = caller.ID
+	}
+	owner := caller
+	if ownerID != caller.ID {
+		fetched, err := r.conversationByID(ctx, ownerID)
+		if err != nil {
+			return "", "", fmt.Errorf("agents[%s]: workspace: shared: resolve owner: %w", entry.Name, err)
+		}
+		owner = fetched
+	}
+	if owner.WorkspaceClaimName == "" {
+		return "", "", fmt.Errorf("agents[%s]: workspace: shared requires a workspace claim, none resolves", entry.Name)
+	}
+	return owner.WorkspaceClaimName, ownerID, nil
 }
 
 // createMember opens a new member conversation for one `agents[]` entry,
@@ -556,6 +704,22 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 	}
 
 	snap := runtimepod.SnapshotFor(ctx, r.Reader, r.Namespaces.Control, persistenceName, capability, r.Runtime)
+	// Resolved and snapshotted once, like every other field SnapshotFor
+	// returns above (multi-repo-workspace design D2): a member's workspace
+	// layout is fixed at its own creation, never re-read at its next pod
+	// build.
+	repos := dispatch.ResolveRepositories(ctx, r.Reader, r.Namespaces.Control, capability)
+
+	// member-workspace-sharing design D2/D3: an entry's own `workspace:
+	// shared` overrides snap.WorkspaceClaimName above with the OWNER's
+	// claim and subPath, never the member's own capability's. Refused here,
+	// at invoke time, when the resolved owner has no claim to share — the
+	// second of D3's two refusal points, the Coordinator's own readiness
+	// being the first.
+	workspaceClaimName, workspaceOwnerID, err := r.resolveWorkspaceSharing(ctx, caller, entry, snap.WorkspaceClaimName)
+	if err != nil {
+		return nil, err
+	}
 	// The word-chain and the actual Create are AllocateName's below —
 	// readable-conversation-names: an object name is a deterministic
 	// word-chain, never metadata.generateName's random suffix. The word
@@ -568,10 +732,22 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		RuntimeRef:         snap.RuntimeRef,
 		ServiceAccountName: snap.ServiceAccountName,
 		ContextClaimName:   snap.ContextClaimName,
-		WorkspaceClaimName: snap.WorkspaceClaimName,
-		CausedBy:           &state.Provenance{Parent: caller.Name, Entry: entry.Name},
+		WorkspaceClaimName: workspaceClaimName,
+		WorkspaceOwnerID:   workspaceOwnerID,
+		RepoContext:        entry.RepoContext,
+		Repositories:       dispatch.RepositoriesOf(repos.Repositories),
+		AgentFile:          dispatch.AgentFileOf(repos.AgentFile),
+		WorkingDir:         repos.WorkingDir,
+		CausedBy:           &state.Provenance{Parent: caller.ID, Entry: entry.Name},
 		Title:              memberTitle(entry.Name, task),
-		ConversationID:     initiationID,
+		CorrelationID:      initiationID,
+	}
+	// The per-task turn ceiling rides the member, snapshotted like every other
+	// limit: editing the Coordinator later never reaches it. The member's own
+	// capability may set one too, and the lower of the two wins.
+	member.TurnLimit = capability.MaxTurnsPerRun
+	if caller.Budget != nil {
+		member.TurnLimit = dispatch.LowerLimit(member.TurnLimit, caller.Budget.MaxMemberTurns)
 	}
 	if nested != nil {
 		member.CoordinatorRef = entry.CoordinatorRef.Name
@@ -621,15 +797,32 @@ func (r *Router) bumpAgentsInvoked(ctx context.Context, convName string) error {
 // per-run marker is the caller's job (RunStatus.RoutedToParent), since once
 // this input is processed and pruned there is nothing left here to compare
 // against.
-func (r *Router) AppendMemberResult(ctx context.Context, causedBy *state.Provenance, memberName, dedupID, result string) error {
-	if causedBy == nil || causedBy.Parent == memberName {
+// memberID is the member's own ID, checked against causedBy.Parent to guard
+// the provenance invariant ("never feed a conversation its own output") —
+// memberName is its display Name, carried into the input's Origin for a
+// person reading the parent's thread (chat.delivery.go renders it verbatim).
+func (r *Router) AppendMemberResult(ctx context.Context, causedBy *state.Provenance, memberID, memberName, dedupID, result string) error {
+	if causedBy == nil || causedBy.Parent == memberID {
 		return nil // no parent, or a provenance bug — never feed a conversation its own output
 	}
 	item := state.InputItem{
 		ID: dedupID, Type: state.InputTask, Payload: result, ReceivedAt: time.Now(),
 		Origin: &state.InputOrigin{Kind: state.OriginMember, Name: memberName, Entry: causedBy.Entry},
 	}
-	return r.appendInputIdempotent(ctx, causedBy.Parent, item)
+	return r.appendInputIdempotentByID(ctx, causedBy.Parent, item)
+}
+
+// appendInputIdempotentByID resolves parentID (CausedBy.Parent, the ID) to
+// its current Name — the store key, unchanged — before delegating to
+// appendInputIdempotent. A parent that no longer exists under any Name is a
+// no-op: the reconciler backstop re-derives a missed append, same as any
+// other failed delivery.
+func (r *Router) appendInputIdempotentByID(ctx context.Context, parentID string, item state.InputItem) error {
+	parent, err := r.conversationByID(ctx, parentID)
+	if err != nil {
+		return state.IgnoreNotFound(err)
+	}
+	return r.appendInputIdempotent(ctx, parent.Name, item)
 }
 
 // appendInputIdempotent appends one input to a NAMED conversation (not
@@ -681,7 +874,13 @@ func (r *Router) CloseCoordinated(ctx context.Context, caller *state.Conversatio
 	if err != nil {
 		return state.IgnoreNotFound(err)
 	}
-	if target.CausedBy != nil && target.CausedBy.Parent == caller.Name {
+	if !target.Live() {
+		// A deletion-marked target is not a live match (design
+		// conversation-identity, Decision 5) — already departing, so a
+		// close on it is a no-op, same as a target already gone.
+		return nil
+	}
+	if target.CausedBy != nil && target.CausedBy.Parent == caller.ID {
 		return r.closeWithCascade(ctx, &target, reason)
 	}
 	ok, err := r.isOwnCoordinatorSiblingRoot(ctx, caller, &target)
@@ -697,15 +896,12 @@ func (r *Router) CloseCoordinated(ctx context.Context, caller *state.Conversatio
 	return r.closeWithCascade(ctx, &target, reason)
 }
 
-// CloseBudgetExceeded is design D-E's one closing path for every budget edge
-// (maxAgents at invoke, maxTurns after a run, deadline on reconcile): close
-// every live member first, then escalate THIS conversation — never a
-// separate close on it, since escalate already performs the one of two
-// outcomes that applies (D-D).
-func (r *Router) CloseBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	if err := r.cascadeCloseMembers(ctx, conv.Name, "budget-exceeded"); err != nil {
-		return err
-	}
+// EscalateBudgetExceeded is the one path for every budget edge (maxAgents at
+// invoke, maxTurns after a run, deadline on reconcile). It ESCALATES and
+// closes nothing: a root stays open and hands the thread to a person, and its
+// members stay alive and idle, so the next root input resets the budget and the
+// root can re-task them. Escalate posts the digest once per budget window.
+func (r *Router) EscalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
 	return r.Escalate(ctx, conv, digest)
 }
 
@@ -721,7 +917,7 @@ func (r *Router) CloseBudgetExceeded(ctx context.Context, conv *state.Conversati
 // The old order — ancestor first — left a closed root over open members that
 // nothing could reach any more.
 func (r *Router) closeWithCascade(ctx context.Context, conv *state.ConversationRecord, reason string) error {
-	if err := r.cascadeCloseMembers(ctx, conv.Name, reason); err != nil {
+	if err := r.cascadeCloseMembers(ctx, conv.ID, reason); err != nil {
 		return err
 	}
 	if err := r.closeConversationReason(ctx, conv, reason); err != nil {
@@ -730,16 +926,17 @@ func (r *Router) closeWithCascade(ctx context.Context, conv *state.ConversationR
 	// A run on the still-open ancestor may have invoked a member after the walk
 	// listed. A closed conversation can invoke nothing more, so this second
 	// sweep is the last word and finds only stragglers.
-	return r.cascadeCloseMembers(ctx, conv.Name, reason)
+	return r.cascadeCloseMembers(ctx, conv.ID, reason)
 }
 
-// cascadeCloseMembers closes every LIVE direct member of parentName, same
+// cascadeCloseMembers closes every LIVE direct member of parentID, same
 // reason verbatim, each recursively closing its own members before itself.
 // Returns on the first failure, before any later sibling and before the
 // parent — see closeWithCascade for why. An already-Closed member keeps its
-// own reason and is skipped.
-func (r *Router) cascadeCloseMembers(ctx context.Context, parentName, reason string) error {
-	list, err := r.Conversations.List(ctx, state.ByCausedBy, parentName)
+// own reason and is skipped. parentID is the parent's ID, matching what
+// CausedBy.Parent now holds.
+func (r *Router) cascadeCloseMembers(ctx context.Context, parentID, reason string) error {
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, parentID)
 	if err != nil {
 		return err
 	}
@@ -748,7 +945,7 @@ func (r *Router) cascadeCloseMembers(ctx context.Context, parentName, reason str
 		if member.Phase == state.PhaseClosed {
 			continue
 		}
-		if member.CausedBy == nil || member.CausedBy.Parent != parentName {
+		if member.CausedBy == nil || member.CausedBy.Parent != parentID {
 			continue // the index is a hint; the field is the fact
 		}
 		if err := r.closeWithCascade(ctx, member, reason); err != nil {
@@ -815,17 +1012,21 @@ func (r *Router) Escalate(ctx context.Context, conv *state.ConversationRecord, m
 		// STABLE, not clock-based (async-command-bus design D-8): a member
 		// escalates at most once in its lifetime — closeWithCascade above
 		// makes it inert the moment this runs — so the append id needs
-		// nothing finer than the member's own name to stay unique, and
+		// nothing finer than the member's own identity to stay unique, and
 		// unlike time.Now().UnixNano() it is IDENTICAL on a redelivery of
 		// this same call (a retried /work/done report, a re-claimed
 		// commandbus task), which is what makes appendInputIdempotent's
 		// dedup actually dedup rather than append the result twice. The bug
 		// this replaces: the old id embedded time.Now(), so every redelivery
 		// minted a fresh id and the dedup check never matched anything.
-		return r.AppendMemberResult(ctx, conv.CausedBy, conv.Name, "escalate:"+conv.Name, message)
+		//
+		// Keyed on conv.ID, not conv.Name (conversation-identity Decision 6):
+		// a later member reusing this one's freed name under the same parent
+		// must never have its own escalation dropped as a dup of this one's.
+		return r.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, "escalate:"+conv.ID, message)
 	}
-	if conv.EscalatedAt != nil {
-		return nil // already escalated: no replayed digest
+	if conv.EscalatedThisWindow() {
+		return nil // already escalated since the last root input: no replayed digest
 	}
 	now := time.Now()
 	return state.Patch(ctx, r.Conversations, conv, func(rec *state.ConversationRecord) {

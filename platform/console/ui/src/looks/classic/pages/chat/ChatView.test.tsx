@@ -38,8 +38,7 @@ afterEach(() => {
 
 vi.mock('../../../../api/hooks', () => ({
   useConversations: () => ({ data: { items, total: items.length, unreadTotal: 0, offset: 0, limit: 100, facets: {} }, isLoading: false, error: null }),
-  usePipelineIcon: () => () => undefined,
-  useSession: () => ({ data: { canWrite: true, identity: 'dana', canOriginate: true } }),
+  useSession: () => ({ data: { canWrite: true, canCommand: true, identity: 'dana', canOriginate: true } }),
   useSources: () => ({ data: { sources: [] } }),
   useInboxCounts: () => ({ data: { items: [], total: items.length, unreadTotal: 0, offset: 0, limit: 0, facets: {}, scopes: {} } }),
   useVocabulary: () => ({ data: { entries: vocabularyEntries } }),

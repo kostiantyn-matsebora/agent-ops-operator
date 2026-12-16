@@ -30,7 +30,7 @@ func Bench[T any](b *testing.B, open func() state.Collection[T], decl state.Decl
 	s := open()
 
 	key := fx.Key("bench")
-	if _, err := s.Create(ctx, key, fx.New()); err != nil {
+	if _, _, err := s.Create(ctx, key, fx.New()); err != nil {
 		b.Fatalf("Create: %v", err)
 	}
 	recJSON, err := json.Marshal(fx.New())
@@ -50,7 +50,7 @@ func Bench[T any](b *testing.B, open func() state.Collection[T], decl state.Decl
 		probe := fx.New()
 		if v, listed := idx.Value(&probe); listed {
 			for i := 0; i < benchResidentScale; i++ {
-				if _, err := s.Create(ctx, fx.Key(fmt.Sprintf("resident-%d", i)), fx.New()); err != nil {
+				if _, _, err := s.Create(ctx, fx.Key(fmt.Sprintf("resident-%d", i)), fx.New()); err != nil {
 					b.Fatalf("Create resident %d: %v", i, err)
 				}
 			}
@@ -80,7 +80,7 @@ func BenchAppended[P, T any](b *testing.B, open func() AppendedOpen[P, T], fx Ap
 	o := open()
 
 	key := state.Key("bench-parent")
-	if _, err := o.Parent.Create(ctx, key, fx.NewParent()); err != nil {
+	if _, _, err := o.Parent.Create(ctx, key, fx.NewParent()); err != nil {
 		b.Fatalf("Create parent: %v", err)
 	}
 	item := fx.NewItem("bench-item")
@@ -98,7 +98,7 @@ func BenchAppended[P, T any](b *testing.B, open func() AppendedOpen[P, T], fx Ap
 	var resident int
 	if fx.AllIndex.Name() != "" {
 		for i := 0; i < benchResidentScale; i++ {
-			if _, err := o.Parent.Create(ctx, state.Key(fmt.Sprintf("bench-resident-%d", i)), fx.NewParent()); err != nil {
+			if _, _, err := o.Parent.Create(ctx, state.Key(fmt.Sprintf("bench-resident-%d", i)), fx.NewParent()); err != nil {
 				b.Fatalf("Create resident %d: %v", i, err)
 			}
 		}
@@ -153,6 +153,39 @@ func BenchBlobs(b *testing.B, open func() state.Blobs) {
 	b.ReportMetric(allocs, metricAllocsPerWrite)
 }
 
+// BenchIconLibrary reports IconLibrary's own numbers.
+func BenchIconLibrary(b *testing.B, open func() state.IconLibrary) {
+	b.Helper()
+	ctx := context.Background()
+	s := open()
+	ref := state.Key("bench-icon")
+	icon := fixtureIcon()
+	iconJSON, err := json.Marshal(icon)
+	if err != nil {
+		b.Fatalf(fmtMarshal, err)
+	}
+	if err := s.Put(ctx, ref, icon); err != nil {
+		b.Fatalf(fmtPut, err)
+	}
+
+	allocs := testing.AllocsPerRun(1, func() {
+		if err := s.Put(ctx, ref, icon); err != nil {
+			b.Fatalf(fmtPut, err)
+		}
+	})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := s.Put(ctx, ref, icon); err != nil {
+			b.Fatalf(fmtPut, err)
+		}
+	}
+
+	b.ReportMetric(float64(len(iconJSON)), "bytes/record(json-proxy)")
+	b.ReportMetric(allocs, metricAllocsPerWrite)
+}
+
 // BenchStores runs Bench/BenchAppended/BenchBlobs for every field of
 // state.Stores, so one `go test -bench . -benchmem` prints every number
 // tasks.md 4.2 asks for.
@@ -181,5 +214,8 @@ func BenchStores(b *testing.B, open func() state.Stores) {
 	})
 	b.Run("Blobs", func(b *testing.B) {
 		BenchBlobs(b, func() state.Blobs { return open().Blobs })
+	})
+	b.Run("Icons", func(b *testing.B) {
+		BenchIconLibrary(b, func() state.IconLibrary { return open().Icons })
 	})
 }

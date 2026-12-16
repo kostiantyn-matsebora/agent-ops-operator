@@ -140,6 +140,13 @@ spec:
                 x-kubernetes-list-map-keys:
                 - name
                 x-kubernetes-list-type: map
+              icon:
+                description: |-
+                  Icon is how this SignalAdapter is drawn — same grammar, length bound and
+                  interface-metadata rule as `AgentCapabilitySpec.Icon`. Same category as
+                  `configSchema`: metadata only, never configuration.
+                maxLength: 256
+                type: string
               image:
                 description: |-
                   Image implementing the signal adapter contract. Required UNLESS servedBy

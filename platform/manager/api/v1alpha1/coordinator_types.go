@@ -41,7 +41,51 @@ type CoordinatorAgentEntry struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=2048
 	Description string `json:"description"`
+	// Workspace declares whether this entry's member gets its OWN workspace
+	// directory (`own`, the default) or mounts its workspace OWNER's claim and
+	// `subPath` instead of resolving its own (`shared`). The owner is found by
+	// following `causedBy` to the first ancestor that does not itself share
+	// (member-workspace-sharing).
+	//
+	// Silence grants nothing: an absent field, a Coordinator-level setting and
+	// two members resolving the same claim never make a member share a tree —
+	// only this field on THIS entry does.
+	// +kubebuilder:validation:Enum=own;shared
+	// +kubebuilder:default=own
+	// +optional
+	Workspace string `json:"workspace,omitempty"`
+	// RepoContext declares whether this entry's member loads the checkout's
+	// repository context (`load`, the default) or none of it (`omit`).
+	//
+	// Repository context is every instruction file, rule, skill, command,
+	// hook and setting the checkout carries, and every agent definition
+	// except the one `agent`/`agentFile` names for this member — defined once
+	// in member-repo-context. With `omit`, the member still receives its own
+	// capability's prompt and resolved agent definition.
+	// +kubebuilder:validation:Enum=load;omit
+	// +kubebuilder:default=load
+	// +optional
+	RepoContext string `json:"repoContext,omitempty"`
 }
+
+// Workspace-sharing modes for CoordinatorAgentEntry.Workspace.
+const (
+	// WorkspaceOwn resolves the member's own workspace claim and subPath, as
+	// every conversation does without this field.
+	WorkspaceOwn = "own"
+	// WorkspaceShared mounts the workspace owner's claim and subPath instead
+	// of resolving the member's own.
+	WorkspaceShared = "shared"
+)
+
+// Repository-context modes for CoordinatorAgentEntry.RepoContext.
+const (
+	// RepoContextLoad loads the checkout's repository context, as today.
+	RepoContextLoad = "load"
+	// RepoContextOmit loads none of the checkout's repository context into
+	// this member's run.
+	RepoContextOmit = "omit"
+)
 
 // CoordinatorLimits bounds ONE Coordinator's own conversation tree, evaluated
 // per level: a member that is itself a Coordinator's root enforces its OWN
@@ -63,8 +107,22 @@ type CoordinatorLimits struct {
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	MaxTurns int32 `json:"maxTurns,omitempty"`
+	// MaxMemberTurns: the ceiling on the model turns ONE member may take for
+	// ONE task this Coordinator's conversation hands it. A member's run stops
+	// there and reports what it had, as a failed run. A member's own profile
+	// `maxTurns` still applies when lower.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxMemberTurns int32 `json:"maxMemberTurns,omitempty"`
+	// MaxParallelMembers: the ceiling on how many members may be working at
+	// once for this Coordinator's conversation. An `invoke` past it is refused
+	// with a retryable error, and the conversation stays open. Re-tasking a
+	// member that is already working is not a new member and is never refused.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxParallelMembers int32 `json:"maxParallelMembers,omitempty"`
 	// Deadline: how long after creation this Coordinator's own conversation
-	// may run before it is closed `budget-exceeded`.
+	// may run after each root input before it escalates `budget-exceeded`.
 	// +optional
 	Deadline *metav1.Duration `json:"deadline,omitempty"`
 }
@@ -82,7 +140,7 @@ type CoordinatorLimits struct {
 // Coordinator's own declared set. A member (one `invoke` created) still
 // binds no channel at all.
 //
-// +kubebuilder:validation:XValidation:rule="!(has(self.capabilityRef) && (has(self.profileRef) || has(self.runtimeRef) || has(self.serviceAccountName) || has(self.toolsets) || has(self.mcpConfigs) || has(self.persistence)))",message="capabilityRef and the inline capability fields (profileRef, runtimeRef, serviceAccountName, toolsets, mcpConfigs, persistence) are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.capabilityRef) && (has(self.profileRef) || has(self.runtimeRef) || has(self.serviceAccountName) || has(self.toolsets) || has(self.mcpConfigs) || has(self.persistence) || has(self.repositories) || has(self.agentFile) || has(self.workingDir)))",message="capabilityRef and the inline capability fields (profileRef, runtimeRef, serviceAccountName, toolsets, mcpConfigs, persistence, repositories, agentFile, workingDir) are mutually exclusive"
 type CoordinatorSpec struct {
 	// SignalSourceRefs: the sources this Coordinator claims, exactly as a
 	// Pipeline's own — shareable, so a Pipeline and a Coordinator may claim

@@ -1,11 +1,14 @@
-// Transport-neutral inbound routing shared by every channel type (external
-// adapters via POST /channel/inbound, built-ins via their own surfaces):
+// Transport-neutral inbound routing shared by every channel type. A channel
+// carries conversations OUTPUT ONLY now (channel-output-only design D-f):
+// there is no channel-side inbound route any more, and every reply reaches
+// the manager as a chat signal carrying conversationId, resolved by the
+// httpapi reply-signal lane (resolveReply, HandleAddressedReply below) —
 //
-//	message inside a known thread  -> reply input on that conversation
-//	message in an unknown thread   -> dropped (nothing to continue)
+//	addressed reply, known conversation  -> reply input on that conversation
+//	addressed reply, unknown/unbound/closed/mismatched -> refused upstream
 //
-// CHANNELS DO NOT ORIGINATE. A Conversation is born only from a signal routed
-// against a SignalSource some Ready Pipeline claims, so who answers is
+// CHANNELS DO NOT ORIGINATE EITHER. A Conversation is born only from a signal
+// routed against a SignalSource some Ready Pipeline claims, so who answers is
 // DECLARED by that claim rather than inferred. Chat is no exception: a message
 // on a channel's general surface reaches the manager as a chat signal from a
 // chat source (see internal/httpapi/signals.go), through the same claim check,
@@ -53,17 +56,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// InboundMessage is one user message, already stripped of transport framing.
-type InboundMessage struct {
-	// ThreadID pins the message to a conversation thread; nil = the channel's
-	// general surface.
-	ThreadID *string
-	Text     string
-	// Sender is an optional transport-side identity, recorded on the input for
-	// attribution when the message is delivered to the other bound surfaces.
-	Sender string
-}
-
 // Router turns inbound messages into Conversations and inputs.
 type Router struct {
 	Client client.Client
@@ -88,64 +80,14 @@ type Router struct {
 	Runtime runtimepod.Config
 }
 
-// HandleMessage routes one inbound message arriving on a channel. Reply-only:
-// a message continues the conversation bound to its thread, or it is dropped.
-//
-// ThreadID is required by POST /channel/inbound — a nil one cannot reach here
-// through the contract. An UNKNOWN thread is dropped rather than adopted:
-// adoption was origination wearing a different name.
-func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel, msg InboundMessage) error {
-	text := strings.TrimSpace(msg.Text)
-	if text == "" || msg.ThreadID == nil {
-		return nil
-	}
-	conv, err := r.convByThread(ctx, ch, *msg.ThreadID)
-	if err != nil {
-		// Not "no conversation here": the store could not be read, so whether
-		// there is one is unknown. Say so, so the caller retries instead of
-		// being told its message was accepted.
-		return fmt.Errorf("find the conversation for thread %q: %w", *msg.ThreadID, err)
-	}
-	if conv == nil {
-		// Dropped by contract (IN-2), but never silently: a reply that goes
-		// nowhere has to leave a trace, or it is indistinguishable from one
-		// that worked.
-		log.FromContext(ctx).Info("inbound message dropped, no conversation is bound to the thread",
-			"channel", ch.Name, "thread", *msg.ThreadID)
-		return nil // no conversation in this thread — nothing to continue
-	}
-	// A conversation must never receive its own output as an input
-	// (coordination-loop): an origin channel named identically to its own
-	// target conversation is the shape a self-feeding loop takes.
-	if ch.Name == conv.Name {
-		return ErrSelfInput
-	}
-	// /close ends the conversation. Intercepted BEFORE the text becomes a reply
-	// input: handing it to the agent would both dispatch a work unit for a
-	// command and leave the conversation open.
-	if isCloseCommand(text) {
-		return r.CloseConversation(ctx, conv)
-	}
-	// A CLOSED conversation is inert, so an input appended here would sit
-	// forever and never dispatch — a silent black hole on a surface where
-	// somebody is waiting for an answer. Say so instead, and create nothing:
-	// the same shape every command whose whole result is a reply already takes.
-	//
-	// Deliberately NOT an implicit reopen: reopening re-materialises threads on
-	// every bound channel, which is a decision, not something a stray "thanks"
-	// in an archived topic should trigger.
-	if conv.Phase == state.PhaseClosed {
-		r.Ops.EnqueueMessage(ctx, ch, conv, msg.ThreadID, ClosedConversationNotice())
-		return nil
-	}
-	// /exit releases the runtime and keeps the conversation. Intercepted for the
-	// same reason /close is — the command must not become an input — but placed
-	// AFTER the closed check on purpose: a closed conversation's pod is already
-	// gone, so answering "nothing to release" would be technically true and
-	// useless. Everything typed into a closed thread gets one answer.
-	if isExitCommand(text) {
-		return r.ReleaseRuntime(ctx, conv)
-	}
+// appendReplyInput queues text as an ordinary reply input on conv, attributed
+// to ch and sender, then fans it out and acks every bound channel. The tail
+// every reply shares once self-input, a Closed target and any typed command
+// have already been ruled out — HandleAddressedReply (below) is the one
+// caller now that a channel carries no inbound route of its own
+// (channel-output-only design D-f retired HandleMessage, the bound-thread
+// counterpart this used to share with).
+func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
 	busy := conv.Inflight != nil || len(conv.Inputs) > 0
 	inputID := newInputID()
 	if err := r.appendInput(ctx, conv, state.InputItem{
@@ -156,7 +98,7 @@ func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel
 		// a second delivery path — in memory, lost on a restart, and unable to
 		// reach a surface that renders nothing it is not sent.
 		Origin: &state.InputOrigin{
-			Kind: state.OriginChannel, Name: ch.Name, Sender: msg.Sender,
+			Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
 		},
 	}); err != nil {
 		return err
@@ -188,6 +130,45 @@ func (r *Router) HandleMessage(ctx context.Context, ch *agentopsv1alpha1.Channel
 	}
 	r.FanOutSend(ctx, conv, Notice(ack))
 	return nil
+}
+
+// ReplyOutcome reports what HandleAddressedReply did, for the signal lane's
+// own Signal bookkeeping (signals.go's recordReplySignal) — the
+// channel-inbound lane stores no Signal and never needs to tell the two
+// outcomes apart.
+type ReplyOutcome int
+
+const (
+	// ReplyAppended means the text became an ordinary reply input.
+	ReplyAppended ReplyOutcome = iota
+	// ReplyCommandPerformed means a typed /close or /exit was interpreted
+	// and performed instead. It opens and continues nothing, so nothing was
+	// queued — mirroring answerCommands' own in-place-answered commands on
+	// a general surface.
+	ReplyCommandPerformed
+)
+
+// HandleAddressedReply is the reply-signal lane's counterpart of
+// HandleMessage (design D-i/D-j of channel-output-only). ch and conv are
+// ALREADY resolved — conv by its own id, ch by the agentops.dev/channel
+// label — and self-input, a Closed target and the channel binding have
+// already been ruled out by the caller (httpapi's resolveReply), in the
+// order signal-adapter-contract's own validation table states; a bound
+// thread's message proves the same three a different way, through
+// convByThread and the checks above.
+//
+// What is left is exactly what a bound-thread message already goes
+// through: a typed /close or /exit is interpreted before anything becomes
+// an input, and otherwise the text is an ordinary reply with its busy-ack.
+func (r *Router) HandleAddressedReply(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) (ReplyOutcome, error) {
+	text = strings.TrimSpace(text)
+	if isCloseCommand(text) {
+		return ReplyCommandPerformed, r.CloseConversation(ctx, conv)
+	}
+	if isExitCommand(text) {
+		return ReplyCommandPerformed, r.ReleaseRuntime(ctx, conv)
+	}
+	return ReplyAppended, r.appendReplyInput(ctx, ch, conv, text, sender)
 }
 
 // ListCommand is the name the Pipeline listing parses to.
@@ -392,7 +373,7 @@ func (r *Router) closeConversation(ctx context.Context, conv *state.Conversation
 	// cascade that fails part way leaves an OPEN, still-reachable root over a
 	// partly closed subtree (a retry resumes), never a Closed root over open
 	// members nothing can reach. Same order as closeWithCascade.
-	if err := r.cascadeCloseMembers(ctx, conv.Name, ""); err != nil {
+	if err := r.cascadeCloseMembers(ctx, conv.ID, ""); err != nil {
 		return err
 	}
 	if conv.Phase != state.PhaseClosed {
@@ -415,7 +396,7 @@ func (r *Router) closeConversation(ctx context.Context, conv *state.Conversation
 	// A run on the still-open root may have invoked a member after the walk
 	// listed; a closed root can invoke nothing more, so this sweep is the last
 	// word and finds only stragglers.
-	return r.cascadeCloseMembers(ctx, conv.Name, "")
+	return r.cascadeCloseMembers(ctx, conv.ID, "")
 }
 
 // DeleteTree deletes a conversation and its whole causedBy subtree, LEAVES
@@ -425,8 +406,20 @@ func (r *Router) closeConversation(ctx context.Context, conv *state.Conversation
 // before it goes, and a member created after the first listing is caught by
 // re-listing until nothing is left under the conversation.
 func (r *Router) DeleteTree(ctx context.Context, name string) error {
+	// The root's own ID, resolved ONCE: a retry re-reads it fresh, so a root
+	// deleted (ID gone) and recreated under the same Name mid-retry walks the
+	// NEW life's subtree, never the old one's orphaned descendants
+	// (conversation-identity Decision 6). Not found: rootID stays "", and
+	// Descendants/CascadeOrder treat that as "no subtree" rather than an error.
+	root, _, err := r.Conversations.Get(ctx, state.Key(name))
+	rootID := ""
+	if err == nil {
+		rootID = root.ID
+	} else if !errors.Is(err, state.ErrNotFound) {
+		return err
+	}
 	for pass := 0; pass < 5; pass++ {
-		descendants, err := r.Descendants(ctx, name)
+		descendants, err := r.Descendants(ctx, rootID)
 		if err != nil {
 			return err
 		}
@@ -437,7 +430,7 @@ func (r *Router) DeleteTree(ctx context.Context, name string) error {
 		for i := range descendants {
 			byName[descendants[i].Name] = &descendants[i]
 		}
-		for _, n := range convtask.CascadeOrder(name, descendants) {
+		for _, n := range convtask.CascadeOrder(rootID, name, descendants) {
 			m, ok := byName[n]
 			if !ok {
 				continue // the root itself, deleted last
@@ -453,7 +446,7 @@ func (r *Router) DeleteTree(ctx context.Context, name string) error {
 		}
 	}
 	// Last look before the root goes: a straggler left means a retry, never an orphan.
-	left, err := r.Descendants(ctx, name)
+	left, err := r.Descendants(ctx, rootID)
 	if err != nil {
 		return err
 	}
@@ -485,6 +478,13 @@ func (r *Router) ReopenConversation(ctx context.Context, conv *state.Conversatio
 	if conv.Phase != state.PhaseClosed {
 		return fmt.Errorf("conversation %s is not closed", conv.Name)
 	}
+	if !conv.Live() {
+		// A deletion-marked record is already on its way out under a
+		// finalizer (design conversation-identity, Decision 5) — reopening
+		// it would fight the delete that is still in flight rather than
+		// resolve to "not found" the way a genuinely absent name does.
+		return fmt.Errorf("conversation %s: %w", conv.Name, state.ErrNotFound)
+	}
 	if err := r.refuseReopenBehindOpenSuccessor(ctx, conv); err != nil {
 		return err
 	}
@@ -503,17 +503,17 @@ func (r *Router) ReopenConversation(ctx context.Context, conv *state.Conversatio
 // refuseReopenBehindOpenSuccessor is the ONE verb that could break equality
 // routing's at-most-one-open invariant (conversation-provenance: "Reopen
 // SHALL be refused while another open conversation carries the same
-// conversationId for that pipeline, with a reason naming the successor") —
-// reopening conv while a `-N` successor with the same conversationId is
+// correlationId for that pipeline, with a reason naming the successor") —
+// reopening conv while a `-N` successor with the same correlationId is
 // already open would let two conversations answer for one correlation id.
 //
-// A conversation carrying no conversationId (legacy, or never
+// A conversation carrying no correlationId (legacy, or never
 // signal-originated) has nothing to collide on and is never refused.
 func (r *Router) refuseReopenBehindOpenSuccessor(ctx context.Context, conv *state.ConversationRecord) error {
-	if conv.ConversationID == "" {
+	if conv.CorrelationID == "" {
 		return nil
 	}
-	list, err := r.Conversations.List(ctx, state.ByConversationID, conv.ConversationID)
+	list, err := r.Conversations.List(ctx, state.ByCorrelationID, conv.CorrelationID)
 	if err != nil {
 		return err
 	}
@@ -525,7 +525,7 @@ func (r *Router) refuseReopenBehindOpenSuccessor(ctx context.Context, conv *stat
 		if !conv.SameOrigin(successor) {
 			continue
 		}
-		return fmt.Errorf("cannot reopen %s: %s already carries the same conversationId and is open",
+		return fmt.Errorf("cannot reopen %s: %s already carries the same correlationId and is open",
 			conv.Name, successor.Name)
 	}
 	return nil
@@ -763,6 +763,15 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		conv.ServiceAccountName = snap.ServiceAccountName
 		conv.ContextClaimName = snap.ContextClaimName
 		conv.WorkspaceClaimName = snap.WorkspaceClaimName
+		// Repositories, agentFile and workingDir are resolved and snapshotted
+		// here too (multi-repo-workspace design D2) — an addressed command
+		// grants its wiring in full, and the workspace layout is part of that
+		// wiring exactly as the claims above it are.
+		repos := dispatch.ResolveRepositories(ctx, r.Reader, r.Namespaces.Control, capability)
+		conv.Repositories = dispatch.RepositoriesOf(repos.Repositories)
+		conv.AgentFile = dispatch.AgentFileOf(repos.AgentFile)
+		conv.WorkingDir = repos.WorkingDir
+		conv.TurnLimit = capability.MaxTurnsPerRun
 		// Provenance, written once at creation like the bindings above it and
 		// read for the same reasons they are not: attribution and reuse
 		// scoping, never to resolve wiring. An addressed command is the one
@@ -805,8 +814,8 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 // ClosedConversationNotice is the fixed reply a message into a Closed
 // conversation's thread gets — read-only, no state change, which is what
 // lets httpapi's accept step (async-command-bus design D-9) answer it
-// immediately, with no task, exactly as HandleMessage's own closed branch
-// does when it reaches the same state on a race.
+// immediately, with no task, exactly as resolveReply's own closed branch
+// (replysignal.go) does when it reaches the same state on a race.
 func ClosedConversationNotice() Message {
 	return Notice("This conversation is closed, so nothing here reaches the agent. " +
 		"Reopen it from the console to continue with its history.")
@@ -818,6 +827,15 @@ func ClosedConversationNotice() Message {
 // (self-input, a closed thread) immediate rather than deferred.
 func (r *Router) ConversationByThread(ctx context.Context, ch *agentopsv1alpha1.Channel, threadID string) (*state.ConversationRecord, error) {
 	return r.convByThread(ctx, ch, threadID)
+}
+
+// ConversationByID resolves a conversation by its own identity — a plain
+// lookup, no claim check and no Ready check (design D-i of
+// channel-output-only): an addressed reply signal finds its conversation the
+// same way addressing a Pipeline or Coordinator by name already does.
+// state.ErrNotFound means none exists.
+func (r *Router) ConversationByID(ctx context.Context, id string) (*state.ConversationRecord, error) {
+	return r.conversationByID(ctx, id)
 }
 
 // convByThread resolves a (channel, thread) pair to its conversation. Thread
@@ -921,6 +939,10 @@ func (r *Router) env() Env {
 func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
 	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
 		rec.Inputs = append(rec.Inputs, item)
+		// A person's message is a root input: it opens a fresh budget window.
+		if rec.Budget != nil {
+			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+		}
 		return nil
 	})
 	return err

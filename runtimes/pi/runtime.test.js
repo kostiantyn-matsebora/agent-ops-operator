@@ -24,15 +24,14 @@ process.env.CONTROL_URL = 'http://127.0.0.1:1';
 process.env.CONVO_ID = 'conv-test';
 process.env.PI_API_KEY = 'test-key';
 process.env.PI_MODEL = 'fake-model';
-process.env.REPO_URL = ''; // exercises syncRepo's early no-op branch
 const HOME = tmp('agentops-pi-home-');
 process.env.HOME = HOME; // controls PI_AGENT_DIR/SESSIONS_ROOT
 process.env.WORKSPACE = tmp('agentops-pi-workspace-');
 
 const {
-  gitEnv, repoURL, run, clearDir, syncRepo, onEvent, resolvePrompt,
+  onEvent, resolvePrompt, enforceTurnLimit, turnLimitResult,
   contextIdOf, finish, resolveContinuity, extractBrief, WORKSPACE, SESSIONS_ROOT,
-  pollNextUnit, reportDone,
+  pollNextUnit, reportDone, modelEntry, lengthStopMessage, positiveInt,
 } = require('./runtime');
 
 // Stubs the built-in global `fetch` for the duration of one test and
@@ -42,56 +41,6 @@ function withFetch(t, impl) {
   global.fetch = impl;
   t.after(() => { global.fetch = real; });
 }
-
-// ---- gitEnv / repoURL, default (no auth configured) --------------------------
-
-test('gitEnv with no GIT_AUTH_TYPE adds no SSH command, and passes process.env through', () => {
-  const env = gitEnv();
-  assert.strictEqual(env.GIT_SSH_COMMAND, undefined);
-  assert.strictEqual(env.PATH, process.env.PATH);
-});
-
-test('repoURL with no https auth type returns the configured URL unchanged', () => {
-  assert.strictEqual(repoURL(), '');
-});
-
-// ---- syncRepo: no REPO_URL configured -----------------------------------------
-
-test('syncRepo is a no-op when no REPO_URL is configured (MGR-5)', async () => {
-  await assert.doesNotReject(syncRepo());
-});
-
-// ---- run(): a real subprocess, both success and failure -----------------------
-
-test('run() captures stdout and a zero exit code from a real subprocess', async () => {
-  const r = await run(process.execPath, ['-e', "process.stdout.write('run-ok')"]);
-  assert.strictEqual(r.code, 0);
-  assert.strictEqual(r.out, 'run-ok');
-});
-
-test('run() captures stderr and a non-zero exit code', async () => {
-  const r = await run(process.execPath, ['-e', "process.stderr.write('run-err'); process.exit(3)"]);
-  assert.strictEqual(r.code, 3);
-  assert.strictEqual(r.err, 'run-err');
-});
-
-test('run() resolves rather than throwing when the binary does not exist', async () => {
-  const r = await run('agentops-definitely-not-a-real-binary', []);
-  assert.strictEqual(r.code, -1);
-  assert.ok(r.err.length > 0, 'the spawn error message is surfaced');
-});
-
-// ---- clearDir -------------------------------------------------------------------
-
-test('clearDir empties a directory recursively without removing the directory itself', () => {
-  const dir = tmp('agentops-pi-cleardir-');
-  fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
-  fs.mkdirSync(path.join(dir, 'sub'));
-  fs.writeFileSync(path.join(dir, 'sub', 'b.txt'), 'y');
-  clearDir(dir);
-  assert.deepStrictEqual(fs.readdirSync(dir), []);
-  assert.ok(fs.existsSync(dir), 'the mount point itself must survive');
-});
 
 // ---- onEvent: every transcript branch -----------------------------------------
 
@@ -112,6 +61,28 @@ test('onEvent records a turn_end error rather than text', () => {
   assert.deepStrictEqual(s.errors, ['boom']);
   assert.strictEqual(s.lastText, '');
   assert.strictEqual(s.turns, 1);
+});
+
+test('modelEntry carries the declared limits, and stays bare when none is set', () => {
+  assert.deepStrictEqual(modelEntry('m', 0, 0), { id: 'm' });
+  assert.deepStrictEqual(modelEntry('m', 1000000, 64000), { id: 'm', contextWindow: 1000000, maxTokens: 64000 });
+  assert.deepStrictEqual(modelEntry('m', 200000, 0), { id: 'm', contextWindow: 200000 });
+});
+
+test('positiveInt reads only a positive integer', () => {
+  assert.strictEqual(positiveInt('200000'), 200000);
+  for (const v of ['', undefined, '0', '-5', 'abc']) assert.strictEqual(positiveInt(v), 0);
+});
+
+test('a length stop with no text is recorded and named with the token counts', () => {
+  const s = state();
+  onEvent({ type: 'turn_end', message: { stopReason: 'length', content: [], usage: { input: 100, cacheRead: 50, cacheWrite: 10, output: 1 } } }, s);
+  assert.ok(s.lengthStop);
+  const msg = lengthStopMessage(s.lengthStop);
+  assert.match(msg, /token limit/);
+  assert.match(msg, /160 input tokens, 1 output tokens/);
+  onEvent({ type: 'turn_end', message: { stopReason: 'stop', content: [{ type: 'text', text: 'ok' }] } }, s);
+  assert.strictEqual(s.lengthStop, null);
 });
 
 test('onEvent tracks a tool call start and completion', () => {
@@ -371,4 +342,50 @@ test('reportDone retries a 5xx rather than treating it as a definitive rejection
   });
   await reportDone({ runId: 'r7' }, { result: 'ok' });
   assert.strictEqual(calls, 2);
+});
+
+// ---- the manager's turn limit ----------------------------------------------------
+
+const turnEnd = (stopReason, text) => ({ type: 'turn_end', message: { stopReason, content: text ? [{ type: 'text', text }] : [] } });
+
+test('a run that still wants tools at its turn limit is aborted once', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 2, limitHit: false, abort: () => { aborts++; } };
+  onEvent(turnEnd('toolUse', 'looking'), s);
+  assert.strictEqual(s.limitHit, false, 'below the limit nothing stops');
+  onEvent(turnEnd('toolUse', 'still looking'), s);
+  onEvent(turnEnd('toolUse', 'more'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s.limitHit, true);
+  assert.strictEqual(aborts, 1, 'the abort fires once, not per later turn');
+});
+
+test('a run that answers on its limit turn is left as a success', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 1, limitHit: false, abort: () => { aborts++; } };
+  onEvent(turnEnd('stop', 'done'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(s.limitHit, false);
+  assert.strictEqual(aborts, 0);
+});
+
+test('no turn limit means no enforcement, whatever maxTurns asked', async () => {
+  let aborts = 0;
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 0, limitHit: false, abort: () => { aborts++; } };
+  for (let i = 0; i < 50; i++) onEvent(turnEnd('toolUse', 'x'), s);
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(aborts, 0);
+});
+
+test('an abort that throws does not take the run down', async () => {
+  const s = { lastText: '', turns: 0, errors: [], toolCalls: 0, turnLimit: 1, limitHit: false, abort: () => { throw new Error('gone'); } };
+  assert.doesNotThrow(() => enforceTurnLimit({ ...s, turns: 1 }, { stopReason: 'toolUse' }));
+  await new Promise((r) => setImmediate(r));
+});
+
+test('turnLimitResult says why the run stopped and keeps what the agent had', () => {
+  const out = turnLimitResult({ turns: 3, turnLimit: 3, lastText: 'partial finding' });
+  assert.match(out, /Stopped at the limit of 3 turns for one task/);
+  assert.match(out, /partial finding/);
+  assert.doesNotMatch(turnLimitResult({ turns: 1, turnLimit: 1, lastText: '' }), /so far/);
 });

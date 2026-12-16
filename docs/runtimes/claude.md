@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — the reference runtime, and the one a
 fresh install runs on.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops runs a route on claude-code.** Each conversation
 gets a `runtime-claude` pod, and the manager hands it work. The pod drives
@@ -122,6 +122,17 @@ successful-looking run answered from whatever the session already held.
 - Only consecutive, identical calls trip it — a model that varies its
   arguments is trying something.
 - Set the limit to `0` to disable the breaker without disabling the counting.
+
+## A Coordinator member with no repository context
+
+A Coordinator entry marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) tells this runtime to pass
+`settingSources: []` to the Agent SDK for that unit, instead of leaving it
+unset. The session then loads none of the checkout's CLAUDE.md, rules,
+skills, commands or settings.
+
+The member still gets its own named agent definition and its declared
+tools — narrowing the context never narrows who the member is.
 
 ## Deriving your own image
 

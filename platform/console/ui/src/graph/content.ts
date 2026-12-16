@@ -82,6 +82,8 @@ export function hopContent(ev: ActivityEvent, detail?: ConversationDetail): Carr
   switch (ev.kind) {
     case 'signal.received':
     case 'signal.claimed':
+    case 'signal.replied':
+    case 'agent.invoked':
     case 'signal.dropped':
       if (ev.code) rows.push(['Signal', ev.code])
       if (ev.detail) rows.push(['Detail', ev.detail])

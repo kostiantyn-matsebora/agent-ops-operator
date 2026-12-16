@@ -158,6 +158,9 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-console-ui"}}
 	conv.Spec.Title = "watch me"
 	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do"}}
+	// an addressed reply (design D-i) needs a correlationId to reply against —
+	// set at creation, the same as every real origination would have it.
+	conv.Spec.CorrelationID = "corr-console-1"
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +169,7 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "console-conv"}}); err != nil {
 		t.Fatal(err)
 	}
-	rec := adapterReq(srv, "GET", "/channel/ops?adapter=console-ui&contract=2&wait=0", nil, testMasterToken)
+	rec := adapterReq(srv, "GET", "/channel/ops?adapter=console-ui&contract=3&wait=0", nil, testMasterToken)
 	if rec.Code != 200 {
 		t.Fatalf("ensure-topic op expected for the console: %d", rec.Code)
 	}
@@ -193,16 +196,18 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 		t.Fatalf("console thread binding not landed: %+v", after.Status)
 	}
 
-	// and a message typed in the UI continues the conversation like any reply
-	rec = adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-console-ui", "threadId": threadID,
-			"text": "also check the disks", "sender": "console/kim"}, testMasterToken)
+	// and a message typed in the UI continues the conversation like any
+	// addressed reply (design D-i, channel-output-only migrated this off the
+	// retired POST /channel/inbound)
+	rec = addressedReply(t, srv, addressedReplySpec{
+		Source: "src-console", Channel: "chan-console-ui", CorrelationID: created.Spec.CorrelationID, ConversationID: string(created.UID), Text: "also check the disks",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("console inbound: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: the reply lands once the "conv" queue's own task
-	// (taskInboundMessage) has run.
-	drainConvTasks(t)
+	// the reply lands once the "in.signal" queue's own task
+	// (handleReplySignal) has run.
+	drainIngestTasks(t)
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console-conv"}, &after)
 	last := after.Spec.Inputs[len(after.Spec.Inputs)-1]
 	if last.Type != agentopsv1alpha1.InputReply || last.Payload != "also check the disks" {

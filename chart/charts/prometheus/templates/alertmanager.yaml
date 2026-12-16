@@ -24,6 +24,11 @@ metadata:
     app.kubernetes.io/name: agentops-signal-alertmanager
     helm.sh/chart: {{ printf "%s-%s" $.Chart.Name $.Chart.Version | quote }}
 spec:
+  # Display only — see `alertmanager.icon` in values.yaml. Unconditional
+  # with its own fallback, so an explicit empty override still renders this
+  # adapter's own shipped default, never the SignalAdapter kind default
+  # (entity-icons D-8).
+  icon: {{ .Values.alertmanager.icon | default "aops:alertmanager" | quote }}
   image: "{{ .Values.alertmanager.image.repository }}:{{ .Values.alertmanager.image.tag }}"
   port: 8080
   singleton: true
@@ -145,6 +150,11 @@ metadata:
   name: {{ $src.name }}
   namespace: {{ .Release.Namespace }}
 spec:
+  # Display only — see `alertmanager.defaultSource.icon` in values.yaml.
+  # Unconditional with its own fallback, so an explicit empty override still
+  # renders this source's own shipped default, never the SignalSource kind
+  # default (entity-icons D-8).
+  icon: {{ $src.icon | default "aops:alert-source" | quote }}
   # names the implementation serving this source: the SignalAdapter above
   adapter: {{ $name }}
   {{- with $src.credentialsSecretRef }}

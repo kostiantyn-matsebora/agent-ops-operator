@@ -32,9 +32,7 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -130,12 +128,9 @@ func TestSplitMigrationFromSingleNamespaceCarriesClaimAndReopens(t *testing.T) {
 	// its record survived unchanged (the nats backend's own promise,
 	// spec.md) — and its NEXT run must continue the SAME handle rather
 	// than answering fresh.
-	reopenCode, reopenOut := e.do(t, "POST", e.Manager.URL()+"/channel/conversations/"+url.PathEscape(conv.Name)+"/reopen",
-		[]byte(`{"channel":"console"}`), auth)
-	var reopenAccepted acceptedWire
-	_ = json.Unmarshal([]byte(reopenOut), &reopenAccepted)
+	reopenCode, reopenAccepted := postCommandReopen(t, e, conv.Name)
 	if reopenCode != 202 || len(reopenAccepted.TaskIDs) != 1 {
-		t.Fatalf("reopening the migrated conversation: %d %s", reopenCode, reopenOut)
+		t.Fatalf("reopening the migrated conversation: %d %+v", reopenCode, reopenAccepted)
 	}
 	waitTaskSettled(t, e, auth, reopenAccepted.TaskIDs[0], 2*time.Minute)
 

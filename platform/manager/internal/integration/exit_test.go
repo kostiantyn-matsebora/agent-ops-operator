@@ -16,7 +16,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -70,17 +69,37 @@ func makeIdleOnThread(t *testing.T, name, channel, thread, contextID string) {
 	}
 }
 
-func sendExit(t *testing.T, srv *httpapi.Server, channel, thread string) {
+// sendReply resolves channel's bound conversation for thread and runs text
+// through it exactly as a channel-carried reply used to (chat.Router.
+// HandleMessage, retired by channel-output-only design D-f): a channel is
+// output-only now, so every reply travels the same ConversationByThread +
+// HandleAddressedReply pair resolveReply (httpapi/replysignal.go) uses for
+// an addressed reply signal — this is that same pair, over the bound-thread
+// lookup a test fixture already has, rather than standing up a chat
+// SignalSource for every exit/resume scenario below.
+func sendReply(t *testing.T, srv *httpapi.Server, channel, thread, text string) {
 	t.Helper()
 	var ch agentopsv1alpha1.Channel
 	if err := k8sClient.Get(context.Background(),
 		types.NamespacedName{Namespace: ns, Name: channel}, &ch); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.Router.HandleMessage(context.Background(), &ch,
-		chat.InboundMessage{ThreadID: &thread, Text: "/exit"}); err != nil {
+	ctx := context.Background()
+	conv, err := srv.Router.ConversationByThread(ctx, &ch, thread)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if conv == nil {
+		t.Fatalf("no conversation bound to channel %q thread %q", channel, thread)
+	}
+	if _, err := srv.Router.HandleAddressedReply(ctx, &ch, conv, text, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func sendExit(t *testing.T, srv *httpapi.Server, channel, thread string) {
+	t.Helper()
+	sendReply(t, srv, channel, thread, "/exit")
 }
 
 // The claim that justifies the command, and the SHAPE OF IT MATTERS: with
@@ -187,16 +206,7 @@ func TestConversationResumesAfterExit(t *testing.T) {
 	}
 
 	// an ordinary reply on the same thread
-	var ch agentopsv1alpha1.Channel
-	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: "chan-resume"}, &ch); err != nil {
-		t.Fatal(err)
-	}
-	thread := "thread-resume"
-	if err := srv.Router.HandleMessage(context.Background(), &ch,
-		chat.InboundMessage{ThreadID: &thread, Text: "and now check the disks"}); err != nil {
-		t.Fatal(err)
-	}
+	sendReply(t, srv, "chan-resume", "thread-resume", "and now check the disks")
 	reconcileWith(t, rc, "resume-1")
 
 	if !podExists(t, "resume-1") {

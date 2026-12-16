@@ -411,53 +411,12 @@ type BotCommand struct {
 	Description string `json:"description"`
 }
 
-// tgUpdate is the slice of the Telegram update shape this adapter reads from
-// updates the ROUTER forwards. There is no GetUpdates here on purpose:
-// Telegram serves one update stream per bot token, so gateway-telegram is the
-// only process that may call it. Adding a poll loop back to this file is the
-// mistake that produces 409s and stolen updates.
-type tgUpdate struct {
-	UpdateID int64 `json:"update_id"`
-	Message  *struct {
-		Text string `json:"text"`
-		From *struct {
-			ID int64 `json:"id"`
-		} `json:"from"`
-		Chat *struct {
-			ID int64 `json:"id"`
-		} `json:"chat"`
-		IsTopicMessage  bool  `json:"is_topic_message"`
-		MessageThreadID int64 `json:"message_thread_id"`
-	} `json:"message"`
-	// CallbackQuery arrives when a reader taps an inline control this adapter
-	// attached to a message (inlineKeyboard) — selecting a choice, not typing
-	// one. See dispatchCallback in main.go.
-	CallbackQuery *tgCallbackQuery `json:"callback_query,omitempty"`
-}
-
-// tgCallbackQuery is the slice of Telegram's callback_query shape this adapter
-// reads. Data is this adapter's OWN encoding (choicePrefix + the command,
-// built by inlineKeyboard) — never Telegram's to interpret, and never sent
-// inbound as-is: dispatchCallback reverses it back to the command it stands
-// for before pushing anything to the manager.
-type tgCallbackQuery struct {
-	ID      string             `json:"id"`
-	From    *tgCallbackID      `json:"from"`
-	Message *tgCallbackMessage `json:"message"`
-	Data    string             `json:"data"`
-}
-
-// tgCallbackID is a user or chat reference, of which only the id is read.
-type tgCallbackID struct {
-	ID int64 `json:"id"`
-}
-
-// tgCallbackMessage is the message a pressed button was attached to.
-type tgCallbackMessage struct {
-	Chat            *tgCallbackID `json:"chat"`
-	IsTopicMessage  bool          `json:"is_topic_message"`
-	MessageThreadID int64         `json:"message_thread_id"`
-}
+// There is no tgUpdate here any more (design D-h, channel-output-only): this
+// adapter receives no update from the router at all — every one goes to
+// signals/telegram now — so there is nothing inbound left to decode. There is
+// still no GetUpdates here, on the same older rule: Telegram serves one
+// update stream per bot token, and gateway-telegram is the only process that
+// may call it.
 
 // SendDocument uploads text as a file with a caption, for payloads too large to
 // read as chat messages.

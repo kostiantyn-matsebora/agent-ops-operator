@@ -125,7 +125,7 @@ const (
 	// attempted and owed a retry.
 	ClaimantRouting ClaimantState = "Routing"
 	// ClaimantRouted: this claimant opened or appended to a conversation for
-	// this signal. Idempotent by equality reuse (conversationId ==
+	// this signal. Idempotent by equality reuse (correlationId ==
 	// initiationId) and by the input named for the Signal and claimant — a
 	// repeated pass never re-routes it.
 	ClaimantRouted ClaimantState = "Routed"
@@ -188,7 +188,12 @@ const (
 // SignalDropReason explains a Dropped phase. Set only alongside
 // SignalDropped, which — unlike every other phase — precedes any claimant
 // snapshot.
-// +kubebuilder:validation:Enum=unclaimed;ambiguous;unaddressable;cooldown;capacity;overflow;exhausted
+//
+// The five reply-lane reasons (design D-i/D-j, channel-output-only) are
+// recorded by httpapi's own addressed-reply branch (replysignal.go), never by
+// signalroute — a reply's whole outcome is decided in one pass, with no
+// claimant snapshot either, so it shares this field rather than a second one.
+// +kubebuilder:validation:Enum=unclaimed;ambiguous;unaddressable;cooldown;capacity;overflow;exhausted;conversation_unknown;correlation_mismatch;conversation_closed;channel_not_bound;self_input
 type SignalDropReason string
 
 const (
@@ -212,6 +217,21 @@ const (
 	SignalDropOverflow SignalDropReason = "overflow"
 	// SignalDropExhausted: the retry deadline passed before fan-out.
 	SignalDropExhausted SignalDropReason = "exhausted"
+	// SignalDropConversationUnknown: an addressed reply's conversationId
+	// names no conversation (signal-adapter-contract's validation step 1).
+	SignalDropConversationUnknown SignalDropReason = "conversation_unknown"
+	// SignalDropCorrelationMismatch: the addressed conversation's own
+	// correlationId differs from the reply's initiationId (step 2).
+	SignalDropCorrelationMismatch SignalDropReason = "correlation_mismatch"
+	// SignalDropConversationClosed: the addressed conversation is Closed —
+	// refused, never rerouted (step 3, conversation-close).
+	SignalDropConversationClosed SignalDropReason = "conversation_closed"
+	// SignalDropChannelNotBound: the agentops.dev/channel label names a
+	// channel the addressed conversation holds no binding on (step 4).
+	SignalDropChannelNotBound SignalDropReason = "channel_not_bound"
+	// SignalDropSelfInput: the reply's origin channel is its own target
+	// conversation — the shape a self-feeding loop takes (coordination-loop).
+	SignalDropSelfInput SignalDropReason = "self_input"
 )
 
 // SignalStatus is written by the CONSUMER and HOUSEKEEPING only.

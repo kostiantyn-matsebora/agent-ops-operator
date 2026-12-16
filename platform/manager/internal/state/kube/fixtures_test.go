@@ -38,6 +38,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 		CausedBy:              &state.Provenance{Parent: "parent-conv", Entry: "agent-a"},
 		CoordinatorRef:        "coord-1",
 		EscalationChannelRefs: []state.Ref{"esc-chan"},
+		TurnLimit:             12,
 		ChannelRefs:           []state.Ref{"chan-a", "chan-b"},
 		ProfileRef:            "profile-1",
 		PipelineRef:           "pipeline-1",
@@ -47,7 +48,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 			Severity:  "warning",
 		},
 		Title:              "a fixture conversation",
-		ConversationID:     "conv-id-1",
+		CorrelationID:      "conv-id-1",
 		OriginReader:       &state.OriginReader{Channel: "chan-a", Key: "reader-key"},
 		Toolsets:           &state.ToolsetBinding{Mode: "merge", Refs: []state.Ref{"toolset-1"}},
 		MCPConfigs:         &state.ToolingBinding{Refs: []state.Ref{"mcp-1"}},
@@ -55,6 +56,15 @@ func fixtureRecord(name string) state.ConversationRecord {
 		ServiceAccountName: "sa-1",
 		ContextClaimName:   "ctx-claim",
 		WorkspaceClaimName: "ws-claim",
+		Repositories: []state.RepositoryEntry{
+			{
+				Name: "app", URL: "https://example.com/app.git", Ref: "main",
+				Auth: &state.RepoAuth{Type: "https", SecretRef: "app-token"}, KeepGit: true,
+			},
+			{Name: "infra", URL: "git@example.com:team/infra.git", Ref: "release-2", KeepGit: false},
+		},
+		AgentFile:  &state.AgentFileRef{Repo: "infra", Path: "agents/ops.md"},
+		WorkingDir: "infra",
 		Inputs: []state.InputItem{
 			{
 				ID: "input-1", Type: "task", Agent: "legacy-agent", Payload: "inline payload",
@@ -86,6 +96,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 		ClosedAt:          tick(5),
 		Budget: &state.ConversationBudget{
 			MaxAgents: 3, MaxTurns: 10, Deadline: tick(6), AgentsInvoked: 1, Turns: 2,
+			MaxMemberTurns: 25, MaxParallelMembers: 2,
 		},
 		EscalatedAt:             tick(7),
 		EscalationMessage:       "please help",

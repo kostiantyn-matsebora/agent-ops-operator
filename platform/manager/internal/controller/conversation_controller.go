@@ -22,6 +22,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -124,7 +125,18 @@ type ConversationReconciler struct {
 	// conversation is active while a runtime pod exists for it. Counted from
 	// live pods, never from status: a pod stuck Pending on an unschedulable
 	// node, or a status patch lost to a conflict, must not inflate capacity.
+	//
+	// This is the CONVERSATIONS pool only (separate-member-slot-pool design
+	// D-1/D-2): an uncaused conversation, CausedBy unset. A Coordinator
+	// member draws from MaxActiveMembers instead, a fully independent
+	// ceiling — admission, FIFO, idle eviction and the freed-slot wake-up are
+	// all scoped to one pool, through poolOf/splitPools, never a shared
+	// count.
 	MaxActiveConversations int
+	// MaxActiveMembers caps simultaneously ACTIVE Coordinator members — a
+	// conversation an `invoke` created, CausedBy set. Same counting rule as
+	// MaxActiveConversations, over the other pool.
+	MaxActiveMembers int
 	// Ops carries outbound channel operations (topic creation) to the serving
 	// channel implementation; nil disables chat entirely (tests).
 	Ops *chat.OpQueue
@@ -149,6 +161,21 @@ type ConversationReconciler struct {
 	// that cannot attach its volume is the same incident as a run that cannot
 	// reach its context. Nil disables the provisioning edge entirely (tests).
 	StorageBreaker *storagebreaker.Breaker
+
+	// Concurrency is how many conversations reconcile at once. Zero means
+	// DefaultConversationConcurrency.
+	Concurrency int
+
+	slots slots
+
+	// ChatBudget bounds every chat-channel step of one reconcile together
+	// (topics, thread fan-out, member results). Zero means
+	// DefaultConversationChatBudget.
+	ChatBudget time.Duration
+
+	// ReconcileTimeout bounds one reconcile. Zero means
+	// DefaultConversationReconcileTimeout.
+	ReconcileTimeout time.Duration
 	// DrainAware releases idle runtime pods from a node that is going down, so
 	// a shared context volume detaches before the machine reboots. OFF by
 	// default and gated in the chart: nodes are cluster-scoped, and reading
@@ -221,6 +248,18 @@ const DefaultClaimStalenessSeconds = 90
 
 // Reconcile implements the reconciliation loop.
 func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	timeout := r.ReconcileTimeout
+	if timeout <= 0 {
+		timeout = DefaultConversationReconcileTimeout
+	}
+	// A call that never answers must become an error the queue retries, never
+	// a worker held for good.
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return r.reconcile(ctx, req)
+}
+
+func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 
 	key := state.Key(req.Name)
@@ -256,30 +295,37 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// it is closed here and left to the auto-delete clock. Only a definite
 	// not-found counts: a failed read says nothing about the parent.
 	if conv.CausedBy != nil && r.Router != nil {
-		if _, _, err := r.Conversations.Get(ctx, state.Key(conv.CausedBy.Parent)); errors.Is(err, state.ErrNotFound) {
+		// By ID, not by Get-by-name: CausedBy.Parent names the parent's ID, so a
+		// new conversation created under the parent's old Name is never mistaken
+		// for it still existing (conversation-identity, Decision 6).
+		parents, err := r.Conversations.List(ctx, state.ByID, conv.CausedBy.Parent)
+		if err == nil && len(parents) == 0 {
 			log.FromContext(ctx).Info("closing an orphaned member: its parent conversation no longer exists",
-				"conversation", conv.Name, "parent", conv.CausedBy.Parent)
+				"conversation", conv.Name, "parentId", conv.CausedBy.Parent)
 			return ctrl.Result{}, r.Router.CloseConversationReason(ctx, &conv, "its parent conversation no longer exists")
 		}
 	}
 
-	// The DEADLINE budget edge (design D-E): a Coordinator-rooted conversation
-	// past its own snapshotted deadline is closed budget-exceeded — its own
-	// members first, then escalated — whatever else is happening on it. This is
-	// the one edge the RECONCILER owns rather than a request handler, since
-	// nothing else calls in when a conversation simply sits idle past its time.
+	// The DEADLINE budget edge: a Coordinator-rooted conversation past its own
+	// snapshotted deadline ESCALATES to a person, once per budget window, and is
+	// never closed, and neither are its members. The deadline only applies until
+	// the root has escalated: after that it waits on a person, and the next root
+	// input opens a fresh window. This pass then carries on to dispatch, so an
+	// expired budget never blocks queued inputs.
 	//
-	// A deadline still ahead does NOT return early: everything below still runs
-	// (dispatch, topics, delivery), and deadlineRequeue only CAPS whichever
-	// requeue this pass would otherwise choose, so the reconciler is guaranteed
-	// to revisit no later than the deadline itself.
+	// A deadline still ahead does NOT return early: deadlineRequeue only CAPS
+	// whichever requeue this pass would otherwise choose, so the reconciler is
+	// guaranteed to revisit no later than the deadline itself.
 	var deadlineRequeue time.Duration
-	if budget := conv.Budget; budget != nil && budget.Deadline != nil && r.Router != nil {
+	if budget := conv.Budget; budget != nil && budget.Deadline != nil && r.Router != nil && !conv.EscalatedThisWindow() {
 		if !budget.Deadline.After(time.Now()) {
 			digest := fmt.Sprintf("budget-exceeded: deadline (%s) passed", budget.Deadline.Format(time.RFC3339))
-			return ctrl.Result{}, r.closeBudgetExceeded(ctx, &conv, digest)
+			if err := r.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
+				return ctrl.Result{}, err
+			}
+		} else {
+			deadlineRequeue = time.Until(*budget.Deadline)
 		}
-		deadlineRequeue = time.Until(*budget.Deadline)
 	}
 
 	// input pruning: drop processed inputs from spec, GC consumed payload objects
@@ -296,6 +342,21 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	podName := runtimepod.PodName(conv.Name)
 	podErr := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod)
 	podExists := podErr == nil
+
+	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
+	// container exits non-zero — the workspace-sync clone among them
+	// (multi-repo-workspace design D9) — reaching phase Failed in seconds,
+	// long before any start deadline. Routed through the SAME classification
+	// and condition as an overdue pod rather than the silent "worker exited"
+	// branch below: the agent container never ran, so this is a START
+	// failure whose cause is the kubelet's own termination message, not an
+	// ordinary crash with nothing more to say.
+	if podExists && pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
+		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
+			return ctrl.Result{}, err
+		}
+		podExists = false
+	}
 
 	if podExists && (pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed) {
 		// worker exited (idle TTL or crash) — delete; inflight (if any) re-dispatches
@@ -336,6 +397,15 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		if err := r.clearRuntimeStartFailure(ctx, &conv); err != nil {
 			return ctrl.Result{}, err
 		}
+		// The provisioning edge's own success signal: this pod reaching
+		// Running proves the volume attached. If it is the one canary
+		// ProbeDue let through, that is proof enough on its own — it must
+		// not wait on a run to report continuity, which is the reporting
+		// edge's closing path, not this one.
+		if r.StorageBreaker != nil && r.StorageBreaker.ConfirmProbe(conv.Name) {
+			logger.Info("canary pod started; closing the storage breaker",
+				"conversation", conv.Name)
+		}
 	}
 	// A node on its way down: hand back the pod while the handing back is still
 	// orderly, so the context volume detaches before the machine goes.
@@ -371,9 +441,10 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// conversation stays Pending with a reason that says STORAGE rather than
 	// queue, and nothing is failed.
 	//
-	// One canary is let through per probe interval, because the provisioning
-	// edge cannot close its own breaker: with no pod there is no run, and with
-	// no run nothing ever reports success.
+	// One canary is let through per probe interval. Its own pod reaching
+	// Running is what closes the breaker (see the podStarted check above) —
+	// the provisioning edge cannot wait on a run to report success, because
+	// with no pod there is no run.
 	if needsWorker && !podExists && r.StorageBreaker != nil {
 		if open, since := r.StorageBreaker.Open(); open {
 			if !r.StorageBreaker.ProbeDue(time.Now()) {
@@ -382,6 +453,7 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 						"context storage has been unreachable across this install since "+
 							since.Format(time.RFC3339)+"; work is held, not failed")
 			}
+			r.StorageBreaker.Probing(conv.Name)
 			logger.Info("letting one canary attempt through to re-test context storage",
 				"conversation", conv.Name)
 		}
@@ -402,8 +474,15 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// patch), which re-triggers reconciliation. Requeue as a fallback — op ids
 	// are stable per conversation×channel, so re-enqueues dedup.
 	topicPending := false
+	// Everything that talks to a chat channel shares ONE short budget, so a
+	// command bus that cannot accept a message costs this reconcile seconds,
+	// not its whole deadline. Starting the agent comes after these steps and
+	// must never wait on them: delivery is meant to run in PARALLEL with
+	// dispatch, never ahead of it.
+	chatCtx, cancelChat := context.WithTimeout(ctx, r.chatBudget())
+	defer cancelChat()
 	if r.Ops != nil {
-		waiting, err := r.ensureTopics(ctx, &conv)
+		waiting, err := r.ensureTopics(chatCtx, &conv)
 		if err != nil {
 			logger.Error(err, "ensureTopics enqueue (continuing chat-less)")
 		}
@@ -418,7 +497,7 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		// what happened. The op ids are stable, so re-deriving everything on
 		// every pass is the BACKSTOP that makes a delivery derivable rather
 		// than queue-resident.
-		r.fanOutThread(ctx, &conv, runs)
+		r.fanOutThread(chatCtx, &conv, runs)
 	}
 	// The BACKSTOP for a member's result reaching its parent
 	// (coordination-loop): the FAST PATH in `/work/done` marks a run
@@ -427,7 +506,7 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// gave up retrying. Independent of chat topics entirely: a caused
 	// conversation binds no channel, so this must not be gated on r.Ops.
 	if r.Router != nil {
-		if err := r.deliverMemberResults(ctx, &conv, runs); err != nil {
+		if err := r.deliverMemberResults(chatCtx, &conv, runs); err != nil {
 			logger.Error(err, "re-deriving unrouted member results")
 		}
 	}
@@ -503,33 +582,11 @@ func (r *ConversationReconciler) autoClose(ctx context.Context, conv *state.Conv
 	return ctrl.Result{}, r.autoCloseConversation(ctx, conv, idle)
 }
 
-// closeBudgetExceeded and autoCloseConversation (async-command-bus task
-// 5.4) ENQUEUE a close CASCADE when r.Bus is set, falling back to calling
-// chat.Router directly, inline, exactly as this reconciler always has, when
-// it is not (nil: every existing test, and any install that has not wired
-// one). Each enqueues one CascadeMember task per LIVE causedBy descendant
-// (task 5.3, design D-7: "members go before the parent"), deepest-first,
-// ahead of the SAME top-level request the earlier, simpler version of this
-// change submitted alone — the exact cascade chat.Router.
-// CloseBudgetExceeded/AutoCloseConversation already perform, re-run
-// unchanged as that final request, which is what gives the ancestor's own
-// task its run-time re-check of stragglers for free. All share the
-// conversation's own name as Key, consistent with every other "conv" verb
-// (internal/httpapi/accept.go's own table).
-func (r *ConversationReconciler) closeBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	if r.Bus == nil {
-		return r.Router.CloseBudgetExceeded(ctx, conv, digest)
-	}
-	rootReq := commandbus.SubmitRequest{
-		Queue:     convtask.Queue,
-		CommandID: commandbus.CommandID("budget-exceeded:" + conv.Name),
-		Key:       commandbus.Key(conv.Name),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbClose, Conversation: conv.Name,
-			CloseKind: convtask.CloseBudgetExceeded, Reason: digest,
-		}.Encode(),
-	}
-	return r.submitCloseCascade(ctx, conv.Name, "budget-exceeded", rootReq)
+// escalateBudgetExceeded hands a root that outran its deadline to a person. It
+// closes nothing, so no cascade is enqueued: members stay alive and idle for
+// the next root input, which opens a fresh budget window.
+func (r *ConversationReconciler) escalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
+	return r.Router.EscalateBudgetExceeded(ctx, conv, digest)
 }
 
 func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv *state.ConversationRecord, idle time.Duration) error {
@@ -548,21 +605,24 @@ func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv
 	// A plain auto-close's cascade members carry no reason verbatim either
 	// (closeConversation's own cascadeCloseMembers call never did) — "" to
 	// match.
-	return r.submitCloseCascade(ctx, conv.Name, "", rootReq)
+	return r.submitCloseCascade(ctx, conv.ID, conv.Name, "", rootReq)
 }
 
-// submitCloseCascade lists rootName's own causedBy subtree
+// submitCloseCascade lists rootID's own causedBy subtree
 // (chat.Router.Descendants) and submits one CascadeMember task per LIVE
 // descendant (convtask.CloseMemberRequests) ahead of rootReq, in order —
 // this reconciler's own analogue of httpapi's closeCascadeRequests, over
 // the same commandbus.Bus.Submit loop since there is no accept-time
 // invocationId to mint here (nothing is reporting back to an HTTP caller).
-func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootName, reason string, rootReq commandbus.SubmitRequest) error {
-	descendants, err := r.Router.Descendants(ctx, rootName)
+// rootID resolves the subtree (conversation-identity Decision 6: causedBy
+// holds ID, not Name); rootName is still what the built tasks display and
+// key on, since every "conv" verb's Key/Payload stays Name throughout.
+func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID, rootName, reason string, rootReq commandbus.SubmitRequest) error {
+	descendants, err := r.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return err
 	}
-	reqs := append(convtask.CloseMemberRequests(rootName, reason, descendants), rootReq)
+	reqs := append(convtask.CloseMemberRequests(rootID, rootName, reason, descendants), rootReq)
 	for _, req := range reqs {
 		if _, err := r.Bus.Submit(ctx, req); err != nil {
 			return err
@@ -840,7 +900,9 @@ func (r *ConversationReconciler) reconcileClosed(ctx context.Context, conv *stat
 			}
 			// a gone channel has nothing left to archive on it
 			if ch := r.servingChannel(ctx, t.Channel); ch != nil {
-				r.Ops.EnqueueCloseTopic(ctx, ch, t.ThreadID, conv)
+				cctx, cancel := context.WithTimeout(ctx, r.chatBudget())
+				r.Ops.EnqueueCloseTopic(cctx, ch, t.ThreadID, conv)
+				cancel()
 			}
 		}
 	}
@@ -871,8 +933,10 @@ func (r *ConversationReconciler) enqueueDeleteConversations(ctx context.Context,
 		// were told it could be reopened; deletion makes that false, and
 		// correcting it is the whole point. Sending both would leave an
 		// adapter guessing whether the pair meant one ending or two.
-		r.Ops.EnqueueDeleteConversation(ctx, ch, t.ThreadID, conv)
-		if r.Ops.Pending(chat.DeleteConversationOpID(conv.Name, t.Channel)) {
+		dctx, cancel := context.WithTimeout(ctx, r.chatBudget())
+		r.Ops.EnqueueDeleteConversation(dctx, ch, t.ThreadID, conv)
+		cancel()
+		if r.Ops.Pending(chat.DeleteConversationOpID(conv.Name, conv.ID, t.Channel)) {
 			outstanding = true
 		}
 	}
@@ -1018,18 +1082,22 @@ func (r *ConversationReconciler) liveRuntimePods(ctx context.Context, ns string)
 	return live, nil
 }
 
-// waitingFIFO is the conversations waiting for a worker, oldest first.
+// waitingFIFO is the conversations of pool p waiting for a worker, oldest
+// first.
 //
 // The waiting set is defined by PODS, not by phase: a conversation that
 // needs a worker and holds none is waiting, whether it has been marked
 // Pending yet or has only just been created. Keying on phase would let a
 // brand-new conversation reconciled first jump an older one.
-func (r *ConversationReconciler) waitingFIFO(all []state.ConversationRecord, hasPod map[string]bool) []state.ConversationRecord {
+func (r *ConversationReconciler) waitingFIFO(all []state.ConversationRecord, hasPod map[string]bool, p pool) []state.ConversationRecord {
 	now := time.Now()
 	var waiting []state.ConversationRecord
 	for i := range all {
 		c := &all[i]
-		if c.DeletionRequestedAt != nil || hasPod[c.Name] || !dispatch.NeedsWorker(c) {
+		if poolOf(*c, nil) != p {
+			continue
+		}
+		if c.DeletionRequestedAt != nil || hasPod[c.ID] || !dispatch.NeedsWorker(c) {
 			continue
 		}
 		// Closed is inert: it will never be given a pod, so leaving it in the
@@ -1057,29 +1125,38 @@ func (r *ConversationReconciler) waitingFIFO(all []state.ConversationRecord, has
 	return waiting
 }
 
-// admit decides whether this conversation may take a capacity slot now.
+// admit decides whether this conversation may take a capacity slot now, IN
+// ITS OWN POOL (separate-member-slot-pool design D-1/D-2) — conversations
+// and members never compete for the same slot, and a full pool never blocks
+// the other.
 //
 // Both halves come from the same two lists every conversation reads — the live
-// runtime pods and the conversations waiting for one — so admission order is
-// stable across reconciles without a leader-elected scheduler or a queue
-// object. Order is FIFO by creation time, full stop: no priority, no fairness
-// classes between pipelines.
+// runtime pods of its pool and the pool's own conversations waiting for one —
+// so admission order is stable across reconciles without a leader-elected
+// scheduler or a queue object. Order is FIFO by creation time, full stop: no
+// priority, no fairness classes between pipelines.
 //
-// A slot counts as free when the cap is not reached, or when a live pod is
-// EVICTABLE (its conversation has nothing inflight and nothing queued) —
-// createRuntimePod does the eviction, and admitting on that basis is what keeps
-// a burst from blocking behind a worker that is doing nothing.
+// A slot counts as free when the pool's cap is not reached, or when a live
+// pod of that SAME pool is EVICTABLE (its conversation has nothing inflight
+// and nothing queued) — createRuntimePod does the eviction, and admitting on
+// that basis is what keeps a burst from blocking behind a worker that is
+// doing nothing.
 func (r *ConversationReconciler) admit(ctx context.Context, conv *state.ConversationRecord) (bool, error) {
-	live, err := r.liveRuntimePods(ctx, r.Namespaces.Conversations)
+	p := poolOf(*conv, nil)
+	live, free, err := r.freeSlots(ctx, p)
 	if err != nil {
 		return false, err
 	}
+	// Keyed by the pod's conversation-ID label, never its Name label: a pod
+	// outliving its deleted conversation must not be read as a same-named
+	// conversation's own pod (conversation-identity).
 	hasPod := map[string]bool{}
-	for _, p := range live {
-		hasPod[p.Labels[runtimepod.LabelConversation]] = true
+	for _, pd := range live {
+		if id := pd.Labels[runtimepod.LabelConversationID]; id != "" {
+			hasPod[id] = true
+		}
 	}
 
-	free := r.MaxActiveConversations - len(live)
 	if free <= 0 {
 		free = r.evictableCount(ctx, live)
 	}
@@ -1091,7 +1168,7 @@ func (r *ConversationReconciler) admit(ctx context.Context, conv *state.Conversa
 	if err != nil {
 		return false, err
 	}
-	waiting := r.waitingFIFO(all, hasPod)
+	waiting := r.waitingFIFO(all, hasPod, p)
 	for i := range waiting {
 		if waiting[i].Name == conv.Name {
 			return i < free, nil
@@ -1102,15 +1179,34 @@ func (r *ConversationReconciler) admit(ctx context.Context, conv *state.Conversa
 	return len(waiting) < free, nil
 }
 
-// evictableCount reports how many live pods could be freed for waiting work:
-// those whose conversation has nothing inflight and nothing queued. Eviction
-// deletes only the pod — the conversation and its session survive and it gets a
-// fresh pod on its next input.
+// conversationForPod resolves a live runtime pod to its conversation through
+// the ID label, never the Name label — a pod of a deleted conversation must
+// not be adopted by a new one created under the same Name
+// (conversation-identity, Decision 7). ok is false when the label is absent
+// or no record carries that ID.
+func (r *ConversationReconciler) conversationForPod(ctx context.Context, p *corev1.Pod) (state.ConversationRecord, bool, error) {
+	id := p.Labels[runtimepod.LabelConversationID]
+	if id == "" {
+		return state.ConversationRecord{}, false, nil
+	}
+	list, err := r.Conversations.List(ctx, state.ByID, id)
+	if err != nil || len(list) == 0 {
+		return state.ConversationRecord{}, false, err
+	}
+	return list[0], true, nil
+}
+
+// evictableCount reports how many of the given live pods could be freed for
+// waiting work: those whose conversation has nothing inflight and nothing
+// queued. Eviction deletes only the pod — the conversation and its session
+// survive and it gets a fresh pod on its next input. Pool-blind: the caller
+// passes a list already scoped to one pool (freeSlots/splitPools), so this
+// never reaches across pools.
 func (r *ConversationReconciler) evictableCount(ctx context.Context, live []corev1.Pod) int {
 	n := 0
-	for _, p := range live {
-		c, _, err := r.Conversations.Get(ctx, state.Key(p.Labels[runtimepod.LabelConversation]))
-		if err != nil {
+	for i := range live {
+		c, ok, err := r.conversationForPod(ctx, &live[i])
+		if err != nil || !ok {
 			continue
 		}
 		if !dispatch.NeedsWorker(&c) {
@@ -1175,7 +1271,11 @@ func (r *ConversationReconciler) notifyQueued(ctx context.Context, conv *state.C
 	if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Control, Name: ref}, &ch); err != nil || ch.Spec.Adapter == "" {
 		return
 	}
-	r.Ops.EnqueueMessage(ctx, &ch, conv, conv.ThreadFor(ref), chat.Notice(
+	// Bounded like every chat step: a bus that accepts nothing must not hold
+	// the reconcile that parks this conversation.
+	nctx, cancel := context.WithTimeout(ctx, r.chatBudget())
+	defer cancel()
+	r.Ops.EnqueueMessage(nctx, &ch, conv, conv.ThreadFor(ref), chat.Notice(
 		"⏳ Queued for capacity — every agent slot is busy. This starts as soon as one frees up."))
 }
 
@@ -1334,8 +1434,11 @@ func (r *ConversationReconciler) deliverMemberResults(ctx context.Context, conv 
 		if run.RoutedToParent {
 			continue
 		}
-		dedup := "member:" + conv.Name + ":" + run.RunID
-		if err := r.Router.AppendMemberResult(ctx, conv.CausedBy, conv.Name, dedup, run.Result); err != nil {
+		// Keyed on conv.ID, not conv.Name (conversation-identity Decision 6),
+		// and must match internal/httpapi/server.go's fast-path dedup string
+		// exactly — this is that same append's backstop, not a second event.
+		dedup := "member:" + conv.ID + ":" + run.RunID
+		if err := r.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, run.Result); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -1454,22 +1557,24 @@ func (r *ConversationReconciler) pruneProcessed(ctx context.Context, conv *state
 	return nil
 }
 
-// evictIdleWorker evicts the longest-idle worker whose conversation has
-// nothing queued. It reports false when none can be evicted (every slot is
-// held by a busy conversation) or the delete failed.
-func (r *ConversationReconciler) evictIdleWorker(ctx context.Context, conv *state.ConversationRecord, live []corev1.Pod) (bool, error) {
+// evictIdleWorker evicts the longest-idle worker of pool p whose conversation
+// has nothing queued — live is already scoped to p, so this can never evict a
+// pod of the other pool (design D-3). It reports false when none can be
+// evicted (every slot of this pool is held by a busy conversation) or the
+// delete failed.
+func (r *ConversationReconciler) evictIdleWorker(ctx context.Context, conv string, p pool, live []corev1.Pod) (types.UID, bool, error) {
 	logger := log.FromContext(ctx)
 	type cand struct {
 		pod  corev1.Pod
 		last time.Time
 	}
 	var cands []cand
-	for _, p := range live {
-		cn := p.Labels[runtimepod.LabelConversation]
-		c, _, err := r.Conversations.Get(ctx, state.Key(cn))
-		if err != nil {
+	for i := range live {
+		c, ok, err := r.conversationForPod(ctx, &live[i])
+		if err != nil || !ok {
 			continue
 		}
+		p := live[i]
 		if !dispatch.NeedsWorker(&c) {
 			last := c.CreatedAt
 			if c.LastActivity != nil {
@@ -1479,16 +1584,16 @@ func (r *ConversationReconciler) evictIdleWorker(ctx context.Context, conv *stat
 		}
 	}
 	if len(cands) == 0 {
-		logger.Info("at the active-conversation cap, all busy — pending",
-			"conversation", conv.Name, "cap", r.MaxActiveConversations)
-		return false, nil
+		logger.Info("at the pool's active-conversation cap, all busy — pending",
+			"conversation", conv, "pool", p, "cap", r.capFor(p))
+		return "", false, nil
 	}
 	sort.Slice(cands, func(i, j int) bool { return cands[i].last.Before(cands[j].last) })
 	logger.Info("evicting idle worker to make room", "pod", cands[0].pod.Name)
 	if err := r.Delete(ctx, &cands[0].pod); err != nil && !apierrors.IsNotFound(err) {
-		return false, err
+		return "", false, err
 	}
-	return true, nil
+	return cands[0].pod.UID, true, nil
 }
 
 // createRuntimePod re-checks the conversation cap against a FRESH pod list —
@@ -1498,15 +1603,16 @@ func (r *ConversationReconciler) evictIdleWorker(ctx context.Context, conv *stat
 func (r *ConversationReconciler) createRuntimePod(ctx context.Context, conv *state.ConversationRecord) (bool, error) {
 	logger := log.FromContext(ctx)
 
-	live, err := r.liveRuntimePods(ctx, r.Namespaces.Conversations)
-	if err != nil {
+	ok, release, err := r.reserveSlot(ctx, conv)
+	if !ok {
 		return false, err
 	}
-	if len(live) >= r.MaxActiveConversations {
-		if made, err := r.evictIdleWorker(ctx, conv, live); !made {
-			return false, err
+	created := false
+	defer func() {
+		if !created {
+			release()
 		}
-	}
+	}()
 
 	var profile agentopsv1alpha1.AgentProfile
 	if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Control, Name: conv.ProfileRef}, &profile); err != nil {
@@ -1568,10 +1674,14 @@ func (r *ConversationReconciler) createRuntimePod(ctx context.Context, conv *sta
 	}
 	if err := r.Create(ctx, pod); err != nil {
 		if apierrors.IsAlreadyExists(err) {
+			created = true
+			release()
 			return true, nil
 		}
 		return false, err
 	}
+	created = true
+	r.awaitVisible(ctx, conv.ID, release)
 	// The pod exists; everything from here until the agent's first /work is
 	// scheduling and boot, and used to be a silent gap in the sequence.
 	r.Activity.Emit(activity.Event{
@@ -1688,7 +1798,10 @@ func (r *ConversationReconciler) setToolingCondition(ctx context.Context, conv *
 }
 
 // MapRuntimePodToPending maps a freed capacity slot to the conversations that
-// might take it: the oldest Pending ones, up to the cap.
+// might take it: the oldest Pending ones OF THE DELETED POD'S OWN POOL, up to
+// that pool's own ceiling (separate-member-slot-pool design D-4) — a freed
+// member slot wakes pending members, never a pending conversation, and vice
+// versa.
 //
 // Owns(&corev1.Pod{}) cannot do this — it routes a pod event to the pod's OWN
 // conversation, which is precisely the conversation that no longer needs the
@@ -1699,11 +1812,17 @@ func (r *ConversationReconciler) MapRuntimePodToPending(ctx context.Context, obj
 	if obj != nil && obj.GetNamespace() != "" && obj.GetNamespace() != r.Namespaces.Conversations {
 		return nil
 	}
+	p := poolConversations
+	if obj != nil {
+		p = r.poolOfID(ctx, obj.GetLabels()[runtimepod.LabelConversationID])
+	}
 	pending, err := r.Conversations.List(ctx, state.ByPhase, state.PhasePending)
 	if err != nil {
 		return nil
 	}
-	pending = slices.DeleteFunc(pending, func(c state.ConversationRecord) bool { return c.DeletionRequestedAt != nil })
+	pending = slices.DeleteFunc(pending, func(c state.ConversationRecord) bool {
+		return c.DeletionRequestedAt != nil || poolOf(c, nil) != p
+	})
 	sort.Slice(pending, func(i, j int) bool {
 		if !pending[i].CreatedAt.Equal(pending[j].CreatedAt) {
 			return pending[i].CreatedAt.Before(pending[j].CreatedAt)
@@ -1713,7 +1832,7 @@ func (r *ConversationReconciler) MapRuntimePodToPending(ctx context.Context, obj
 	// One deletion frees one slot, but waking a few costs a no-op reconcile
 	// each and covers the case where several exited at once. Each still makes
 	// its own FIFO decision, so waking a younger one cannot let it jump ahead.
-	n := r.MaxActiveConversations
+	n := r.capFor(p)
 	if n < 1 {
 		n = 1
 	}
@@ -1742,9 +1861,37 @@ func isRuntimePod(obj client.Object) bool {
 // Owns(&corev1.Pod{}) is spelled out as a Watches on the pod with the owner
 // read off its controller reference: the builder's Owns needs For(<the
 // Conversation type>), which is the dependency this change removes.
+// DefaultConversationConcurrency is the default number of conversations
+// reconciled at once. The workqueue never runs one conversation on two
+// workers, so what is shared between conversations is guarded explicitly
+// (slotMu), not by there being one worker.
+const DefaultConversationConcurrency = 4
+
+// DefaultConversationReconcileTimeout bounds a single reconcile.
+const DefaultConversationReconcileTimeout = 2 * time.Minute
+
+// DefaultConversationChatBudget is how long one reconcile may spend on chat
+// delivery before it moves on to starting the agent.
+const DefaultConversationChatBudget = 10 * time.Second
+
+func (r *ConversationReconciler) chatBudget() time.Duration {
+	if r.ChatBudget > 0 {
+		return r.ChatBudget
+	}
+	return DefaultConversationChatBudget
+}
+
+func (r *ConversationReconciler) concurrency() int {
+	if r.Concurrency > 0 {
+		return r.Concurrency
+	}
+	return DefaultConversationConcurrency
+}
+
 func (r *ConversationReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("conversation").
+		WithOptions(controller.Options{MaxConcurrentReconciles: r.concurrency()}).
 		WatchesRawSource(source.Func(r.startFeed)).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.mapPodToOwner)).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.MapRuntimePodToPending),

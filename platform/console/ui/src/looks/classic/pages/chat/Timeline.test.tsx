@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Timeline } from './Timeline'
 import type { ActivityEvent, Message } from '../../../../api/types'
+import { BUILTIN_ICONS } from '../../../../icons/builtin'
+
+// EntityIcon (the signal avatar's new source-icon lookup) reads the
+// vocabulary through `useVocabulary` — stubbed with no declared icons, same
+// pattern `ConversationRow.test.tsx` already uses, so every kind here floors
+// to its own default rather than needing a `QueryClientProvider`.
+vi.mock('../../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
 
 function msg(id: string, kind: string, at: string, over: Partial<Message> = {}): Message {
   return { id, thread: 't', kind, text: `${id}-text`, at, ...over }
@@ -276,6 +283,31 @@ describe('a message\'s choices render with it, latest interactive, older degrade
     render(<Timeline messages={messages} events={[]} presence={false} />)
     expect(screen.getByText('Approve').closest('button')).toBeNull()
     expect(screen.getByLabelText('offered choices (no longer actionable)')).toBeInTheDocument()
+  })
+})
+
+describe('a signal\'s avatar draws its source\'s own resolved icon (item 1)', () => {
+  it('draws the conversation\'s source icon, not the generic alert glyph, when a source is named', () => {
+    const messages = [msg('sig-1', 'signal', '2024-01-01T00:00:00Z', { text: 'Disk pressure' })]
+    render(<Timeline messages={messages} events={[]} presence={false} source="node-watcher" />)
+    const avatarPath = document.querySelector('article svg path')
+    expect(avatarPath?.getAttribute('d')).toBe(BUILTIN_ICONS['signal-source'])
+    expect(avatarPath?.getAttribute('d')).not.toBe(BUILTIN_ICONS.alert)
+  })
+
+  it('falls back to the generic alert glyph when the conversation names no source at all', () => {
+    const messages = [msg('sig-1', 'signal', '2024-01-01T00:00:00Z', { text: 'Disk pressure' })]
+    render(<Timeline messages={messages} events={[]} presence={false} />)
+    const avatarPath = document.querySelector('article svg path')
+    expect(avatarPath?.getAttribute('d')).toBe(BUILTIN_ICONS.alert)
+  })
+
+  it('keeps the severity tint exactly as before — only the glyph inside changes', () => {
+    const messages = [msg('sig-1', 'signal', '2024-01-01T00:00:00Z', { text: 'Disk pressure', severity: 'critical' })]
+    render(<Timeline messages={messages} events={[]} presence={false} source="node-watcher" />)
+    const avatar = document.querySelector('article span[aria-hidden]')
+    expect(avatar).toHaveStyle({ color: 'var(--ao-danger)' })
+    expect(avatar?.getAttribute('style')).toContain('border: 1px solid var(--ao-danger)')
   })
 })
 

@@ -40,7 +40,7 @@ Each entry carries `config` and `credentialEnvPrefix`.
 
 | Field | Meaning |
 |-------|----------|
-| `initiationId` | Correlation id for the THING, not occurrence. Same issue reuses same id. For round-trips, propagate `conversationId` verbatim. |
+| `initiationId` | Correlation id for the THING, not occurrence. Same issue reuses same id. For round-trips, propagate `correlationId` verbatim. |
 | `signalId` | Id for this MESSAGE, stable across re-sends. Manager stores once per `signalId`. |
 | `kind` | Picks the lane. `chat` signals must carry `agentops.dev/channel`. |
 
@@ -70,6 +70,52 @@ curl -X PUT -H "Authorization: Bearer $env:ADAPTER_TOKEN" "$env:MANAGER_URL/sign
 ## 5. Break the loop
 
 If your adapter observes agent-ops objects, implement breakers first. [`signals/k8s-events/selfexclude.go`](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/signals/k8s-events/) uses three: name prefix, owner/label, namespace (only namespace configurable).
+
+## Replying to a thread (opt-in)
+
+Most signal adapters are one-way — cron, Alertmanager, K8s Events never
+carry a reply. Skip this section unless your transport has a thread a
+person can answer into.
+
+A `chat` signal may address an EXISTING conversation instead of starting
+one, by carrying its `conversationId`:
+
+```json
+{"source": "my-source", "signals": [{"initiationId": "t-42", "kind": "chat",
+  "conversationId": "3f1c…", "labels": {"agentops.dev/channel": "my-channel"},
+  "payload": "…"}]}
+```
+
+Learn the pair from [`GET
+/signal/threads`]({{ '/contracts/signal-adapter/' | relative_url }}),
+given the Channel name and your own thread id:
+
+```sh
+curl -H "Authorization: Bearer $ADAPTER_TOKEN" \
+  "$MANAGER_URL/signal/threads?channel=my-channel&threadId=t-42"
+```
+```powershell
+curl -H "Authorization: Bearer $env:ADAPTER_TOKEN" `
+  "$env:MANAGER_URL/signal/threads?channel=my-channel&threadId=t-42"
+```
+
+`404` means no thread, or one your channel is not bound to — the two read
+alike, by design. `409` means the conversation predates correlation ids,
+so there is nothing to attach a reply to yet.
+
+Check `X-Agentops-Signal-Contract` on the response before sending a
+reply. Below `2.7.0` the manager does not understand `conversationId`, and
+a reply sent anyway falls back to starting a NEW conversation instead of
+joining the one you meant.
+
+An addressed reply never opens a cooldown window and never claims
+anything. It bypasses the routing this guide's steps 1 to 5 cover
+entirely.
+
+It can still be dropped, named by reason on the `Signal`: unknown
+conversation, a stale correlation id, the conversation is `Closed`, your
+channel is not bound to it, or it is your own output coming back
+(`self_input`).
 
 ## 6. Declare the SignalAdapter
 

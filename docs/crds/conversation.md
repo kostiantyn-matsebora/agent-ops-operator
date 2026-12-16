@@ -1,6 +1,7 @@
 ---
 title: Conversation
 permalink: /crds/conversation/
+kind: conversation
 description: >-
   Every spec field of the Conversation kind — one incident or task, an agent
   session, a serial input queue and a thread per bound channel.
@@ -24,15 +25,17 @@ metadata:
 spec:
   profileRef:                               # objectRef references another object by name (same namespace)
     name: <name>
+  agentFile:                                # the RESOLVED agent file location, snapshotted alongside Repositories — …
+    path: <path>
   causedBy:                                 # set when this conversation was created by the `invoke` verb on another …
     entry: <entry>
     parent: <parent>
   channelRefs:                              # channelRefs — every listed channel mirrors the whole conversation (own …
   - name: <name>
   contextClaimName: <contextClaimName>      # contextClaimName / WorkspaceClaimName are the RESOLVED claims this …
-  conversationId: <conversationId>          # the adopted initiationId of the signal that opened this conversation — …
   coordinatorRef:                           # coordinatorRef names the Coordinator this conversation is itself the …
     name: <name>
+  correlationId: <correlationId>            # the adopted initiationId of the signal that opened this conversation — …
   escalationChannelRefs:                    # the SNAPSHOT of the originating Coordinator's own `channelRefs`, taken …
   - name: <name>
   inputs:                                   # the serial work queue — one inflight unit at a time, each entry pruned …
@@ -46,6 +49,10 @@ spec:
     key: <key>
   pipelineRef:                              # pipelineRef names the Pipeline that ORIGINATED this conversation
     name: <name>
+  repoContext: load   # load | omit
+  repositories:                             # the RESOLVED repository list this conversation's workspace checks out, …
+  - name: name
+    url: <url>
   runtimeRef:                               # runtimeRef / ServiceAccountName are the originating Pipeline's …
     name: <name>
   serviceAccountName: <serviceAccountName>  # the resolved identity this conversation's runtime pods run as, …
@@ -59,7 +66,10 @@ spec:
   toolsets:                                 # toolsets / MCPConfigs are the originating Pipeline's tooling bindings, …
     refs:
     - name: <name>
+  turnLimit: 1                              # the ceiling on the model turns ONE run of this conversation may take
+  workingDir: <workingDir>                  # the RESOLVED working directory, naming an entry in Repositories, …
   workspaceClaimName: <workspaceClaimName>  # the resolved workspace claim, materialized at creation exactly as …
+  workspaceOwnerID: <workspaceOwnerID>      # the resolved workspace owner's conversation ID (metadata.uid, never …
 ```
 <!-- /generated -->
 
@@ -71,15 +81,18 @@ spec:
 |---|---|---|---|
 | `profileRef` | `object` | **yes** | ObjectRef references another object by name (same namespace). |
 | `profileRef.name` | `string` | **yes** | Name of the referenced object. |
+| `agentFile` | `object` |  | The RESOLVED agent file location, snapshotted alongside Repositories — travels with it, so a conversation whose capability replaced the list with no file of its own carries none. |
+| `agentFile.path` | `string` | **yes** | Path to the file, relative to Repo's root. |
+| `agentFile.repo` | `string` |  | Repo names the `repositories[]` entry holding the file. |
 | `causedBy` | `object` |  | Set when this conversation was created by the `invoke` verb on another conversation, rather than by a signal or a chat command. |
 | `causedBy.entry` | `string` | **yes** | The name of the parent Coordinator's `agents[]` entry this conversation was invoked through. |
 | `causedBy.parent` | `string` | **yes** | The parent conversation's name (same namespace). |
 | `channelRefs` | `[]object` |  | ChannelRefs — every listed channel mirrors the whole conversation (own thread per channel, replies and acks fanned out). |
 | `channelRefs[].name` | `string` | **yes** | Name of the referenced object. |
 | `contextClaimName` | `string` |  | ContextClaimName / WorkspaceClaimName are the RESOLVED claims this conversation's runtime pods mount, snapshotted at creation exactly as RuntimeRef and ServiceAccountName are. |
-| `conversationId` | `string` |  | The adopted initiationId of the signal that opened this conversation — the sender-minted correlation identity equality routing matches on. |
 | `coordinatorRef` | `object` |  | CoordinatorRef names the Coordinator this conversation is itself the ROOT of — set only for a conversation the `invoke` verb (or an addressed/claimed signal) originated FROM a Coordinator, exactly as PipelineRef is set for one originated from a Pipeline. |
 | `coordinatorRef.name` | `string` | **yes** | Name of the referenced object. |
+| `correlationId` | `string` |  | The adopted initiationId of the signal that opened this conversation — the sender-minted correlation identity equality routing matches on. |
 | `escalationChannelRefs` | `[]object` |  | The SNAPSHOT of the originating Coordinator's own `channelRefs`, taken at creation — set only alongside CoordinatorRef, and only for an UNCAUSED root (a member never binds it). |
 | `escalationChannelRefs[].name` | `string` | **yes** | Name of the referenced object. |
 | `inputs` | `[]object` |  | The serial work queue — one inflight unit at a time, each entry pruned once status.runs[].inputs[] records it. |
@@ -104,6 +117,16 @@ spec:
 | `originReader.key` | `string` | **yes** | The reporting adapter's opaque reader key, matched only within Channel's own key space. |
 | `pipelineRef` | `object` |  | PipelineRef names the Pipeline that ORIGINATED this conversation. |
 | `pipelineRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repoContext` | `string` |  | The RESOLVED repository-context setting, snapshotted at creation from the originating Coordinator entry's own `repoContext` (member-repo-context) exactly as the fields above are. One of `load`, `omit`. |
+| `repositories` | `[]object` |  | The RESOLVED repository list this conversation's workspace checks out, snapshotted at creation exactly as RuntimeRef and the claim names above — a later edit to the originating profile or capability moves only conversations created afterwards (multi-repo-workspace). |
+| `repositories[].name` | `string` | **yes** | This entry's identity within the list — a DNS label, and the list's map key, so the API server itself refuses two entries sharing one name. |
+| `repositories[].url` | `string` | **yes** | URL of the repository to check out, in any form git understands (ssh://, git@host:path, https://). |
+| `repositories[].auth` | `object` |  | RepoAuth references credentials for a (possibly private) git repository. |
+| `repositories[].auth.secretRef` | `object` | **yes** | SecretRef points to a Secret holding either key `sshKey` (type=ssh, private deploy key) or key `token` (type=https, a PAT, with an optional `username`). |
+| `repositories[].auth.secretRef.name` | `string` | **yes** | Name of the referenced object. |
+| `repositories[].auth.type` | `string` | **yes** | RepoAuthType selects the git auth mechanism. One of `ssh`, `https`. |
+| `repositories[].keepGit` | `boolean` |  | KeepGit keeps the `.git` directory after the clone. Defaults to `true`. |
+| `repositories[].ref` | `string` |  | Branch, tag or commit to check out. Defaults to `main`. |
 | `runtimeRef` | `object` |  | RuntimeRef / ServiceAccountName are the originating Pipeline's execution wiring, snapshotted at creation exactly as Toolsets and MCPConfigs are. |
 | `runtimeRef.name` | `string` | **yes** | Name of the referenced object. |
 | `serviceAccountName` | `string` |  | The resolved identity this conversation's runtime pods run as, snapshotted at creation exactly as RuntimeRef is — never hand-set. |
@@ -117,7 +140,10 @@ spec:
 | `toolsets.refs` | `[]object` | **yes** | Applied in order: tool lists concatenate with dedup, the first occurrence keeping its position. |
 | `toolsets.refs[].name` | `string` | **yes** | Name of the referenced object. |
 | `toolsets.mode` | `string` |  | Mode composes this binding's tools with the agent definition's: merge unions them (the agent keeps what it declared, the wiring adds), overwrite passes the wiring's alone (the agent's declaration does not apply to this route). One of `merge`, `overwrite`. Defaults to `merge`. |
+| `turnLimit` | `integer` |  | The ceiling on the model turns ONE run of this conversation may take. |
+| `workingDir` | `string` |  | The RESOLVED working directory, naming an entry in Repositories, snapshotted alongside it. |
 | `workspaceClaimName` | `string` |  | The resolved workspace claim, materialized at creation exactly as ContextClaimName is — never hand-set, empty means ephemeral. |
+| `workspaceOwnerID` | `string` |  | The resolved workspace owner's conversation ID (metadata.uid, never Name — terminology.md), snapshotted at creation exactly as WorkspaceClaimName is, when the originating Coordinator entry declared `workspace: shared` (member-workspace-sharing). |
 
 <!-- /generated -->
 

@@ -626,17 +626,33 @@ depend on a component's behaviour to make its content complete or comprehensible
 
 A component no page uses SHALL be removed rather than kept for a future one.
 
-Where a component draws a kind's glyph it SHALL use the one the console draws
-for that kind (`platform/console/ui/src/graph/shapes.tsx`), copied on the same terms as
-the palette and the mark — one-directional, so that changing a glyph is a
-two-file change — and rendered so it follows the theme's colour rather than
-carrying a baked-in one.
+Where a component draws a kind's icon it SHALL use the kind's default from the
+console's built-in set (`platform/console/ui/src/icons/builtin.ts`), copied on
+the same terms as the palette and the mark. The copy is one-directional, and
+it SHALL follow the theme's colour rather than carry a baked-in one.
 
-#### Scenario: A glyph must follow the theme
+The site SHALL carry an icon for every kind the `entity-icons` capability
+gives a default to, and for no other name. A check SHALL fail the build when
+the site's copy and the console's set disagree on a kind's drawing, so a
+changed icon cannot ship in one place only.
 
-- **WHEN** a kind's glyph is rendered in either theme
+#### Scenario: An icon must follow the theme
+
+- **WHEN** a kind's icon is rendered in either theme
 - **THEN** it takes the theme's own colour, and no colour is baked into the
   copied artwork
+
+#### Scenario: The console's icon for a kind changes
+
+- **WHEN** a kind's default drawing is changed in the console's built-in set
+  and the site's copy is left as it was
+- **THEN** the check fails and names the kind
+
+#### Scenario: A page presents the kinds
+
+- **WHEN** a page names a kind's icon on a card title
+- **THEN** the card shows the icon the console's Configuration index shows for
+  that kind
 
 #### Scenario: A page presents alternative views of one subject
 

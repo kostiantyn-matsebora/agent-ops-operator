@@ -79,7 +79,10 @@ type WorkUnit struct {
 	// RunID is a unique id for this unit, echoed back in the completion
 	// report.
 	RunID string `json:"runId"`
-	// Convo is the Conversation this unit belongs to.
+	// Convo is the Conversation this unit belongs to, by its ID — a runtime
+	// that echoes this field back on its completion report (rather than its
+	// own CONVO_ID env var) must still resolve, since /work/done looks the
+	// report's convo up strictly by ID.
 	Convo string `json:"convo"`
 	// ThreadID is the bound channel's thread id, present only for a
 	// conversation bound to exactly one channel. The runtime never posts to
@@ -90,8 +93,11 @@ type WorkUnit struct {
 	// or report that you could not — where it is stored is the runtime's
 	// business and the manager assumes nothing about it.
 	//
-	// Empty means "start fresh, nothing is being continued", which is also what
-	// a deployment that cannot carry context sends every time, deliberately.
+	// Present on EVERY unit of a conversation once it has one, whatever the
+	// unit's input type — a member's result and a signal continue the same
+	// context a reply does. Empty means "start fresh, nothing is being
+	// continued": the conversation's first unit, or a deployment that cannot
+	// carry context, which sends none every time, deliberately.
 	RuntimeContextID string `json:"runtimeContextId,omitempty"`
 	// ResumeSessionID is the former name of `runtimeContextId`, sent alongside
 	// it for ONE release so a runtime image can be upgraded independently of
@@ -99,8 +105,12 @@ type WorkUnit struct {
 	//
 	// DEPRECATED.
 	ResumeSessionID string `json:"resumeSessionId,omitempty"`
-	// PromptFile is a repo-relative path to render, when the profile
-	// supplies its own prompt file. The runtime renders PromptVars into it.
+	// PromptFile is a path under WORKSPACE to render, when the profile
+	// supplies its own prompt file. Resolved from the profile's `prompt`
+	// field, which may carry a `<repo>:<path>` qualifier naming which
+	// resolved repository the path is relative to (multi-repo-workspace
+	// design D7) — this is already the absolute path under /workspace, not
+	// the qualifier string itself. The runtime renders PromptVars into it.
 	PromptFile string `json:"promptFile,omitempty"`
 	// PromptText is the fully rendered prompt, when the manager rendered it
 	// from a built-in template. Exactly one of PromptFile/PromptText is set.
@@ -110,6 +120,12 @@ type WorkUnit struct {
 	// Agent is the agent definition's name, for the runtime to resolve from
 	// the checked-out repository.
 	Agent string `json:"agent,omitempty"`
+	// AgentFile is the resolved agent file's absolute path under /workspace,
+	// carried instead of `agent`, never beside it: a work unit carries one
+	// or the other. The exclusion is enforced at admission on the profile
+	// (AgentProfileSpec's own CEL rule); this field is simply sent when the
+	// conversation's snapshot carries one.
+	AgentFile string `json:"agentFile,omitempty"`
 	// SystemPrompt is inline role text the runtime APPENDS to the agent's
 	// system prompt. Identity only — it never affects the allowlist.
 	SystemPrompt string `json:"systemPrompt,omitempty"`
@@ -119,8 +135,29 @@ type WorkUnit struct {
 	// ToolsMode is "merge" or "overwrite", directing how `allowedTools`
 	// composes with the agent definition's own declared tools.
 	ToolsMode string `json:"toolsMode,omitempty"`
-	// MaxTurns is the profile's turn budget for this run, when set.
+	// MaxTurns is the profile's turn budget for this run, when set. Lowered to
+	// TurnLimit when that is lower.
 	MaxTurns int32 `json:"maxTurns,omitempty"`
+	// TurnLimit is a HARD ceiling on the model turns of this run, set only
+	// when the manager imposes one (a coordinator's `limits.maxMemberTurns`).
+	// A runtime that does not enforce `maxTurns` MUST still stop the run here,
+	// and report it as failed. Absent means the manager imposes none.
+	TurnLimit int32 `json:"turnLimit,omitempty"`
+	// RepoContext is "omit" when the conversation's wiring asks the runtime to
+	// load none of the repository context (member-repo-context). Sent only for
+	// "omit" — absent reads as "load", the way an absent toolsMode reads merge.
+	RepoContext string `json:"repoContext,omitempty"`
+}
+
+// LowerLimit is the smaller of two ceilings where zero means unset.
+func LowerLimit(a, b int32) int32 {
+	switch {
+	case a <= 0:
+		return b
+	case b <= 0:
+		return a
+	}
+	return min(a, b)
 }
 
 // PayloadResolver returns the payload for an input (inline or via ConversationInput).
@@ -344,7 +381,23 @@ func ToolsModeOfRecord(b *state.ToolsetBinding) string {
 // it, because whether continuity is possible depends on the execution backend —
 // which runtime, and whether this deployment gives it somewhere to keep context
 // — and resolving that here would put runtime knowledge in the prompt builder.
+//
+// EVERY unit of a conversation carries the handle once one exists, whatever the
+// input's type. A conversation's runtime sees its own context on every turn —
+// a member's result, a signal or a task as much as a reply. A unit that
+// omitted it ran in a fresh context, and its report (latest-wins) then
+// replaced the conversation's real handle with that empty one.
 func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
+	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
+	unit, ids, ok, err := next(c, profile, tools, resolve, now, contextID)
+	if ok && err == nil && contextID != "" {
+		unit.RuntimeContextID = contextID
+		unit.ResumeSessionID = contextID
+	}
+	return unit, ids, ok, err
+}
+
+func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
 	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
 
 	if c.Inflight != nil {
@@ -358,12 +411,19 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 
 	runID := now.UTC().Format("2006-01-02T15-04-05-000Z")
 	unit := WorkUnit{
-		Convo:        c.Name,
+		Convo:        c.ID,
 		ThreadID:     singleThread(c),
 		AllowedTools: tools.AllowedTools,
 		ToolsMode:    tools.Mode,
-		MaxTurns:     profile.Spec.MaxTurns,
+		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
+		TurnLimit:    c.TurnLimit,
 		SystemPrompt: profile.Spec.SystemPrompt,
+	}
+	// Sent only for "omit" (member-repo-context design D6) — "load" and
+	// absent both reach the runtime as an absent field, the way an unset
+	// ToolsMode reads merge.
+	if c.RepoContext == agentopsv1alpha1.RepoContextOmit {
+		unit.RepoContext = c.RepoContext
 	}
 	// ONE call, before any lane branches: both prompt lanes get the same
 	// treatment, and a new lane cannot forget it.
@@ -383,6 +443,18 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 	// the lane templates put in front of the model, so the definition it reads
 	// and the definition its tools come from are always the same file.
 	unit.Agent = agentName
+	// AgentFile (multi-repo-workspace) rides beside Agent rather than
+	// replacing it here — the two are exclusive by the profile's own CEL
+	// rule, enforced at admission, so sending both costs nothing and a
+	// runtime simply picks whichever is set.
+	if c.AgentFile != nil {
+		unit.AgentFile = workspacePath(c.Repositories, c.AgentFile.Repo, c.AgentFile.Path)
+	}
+	// prompt/replyPrompt resolve ONCE, against this conversation's own
+	// snapshot, whatever lane ends up using them — a `<repo>:<path>`
+	// qualifier (design D7) is parsed here and nowhere else.
+	taskPromptFile := resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile)
+	replyPromptFile := resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile)
 
 	switch first.Type {
 	case state.InputTask, state.InputJob:
@@ -392,7 +464,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		}
 		unit.RunID = runID
 		framed{
-			promptFile: profile.Spec.Prompt,
+			promptFile: taskPromptFile,
 			template:   taskTemplate,
 			vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     []state.InputItem{first},
@@ -407,7 +479,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		}
 		unit.RunID = runID
 		framed{
-			promptFile: profile.Spec.Prompt,
+			promptFile: taskPromptFile,
 			template:   investigateTemplate,
 			vars:       map[string]string{"AGENT_NAME": agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     []state.InputItem{first},
@@ -453,7 +525,7 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		unit.RuntimeContextID = contextID
 		unit.ResumeSessionID = contextID
 		framed{
-			promptFile: profile.Spec.ReplyPrompt,
+			promptFile: replyPromptFile,
 			template:   replyTemplate,
 			vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
 			inputs:     batch,

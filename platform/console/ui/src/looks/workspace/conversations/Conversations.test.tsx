@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import type { ConversationSummary } from '../../../api/types'
-import { useConversationList } from '../../../model/conversationList'
+import { useArrivals, useConversationList } from '../../../model/conversationList'
 import { TESTID, testid } from '../../../model/testids'
 import { buildTree } from '../../../model/tree'
 import { DEFAULT_WORKSPACE_LAYOUT, useWorkspaceLayout } from '../layout'
@@ -23,6 +23,7 @@ const retried: number[] = []
 const dismissed: number[] = []
 const calls: [string, unknown][] = []
 const mutation = (kind: string) => ({ mutate: (arg: unknown, opts?: { onSuccess?: () => void }) => { calls.push([kind, arg]); opts?.onSuccess?.() }, isPending: false, reset: () => undefined, data: undefined, error: null })
+let sessionData: { canWrite: boolean; canCommand: boolean } = { canWrite: true, canCommand: true }
 
 vi.mock('../../../model/conversationList', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../model/conversationList')>()),
@@ -30,12 +31,12 @@ vi.mock('../../../model/conversationList', async (importOriginal) => ({
     const tree = buildTree(ITEMS, true)
     return { data: { items: ITEMS, total: 2 }, isLoading: false, error: null, items: ITEMS, tree, rows: tree, collapsibleNames: [] }
   }),
-  useArrivals: () => ({ newNames: new Set(), clear: () => undefined }),
+  useArrivals: vi.fn(() => ({ newNames: new Set(), clear: () => undefined })),
   useInboxScopes: () => ({ general: { scope: { kind: 'general' }, label: 'General feed' }, fixed: [], targets: [], closed: { scope: { kind: 'closed' }, label: 'Closed' } }),
 }))
 vi.mock('../../../model/session', () => ({
   GENERAL_FEED_NAME: 'channel:general',
-  useConsoleSession: () => ({ data: { canWrite: true } }),
+  useConsoleSession: () => ({ data: sessionData }),
   useGeneralFeed: () => ({ data: { channel: 'console', messages: [] }, isLoading: false }),
 }))
 vi.mock('../../../model/actions', async (importOriginal) => ({
@@ -51,8 +52,9 @@ vi.mock('../../../model/commands', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../model/commands')>()),
   useCommands: () => ({ sending: () => false, latest: (name: string) => latestCommand[name], retry: (id: number) => retried.push(id), dismiss: (id: number) => dismissed.push(id), connection: 'connected' }),
 }))
-vi.mock('../../../model/pipelineIcon', () => ({
-  usePipelineIconLookup: () => () => undefined,
+vi.mock('../../../model/entityIcon', () => ({
+  useEntityIcon: () => () => 'aops:agent',
+  kindIcon: (kind: string) => `aops:${kind}`,
 }))
 vi.mock('../../../model/verbs', () => ({
   sendText: (name: string, text: string) => sent.push([name, text]),
@@ -95,6 +97,7 @@ beforeEach(() => {
   localStorage.clear()
   useWorkspaceLayout.setState(DEFAULT_WORKSPACE_LAYOUT)
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+  sessionData = { canWrite: true, canCommand: true }
 })
 
 describe('the conversations page', () => {
@@ -144,6 +147,24 @@ describe('the conversations page', () => {
     await userEvent.click(screen.getByTestId(TESTID.closeSelected))
     await userEvent.click(screen.getByTestId('close-confirm'))
     expect(calls).toEqual([['close', { names: ['c1'], includeWorking: false }]])
+  })
+
+  it('with no command credential, omits Mark read/unread, Close, Reopen and Delete but keeps navigation (task 6.4)', async () => {
+    sessionData = { canWrite: true, canCommand: false }
+    ITEMS.push(conv('c3', { phase: 'Closed' }))
+    try {
+      mount('/conversations')
+      await userEvent.click(within(screen.getByTestId(testid.row('c1'))).getByRole('button', { name: /Actions for/ }))
+      const open = screen.getAllByRole('menuitem').map((m) => m.textContent)
+      expect(open).not.toEqual(expect.arrayContaining(['Mark unread', 'Close']))
+      expect(open).toEqual(expect.arrayContaining(['Open in new tab', 'Copy link']))
+      await userEvent.keyboard('{Escape}')
+      await userEvent.click(within(screen.getByTestId(testid.row('c3'))).getByRole('button', { name: /Actions for/ }))
+      const closed = screen.getAllByRole('menuitem').map((m) => m.textContent)
+      expect(closed).not.toEqual(expect.arrayContaining(['Reopen', 'Delete']))
+    } finally {
+      ITEMS.pop()
+    }
   })
 
   it('offers Reopen and Delete on a closed conversation, and neither on an open one', async () => {
@@ -289,6 +310,31 @@ describe('the conversations page', () => {
     mount('/conversations/channel:general')
     expect(screen.getByRole('heading', { name: 'General feed' })).toBeInTheDocument()
     expect(screen.getByText('No messages on the console thread yet')).toBeInTheDocument()
+  })
+})
+
+describe('a conversation a signal opens (console-workspace-feedback: "A new conversation is not announced")', () => {
+  it('arrives at its sorted position with a brief highlight, and raises no banner, toast or modal', () => {
+    // `source` set, no `causedBy`: a root a SignalSource opened, never the
+    // viewer's own action — the server lists it first, newest activity first.
+    const opened = conv('signal-row', { source: 'cron' })
+    ITEMS.unshift(opened)
+    try {
+      vi.mocked(useArrivals).mockReturnValueOnce({ newNames: new Set(['signal-row']), clear: () => undefined })
+      mount('/conversations')
+      const rows = document.querySelectorAll('.wk-rows > .wk-row')
+      expect(rows[0]).toHaveAttribute('data-testid', testid.row('signal-row'))
+      expect(rows[0]).toHaveClass('arrived')
+      // Neither existing row shares the emphasis: it is the arrival's alone.
+      expect(rows[1]).not.toHaveClass('arrived')
+      expect(rows[2]).not.toHaveClass('arrived')
+      expect(screen.queryByTestId(TESTID.toast)).toBeNull()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      ITEMS.shift()
+    }
   })
 })
 

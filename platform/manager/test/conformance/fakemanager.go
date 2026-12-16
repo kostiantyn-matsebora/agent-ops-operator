@@ -35,7 +35,15 @@ const (
 	mimeEventStream   = "text/event-stream"
 	mimeJSON          = "application/json"
 	headerVocabulary  = "X-Agentops-Vocabulary-Revision"
-	errRejected      = "rejected by the conformance fake"
+	errRejected       = "rejected by the conformance fake"
+	// headerSignalContract and fakeSignalContractVersion mirror
+	// internal/httpapi/signals.go's SignalAdapterContractVersion (design D-f,
+	// channel-output-only): every /signal/* response here carries it, set
+	// FIRST exactly as the real signalAuth wrapper does, so a reply-capable
+	// adapter's own version gate (e.g. signals/telegram's ReadyForReplies)
+	// sees the same signal this fake's other routes rely on.
+	headerSignalContract      = "X-Agentops-Signal-Contract"
+	fakeSignalContractVersion = "2.7.0"
 )
 
 // ChannelInfo is one served channel, as GET /channel/channels lists it.
@@ -110,7 +118,10 @@ type SignalPost struct {
 // FakeManager is the manager's adapter-facing surface, recording everything.
 type FakeManager struct {
 	Token string
-	// ContractVersion is what /channel/ops requires; "2" today.
+	// ContractVersion is what /channel/ops requires; "3" today
+	// (conversation-identity bumped it from "2" — this fake must move in
+	// lockstep with every shipped adapter it stands in for, or every
+	// adapter now declaring "3" is refused here instead of exercised).
 	ContractVersion string
 
 	srv *httptest.Server
@@ -132,7 +143,6 @@ type FakeManager struct {
 
 	opsRequests   []OpsRequest
 	completions   []Completion
-	inbound       []map[string]any
 	statusReports []StatusReport
 	signalPosts   []SignalPost
 	state         map[string]string // "<kind>/<name>/<key>" → value
@@ -151,7 +161,6 @@ type FakeManager struct {
 	rejectWorkDone int // HTTP status to answer POST /work/done with; 0 = accept
 
 	rejectSignals int // HTTP status to answer /signal/inbound with; 0 = accept
-	rejectInbound int
 	// deliveryTTLSeconds is what every acknowledgement answers, as the real
 	// manager's per-kind delivery TTL does (design D-17). Defaults to the stable
 	// kind's 600 and is overridable so the retry-budget conformance assertion
@@ -166,6 +175,82 @@ type FakeManager struct {
 	// durable-chat-ops-broker's non-leader rejection, simulated without a
 	// second manager process.
 	rejectOpsAsNonLeader int
+
+	// retiredHits counts a call to one of the five routes channel-output-only
+	// retired (design D-f), keyed "METHOD PATH" — a channel adapter under
+	// test must never reach one of these again.
+	retiredHits map[string]int
+
+	// CommandToken guards /command/* (design D-a), a FOURTH credential,
+	// distinct from Token — unset (the default) answers 503 exactly as the
+	// real manager's commandAuth does when COMMAND_TOKEN is unset.
+	CommandToken    string
+	commandRequests []CommandRequest
+
+	// threads is GET /signal/threads' backing store (design D-d(4)/D-i),
+	// keyed by channel+NUL+threadID — set with SetThread/SetThreadNoCorrelation.
+	threads map[string]threadEntry
+
+	// convsByID maps a Conversation's system ID back to the Name it is
+	// stored under in convs — SetConversation keeps it current, and the
+	// reply lane below resolves addressed signals through it exactly as
+	// the real manager's plain Get-by-ID does (design D-i).
+	convsByID map[string]string
+	// convInputs records, per conversation NAME, every reply payload this
+	// fake's reply-lane validation accepted — the observable stand-in for
+	// the real Conversation record's appended Inputs.
+	convInputs map[string][]string
+	// relayed records, per conversation NAME, the ordered list of channels
+	// an accepted reply was relayed to — every bound channel EXCEPT the
+	// one the label named (design D-d(2)'s echo exclusion).
+	relayed map[string][]string
+	// replyDrops is every addressed reply this fake's validation refused,
+	// in order — the fake's stand-in for the real Signal CR's
+	// status.reason (replysignal.go).
+	replyDrops []ReplyDrop
+	// cooldownBlocking marks a source whose would-be cooldown window is
+	// open (design D-d(1)): an UNADDRESSED signal from it is silently
+	// withheld, same fire-and-forget shape the real ingest cooldown
+	// answers with, while an ADDRESSED reply from the very same source is
+	// always exempt and lands regardless.
+	cooldownBlocking map[string]bool
+	// cooldownDrops counts, per source, how many unaddressed signals
+	// cooldownBlocking silently withheld.
+	cooldownDrops map[string]int
+}
+
+// threadEntry is one GET /signal/threads answer. An empty CorrelationID
+// means the conversation predates correlation ids (409), mirroring
+// handleSignalThreads' own distinction.
+type threadEntry struct {
+	ConversationID string
+	CorrelationID  string
+}
+
+// Reply drop reasons (signal-adapter-contract's validation table, plus
+// coordination-loop's self-input guard) — mirrored verbatim from
+// internal/httpapi/replysignal.go's own named constants, so a scenario
+// here and the real manager's own tests name identical strings.
+const (
+	ReplyDropConversationUnknown = "conversation_unknown"
+	ReplyDropCorrelationMismatch = "correlation_mismatch"
+	ReplyDropConversationClosed  = "conversation_closed"
+	ReplyDropChannelNotBound     = "channel_not_bound"
+	ReplyDropSelfInput           = "self_input"
+)
+
+// ReplyDrop is one addressed reply this fake's validation refused.
+type ReplyDrop struct {
+	ConversationID string
+	Reason         string
+}
+
+// CommandRequest is one /command/* call this fake has seen.
+type CommandRequest struct {
+	Verb           string // close, reopen, delete, reset-context, read
+	Conversation   string
+	Actor          string
+	ConversationID string
 }
 
 // SetDeliveryTTLSeconds changes the delivery TTL every acknowledgement answers
@@ -199,8 +284,10 @@ func (f *FakeManager) RejectOpsAsNonLeader(n int) {
 // process still holds a long-poll blocks forever.
 func NewFakeManager(t *testing.T, token string) *FakeManager {
 	t.Helper()
-	f := &FakeManager{Token: token, ContractVersion: "2", state: map[string]string{}, listed: map[string]int{}, deliveryTTLSeconds: 600, receiptAdapters: map[string]bool{"console": true},
-		workState: map[string]workLatest{}}
+	f := &FakeManager{Token: token, ContractVersion: "3", state: map[string]string{}, listed: map[string]int{}, deliveryTTLSeconds: 600, receiptAdapters: map[string]bool{"console": true},
+		workState: map[string]workLatest{}, retiredHits: map[string]int{}, threads: map[string]threadEntry{},
+		convsByID: map[string]string{}, convInputs: map[string][]string{}, relayed: map[string][]string{},
+		cooldownBlocking: map[string]bool{}, cooldownDrops: map[string]int{}}
 	t.Cleanup(func() { f.Close() })
 	f.cond = sync.NewCond(&f.mu)
 	mux := http.NewServeMux()
@@ -242,7 +329,14 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	mux.HandleFunc("GET /channel/ops/stream", auth(f.handleOpsStream))
 	mux.HandleFunc("POST /channel/ops/{id}/ack", auth(f.handleAck))
 	mux.HandleFunc("POST /channel/ops/{id}/done", auth(f.handleDone))
-	mux.HandleFunc("POST /channel/inbound", auth(f.handleInbound))
+	// POST /channel/inbound is RETIRED (design D-f, channel-output-only): a
+	// channel adapter is output-only now, and a reply travels as a chat
+	// signal over POST /signal/inbound instead. See retiredRoute below —
+	// every channel scenario asserts RetiredHits stays 0 for every one of
+	// the five routes this mirrors.
+	mux.HandleFunc("POST /channel/inbound", auth(f.retiredRoute("POST /channel/inbound",
+		"retired in channel contract 4.0.0: a reply is a chat signal",
+		"POST /signal/inbound with kind chat")))
 	mux.HandleFunc("GET /channel/channels", auth(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.listed["channel:"+r.URL.Query().Get("adapter")]++
@@ -257,15 +351,42 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	mux.HandleFunc("GET /channel/state/{channel}/{key}", auth(f.stateGet("channel")))
 	mux.HandleFunc("PUT /channel/state/{channel}/{key}", auth(f.statePut("channel")))
 	mux.HandleFunc("POST /channel/channels/{name}/status", auth(f.handleStatus))
-	mux.HandleFunc("POST /channel/read", auth(func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"results": []any{}})
-	}))
-	mux.HandleFunc("POST /channel/conversations/{name}/reopen", auth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }))
-	mux.HandleFunc("POST /channel/conversations/{name}/delete", auth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }))
-	mux.HandleFunc("POST /channel/conversations/{name}/reset-context", auth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(202) }))
+	// The remaining four retired routes (design D-f): marking read, reopen,
+	// delete and reset-context all moved to /command/* (design D-a/D-b).
+	mux.HandleFunc("POST /channel/read", auth(f.retiredRoute("POST /channel/read",
+		"retired in channel contract 4.0.0: marking a thread read is a command",
+		"POST /command/conversations/read")))
+	mux.HandleFunc("POST /channel/conversations/{name}/reopen", auth(f.retiredRoute("POST /channel/conversations/{name}/reopen",
+		"retired in channel contract 4.0.0: reopening a conversation is a command",
+		"POST /command/conversations/{name}/reopen")))
+	mux.HandleFunc("POST /channel/conversations/{name}/delete", auth(f.retiredRoute("POST /channel/conversations/{name}/delete",
+		"retired in channel contract 4.0.0: deleting a conversation is a command",
+		"POST /command/conversations/{name}/delete")))
+	mux.HandleFunc("POST /channel/conversations/{name}/reset-context", auth(f.retiredRoute("POST /channel/conversations/{name}/reset-context",
+		"retired in channel contract 4.0.0: resetting context is a command",
+		"POST /command/conversations/{name}/reset-context")))
 
-	mux.HandleFunc("POST /signal/inbound", auth(f.handleSignalInbound))
-	mux.HandleFunc("GET /signal/sources", auth(func(w http.ResponseWriter, r *http.Request) {
+	// /command/* (design D-a/D-b, conversation-commands): the FOURTH
+	// credential, reach stated by it alone — no channel binding, unlike
+	// every /channel/* route above.
+	mux.HandleFunc("POST /command/conversations/{name}/close", f.commandAuth(f.handleCommandVerb("close")))
+	mux.HandleFunc("POST /command/conversations/{name}/reopen", f.commandAuth(f.handleCommandVerb("reopen")))
+	mux.HandleFunc("POST /command/conversations/{name}/delete", f.commandAuth(f.handleCommandVerb("delete")))
+	mux.HandleFunc("POST /command/conversations/{name}/reset-context", f.commandAuth(f.handleCommandVerb("reset-context")))
+	mux.HandleFunc("POST /command/conversations/read", f.commandAuth(f.handleCommandRead))
+
+	// signalAuth sets X-Agentops-Signal-Contract FIRST, exactly as the real
+	// manager's own signalAuth wrapper does (design D-f) — a reply-capable
+	// adapter's version gate (e.g. signals/telegram's ReadyForReplies) must
+	// see it on every /signal/* response, success or refusal alike.
+	signalAuth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set(headerSignalContract, fakeSignalContractVersion)
+			auth(next)(w, r)
+		}
+	}
+	mux.HandleFunc("POST /signal/inbound", signalAuth(f.handleSignalInbound))
+	mux.HandleFunc("GET /signal/sources", signalAuth(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.listed["signal:"+r.URL.Query().Get("adapter")]++
 		out := append([]SourceInfo{}, f.sources...)
@@ -273,9 +394,10 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 		f.mu.Unlock()
 		writeJSON(w, 200, out)
 	}))
-	mux.HandleFunc("GET /signal/state/{source}/{key}", auth(f.stateGet("signal")))
-	mux.HandleFunc("PUT /signal/state/{source}/{key}", auth(f.statePut("signal")))
-	mux.HandleFunc("POST /signal/sources/{name}/status", auth(f.handleStatus))
+	mux.HandleFunc("GET /signal/state/{source}/{key}", signalAuth(f.stateGet("signal")))
+	mux.HandleFunc("PUT /signal/state/{source}/{key}", signalAuth(f.statePut("signal")))
+	mux.HandleFunc("POST /signal/sources/{name}/status", signalAuth(f.handleStatus))
+	mux.HandleFunc("GET /signal/threads", signalAuth(f.handleSignalThreads))
 
 	// The console reads these too; nothing conformance asserts on them.
 	mux.HandleFunc("GET /activity", auth(func(w http.ResponseWriter, r *http.Request) {
@@ -389,13 +511,6 @@ func (f *FakeManager) RejectSignals(code int) {
 	f.mu.Unlock()
 }
 
-// RejectInbound makes /channel/inbound answer with the status code (0 accepts).
-func (f *FakeManager) RejectInbound(code int) {
-	f.mu.Lock()
-	f.rejectInbound = code
-	f.mu.Unlock()
-}
-
 // Listed reports how many times an adapter listed its channels or sources.
 func (f *FakeManager) Listed(kind, adapter string) int {
 	f.mu.Lock()
@@ -413,12 +528,6 @@ func (f *FakeManager) Completions() []Completion {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]Completion{}, f.completions...)
-}
-
-func (f *FakeManager) Inbound() []map[string]any {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]map[string]any{}, f.inbound...)
 }
 
 func (f *FakeManager) StatusReports() []StatusReport {
@@ -686,22 +795,13 @@ func (f *FakeManager) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
-func (f *FakeManager) handleInbound(w http.ResponseWriter, r *http.Request) {
-	var body map[string]any
-	_ = json.NewDecoder(r.Body).Decode(&body)
-	f.mu.Lock()
-	reject := f.rejectInbound
-	if reject == 0 {
-		f.inbound = append(f.inbound, body)
-	}
-	f.mu.Unlock()
-	if reject != 0 {
-		writeJSON(w, reject, map[string]string{"error": errRejected})
-		return
-	}
-	writeJSON(w, 200, map[string]any{"accepted": true})
-}
-
+// handleSignalInbound records the post and, when it is accepted at the
+// transport level, runs the reply-lane simulation (replylane.go): an
+// addressed signal (one carrying conversationId) is validated against
+// evaluateReplyLocked, mirroring internal/httpapi/replysignal.go's
+// resolveReply, and an unaddressed one is silently withheld while
+// cooldownBlocking holds for its source — both fire-and-forget, exactly as
+// the real manager never reports either outcome over this response.
 func (f *FakeManager) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	var post SignalPost
 	raw, _ := io.ReadAll(r.Body)
@@ -711,6 +811,9 @@ func (f *FakeManager) handleSignalInbound(w http.ResponseWriter, r *http.Request
 	post.Rejected = f.rejectSignals != 0
 	f.signalPosts = append(f.signalPosts, post)
 	reject := f.rejectSignals
+	if reject == 0 {
+		f.applyReplyLaneLocked(post)
+	}
 	f.mu.Unlock()
 	if reject != 0 {
 		writeJSON(w, reject, map[string]string{"error": errRejected})
@@ -781,6 +884,10 @@ func (f *FakeManager) SetConversation(name, id string, spec, status map[string]a
 	rec := map[string]any{"name": name, "id": id, "revision": fmt.Sprint(f.convRev),
 		"createdAt": "2026-01-01T00:00:00Z", "deletionRequestedAt": nil, "spec": spec, "status": status}
 	f.convs[name] = rec
+	if f.convsByID == nil {
+		f.convsByID = map[string]string{}
+	}
+	f.convsByID[id] = name
 	body, _ := json.Marshal(rec)
 	frame := []byte(fmt.Sprintf("event: put\nid: %d\ndata: %s\n\n", f.convRev, body))
 	for _, ch := range f.stateWatch {

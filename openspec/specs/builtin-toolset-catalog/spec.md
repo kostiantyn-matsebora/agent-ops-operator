@@ -8,32 +8,66 @@ The chart-shipped `MCPToolset` CRs covering the runtime's built-in tools, split 
 
 ### Requirement: The chart ships built-in tools as risk-split toolsets
 
-The chart SHALL render `MCPToolset` CRs covering the runtime's built-in tools,
-split by risk rather than as one list: observation (`Read`, `Grep`, `Glob`),
-execution (`Bash`), workspace mutation (`Edit`, `Write`), and outbound web
-search (`WebSearch`). Default names SHALL be values-overridable and each
-tool list values-extendable, so adding a built-in the runtime gains needs no
-new CR kind and no chart change. Rendering SHALL be gated on a values flag
-defaulting to on; the toolsets carry no status and no controller, so shipping
-them costs nothing beyond the objects themselves. They are referencable from
-`Pipeline.spec.toolsets` only — AgentProfiles declare no capabilities.
+The chart SHALL render `MCPToolset` CRs covering the runtime's built-in
+tools, split by risk rather than as one list:
 
-These names are RUNTIME-INTERPRETED. The manager passes tool patterns through
-opaquely and holds no definition of what `Read` or `Bash` does; each runtime
-image decides what it can provide. More than one runtime may therefore implement
-this vocabulary, and each SHALL provide what it can and REPORT what it cannot —
-naming an unimplemented tool in the run rather than dropping it silently or
-substituting another. Silence would make a Pipeline look correctly wired while
-its agent cannot do what the binding granted.
+| Risk | Tools |
+|---|---|
+| observation | `Read`, `Grep`, `Glob` |
+| execution | `Bash` |
+| workspace mutation | `Edit`, `Write` |
+| outbound web search | `WebSearch` |
 
-A binding is therefore never rejected for naming a tool some runtime lacks:
-which tools exist is a property of the runtime executing the conversation, and
-it is knowable only there.
+Each toolset wears its own icon, one per default name:
 
-Web search is outbound network egress rather than local filesystem or shell
-access, which is why it is its own category rather than folded into
-observation: a route trusted to read the workspace is not thereby trusted to
-reach the open internet, and the two SHALL remain independently bindable.
+| Toolset | Icon |
+|---|---|
+| `agentops-observe` (observation) | `aops:agentops-observe` |
+| `agentops-shell` (execution) | `aops:terminal` |
+| `agentops-edit` (workspace mutation) | `aops:agentops-edit` |
+| `agentops-websearch` (outbound web search) | `aops:search` |
+
+`agentops-coordinate` is not a risk class and this requirement does not render it. The chart's coordinator and reaper templates bind it, and it wears `aops:tools`.
+
+Default names SHALL be values-overridable and each tool list
+values-extendable. Adding a built-in the runtime gains then needs no new CR
+kind and no chart change. Rendering SHALL be gated on a values flag
+defaulting to on.
+
+The patterns are opaque strings handed to the runtime. `MCPToolset`'s
+wiring still resolves to nothing beyond the objects themselves, so
+shipping one adds no RBAC and no wiring of its own.
+
+`MCPToolset` now carries a status subresource and a reconciler, both added
+by `entity-icons` design D-11. Their one purpose is fetching and tracking
+`spec.icon`, the same way every other icon-bearing kind does.
+
+The status SHALL hold no field about the toolset's own wiring, only the
+icon-fetch outcome. Toolsets are referencable from `Pipeline.spec.toolsets`
+only — AgentProfiles declare no capabilities.
+
+These names are RUNTIME-INTERPRETED. The manager passes tool patterns
+through opaquely and holds no definition of what `Read` or `Bash` does.
+Each runtime image decides what it can provide.
+
+More than one runtime may therefore implement this vocabulary, and each
+SHALL provide what it can and REPORT what it cannot. Naming an
+unimplemented tool in the run matters — dropping it silently or
+substituting another does not.
+
+Silence would make a Pipeline look correctly wired while its agent cannot
+do what the binding granted. A binding is therefore never rejected for
+naming a tool some runtime lacks.
+
+Which tools exist is a property of the runtime executing the
+conversation, and it is knowable only there.
+
+Web search is outbound network egress rather than local filesystem or
+shell access. That is why it is its own category rather than folded into
+observation.
+
+A route trusted to read the workspace is not thereby trusted to reach the
+open internet. The two SHALL remain independently bindable.
 
 #### Scenario: A fresh install exposes the vocabulary
 
@@ -67,6 +101,15 @@ reach the open internet, and the two SHALL remain independently bindable.
 - **THEN** the run states that the tool is unavailable on that runtime
 - **AND** neither the manager nor the Pipeline reports an error, because the
   binding is correct and the gap is the runtime's
+
+#### Scenario: An MCPToolset's icon fetch failure never touches its wiring
+
+- **WHEN** an `MCPToolset`'s `spec.icon` names a reference the manager fails to
+  fetch
+- **THEN** the toolset's status gains an icon-fetch condition naming the
+  failure
+- **AND** every Pipeline referencing it keeps resolving its tool patterns
+  exactly as before
 
 ### Requirement: A route can observe without executing
 Binding only the observation toolset on a Pipeline SHALL yield conversations whose allowlist contains the observation tools and NOT the execution tools. Because a Pipeline's bindings ARE its conversations' capabilities — profiles contribute nothing, and nothing supplies a default — this needs no profile edit and no change of composition mode: a profile serving several routes grants shell on one and withholds it on another purely by what each Pipeline binds. This holds for every route uniformly, including a Pipeline reached by a posted task through a source it claims and one named by a chat command.

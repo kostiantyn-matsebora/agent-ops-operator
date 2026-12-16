@@ -194,7 +194,7 @@ is one, arrives later as an ordinary input.
 **`invoke(agent, task)`.** Starts, or attaches to, a member conversation
 running the named `agents[]` entry with `task` as its first input.
 
-Reports which happened — a live member carrying the same `conversationId` is
+Reports which happened — a live member carrying the same `correlationId` is
 ATTACHED to, never duplicated. Refused when the target is outside
 `agents[]`, when the caller's own `maxAgents` is exhausted, or when it would
 cycle the Coordinator graph (below).
@@ -369,7 +369,9 @@ an image nobody ran is not.
 |---|---|---|
 | `signal.received` | signal-adapter → signal-source | `POST /signal/inbound` accepted |
 | `signal.claimed` | signal-source → pipeline | a Ready Pipeline claims the source |
+| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended; it bypasses the claim, so no `signal.claimed` |
 | `signal.dropped` | signal-source → ∅ | unclaimed source, or the pending backlog is full |
+| `agent.invoked` | coordinator → capability (or nested coordinator) | a Coordinator `invoke` opened a member, so the wiring edge it travelled lights |
 | `conversation.created` | pipeline → conversation | Conversation CR created |
 | `input.queued` | source/channel → conversation | an input was appended |
 | `run.dispatched` | pipeline → runtime | `GET /work` handed a unit out |
@@ -469,6 +471,15 @@ Signals have no single-record route and carry no items: nothing reads one
 signal on its own, or a signal's history. Conversation listings and feed
 events do carry a record's `runs[].inputs[]`.
 
+**A sharing member's record names its workspace owner.** `spec.workspaceOwnerID`
+on a Conversation holds the owner's conversation `ID`, absent for every
+non-sharing conversation.
+
+Housekeeping reads it from `/state/conversations` to keep the owner's
+directory live while any sharing member still runs. Dispatch copies the same
+conversation's `repoContext` onto every work unit it hands the runtime — see
+the runtime contract for that wire shape.
+
 **`GET /state/tasks` reports counts, not identities.** The command bus
 contract has no call to list every current task. It can only read one back
 by UID, watch the feed forward, or list dead letters.
@@ -559,13 +570,19 @@ surface](#the-state-read-surface)'s `/state/tasks/{id}`.
 
 | Endpoint | Status | Gains |
 |---|---|---|
-| `POST /channel/conversations/{name}/reopen` | `202` (unchanged) | `invocationId`, `taskIds` |
-| `POST /channel/conversations/{name}/delete` | `202` (unchanged) | `invocationId`, `taskIds`. Cascades deepest-first, one task per conversation |
-| `POST /channel/conversations/{name}/reset-context` | `202` (was `200`) | `invocationId`, `taskIds` |
-| `POST /channel/inbound` | `202` (unchanged) | `invocationId`, `taskIds` |
+| `POST /command/conversations/{name}/close` | `202` (new) | `invocationId`, `taskIds` |
+| `POST /command/conversations/{name}/reopen` | `202` (unchanged, route moved from `/channel/*`) | `invocationId`, `taskIds` |
+| `POST /command/conversations/{name}/delete` | `202` (unchanged, route moved from `/channel/*`) | `invocationId`, `taskIds`. Cascades deepest-first, one task per conversation |
+| `POST /command/conversations/{name}/reset-context` | `202` (was `200`, route moved from `/channel/*`) | `invocationId`, `taskIds` |
 | `POST /coordinate/close` | `200` (unchanged) | `invocationId`, `taskIds` |
 | `POST /coordinate/escalate` | `200` (unchanged) | `invocationId`, `taskIds` |
 | `POST /signal/inbound` | `202` (was `200`) | `invocationId`, one `taskId` per admitted signal |
+
+**The four `/channel/conversations/*` routes above are retired** (design
+D-f, [the conversation commands contract](#the-conversation-commands-contract)).
+`POST /channel/inbound` is retired too, replaced by `POST /signal/inbound`
+with `kind: chat` and an addressed reply's `conversationId` — see [the HTTP
+API table](#http-api).
 
 **`reset-context` is the one endpoint whose status code changed.** Every
 other row's code was already `202` or `200`. Only the body and the timing of
@@ -579,10 +596,12 @@ HTTP API section](#http-api) below.
 - Its own queue is `in.signal`, not `conv`.
 - Any replica may accept it, since `in.signal` is bus-backed.
 
-A refusal that depends only on a cheap read against the request itself still
-answers immediately: `delete` of a conversation that is not yet `Closed`,
-the self-input check on `/channel/inbound`. Nothing about either can change
-between accept and a later claim.
+A refusal that depends only on a cheap read against the request itself
+still answers immediately: `delete` of a conversation that is not yet
+`Closed`, and the four drop-reason checks on an addressed reply (see [the
+signal adapter contract](contracts/signal-adapter.md)).
+
+Nothing about either can change between accept and a later claim.
 
 A refusal that needs more than that is now deferred into the task.
 `reopen` naming a conversation with a missing profile, and a
@@ -596,7 +615,7 @@ Both now accept instead, and the task later dies. The code —
 closes its whole `causedBy` subtree in one call, not one task per
 descendant.
 
-`delete`, the idle timer's auto-close, a budget-exceeded close and
+`delete`, the idle timer's auto-close and
 `/coordinate/close` each submit one task per live descendant instead.
 Deepest or members first, all on the root conversation's own key.
 
@@ -659,9 +678,13 @@ Both endpoints below are read-only and use the same bearer scheme as
 **`GET /status`** — manager-internal state that exists in no Kubernetes object:
 
 - **Build version** and the leader-election lease holder.
-- **Runtime slots in use** against `MAX_ACTIVE_CONVERSATIONS`, counted from the
-  live POD list — the same definition the admission gate uses, so the two cannot
-  disagree — plus how many conversations are waiting for one.
+- **Runtime slots in use, in two independent pools** — `runtimeSlots` against
+  `MAX_ACTIVE_CONVERSATIONS`, and an additive sibling `members` against
+  `MAX_ACTIVE_MEMBERS`, same `inUse`/`max`/`waiting` shape on both. Each is
+  counted from the live POD list, split by whether the conversation's
+  `causedBy` is set — the same split the admission gate uses, so the two
+  cannot disagree — plus how many conversations of that pool are waiting for
+  a slot.
 - **Per-adapter op queue depth**, split into **queued** (not yet acknowledged)
   and **claimed but uncompleted** (acknowledged and awaiting its report, so an
   adapter is wedged mid-delivery). Those are
@@ -719,8 +742,8 @@ scrape time from the same in-memory state `/status` reports.
 | `agentops_channel_ops_claimed` | gauge | `adapter` |
 | `agentops_channel_op_oldest_queued_age_seconds` | gauge | `adapter` |
 | `agentops_channel_op_oldest_claimed_age_seconds` | gauge | `adapter` |
-| `agentops_runtime_slots_in_use` | gauge | — |
-| `agentops_runtime_slots_max` | gauge | — |
+| `agentops_runtime_slots_in_use` | gauge | `pool` (`conversations`, `members`) |
+| `agentops_runtime_slots_max` | gauge | `pool` (`conversations`, `members`) |
 | `agentops_conversations_inflight` | gauge | `pipeline` |
 | `agentops_cooldowns_active` | gauge | `source` |
 
@@ -735,6 +758,57 @@ scrape time from the same in-memory state `/status` reports.
 - **Nor is a model or a tool name a label.** Both are reported by a runtime
   rather than declared by a CR, so neither is bounded by CR count. They stay in
   the events, and the call metrics key on `target` instead.
+
+## The conversation commands contract
+
+**One named, additive HTTP surface for ending, reopening, deleting,
+resetting context on, and marking read, a conversation by name** —
+`/command/conversations/*`, a package and route prefix inside the manager
+(channel-output-only design D-a/D-b), not a new component.
+
+Reach is the credential alone, never a channel binding. A caller is an
+operator application, not a channel with a thread to prove.
+
+| Route | Status |
+|---|---|
+| `POST /command/conversations/{name}/close` | `202`, accepted |
+| `POST /command/conversations/{name}/reopen` | `202`, accepted |
+| `POST /command/conversations/{name}/delete` | `202`, accepted |
+| `POST /command/conversations/{name}/reset-context` | `202`, accepted |
+| `POST /command/conversations/read` | `200`, per-entry outcomes |
+
+Guarded by its own dedicated bearer token, `COMMAND_TOKEN`.
+
+- **A single flat shared secret**, checked constant-time, the same shape
+  `ADAPTER_TOKEN` and `CONTROL_PLANE_TOKEN` already use.
+- **A distinct credential from every other surface's.** A caller holding
+  one must not reach the others.
+- **An unconfigured token refuses every request with `503`**, never
+  falling open.
+
+**Every single-conversation command requires `actor` in its body**, refused
+`400` when missing or not 1 to 256 printable bytes. `actor` is recorded on
+the task record, the activity event and the log — never written onto the
+`Conversation` itself.
+
+An optional `conversationId` on any single-conversation command is a
+precondition: it must match the conversation's current id, or the call is
+refused `409` naming the reused name. Omitting it skips the check.
+
+**The four single-conversation commands are the same verb a typed `/close`
+or `/reopen` already performs.** Close, reopen, delete (already-`Closed`
+only) and reset-context keep their existing rules in full, reached by a
+new door.
+
+`POST /command/conversations/read` carries the same read-mark semantics
+the retired `/channel/read` carried. `readAt`, `reader` and `rewind` behave
+exactly as before: monotonic, clamped, up to 50 entries a batch, a
+`reader` containing `@` refused as a likely identity rather than an opaque
+key.
+
+**Five routes a channel used to carry these on are retired** (design D-f):
+for one manager release they answer `410` naming their replacement, then
+`404` — see [the HTTP API table](#http-api) below.
 
 ## The control-plane contract
 
@@ -779,6 +853,7 @@ This pattern applies to whatever resident lands here next.
 | `GET/POST/PUT /signal/*` | adapter-facing signal contract (bearer token, see signal adapter contract) |
 | `GET/POST /activity*` | per-hop telemetry (bearer token, see activity contract) |
 | `POST /coordinate/*` | the aops MCP server's verbs and read tools (per-conversation or channel-reader bearer token, see aops MCP server contract) |
+| `POST /command/conversations/*` | close, reopen, delete, reset-context, read marks (dedicated `COMMAND_TOKEN` bearer token, see the conversation commands contract) |
 | `PUT/GET /control-plane/*` | operational-configuration surface (dedicated bearer token, see control-plane contract) |
 | `GET /state/*` | Conversations, Signals, command-bus tasks and dead letters, read-only (`ADAPTER_TOKEN`, an adapter's derived token or `STATE_READ_TOKEN` as bearer, see the state read surface) |
 | `GET /status`, `GET /pipelines/{name}/resolved` | manager introspection (bearer token) |
@@ -822,5 +897,10 @@ its task's consumer runs.
 
 The `conversations` field is withdrawn, and every routing outcome lives on
 the `Signal`. See [Concepts](concepts.md#signal) for the kind and
-[the adapter specification](contracts/signal-adapter.md), version 2.5.0, for
+[the adapter specification](contracts/signal-adapter.md), version 2.7.0, for
 the contract.
+
+**A `chat` signal may instead address an existing conversation**, carrying
+its `conversationId`. That is a reply, not an origination — it bypasses
+every check above and is covered by [the signal adapter
+contract](contracts/signal-adapter.md)'s reply lane.

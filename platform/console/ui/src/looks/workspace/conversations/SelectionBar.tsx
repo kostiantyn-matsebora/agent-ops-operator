@@ -18,12 +18,16 @@ import { CloseBatchDialog, DeleteBatchDialog } from './BatchDialogs'
 const suffix = (n: number) => (n > 0 ? ` (${n})` : '')
 
 export function SelectionBar({
-  items, selected, canWrite, hasReader, onClear, onDone,
+  items, selected, canWrite, canCommand, hasReader, onClear, onDone,
 }: Readonly<{
   /** This page's rows — the only scope a selection ever reaches. */
   items: ConversationSummary[]
   selected: Set<string>
   canWrite: boolean
+  /** Close/delete and the read marks run over the command credential
+   * (channel-output-only task 6.4) — absent, every one of these buttons is
+   * omitted rather than left to fail on click. */
+  canCommand: boolean
   hasReader: boolean
   onClear: () => void
   onDone: () => void
@@ -49,16 +53,18 @@ export function SelectionBar({
   return (
     <div className="wk-selbar" data-testid={TESTID.selectionBar} role="toolbar" aria-label="Selected conversations">
       <strong>{names.length} selected</strong>
-      <button
-        type="button"
-        className="wk-btn"
-        data-testid={TESTID.markRead}
-        disabled={names.length === 0 || markRead.isPending}
-        onClick={() => markRead.mutate({ names }, { onSuccess: onDone })}
-      >
-        Mark read
-      </button>
-      {hasReader && (
+      {canCommand && (
+        <button
+          type="button"
+          className="wk-btn"
+          data-testid={TESTID.markRead}
+          disabled={names.length === 0 || markRead.isPending}
+          onClick={() => markRead.mutate({ names }, { onSuccess: onDone })}
+        >
+          Mark read
+        </button>
+      )}
+      {hasReader && canCommand && (
         <button
           type="button"
           className="wk-btn"
@@ -69,7 +75,7 @@ export function SelectionBar({
           Mark unread
         </button>
       )}
-      {canWrite && (
+      {canWrite && canCommand && (
         <button
           type="button"
           className="wk-btn danger"
@@ -80,7 +86,7 @@ export function SelectionBar({
           {`Close…${suffix(names.length)}`}
         </button>
       )}
-      {canWrite && (
+      {canWrite && canCommand && (
         <button
           type="button"
           className="wk-btn danger"

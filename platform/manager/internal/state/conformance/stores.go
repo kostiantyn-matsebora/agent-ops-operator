@@ -22,6 +22,7 @@ var exercisedStoresFields = map[string]bool{
 	"Receipts":      true,
 	"AdapterState":  true,
 	"Blobs":         true,
+	"Icons":         true,
 }
 
 // RunStores is the suite's one entry point: every backend's own test is this
@@ -65,8 +66,13 @@ func RunStores(t *testing.T, open func() state.Stores) {
 		requireNonNil(t, "Blobs", open().Blobs)
 		RunBlobs(t, func() state.Blobs { return open().Blobs })
 	})
+	t.Run("Icons", func(t *testing.T) {
+		requireNonNil(t, "Icons", open().Icons)
+		RunIconLibrary(t, func() state.IconLibrary { return open().Icons })
+	})
 
 	t.Run("ContractOffersNoMultiRecordAtomicity", func(t *testing.T) { testNoMultiRecordAtomicity(t, open) })
+	t.Run("WorkspaceOwnerIDAndRepoContextRoundTrip", func(t *testing.T) { testWorkspaceOwnerAndRepoContextRoundTrip(t, open) })
 	t.Run("NothingInTheInventoryIsLeftOut", func(t *testing.T) { testNothingLeftOut(t) })
 }
 
@@ -107,7 +113,7 @@ func testNoMultiRecordAtomicity(t *testing.T, open func() state.Stores) {
 	ctx := context.Background()
 	s := open()
 	key := state.Key("crash-between-writes")
-	if _, err := s.Conversations.Create(ctx, key, conversationFixture.New()); err != nil {
+	if _, _, err := s.Conversations.Create(ctx, key, conversationFixture.New()); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 
@@ -132,6 +138,52 @@ func testNoMultiRecordAtomicity(t *testing.T, open func() state.Stores) {
 	}
 	if blob.Payload != owedInput {
 		t.Fatalf("Payload = %q, want %q", blob.Payload, owedInput)
+	}
+}
+
+const workspaceOwnerFixtureID = "owner-conv-uid-1"
+
+// testWorkspaceOwnerAndRepoContextRoundTrip proves WorkspaceOwnerID and
+// RepoContext (member-shared-workspace) round-trip through Create/Get like
+// any other snapshotted field, and that leaving them unset reads back as
+// empty string — "own owner" and "load" are read off absence by the
+// manager, never written as a default here.
+func testWorkspaceOwnerAndRepoContextRoundTrip(t *testing.T, open func() state.Stores) {
+	ctx := context.Background()
+	s := open()
+
+	sharing := conversationFixture.New()
+	sharing.WorkspaceOwnerID = workspaceOwnerFixtureID
+	sharing.RepoContext = "omit"
+	sharingKey := state.Key("workspace-sharing-set")
+	if _, _, err := s.Conversations.Create(ctx, sharingKey, sharing); err != nil {
+		t.Fatalf("Create (set): %v", err)
+	}
+	got, _, err := s.Conversations.Get(ctx, sharingKey)
+	if err != nil {
+		t.Fatalf("Get (set): %v", err)
+	}
+	if got.WorkspaceOwnerID != workspaceOwnerFixtureID {
+		t.Fatalf("WorkspaceOwnerID = %q, want %q", got.WorkspaceOwnerID, workspaceOwnerFixtureID)
+	}
+	if got.RepoContext != "omit" {
+		t.Fatalf("RepoContext = %q, want %q", got.RepoContext, "omit")
+	}
+
+	owning := conversationFixture.New()
+	owningKey := state.Key("workspace-sharing-unset")
+	if _, _, err := s.Conversations.Create(ctx, owningKey, owning); err != nil {
+		t.Fatalf("Create (unset): %v", err)
+	}
+	got, _, err = s.Conversations.Get(ctx, owningKey)
+	if err != nil {
+		t.Fatalf("Get (unset): %v", err)
+	}
+	if got.WorkspaceOwnerID != "" {
+		t.Fatalf("WorkspaceOwnerID = %q, want empty (own owner by absence)", got.WorkspaceOwnerID)
+	}
+	if got.RepoContext != "" {
+		t.Fatalf("RepoContext = %q, want empty (load by absence)", got.RepoContext)
 	}
 }
 

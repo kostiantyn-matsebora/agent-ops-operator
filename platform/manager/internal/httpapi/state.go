@@ -87,15 +87,18 @@ func timeWire(t *time.Time) *metav1.Time {
 func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.ConversationSpec {
 	spec := agentopsv1alpha1.ConversationSpec{
 		EscalationChannelRefs: refs(r.EscalationChannelRefs),
+		TurnLimit:             r.TurnLimit,
 		ChannelRefs:           refs(r.ChannelRefs),
 		ProfileRef:            agentopsv1alpha1.ObjectRef{Name: r.ProfileRef},
 		PipelineRef:           ref(r.PipelineRef),
 		Title:                 r.Title,
-		ConversationID:        r.ConversationID,
+		CorrelationID:         r.CorrelationID,
 		RuntimeRef:            ref(r.RuntimeRef),
 		ServiceAccountName:    r.ServiceAccountName,
 		ContextClaimName:      r.ContextClaimName,
 		WorkspaceClaimName:    r.WorkspaceClaimName,
+		WorkspaceOwnerID:      r.WorkspaceOwnerID,
+		RepoContext:           r.RepoContext,
 	}
 	if r.CoordinatorRef != "" {
 		spec.CoordinatorRef = &agentopsv1alpha1.ObjectRef{Name: r.CoordinatorRef}
@@ -167,6 +170,7 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 	if r.Budget != nil {
 		st.Budget = &agentopsv1alpha1.ConversationBudget{
 			MaxAgents: r.Budget.MaxAgents, MaxTurns: r.Budget.MaxTurns,
+			MaxMemberTurns: r.Budget.MaxMemberTurns, MaxParallelMembers: r.Budget.MaxParallelMembers,
 			Deadline: timeWire(r.Budget.Deadline), AgentsInvoked: r.Budget.AgentsInvoked, Turns: r.Budget.Turns,
 		}
 	}

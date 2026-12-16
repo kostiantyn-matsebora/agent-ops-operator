@@ -91,8 +91,23 @@ func (r Report) String() string {
 	return s
 }
 
-// ReclaimWorkspaces removes <root>/<name> directories with no Conversation of
-// that name.
+// ReclaimWorkspaces removes <root>/<id> directories with no Conversation
+// that carries that ID, OR records it as its workspace owner.
+//
+// A SHARED DIRECTORY STAYS LIVE WHILE ANY MEMBER MOUNTS IT
+// (member-shared-workspace, design D8). An owner's directory is mounted by
+// every conversation that shares it, so deleting the owner's own object
+// must not orphan a sharing member's tree — liveIDs folds both a
+// conversation's own ID and every OwnerID any conversation records into one
+// set, so the membership check below needs no second pass.
+//
+// NAMED FOR THE ID, NOT THE NAME (conversation-identity Decision 1/7): a
+// runtime pod's workspace subPath is the conversation's own backend-minted
+// ID, never its display Name, because a Name can be reused by a later,
+// unrelated conversation after the first is deleted — matching on Name
+// here would let that new conversation's live record protect the OLD
+// conversation's orphaned directory forever, under cover of a name both
+// happen to share. An ID is never reused.
 //
 // THE ORDER IS THE CORRECTNESS ARGUMENT, not a precaution. A workspace
 // directory is created by the kubelet mounting a subPath for a runtime pod, and
@@ -108,7 +123,9 @@ func (r Report) String() string {
 func ReclaimWorkspaces(ctx context.Context, root string, lister Lister, opts Options) (Report, error) {
 	rep := Report{Kind: "workspaces", DryRun: opts.DryRun}
 
-	// T0 — the disk.
+	// T0 — the disk. couldBeConversation's own name validates an object
+	// name, which an ID (NUID, UUID or a kube UID) satisfies too — both
+	// are lowercase alphanumeric plus '-', well inside what it accepts.
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -116,12 +133,7 @@ func ReclaimWorkspaces(ctx context.Context, root string, lister Lister, opts Opt
 		}
 		return rep, fmt.Errorf("scanning %s: %w", root, err)
 	}
-	var dirs []string
-	for _, e := range entries {
-		if e.IsDir() && couldBeConversation(e.Name()) {
-			dirs = append(dirs, e.Name())
-		}
-	}
+	dirs := conversationDirs(entries)
 	rep.Scanned = len(dirs)
 	if len(dirs) == 0 {
 		return rep, nil
@@ -133,14 +145,11 @@ func ReclaimWorkspaces(ctx context.Context, root string, lister Lister, opts Opt
 	if err != nil {
 		return rep, fmt.Errorf("listing conversations: %w", err)
 	}
-	live := make(map[string]bool, len(convs))
-	for _, c := range convs {
-		live[c.Name] = true
-	}
+	live := liveIDs(convs)
 
 	sort.Strings(dirs) // deterministic, so a bounded run makes progress in order
-	for _, name := range dirs {
-		if live[name] {
+	for _, id := range dirs {
+		if live[id] {
 			rep.Retained++
 			continue
 		}
@@ -148,15 +157,45 @@ func ReclaimWorkspaces(ctx context.Context, root string, lister Lister, opts Opt
 			rep.Skipped++
 			continue
 		}
-		path := filepath.Join(root, name)
+		path := filepath.Join(root, id)
 		if !opts.DryRun {
 			if err := os.RemoveAll(path); err != nil {
 				return rep, fmt.Errorf("removing %s: %w", path, err)
 			}
 		}
-		rep.Removed = append(rep.Removed, name)
+		rep.Removed = append(rep.Removed, id)
 	}
 	return rep, nil
+}
+
+// conversationDirs keeps the directory entries whose name could be a
+// conversation ID.
+func conversationDirs(entries []os.DirEntry) []string {
+	var dirs []string
+	for _, e := range entries {
+		if e.IsDir() && couldBeConversation(e.Name()) {
+			dirs = append(dirs, e.Name())
+		}
+	}
+	return dirs
+}
+
+// liveIDs is the set of directory IDs kept alive by the listing: a
+// conversation's own ID (it owns that directory), and every OwnerID a
+// conversation records (member-shared-workspace, design D8 — a sharing
+// member keeps its owner's directory alive, even an owner deleted out from
+// under it, for as long as any such member exists, in any phase).
+func liveIDs(convs []Conversation) map[string]bool {
+	live := make(map[string]bool, len(convs))
+	for _, c := range convs {
+		if c.ID != "" {
+			live[c.ID] = true
+		}
+		if c.OwnerID != "" {
+			live[c.OwnerID] = true
+		}
+	}
+	return live
 }
 
 // ReclaimSessions removes transcript files whose session id no longer appears
@@ -192,20 +231,36 @@ func ReclaimSessions(ctx context.Context, root string, lister Lister, opts Optio
 		size    int64
 	}
 	var files []file
+	collect := func(prefix string, list []os.DirEntry) {
+		for _, e := range list {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+				continue
+			}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			files = append(files, file{
+				name:    prefix + e.Name(),
+				session: strings.TrimSuffix(e.Name(), ".jsonl"),
+				modTime: info.ModTime(),
+				size:    info.Size(),
+			})
+		}
+	}
+	collect("", entries)
+	// The transcript directory is keyed by the agent's working directory:
+	// -workspace for one repository, -workspace-<name> when a workingDir
+	// selects one of several. Scan every such sibling under the projects root.
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), "-workspace") {
 			continue
 		}
-		info, err := e.Info()
+		sub, err := os.ReadDir(filepath.Join(root, e.Name()))
 		if err != nil {
 			continue
 		}
-		files = append(files, file{
-			name:    e.Name(),
-			session: strings.TrimSuffix(e.Name(), ".jsonl"),
-			modTime: info.ModTime(),
-			size:    info.Size(),
-		})
+		collect(e.Name()+"/", sub)
 	}
 	rep.Scanned = len(files)
 	if len(files) == 0 {

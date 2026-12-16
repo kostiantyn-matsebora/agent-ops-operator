@@ -34,7 +34,7 @@ const (
 func oneShot(kind string) bool { return kind == kindChat || kind == kindTask }
 
 // routeOneClaimant attempts one claimant's own routing workflow for sig:
-// reuse an open conversation it already originated whose conversationId
+// reuse an open conversation it already originated whose correlationId
 // equals the signal's initiationId, or create one, then append the message.
 // Returns waiting=true when the create was refused because the pending
 // backlog is full — the caller leaves that claimant Routing (design D-13).
@@ -82,12 +82,12 @@ func messageOf(sig *state.SignalRecord) (text string, addressed bool) {
 }
 
 // findReusableConversation returns the OPEN conversation, originated by this
-// claimant, whose conversationId equals initiationID — pure equality, served
-// by the store's conversationId index. The store reads its source of truth
+// claimant, whose correlationId equals initiationID — pure equality, served
+// by the store's correlationId index. The store reads its source of truth
 // directly (never a cache): a pass repeated after a crash between create and
 // the status write must find the conversation it just made.
 func findReusableConversation(ctx context.Context, conversations state.Collection[state.ConversationRecord], claimant chat.Claimant, initiationID string) (*state.ConversationRecord, error) {
-	list, err := conversations.List(ctx, state.ByConversationID, initiationID)
+	list, err := conversations.List(ctx, state.ByCorrelationID, initiationID)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +188,7 @@ func wordsForSignal(sourceName, title string) string {
 }
 
 // createConversation opens a new conversation adopting sig's initiationId
-// as its own conversationId, resolving the claimant's capability and
+// as its own correlationId, resolving the claimant's capability and
 // execution wiring ONCE. Returns nil, nil only when the backlog is full is
 // checked by the caller — this function is never asked to create while
 // full.
@@ -201,6 +201,12 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 		return nil, fmt.Errorf("%s: resolve capability: %w", claimant.GetName(), err)
 	}
 	snap := runtimepod.SnapshotFor(ctx, deps.Reader, deps.Namespace, claimant.GetName(), capability, deps.Runtime)
+	// The repository list, agent file and working directory are resolved and
+	// snapshotted ONCE, here, like every other field SnapshotFor returns
+	// (multi-repo-workspace design D2) — every later pod build reads this
+	// Conversation's own copy, never the Pipeline/Coordinator's capability or
+	// its profile again.
+	repos := dispatch.ResolveRepositories(ctx, deps.Reader, deps.Namespace, capability)
 	conv := &state.ConversationRecord{
 		ProfileRef:         capability.ProfileName(),
 		ChannelRefs:        append([]state.Ref{}, claimant.BoundChannelRefs()...),
@@ -210,13 +216,17 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 		ServiceAccountName: snap.ServiceAccountName,
 		ContextClaimName:   snap.ContextClaimName,
 		WorkspaceClaimName: snap.WorkspaceClaimName,
+		Repositories:       dispatch.RepositoriesOf(repos.Repositories),
+		AgentFile:          dispatch.AgentFileOf(repos.AgentFile),
+		WorkingDir:         repos.WorkingDir,
+		TurnLimit:          capability.MaxTurnsPerRun,
 		Signal: &state.SignalProvenance{
 			SourceRef: sourceName,
 			Labels:    sig.Labels,
 			Severity:  sig.Severity,
 		},
-		Title:          title,
-		ConversationID: sig.InitiationID,
+		Title:         title,
+		CorrelationID: sig.InitiationID,
 	}
 	// An addressed conversation binds the addressing channel too, so the
 	// answer comes back to where the person is looking.
@@ -361,6 +371,11 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 			ReceivedAt: time.Now(),
 		})
 		queued = true
+		// The initial signal and every recurrence are root inputs: each opens a
+		// fresh budget window.
+		if rec.Budget != nil {
+			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+		}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("append input to %s: %w", conv.Name, err)

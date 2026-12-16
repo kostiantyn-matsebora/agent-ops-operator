@@ -1,6 +1,8 @@
-// Package runtimepod builds the per-conversation runtime pod from an
-// AgentProfile: repository checkout config, compiled MCP, credentials via
-// valueFrom (the manager never touches secret material).
+// Package runtimepod builds the per-conversation runtime pod from a
+// Conversation's own snapshot (execution identity, persistence claims, the
+// resolved repository list — multi-repo-workspace design D2) plus its
+// AgentProfile (env, resources), compiled MCP, credentials via valueFrom
+// (the manager never touches secret material).
 package runtimepod
 
 import (
@@ -37,6 +39,10 @@ const (
 	LabelApp          = "app.kubernetes.io/name"
 	LabelAppValue     = "agentops-runtime"
 	LabelConversation = "agentops.dev/conversation"
+	// LabelConversationID carries the conversation's ID, not its Name — a pod
+	// of a reused name must still resolve to the conversation that created it
+	// (design Decision 7, conversation-identity).
+	LabelConversationID = "agentops.dev/conversation-id"
 )
 
 // Config is the resolved worker configuration (from a AgentRuntime CR merged
@@ -75,6 +81,17 @@ type Config struct {
 	// neither, so keeping them apart keeps the privileged surface small.
 	// Empty falls back to EgressProxyImage.
 	EgressInitImage string
+	// WorkspaceSyncImage is the init container that populates /workspace from
+	// a conversation's own snapshotted repository list before the agent
+	// starts (multi-repo-workspace design D4). Release-wide like the
+	// manager's own image: it implements a contract, not a backend choice.
+	// A real install always sets this alongside upgrading the manager
+	// (design's own "Chart and manager rollout skew" risk calls a
+	// half-upgraded install unsupported) — empty is treated the same
+	// defensive way ContextSyncImage/EgressProxyImage's absence is: today's
+	// pod, with no init container, rather than one the API server refuses
+	// for an empty container image.
+	WorkspaceSyncImage string
 	// ContextLiveSizeLimit bounds the pod-local live context.
 	//
 	// In sidecar mode the WHOLE context tree is ephemeral — caches and tool state
@@ -343,18 +360,36 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		agentControlURL = "http://127.0.0.1:" + itoa(contextSyncPort)
 	}
 
+	// The repositories this conversation checks out are its OWN snapshot
+	// (multi-repo-workspace design D2), never the profile read live above —
+	// an edit to the profile after creation must change nothing a rebuilt
+	// pod does. Cloning is no longer this container's business at all: the
+	// workspace-sync init container built below populates /workspace from
+	// exactly this snapshot, and the agent container is told only the fixed
+	// mount point and, when one was resolved, the directory to start in —
+	// never a URL, a ref or a credential (design D4/D5/D7). A conversation
+	// with no repositories still gets WORKSPACE, pointing at an empty
+	// directory, exactly as "no checkout" already did.
 	env := []corev1.EnvVar{
 		{Name: "ROLE", Value: "worker"},
-		{Name: "CONVO_ID", Value: conv.Name},
+		{Name: "CONVO_ID", Value: conv.ID},
 		{Name: "CONTROL_URL", Value: agentControlURL},
-		{Name: "REPO_URL", Value: profile.Spec.Repository.URL},
-		{Name: "REPO_REF", Value: profile.Spec.Repository.Ref},
+		// ALWAYS set, including the zero-repository case, so a runtime's
+		// bootstrap code never has to branch on whether it is present
+		// (design D7).
+		{Name: "WORKSPACE", Value: workspaceMountPath},
 		{Name: "RUNTIME_IDLE_TTL_M", Value: itoa(cfg.IdleTTLMinutes)},
 		{Name: "HOME", Value: contextLiveMount},
 		{Name: "MCP_CONFIG", Value: "/etc/agentops/mcp.json"},
 		{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{
 			FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.name"},
 		}},
+	}
+	// CONDITIONAL: a resolved workingDir only exists with two or more
+	// repositories (design D7). Absent means the runtime starts in
+	// WORKSPACE itself.
+	if conv.WorkingDir != "" {
+		env = append(env, corev1.EnvVar{Name: "START_DIR", Value: workspaceMountPath + "/" + conv.WorkingDir})
 	}
 
 	// AOPS_MCP_TOKEN (design D-F, widened by coordinator-owner-reach's design
@@ -368,33 +403,41 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	// exists for) falls back to resolved.ActingCoordinator, resolved by
 	// ResolveFor walking causedBy to the uncaused root. Same token format
 	// either way: `coordinator:<name>:<conversation>`, no new context.
-	coordinatorName := resolved.ActingCoordinator
-	if conv.CoordinatorRef != "" {
-		coordinatorName = conv.CoordinatorRef
-	}
-	if coordinatorName != "" {
-		if _, bound := mcp.Endpoints[aopsMCPServerKey]; bound {
-			env = append(env, corev1.EnvVar{
-				Name:  "AOPS_MCP_TOKEN",
-				Value: DeriveCoordinatorToken(masterToken, coordinatorName, conv.Name),
-			})
-		}
-	}
+	env = appendAopsToken(env, conv, mcp, resolved, masterToken)
 
-	// workspace: the repository checkout, on a claim or ephemeral.
+	// workspace: the repository checkout, on a claim or ephemeral, mounted
+	// at /workspace with NO migration (design D10) — every context stored
+	// under the old /data/workspace path is stranded by the move, and an
+	// operator upgrading deletes conversations first, as the chart's major
+	// version and changelog say.
 	//
-	// /data/workspace: Claude sessions are keyed by cwd — this matches the
-	// pre-operator claude-runner path so existing sessions resume seamlessly, and
-	// it is why the claim is mounted with a subPath rather than at a per-
-	// conversation path. The subPath is the conversation name, so concurrent
-	// runtime pods sharing one claim cannot observe each other's tree.
+	// The claim is mounted with a subPath rather than at a per-conversation
+	// path so that one claim serves every conversation. The subPath is the
+	// conversation's ID, not its Name: a name is unique only among LIVE
+	// conversations, so a recreated name would otherwise mount the previous
+	// conversation's tree (design Decision 1, conversation-identity). The
+	// ID is new for every life of a name, which is what actually isolates
+	// concurrent and successive runtime pods.
 	var volumes []corev1.Volume
-	workspaceMount := corev1.VolumeMount{Name: "workspace", MountPath: "/data/workspace"}
+	workspaceMount := corev1.VolumeMount{Name: "workspace", MountPath: workspaceMountPath}
 	if cfg.WorkspacePVC != "" {
 		volumes = append(volumes, corev1.Volume{Name: "workspace", VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.WorkspacePVC},
 		}})
-		workspaceMount.SubPath = conv.Name
+		// subPath names WHOSE tree this mount reaches, so a sharing member
+		// (member-shared-workspace design D2/D3) mounts the OWNER's subPath
+		// instead of its own — the whole point of sharing is landing on the
+		// same directory the owner already populated. WorkspaceOwnerID is
+		// resolved ONCE, at creation (chat.createMember), exactly like
+		// WorkspaceClaimName itself; it is never re-resolved here, so a later
+		// edit to the causedBy chain cannot re-wire a running member onto a
+		// different tree. Empty — every conversation that owns its own
+		// workspace, which includes every conversation that predates this
+		// field — keeps today's behaviour: its own ID.
+		workspaceMount.SubPath = conv.ID
+		if conv.WorkspaceOwnerID != "" {
+			workspaceMount.SubPath = conv.WorkspaceOwnerID
+		}
 	} else {
 		volumes = append(volumes, corev1.Volume{Name: "workspace",
 			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
@@ -405,18 +448,18 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	// or ephemeral when no claim is configured at all. It is mounted at
 	// /data/context, named for what it HOLDS, and $HOME is pointed at it.
 	//
-	// NOTHING INSIDE THE VOLUME MOVED WITH THE PATH. A claim's contents appear
-	// AT the mount path, and the stored transcript directory is named for the
-	// WORKING directory (`-data-workspace`), not for $HOME. /data/workspace is
-	// the load-bearing path and it does not move.
+	// NOTHING INSIDE THE CONTEXT VOLUME MOVED. A claim's contents appear AT
+	// the mount path, and $HOME stays /data/context regardless of where the
+	// workspace checkout lives — the two are independent volumes.
 	volumes = append(volumes, contextVolumes(cfg, sidecar)...)
 	mounts = append(mounts, corev1.VolumeMount{Name: "context", MountPath: contextLiveMount})
 
-	// repository auth
-	authVolumes, authMounts, authEnv := repoAuthParts(profile.Spec.Repository.Auth)
-	volumes = append(volumes, authVolumes...)
-	mounts = append(mounts, authMounts...)
-	env = append(env, authEnv...)
+	// NO repository auth reaches this container, or any container but
+	// workspace-sync's own below (design D5) — removed along with
+	// REPO_URL/REPO_REF/GIT_* rather than carried forward for a single
+	// repository, since a credential one `env` away from an agent that can
+	// run arbitrary commands is exactly the boundary this change exists to
+	// close.
 
 	// MCP: rendered ConfigMap (profile- or conversation-keyed) or raw ref
 	switch {
@@ -443,6 +486,31 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	uid := runtimeUID
 	var initContainers []corev1.Container
 	var gracePeriod *int64
+	// WORKSPACE-SYNC FIRST: nothing else in this pod depends on the
+	// checkout, but the agent's very first read of /workspace must see it
+	// complete, so there is no reason to run it anywhere but first. Added
+	// only when the snapshot resolved at least one repository — a
+	// conversation with none gets no init container at all (spec's own "no
+	// list, no init container" scenario).
+	//
+	// ALSO gated on an image being configured, same defensive posture as
+	// EgressProxyImage/ContextSyncImage below: a real install ships the
+	// image and the manager together (design's own "rollout skew" risk
+	// calls a half-upgraded install unsupported), but an unconfigured image
+	// must build TODAY'S pod rather than one the API server refuses outright
+	// for an empty container image.
+	//
+	// A SHARING MEMBER gets none of this regardless of what its own
+	// capability's repositories would otherwise have produced
+	// (member-shared-workspace design D4): the owner has already run at
+	// least one unit, so its tree is populated before any member exists, and
+	// re-running the clone here would either touch a tree D6
+	// (multi-repo-workspace) says is never touched again, or — worse — pull
+	// in a different repository list and a different credential than the
+	// tree the member is about to mount.
+	if len(conv.Repositories) > 0 && cfg.WorkspaceSyncImage != "" && conv.WorkspaceOwnerID == "" {
+		initContainers = append(initContainers, workspaceSyncContainer(conv, cfg, workspaceMount))
+	}
 	// ORDER MATTERS and is the fail-closed property: the redirect is installed
 	// by an ordinary init container that RUNS TO COMPLETION, so it is in place
 	// before any long-running container exists. Until the proxy answers, the
@@ -473,8 +541,9 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		ObjectMeta: metav1.ObjectMeta{
 			Name: PodName(conv.Name),
 			Labels: map[string]string{
-				LabelApp:          LabelAppValue,
-				LabelConversation: conv.Name,
+				LabelApp:            LabelAppValue,
+				LabelConversation:   conv.Name,
+				LabelConversationID: conv.ID,
 			},
 		},
 		Spec: corev1.PodSpec{
@@ -505,6 +574,26 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		hardenAgentContainer(&pod.Spec.Containers[0])
 	}
 	return pod
+}
+
+// appendAopsToken adds AOPS_MCP_TOKEN when the conversation acts for a
+// Coordinator and its wiring bound the aops MCP server.
+func appendAopsToken(env []corev1.EnvVar, conv *state.ConversationRecord, mcp mcpcompile.Result,
+	resolved Resolved, masterToken string) []corev1.EnvVar {
+	coordinatorName := resolved.ActingCoordinator
+	if conv.CoordinatorRef != "" {
+		coordinatorName = conv.CoordinatorRef
+	}
+	if coordinatorName == "" {
+		return env
+	}
+	if _, bound := mcp.Endpoints[aopsMCPServerKey]; !bound {
+		return env
+	}
+	return append(env, corev1.EnvVar{
+		Name:  "AOPS_MCP_TOKEN",
+		Value: DeriveCoordinatorToken(masterToken, coordinatorName, conv.Name),
+	})
 }
 
 // podResources is the worker's resources: the built-in default, overridden by
@@ -551,33 +640,6 @@ func contextVolumes(cfg Config, sidecar bool) []corev1.Volume {
 	default:
 		return []corev1.Volume{{Name: "context", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
 	}
-}
-
-// repoAuthParts is the volume, mounts and environment the repository's auth
-// declaration adds. Nothing for no auth.
-func repoAuthParts(a *agentopsv1alpha1.RepoAuth) ([]corev1.Volume, []corev1.VolumeMount, []corev1.EnvVar) {
-	if a == nil {
-		return nil, nil, nil
-	}
-	switch a.Type {
-	case agentopsv1alpha1.RepoAuthSSH:
-		mode := int32(0o400)
-		return []corev1.Volume{{Name: "repo-auth", VolumeSource: corev1.VolumeSource{
-				Secret: &corev1.SecretVolumeSource{SecretName: a.SecretRef.Name, DefaultMode: &mode},
-			}}},
-			[]corev1.VolumeMount{{Name: "repo-auth", MountPath: "/repo-auth", ReadOnly: true}},
-			[]corev1.EnvVar{{Name: "GIT_AUTH_TYPE", Value: "ssh"}, {Name: "GIT_SSH_KEY", Value: "/repo-auth/sshKey"}}
-	case agentopsv1alpha1.RepoAuthHTTPS:
-		return nil, nil, []corev1.EnvVar{
-			{Name: "GIT_AUTH_TYPE", Value: "https"},
-			{Name: "GIT_TOKEN", ValueFrom: &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{Name: a.SecretRef.Name}, Key: "token",
-				},
-			}},
-		}
-	}
-	return nil, nil, nil
 }
 
 func itoa(i int) string {

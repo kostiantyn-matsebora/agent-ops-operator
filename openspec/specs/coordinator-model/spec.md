@@ -18,6 +18,10 @@ other object of any kind.
   is set to name that invoked Coordinator.
 - `description` SHALL be required and non-empty, on the entry rather than the
   target, so two Coordinators may describe one differently.
+- An entry MAY carry `workspace` (`own` or `shared`, default `own`) and
+  `repoContext` (`load` or `omit`, default `load`). Both are properties of the
+  entry, so two Coordinators may invoke one capability differently. Their
+  behaviour is specified by `member-workspace-sharing` and `member-repo-context`.
 
 #### Scenario: An entry without a description is refused
 - **WHEN** an `agents[]` entry omits `description`
@@ -35,11 +39,27 @@ other object of any kind.
 - **WHEN** the coordinating agent asks to invoke an AgentCapability or Coordinator its own Coordinator does not list
 - **THEN** the request is refused naming the Coordinator, and no conversation is created
 
+#### Scenario: An entry omits the checkout's context
+- **WHEN** an `agents[]` entry declares `repoContext: omit` and the checkout holds a `CLAUDE.md` and skills
+- **THEN** that entry's members run without them, and another Coordinator listing the same capability without the field still loads them
+
+#### Scenario: The two new fields default to today's behaviour
+- **WHEN** an entry omits `workspace` and `repoContext`
+- **THEN** its members own their workspace directory and load the checkout's context
+
+#### Scenario: Two Coordinators invoke one capability differently
+- **WHEN** Coordinator A lists capability `dev` with `workspace: shared` and Coordinator B lists it with no `workspace`
+- **THEN** members opened through A share their owner's tree and members opened through B own theirs
+
 ### Requirement: Readiness names every member that is not
 
 `Ready` SHALL be False, naming each of them, when any listed `capabilityRef` or
 `coordinatorRef` does not resolve, or resolves to an object whose own `Ready`
 is False. A Coordinator that is not Ready SHALL claim nothing.
+
+`Ready` SHALL also be False, naming the entry, when an entry declares
+`workspace: shared` and the workspace claim the Coordinator's own root would
+resolve is absent, because an ephemeral workspace cannot be shared.
 
 Resolution SHALL track the Coordinators already visited on the current path
 and detect a STATIC `coordinatorRef` cycle — one reachable with no
@@ -57,6 +77,14 @@ live conversation's `causedBy` chain instead of the static ref graph.
 #### Scenario: Two Coordinators list each other
 - **WHEN** Coordinator A's `agents[]` names a `coordinatorRef` to B, and B's own `agents[]` names one back to A
 - **THEN** both A and B are `Ready=False` naming the cycle, and neither claims anything
+
+#### Scenario: A shared entry with no workspace claim
+- **WHEN** an entry declares `workspace: shared` and the Coordinator's root would resolve no workspace claim
+- **THEN** `Ready` is False with the entry's name in its message, and its sources are not routed to it
+
+#### Scenario: A shared entry with a claim
+- **WHEN** an entry declares `workspace: shared` and the Coordinator's root resolves a workspace claim
+- **THEN** `Ready` is not affected by the entry
 
 ### Requirement: Limits and escalation channels are snapshotted onto the conversation opened
 

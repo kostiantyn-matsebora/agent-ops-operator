@@ -113,6 +113,18 @@ def arrow(x1, y1, x2, y2, p, tone="borderStrong", dashed=False):
             f'stroke-width="1.6" fill="none" marker-end="url(#ar-{tone})"{dash}/>')
 
 
+def bent_arrow(points, p, tone="borderStrong", dashed=False):
+    """A crossing whose straight line would draw over a node in between.
+
+    Same stroke and end marker as `arrow()`, a polyline instead of one
+    segment, so a route can detour around a node rather than through it.
+    """
+    dash = ' stroke-dasharray="5 4"' if dashed else ""
+    d = " ".join(f"{'M' if i == 0 else 'L'}{x},{y}" for i, (x, y) in enumerate(points))
+    return (f'<path d="{d}" stroke="{p[tone]}" '
+            f'stroke-width="1.6" fill="none" marker-end="url(#ar-{tone})"{dash}/>')
+
+
 def render(p):
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
          f'width="{W}" height="{H}" role="img">']
@@ -127,6 +139,7 @@ def render(p):
     # Outside the cluster entirely.
     s.append(node(20, 14, 250, "the model provider", "an external API", p))
     s.append(node(282, 14, 300, "chat and signal transports", "outside your control", p))
+    s.append(node(594, 14, 150, "an icon host", "opt-in, SSRF-safe", p))
 
     # The cluster, and a neighbour workload inside it. The neighbour is on the
     # picture because crossing 1 is about what ANY pod can reach.
@@ -182,6 +195,16 @@ def render(p):
 
     s.append(arrow(516, 124, 282, 124, p, tone="brand"))     # 7 neighbour -> state servers
     s.append(badge(399, 124, 7, p, tone="brand"))
+
+    # 8 manager -> icon host. A straight line would draw over "any other
+    # pod" (x 520-734, y 100-148), so this detours right of it (x 740, clear
+    # of its right edge at 734 and of the cluster boundary at 748) and
+    # crosses back above it, in the gap between the node's top (100) and the
+    # icon host's bottom (62) — where the badge sits too.
+    s.append(bent_arrow(
+        [(700, 190), (700, 150), (740, 150), (740, 70), (669, 70), (669, 62)],
+        p, tone="brand"))
+    s.append(badge(705, 76, 8, p, tone="brand"))
 
     s.append(text(20, H - 16,
                   "Green crossings carry a control. Red carries none.",

@@ -33,7 +33,6 @@ function freshRuntime(env) {
   process.env.PI_PROVIDER = 'fake';
   process.env.PI_PROVIDER_API = 'openai-completions';
   process.env.PI_BASE_URL = '';
-  process.env.REPO_URL = '';
   process.env.RUNTIME_IDLE_TTL_M = '10';
   delete process.env.PI_CODE_ENABLED; // on by default; a test that wants it off says so
   for (const [k, v] of Object.entries(env)) process.env[k] = v;
@@ -410,5 +409,26 @@ test('a correctly registered MCP tool call is GRANTED by the permission hook, no
     assert.deepStrictEqual(denials, [], 'a registered MCP tool must never be denied by the hook that only ever checked built-ins');
     assert.strictEqual(out.status, 'succeeded', `the run must succeed, not fail with a denied-tool-call message: ${out.result}`);
     assert.match(out.result, /the fixture answered/, 'the run reaches the reply that follows the tool call');
+  });
+});
+
+// ---- the manager's turn limit, against a real session ----------------------------
+
+test('a run still calling tools at its turnLimit stops there and reports failed', async () => {
+  // The fake answers EVERY request with a tool call, so the session would loop
+  // until the run timeout. Only the limit can end it.
+  await withProvider({ reply: 'never reached', toolCall: { name: 'read', args: { path: 'x.txt' } } }, async ({ port, requests }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    fs.mkdirSync(ws, { recursive: true });
+    fs.writeFileSync(path.join(ws, 'x.txt'), 'content');
+    const rt = freshRuntime({ HOME: home, WORKSPACE: ws, PI_MODEL: 'fake-model', PI_BASE_URL: `http://127.0.0.1:${port}/v1` });
+
+    const out = await rt.runPi({ runId: 'r-limit', promptText: 'keep reading', allowedTools: 'Read', toolsMode: 'merge', turnLimit: 3 });
+    assert.strictEqual(out.status, 'failed');
+    assert.strictEqual(out.exitCode, 1);
+    assert.match(out.result, /Stopped at the limit of 3 turns for one task/);
+    // The abort settles asynchronously, so one more request may already be in flight.
+    assert.ok(requests.length <= 4, `the model must not be asked past the limit, was asked ${requests.length} times`);
   });
 });

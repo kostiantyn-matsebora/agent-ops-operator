@@ -6,9 +6,9 @@ import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table'
 import { Link } from 'react-router-dom'
 import { Empty, ErrorState, Loading } from '../components/States'
 import { Crumbs } from '../components/Crumbs'
-import { STUCK, queueAge, useQueuesPage } from '../../../model/queues'
+import { STUCK, queueAge, useQueuesPage, workQueueTitle } from '../../../model/queues'
 import { PlainText } from '../components/Text'
-import { PipelineName } from '../components/PipelineName'
+import { EntityIcon, EntityName } from '../components/Entity'
 import type { StuckReason } from '../../../api/types'
 
 // The view that separates "queued" from "stalled".
@@ -57,10 +57,7 @@ export function QueuesPage() {
           <Grid hasGutter>
             <GridItem md={6}>
               <Card>
-                <CardTitle>
-                  Work queue — {data.capacity.inUse}/{data.capacity.max} slots,{' '}
-                  {data.capacity.waiting} waiting
-                </CardTitle>
+                <CardTitle>{workQueueTitle(data)}</CardTitle>
                 <CardBody>
                   {data.work.length === 0 ? (
                     <Empty title="Nothing is waiting">
@@ -81,13 +78,24 @@ export function QueuesPage() {
                         {data.work.map((row) => (
                           <Tr key={row.conversation}>
                             <Td dataLabel="Conversation">
-                              <Link to={`/conversations/${row.conversation}`}>
-                                <PlainText>{row.title || row.conversation}</PlainText>
-                              </Link>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                                <EntityIcon
+                                  kind="conversation"
+                                  name={row.conversation}
+                                  originator={row.pipeline ? { kind: 'pipeline', name: row.pipeline } : undefined}
+                                />
+                                <Link to={`/conversations/${row.conversation}`}>
+                                  <PlainText>{row.title || row.conversation}</PlainText>
+                                </Link>
+                              </span>
                               {row.pipeline && (
                                 <div>
                                   <small>
-                                    <PipelineName name={row.pipeline} />
+                                    {/* A Coordinator-rooted conversation has no
+                                        destination here at all — `WorkRow`
+                                        carries only `pipeline` (console gap,
+                                        out of this change's lane). */}
+                                    <EntityName kind="pipeline" name={row.pipeline} />
                                   </small>
                                 </div>
                               )}
@@ -135,7 +143,7 @@ export function QueuesPage() {
                           <Tr key={row.adapter}>
                             <Td dataLabel="Adapter">
                               <Link to={`/config/channeladapters/${row.adapter}`}>
-                                <PlainText>{row.adapter}</PlainText>
+                                <EntityName kind="channeladapters" name={row.adapter} />
                               </Link>
                             </Td>
                             <Td dataLabel="Queued">{row.queued}</Td>
@@ -195,7 +203,7 @@ export function QueuesPage() {
                       <Tr key={c.source}>
                         <Td dataLabel="Source">
                           <Link to={`/config/signalsources/${c.source}`}>
-                            <PlainText>{c.source}</PlainText>
+                            <EntityName kind="signalsources" name={c.source} />
                           </Link>
                         </Td>
                         <Td dataLabel="Suppressed">{c.suppressed}</Td>

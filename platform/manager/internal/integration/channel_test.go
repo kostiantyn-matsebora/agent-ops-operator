@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -38,36 +39,59 @@ func mkChannel(t *testing.T, name, typ string) {
 	}
 }
 
+// adapterHTTPReq is adapterReqCtx/rawAdapterReqCtx's argument bundle (revive's
+// argument-limit), the method/path/body/token a call needs beside its context
+// and server.
+type adapterHTTPReq struct {
+	Method string
+	Path   string
+	Body   any
+	Token  string
+}
+
 // adapterReq is one HTTP call as an adapter makes it. A GET /channel/ops that
 // returns an op is followed by its acknowledgement, so the suite's many "take the
 // next op, then report it" flows keep reading as a claim: the adapter's two
 // steps (design D-17). rawAdapterReq is the call alone, for a test about what a
 // read does by itself.
 func adapterReq(srv *httpapi.Server, method, path string, body any, token string) *httptest.ResponseRecorder {
-	rec := rawAdapterReq(srv, method, path, body, token)
-	if method == "GET" && strings.HasPrefix(path, "/channel/ops?") && rec.Code == 200 {
+	return adapterReqCtx(context.Background(), srv, adapterHTTPReq{Method: method, Path: path, Body: body, Token: token})
+}
+
+// adapterReqCtx is adapterReq, over a caller-supplied context — for the rare
+// test helper that already holds one (contextcheck), rather than every one
+// of adapterReq's many callers threading a context they have no use for.
+func adapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq) *httptest.ResponseRecorder {
+	rec := rawAdapterReqCtx(ctx, srv, req)
+	if req.Method == http.MethodGet && strings.HasPrefix(req.Path, "/channel/ops?") && rec.Code == 200 {
 		var op struct {
 			ID string `json:"id"`
 		}
 		adapter := ""
-		if u, err := url.Parse(path); err == nil {
+		if u, err := url.Parse(req.Path); err == nil {
 			adapter = u.Query().Get("adapter")
 		}
 		if json.Unmarshal(rec.Body.Bytes(), &op) == nil && op.ID != "" && adapter != "" {
-			rawAdapterReq(srv, "POST", "/channel/ops/"+url.PathEscape(op.ID)+"/ack?adapter="+url.QueryEscape(adapter), nil, token)
+			rawAdapterReqCtx(ctx, srv, adapterHTTPReq{
+				Method: http.MethodPost, Path: "/channel/ops/" + url.PathEscape(op.ID) + "/ack?adapter=" + url.QueryEscape(adapter), Token: req.Token,
+			})
 		}
 	}
 	return rec
 }
 
 func rawAdapterReq(srv *httpapi.Server, method, path string, body any, token string) *httptest.ResponseRecorder {
+	return rawAdapterReqCtx(context.Background(), srv, adapterHTTPReq{Method: method, Path: path, Body: body, Token: token})
+}
+
+func rawAdapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq) *httptest.ResponseRecorder {
 	var buf bytes.Buffer
-	if body != nil {
-		_ = json.NewEncoder(&buf).Encode(body)
+	if req.Body != nil {
+		_ = json.NewEncoder(&buf).Encode(req.Body)
 	}
-	req := httptest.NewRequest(method, path, &buf)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	httpReq := httptest.NewRequestWithContext(ctx, req.Method, req.Path, &buf)
+	if req.Token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+req.Token)
 	}
 	rec := httptest.NewRecorder()
 	// A signal posted is only ACCEPTED (202) by the endpoint now
@@ -77,13 +101,13 @@ func rawAdapterReq(srv *httpapi.Server, method, path string, body any, token str
 	// both, once a test calls it — this just records the "before" snapshot
 	// for it to use, exactly as it always recorded one for consumeNewSignals
 	// directly, before storage moved behind a queue.
-	publishing := method == "POST" && path == "/signal/inbound"
+	publishing := req.Method == http.MethodPost && req.Path == "/signal/inbound"
 	var before map[string]bool
 	if publishing {
 		lastServer = srv
-		before = signalNames()
+		before = signalNames(ctx)
 	}
-	srv.Handler().ServeHTTP(rec, req)
+	srv.Handler().ServeHTTP(rec, httpReq)
 	if publishing && rec.Code == 202 {
 		pendingSignalRouteBefore = before
 	}
@@ -92,15 +116,30 @@ func rawAdapterReq(srv *httpapi.Server, method, path string, body any, token str
 
 func TestChannelAuthRequired(t *testing.T) {
 	srv := apiServer()
-	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=2&wait=0", nil, ""); rec.Code != 401 {
+	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=3&wait=0", nil, ""); rec.Code != 401 {
 		t.Fatalf("missing token: %d", rec.Code)
 	}
-	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=2&wait=0", nil, "wrong"); rec.Code != 401 {
+	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=3&wait=0", nil, "wrong"); rec.Code != 401 {
 		t.Fatalf("wrong token: %d", rec.Code)
 	}
 	srv.AdapterToken = ""
-	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=2&wait=0", nil, "anything"); rec.Code != 503 {
+	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=3&wait=0", nil, "anything"); rec.Code != 503 {
 		t.Fatalf("unconfigured auth must 503: %d", rec.Code)
+	}
+}
+
+// channel-adapter-contract "An outdated adapter is refused, not served": the
+// retired contract value (2, where conversationId still meant the
+// correlation key) must not be silently served a conversationId that now
+// means something else.
+func TestOutdatedContractIsRefused(t *testing.T) {
+	srv := apiServer()
+	rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-auth&contract=2&wait=0", nil, "test-adapter-token")
+	if rec.Code != 400 {
+		t.Fatalf("contract 2 must be refused, got %d", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), chat.ContractVersion) {
+		t.Fatalf("the refusal must name the version to build against: %s", rec.Body.String())
 	}
 }
 
@@ -147,7 +186,7 @@ func TestInboundCreatesConversationAndAckOp(t *testing.T) {
 		t.Fatalf("agents inbound: %d", rec.Code)
 	}
 	drainIngestTasks(t)
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-inb&contract=2&wait=0", nil, "test-adapter-token")
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-inb&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("expected queued send op: %d", rec.Code)
 	}
@@ -175,14 +214,14 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-topic"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-topic"}}
 	conv.Spec.Title = "needs a topic"
-	conv.Spec.ConversationID = "corr-topic-1"
+	conv.Spec.CorrelationID = "corr-topic-1"
 	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do"}}
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
 
 	// pending topic gates dispatch (inputs stay queued)
-	rec := adapterReq(srv, "GET", "/work?convo=topic-1&wait=0", nil, "")
+	rec := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, "")
 	if rec.Code != 204 {
 		t.Fatalf("dispatch must wait for the thread id: %d %s", rec.Code, rec.Body.String())
 	}
@@ -192,7 +231,7 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "topic-1"}}); err != nil {
 		t.Fatal(err)
 	}
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-topic&contract=2&wait=0", nil, "test-adapter-token")
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-topic&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("ensure-topic op expected: %d", rec.Code)
 	}
@@ -203,9 +242,9 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 		t.Fatalf("op: %+v", op)
 	}
 	// OPS-9: every op leaving /channel/ops for a known conversation carries
-	// its conversationId beside its name.
-	if op.ConversationID != "corr-topic-1" {
-		t.Fatalf("op must carry the owning conversation's conversationId: %+v", op)
+	// its identity and correlationId beside its name.
+	if op.ConversationID != string(conv.UID) || op.CorrelationID != "corr-topic-1" {
+		t.Fatalf("op must carry the owning conversation's identity and correlationId: %+v", op)
 	}
 
 	// adapter completes with a non-numeric thread id (string id space)
@@ -221,18 +260,10 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	}
 
 	// duplicate completion is tolerated
-	rec = adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: "9999"}, "test-adapter-token")
-	if rec.Code != 200 {
-		t.Fatalf("duplicate done: %d", rec.Code)
-	}
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "topic-1"}, &after)
-	if tid := after.ThreadFor("chan-topic"); *tid != "1234567890.000200" {
-		t.Fatalf("duplicate done overwrote thread binding: %v", *tid)
-	}
+	assertDuplicateDoneKeepsThread(t, srv, op.ID)
 
 	// gate lifted — the unit dispatches with the string thread id
-	rec = adapterReq(srv, "GET", "/work?convo=topic-1&wait=0", nil, "")
+	rec = adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch after topic: %d %s", rec.Code, rec.Body.String())
 	}
@@ -248,22 +279,45 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	// finish the run so the conversation goes idle (keeps the shared pod pool
 	// evictable for later tests)
 	rec = adapterReq(srv, "POST", "/work/done",
-		map[string]any{"convo": "topic-1", "runId": unit.RunID, "status": "succeeded", "result": "ok"}, "")
+		map[string]any{"convo": string(conv.UID), "runId": unit.RunID, "status": "succeeded", "result": "ok"}, "")
 	if rec.Code != 200 {
 		t.Fatalf("work done: %d %s", rec.Code, rec.Body.String())
 	}
 }
 
+// assertDuplicateDoneKeepsThread completes an op a second time with another
+// thread id and checks the first binding stands.
+func assertDuplicateDoneKeepsThread(t *testing.T, srv *httpapi.Server, opID string) {
+	t.Helper()
+	rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", opID),
+		chat.OpResult{ThreadID: "9999"}, "test-adapter-token")
+	if rec.Code != 200 {
+		t.Fatalf("duplicate done: %d", rec.Code)
+	}
+	var after agentopsv1alpha1.Conversation
+	_ = k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "topic-1"}, &after)
+	if tid := after.ThreadFor("chan-topic"); tid == nil || *tid != "1234567890.000200" {
+		t.Fatalf("duplicate done overwrote thread binding: %v", tid)
+	}
+}
+
+// A reply now travels addressed, as a chat signal carrying conversationId
+// (channel-output-only design D-i) rather than through the retired
+// /channel/inbound — ported from this test's own former POST to that route
+// (taskInboundMessage, removed with it): the queueing and the busy ack are
+// otherwise unchanged.
 func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	ctx := context.Background()
 	mkProfile(t, "prof-reply")
 	mkChannel(t, "chan-reply", "tg-reply")
+	mkChatSource(t, "src-reply", "chan-reply")
 	srv := apiServer()
 
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = "reply-1", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-reply"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-reply"}}
+	conv.Spec.CorrelationID = "corr-reply-1"
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
@@ -274,15 +328,21 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-reply", "threadId": "4242", "text": "also check the disks"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/signal/inbound", map[string]any{
+		"source": "src-reply",
+		"signals": []map[string]any{{
+			"initiationId": "corr-reply-1", "conversationId": string(conv.UID), "kind": "chat",
+			"payload": "also check the disks", "signalId": "reply-1-msg",
+			"labels": map[string]string{"agentops.dev/channel": "chan-reply"},
+		}},
+	}, "test-adapter-token")
 	if rec.Code != 202 {
-		t.Fatalf("threaded inbound: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: /channel/inbound only ACCEPTS synchronously now; the
-	// replay of HandleMessage (the reply input, the busy ack) runs inside the
-	// "conv" queue's own task (taskInboundMessage).
-	drainConvTasks(t)
+	// async-signal-ingest: /signal/inbound only ACCEPTS synchronously now;
+	// the append (the reply input, the busy ack) runs inside the
+	// "in.signal" queue's own consumer (handleReplySignal, replysignal.go).
+	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
 	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
@@ -290,7 +350,7 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	}
 
 	// busy ack queued for the adapter, addressed to the thread
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=2&wait=0", nil, "test-adapter-token")
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=4&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("busy ack op expected: %d", rec.Code)
 	}
@@ -359,7 +419,7 @@ func TestAcknowledgedOpStatesItsDeliveryTTL(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "conv-reclaim"}}); err != nil {
 		t.Fatal(err)
 	}
-	rec := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=2&wait=0", nil, "test-adapter-token")
+	rec := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("expected an offered op: %d", rec.Code)
 	}
@@ -374,7 +434,7 @@ func TestAcknowledgedOpStatesItsDeliveryTTL(t *testing.T) {
 		t.Fatalf("the op payload changed shape: %+v", got)
 	}
 	// Reading changed nothing: the same op is offered again.
-	again := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=2&wait=0", nil, "test-adapter-token")
+	again := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=3&wait=0", nil, "test-adapter-token")
 	if again.Code != 200 || !strings.Contains(again.Body.String(), got.ID) {
 		t.Fatalf("a read op must be offered again until acknowledged: %d %s", again.Code, again.Body.String())
 	}
@@ -391,7 +451,7 @@ func TestAcknowledgedOpStatesItsDeliveryTTL(t *testing.T) {
 	if want := int((5 * time.Minute).Seconds()); reply.TTL != want { // a topic operation
 		t.Fatalf("deliveryTtlSeconds=%d, want %d", reply.TTL, want)
 	}
-	if gone := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=2&wait=0", nil, "test-adapter-token"); gone.Code != 204 {
+	if gone := rawAdapterReq(srv, "GET", "/channel/ops?adapter=tg-reclaim&contract=3&wait=0", nil, "test-adapter-token"); gone.Code != 204 {
 		t.Fatalf("an acknowledged op must never be offered again: %d", gone.Code)
 	}
 }
@@ -435,7 +495,7 @@ func TestDeliveryPendingSurfacesAnOwedReply(t *testing.T) {
 	}
 
 	// The adapter takes it and succeeds; the next reconcile clears the condition.
-	rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-owed&contract=2&wait=0", nil, "test-adapter-token")
+	rec := adapterReq(srv, "GET", "/channel/ops?adapter=tg-owed&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("expected the reply op: %d", rec.Code)
 	}

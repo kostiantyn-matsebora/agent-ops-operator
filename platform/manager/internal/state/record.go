@@ -39,6 +39,33 @@ type Provenance struct {
 	Entry  string
 }
 
+// RepoAuth mirrors api/v1alpha1.RepoAuth: the git auth mechanism and a
+// Secret reference — a name, never the credential itself.
+type RepoAuth struct {
+	Type      string
+	SecretRef Ref
+}
+
+// RepositoryEntry mirrors api/v1alpha1.RepositoryEntry: one of a
+// conversation's snapshotted repositories. KeepGit is the RESOLVED value
+// (never nil-meaning-default, unlike the CRD's optional pointer) — every
+// field here is frozen at creation like the rest of ConversationRecord's
+// publication fields.
+type RepositoryEntry struct {
+	Name    string
+	URL     string
+	Ref     string
+	Auth    *RepoAuth
+	KeepGit bool
+}
+
+// AgentFileRef mirrors api/v1alpha1.AgentFileRef: where a conversation's
+// agent definition file lives, resolved and snapshotted at creation.
+type AgentFileRef struct {
+	Repo string
+	Path string
+}
+
 // OriginReader names the reader who started a conversation, in the key space
 // of the channel they started it from. See api/v1alpha1.OriginReader.
 type OriginReader struct {
@@ -156,6 +183,53 @@ type ConversationBudget struct {
 	Deadline      *time.Time
 	AgentsInvoked int32
 	Turns         int32
+
+	MaxMemberTurns     int32
+	MaxParallelMembers int32
+
+	// DeadlineWindow is the length of the Coordinator's `limits.deadline`.
+	DeadlineWindow time.Duration
+	// WindowStart opens the current budget window: creation, or the latest
+	// root input. Nil on a record that predates the window.
+	WindowStart *time.Time
+}
+
+// defaultDeadlineWindow stands in for a record that carries a Deadline but no
+// DeadlineWindow and no usable creation time to derive one from.
+const defaultDeadlineWindow = 2 * time.Hour
+
+// ResetForInput opens a new budget window at now, on a root input (a person's
+// message, the initial signal or a recurrence): turns restart from zero and the
+// deadline moves to now plus its window. AgentsInvoked is a LIFETIME count of
+// distinct members and is never reset. A member's result is not a root input.
+func (b *ConversationBudget) ResetForInput(now, createdAt time.Time) {
+	b.Turns = 0
+	b.WindowStart = &now
+	if b.Deadline == nil {
+		return
+	}
+	if b.DeadlineWindow <= 0 {
+		b.DeadlineWindow = defaultDeadlineWindow
+		if w := b.Deadline.Sub(createdAt); !createdAt.IsZero() && w > 0 {
+			b.DeadlineWindow = w
+		}
+	}
+	d := now.Add(b.DeadlineWindow)
+	b.Deadline = &d
+}
+
+// EscalatedThisWindow reports whether the conversation has escalated since the
+// current budget window opened. An escalation hands the root to a person, so
+// until the next root input nothing further fires and nothing escalates twice.
+// A record with no window start counts every escalation as current.
+func (r *ConversationRecord) EscalatedThisWindow() bool {
+	if r.EscalatedAt == nil {
+		return false
+	}
+	if r.Budget == nil || r.Budget.WindowStart == nil {
+		return true
+	}
+	return !r.EscalatedAt.Before(*r.Budget.WindowStart)
 }
 
 // InflightRun tracks the unit currently dispatched to the runtime pod. See
@@ -232,12 +306,13 @@ type ConversationRecord struct {
 	CausedBy              *Provenance
 	CoordinatorRef        Ref
 	EscalationChannelRefs []Ref
+	TurnLimit             int32
 	ChannelRefs           []Ref
 	ProfileRef            Ref
 	PipelineRef           Ref
 	Signal                *SignalProvenance
 	Title                 string
-	ConversationID        string
+	CorrelationID         string
 	OriginReader          *OriginReader
 	Toolsets              *ToolsetBinding
 	MCPConfigs            *ToolingBinding
@@ -245,6 +320,11 @@ type ConversationRecord struct {
 	ServiceAccountName    string
 	ContextClaimName      string
 	WorkspaceClaimName    string
+	WorkspaceOwnerID      string
+	RepoContext           string
+	Repositories          []RepositoryEntry
+	AgentFile             *AgentFileRef
+	WorkingDir            string
 	Inputs                []InputItem
 
 	Phase                   string
@@ -280,4 +360,16 @@ type Blob struct {
 	Payload          string
 	Labels           map[string]string
 	Severity         string
+}
+
+// Icon is a fetched icon's validated body (entity-icons design D-11): the
+// bytes of a non-aops: reference, their validated Content-Type, and when
+// they were fetched. Keyed by the reference that named it, never by which
+// object declared it, so ten objects naming mdi:kubernetes share one Icon.
+// An aops: reference never reaches an IconLibrary — it resolves from the
+// console's own bundled set, drawn client-side.
+type Icon struct {
+	ContentType string
+	Data        []byte
+	FetchedAt   time.Time
 }

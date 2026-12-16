@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,16 +34,25 @@ type NormalizedSignal struct {
 	// InitiationID is the sender-minted correlation id, REQUIRED on every
 	// signal — the manager rejects one that omits it rather than synthesize
 	// or default it. Cooldown keys on it, and equality routing matches it
-	// against an open conversation's own spec.conversationId: the SAME id,
+	// against an open conversation's own spec.correlationId: the SAME id,
 	// minted where the sender's own aggregation already happens, or
 	// propagated verbatim when a round trip hands back a manager-issued
-	// conversationId. Replaces the retired Fingerprint.
+	// correlationId. Replaces the retired Fingerprint.
 	InitiationID string `json:"initiationId"`
 	// SignalID is the sender's OPTIONAL id for this one MESSAGE, stable across
 	// every re-send of it. It is not the InitiationID, which correlates many
 	// messages on purpose. When present it names the stored Signal, so a
 	// re-send is deduplicated without a lookup (publish.go).
 	SignalID string `json:"signalId,omitempty"`
+	// ConversationIDRaw carries the OPTIONAL conversationId field's raw JSON
+	// (design D-i, signal-adapter-contract): a reply's `chat` signal
+	// addresses an existing conversation by its own ID, never its Name. Kept
+	// raw rather than typed `string` so a non-string value (`conversationId:
+	// 42`) is a NAMED 400 (ConversationID's own error) rather than the
+	// generic "invalid JSON" the whole batch's decode would otherwise fail
+	// with. Absent and `null` both decode to a nil/empty raw value. Call
+	// ConversationID to resolve it.
+	ConversationIDRaw json.RawMessage `json:"conversationId,omitempty"`
 	// Labels are attribution only now — stored as SignalProvenance and
 	// rendered on signal cards. They feed no grouping decision: the manager
 	// groups purely by InitiationID.
@@ -77,6 +87,25 @@ type NormalizedSignal struct {
 	// either.
 	// +optional
 	Reader string `json:"reader,omitempty"`
+}
+
+// ConversationID resolves ConversationIDRaw per design D-i / signal-adapter-
+// contract: absent or JSON null means UNADDRESSED ("", nil) — every initial
+// signal routes exactly as today. A non-string or empty-string value is
+// invalid and returns an error naming the field, so validateSignals can
+// refuse the WHOLE batch before anything is enqueued.
+func (sig *NormalizedSignal) ConversationID() (id string, err error) {
+	raw := sig.ConversationIDRaw
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return "", errors.New("conversationId must be a string")
+	}
+	if id == "" {
+		return "", errors.New("conversationId must not be an empty string")
+	}
+	return id, nil
 }
 
 // KindChat marks a signal that is a person talking on a chat surface rather
@@ -173,13 +202,27 @@ func logFiltered(source *agentopsv1alpha1.SignalSource) bool {
 
 // ---- signal adapter contract (auth + endpoints) -----------------------------
 
+// SignalAdapterContractVersion is the signal-adapter-contract's own version
+// (design D-f, channel-output-only) — distinct from chat.ContractVersion
+// (the channel wire contract) and from Server.Version (the manager build).
+// Sent on every /signal/* response so a reply-capable adapter can tell
+// whether this manager understands the conversationId field (2.7.0+) before
+// ever sending one: a response carrying no header is an older manager.
+const SignalAdapterContractVersion = "2.7.0"
+
 // signalAuth guards /signal/* (constant-time): the master token has full
 // scope; a per-SignalAdapter token — derived with the signal-specific context
 // and validated by re-derivation against the SignalAdapter list (stateless,
 // zero Secret reads) — is scoped to that adapter's name. ChannelAdapter
 // tokens validate against no SignalAdapter and get 401 here.
+//
+// The X-Agentops-Signal-Contract header is set FIRST, before any auth or
+// validation outcome, so it reaches a 401 and a 400 refusal exactly as it
+// reaches a 200 — every /signal/* route is reached only through this
+// wrapper (server.go's route table).
 func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Agentops-Signal-Contract", SignalAdapterContractVersion)
 		if s.AdapterToken == "" {
 			writeJSON(w, 503, map[string]string{"error": "adapter auth not configured"})
 			return
@@ -248,6 +291,17 @@ func validateSignals(sigs []NormalizedSignal) string {
 		if sig.Kind == KindChat && sig.Labels[LabelChatChannel] == "" {
 			return "a chat signal must carry the label " + LabelChatChannel +
 				" naming the Channel it arrived on — the reply has nowhere to go without it"
+		}
+		// conversationId (design D-i): a non-string or empty value refuses the
+		// batch naming the field, and it is accepted on a chat signal only —
+		// the smaller surface, showing an adapter's mistake at once rather
+		// than silently ignoring it on a kind that can never carry a reply.
+		cid, err := sig.ConversationID()
+		if err != nil {
+			return err.Error()
+		}
+		if cid != "" && sig.Kind != KindChat {
+			return "conversationId is accepted only on a chat signal"
 		}
 	}
 	return ""
@@ -376,6 +430,47 @@ func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+// handleSignalThreads answers GET /signal/threads?channel=&threadId=
+// (design D-d/D-i, signal-adapter-contract): a signal adapter that carries
+// replies learns a thread's conversationId/correlationId pair without ever
+// reading a conversation record — the one lookup a reply-sending adapter
+// needs before it can construct one.
+//
+// Unknown and unbound both answer 404 identically (convByThread already
+// collapses them) — the spec is deliberate that neither tells an adapter
+// apart from the other, so no probe can distinguish "no such thread" from
+// "a thread this channel sees but isn't bound to".
+func (s *Server) handleSignalThreads(w http.ResponseWriter, r *http.Request) {
+	channelName := strings.TrimSpace(r.URL.Query().Get("channel"))
+	threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
+	if channelName == "" || threadID == "" {
+		writeJSON(w, 400, map[string]string{"error": "channel and threadId query parameters are both required"})
+		return
+	}
+	var ch agentopsv1alpha1.Channel
+	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: channelName}, &ch); err != nil {
+		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
+		return
+	}
+	conv, err := s.Router.ConversationByThread(r.Context(), &ch, threadID)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	if conv == nil {
+		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
+		return
+	}
+	if conv.CorrelationID == "" {
+		writeJSON(w, 409, map[string]string{"error": "conversation predates correlation ids"})
+		return
+	}
+	writeJSON(w, 200, map[string]string{
+		"conversationId": conv.ID,
+		"correlationId":  conv.CorrelationID,
+	})
 }
 
 // boundedLabels copies a signal's labels for durable storage, capped.

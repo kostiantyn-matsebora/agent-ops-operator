@@ -156,6 +156,36 @@ function agentDeclaredTools(workspace, agent, log = () => {}) {
   return parsed.tools;
 }
 
+// agentFileDeclaredTools reads the tools: frontmatter from an explicit
+// absolute path — the resolved `agentFile` a work unit carries in place of
+// `agent` once the wiring names one (multi-repo-workspace). Exclusive with
+// agentDeclaredTools's own workspace+name lookup: the caller picks one or
+// the other per unit, never both. Same tolerant contract — a missing or
+// unparseable file contributes nothing, logged rather than failing the run.
+function agentFileDeclaredTools(agentFile, log = () => {}, root = process.env.WORKSPACE || '/workspace') {
+  if (!agentFile) return [];
+  // confined to the workspace root -- jssecurity:S2083's ask, the path
+  // arrives from a work unit, not from this process.
+  const file = safeJoin(root, agentFile);
+  if (!file) {
+    log(`[runtime] agent file ${sanitizeLog(agentFile)}: path escapes the workspace — treating it as declaring no tools`);
+    return [];
+  }
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    log(`[runtime] agent file ${agentFile}: ${e.message} — treating it as declaring no tools`);
+    return [];
+  }
+  const parsed = parseFrontmatterTools(text);
+  if (parsed.error) {
+    log(`[runtime] agent file ${agentFile}: ${parsed.error} — treating it as declaring no tools`);
+    return [];
+  }
+  return parsed.tools;
+}
+
 // composeAllowedTools joins the agent's declared tools with the wiring's per
 // mode: overwrite passes the wiring's alone, merge unions them with the
 // agent's keeping their position. Any mode we do not recognise — including an
@@ -225,7 +255,18 @@ function logUngrantedTools(allowed, vendorTools, mcpServers, log = () => {}) {
   }
 }
 
-function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig, prompt }) {
+// member-shared-workspace (RT-5): repoContext === 'omit' means the checkout's
+// own CLAUDE.md/AGENTS.md, rules, skills, commands, hooks and settings must
+// not load into this run. `--setting-sources ''` (zero sources) is the real
+// CLI's own mechanism for that — confirmed against `claude --help` ("Comma-
+// separated list of setting sources to load (user, project, local)").
+// Absent/`load` adds NOTHING, preserving today's implicit default exactly —
+// never pass `--setting-sources user,project,local` explicitly. This does
+// not touch `--mcp-config`/`--strict-mcp-config` or the named agent
+// definition `tools.js` reads directly off disk (`agentDeclaredTools`/
+// `agentFileDeclaredTools`) — that is the member's own identity, not
+// repository context, and still applies under `omit`.
+function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig, repoContext, prompt }) {
   return [
     ...(contextId ? [`--resume=${contextId}`] : []),
     ...(systemPrompt ? ['--append-system-prompt', systemPrompt] : []),
@@ -237,12 +278,13 @@ function buildClaudeArgs({ contextId, systemPrompt, allowed, maxTurns, mcpConfig
     '--verbose',
     '--strict-mcp-config',
     '--mcp-config', mcpConfig,
+    ...(repoContext === 'omit' ? ['--setting-sources', ''] : []),
     '--', prompt,
   ];
 }
 
 module.exports = {
   MODE_MERGE, MODE_OVERWRITE,
-  splitList, parseFrontmatterTools, agentDeclaredTools, composeAllowedTools,
+  splitList, parseFrontmatterTools, agentDeclaredTools, agentFileDeclaredTools, composeAllowedTools,
   safeJoin, sanitizeLog, resolveBin, buildClaudeArgs, logUngrantedTools,
 };

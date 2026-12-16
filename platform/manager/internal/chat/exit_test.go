@@ -36,8 +36,7 @@ func podGone(t *testing.T, r *Router, conv string) bool {
 func exit(t *testing.T, r *Router, ch string) {
 	t.Helper()
 	thread := "thread-" + ch
-	if err := r.HandleMessage(context.Background(), nsChannel(ch, "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/exit"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel(ch, "slack"), thread, "/exit"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -295,8 +294,8 @@ func TestExitWithTrailingTextReachesTheAgent(t *testing.T) {
 	r, _, c := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/exit the node from the cluster once it drains"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread,
+		"/exit the node from the cluster once it drains"); err != nil {
 		t.Fatal(err)
 	}
 	if podGone(t, r, "conv-1") {

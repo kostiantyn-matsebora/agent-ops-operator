@@ -67,6 +67,39 @@ spec:
               Coordinator's own declared set. A member (one `invoke` created) still
               binds no channel at all.
             properties:
+              agentFile:
+                description: |-
+                  AgentFile names the agent definition file by its location, taking
+                  precedence over both the profile's AgentFile and its Agent name form
+                  when set. Travels with Repositories: declaring none here, while
+                  Repositories replaces the profile's list, leaves the conversation
+                  with no agent file — it never inherits the profile's.
+                properties:
+                  path:
+                    description: |-
+                      Path to the file, relative to Repo's root. Never absolute, never
+                      containing `..`. A path that passes this check yet resolves outside
+                      the repository through a symlink is refused at pod start instead,
+                      naming the path — admission cannot see the checked-out tree.
+                    maxLength: 1024
+                    minLength: 1
+                    type: string
+                  repo:
+                    description: |-
+                      Repo names the `repositories[]` entry holding the file. Optional
+                      when exactly one repository resolves, required with two or more —
+                      enforced on the holder's Ready condition (multi-repo-workspace),
+                      never here: admission sees only this object, never the resolved
+                      list a Pipeline or Coordinator reaches it through.
+                    maxLength: 63
+                    type: string
+                required:
+                - path
+                type: object
+                x-kubernetes-validations:
+                - message: agentFile.path must be relative to the repository root
+                    and must not contain '..'
+                  rule: '!self.path.startsWith(''/'') && !self.path.contains(''..'')'
               agents:
                 description: Agents this Coordinator's own conversation may invoke.
                 items:
@@ -126,6 +159,37 @@ spec:
                       maxLength: 63
                       minLength: 1
                       type: string
+                    repoContext:
+                      default: load
+                      description: |-
+                        RepoContext declares whether this entry's member loads the checkout's
+                        repository context (`load`, the default) or none of it (`omit`).
+
+                        Repository context is every instruction file, rule, skill, command,
+                        hook and setting the checkout carries, and every agent definition
+                        except the one `agent`/`agentFile` names for this member — defined once
+                        in member-repo-context. With `omit`, the member still receives its own
+                        capability's prompt and resolved agent definition.
+                      enum:
+                      - load
+                      - omit
+                      type: string
+                    workspace:
+                      default: own
+                      description: |-
+                        Workspace declares whether this entry's member gets its OWN workspace
+                        directory (`own`, the default) or mounts its workspace OWNER's claim and
+                        `subPath` instead of resolving its own (`shared`). The owner is found by
+                        following `causedBy` to the first ancestor that does not itself share
+                        (member-workspace-sharing).
+
+                        Silence grants nothing: an absent field, a Coordinator-level setting and
+                        two members resolving the same claim never make a member share a tree —
+                        only this field on THIS entry does.
+                      enum:
+                      - own
+                      - shared
+                      type: string
                   required:
                   - description
                   - name
@@ -163,18 +227,70 @@ spec:
                   - name
                   type: object
                 type: array
+              icon:
+                description: "Icon is how this object is RECOGNISED in a list of them.
+                  On a Pipeline or\na Coordinator it is that route's own icon, and
+                  on a standalone\nAgentCapability it is that capability's own. It
+                  is one of `aops:<name>`\n(the built-in set), `mdi:<name>` (a public
+                  icon set), an image URL or an\nemoji. Optional, and purely how the
+                  name is presented.\n\nA REFERENCE, not an image. Four forms, and
+                  the manager tells them apart\nnot at all — it publishes the string
+                  and interprets it no further:\n\n\taops:kubernetes            the
+                  built-in set, shipped inside each surface\n\tmdi:kubernetes             a
+                  named icon from a public set\n\thttps://example/logo.svg   your
+                  own, by URL\n\t\U0001F50E                         an emoji, drawable
+                  by anything\n\nWHAT A SURFACE CAN DRAW IS THE SURFACE'S BUSINESS.
+                  `aops:` and an emoji\nwork everywhere, because every adapter ships
+                  the first and every\ntransport can print the second. Telegram can
+                  draw neither a URL nor a\nnamed set — a command menu takes no image
+                  — so it renders what it can and\nomits the rest. Nothing fails over
+                  an icon.\n\nPrefer `aops:` for anything shipped: it needs no network,
+                  survives an\nair-gapped install, and is the only form guaranteed
+                  on every surface.\n\nIt is INTERFACE METADATA, not wiring, and it
+                  does not weaken the rule\nthat this CR carries the wiring exclusively:
+                  nothing routes on it, no\ncondition reads it, and removing it changes
+                  where not one signal goes.\nSame category as `ChannelAdapter.spec.configSchema`.\n\nIt
+                  lives HERE, not on the profile, so a Pipeline or a Coordinator gets\nit
+                  for free through this struct's existing inline embedding — the same\nway
+                  each already gets `profileRef`, `runtimeRef` and the rest. A second,\ndirectly-declared
+                  `Icon` on `PipelineSpec` or `CoordinatorSpec` would\ncollide with
+                  this one on the wire: both map to the same `icon` JSON key,\nand
+                  `controller-gen` does not apply Go's shallower-field-wins shadowing\nrule
+                  when it merges an embedded struct's schema into the host's, so it\nproduces
+                  one `allOf`-duplicated, wrong-description property instead of\ntwo.
+                  One declaration, shared by promotion, is the only form that avoids\nit."
+                maxLength: 256
+                type: string
               limits:
                 description: Limits bounds this Coordinator's own conversation tree.
                 properties:
                   deadline:
                     description: |-
                       Deadline: how long after creation this Coordinator's own conversation
-                      may run before it is closed `budget-exceeded`.
+                      may run after each root input before it escalates `budget-exceeded`.
                     type: string
                   maxAgents:
                     description: |-
                       MaxAgents: the ceiling on how many agents this Coordinator's own
                       conversation may invoke over its lifetime (`status.budget.agentsInvoked`).
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxMemberTurns:
+                    description: |-
+                      MaxMemberTurns: the ceiling on the model turns ONE member may take for
+                      ONE task this Coordinator's conversation hands it. A member's run stops
+                      there and reports what it had, as a failed run. A member's own profile
+                      `maxTurns` still applies when lower.
+                    format: int32
+                    minimum: 1
+                    type: integer
+                  maxParallelMembers:
+                    description: |-
+                      MaxParallelMembers: the ceiling on how many members may be working at
+                      once for this Coordinator's conversation. An `invoke` past it is refused
+                      with a retryable error, and the conversation stays open. Re-tasking a
+                      member that is already working is not a new member and is never refused.
                     format: int32
                     minimum: 1
                     type: integer
@@ -184,6 +300,23 @@ spec:
                     minimum: 1
                     type: integer
                 type: object
+              maxTurnsPerRun:
+                description: |-
+                  MaxTurnsPerRun is the ceiling on the model turns of ONE run of this
+                  capability's conversations. A run is one signal or one message: a
+                  conversation that a person keeps answering gets a fresh count each time.
+
+                  A HARD ceiling, unlike `AgentProfile.spec.maxTurns`, which only runtimes
+                  that honour it enforce. A run that reaches it stops and is reported
+                  failed, saying so. Absent means the manager imposes none.
+
+                  The CONVERSATION snapshots it at creation as `spec.turnLimit`, so editing
+                  this field re-wires only conversations created afterwards. On a
+                  Coordinator's member, a Coordinator's `limits.maxMemberTurns` also
+                  applies, and the lower of the two wins.
+                format: int32
+                minimum: 1
+                type: integer
               mcpConfigs:
                 description: |-
                   MCPConfigs binds MCPConfig CRs supplying this capability's MCP servers,
@@ -342,6 +475,85 @@ spec:
                 required:
                 - name
                 type: object
+              repositories:
+                description: |-
+                  Repositories lists every repository this capability's conversations
+                  check out — the SAME shape and resolution rule
+                  AgentProfileSpec.Repositories carries: a non-empty list here REPLACES
+                  the profile's, never merging (multi-repo-workspace).
+                items:
+                  description: |-
+                    RepositoryEntry is one repository in a `repositories[]` list
+                    (multi-repo-workspace), replacing the deprecated single-repository
+                    RepositorySpec. A `repositories[]` list on one holder REPLACES another's,
+                    never merging — see the "capability's list replaces the profile's list"
+                    requirement.
+                  properties:
+                    auth:
+                      description: RepoAuth references credentials for a (possibly
+                        private) git repository.
+                      properties:
+                        secretRef:
+                          description: |-
+                            SecretRef points to a Secret holding either key `sshKey` (type=ssh,
+                            private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
+                          properties:
+                            name:
+                              description: Name of the referenced object.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type:
+                          description: RepoAuthType selects the git auth mechanism.
+                          enum:
+                          - ssh
+                          - https
+                          type: string
+                      required:
+                      - secretRef
+                      - type
+                      type: object
+                    keepGit:
+                      default: true
+                      description: |-
+                        KeepGit keeps the `.git` directory after the clone. Absent means
+                        TRUE — the agent can inspect history and the tree still looks like
+                        an ordinary checkout. False has the workspace-sync init container
+                        remove `.git` once the clone completes.
+                      type: boolean
+                    name:
+                      description: |-
+                        Name is this entry's identity within the list — a DNS label, and the
+                        list's map key, so the API server itself refuses two entries sharing
+                        one name.
+
+                        INERT for a single repository: there is no `/workspace/<name>` alias
+                        for it. It exists to be addressed once a SECOND repository joins the
+                        list — by `agentFile.repo`, `workingDir`, or a `<repo>:<path>` prompt
+                        qualifier.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    ref:
+                      default: main
+                      description: 'Ref: branch, tag or commit to check out.'
+                      type: string
+                    url:
+                      description: |-
+                        URL of the repository to check out, in any form git understands
+                        (ssh://, git@host:path, https://).
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  - url
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               runtimeRef:
                 description: |-
                   RuntimeRef selects the AgentRuntime executing this capability's
@@ -434,14 +646,22 @@ spec:
                 required:
                 - refs
                 type: object
+              workingDir:
+                description: |-
+                  WorkingDir names a Repositories entry this capability's conversations
+                  start in, instead of the workspace root — same rule as
+                  AgentProfileSpec.WorkingDir.
+                maxLength: 63
+                type: string
             type: object
             x-kubernetes-validations:
             - message: capabilityRef and the inline capability fields (profileRef,
-                runtimeRef, serviceAccountName, toolsets, mcpConfigs, persistence)
-                are mutually exclusive
+                runtimeRef, serviceAccountName, toolsets, mcpConfigs, persistence,
+                repositories, agentFile, workingDir) are mutually exclusive
               rule: '!(has(self.capabilityRef) && (has(self.profileRef) || has(self.runtimeRef)
                 || has(self.serviceAccountName) || has(self.toolsets) || has(self.mcpConfigs)
-                || has(self.persistence)))'
+                || has(self.persistence) || has(self.repositories) || has(self.agentFile)
+                || has(self.workingDir)))'
           status:
             description: |-
               CoordinatorStatus reports whether this Coordinator's own capability and

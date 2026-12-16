@@ -6,13 +6,16 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
+	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -25,10 +28,11 @@ func coordFixture(t *testing.T, objs ...client.Object) (*Router, client.Client) 
 // routed through funcs — a nil entry falls through to the fake unchanged.
 func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (*Router, client.Client) {
 	t.Helper()
+	assignUIDs(objs)
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
 		WithObjects(objs...).
-		WithInterceptorFuncs(funcs).Build()
+		WithInterceptorFuncs(withAutoUID(funcs)).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
 	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
 }
@@ -54,6 +58,24 @@ func (rec *statusPatchRecorder) update(ctx context.Context, cli client.Client, s
 
 func (rec *statusPatchRecorder) funcs() interceptor.Funcs {
 	return interceptor.Funcs{SubResourceUpdate: rec.update}
+}
+
+// withAutoUID mints a UID for a conversation CREATED mid-test (e.g. a new
+// coordinated member via InvokeMember), the way a real backend would —
+// the fake client never does. Falls through to any caller-supplied Create
+// func first, mirroring interceptor.Funcs' own nil-falls-through contract.
+func withAutoUID(funcs interceptor.Funcs) interceptor.Funcs {
+	inner := funcs.Create
+	funcs.Create = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		if obj.GetUID() == "" {
+			obj.SetUID(types.UID(obj.GetName()))
+		}
+		if inner != nil {
+			return inner(ctx, c, obj, opts...)
+		}
+		return c.Create(ctx, obj, opts...)
+	}
+	return funcs
 }
 
 // causedMember is a LIVE member conversation of parent, labelled and
@@ -163,6 +185,85 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	if member.Spec.Inputs[0].Origin == nil || member.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginMember ||
 		member.Spec.Inputs[0].Origin.Name != caller.Name || member.Spec.Inputs[0].Origin.Entry != "worker" {
 		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", member.Spec.Inputs[0].Origin)
+	}
+}
+
+// The invoke is a hop the topology can draw: Coordinator -> the capability (or
+// nested Coordinator) the entry names. conversation.created joins two
+// conversations, neither a wiring node, so alone it moves nothing on the graph.
+type agentInvokedHopCase struct {
+	name, wantKind, wantName string
+	entry                    agentopsv1alpha1.CoordinatorAgentEntry
+	extra                    []client.Object
+}
+
+func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
+	for _, tc := range []agentInvokedHopCase{
+		{"capability", activity.NodeCapability, "cap-worker",
+			agentopsv1alpha1.CoordinatorAgentEntry{Name: "worker", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"}},
+			[]client.Object{testCapability("cap-worker", "profile-worker"), testProfile("profile-worker")}},
+		{"nested coordinator", activity.NodeCoordinator, "co-b",
+			agentopsv1alpha1.CoordinatorAgentEntry{Name: "nested", CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: "co-b"}},
+			[]client.Object{testCoordinator("co-b")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testAgentInvokedHop(t, tc) })
+	}
+}
+
+func testAgentInvokedHop(t *testing.T, tc agentInvokedHopCase) {
+	t.Helper()
+	root := coordinatorRoot("root-1", "co-a")
+	objs := append([]client.Object{testCoordinator("co-a", tc.entry), root}, tc.extra...)
+	r, _ := coordFixture(t, objs...)
+	r.Activity = activity.New(50)
+
+	out, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), tc.entry.Name, "go")
+	if err != nil {
+		t.Fatalf("invoke: %v", err)
+	}
+	events, _ := r.Activity.Since("", 0)
+	n := 0
+	for i := range events {
+		e := &events[i]
+		if e.Kind != activity.KindAgentInvoked {
+			continue
+		}
+		n++
+		if e.From == nil || e.From.Kind != activity.NodeCoordinator || e.From.Name != "co-a" ||
+			e.To == nil || e.To.Kind != tc.wantKind || e.To.Name != tc.wantName || e.Conversation != out.Member {
+			t.Fatalf("agent.invoked must run co-a -> %s/%s for %s, got %+v", tc.wantKind, tc.wantName, out.Member, e)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want exactly one agent.invoked, got %d", n)
+	}
+}
+
+// A task handed to a LIVE member is an invoke too, and the usual one: only the
+// first call of an entry creates a member. The edge must light for it as well.
+func TestInvokeMemberAttachingToALiveMemberEmitsAnAgentInvokedHop(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "worker", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"}}
+	root := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a", entry), root, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
+	r.Activity = activity.New(50)
+
+	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "worker", "one")
+	if err != nil || !first.Created {
+		t.Fatalf("first invoke: %+v %v", first, err)
+	}
+	second, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "worker", "two")
+	if err != nil || second.Created || second.Member != first.Member {
+		t.Fatalf("second invoke must attach to %s: %+v %v", first.Member, second, err)
+	}
+	events, _ := r.Activity.Since("", 0)
+	n := 0
+	for _, e := range events {
+		if e.Kind == activity.KindAgentInvoked && e.To != nil && e.To.Name == "cap-worker" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("want one agent.invoked per invoke (2), got %d", n)
 	}
 }
 
@@ -647,7 +748,7 @@ func TestAppendMemberResultSkipsAClosedParent(t *testing.T) {
 	r, c := coordFixture(t, testCoordinator("co-a"), parent)
 
 	err := r.AppendMemberResult(context.Background(),
-		&state.Provenance{Parent: "root-1", Entry: "worker"}, "member-1", "member:member-1:r1", "the result")
+		&state.Provenance{Parent: "root-1", Entry: "worker"}, "member-1", "member-1", "member:member-1:r1", "the result")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +765,7 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 
 	causedBy := &state.Provenance{Parent: "root-1", Entry: "worker"}
 	for i := 0; i < 2; i++ {
-		if err := r.AppendMemberResult(context.Background(), causedBy, "member-1", "member:member-1:r1", "the result"); err != nil {
+		if err := r.AppendMemberResult(context.Background(), causedBy, "member-1", "member-1", "member:member-1:r1", "the result"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -672,18 +773,6 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
 	if len(got.Spec.Inputs) != 1 {
 		t.Fatalf("the same dedup id must append once while pending, got %d inputs", len(got.Spec.Inputs))
-	}
-}
-
-func TestHandleMessageRefusesAnOriginNamedForItsOwnConversation(t *testing.T) {
-	conv := boundConv("conv-1", "conv-1") // deliberately: channel name == conversation name
-	r, _, _ := closeFixture(t, nsChannel("conv-1", "telegram"), conv)
-
-	thread := "thread-conv-1"
-	err := r.HandleMessage(context.Background(), nsChannel("conv-1", "telegram"),
-		InboundMessage{ThreadID: &thread, Text: "hello"})
-	if err != ErrSelfInput {
-		t.Fatalf("want ErrSelfInput, got %v", err)
 	}
 }
 
@@ -716,9 +805,9 @@ func TestInvokeMemberPropagatesABrokenAncestryChain(t *testing.T) {
 }
 
 // findReusableMember's reuse rule excludes a Closed conversation even when its
-// conversationId and (parent, entry) match — a stale closed member must never
+// correlationId and (parent, entry) match — a stale closed member must never
 // be reattached to.
-func TestInvokeMemberIgnoresAClosedMemberWithTheSameConversationID(t *testing.T) {
+func TestInvokeMemberIgnoresAClosedMemberWithTheSameCorrelationID(t *testing.T) {
 	entry := agentopsv1alpha1.CoordinatorAgentEntry{
 		Name: "worker", Description: "does the work",
 		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"},
@@ -727,7 +816,7 @@ func TestInvokeMemberIgnoresAClosedMemberWithTheSameConversationID(t *testing.T)
 	caller := coordinatorRoot("root-1", "co-a")
 	closedMember := &agentopsv1alpha1.Conversation{}
 	closedMember.Name, closedMember.Namespace = "old-member", testNS
-	closedMember.Spec.ConversationID = "invoke:worker"
+	closedMember.Spec.CorrelationID = "invoke:worker"
 	closedMember.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: caller.Name, Entry: "worker"}
 	closedMember.Status.Phase = agentopsv1alpha1.ConversationClosed
 
@@ -738,7 +827,253 @@ func TestInvokeMemberIgnoresAClosedMemberWithTheSameConversationID(t *testing.T)
 		t.Fatalf("InvokeMember: %v", err)
 	}
 	if !result.Created || result.Member == closedMember.Name {
-		t.Fatalf("a closed member with the same conversationId must not be reused, got %+v", result)
+		t.Fatalf("a closed member with the same correlationId must not be reused, got %+v", result)
+	}
+}
+
+// member-workspace-sharing design D2 — resolveWorkspaceSharing, the owner
+// resolution createMember runs on every invoke. ONE HOP: a member that
+// shares its parent's own tree, since the parent is not itself sharing.
+func TestCreateMemberSharedOneHopMountsTheCallersOwnClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, _ := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceClaimName != "ws-root" {
+		t.Fatalf("a shared member must mount the owner's (here, the caller's own) claim, got %q", member.WorkspaceClaimName)
+	}
+	if member.WorkspaceOwnerID != "root-1" {
+		t.Fatalf("a one-hop share must record the caller as the owner, got %q", member.WorkspaceOwnerID)
+	}
+}
+
+// A chain of sharing members has ONE owner (design D2): a member of a
+// sharing member resolves to its PARENT's already-resolved owner, never to
+// its parent — flattened as it is built, no walk needed.
+func TestCreateMemberSharedChainFlattensToTheGrandparent(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "grandchild", Description: "a second hop of sharing",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-grandchild"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	grandparent := coordinatorRoot("root-1", "co-a")
+	grandparent.Spec.WorkspaceClaimName = "ws-grand"
+	// parent already shares the grandparent's tree — exactly what its own
+	// creation would have recorded, had this test run that invoke too.
+	parent := causedMember("member-1", grandparent.Name, "child")
+	parent.Spec.WorkspaceClaimName = "ws-grand"
+	parent.Spec.WorkspaceOwnerID = "root-1"
+	r, _ := coordFixture(t, co, grandparent, parent,
+		testCapability("cap-grandchild", "profile-grandchild"), testProfile("profile-grandchild"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, parent.Name), "grandchild", "go deeper")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceOwnerID != "root-1" {
+		t.Fatalf("a chain of sharing members must resolve to the GRANDPARENT, never the parent, got owner %q", member.WorkspaceOwnerID)
+	}
+	if member.WorkspaceClaimName != "ws-grand" {
+		t.Fatalf("the grandchild must mount the grandparent's claim, got %q", member.WorkspaceClaimName)
+	}
+}
+
+// The default, `workspace: own`, is unaffected by sharing: the member's own
+// capability's claim is mounted, and the caller's own claim (even when set)
+// is never consulted.
+func TestCreateMemberOwnEntryIgnoresTheCallersClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "reviewer", Description: "reads and comments, never edits",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-reviewer"},
+		// Workspace left at its default ("own") — the field under test.
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	reviewerCap := testCapability("cap-reviewer", "profile-reviewer")
+	reviewerCap.Spec.Persistence = &agentopsv1alpha1.PipelinePersistence{
+		Workspace: &agentopsv1alpha1.PersistenceBinding{ClaimName: "ws-own"},
+	}
+	r, _ := coordFixture(t, co, caller, reviewerCap, testProfile("profile-reviewer"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "reviewer", "look")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceOwnerID != "" {
+		t.Fatalf("an own entry must be its own owner, absent reading as itself, got %q", member.WorkspaceOwnerID)
+	}
+	if member.WorkspaceClaimName != "ws-own" {
+		t.Fatalf("an own entry must mount its OWN capability's claim, not the caller's, got %q", member.WorkspaceClaimName)
+	}
+}
+
+// member-workspace-sharing design D3, the invoke-time refusal: a `shared`
+// entry whose resolved owner has no workspace claim is refused naming the
+// entry, and creates no conversation. This is D3's second refusal point —
+// the Coordinator's own readiness (internal/controller.sharedWorkspaceProblems)
+// is the first and catches the common case before any slot is spent.
+func TestInvokeMemberRefusesSharedWhenTheOwnerHasNoWorkspaceClaim(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// No WorkspaceClaimName on the caller: an ephemeral per-pod volume,
+	// which cannot be shared.
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it"); err == nil {
+		t.Fatal("want a refusal when the owner resolves no workspace claim")
+	} else if !strings.Contains(err.Error(), "agents[backend]") || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("the refusal must name the entry and the reason, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Name != caller.Name {
+			t.Fatalf("no conversation must be created for the refused invoke, found %s", conv.Name)
+		}
+	}
+}
+
+// The same refusal, reached through a NESTED Coordinator entry (D3: "This
+// covers an owner reached through a nested Coordinator") — the owner is
+// only known at invoke time here, since readiness checks the OUTER
+// Coordinator's own root, never the nested one the entry names.
+func TestInvokeMemberRefusesSharedNestedCoordinatorWhenOwnerHasNoClaim(t *testing.T) {
+	coB := testCoordinator("co-b")
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "nested", Description: "delegates to another coordinator, sharing the tree",
+		CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: "co-b"},
+		Workspace:      agentopsv1alpha1.WorkspaceShared,
+	}
+	coA := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// No WorkspaceClaimName on the caller: nothing for the nested member to share.
+	r, c := coordFixture(t, coA, coB, caller)
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "nested", "go"); err == nil {
+		t.Fatal("want a refusal when the shared owner resolves no workspace claim")
+	} else if !strings.Contains(err.Error(), "agents[nested]") {
+		t.Fatalf("the refusal must name the entry, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Spec.CoordinatorRef != nil && conv.Spec.CoordinatorRef.Name == "co-b" {
+			t.Fatalf("no conversation must be created for the refused nested member, found %s", conv.Name)
+		}
+	}
+}
+
+// resolveWorkspaceSharing's owner lookup (design D2) can itself fail: a
+// caller recording a WorkspaceOwnerID that no live conversation carries
+// (the owner's record vanished, or the id is simply wrong) must refuse the
+// invoke naming the entry and wrapping the lookup failure, not create a
+// member against an owner it never actually read.
+func TestInvokeMemberRefusesSharedWhenTheOwnerCannotBeFetched(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	// A recorded owner id that resolves to no live conversation — ownerID !=
+	// caller.ID, so resolveWorkspaceSharing must call conversationByID and
+	// get state.ErrNotFound back.
+	caller.Spec.WorkspaceOwnerID = "ghost-owner-id"
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it"); err == nil {
+		t.Fatal("want a refusal when the recorded owner cannot be fetched")
+	} else if !strings.Contains(err.Error(), "agents[backend]") || !strings.Contains(err.Error(), "resolve owner") {
+		t.Fatalf("the refusal must name the entry and the resolve-owner step, got %v", err)
+	}
+	var list agentopsv1alpha1.ConversationList
+	if err := c.List(context.Background(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, conv := range list.Items {
+		if conv.Name != caller.Name {
+			t.Fatalf("no conversation must be created for the refused invoke, found %s", conv.Name)
+		}
+	}
+}
+
+// member-workspace-sharing / coordinator-model D10: refs are snapshotted at
+// creation, never re-resolved. An attach to a live member must keep its
+// recorded WorkspaceOwnerID/RepoContext even after the Coordinator's own
+// entry is edited — createMember runs ONCE, at creation, and an attach never
+// calls it again.
+func TestInvokeMemberAttachKeepsRecordedWorkspaceSharingAfterTheEntryChanges(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		RepoContext:   agentopsv1alpha1.RepoContextOmit,
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, c := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "first task")
+	if err != nil {
+		t.Fatalf("first invoke: %v", err)
+	}
+	firstMember := recOf(t, r.Conversations, first.Member)
+	if firstMember.WorkspaceOwnerID == "" || firstMember.RepoContext != agentopsv1alpha1.RepoContextOmit {
+		t.Fatalf("the member must snapshot sharing and repoContext at creation, got %+v", firstMember)
+	}
+
+	// The Coordinator's own entry is re-wired to own/load AFTER the member
+	// exists (member-workspace-sharing: "The owner SHALL NOT be resolved
+	// again... A later edit... SHALL NOT move an existing member").
+	var gotCo agentopsv1alpha1.Coordinator
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "co-a"}, &gotCo); err != nil {
+		t.Fatal(err)
+	}
+	gotCo.Spec.Agents[0].Workspace = agentopsv1alpha1.WorkspaceOwn
+	gotCo.Spec.Agents[0].RepoContext = agentopsv1alpha1.RepoContextLoad
+	if err := c.Update(context.Background(), &gotCo); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "second task")
+	if err != nil {
+		t.Fatalf("second invoke: %v", err)
+	}
+	if second.Member != first.Member {
+		t.Fatalf("the second invoke must attach to the SAME live member, got %s vs %s", second.Member, first.Member)
+	}
+	secondMember := recOf(t, r.Conversations, second.Member)
+	if secondMember.WorkspaceOwnerID != firstMember.WorkspaceOwnerID || secondMember.WorkspaceClaimName != firstMember.WorkspaceClaimName {
+		t.Fatalf("an attach must never re-resolve workspace sharing, got %+v, want it unchanged from %+v", secondMember, firstMember)
+	}
+	if secondMember.RepoContext != agentopsv1alpha1.RepoContextOmit {
+		t.Fatalf("an attach must keep the member's own recorded repoContext, got %q", secondMember.RepoContext)
 	}
 }
 
@@ -850,11 +1185,11 @@ func TestInvokeMemberKeepsALongTitleWhole(t *testing.T) {
 func TestAppendMemberResultSkipsNilOrSelfReferencingProvenance(t *testing.T) {
 	r, _ := coordFixture(t)
 
-	if err := r.AppendMemberResult(context.Background(), nil, "member-1", "id-1", "result"); err != nil {
+	if err := r.AppendMemberResult(context.Background(), nil, "member-1", "member-1", "id-1", "result"); err != nil {
 		t.Fatalf("a nil provenance must be a no-op, got %v", err)
 	}
 	self := &state.Provenance{Parent: "member-1", Entry: "worker"}
-	if err := r.AppendMemberResult(context.Background(), self, "member-1", "id-2", "result"); err != nil {
+	if err := r.AppendMemberResult(context.Background(), self, "member-1", "member-1", "id-2", "result"); err != nil {
 		t.Fatalf("a self-referencing provenance must be a no-op, got %v", err)
 	}
 }
@@ -863,9 +1198,32 @@ func TestAppendMemberResultIgnoresAMissingParent(t *testing.T) {
 	r, _ := coordFixture(t)
 
 	err := r.AppendMemberResult(context.Background(),
-		&state.Provenance{Parent: "does-not-exist", Entry: "worker"}, "member-1", "id-1", "result")
+		&state.Provenance{Parent: "does-not-exist", Entry: "worker"}, "member-1", "member-1", "id-1", "result")
 	if err != nil {
 		t.Fatalf("a missing parent must be ignored, not error, got %v", err)
+	}
+}
+
+// A target a finalizer is still holding is not a live match (design
+// conversation-identity, Decision 5) — already departing, so a coordinated
+// close on it is a no-op, same as a target already gone.
+func TestCloseCoordinatedTargetMarkedForDeletionIsANoOp(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	target := &agentopsv1alpha1.Conversation{}
+	target.Name, target.Namespace = "member-1", testNS
+	target.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
+	target.Finalizers = []string{"test/hold"}
+	now := metav1.Now()
+	target.DeletionTimestamp = &now
+	r, c := coordFixture(t, testCoordinator("co-a"), caller, target)
+
+	if err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, caller.Name), "member-1", "reason"); err != nil {
+		t.Fatalf("a deletion-marked target must be a no-op, not error, got %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "member-1"}, &got)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a deletion-marked target must not be stamped Closed by a close racing its own delete")
 	}
 }
 
@@ -1050,6 +1408,39 @@ func TestDescendantsWalksMultipleLevelsAndSkipsStaleLabels(t *testing.T) {
 	}
 }
 
+// A conversation recreated under a reused Name gets a FRESH id (AllocateName
+// permits the reuse, UIDs never repeat) — so a decoy still labeled for the
+// OLD life's id must not attach to the NEW root sharing its name
+// (conversation-identity Decision 1/7). Descendants resolves strictly by ID;
+// a Name-keyed walk would have let the decoy through.
+func TestDescendantsExcludesADecoyLabeledForAPriorLifesID(t *testing.T) {
+	newRoot := coordinatorRoot("root-1", "co-a")
+	newRoot.UID = types.UID("root-1-new-id")
+
+	decoy := &agentopsv1alpha1.Conversation{}
+	decoy.Name, decoy.Namespace = "decoy-1", testNS
+	decoy.UID = types.UID("decoy-id")
+	// Labeled and spec'd for the OLD life of "root-1", which no longer exists
+	// under this id — only the NAME was reused, not the conversation.
+	decoy.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: "root-1-old-id"}
+	decoy.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1-old-id", Entry: "worker"}
+
+	liveMember := &agentopsv1alpha1.Conversation{}
+	liveMember.Name, liveMember.Namespace = "member-1", testNS
+	liveMember.UID = types.UID("member-1-id")
+	liveMember.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: "root-1-new-id"}
+	liveMember.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1-new-id", Entry: "worker"}
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), newRoot, decoy, liveMember)
+	got, err := r.Descendants(context.Background(), string(newRoot.UID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "member-1" {
+		t.Fatalf("want member-1 only, the decoy's stale id excluded: %+v", got)
+	}
+}
+
 func TestDescendantsOfALeafIsEmpty(t *testing.T) {
 	root := coordinatorRoot("root-1", "co-a")
 	r, _ := coordFixture(t, testCoordinator("co-a"), root)
@@ -1059,6 +1450,24 @@ func TestDescendantsOfALeafIsEmpty(t *testing.T) {
 	}
 	if len(got) != 0 {
 		t.Fatalf("want no descendants, got %+v", got)
+	}
+}
+
+// causedByAncestry resolves each ancestor by conversationByID
+// (state.ByID), never Get-by-name (conversation-identity Decision 6) — a
+// store that cannot be listed must fail the whole walk rather than silently
+// stopping short, so ResolveActingCoordinator propagates the read failure
+// verbatim instead of answering "acts for no Coordinator".
+func TestResolveActingCoordinatorPropagatesAnUnreadableAncestry(t *testing.T) {
+	r, _ := coordFixture(t, testCoordinator("co-a"))
+	r.Conversations = unreadableConversations{r.Conversations}
+
+	member := &state.ConversationRecord{
+		Name:     "member-1",
+		CausedBy: &state.Provenance{Parent: "root-1-id", Entry: "worker"},
+	}
+	if _, err := r.ResolveActingCoordinator(context.Background(), member); !errors.Is(err, errNotReady) {
+		t.Fatalf("want the store's own read failure to propagate, got %v", err)
 	}
 }
 
@@ -1123,5 +1532,236 @@ func TestInvokeMemberRefusesAClosedCaller(t *testing.T) {
 
 	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "triage", "task"); err != ErrCallerClosed {
 		t.Fatalf("want ErrCallerClosed, got %v", err)
+	}
+}
+
+func twoEntryCoordinator() (*agentopsv1alpha1.Coordinator, []client.Object) {
+	worker := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "worker", Description: "does the work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"},
+	}
+	other := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "other", Description: "does other work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-other"},
+	}
+	return testCoordinator("co-a", worker, other), []client.Object{
+		testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"),
+		testCapability("cap-other", "profile-other"), testProfile("profile-other"),
+	}
+}
+
+func TestInvokeMemberRefusesPastMaxParallelMembersAndKeepsTheCallerOpen(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatalf("the first member is within the cap: %v", err)
+	}
+	_, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second")
+	if !errors.Is(err, ErrMaxParallelMembers) {
+		t.Fatalf("a second working member must be refused with ErrMaxParallelMembers, got %v", err)
+	}
+	got := closedConversation(t, c, caller.Name)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed || got.Status.EscalatedAt != nil {
+		t.Fatal("a parallelism refusal is retryable: the caller must neither close nor escalate")
+	}
+	var members agentopsv1alpha1.ConversationList
+	if err := c.List(ctx, &members); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range members.Items {
+		if m.Spec.CausedBy != nil && m.Spec.CausedBy.Entry == "other" {
+			t.Fatalf("the refused invoke must create no member, found %s", m.Name)
+		}
+	}
+}
+
+func TestInvokeMemberRetasksAWorkingMemberAtTheParallelCap(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	first, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "more")
+	if err != nil {
+		t.Fatalf("re-tasking the member that is already working adds no parallelism, got %v", err)
+	}
+	if second.Member != first.Member || second.Created {
+		t.Fatalf("want the same member re-tasked, got %+v", second)
+	}
+}
+
+func TestInvokeMemberDoesNotCountAnIdleMemberAgainstTheParallelCap(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatal(err)
+	}
+	// The member reported: its input is processed and nothing is inflight.
+	idle := recOf(t, r.Conversations, caller.Name)
+	list, err := r.Conversations.List(ctx, state.ByCausedBy, idle.ID)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("want the one member, got %d, %v", len(list), err)
+	}
+	if _, err := state.Mutate(ctx, r.Conversations, state.Key(list[0].Name), func(m *state.ConversationRecord) error {
+		for _, in := range m.Inputs {
+			m.ProcessedInputIDs = append(m.ProcessedInputIDs, in.ID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second"); err != nil {
+		t.Fatalf("a member that has reported is not working, got %v", err)
+	}
+}
+
+func TestInvokeMemberIsUnboundedWhenMaxParallelMembersIsUnset(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+	for _, agent := range []string{"worker", "other"} {
+		if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), agent, "task"); err != nil {
+			t.Fatalf("unset means unlimited, %s refused: %v", agent, err)
+		}
+	}
+}
+
+func TestInvokeMemberSnapshotsMaxMemberTurnsOntoTheMember(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxMemberTurns: 7}
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+
+	res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != 7 {
+		t.Fatalf("the member must carry the caller's maxMemberTurns as its turnLimit, got %d", got.Spec.TurnLimit)
+	}
+}
+
+func TestInvokeMemberLeavesTurnLimitUnsetWithoutMaxMemberTurns(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+
+	res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != 0 {
+		t.Fatalf("no maxMemberTurns means no turnLimit, got %d", got.Spec.TurnLimit)
+	}
+}
+
+func TestInvokeMemberTakesTheLowerOfTheCapabilitysAndTheCoordinatorsTurnLimit(t *testing.T) {
+	cases := []struct {
+		name            string
+		capability, max int32
+		want            int32
+	}{
+		{"capability alone", 6, 0, 6},
+		{"coordinator alone", 0, 7, 7},
+		{"capability lower", 3, 7, 3},
+		{"coordinator lower", 9, 7, 7},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			co, extra := twoEntryCoordinator()
+			for _, o := range extra {
+				if cp, ok := o.(*agentopsv1alpha1.AgentCapability); ok && cp.Name == "cap-worker" {
+					cp.Spec.MaxTurnsPerRun = tc.capability
+				}
+			}
+			caller := coordinatorRoot("root-1", "co-a")
+			caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxMemberTurns: tc.max}
+			r, c := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+			res, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := closedConversation(t, c, res.Member); got.Spec.TurnLimit != tc.want {
+				t.Fatalf("turnLimit = %d, want %d", got.Spec.TurnLimit, tc.want)
+			}
+		})
+	}
+}
+
+// A person's message is a root input: it opens a fresh budget window, so turns
+// restart, the deadline moves and the next budget edge escalates again. The
+// lifetime agent count is never reset.
+func TestARootInputResetsTheBudgetAndLetsItEscalateAgain(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	old := metav1.NewTime(time.Now().Add(-40 * time.Hour))
+	escalated := metav1.NewTime(time.Now().Add(-39 * time.Hour))
+	root.Status.EscalatedAt = &escalated
+	root.Status.EscalationMessage = "first"
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{
+		MaxTurns: 10, Turns: 10, AgentsInvoked: 4, Deadline: &old, DeadlineWindowSeconds: 7200,
+	}
+	r, _ := coordFixture(t, testCoordinator("co-a"), root)
+	ctx := context.Background()
+
+	// Inside the window that already escalated, a second digest is dropped.
+	if err := r.EscalateBudgetExceeded(ctx, recOf(t, r.Conversations, "root-1"), "second"); err != nil {
+		t.Fatal(err)
+	}
+	if got := recOf(t, r.Conversations, "root-1"); got.EscalationMessage != "first" {
+		t.Fatalf("an escalated root escalates once per window, got %q", got.EscalationMessage)
+	}
+
+	if err := r.appendInput(ctx, recOf(t, r.Conversations, "root-1"), state.InputItem{ID: "in-1", Type: state.InputReply, Payload: "go on"}); err != nil {
+		t.Fatal(err)
+	}
+	got := recOf(t, r.Conversations, "root-1")
+	if got.Budget.Turns != 0 || got.Budget.AgentsInvoked != 4 {
+		t.Fatalf("turns reset, agentsInvoked kept: %+v", got.Budget)
+	}
+	if !got.Budget.Deadline.After(time.Now().Add(time.Hour)) {
+		t.Fatalf("the deadline must move to now + window, got %v", got.Budget.Deadline)
+	}
+
+	if err := r.EscalateBudgetExceeded(ctx, recOf(t, r.Conversations, "root-1"), "third"); err != nil {
+		t.Fatal(err)
+	}
+	if got := recOf(t, r.Conversations, "root-1"); got.EscalationMessage != "third" || got.Phase == state.PhaseClosed {
+		t.Fatalf("after a root input the next budget edge escalates again and closes nothing, got %q phase %s", got.EscalationMessage, got.Phase)
+	}
+}
+
+// A budget edge never closes the members of the root it escalates.
+func TestEscalateBudgetExceededLeavesMembersOpen(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxTurns: 1, Turns: 1}
+	member := &agentopsv1alpha1.Conversation{}
+	member.Name, member.Namespace = "member-1", testNS
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
+	r, c := coordFixture(t, testCoordinator("co-a"), root, member)
+
+	if err := r.EscalateBudgetExceeded(context.Background(), recOf(t, r.Conversations, "root-1"), "digest"); err != nil {
+		t.Fatal(err)
+	}
+	var got agentopsv1alpha1.Conversation
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "member-1"}, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a budget edge must leave the member open")
 	}
 }

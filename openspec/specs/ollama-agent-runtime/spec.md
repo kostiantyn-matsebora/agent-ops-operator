@@ -10,8 +10,8 @@ TBD - created by archiving change ollama-runtime. Update Purpose after archive.
 `runtime-ollama` SHALL implement the work contract in full: long-poll
 `GET $CONTROL_URL/work`, execute the returned unit, stream progress to stdout,
 `POST $CONTROL_URL/work/done`, and exit 0 after `RUNTIME_IDLE_TTL_M` minutes
-without work. It SHALL check out the profile's repository at `/data/workspace`
-when one is configured, exactly as the reference runtime does.
+without work. It SHALL run in the populated workspace at `/workspace`, starting in `START_DIR`
+when set. It SHALL NOT clone and SHALL read no git credential.
 
 The agent loop, tool dispatch, transcript and context handle SHALL be owned by
 this process. Ollama SHALL be called only to produce the next assistant message.
@@ -41,6 +41,12 @@ to report before the code is written.
   work unit or the done report
 - **THEN** that requirement is raised as a contract change on its own, not
   worked around inside this image
+
+#### Scenario: The runtime does not clone
+
+- **WHEN** a runtime pod starts
+- **THEN** the ollama runtime finds `/workspace` already populated and performs no clone
+- **AND** its built-in file tools are scoped to `/workspace`
 
 ### Requirement: The agent loop is bounded, observable and ends in an answer
 
@@ -354,14 +360,13 @@ never by re-running an agent turn that may have already acted.
 
 ### Requirement: The image stays generic
 
-The runtime image SHALL carry what it needs to hold a checkout and run a shell —
-git, openssh-client and ordinary shell utilities — and SHALL carry NO domain
-tooling: no `kubectl`, no cloud CLI, no bundled MCP server. What an agent may
+The runtime image SHALL carry what it needs to run a shell and ordinary shell utilities, and SHALL carry NO domain
+tooling: no `kubectl`, no cloud CLI, no bundled MCP server. It does not need `git` or `openssh-client` to clone, since the init container owns cloning. Either MAY be present so an agent can run git, and neither is required by the contract. What an agent may
 reach is wiring, expressed by `MCPConfig` and `MCPToolset` on a Pipeline.
 
 An adopter needing a CLI in the sandbox SHALL derive an image and point
 `AgentRuntime.spec.image` at it. The image SHALL NOT hold any channel
-credential and SHALL post to no transport — agent output reaches chat through
+credential or git credential and SHALL post to no transport — agent output reaches chat through
 the manager and its adapters.
 
 #### Scenario: Cluster access is wanted
@@ -372,4 +377,17 @@ the manager and its adapters.
 #### Scenario: The image is inspected
 
 - **WHEN** the built image is inspected
-- **THEN** it contains no cluster or cloud CLI and no channel credential
+- **THEN** it contains no cluster or cloud CLI, no channel credential and no git credential
+
+### Requirement: The runtime loads no repository context beyond the unit's own definition
+The runtime SHALL compose its model input from the unit's system prompt, the agent definition the unit names and the unit's input. It SHALL NOT load the checkout's `CLAUDE.md`, `AGENTS.md`, rules, skills or other agent definitions, so a unit carrying `repoContext: omit` is honoured by construction and a unit carrying `load` or nothing loads no more than that either.
+
+A future addition of any repository context loading to this runtime SHALL be gated on `repoContext` so that `omit` suppresses it.
+
+#### Scenario: Omit changes nothing here
+- **WHEN** a unit carries `repoContext: omit` for a checkout containing a `CLAUDE.md`
+- **THEN** the model input contains the unit's system prompt and agent definition and not the `CLAUDE.md`
+
+#### Scenario: Load adds nothing here
+- **WHEN** a unit carries no `repoContext` for the same checkout
+- **THEN** the model input is the same

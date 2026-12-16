@@ -7,7 +7,8 @@ import {
 } from '../../../model/conversationList'
 import { useMarkRead, useMarkUnread, useReopen } from '../../../model/actions'
 import { rowCommand, useCommands } from '../../../model/commands'
-import { usePipelineIconLookup } from '../../../model/pipelineIcon'
+import { kindIcon, useEntityIcon } from '../../../model/entityIcon'
+import { conversationOriginator } from '../../../model/thread'
 import { GENERAL_FEED_NAME, useConsoleSession } from '../../../model/session'
 import { TESTID } from '../../../model/testids'
 import { exitRuntime } from '../../../model/verbs'
@@ -42,6 +43,7 @@ export function scopeTitle(scope: Scope): string {
 
 interface RowActionDeps {
   canWrite: boolean
+  canCommand: boolean
   hasReader: boolean
   reopen: (name: string) => void
   markRead: (name: string) => void
@@ -55,7 +57,7 @@ function rowActions(row: ConversationSummary, d: RowActionDeps): RowAction[] {
   const actions: RowAction[] = []
   const member = Boolean(row.causedBy)
   // A member holds no channel of its own: only navigation applies to it.
-  if (!member) {
+  if (!member && d.canCommand) {
     if (rowUnread(row)) actions.push({ label: 'Mark read', run: () => d.markRead(row.name) })
     else if (d.hasReader) actions.push({ label: 'Mark unread', run: () => d.markUnread(row.name) })
   }
@@ -63,12 +65,14 @@ function rowActions(row: ConversationSummary, d: RowActionDeps): RowAction[] {
   actions.push({ label: 'Copy link', run: () => void navigator.clipboard?.writeText(new URL(link, window.location.origin).href) })
   if (!d.canWrite || row.deleting || member) return actions
   if (row.phase === 'Closed') {
-    actions.push({ label: 'Reopen', run: () => d.reopen(row.name) })
-    actions.push({ label: 'Delete', run: () => d.select(row.name) })
+    if (d.canCommand) {
+      actions.push({ label: 'Reopen', run: () => d.reopen(row.name) })
+      actions.push({ label: 'Delete', run: () => d.select(row.name) })
+    }
     return actions
   }
   if (row.runtimePod) actions.push({ label: 'Exit runtime', run: () => void exitRuntime(row.name) })
-  if (row.joined) actions.push({ label: 'Close', run: () => d.select(row.name) })
+  if (row.joined && d.canCommand) actions.push({ label: 'Close', run: () => d.select(row.name) })
   return actions
 }
 
@@ -101,12 +105,13 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
   const seen = useRef<Set<string>>(new Set())
   const session = useConsoleSession()
   const canWrite = Boolean(session.data?.canWrite)
+  const canCommand = Boolean(session.data?.canCommand)
   const hasReader = Boolean(session.data?.identity)
   const commands = useCommands()
   const reopen = useReopen()
   const markRead = useMarkRead()
   const markUnread = useMarkUnread()
-  const pipelineIconFor = usePipelineIconLookup()
+  const entityIcon = useEntityIcon()
   // Selecting is a mode the viewer enters: rows carry a box and opening one
   // toggles it. The selection never leaves this page's rows.
   const [selecting, setSelecting] = useState(false)
@@ -148,6 +153,7 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
 
   const deps: RowActionDeps = {
     canWrite,
+    canCommand,
     hasReader,
     reopen: (name) => reopen.mutate(name),
     markRead: (name) => markRead.mutate({ names: [name] }),
@@ -236,6 +242,7 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
           items={list.items}
           selected={selected}
           canWrite={canWrite}
+          canCommand={canCommand}
           hasReader={hasReader}
           onClear={() => setSelected(new Set())}
           onDone={stopSelecting}
@@ -300,7 +307,8 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
               }}
               onMultiSelect={collapsed || isMember ? undefined : () => deps.select(t.row.name)}
               selection={selecting && !collapsed && !isMember ? { selected: selected.has(t.row.name), onToggle: () => toggleSelected(t.row.name) } : undefined}
-              pipelineIcon={pipelineIconFor(t.row.pipeline)}
+              pipelineIcon={entityIcon('conversation', t.row.name, conversationOriginator(t.row))}
+              pipelineFallback={kindIcon(conversationOriginator(t.row).kind)}
             />
           )
         })}

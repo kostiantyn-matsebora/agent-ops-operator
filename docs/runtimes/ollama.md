@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops runs a route on a model your own Ollama serves.**
 Each conversation gets a `runtime-ollama` pod, and the manager hands it work.
@@ -109,7 +109,8 @@ this is the only runtime — so it is the default without the flag.
 |---|---|
 | `ollama.endpoint` | the server's URL, as a pod reaches it |
 | `ollama.model` | a model already pulled there, by its Ollama name. Optional while the server has exactly one |
-| `ollama.numCtx` | the context window, sent on every request. Default `8192` |
+| `ollama.contextWindow` | the context window, sent on every request. Default `8192`. `ollama.numCtx` is the older name for the same setting and wins when set |
+| `ollama.maxOutputTokens` | the output ceiling, sent as `num_predict`. Default `0`: the model's own limit. A turn that stops on it with no text fails the run, naming the token counts |
 | `ollama.keepAlive` | how long the server keeps the model loaded after a run. Default `10m` |
 | `ollama.env` | further knobs, as env entries — a bearer for a proxy in front of Ollama goes here, with `valueFrom` |
 
@@ -165,6 +166,14 @@ on pod-local storage and the durable volume holds a snapshot.
 **Long conversations are trimmed, not lost.** When the transcript outgrows the
 window, the oldest exchanges are left out of the request and the log says how
 many. The transcript itself keeps everything.
+
+## A Coordinator member with no repository context
+
+This runtime builds its prompt from the system prompt and the task alone —
+it never reads CLAUDE.md, rules, skills, commands or settings from the
+checkout, for any unit. A Coordinator entry marked `repoContext: omit`
+([Coordinate agents]({{ '/guides/coordinate-agents/' | relative_url }}))
+changes nothing here.
 
 ## What it costs
 

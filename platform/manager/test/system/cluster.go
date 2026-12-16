@@ -20,6 +20,7 @@ import (
 const (
 	kubeconfigFlag = "--kubeconfig"
 	allContainers  = "--all-containers"
+	k3sArg         = "--k3s-arg"
 )
 
 // Resolved once, and used everywhere the harness shells out to kubectl or
@@ -44,6 +45,9 @@ type Cluster struct {
 	Name       string
 	Kubeconfig string
 	reused     bool
+	// PostRenderer is a Helm post-renderer every install and upgrade passes,
+	// set only by the coverage run (cover.go).
+	PostRenderer string
 }
 
 // EnsureCluster creates the cluster, or adopts a running one when reuse is
@@ -84,12 +88,22 @@ func EnsureCluster(ctx context.Context, name string, reuse bool) (*Cluster, erro
 			return nil, closeErr
 		}
 		args := []string{"cluster", "create", name,
-			"--k3s-arg", "--disable=traefik@server:0",
-			"--k3s-arg", "--disable=servicelb@server:0",
+			k3sArg, "--disable=traefik@server:0",
+			k3sArg, "--disable=servicelb@server:0",
+			// A cgroup v1 host (a Firecracker cloud session is one) makes k3s's kubelet refuse to start
+			// by default, and k3d then waits out its whole timeout. Harmless on a v2 host.
+			k3sArg, "--kubelet-arg=fail-cgroupv1=false@server:0",
 			"--registry-config", regs,
 			"--wait", "--timeout", "180s",
 			"--no-lb",
 		}
+		args = append(args, clusterCAArgs(buildCAPath())...)
+		oomArgs, oomCleanup, oomErr := oomFixArgs()
+		if oomErr != nil {
+			return nil, oomErr
+		}
+		defer oomCleanup()
+		args = append(args, oomArgs...)
 		if out, err := exec.CommandContext(ctx, lookPath("k3d"), args...).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("k3d cluster create: %v\n%s", err, out)
 		}
@@ -192,6 +206,7 @@ type Forward struct {
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
+	exited  chan struct{} // closed once cmd has exited; owned by start, read by supervise
 	stopped bool
 
 	namespace  string
@@ -218,6 +233,14 @@ var forwardingRE = regexp.MustCompile(`Forwarding from 127\.0\.0\.1:(\d+)`)
 
 // Forward opens a port-forward on a free local port, waits for it, and
 // keeps it alive across a backing pod's death for the rest of this run.
+//
+// THE FIRST CONNECT TOLERATES A SERVICE MID-ROLLOUT (#568). Under
+// SYSTEM_REUSE the harness's per-invocation helm upgrade can leave a
+// Deployment (the console's, named in #568) mid multi-step rollout for
+// 30-40s after WaitReady already reported it Available — `kubectl
+// port-forward` dials whichever pod the Service names AT THAT MOMENT, and a
+// pod replaced a step later takes the forward down with it. Retrying
+// start() rides that out; failing on the first attempt would not.
 func (c *Cluster) Forward(namespace, target string, remotePort int) (*Forward, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -226,15 +249,45 @@ func (c *Cluster) Forward(namespace, target string, remotePort int) (*Forward, e
 	port := l.Addr().(*net.TCPAddr).Port
 	l.Close()
 	f := &Forward{Port: port, namespace: namespace, target: target, remotePort: remotePort, kubeconfig: c.Kubeconfig}
-	if err := f.start(); err != nil {
-		return nil, err
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		err = f.start()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			return nil, err
+		}
+		time.Sleep(2 * time.Second)
 	}
 	go f.supervise()
+	go watchForward(f.URL()+"/healthz", 3*time.Second, 3*time.Second, f.isStopped, f.kill)
 	return f, nil
 }
 
+func (f *Forward) isStopped() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stopped
+}
+
+// kill ends the running port-forward process without marking the Forward stopped, so supervise relaunches it.
+func (f *Forward) kill() {
+	f.mu.Lock()
+	cmd := f.cmd
+	f.mu.Unlock()
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+}
+
 // start launches kubectl port-forward on f.Port and waits for it to report
-// ready, storing the running *exec.Cmd under f.mu.
+// ready, storing the running *exec.Cmd under f.mu. A backing Service with no
+// ready endpoint (the pod mid-rollout, #568) makes kubectl print "no
+// endpoints available" and exit almost at once — WITHOUT this process-exit
+// race, the old code waited out the full 30s timeout on every such attempt,
+// so a 30-40s rollout cost one or two wasted attempts instead of the dozen
+// 2s-spaced retries this now allows within the same budget.
 func (f *Forward) start() error {
 	cmd := exec.Command(kubectlBin, kubeconfigFlag, f.kubeconfig, "-n", f.namespace, "port-forward", f.target,
 		fmt.Sprintf("%d:%d", f.Port, f.remotePort))
@@ -253,18 +306,30 @@ func (f *Forward) start() error {
 		for sc.Scan() {
 			if forwardingRE.MatchString(sc.Text()) {
 				ready <- true
-				break
+				return
 			}
 		}
 	}()
+	// Exactly one goroutine ever calls cmd.Wait() for this process — a second
+	// call is refused by exec.Cmd — so supervise (below) reads this channel
+	// rather than waiting on the command itself.
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
 	select {
 	case <-ready:
+	case <-exited:
+		return fmt.Errorf("port-forward %s exited before becoming ready: %s", f.target, stderr.String())
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
+		<-exited
 		return fmt.Errorf("port-forward %s never came up: %s", f.target, stderr.String())
 	}
 	f.mu.Lock()
 	f.cmd = cmd
+	f.exited = exited
 	f.mu.Unlock()
 	return nil
 }
@@ -276,12 +341,12 @@ func (f *Forward) start() error {
 func (f *Forward) supervise() {
 	for {
 		f.mu.Lock()
-		cmd, stopped := f.cmd, f.stopped
+		exited, stopped := f.exited, f.stopped
 		f.mu.Unlock()
-		if stopped || cmd == nil {
+		if stopped || exited == nil {
 			return
 		}
-		_ = cmd.Wait()
+		<-exited
 		f.mu.Lock()
 		stopped = f.stopped
 		f.mu.Unlock()

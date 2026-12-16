@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -11,8 +12,13 @@ import (
 	"unicode/utf8"
 )
 
+// testAdapter builds one with no reply-lane manager call ever reaching the
+// network: every test driving the general-surface (no-topic) path never
+// touches a.mgr, and the reply path's own version gate (resolveThread) reads
+// only cached state before it would ever dial out — a non-nil Manager
+// pointed at an address nothing serves is enough for both.
 func testAdapter(sources map[string]sourceConfig) *adapter {
-	a := &adapter{sources: map[string]servedSource{}, reported: map[string]string{}}
+	a := &adapter{sources: map[string]servedSource{}, reported: map[string]string{}, mgr: NewManager("http://unused.invalid", "tok")}
 	for name, cfg := range sources {
 		a.sources[name] = servedSource{cfg: cfg}
 	}
@@ -45,7 +51,7 @@ func TestNormalizeChatSignal(t *testing.T) {
 	}
 	upd := mustUpdate(t, string(raw))
 
-	source, sig, ok := a.normalize(upd)
+	source, sig, ok := a.handle(context.Background(), upd)
 	if !ok {
 		t.Fatal("general-surface message should originate a signal")
 	}
@@ -76,7 +82,7 @@ func TestNormalizeChatSignal(t *testing.T) {
 func TestSenderFallsBackToID(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{"tg-chat": {ChatID: "-1001", Channel: "c"}})
 	upd := mustUpdate(t, `{"update_id":1,"message":{"text":"hi","chat":{"id":-1001},"from":{"id":42}}}`)
-	_, sig, ok := a.normalize(upd)
+	_, sig, ok := a.handle(context.Background(), upd)
 	if !ok {
 		t.Fatal("should originate")
 	}
@@ -93,8 +99,8 @@ func TestRepeatedTextGetsDistinctInitiationIDs(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{"tg-chat": {ChatID: "-1001", Channel: "c"}})
 	first := mustUpdate(t, `{"update_id":1,"message":{"text":"same","chat":{"id":-1001}}}`)
 	second := mustUpdate(t, `{"update_id":2,"message":{"text":"same","chat":{"id":-1001}}}`)
-	_, a1, _ := a.normalize(first)
-	_, a2, _ := a.normalize(second)
+	_, a1, _ := a.handle(context.Background(), first)
+	_, a2, _ := a.handle(context.Background(), second)
 	if a1.InitiationID == a2.InitiationID {
 		t.Fatalf("identical text collapsed on initiationId %q", a1.InitiationID)
 	}
@@ -111,8 +117,8 @@ func TestRepeatedTextGetsDistinctInitiationIDs(t *testing.T) {
 func TestRedeliveredUpdateRepeatsItsInitiationID(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{"tg-chat": {ChatID: "-1001", Channel: "c"}})
 	upd := mustUpdate(t, `{"update_id":9,"message":{"text":"disk check","chat":{"id":-1001}}}`)
-	_, a1, ok1 := a.normalize(upd)
-	_, a2, ok2 := a.normalize(upd)
+	_, a1, ok1 := a.handle(context.Background(), upd)
+	_, a2, ok2 := a.handle(context.Background(), upd)
 	if !ok1 || !ok2 {
 		t.Fatal("both deliveries should originate")
 	}
@@ -149,7 +155,7 @@ func TestChatIDAndApproverFiltering(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, ok := a.normalize(mustUpdate(t, tc.raw))
+			_, _, ok := a.handle(context.Background(), mustUpdate(t, tc.raw))
 			if ok != tc.want {
 				t.Fatalf("originated = %v, want %v", ok, tc.want)
 			}
@@ -161,7 +167,7 @@ func TestChatIDAndApproverFiltering(t *testing.T) {
 // "nobody".
 func TestNoApproversMeansAnyone(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{"tg-chat": {ChatID: "-1001", Channel: "c"}})
-	_, _, ok := a.normalize(mustUpdate(t,
+	_, _, ok := a.handle(context.Background(), mustUpdate(t,
 		`{"update_id":1,"message":{"text":"go","chat":{"id":-1001},"from":{"id":99}}}`))
 	if !ok {
 		t.Fatal("empty approvers must accept anyone in the chat")
@@ -237,7 +243,7 @@ func TestMenuSpellingReachesTheManagerAsTheRealName(t *testing.T) {
 	})
 	upd := mustUpdate(t, `{"update_id":91,"message":{"message_id":5,"text":"/k8s_observe check the disk",
 		"chat":{"id":-1001},"from":{"id":42,"username":"operator"}}}`)
-	_, sig, ok := a.normalize(upd)
+	_, sig, ok := a.handle(context.Background(), upd)
 	if !ok {
 		t.Fatal("menu-inserted command should originate")
 	}
@@ -253,14 +259,14 @@ func TestChatSignalCarriesTheMessageHandle(t *testing.T) {
 	})
 	upd := mustUpdate(t, `{"update_id":78,"message":{"message_id":314,"text":"who is on call?",
 		"chat":{"id":-1001},"from":{"id":42,"username":"operator"}}}`)
-	_, sig, _ := a.normalize(upd)
+	_, sig, _ := a.handle(context.Background(), upd)
 	if sig.Labels[labelMessage] != "314" {
 		t.Fatalf("%s = %q, want 314", labelMessage, sig.Labels[labelMessage])
 	}
 
 	// Optional: an update with no handle simply loses the linkage.
 	upd = mustUpdate(t, `{"update_id":79,"message":{"text":"hi","chat":{"id":-1001}}}`)
-	_, sig, _ = a.normalize(upd)
+	_, sig, _ = a.handle(context.Background(), upd)
 	if _, ok := sig.Labels[labelMessage]; ok {
 		t.Fatalf("handle invented from nothing: %v", sig.Labels)
 	}
@@ -280,7 +286,7 @@ func TestSelectionCarriesTheOriginalMessage(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{
 		"tg-chat": {ChatID: "-1001", Channel: "telegram-ops"},
 	})
-	source, sig, ok := a.normalize(mustUpdate(t, selectionUpdate))
+	source, sig, ok := a.handle(context.Background(), mustUpdate(t, selectionUpdate))
 	if !ok {
 		t.Fatal("a selection should originate")
 	}
@@ -313,7 +319,7 @@ func TestSelectionWithNoRecoverableOriginalAsksForTheTask(t *testing.T) {
 	})
 	upd := mustUpdate(t, `{"update_id":81,"callback_query":{"id":"cb-2","data":"p:k8s-observe",
 		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001}}}}`)
-	_, sig, ok := a.normalize(upd)
+	_, sig, ok := a.handle(context.Background(), upd)
 	if !ok {
 		t.Fatal("a selection with no original should still reach the manager")
 	}
@@ -330,7 +336,7 @@ func TestForeignCallbackDataIsIgnored(t *testing.T) {
 	for _, data := range []string{"", "something-else", "x:k8s-observe"} {
 		upd := mustUpdate(t, `{"update_id":82,"callback_query":{"id":"cb-3","data":"`+data+`",
 			"message":{"message_id":9,"chat":{"id":-1001}}}}`)
-		if _, _, ok := a.normalize(upd); ok {
+		if _, _, ok := a.handle(context.Background(), upd); ok {
 			t.Fatalf("data %q should not originate", data)
 		}
 	}
@@ -344,7 +350,7 @@ func TestSelectionInsideATopicIsNotOrigination(t *testing.T) {
 	})
 	upd := mustUpdate(t, `{"update_id":83,"callback_query":{"id":"cb-4","data":"p:k8s-observe",
 		"message":{"message_id":9,"chat":{"id":-1001},"is_topic_message":true}}}`)
-	if _, _, ok := a.normalize(upd); ok {
+	if _, _, ok := a.handle(context.Background(), upd); ok {
 		t.Fatal("in-topic selection must not originate")
 	}
 }
@@ -354,7 +360,7 @@ func TestSelectionRespectsApprovers(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{
 		"tg-chat": {ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}},
 	})
-	if _, _, ok := a.normalize(mustUpdate(t, selectionUpdate)); ok {
+	if _, _, ok := a.handle(context.Background(), mustUpdate(t, selectionUpdate)); ok {
 		t.Fatal("unapproved tapper originated a conversation")
 	}
 }

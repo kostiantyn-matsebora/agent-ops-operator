@@ -37,13 +37,13 @@ read-only demo on your cluster in fifteen minutes.
    ```sh
    helm install agent-ops \
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator \
-     --version 23.0.0 -n agent-ops
+     --version 28.0.0 -n agent-ops
    ```
 
    ```powershell
    helm install agent-ops `
      oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator `
-     --version 23.0.0 -n agent-ops
+     --version 28.0.0 -n agent-ops
    ```
 
 3. **Create the model credential.** The chart has created the conversations
@@ -102,9 +102,11 @@ own.
 
 Runtime pods, their volume claims and accounts run in a second namespace,
 `global.agentops.conversationNamespace` (default `agent-ops-conversations`,
-created by the chart).
-Set `createConversationNamespace: false` to create it yourself. Set it to the release namespace for a single-namespace layout.
-Changing it later is a manual migration, so pick it before you install — see
+created by the chart). Set `createConversationNamespace: false` to create it
+yourself.
+
+Set it to the release namespace for a single-namespace layout. Changing it
+later is a manual migration, so pick it before you install — see
 [Concepts]({{ '/concepts/#where-things-run-the-control-and-conversations-namespaces' | relative_url }}).
 
 ## Storage
@@ -120,6 +122,14 @@ you install. Everything else is a `helm upgrade` away — every value is in the
 The state servers need at least three pods (`nats.replicas`). Only the demo runs one. Two more keys are fixed once their claims exist: `persistence.context.storageClassName`
 and `nats.persistence.storageClassName`. Empty uses the cluster's default
 provisioner.
+
+**`persistence.workspace` takes the same two access modes**, set the same
+way under `persistence.workspace.accessModes[0]`.
+
+A [`workspace: shared`]({{ '/guides/coordinate-agents/#share-a-workspace' |
+relative_url }}) Coordinator entry mounts one owner's claim from more than
+one pod at once, so sharing needs `ReadWriteMany`. Decide this before you
+enable `persistence.workspace`, for the same reason as the context claim.
 
 ## Upgrade and uninstall
 
@@ -145,6 +155,12 @@ helm upgrade agent-ops `
   oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator `
   --version <version> -n agent-ops
 ```
+
+{: .ao-callout}
+> **Chart 26.0.0 moves the workspace checkout, with no migration.** The
+> checkout path is `/workspace` now, not `/data/workspace`, and an existing
+> `persistence.workspace` volume carries no uncommitted work across the
+> move — delete conversations on the old release before you upgrade.
 
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)
 first — it is the only place migration steps live, newest first.

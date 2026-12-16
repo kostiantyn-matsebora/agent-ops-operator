@@ -56,6 +56,10 @@ func completionsFor(mgr *FakeManager, id string) (int, Completion) {
 
 func TestChannelTelegramConformance(t *testing.T) {
 	mgr := NewFakeManager(t, "adapter-token")
+	// channels/telegram speaks ops contract 4 (channel-output-only bumped
+	// it from 3, manager.go's own ContractVersion) — the fake must match
+	// the adapter under test, not the console's still-3 contract.
+	mgr.ContractVersion = "4"
 	bot := tgStartFakeBotAPI(t)
 	p := tgStartAdapterWithTwoChannels(t, mgr, bot)
 
@@ -65,8 +69,7 @@ func TestChannelTelegramConformance(t *testing.T) {
 	send := tgSendAndAssertRendered(t, mgr, bot, topic)
 	tgAssertRedeliveredSendNotReposted(t, mgr, bot, send)
 	assertRetriesAtOnceAfterNonLeaderRejection(t, mgr, "ops", "c1")
-	tgAssertInboundPushForwarded(t, mgr, p)
-	tgAssertNoRelayLoopOrUnauthenticated(t, mgr)
+	assertChannelScenarioIsOutputOnly(t, mgr)
 	tgAssertCloseTopicIdempotent(t, mgr, topic)
 	tgAssertThreadlessSendVisibleOrError(t, mgr, bot)
 	tgAssertDeleteConversationActsOrErrors(t, mgr, bot)
@@ -307,31 +310,28 @@ func assertRetriesAtOnceAfterNonLeaderRejection(t *testing.T, mgr *FakeManager, 
 		func() bool { n, _ := completionsFor(mgr, "op-nonleader"); return n > 0 })
 }
 
-// tgAssertInboundPushForwarded: inbound push with threadId — the router's
-// forwarded topic update.
-func tgAssertInboundPushForwarded(t *testing.T, mgr *FakeManager, p *Process) {
-	t.Helper()
-	before := len(mgr.Inbound())
-	code, resp := postJSON(t, p.URL()+"/updates", fixture(t, "telegram-update-topic.json"), nil)
-	if code/100 != 2 {
-		t.Fatalf("POST /updates: %d %s", code, resp)
-	}
-	waitFor(t, "inbound push", 10*time.Second, func() bool { return len(mgr.Inbound()) > before })
-	in := mgr.Inbound()[len(mgr.Inbound())-1]
-	if in["threadId"] != "42" || in["channel"] != "ops" || !strings.Contains(fmt.Sprint(in["text"]), "memory") {
-		t.Fatalf("inbound must carry the thread, the channel and the text: %v", in)
-	}
+// retiredChannelRouteKeys are the five routes channel-output-only retired
+// (design D-f) — a channel adapter is output-only now, so a conforming one
+// must never call any of them. Keys match FakeManager's own mux
+// registrations verbatim (fakemanager_replylane.go's retiredRoute).
+var retiredChannelRouteKeys = []string{
+	"POST /channel/inbound",
+	"POST /channel/read",
+	"POST /channel/conversations/{name}/reopen",
+	"POST /channel/conversations/{name}/delete",
+	"POST /channel/conversations/{name}/reset-context",
 }
 
-// tgAssertNoRelayLoopOrUnauthenticated: no relay loop — the outbound posts
-// never came back as inbound — and no unauthenticated request reached the
-// manager.
-func tgAssertNoRelayLoopOrUnauthenticated(t *testing.T, mgr *FakeManager) {
+// assertChannelScenarioIsOutputOnly pins that a channel adapter's whole
+// scenario so far made no call to any of the five retired routes — the
+// channel-output-only replacement for the old "outbound never loops back as
+// inbound" check, which a pure output channel can no longer even attempt —
+// and that no unauthenticated request reached the manager.
+func assertChannelScenarioIsOutputOnly(t *testing.T, mgr *FakeManager) {
 	t.Helper()
-	time.Sleep(2 * time.Second)
-	for _, in := range mgr.Inbound() {
-		if strings.Contains(fmt.Sprint(in["text"]), "found it") {
-			t.Fatalf("an outbound post returned as inbound: %v", in)
+	for _, key := range retiredChannelRouteKeys {
+		if n := mgr.RetiredHits(key); n != 0 {
+			t.Fatalf("a channel adapter must be output-only: %q was called %d time(s)", key, n)
 		}
 	}
 	if mgr.Unauthorized() != 0 {
@@ -485,7 +485,7 @@ func TestConsoleConformance(t *testing.T) {
 	mgr := NewFakeManager(t, "adapter-token")
 	api := NewFakeAPIServer(t)
 	mgr.SetConversation("c1", "uid-c1",
-		map[string]any{"channelRefs": []any{map[string]any{"name": "console"}}},
+		map[string]any{"channelRefs": []any{map[string]any{"name": "console"}}, "correlationId": "corr-c1"},
 		map[string]any{"phase": "Idle"})
 	mgr.ServeChannels(ChannelInfo{Name: "console",
 		Config:              json.RawMessage(`{"authEnabled":true,"writeEnabled":true,"signalSource":"console"}`),
@@ -494,7 +494,13 @@ func TestConsoleConformance(t *testing.T) {
 	port := freePort(t)
 	env := append(contractEnv(mgr, "console", port), api.Env()...)
 	env = append(env,
-		"SIGNAL_ADAPTER_TOKEN=signal-token",
+		// Production derives this per-adapter from the master token
+		// (chat.DeriveSignalAdapterToken); the fake's signal-inbound auth
+		// checks only the master token, so the console's own signal
+		// identity here is set TO the master token — a modeling
+		// simplification, not a contract fact (flagged in the test's
+		// package doc).
+		"SIGNAL_ADAPTER_TOKEN="+mgr.Token,
 		"UI_DIR="+t.TempDir(),
 		"AGENTOPS_CRED_CONSOLE_uiToken=ui-secret",
 	)
@@ -516,7 +522,7 @@ func TestConsoleConformance(t *testing.T) {
 	assertContractHandshake(t, mgr, "console")
 	// Bind the thread on the conversation, as the manager would.
 	mgr.SetConversation("c1", "uid-c1",
-		map[string]any{"channelRefs": []any{map[string]any{"name": "console"}}},
+		map[string]any{"channelRefs": []any{map[string]any{"name": "console"}}, "correlationId": "corr-c1"},
 		map[string]any{"phase": "Idle",
 			"threads": []any{map[string]any{"channel": "console", "threadId": topic.ThreadID}}})
 
@@ -543,7 +549,9 @@ func TestConsoleConformance(t *testing.T) {
 		t.Fatalf("a redelivered send must appear once in the transcript:\n%s", transcript())
 	}
 
-	// 5. Inbound push through the console's OWN write path, authenticated.
+	// 5. A reply through the console's OWN write path, authenticated — now a
+	// chat signal posted through the console's own SIGNAL identity (design
+	// D-g), never /channel/inbound (retired; asserted below).
 	code, resp := postJSON(t, p.URL()+"/api/conversations/c1/messages", []byte(`{"text":"and the memory?"}`), nil)
 	if code != 401 {
 		t.Fatalf("an unauthenticated write must be refused, got %d %s", code, resp)
@@ -553,19 +561,28 @@ func TestConsoleConformance(t *testing.T) {
 	if code/100 != 2 {
 		t.Fatalf("an authenticated write must be accepted, got %d %s", code, resp)
 	}
-	waitFor(t, "inbound push", 10*time.Second, func() bool { return len(mgr.Inbound()) > 0 })
-	in := mgr.Inbound()[0]
-	if in["threadId"] != topic.ThreadID || in["channel"] != "console" || in["text"] != "and the memory?" {
-		t.Fatalf("inbound must carry the thread, the channel and the text: %v", in)
+	waitFor(t, "the reply signal to land on the conversation", 10*time.Second, func() bool { return len(mgr.ConvInputs("c1")) > 0 })
+	if in := mgr.ConvInputs("c1"); len(in) != 1 || in[0] != "and the memory?" {
+		t.Fatalf("the reply must carry exactly the typed text, once: %v", in)
 	}
-	// 7. No relay loop.
-	time.Sleep(time.Second)
-	if len(mgr.Inbound()) != 1 {
-		t.Fatalf("outbound posts must never return as inbound: %v", mgr.Inbound())
+	posts := mgr.SignalPosts()
+	if len(posts) == 0 || posts[len(posts)-1].Source != "console" {
+		t.Fatalf("the reply must be posted as a chat signal from the console's own signal source: %v", posts)
 	}
-	if mgr.Unauthorized() != 0 {
-		t.Fatalf("%d unauthenticated requests reached the manager", mgr.Unauthorized())
+	sig := posts[len(posts)-1].Signals[0]
+	if sig["conversationId"] != "uid-c1" || sig["kind"] != "chat" {
+		t.Fatalf("the reply signal must address the conversation by id: %v", sig)
 	}
+	if drops := mgr.ReplyDrops(); len(drops) != 0 {
+		t.Fatalf("a correctly addressed, correlation-stamped, bound reply must never be dropped: %v", drops)
+	}
+	// 7. No relay loop: the console is the ONLY channel bound to c1, so echo
+	// exclusion (design D-d(2)) relays the reply to nobody — least of all
+	// back to the console itself.
+	if relayed := mgr.RelayedTo("c1"); len(relayed) != 0 {
+		t.Fatalf("a reply must never relay back to its own origin channel: %v", relayed)
+	}
+	assertChannelScenarioIsOutputOnly(t, mgr)
 	consoleAssertThreadlessSendVisibleOrError(t, mgr, p)
 	consoleAssertDeleteConversationActsOrErrors(t, mgr, p, topic.ThreadID)
 	consoleAssertEnsureTopicNeedsNoRead(t, mgr)

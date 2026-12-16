@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -52,6 +53,13 @@ type PipelineReconciler struct {
 	// the Pipeline's own namespace, which is what every pre-split caller
 	// (and every test building this reconciler directly) still gets.
 	ConversationsNamespace string
+	// IconSync fetches spec.icon (promoted from the inline
+	// AgentCapabilitySpec) when it names something to fetch (entity-icons
+	// design D-11). Empty when capabilityRef is set instead — CEL already
+	// refuses the two together — so there is nothing to fetch here; the
+	// referenced AgentCapability gets its own fetch through its own
+	// reconciler. Nil in a test building this reconciler without one.
+	IconSync *iconsync.Syncer
 }
 
 // conversationsNamespace is where ensureClaim renders: the configured value,
@@ -64,13 +72,9 @@ func (r *PipelineReconciler) conversationsNamespace(p *agentopsv1alpha1.Pipeline
 	return p.Namespace
 }
 
-// Reconcile validates one Pipeline.
-func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var p agentopsv1alpha1.Pipeline
-	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
-	}
-
+// missingSourcesAndChannels names every signalSourceRef and channelRef of p
+// that does not resolve.
+func (r *PipelineReconciler) missingSourcesAndChannels(ctx context.Context, p *agentopsv1alpha1.Pipeline) []string {
 	var missing []string
 	for _, ref := range p.Spec.SignalSourceRefs {
 		var src agentopsv1alpha1.SignalSource
@@ -84,6 +88,17 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 			missing = append(missing, "channel/"+ref.Name)
 		}
 	}
+	return missing
+}
+
+// Reconcile validates one Pipeline.
+func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var p agentopsv1alpha1.Pipeline
+	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	missing := r.missingSourcesAndChannels(ctx, &p)
 	// THE CAPABILITY: either a dangling capabilityRef, or neither a
 	// capabilityRef nor a profileRef, or — inline — the same refs an
 	// AgentCapability validates on itself, through the SAME function so the
@@ -127,12 +142,25 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	apimeta.RemoveStatusCondition(&p.Status.Conditions, "SourceConflict")
 
 	ready := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "WiringValid"}
-	if len(missing) > 0 {
+	switch {
+	case len(missing) > 0:
 		ready.Status = metav1.ConditionFalse
 		ready.Reason = "MissingReferences"
 		ready.Message = "unresolved references: " + strings.Join(missing, ", ")
+	default:
+		// The workspace layout (multi-repo-workspace's "An inconsistent
+		// declaration is refused at resolution") needs the RESOLVED
+		// capability, which every ref above already proved readable —
+		// checking it against a holder with a dangling ref would just
+		// repeat that refusal under a different name.
+		if reason, message, bad := workspaceLayoutProblem(ctx, r.Client, p.Namespace, resolvedCapability); bad {
+			ready.Status = metav1.ConditionFalse
+			ready.Reason = reason
+			ready.Message = message
+		}
 	}
 	apimeta.SetStatusCondition(&p.Status.Conditions, ready)
+	applyIcon(&p.Status.Conditions, r.IconSync.Sync(ctx, p.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &p, patch)
 }
 

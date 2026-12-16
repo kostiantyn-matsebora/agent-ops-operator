@@ -215,11 +215,16 @@ and fails its runs naming the choices when there are several. */ -}}
 {{- $env := list
   (dict "name" "OLLAMA_URL" "value" $endpoint)
   (dict "name" "OLLAMA_MODEL" "value" ($v.model | default "" | toString))
-  (dict "name" "OLLAMA_NUM_CTX" "value" ($v.numCtx | default 8192 | toString))
+  (dict "name" "OLLAMA_NUM_CTX" "value" ($v.numCtx | default (include "agentops.limit" (dict "v" $v "key" "contextWindow")) | default 8192 | toString))
   (dict "name" "OLLAMA_KEEP_ALIVE" "value" ($v.keepAlive | default "10m" | toString)) -}}
+{{- $maxOut := include "agentops.limit" (dict "v" $v "key" "maxOutputTokens") -}}
+{{- if $maxOut }}{{ $env = append $env (dict "name" "OLLAMA_NUM_PREDICT" "value" $maxOut) }}{{ end -}}
 {{- range ($v.env | default list) }}{{ $env = append $env . }}{{ end -}}
-{{- $entry := omit $v "enabled" "global" "endpoint" "model" "numCtx" "keepAlive" "env" -}}
+{{- $entry := omit $v "enabled" "global" "endpoint" "model" "numCtx" "keepAlive" "env" "contextWindow" "maxOutputTokens" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `ollama.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:ollama-runtime" -}}
 {{- toYaml $entry -}}
 {{- end -}}
 
@@ -240,6 +245,9 @@ CR and for the parent's `default` copy, so both carry identical env. */ -}}
 {{- if $cred.name }}{{ $env = append $env (dict "name" ($cred.envName | default "COPILOT_GITHUB_TOKEN") "valueFrom" (dict "secretKeyRef" (dict "name" $cred.name "key" ($cred.key | default "githubToken")))) }}{{ end -}}
 {{- $entry := omit $v "enabled" "global" "model" "maxAiCredits" "env" "credentialsSecret" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `copilot.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:copilot-runtime" -}}
 {{- toYaml $entry -}}
 {{- end -}}
 
@@ -258,6 +266,10 @@ own CR and for the parent's `default` copy, so both carry identical env. */ -}}
   (dict "name" "PI_PROVIDER" "value" ($provider | toString))
   (dict "name" "PI_MODEL" "value" ($model | toString))
   (dict "name" "PI_CODE_ENABLED" "value" ((ternary $v.piCode true (hasKey $v "piCode")) | toString)) -}}
+{{- $window := include "agentops.limit" (dict "v" $v "key" "contextWindow") -}}
+{{- if $window }}{{ $generated = append $generated (dict "name" "PI_CONTEXT_WINDOW" "value" $window) }}{{ end -}}
+{{- $maxOut := include "agentops.limit" (dict "v" $v "key" "maxOutputTokens") -}}
+{{- if $maxOut }}{{ $generated = append $generated (dict "name" "PI_MAX_TOKENS" "value" $maxOut) }}{{ end -}}
 {{- $cred := $v.credentialsSecret | default dict -}}
 {{- if $cred.name }}{{ $generated = append $generated (dict "name" ($cred.envName | default "PI_API_KEY") "valueFrom" (dict "secretKeyRef" (dict "name" $cred.name "key" ($cred.key | default "apiKey")))) }}{{ end -}}
 {{- /* `pi.env` is laid OVER the generated entries: a name it states REPLACES the generated one, so the list never carries a name twice (a duplicate breaks server-side apply). */ -}}
@@ -267,9 +279,22 @@ own CR and for the parent's `default` copy, so both carry identical env. */ -}}
 {{- $env := list -}}
 {{- range $g := $generated }}{{ if not (has $g.name $userNames) }}{{ $env = append $env $g }}{{ end }}{{ end -}}
 {{- range $user }}{{ $env = append $env . }}{{ end -}}
-{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" -}}
+{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" -}}
 {{- $_ := set $entry "env" $env -}}
+{{- /* Its own identity (entity-icons D-8): clearing `pi.icon` must still
+render this bundle's own default, never the AgentRuntime kind default. */ -}}
+{{- $_ := set $entry "fallbackIcon" "aops:pi-runtime" -}}
 {{- toYaml $entry -}}
+{{- end -}}
+
+{{- /* A MODEL LIMIT (`contextWindow`, `maxOutputTokens`), the bundle's own value
+winning over `global.agentops.runtimeDefaults`. Returns the number as text, or
+EMPTY when neither is set — unset keeps each runtime's own behaviour. Call with
+`(dict "v" <the bundle's values> "key" "<name>")`. */ -}}
+{{- define "agentops.limit" -}}
+{{- $d := dig "agentops" "runtimeDefaults" dict (.v.global | default dict) -}}
+{{- $val := index .v .key | default (index $d .key) -}}
+{{- if $val }}{{ int64 $val }}{{ end -}}
 {{- end -}}
 
 {{- define "agentops.declaredRuntimes" -}}
@@ -287,6 +312,7 @@ its first render passed every test but this guard, which reported "(none)". */ -
 {{- $bv := index $root.Values $key -}}
 {{- if and $bv $bv.enabled -}}
 {{- $entry := omit $bv "enabled" "global" -}}
+{{- if has $key (list "claude" "claude-cli" "copilot") -}}{{- range $k := list "contextWindow" "maxOutputTokens" -}}{{- if index $bv $k -}}{{- fail (printf "%s.%s is set, but the %s runtime has no setting to carry it — its vendor SDK offers none; set it on pi or ollama, or in global.agentops.runtimeDefaults (which only runtimes that support it read)" $key $k $key) -}}{{- end -}}{{- end -}}{{- end -}}
 {{- if eq $key "ollama" -}}{{- $entry = fromYaml (include "agentops.ollamaRuntimeEntry" $bv) -}}{{- end -}}
 {{- if eq $key "copilot" -}}{{- $entry = fromYaml (include "agentops.copilotRuntimeEntry" $bv) -}}{{- end -}}
 {{- if eq $key "pi" -}}{{- $entry = fromYaml (include "agentops.piRuntimeEntry" $bv) -}}{{- end -}}
@@ -659,6 +685,13 @@ metadata:
     agentops.dev/default-of: {{ . | quote }}
   {{- end }}
 spec:
+  # Display only: how this runtime is recognised in a chat command menu or the
+  # console's typeahead. Nothing routes on it. Unconditional, with its own
+  # fallback. Every bundle-shipped runtime sets `fallbackIcon` to its
+  # own D-8 identity, so clearing its override still renders THAT, never the
+  # AgentRuntime kind default — the kind default is reserved for a runtime the
+  # release itself declared under `runtimes:` (entity-icons D-8).
+  icon: {{ $rt.icon | default ($rt.fallbackIcon | default "aops:agent-runtime") | quote }}
   image: {{ $rt.image | required (printf "runtime %q declares no image, and global.agentops.runtimeDefaults.image is empty — a runtime with no image is a CR the API server refuses" $name) | quote }}
   # The agent's security identity — its RBAC IS its power. A REFERENCE: this
   # chart renders only its own floor account, never the one named here.
@@ -1406,4 +1439,27 @@ sources:
 {{ toYaml $sources | indent 2 }}
 agents:
 {{ toYaml $agents | indent 2 }}
+{{- end -}}
+
+{{- /* WHERE A PLATFORM POD RUNS. The platform pods are everything this release
+runs outside the conversations namespace: the manager, NATS, the Telegram
+gateway and every MCP server. `global.agentops.platformNodeSelector` places all
+of them at once; a component's own `nodeSelector` REPLACES it for that
+component, so the one pod that must sit elsewhere says so itself. Empty on both
+sides renders nothing, which is what an install that sets neither already gets.
+
+Not for the runtime pods, housekeeping or the context probe: those are
+conversation-side workloads, placed by the runtime's own `nodeSelector`.
+
+Call it as
+  {{ include "agentops.nodeSelector" (dict "own" $own "global" .Values.global) | nindent 6 }}
+inside a pod spec. `.global` is the release's `.Values.global` from any chart. */ -}}
+{{- define "agentops.nodeSelector" -}}
+{{- $own := .own | default dict -}}
+{{- $platform := dig "agentops" "platformNodeSelector" dict (.global | default dict) -}}
+{{- $chosen := ternary $own $platform (not (empty $own)) -}}
+{{- with $chosen }}
+nodeSelector:
+{{ toYaml . | indent 2 }}
+{{- end }}
 {{- end -}}

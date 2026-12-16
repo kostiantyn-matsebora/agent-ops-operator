@@ -222,36 +222,17 @@ func waitThreadOn(t *testing.T, ctx context.Context, e *Env, name, channel strin
 	return tid
 }
 
-// postChannelInbound posts POST /channel/inbound exactly as a conforming
-// channel adapter does (channel-adapter-contract), decoding the accept
-// response.
-func postChannelInbound(t *testing.T, e *Env, auth, channel, thread, text, sender string) (int, acceptedWire) {
-	t.Helper()
-	body, _ := json.Marshal(map[string]any{"channel": channel, "threadId": thread, "text": text, "sender": sender})
-	code, out := e.do(t, "POST", e.Manager.URL()+"/channel/inbound", body, auth)
-	var a acceptedWire
-	_ = json.Unmarshal([]byte(out), &a)
-	return code, a
-}
-
-// deleteConversationViaManager posts POST /channel/conversations/{name}/delete.
-func deleteConversationViaManager(t *testing.T, e *Env, auth, name, channel string) (int, acceptedWire) {
-	t.Helper()
-	body, _ := json.Marshal(map[string]any{"channel": channel})
-	code, out := e.do(t, "POST", e.Manager.URL()+"/channel/conversations/"+url.PathEscape(name)+"/delete", body, auth)
-	var a acceptedWire
-	_ = json.Unmarshal([]byte(out), &a)
-	return code, a
-}
-
-// postInboundDuringRestart POSTs /channel/inbound in a retry loop that is
-// safe to run from a background goroutine — never calling *testing.T's own
-// Fatal off the test's goroutine (the one thing e.do itself is not safe
-// for). The manager is genuinely unreachable for a stretch while
+// postDuringRestart POSTs a /command/* verb in a retry loop that is safe to
+// run from a background goroutine — never calling *testing.T's own Fatal
+// off the test's goroutine (the one thing e.do itself is not safe for). The
+// manager is genuinely unreachable for a stretch while
 // restartManagerSchedulable force-deletes the old pod, and retrying across
 // that gap is the point: this call proves the close was ACCEPTED while that
-// was happening, not safely sequenced around it.
-func postInboundDuringRestart(ctx context.Context, rawURL, auth string, body []byte, timeout time.Duration) (int, acceptedWire, error) {
+// was happening, not safely sequenced around it. Generic over rawURL/body/
+// auth — this package's own retired-route predecessor (postInboundDuringRestart,
+// POST /channel/inbound) needed the same loop for no reason specific to that
+// endpoint.
+func postDuringRestart(ctx context.Context, rawURL, auth string, body []byte, timeout time.Duration) (int, acceptedWire, error) {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
 	for time.Now().Before(deadline) {
@@ -323,9 +304,9 @@ func TestAsyncLifecycleSignalCloseDeleteTasksSucceedInOrder(t *testing.T) {
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	e.WaitRun(t, conv.Name, 1, 3*time.Minute)
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
 
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "system-pack-9.2")
+	code, accepted := postCommandClose(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("accepting the close: %d %+v", code, accepted)
 	}
@@ -336,7 +317,7 @@ func TestAsyncLifecycleSignalCloseDeleteTasksSucceedInOrder(t *testing.T) {
 		return err == nil && c.Status.Phase == agentopsv1alpha1.ConversationClosed, err
 	})
 
-	code, accepted = deleteConversationViaManager(t, e, auth, conv.Name, ChannelConsole)
+	code, accepted = postCommandDelete(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("accepting the delete: %d %+v", code, accepted)
 	}
@@ -355,7 +336,8 @@ func TestAsyncLifecycleSignalCloseDeleteTasksSucceedInOrder(t *testing.T) {
 // FINDING: production code's own bulk close
 // (platform/console/convapi.go's handleBulkClose) is, by its own doc
 // comment, a "FAN-OUT of /close, deliberately, and not a manager-side
-// batch verb" — one independent POST /channel/inbound per target, each
+// batch verb" — one independent POST /command/conversations/{name}/close
+// per target (channel-output-only's command surface, design D-a), each
 // minting its OWN invocationId at accept.go's acceptAndEnqueue. The ONLY
 // place this change shares one invocationId across more than one
 // SubmitRequest is a CASCADE (design D-7): one root's own causedBy
@@ -527,14 +509,9 @@ func TestAsyncCascadeDeleteSettlesMembersBeforeParent(t *testing.T) {
 	defer resp.Body.Close()
 	frames := streamFrames(resp)
 
-	deleteCode, deleteOut := e.do(t, "POST", e.Manager.URL()+"/channel/conversations/"+url.PathEscape(root.Name)+"/delete",
-		[]byte(`{"channel":"console"}`), auth)
+	deleteCode, accepted := postCommandDelete(t, e, root.Name)
 	if deleteCode != 202 {
-		t.Fatalf("delete the root: %d %s", deleteCode, deleteOut)
-	}
-	var accepted acceptedWire
-	if err := json.Unmarshal([]byte(deleteOut), &accepted); err != nil {
-		t.Fatal(err)
+		t.Fatalf("delete the root: %d %+v", deleteCode, accepted)
 	}
 	if len(accepted.TaskIDs) != 3 {
 		t.Fatalf("a 2-level cascade must enqueue exactly 3 delete tasks (member2, member1, root), got %d: %v",
@@ -568,9 +545,10 @@ func TestAsyncCascadeDeleteSettlesMembersBeforeParent(t *testing.T) {
 
 // 9.5 An inbound reply delivered through two different channel surfaces —
 // the real Telegram fake Bot API lane and the console channel — both now
-// landing on the accept-then-process path task 5.1/5.6 added to
-// /channel/inbound: a 202 carrying invocationId/taskIds, observed on the
-// task surface, ahead of the eventual reply.
+// landing on the accept-then-process path async-signal-ingest added to
+// /signal/inbound (channel-output-only's reply lane, design D-i, replacing
+// the retired POST /channel/inbound): a 202 carrying invocationId/taskIds,
+// observed on the task surface, ahead of the eventual reply.
 func TestAsyncInboundChatThroughTelegramFakeAndConsole(t *testing.T) {
 	fullTier(t)
 	e := requireEnv(t)
@@ -578,11 +556,12 @@ func TestAsyncInboundChatThroughTelegramFakeAndConsole(t *testing.T) {
 	stamp := fmt.Sprint(time.Now().UnixNano())
 	auth := bearerPrefix + e.Values.AdapterToken
 
-	// --- Telegram, through the real fake Bot API. gateway-telegram
-	// classifies an update carrying is_topic_message+message_thread_id as
-	// a CONTINUATION and forwards it to channel-telegram, which itself
-	// posts POST /channel/inbound — this test never calls that endpoint
-	// for this half, so the task stream is the only way to observe it.
+	// --- Telegram, through the real fake Bot API. gateway-telegram forwards
+	// every update to signals/telegram now (design D-h), which recognizes a
+	// topic reply by MessageThreadID, looks its conversationId/correlationId
+	// up through GET /signal/threads and posts the addressed reply itself —
+	// this test never calls any manager route for this half, so the task
+	// stream is the only way to observe it.
 	fpTG := "e2e-async-telegram-" + stamp
 	e.PostTask(t, SourceFanout, fpTG, "echo "+fpTG)
 	convTG := e.ConversationFor(t, fpTG, 2*time.Minute)
@@ -613,7 +592,12 @@ func TestAsyncInboundChatThroughTelegramFakeAndConsole(t *testing.T) {
 	raw, _ := json.Marshal(update)
 	e.BotFeed(t, raw)
 
-	awaitTaskKeySucceeded(t, tgFrames, "conv", convTG.Name, 3*time.Minute)
+	// An addressed reply now runs inline inside the "in.signal" consumer
+	// (channel-output-only design D-i/accept.go's own command->queue->key
+	// table: "a plain reply, on an addressed reply signal... in.signal
+	// source + initiationId"), never a further "conv" queue task the way a
+	// typed /close still is.
+	awaitTaskKeySucceeded(t, tgFrames, "in.signal", SourceTelegram+"\x00"+convTG.Spec.CorrelationID, 3*time.Minute)
 	waitFor(t, "the telegram reply sent back through the fake Bot API", 3*time.Minute, func() (bool, error) {
 		for _, c := range e.BotCalls(t, "sendMessage") {
 			b, _ := json.Marshal(c["body"])
@@ -624,21 +608,22 @@ func TestAsyncInboundChatThroughTelegramFakeAndConsole(t *testing.T) {
 		return false, nil
 	})
 
-	// --- The console channel, posted directly against the manager's own
-	// /channel/inbound as the console's own backend does internally
-	// (structure.md: the console's "only write anywhere is POST
-	// /channel/inbound") — which is what makes the raw accept response
-	// observable here, rather than whatever shape the console's own
-	// browser-facing API re-wraps it in.
+	// --- The console channel, posted as an addressed reply signal directly
+	// against the manager's own POST /signal/inbound, exactly as the
+	// console's own backend does internally (design D-g: a reply travels
+	// through the console's signal identity now, never a channel write) —
+	// which is what makes the raw accept response observable here, rather
+	// than whatever shape the console's own browser-facing API re-wraps it
+	// in.
 	fpConsole := "e2e-async-console-" + stamp
 	e.PostTask(t, SourceTasks, fpConsole, "echo "+fpConsole)
 	convConsole := e.ConversationFor(t, fpConsole, 2*time.Minute)
 	e.WaitRun(t, convConsole.Name, 1, 3*time.Minute)
-	consoleThread := waitThreadOn(t, ctx, e, convConsole.Name, ChannelConsole, time.Minute)
+	waitThreadOn(t, ctx, e, convConsole.Name, ChannelConsole, time.Minute)
 
 	consoleFollowUp := "console-continue-" + stamp
 	consoleReply := "echo " + consoleFollowUp
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, consoleThread, consoleReply, "system-pack-9.5")
+	code, accepted := postReplySignal(t, e, SourceConsole, convConsole, ChannelConsole, consoleReply, "system-pack-9.5")
 	if code != 202 || accepted.InvocationID == "" || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("accepting the console continuation: %d %+v", code, accepted)
 	}
@@ -677,7 +662,9 @@ func TestAsyncManagerRestartLosesNothingDuplicatesNothing(t *testing.T) {
 	tgThread := waitThreadOn(t, ctx, e, conv.Name, ChannelTelegram, 2*time.Minute)
 	before := len(botCallsOnThread(t, e, "sendMessage", tgThread))
 
-	body, _ := json.Marshal(map[string]any{"channel": ChannelTelegram, "threadId": tgThread, "text": "/close", "sender": "system-pack-9.6"})
+	body, _ := json.Marshal(map[string]any{"actor": commandActor})
+	closeURL := e.Manager.URL() + "/command/conversations/" + url.PathEscape(conv.Name) + "/close"
+	commandBearer := bearerPrefix + e.Values.CommandToken
 
 	var closeCode int
 	var closeAccepted acceptedWire
@@ -686,7 +673,7 @@ func TestAsyncManagerRestartLosesNothingDuplicatesNothing(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		closeCode, closeAccepted, closeErr = postInboundDuringRestart(ctx, e.Manager.URL()+"/channel/inbound", auth, body, 6*time.Minute)
+		closeCode, closeAccepted, closeErr = postDuringRestart(ctx, closeURL, commandBearer, body, 6*time.Minute)
 	}()
 	if err := restartManagerSchedulable(ctx, e.Cluster); err != nil {
 		t.Fatalf("restart the manager: %v", err)
@@ -799,8 +786,8 @@ func TestAsyncChannelFailureBacksOffDeadLettersThenRecovers(t *testing.T) {
 	if code, out := e.do(t, "DELETE", e.BotAPI.URL()+"/control/fail?method=createForumTopic", nil, ""); code != 204 {
 		t.Fatalf("clearing the failure: %d %s", code, out)
 	}
-	thread := waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
-	code, accepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "system-pack-9.7")
+	waitThreadOn(t, ctx, e, conv.Name, ChannelConsole, time.Minute)
+	code, accepted := postCommandClose(t, e, conv.Name)
 	if code != 202 || len(accepted.TaskIDs) != 1 {
 		t.Fatalf("closing before reopen: %d %+v", code, accepted)
 	}
@@ -810,12 +797,9 @@ func TestAsyncChannelFailureBacksOffDeadLettersThenRecovers(t *testing.T) {
 		return err == nil && c.Status.Phase == agentopsv1alpha1.ConversationClosed, err
 	})
 
-	reopenCode, reopenOut := e.do(t, "POST", e.Manager.URL()+"/channel/conversations/"+url.PathEscape(conv.Name)+"/reopen",
-		[]byte(`{"channel":"console"}`), auth)
-	var reopenAccepted acceptedWire
-	_ = json.Unmarshal([]byte(reopenOut), &reopenAccepted)
+	reopenCode, reopenAccepted := postCommandReopen(t, e, conv.Name)
 	if reopenCode != 202 || len(reopenAccepted.TaskIDs) != 1 {
-		t.Fatalf("reopening: %d %s", reopenCode, reopenOut)
+		t.Fatalf("reopening: %d %+v", reopenCode, reopenAccepted)
 	}
 	waitTaskSettled(t, e, auth, reopenAccepted.TaskIDs[0], time.Minute)
 

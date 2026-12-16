@@ -7,7 +7,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
@@ -191,65 +190,3 @@ func TestTaskResetContextOfAConversationWithNoHandleIsANoOp(t *testing.T) {
 	}
 }
 
-func TestTaskInboundMessageAppendsAReplyInput(t *testing.T) {
-	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	thread := "t1"
-	payload := convtask.Payload{
-		Verb: convtask.VerbInboundMessage, Conversation: "conv-1",
-		Channel: "c1", ThreadID: &thread, Text: "hello there",
-	}
-	if err := s.taskInboundMessage(context.Background(), &payload); err != nil {
-		t.Fatal(err)
-	}
-	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Payload != "hello there" {
-		t.Fatalf("want one reply input, got %+v", got.Spec.Inputs)
-	}
-}
-
-func TestTaskInboundMessageOnAnUnknownChannelIsNotFound(t *testing.T) {
-	s, _, _ := busServer(t)
-	thread := "t1"
-	payload := convtask.Payload{Verb: convtask.VerbInboundMessage, Conversation: "conv-1", Channel: "ghost", ThreadID: &thread, Text: "hi"}
-	err := s.taskInboundMessage(context.Background(), &payload)
-	if !apierrors.IsNotFound(err) {
-		t.Fatalf("want a not-found error for an unknown channel, got %v", err)
-	}
-}
-
-// design D-9's inbound-dedup rule: an Idempotency-Key, when presented, wins
-// outright — two otherwise-identical derivations must still differ if the
-// keys differ, and the SAME key must always reproduce the SAME CommandID.
-func TestInboundMessageCommandIDPrefersIdempotencyKey(t *testing.T) {
-	a := inboundMessageCommandID("key-1", "c1", "t1", "hello", "alice")
-	b := inboundMessageCommandID("key-1", "c1", "t1", "something else entirely", "bob")
-	if a != b {
-		t.Fatalf("an explicit Idempotency-Key must win over every other field, got %q != %q", a, b)
-	}
-	c := inboundMessageCommandID("key-2", "c1", "t1", "hello", "alice")
-	if a == c {
-		t.Fatal("two different Idempotency-Keys must never collide")
-	}
-}
-
-// Absent a header, the derived key is a pure function of channel/thread/
-// text/sender: the same four values always reproduce, and changing any one
-// of them changes the id.
-func TestInboundMessageCommandIDDerivesFromMessageFieldsWhenIdempotencyKeyIsAbsent(t *testing.T) {
-	base := inboundMessageCommandID("", "c1", "t1", "hello", "alice")
-	again := inboundMessageCommandID("", "c1", "t1", "hello", "alice")
-	if base != again {
-		t.Fatal("the same message fields must derive the same CommandID")
-	}
-	for _, variant := range []commandbus.CommandID{
-		inboundMessageCommandID("", "c2", "t1", "hello", "alice"),
-		inboundMessageCommandID("", "c1", "t2", "hello", "alice"),
-		inboundMessageCommandID("", "c1", "t1", "different", "alice"),
-		inboundMessageCommandID("", "c1", "t1", "hello", "bob"),
-	} {
-		if base == variant {
-			t.Fatalf("changing one field must change the derived CommandID, got %q for both", base)
-		}
-	}
-}

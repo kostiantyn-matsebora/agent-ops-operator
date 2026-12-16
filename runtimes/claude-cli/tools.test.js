@@ -9,7 +9,7 @@ const path = require('path');
 
 const {
   MODE_MERGE, MODE_OVERWRITE,
-  parseFrontmatterTools, agentDeclaredTools, composeAllowedTools,
+  parseFrontmatterTools, agentDeclaredTools, agentFileDeclaredTools, composeAllowedTools,
   safeJoin, sanitizeLog, resolveBin, buildClaudeArgs, logUngrantedTools,
 } = require('./tools');
 
@@ -81,6 +81,45 @@ test('an agent name that escapes the workspace contributes nothing, and logs why
   const logged = [];
   const got = agentDeclaredTools(dir, '../../../etc/passwd', (m) => logged.push(m));
   assert.deepStrictEqual(got, []);
+  assert.match(logged[0], /escapes the workspace/);
+});
+
+// ---- agentFileDeclaredTools (multi-repo-workspace) --------------------------
+
+test('agentFileDeclaredTools reads tools: from an explicit absolute path', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-agentfile-'));
+  const file = path.join(dir, 'k8s-ops.md');
+  fs.writeFileSync(file, '---\ntools: Read, Grep\n---\nrole\n');
+  assert.deepStrictEqual(agentFileDeclaredTools(file, undefined, dir), ['Read', 'Grep']);
+});
+
+test('agentFileDeclaredTools contributes nothing for an empty path', () => {
+  assert.deepStrictEqual(agentFileDeclaredTools(''), []);
+  assert.deepStrictEqual(agentFileDeclaredTools(undefined), []);
+});
+
+test('agentFileDeclaredTools logs and contributes nothing for a missing file', () => {
+  const logged = [];
+  const got = agentFileDeclaredTools('/does/not/exist/agent.md', (m) => logged.push(m), '/does');
+  assert.deepStrictEqual(got, []);
+  assert.strictEqual(logged.length, 1);
+  assert.match(logged[0], /\/does\/not\/exist\/agent\.md/);
+});
+
+test('agentFileDeclaredTools logs and contributes nothing for unparseable frontmatter', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-agentfile-'));
+  const file = path.join(dir, 'broken.md');
+  fs.writeFileSync(file, '---\ntools: Read\nnever closed\n');
+  const logged = [];
+  const got = agentFileDeclaredTools(file, (m) => logged.push(m), dir);
+  assert.deepStrictEqual(got, []);
+  assert.strictEqual(logged.length, 1);
+});
+
+test('agentFileDeclaredTools refuses a path outside the workspace root', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-agentfile-'));
+  const logged = [];
+  assert.deepStrictEqual(agentFileDeclaredTools('/etc/passwd', (m) => logged.push(m), dir), []);
   assert.match(logged[0], /escapes the workspace/);
 });
 
@@ -293,6 +332,25 @@ test('buildClaudeArgs always carries permission-mode, output-format and strict-m
   assert.strictEqual(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
   assert.strictEqual(args[args.indexOf('--output-format') + 1], 'stream-json');
   assert.ok(args.includes('--strict-mcp-config'));
+});
+
+// ---- buildClaudeArgs repoContext (member-shared-workspace, RT-5) --------------
+
+test('buildClaudeArgs omits --setting-sources when repoContext is absent', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', prompt: 'p' });
+  assert.ok(!args.includes('--setting-sources'), 'absent repoContext must change nothing about today\'s default loading');
+});
+
+test('buildClaudeArgs omits --setting-sources when repoContext is load', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', repoContext: 'load', prompt: 'p' });
+  assert.ok(!args.includes('--setting-sources'));
+});
+
+test('buildClaudeArgs passes --setting-sources \'\' when repoContext is omit', () => {
+  const args = buildClaudeArgs({ allowed: [], mcpConfig: '/x', repoContext: 'omit', prompt: 'p' });
+  const i = args.indexOf('--setting-sources');
+  assert.notStrictEqual(i, -1, 'expected --setting-sources in argv');
+  assert.strictEqual(args[i + 1], '');
 });
 
 // ---- logUngrantedTools (C4) ----------------------------------------------------

@@ -33,15 +33,21 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 
 		CoordinatorRef:        objectRefToRef(s.CoordinatorRef),
 		EscalationChannelRefs: objectRefsToRefs(s.EscalationChannelRefs),
+		TurnLimit:             s.TurnLimit,
 		ChannelRefs:           objectRefsToRefs(s.ChannelRefs),
 		ProfileRef:            s.ProfileRef.Name,
 		PipelineRef:           objectRefToRef(s.PipelineRef),
 		Title:                 s.Title,
-		ConversationID:        s.ConversationID,
+		CorrelationID:         s.CorrelationID,
 		RuntimeRef:            objectRefToRef(s.RuntimeRef),
 		ServiceAccountName:    s.ServiceAccountName,
 		ContextClaimName:      s.ContextClaimName,
 		WorkspaceClaimName:    s.WorkspaceClaimName,
+		WorkspaceOwnerID:      s.WorkspaceOwnerID,
+		RepoContext:           s.RepoContext,
+		Repositories:          toStateRepositories(s.Repositories),
+		AgentFile:             toStateAgentFile(s.AgentFile),
+		WorkingDir:            s.WorkingDir,
 		Inputs:                toStateInputItems(s.Inputs),
 
 		Phase:                   string(st.Phase),
@@ -97,6 +103,11 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 			Deadline:      metaTimeToTimePtr(st.Budget.Deadline),
 			AgentsInvoked: st.Budget.AgentsInvoked,
 			Turns:         st.Budget.Turns,
+
+			MaxMemberTurns:     st.Budget.MaxMemberTurns,
+			MaxParallelMembers: st.Budget.MaxParallelMembers,
+			DeadlineWindow:     time.Duration(st.Budget.DeadlineWindowSeconds) * time.Second,
+			WindowStart:        metaTimeToTimePtr(st.Budget.WindowStart),
 		}
 	}
 	if st.ContextCheckpoint != nil {
@@ -135,6 +146,7 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 	}
 	s.CoordinatorRef = refToObjectRef(rec.CoordinatorRef)
 	s.EscalationChannelRefs = refsToObjectRefs(rec.EscalationChannelRefs)
+	s.TurnLimit = rec.TurnLimit
 	s.ChannelRefs = refsToObjectRefs(rec.ChannelRefs)
 	s.ProfileRef = agentopsv1alpha1.ObjectRef{Name: rec.ProfileRef}
 	s.PipelineRef = refToObjectRef(rec.PipelineRef)
@@ -148,7 +160,7 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 		}
 	}
 	s.Title = rec.Title
-	s.ConversationID = rec.ConversationID
+	s.CorrelationID = rec.CorrelationID
 
 	s.OriginReader = nil
 	if rec.OriginReader != nil {
@@ -168,6 +180,11 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 	s.ServiceAccountName = rec.ServiceAccountName
 	s.ContextClaimName = rec.ContextClaimName
 	s.WorkspaceClaimName = rec.WorkspaceClaimName
+	s.WorkspaceOwnerID = rec.WorkspaceOwnerID
+	s.RepoContext = rec.RepoContext
+	s.Repositories = toAPIRepositories(rec.Repositories)
+	s.AgentFile = toAPIAgentFile(rec.AgentFile)
+	s.WorkingDir = rec.WorkingDir
 	s.Inputs = toAPIInputItems(rec.Inputs)
 }
 
@@ -218,6 +235,11 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 			Deadline:      timeToMetaTimePtr(rec.Budget.Deadline),
 			AgentsInvoked: rec.Budget.AgentsInvoked,
 			Turns:         rec.Budget.Turns,
+
+			MaxMemberTurns:        rec.Budget.MaxMemberTurns,
+			MaxParallelMembers:    rec.Budget.MaxParallelMembers,
+			DeadlineWindowSeconds: int64(rec.Budget.DeadlineWindow / time.Second),
+			WindowStart:           timeToMetaTimePtr(rec.Budget.WindowStart),
 		}
 	}
 
@@ -277,6 +299,71 @@ func toRunStatus(r state.Run) agentopsv1alpha1.RunStatus {
 		RoutedToParent:  r.RoutedToParent,
 		Inputs:          toAPIRecordedInputs(r.Inputs),
 	}
+}
+
+// toStateRepositories/toAPIRepositories map a conversation's snapshotted
+// repository list (api -> state, state -> api). KeepGit's pointer-vs-bool
+// asymmetry is deliberate (state.RepositoryEntry's own doc): the CRD side
+// carries the CRD's optional-with-default shape, the record side carries
+// the already-resolved value.
+func toStateRepositories(rs []agentopsv1alpha1.RepositoryEntry) []state.RepositoryEntry {
+	if rs == nil {
+		return nil
+	}
+	out := make([]state.RepositoryEntry, len(rs))
+	for i, r := range rs {
+		out[i] = state.RepositoryEntry{
+			Name: r.Name, URL: r.URL, Ref: r.Ref,
+			Auth: toStateRepoAuth(r.Auth), KeepGit: r.KeepsGit(),
+		}
+	}
+	return out
+}
+
+func toAPIRepositories(rs []state.RepositoryEntry) []agentopsv1alpha1.RepositoryEntry {
+	if rs == nil {
+		return nil
+	}
+	out := make([]agentopsv1alpha1.RepositoryEntry, len(rs))
+	for i, r := range rs {
+		keepGit := r.KeepGit
+		out[i] = agentopsv1alpha1.RepositoryEntry{
+			Name: r.Name, URL: r.URL, Ref: r.Ref,
+			Auth: toAPIRepoAuth(r.Auth), KeepGit: &keepGit,
+		}
+	}
+	return out
+}
+
+func toStateRepoAuth(a *agentopsv1alpha1.RepoAuth) *state.RepoAuth {
+	if a == nil {
+		return nil
+	}
+	return &state.RepoAuth{Type: string(a.Type), SecretRef: a.SecretRef.Name}
+}
+
+func toAPIRepoAuth(a *state.RepoAuth) *agentopsv1alpha1.RepoAuth {
+	if a == nil {
+		return nil
+	}
+	return &agentopsv1alpha1.RepoAuth{
+		Type:      agentopsv1alpha1.RepoAuthType(a.Type),
+		SecretRef: agentopsv1alpha1.ObjectRef{Name: a.SecretRef},
+	}
+}
+
+func toStateAgentFile(f *agentopsv1alpha1.AgentFileRef) *state.AgentFileRef {
+	if f == nil {
+		return nil
+	}
+	return &state.AgentFileRef{Repo: f.Repo, Path: f.Path}
+}
+
+func toAPIAgentFile(f *state.AgentFileRef) *agentopsv1alpha1.AgentFileRef {
+	if f == nil {
+		return nil
+	}
+	return &agentopsv1alpha1.AgentFileRef{Repo: f.Repo, Path: f.Path}
 }
 
 func toStateInputItems(items []agentopsv1alpha1.InputItem) []state.InputItem {

@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — the same vendor as the default
 runtime, run a different way.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops spawns a fresh `claude` CLI process for every
 work unit**, instead of holding one session open across a pod's life. Each
@@ -100,6 +100,16 @@ per-invocation callback.
 claude-code's own transcripts on disk, under the runtime's context directory
 — the same persistence contract `runtimes/claude` uses. A run resumes from
 there on every unit, since no live session is kept.
+
+## A Coordinator member with no repository context
+
+A Coordinator entry marked `repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) adds `--setting-sources ''`
+to the spawned `claude` process for that unit, loading none of the
+checkout's CLAUDE.md, rules, skills, commands or settings.
+
+The member's own named agent definition and its declared tools are read by
+this bundle's own code, never by CLI discovery, so `omit` never affects them.
 
 ## What it costs
 

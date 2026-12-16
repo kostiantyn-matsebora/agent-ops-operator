@@ -11,28 +11,27 @@ which is what makes REOPEN mean anything, and why nobody closed anything back
 when closing deleted.
 
 Two boundaries are load-bearing: closing has exactly ONE implementation whatever
-surface asks for it, and a surface's reach is bounded by the threads it holds —
-you may only end a conversation you are part of.
+surface asks for it, and a typed `/close` is bounded by the threads its surface
+holds. The close COMMAND is bounded by its credential instead, and records its actor.
 
 ## Requirements
 
 ### Requirement: /close ends a conversation from its thread
 A message whose text is the command `/close` (optionally bot-suffixed, e.g.
-`/close@SomeBot`) sent in a conversation's thread SHALL end that conversation:
-the manager SHALL intercept it on the reply path BEFORE it becomes a reply
+`/close@SomeBot`) sent in a conversation's thread SHALL end that conversation.
+It reaches the manager as a reply signal, and the manager SHALL interpret it on the reply path BEFORE it becomes a reply
 input, post a farewell message to every bound thread, and move the
 `Conversation` to phase `Closed`. The command SHALL be accepted from any sender
-able to post in the thread — no additional authorization is required.
+able to post in the thread, and no additional authorization is required.
 
 Closing SHALL NOT delete the object. A closed conversation is inert but intact:
 its `spec`, its materialized refs, its `status.runs[]`, its `runtimeContextId`
 and its volume state all survive, which is what makes it reopenable. Deletion is
 a SEPARATE verb with its own trigger, window and flag.
 
-A message arriving in a CLOSED conversation's thread SHALL be answered with a
-notice saying the conversation is closed and can be reopened, and SHALL create
-no input. A closed conversation dispatches nothing, so an appended input would
-wait forever on a surface where somebody is expecting an answer.
+A message arriving in a CLOSED conversation's thread SHALL be refused as `A reply to a closed conversation never opens another` states, and SHALL create no input.
+
+A closed conversation dispatches nothing, so an appended input would wait forever on a surface where somebody is expecting an answer.
 
 #### Scenario: Close does not delete the conversation
 - **WHEN** a user sends `/close` in a conversation's thread
@@ -148,8 +147,7 @@ this one directly caused. There SHALL be exactly one implementation of that
 sequence, cascade included, and every originator SHALL call it rather than
 reproduce it.
 
-The originators are the `/close` command on a thread, a surface closing
-several conversations at once, the manager's own idle timer, a budget being
+The originators are the `/close` command on a thread, the close command (`POST /command/conversations/{name}/close`, on the command credential, every call carrying an actor, as `conversation-commands` states), the manager's own idle timer, a budget being
 exceeded, a Coordinator's own MCP `close` verb, and a member's `escalate`. What differs between them
 is WHO decided and what the farewell says.
 
@@ -163,7 +161,7 @@ reason. A close driven by a budget being exceeded carries the reason
 
 The cascade carries that reason VERBATIM to every conversation it reaches.
 
-A close issued by any other originator — `/close`, a batch, the idle timer —
+A close issued by any other originator — `/close`, the close command, the idle timer —
 carries no required reason, and the cascade it drives propagates none.
 
 The farewell SHALL be enqueued before the status write, because a thread that
@@ -177,9 +175,8 @@ task delivered twice closes once.
 A cascaded close follows the SAME farewell rule on each conversation it
 reaches — its own bound threads, if it has any. A member typically has none.
 
-**NO REMOTE CLOSE VERB EXISTS.** No HTTP endpoint, no channel adapter
-contract operation and no CRD field CLOSES a conversation: an external
-caller reaches closing only by posting `/close` on a thread it holds.
+**NO CHANNEL OR SIGNAL ROUTE CLOSES A CONVERSATION BY NAME.** No channel adapter
+contract operation and no CRD field closes a conversation. A person's typed `/close` is a message the manager interprets. The one external verb is the close command, on a dedicated credential that pairs every call with an actor.
 
 The Coordinator's MCP `close` verb is not an external caller's. It is
 reachable only from inside a coordination tree, and only on the calling
@@ -189,11 +186,11 @@ Deleting and reopening are separate verbs with their own rules and are not
 a way to close. Deleting's cascade is the requirement added in this file.
 
 #### Scenario: A batch close is N ordinary closes
-- **WHEN** a surface closes several conversations in one gesture
-- **THEN** each conversation is closed through its own thread as an ordinary close, each becomes its own `close` task with its own invocation id, and a cascade's tasks share one ordering key
+- **WHEN** a caller closes several conversations
+- **THEN** each is its own close command, each becomes its own `close` task with its own invocation id, and a cascade's tasks share one ordering key
 
 #### Scenario: Teardown is identical whatever ordered the close
-- **WHEN** a conversation is closed by a batch, by a hand-typed `/close`, or by the manager's idle timer
+- **WHEN** a conversation is closed by the close command, by a hand-typed `/close`, or by the manager's idle timer
 - **THEN** its threads are archived, its runtime pod and MCP ConfigMap are reclaimed, and freed capacity admits a waiting conversation — identically in all three cases
 
 #### Scenario: Every close says goodbye, exactly once
@@ -201,8 +198,8 @@ a way to close. Deleting's cascade is the requirement added in this file.
 - **THEN** the farewell reaches every bound thread exactly once, and a close following a reopen is owed its own
 
 #### Scenario: No remote close verb exists
-- **WHEN** an external caller looks for an endpoint or contract operation that closes a conversation
-- **THEN** there is none: it can only post `/close` on a thread it holds
+- **WHEN** an adapter looks for a `/channel/*` or `/signal/*` route that closes a conversation by name
+- **THEN** there is none, and a close from outside travels the close command or a typed `/close`
 
 #### Scenario: /close cascades to a root's members
 - **WHEN** a user sends `/close` in the thread of a root with two live members
@@ -217,37 +214,32 @@ a way to close. Deleting's cascade is the requirement added in this file.
 - **THEN** every member the cascade reaches is `Closed` with that SAME reason, verbatim
 
 ### Requirement: A surface's close reach is bounded by the threads it holds
-A channel surface SHALL be able to CLOSE only the conversations it holds a
-thread on. A conversation it merely observes SHALL NOT be closeable from it,
-because `/channel/inbound` is reply-only and there is no thread to post the
-command on. This SHALL be reported as a bounded reach — naming the binding that
-would extend it — and never as a permission error.
+A typed `/close` SHALL end only a conversation whose thread the person typed it in.
 
-DELETING and REOPENING are bounded differently, by the BINDING: a surface may
-delete or reopen a conversation whose `spec.channelRefs` names its channel, read
-from the conversation and never taken from the request. That is not a weakening
-of the rule above but the same property proven another way — *you may only end a
-conversation you are part of* — because a CLOSED conversation holds no thread,
-so holding one cannot be the proof. Delete SHALL additionally refuse any
-conversation that is not already `Closed`.
+A surface SHALL NOT be able to close a conversation it holds no thread on, because a typed command needs a thread of that conversation, and the binding on the labelled channel is the proof of membership.
 
-The bound applies to SURFACES. It does not describe the manager, which holds no
-threads and closes conversations directly.
+This SHALL be reported as a bounded reach, naming the binding that would extend it, and never as a permission error.
+
+The close, reopen, delete and reset-context COMMANDS are bounded differently. Their reach is the credential's: any conversation in the install, as `conversation-commands` states. The binding does not bound them, because the caller is an operator application and holds no thread. Every command records its actor.
+
+Delete SHALL refuse any conversation that is not already `Closed`, by whichever route it was asked.
+
+The bound applies to SURFACES. It does not describe the manager, which holds no threads and closes conversations directly.
 
 #### Scenario: An observed conversation cannot be closed
-- **WHEN** a surface attempts to close a conversation it holds no thread on
+- **WHEN** a person on a surface attempts to close, by a typed command, a conversation the surface holds no thread on
 - **THEN** the close does not happen and the reason names the missing channel binding
 
 #### Scenario: Reach follows the binding
 - **WHEN** a channel is added to a conversation's pipeline and a thread is bound
-- **THEN** that surface can close the conversation
+- **THEN** a person on that surface can close the conversation by typing
 
 #### Scenario: Delete and reopen reach through the binding
-- **WHEN** a surface asks to delete or reopen a closed conversation whose `spec.channelRefs` names its channel
-- **THEN** the manager performs it; a surface not named in those refs is refused with a reason naming the binding
+- **WHEN** an application holding the command credential deletes or reopens a closed conversation none of its surfaces holds a thread on
+- **THEN** the manager performs it and records the actor, because a command's reach is the credential's and not the binding
 
 #### Scenario: Delete refuses a conversation that is not closed
-- **WHEN** a surface asks to delete a conversation that is `Idle`, `Queued` or `Working`
+- **WHEN** a caller asks to delete a conversation that is `Idle`, `Queued` or `Working`
 - **THEN** the request is refused with a reason naming the missing step, and the conversation is NOT closed as a side effect
 
 ### Requirement: A closed conversation can be reopened
@@ -314,19 +306,19 @@ it lands somewhere that can receive it.
 - **THEN** the `ensure-topic` operation reaches the adapter rather than deduping against the original topic creation
 
 ### Requirement: Deletion tells every bound thread that the conversation is gone
-When a `Conversation` is deleted — by autodelete, by a surface's delete verb, or
+When a `Conversation` is deleted — by autodelete, by the delete command, or
 by `kubectl delete` — the manager SHALL enqueue one `delete-conversation`
 operation per bound thread before releasing the close-topics finalizer, and
 SHALL NOT enqueue `close-topic` on that path.
 
 This SHALL happen whether or not the conversation was closed first. A closed
-conversation's threads were told it could be reopened; deletion makes that false,
-and correcting it is the point.
+conversation's threads were told it could be reopened, and deletion makes that false,
+so correcting it is the point.
 
 The finalizer SHALL wait for those operations to complete or for the existing
 bounded grace of 2 minutes, whichever comes first, and SHALL then release
-regardless. The operation is NOT re-derivable — the object is disappearing, so
-there is nowhere to record what is owed — and a deletion SHALL never be wedged
+regardless. The operation is NOT re-derivable, because the object is disappearing, so
+there is nowhere to record what is owed. A deletion SHALL never be wedged
 by an adapter that is down or that does not implement the kind.
 
 #### Scenario: A closed conversation's threads are corrected on deletion
@@ -531,3 +523,30 @@ missing object. Either way the conversation SHALL stay `Closed`.
 #### Scenario: A reopen over a profile deleted after accept sends its task dead
 - **WHEN** a reopen is accepted and the conversation's profile is deleted before the task runs
 - **THEN** the task goes dead as `precondition_failed` naming the profile and the conversation stays `Closed`
+
+### Requirement: A reply to a closed conversation never opens another
+
+A reply addressing a conversation in phase `Closed` by its `conversationId` SHALL be refused. It SHALL NOT start a conversation under the same `correlationId`, SHALL NOT append an input and SHALL NOT reopen the conversation.
+
+The manager SHALL tell the surface the reply came from, as a notice on that surface's thread of the closed conversation. The notice SHALL say the conversation is closed and that it can be reopened, and SHALL name where reopening is done.
+
+The signal SHALL be dropped with reason `conversation_closed`, recorded on its `Signal`.
+
+Reopening SHALL stay a separate verb. A person's reply SHALL NOT be a way to reopen, because a reopen re-establishes threads and announces itself on every bound surface, and a stray reply is not that decision.
+
+A conversation's identity is its `ID`, and the `Name` is reusable. A reply that addresses a closed conversation SHALL be refused even when an open conversation shares its `correlationId`.
+
+#### Scenario: A reply to a closed conversation is told it is closed
+
+- **WHEN** a person replies in the thread of a closed conversation
+- **THEN** the thread receives a notice that the conversation is closed and can be reopened, no input is created and no conversation is opened
+
+#### Scenario: The reply does not reopen it
+
+- **WHEN** a reply is refused for a closed conversation
+- **THEN** the conversation is still `Closed` and `status.reopens` is unchanged
+
+#### Scenario: A new conversation is not opened under the old id
+
+- **WHEN** a reply for a closed conversation is refused
+- **THEN** no conversation exists with that `correlationId` beyond those that existed before the reply

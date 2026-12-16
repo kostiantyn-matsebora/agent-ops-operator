@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// Both handlers below log a wrapped error (via sanitizeLog) when the
-// manager call fails -- an already-existing gap this session's mechanical
+// The handler below logs a wrapped error (via sanitizeLog) when the manager
+// call fails -- an already-existing gap this session's mechanical
 // %v -> %s, sanitizeLog(err) edit made "new" without a test ever having
-// reached it. Neither call must panic or hide the failure.
+// reached it. The call must not panic or hide the failure.
 
 func failingManager(t *testing.T) *Manager {
 	t.Helper()
@@ -23,18 +23,6 @@ func failingManager(t *testing.T) *Manager {
 	}))
 	t.Cleanup(srv.Close)
 	return NewManager(srv.URL, "tok")
-}
-
-func TestDispatchLogsAndSwallowsAFailedInbound(t *testing.T) {
-	a := &adapter{
-		mgr:      failingManager(t),
-		channels: map[string]servedChannel{"telegram-ops": {cfg: channelConfig{ChatID: "-1001"}}},
-		reported: map[string]string{},
-	}
-	// Must not panic even though the manager call fails -- dispatch has no
-	// response to check, only that a bad Inbound never brings the handler down.
-	a.dispatch(context.Background(), mustUpdate(t,
-		`{"update_id":1,"message":{"text":"go","chat":{"id":-1001},"from":{"id":42},"is_topic_message":true,"message_thread_id":7}}`))
 }
 
 func TestOffsetPutReturnsBadGatewayOnAFailedWrite(t *testing.T) {
@@ -125,15 +113,15 @@ func nonLeaderManager(t *testing.T) *Manager {
 	return NewManager(srv.URL, "tok")
 }
 
-// TestNextOpCarriesConversationIDVerbatim pins the wire round-trip for
-// channel-adapter.md's OPS-9/MGR-12: the manager-issued conversationId
+// TestNextOpCarriesCorrelationIDVerbatim pins the wire round-trip for
+// channel-adapter.md's OPS-9/MGR-12: the manager-issued correlationId
 // reaches this adapter attached to the op, unparsed, and this adapter does
 // not mint, derive or substitute anything in its place -- the thread mapping
-// stays keyed on ThreadID alone (see Op.ConversationID's own comment).
-func TestNextOpCarriesConversationIDVerbatim(t *testing.T) {
+// stays keyed on ThreadID alone (see Op.CorrelationID's own comment).
+func TestNextOpCarriesCorrelationIDVerbatim(t *testing.T) {
 	mgr := opAndFailingComplete(t, Op{
 		ID: "op-1", Channel: "telegram-ops", Conversation: "conv-a",
-		ConversationID: "alertmanager/group-key-123", Kind: "send",
+		CorrelationID: "alertmanager/group-key-123", Kind: "send",
 	})
 	op, _, err := mgr.NextOp(context.Background(), "telegram-ops", 0)
 	if err != nil {
@@ -142,8 +130,8 @@ func TestNextOpCarriesConversationIDVerbatim(t *testing.T) {
 	if op == nil {
 		t.Fatal("NextOp returned no op")
 	}
-	if op.ConversationID != "alertmanager/group-key-123" {
-		t.Fatalf("ConversationID = %q, want the manager's own value carried verbatim", op.ConversationID)
+	if op.CorrelationID != "alertmanager/group-key-123" {
+		t.Fatalf("CorrelationID = %q, want the manager's own value carried verbatim", op.CorrelationID)
 	}
 }
 

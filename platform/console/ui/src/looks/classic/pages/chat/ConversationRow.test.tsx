@@ -6,6 +6,8 @@ import {
 } from './ConversationRow'
 import type { ConversationSummary } from '../../../../api/types'
 
+vi.mock('../../../../api/hooks', () => ({ useVocabulary: () => ({ data: { icons: {} } }) }))
+
 function conv(name: string, over: Partial<ConversationSummary> = {}): ConversationSummary {
   return {
     name, runCount: 0, queued: 0, joined: true, errored: false, unread: false,
@@ -28,6 +30,7 @@ function renderRow(row: ConversationSummary, over: Partial<React.ComponentProps<
         onSelect={vi.fn()}
         onOpen={vi.fn()}
         canWrite
+        canCommand
         hasReader
         onMarkRead={vi.fn()}
         onMarkUnread={vi.fn()}

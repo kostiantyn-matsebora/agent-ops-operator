@@ -33,10 +33,22 @@ type WorkUnit struct {
 	PromptText      string            `json:"promptText,omitempty"`
 	PromptVars      map[string]string `json:"promptVars,omitempty"`
 	Agent           string            `json:"agent,omitempty"`
-	SystemPrompt    string            `json:"systemPrompt,omitempty"`
-	AllowedTools    string            `json:"allowedTools,omitempty"`
-	ToolsMode       string            `json:"toolsMode,omitempty"`
-	MaxTurns        int32             `json:"maxTurns,omitempty"`
+	// AgentFile is an absolute path, exclusive with Agent — the manager's
+	// already-resolved definition for this unit (multi-repo-workspace). When
+	// set, it is read in place of resolving Agent under Workspace.
+	AgentFile    string `json:"agentFile,omitempty"`
+	SystemPrompt string `json:"systemPrompt,omitempty"`
+	AllowedTools string `json:"allowedTools,omitempty"`
+	ToolsMode    string `json:"toolsMode,omitempty"`
+	MaxTurns     int32  `json:"maxTurns,omitempty"`
+	// RepoContext mirrors internal/dispatch.WorkUnit's own field (member-shared-workspace,
+	// runtime-contract RT-5/RT-5.1): sent only for "omit", absent for "load"/unset, the
+	// same convention ToolsMode's absent-means-merge already uses. This runtime has no
+	// path that loads repository context (CLAUDE.md, rules, skills, commands, hooks,
+	// settings) in the first place -- see repocontext_test.go -- so the field is read
+	// nowhere else; it exists on this struct only so a test can construct a unit
+	// carrying it.
+	RepoContext string `json:"repoContext,omitempty"`
 }
 
 // ContextID reads the handle under its current name, falling back to the

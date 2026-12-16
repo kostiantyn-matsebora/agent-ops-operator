@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/kostiantyn-matsebora/agentops-manager
-  tag: 0.64.0
+  tag: 0.68.0
 
 # How many manager pods run at once. Safe above 1 now (durable-chat-ops-broker):
 # the Conversation reconciler claims an ensure-topic op on the Conversation CR
@@ -35,6 +35,18 @@ claimStalenessSeconds: 90
 # that never set the old key gets less throughput and more queueing; raise this
 # to restore it. Nothing is lost, only delayed (up to maxQueuedConversations).
 maxActiveConversations: 5
+
+# How many Coordinator members may be ACTIVE at once — a pool independent of
+# maxActiveConversations above. A member is a conversation an `invoke`
+# created (`spec.causedBy` set); an uncaused conversation counts against
+# maxActiveConversations instead, never this one. Over-cap work is not
+# dropped — it waits in phase Pending and is admitted FIFO by creation time
+# as slots free, same as the conversations pool.
+#
+# BREAKING (capacity): this pool is NEW, so total simultaneous pods can now
+# reach the sum of both values — up to 10 by default where it was 5. Size
+# node resources for both.
+maxActiveMembers: 5
 
 # Bound on the PENDING backlog. Beyond it /signal/inbound declines to create a
 # conversation and reports the batch as dropped for capacity — chat senders are
@@ -453,6 +465,11 @@ pi:
 # route names its own `runtimeRef`, and the render fails otherwise.
 runtimes: []
 
+# Display only — the `default` AgentRuntime copy's own identity (entity-icons
+# D-8), distinct from the runtime it copies so the two are never one shipped
+# object wearing the same icon twice.
+defaultRuntimeIcon: aops:default-runtime
+
 # Demo advisor: a project-agnostic, read-only "k8s-engineer" agent you can try
 # minutes after install — no chat, no repo, no MCP setup. Requires ONE secret
 # with a Claude credential (claude setup-token output or an Anthropic API key).
@@ -579,6 +596,22 @@ global:
       #
       # Leave it empty ONLY if you have confirmed your CNI exempts host traffic.
       probesFrom: []
+    # THE MANAGER'S OWN FETCH OF A NON-`aops:` ICON REFERENCE (entity-icons
+    # design D-11) — a `<set>:<name>` or an `https://` URL an object's
+    # spec.icon names. The manager fetches it ONCE, stores the bytes, and
+    # serves them from there; a browser never reaches the third party
+    # itself. `false` leaves every such reference on its kind default, with
+    # no outbound reach at all — the one way to run fully air-gapped while
+    # still naming a public icon set in a spec.
+    iconFetch:
+      enabled: true
+      # The host a `<set>:<name>` reference resolves against. An
+      # `https://…` reference ignores this and names its own host.
+      serviceTemplate: "https://api.iconify.design/{prefix}/{name}.svg"
+      # Enforced WHILE READING the response, not after.
+      sizeCapBytes: 262144
+      # Per attempt, redirects included.
+      timeoutSeconds: 5
     # HOW AGENTS EXECUTE — a COMPLETE runtime configuration, and the one every
     # runtime in this release inherits. The other half is the top-level
     # `runtimes:` list, which states only what DIFFERS from this.
@@ -635,6 +668,14 @@ global:
       # context at a vendor API says `external` and is never failed for a volume
       # it does not need.
       contextStorage: volume
+      # THE MODEL'S LIMITS, for a runtime with a setting to carry them (`pi`,
+      # `ollama`). Those bundles DEFINE their own, matched to their default
+      # model, and a bundle's value wins over this one — so this is the
+      # fallback for a bundle that sets 0. 0 = unset: the runtime keeps its own
+      # behaviour. `claude`, `claude-cli` and `copilot` have no such setting and
+      # refuse the value on their own bundle.
+      contextWindow: 0
+      maxOutputTokens: 0
       # Idle minutes before a runtime pod exits (respawned on demand).
       #
       # THE ONE NUMBER, and it lives here for the same reason `resources` does:
@@ -755,7 +796,7 @@ global:
         # runtime-claude this is where claude-code files its transcripts.
         # Empty disables the whole mechanism.
         paths: []
-        # - ".claude/projects/-data-workspace/**"
+        # - ".claude/projects/-workspace/**"
         #
         # Churn INSIDE those paths. Without it the change detector reports a
         # change on nearly every cycle and the skip-when-unchanged rule buys
@@ -776,6 +817,23 @@ global:
         # generous. Empty leaves it unbounded, which is Kubernetes' own default.
         # RELEASE-WIDE, like the image above.
         liveSizeLimit: 4Gi
+      # WORKSPACE SYNC — the init container that clones a conversation's own
+      # snapshotted repository list before the agent starts
+      # (multi-repo-workspace design D4). It is the only place a git
+      # credential is read into a pod; the agent container never holds one.
+      #
+      # RELEASE-WIDE, like the image above: it implements a contract, not a
+      # backend choice, so there is one value rather than a per-runtime
+      # knob. Whether the init container renders is a PER-CONVERSATION fact
+      # — any resolved repository — never a per-runtime declaration, so
+      # there is no `enabled`/`paths` here the way contextSync/egressMediation
+      # carry.
+      #
+      # Empty disables the init container outright, the same defensive rule
+      # the two images above follow: a chart that has not been upgraded
+      # alongside the manager cannot half-apply it.
+      workspaceSync:
+        image: ghcr.io/kostiantyn-matsebora/agentops-workspace-sync:0.1.0
       # ENFORCE THE AGENT'S TOOL ACCESS FROM OUTSIDE THE AGENT.
       #
       # The tool allowlist reaches the agent as `--allowedTools` on a CLI
@@ -869,17 +927,27 @@ global:
   # observe.tools reaches every binding that references it, at the next work unit.
   builtinToolsets:
     enabled: true
+    # Each toolset's `icon` is display only — see kubernetes's
+    # `pipelines.observe.icon` — and judged by what the toolset actually
+    # grants (entity-icons D-8): observe/shell/websearch are read-only or
+    # single-purpose, edit mutates files.
     observe:
       name: agentops-observe
+      # Its own identity (entity-icons D-8).
+      icon: aops:agentops-observe
       tools: [Read, Grep, Glob]
     shell:
       name: agentops-shell
+      icon: aops:terminal
       tools: [Bash]
     edit:
       name: agentops-edit
+      # Its own identity (entity-icons D-8).
+      icon: aops:agentops-edit
       tools: [Edit, Write]
     websearch:
       name: agentops-websearch
+      icon: aops:search
       tools: [WebSearch]
     # The whole MCP tool namespace the aops server registers (design
     # coordinated-agents D-F) — invoke, close, escalate, read and the four
@@ -891,6 +959,7 @@ global:
     # until a Coordinator binds it AND the server is on.
     coordinate:
       name: agentops-coordinate
+      icon: aops:tools
       tools: ["mcp__aops__*"]
 
 # Wiring — the ONLY place Pipelines are declared. No bundle ships one: a
@@ -1001,6 +1070,26 @@ stateReadAuth:
   # Pin the token; changing it 401s /state/* for housekeeping until its next run.
   token: ""
 
+# Auth for the manager's /command/* surface (channel-output-only,
+# conversation-commands) — a FOURTH, dedicated credential, separate from
+# adapterAuth, controlPlaneAuth and stateReadAuth above. It is never derived
+# from or equal to any of the other three. Same three-source shape: explicit
+# value, then an existing Secret, then generation at install.
+#
+# A reconciler-owned caller (the console) cannot receive this by its own
+# secretKeyRef — a ChannelAdapter carries no env of its own — so the chart
+# also writes a COPY of this value as key `commandToken` into the console's
+# own credential Secret (console.auth.existingSecret or the chart-generated
+# one), kept equal to this Secret's value on every connected render.
+commandAuth:
+  # Name of the token Secret (key: token). Generated at install, then unmanaged.
+  secretName: agentops-command-token
+  # Use an existing Secret (key: token) instead of generating one.
+  existingSecret: ""
+  # Pin the token; changing it 503/401s /command/* until the pod restarts, and
+  # the console's copy until its next connected render.
+  token: ""
+
 # Scrape configuration for the manager's `agentops_*` metrics.
 #
 # The metrics are ALWAYS exposed on the manager's existing :9090 — this only
@@ -1060,6 +1149,16 @@ console:
   # Name of the ChannelAdapter CR — and therefore of the workload, the SA
   # (agentops-adapter-<name>) and the Service.
   name: console
+  # Display only, ONE KEY PER OBJECT this component renders — the
+  # ChannelAdapter, the Channel, the SignalAdapter and the SignalSource —
+  # because a single shared override would put all four back on one icon,
+  # the exact violation entity-icons D-8 exists to prevent. Each ships its own
+  # distinct default. Clearing one to "" still renders that same default, so an
+  # override can never leave an object on the kind default.
+  adapterIcon: aops:console-adapter
+  channelIcon: aops:console-channel
+  signalIcon: aops:console-signal
+  sourceIcon: aops:console-source
   # Name of the Channel CR pipelines reference (defaults to `name`).
   channelName: ""
   # Name of the SignalSource the console originates from (defaults to `name`).
@@ -1111,7 +1210,14 @@ console:
     # waits out a refused manager connection instead of losing the send.
     # 0.44.0: the Open scope replaces All, the Closed badge counts unread roots
     # only, selection counts roots, and "Archive" reads "Closed".
-    tag: 0.44.0
+    # 0.45.0: the Queues work table pages, long titles clip with a hover tooltip,
+    # and the narrow columns stop wrapping.
+    # 0.46.0: reads correlationId, the conversation's identity moved off it to
+    # conversationId, and the channel adapter contract moves to 3. The Queues
+    # work-queue card shows the conversations and members pools side by side.
+    # 0.48.0 draws an icon for every kind, from `spec.icon` or the kind's
+    # default (manager 0.68.0 serves them).
+    tag: 0.48.0
   # Browser-facing port; the reconciler owns the Service and injects LISTEN_ADDR.
   port: 8080
   write:
@@ -1258,8 +1364,13 @@ telegram:
 # named for what it HOLDS, and the MOUNT PATH is named for it too: /data/context,
 # which $HOME then points at. Nothing inside the volume moved when it did — a
 # claim's contents appear AT the mount path, and the stored transcript directory
-# is named for the WORKING directory. /data/workspace is the load-bearing path,
-# and it did not move.
+# is named for the WORKING directory.
+#
+# THE WORKING DIRECTORY ITSELF MOVED in multi-repo-workspace (design D10):
+# /workspace replaces /data/workspace, with no migration. Every transcript
+# stored before this release is keyed by the old working directory and is
+# stranded — delete conversations before upgrading, as the chart's major
+# version and the changelog say.
 #
 #   UPGRADING an install that already has an `agentops-home` claim. The
 #   RECOMMENDED path REBINDS the volume under the new name, which moves no data:
@@ -1337,7 +1448,7 @@ persistence:
     # Use an existing PVC instead of creating one (overrides everything above).
     existingClaim: ""
 
-  # The repository checkout (/data/workspace), OFF by default — and the
+  # The repository checkout (/workspace), OFF by default — and the
   # asymmetry with the context volume above is deliberate. Losing accumulated
   # context silently costs conversational history; losing a checkout costs a
   # re-clone, which is cheap and always correct, whereas a stale shared checkout
@@ -1557,7 +1668,9 @@ housekeeping:
     repository: ghcr.io/kostiantyn-matsebora/agentops-housekeeping
     # 0.3.0: lists conversations through the manager's /state/* surface and
     # holds no Kubernetes RBAC at all.
-    tag: 0.3.0
+    # 0.5.0 treats a shared-workspace member's owner directory as live, so it
+    # never reclaims a tree a sharing member still mounts.
+    tag: 0.5.0
   # Reports what it would remove and removes nothing. Take it off only after a
   # run has named no directory belonging to a conversation you are keeping.
   dryRun: true
@@ -1590,6 +1703,8 @@ coordination:
   # that exact key, so a values-driven key could silently strip a
   # Coordinator's own tooling.
   name: aops-coordinate
+  # Its own identity (entity-icons D-8).
+  icon: aops:coordinate-config
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-mcp-aops
     # 0.2.0: tool descriptions say which tools are moves and which are reads.
@@ -1614,8 +1729,13 @@ coordination:
 coordinator:
   # Coordinator CR name.
   name: agentops-coordinator
+  # Its own identity (entity-icons D-8).
+  icon: aops:coordinator-root
   # Its own AgentProfile name.
   profileName: agentops-coordinator
+  # Its own identity (entity-icons D-8), for the coordinating agent's own
+  # AgentProfile.
+  profileIcon: aops:coordinator-profile
   maxTurns: 20
   # WHAT EXECUTES it, and UNDER WHOSE IDENTITY — same meaning as a Pipeline's
   # own `runtimeRef` / `serviceAccountName`. Unset resolves the AgentRuntime
@@ -1631,10 +1751,25 @@ coordinator:
   systemPromptPrefix: ""
   # Channels an ESCALATION may open — never bound at creation (coordinator-model).
   channels: []
-  # Bounds this Coordinator's own conversation tree. Empty renders no `limits`
-  # stanza at all: a zero field there means unset, not zero, so an install that
-  # wants one states it (`maxAgents`, `maxTurns`, `deadline`).
-  limits: {}
+  # Bounds this Coordinator's own conversation tree — per level, never pooled.
+  # Past any limit the manager closes the conversation `budget-exceeded` and
+  # escalates a digest. Unset in the CRD means UNLIMITED, so the chart states a
+  # ceiling rather than leave a runaway investigation to the model's own
+  # judgement. Each key overrides alone; set one to 0 (or "" for `deadline`) to
+  # switch THAT limit off.
+  #   maxAgents  agents the conversation may invoke over its lifetime
+  #   maxTurns   the conversation's own completed runs
+  #   maxMemberTurns      model turns ONE member may take for ONE task it is
+  #                       handed. The member's run stops there and fails
+  #   maxParallelMembers  members working at once. An invoke past it is refused
+  #                       and retryable, and the conversation stays open
+  #   deadline   the conversation's age, as a duration
+  limits:
+    maxAgents: 10
+    maxTurns: 10
+    maxMemberTurns: 10
+    maxParallelMembers: 5
+    deadline: 2h
   # REPLACES the contributions-derived roster outright when set (never
   # merged with it) — empty (default) renders today's byte-identical
   # derived roster. Each entry: `name`, `description`, and either
@@ -1660,8 +1795,12 @@ reaper:
   enabled: false
   # Its own AgentCapability / agents[] entry name.
   name: reaper
+  # Its own identity (entity-icons D-8), for the reaper's own AgentCapability.
+  icon: aops:reaper-capability
   # Its own AgentProfile name.
   profileName: reaper
+  # Its own identity (entity-icons D-8), for the reaper's own AgentProfile.
+  profileIcon: aops:reaper-profile
   # Five-field cron schedule (minute hour dom month dow) served by
   # `signals/cron` — see reaper.cronAdapter below. Four times a day by
   # default. Never hardcoded elsewhere: the prompt text below describes the
@@ -1680,6 +1819,8 @@ reaper:
   # this process.
   cronAdapter:
     name: reaper-cron
+    # Its own identity (entity-icons D-8).
+    icon: aops:reaper-cron
     image:
       repository: ghcr.io/kostiantyn-matsebora/agentops-signal-cron
       # 0.3.0: sends a per-tick signalId, so a re-fired tick is stored once.
@@ -1690,6 +1831,8 @@ reaper:
   # a per-entry trigger field.
   source:
     name: reaper-sweep
+    # Its own identity (entity-icons D-8).
+    icon: aops:reaper-sweep
 
 # CRDs ARE NOT VALUES ANY MORE. They live in `chart/crds/`, which Helm applies
 # out-of-band BEFORE it builds the rest of the manifest — the only thing that

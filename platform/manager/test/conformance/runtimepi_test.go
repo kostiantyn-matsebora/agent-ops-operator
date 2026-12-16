@@ -92,26 +92,18 @@ func startPiRuntime(t *testing.T, env []string) *Process {
 	return p
 }
 
-// runtimePiRepoFixture is runtimeOllamaRepoFixture's own fixture, built
+// runtimePiAgentFixtures is runtimeOllamaAgentFixtures's own fixture, built
 // separately rather than shared across the two lanes (structure.md: "a
 // runtime is its own component... copies nothing across a directory
 // boundary" — the same reasoning runtimes/pi/tools.js's own doc comment
 // gives for not importing runtimes/ollama's copy). Same shape: RT-3.4 names
 // pi among the runtimes reading `.claude/agents/<agent>.md`, the identical
-// path ollama reads.
-func runtimePiRepoFixture(t *testing.T) (url, ref string) {
+// path ollama reads. multi-repo-workspace moved cloning into workspace-sync,
+// ahead of this binary ever starting — written directly here, no git, for
+// the same reason runtime_test.go's own fixture now is.
+func runtimePiAgentFixtures(t *testing.T, workspace string) {
 	t.Helper()
-	dir := t.TempDir()
-	git := func(args ...string) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid",
-			"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
-		}
-	}
-	agentsDir := filepath.Join(dir, ".claude", "agents")
+	agentsDir := filepath.Join(workspace, ".claude", "agents")
 	if err := os.MkdirAll(agentsDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +114,19 @@ func runtimePiRepoFixture(t *testing.T) (url, ref string) {
 	}
 	write("merge-agent.md", "---\ntools:\n  - Grep\n  - Write\n---\n\nRole text.\n")
 	write("broken-agent.md", "---\ntools:\n  - Bash\n\nRole text with no closing marker.\n")
-	git("init", "-q", "-b", "main")
-	git("add", ".")
-	git("commit", "-q", "-m", "runtime-pi conformance fixture")
-	return dir, "main"
+}
+
+// runtimePiAgentFileFixture is runtimeOllamaAgentFileFixture's own fixture:
+// an agentFile written OUTSIDE the workspace, declaring a tool that
+// CONTRADICTS merge-agent's own, so the RT-3 agentFile case proves which one
+// actually won.
+func runtimePiAgentFileFixture(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "other-repo-agent.md")
+	if err := os.WriteFile(file, []byte("---\ntools:\n  - Read\n---\n\nRole text.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 func runtimePiUnit(runID, convo, promptText string, extra map[string]any) map[string]any {
@@ -161,8 +162,16 @@ func runtimePiRun(t *testing.T, mgr *FakeManager, unit map[string]any) WorkCompl
 func TestRuntimePiConformance(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	provider := NewFakePiProvider(t)
-	repoURL, repoRef := runtimePiRepoFixture(t)
 	workspace := t.TempDir()
+	runtimePiAgentFixtures(t, workspace)
+	agentFile := runtimePiAgentFileFixture(t)
+	// A conversation whose resolved workingDir names a repository: START_DIR
+	// is only ever set by the manager when that resolves, never derived by
+	// this runtime itself.
+	startDir := filepath.Join(workspace, "services", "api")
+	if err := os.MkdirAll(startDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	const convo = "rt-pi-convo"
 
 	env := []string{
@@ -170,9 +179,8 @@ func TestRuntimePiConformance(t *testing.T) {
 		"CONVO_ID=" + convo,
 		"POD_NAME=test-pod",
 		"WORKSPACE=" + workspace,
+		"START_DIR=" + startDir,
 		"HOME=" + t.TempDir(), // the context mount -- PI_AGENT_DIR/SESSIONS_ROOT live under it.
-		"REPO_URL=" + repoURL,
-		"REPO_REF=" + repoRef,
 		"RUNTIME_IDLE_TTL_M=10",
 		"PI_API_KEY=test-key",
 		"PI_PROVIDER=fake",
@@ -182,9 +190,9 @@ func TestRuntimePiConformance(t *testing.T) {
 	}
 	p := startPiRuntime(t, env)
 
-	runtimePiAssertRT1ClonedTheFixture(t, workspace)
+	runtimePiAssertStartDirReachedTheProcess(t, p, startDir)
 	runtimePiAssertAPI5AndAPI9(t, mgr, convo)
-	runtimePiAssertRT3AllowlistComposition(t, mgr, p, convo)
+	runtimePiAssertRT3AllowlistComposition(t, mgr, p, convo, agentFile)
 	runtimePiAssertAPI7OmitsWhatPiCannotDetermine(t, mgr, convo)
 	runtimePiAssertAPI4AndAPI8(t, mgr, convo)
 	runtimePiAssertCOMPAT1(t, mgr, convo)
@@ -217,14 +225,14 @@ func assertRuntimePiLongPolled(t *testing.T, mgr *FakeManager) {
 	}
 }
 
-// RT-1: the checkout under WORKSPACE carries the fixture's own files, cloned
-// before any unit was ever served (runtime.js's runLoop syncs once at
-// startup).
-func runtimePiAssertRT1ClonedTheFixture(t *testing.T, workspace string) {
+// multi-repo-workspace: START_DIR, when the manager resolves one, reaches
+// the real process and is honoured as where the agent starts — pinned here
+// via the startup log line runLoop writes before ever polling for work, same
+// shape as runtimeOllamaAssertStartDirReachedTheProcess.
+func runtimePiAssertStartDirReachedTheProcess(t *testing.T, p *Process, startDir string) {
 	t.Helper()
-	waitFor(t, "RT-1: REPO_URL/REPO_REF cloned into WORKSPACE", 15*time.Second, func() bool {
-		_, err := os.Stat(filepath.Join(workspace, ".claude", "agents", "merge-agent.md"))
-		return err == nil
+	waitFor(t, "the startup log to report the resolved start directory", 5*time.Second, func() bool {
+		return strings.Contains(p.Output(), "start="+startDir)
 	})
 }
 
@@ -268,33 +276,44 @@ func runtimePiAssertAPI5AndAPI9(t *testing.T, mgr *FakeManager, convo string) {
 // because composeAllowedTools (RT-3) is vendor-agnostic: the VENDOR mapping
 // (vocabulary.js, pi's own 'read'/'write'/... names) only happens AFTER this
 // line is written, so its text is identical across runtimes.
-func runtimePiAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *Process, convo string) {
+func runtimePiAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *Process, convo, agentFile string) {
 	t.Helper()
 	cases := []struct {
-		id, agent, allowed, mode string
-		want, unwanted           []string
-		why                      string
+		id, agent, agentFile, allowed, mode string
+		want, unwanted                      []string
+		why                                 string
 	}{
-		{"rt3-merge", "merge-agent", "Bash,Read", "merge",
+		{"rt3-merge", "merge-agent", "", "Bash,Read", "merge",
 			[]string{"-> Grep,Write,Bash,Read"}, nil,
 			"merge must union with the agent's own tools kept first"},
-		{"rt3-overwrite", "merge-agent", "Bash,Read", "overwrite",
+		{"rt3-overwrite", "merge-agent", "", "Bash,Read", "overwrite",
 			[]string{"-> Bash,Read"}, []string{"Grep", "Write"},
 			"overwrite must use allowedTools alone, never the agent's own tools"},
-		{"rt3-empty", "merge-agent", "", "overwrite",
+		{"rt3-empty", "merge-agent", "", "", "overwrite",
 			[]string{"-> (none)"}, nil,
 			"an empty allowlist must stay empty, no tool substitutes for one nobody declared"},
-		{"rt3-absent", "no-such-agent", "Read", "merge",
+		{"rt3-absent", "no-such-agent", "", "Read", "merge",
 			[]string{"declared=0 wiring=1 mode=merge -> Read"}, nil,
 			"an absent agent definition must contribute nothing"},
-		{"rt3-broken", "broken-agent", "Read", "merge",
+		{"rt3-broken", "broken-agent", "", "Read", "merge",
 			[]string{"broken-agent.md", "never closed", "declared=0 wiring=1 mode=merge -> Read"}, nil,
 			"an unreadable agent definition must be logged naming why and still contribute nothing"},
+		// multi-repo-workspace: agentFile is the manager-resolved absolute
+		// path a work unit carries in place of `agent`, exclusive with it —
+		// when both are present agentFile wins. The fixture's own file
+		// declares a tool ("Read") that CONTRADICTS merge-agent's ("Grep",
+		// "Write"), so seeing only agentFile's tool proves which one ran.
+		{"rt3-agentfile", "merge-agent", agentFile, "", "merge",
+			[]string{"declared=1 wiring=0 mode=merge -> Read"}, []string{"Grep", "Write"},
+			"agentFile must win over agent -- the manager already resolved it"},
 	}
 	for _, tc := range cases {
 		before := len(p.Output())
-		c := runtimePiRun(t, mgr, runtimePiUnit(tc.id, convo, tc.id+" case",
-			map[string]any{"agent": tc.agent, "allowedTools": tc.allowed, "toolsMode": tc.mode}))
+		extra := map[string]any{"agent": tc.agent, "allowedTools": tc.allowed, "toolsMode": tc.mode}
+		if tc.agentFile != "" {
+			extra["agentFile"] = tc.agentFile
+		}
+		c := runtimePiRun(t, mgr, runtimePiUnit(tc.id, convo, tc.id+" case", extra))
 		if c.Raw["status"] != "succeeded" {
 			t.Fatalf("%s: %+v", tc.id, c.Raw)
 		}
@@ -303,16 +322,7 @@ func runtimePiAssertRT3AllowlistComposition(t *testing.T, mgr *FakeManager, p *P
 			t.Fatalf("output shrank, impossible for an append-only buffer")
 		}
 		out := full[before:]
-		for _, w := range tc.want {
-			if !strings.Contains(out, w) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
-		}
-		for _, u := range tc.unwanted {
-			if strings.Contains(out, u) {
-				t.Fatalf("%s: %s: %s", tc.id, tc.why, out)
-			}
-		}
+		assertOutputContains(t, tc.id, tc.why, out, tc.want, tc.unwanted)
 	}
 }
 
@@ -364,9 +374,7 @@ func runtimePiAssertAPI7OmitsWhatPiCannotDetermine(t *testing.T, mgr *FakeManage
 // directive — pi's own REAL built-in `bash` tool executes
 // `echo AGENTOPS_CONFORMANCE_TOOL_MARKER` for real inside WORKSPACE; this
 // asserts only the fields runtimes/pi/report.js actually produces for a tool
-// call (`tool`/`durationMs`) — it has no `resultBytes` field, unlike
-// runtimes/ollama's own report (COMPAT-2: never invent a field a runtime
-// does not send).
+// call (`tool`/`durationMs`/`resultBytes`).
 func runtimePiAssertAPI4AndAPI8(t *testing.T, mgr *FakeManager, convo string) {
 	t.Helper()
 	c := runtimePiRun(t, mgr, runtimePiUnit("api4-8", convo, "calls now",
@@ -385,6 +393,9 @@ func runtimePiAssertAPI4AndAPI8(t *testing.T, mgr *FakeManager, convo string) {
 	}
 	if d, ok := call["durationMs"].(float64); !ok || d < 0 {
 		t.Fatalf("durationMs, when pi's own built-in reports it, must be a non-negative number: %+v", call)
+	}
+	if b, ok := call["resultBytes"].(float64); !ok || b <= 0 {
+		t.Fatalf("a tool call that returned output must report its size, so the call that filled the context is visible: %+v", call)
 	}
 	raw, _ := json.Marshal(c.Raw)
 	if strings.Contains(string(raw), "echo AGENTOPS_CONFORMANCE_TOOL_MARKER") || strings.Contains(string(raw), "AGENTOPS_CONFORMANCE_TOOL_MARKER") {
@@ -473,7 +484,6 @@ func TestRuntimePiIdleExit(t *testing.T) {
 		"PI_PROVIDER_API=openai-completions",
 		"PI_BASE_URL=" + provider.URL() + "/v1",
 		"PI_MODEL=fake-model",
-		"REPO_URL=",
 	}
 	p := startPiRuntime(t, env)
 	waitFor(t, "the idle runtime to exit 0 after its TTL, with no work ever queued", 90*time.Second, func() bool {
@@ -481,5 +491,91 @@ func TestRuntimePiIdleExit(t *testing.T) {
 	})
 	if !strings.Contains(p.Output(), "idle TTL reached") {
 		t.Fatalf("the exit must be the documented idle-TTL lifecycle exit, not a crash: %s", p.Output())
+	}
+}
+
+// The model's declared limits reach pi's own `models.json` entry, and a turn
+// the provider cuts at its token limit with no text fails the run naming the
+// limit and the counts — not "no answer".
+func TestRuntimePiModelLimits(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	provider := NewFakePiProvider(t)
+	home := t.TempDir()
+	const convo = "rt-pi-limits"
+	startPiRuntime(t, []string{
+		"CONTROL_URL=" + mgr.URL(),
+		"CONVO_ID=" + convo,
+		"POD_NAME=test-pod",
+		"WORKSPACE=" + t.TempDir(),
+		"HOME=" + home,
+		"RUNTIME_IDLE_TTL_M=10",
+		"PI_API_KEY=test-key",
+		"PI_PROVIDER=fake",
+		"PI_PROVIDER_API=openai-completions",
+		"PI_BASE_URL=" + provider.URL() + "/v1",
+		"PI_MODEL=fake-model",
+		"PI_CONTEXT_WINDOW=1000000",
+		"PI_MAX_TOKENS=64000",
+	})
+
+	c := runtimePiRun(t, mgr, runtimePiUnit("limits-length", convo, "length now",
+		map[string]any{"allowedTools": "", "toolsMode": "overwrite"}))
+	if c.Raw["status"] != "failed" {
+		t.Fatalf("a length stop with no text must fail the run: %+v", c.Raw)
+	}
+	result, _ := c.Raw["result"].(string)
+	if !strings.Contains(result, "token limit") || !strings.Contains(result, "250000 input tokens, 1 output tokens") ||
+		strings.Contains(result, "produced no answer") {
+		t.Fatalf("the failure must name the limit and the counts: %q", result)
+	}
+	turns, _ := c.Raw["turns"].([]any)
+	if len(turns) != 1 {
+		t.Fatalf("one model call: %+v", c.Raw["turns"])
+	}
+	if turn, _ := turns[0].(map[string]any); turn["stopReason"] != "length" {
+		t.Fatalf("the stop reason must be reported as length: %+v", turn)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "models.json"))
+	if err != nil {
+		t.Fatalf("models.json: %v", err)
+	}
+	var cfg struct {
+		Providers map[string]struct {
+			Models []map[string]any `json:"models"`
+		} `json:"providers"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	models := cfg.Providers["fake"].Models
+	if len(models) != 1 || models[0]["id"] != "fake-model" || models[0]["contextWindow"] != float64(1000000) || models[0]["maxTokens"] != float64(64000) {
+		t.Fatalf("the declared limits must reach the model entry: %s", raw)
+	}
+}
+
+// Unset limits keep today's bare entry, so nothing changes on upgrade.
+func TestRuntimePiUnsetLimitsKeepABareModelEntry(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	provider := NewFakePiProvider(t)
+	home := t.TempDir()
+	const convo = "rt-pi-bare"
+	startPiRuntime(t, []string{
+		"CONTROL_URL=" + mgr.URL(), "CONVO_ID=" + convo, "POD_NAME=test-pod",
+		"WORKSPACE=" + t.TempDir(), "HOME=" + home, "RUNTIME_IDLE_TTL_M=10",
+		"PI_API_KEY=test-key", "PI_PROVIDER=fake", "PI_PROVIDER_API=openai-completions",
+		"PI_BASE_URL=" + provider.URL() + "/v1", "PI_MODEL=fake-model",
+	})
+	c := runtimePiRun(t, mgr, runtimePiUnit("bare", convo, "plain task",
+		map[string]any{"allowedTools": "", "toolsMode": "overwrite"}))
+	if c.Raw["status"] != "succeeded" {
+		t.Fatalf("%+v", c.Raw)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".pi", "agent", "models.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "contextWindow") || strings.Contains(string(raw), "maxTokens") {
+		t.Fatalf("unset limits must leave the entry bare: %s", raw)
 	}
 }

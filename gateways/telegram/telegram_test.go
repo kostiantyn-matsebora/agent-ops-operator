@@ -9,46 +9,37 @@ import (
 	"testing"
 )
 
-// TestClassifyUpdate pins the ONE rule this process owns. A forum-topic
-// message continues a conversation the manager already knows; anything else
-// originates one. Getting this backwards silently turns every reply into a new
-// conversation, so it is worth pinning field by field.
-func TestClassifyUpdate(t *testing.T) {
+// TestParseUpdate pins the one field this process still reads off an update:
+// the callback id a selection carries, for the acknowledgement it gets. There
+// is no topic classification here any more (design D-h, channel-output-only)
+// — that decision belongs to signal-telegram now.
+func TestParseUpdate(t *testing.T) {
 	cases := []struct {
-		name      string
-		raw       string
-		wantTopic bool
-		wantID    int64
+		name   string
+		raw    string
+		wantID int64
 	}{
 		{
-			name:      "general surface is an origination",
-			raw:       `{"update_id":11,"message":{"text":"check the disk","chat":{"id":-100}}}`,
-			wantTopic: false, wantID: 11,
+			name:   "general-surface message",
+			raw:    `{"update_id":11,"message":{"text":"check the disk","chat":{"id":-100}}}`,
+			wantID: 11,
 		},
 		{
-			name:      "topic message is a continuation",
-			raw:       `{"update_id":12,"message":{"text":"and the memory?","chat":{"id":-100},"is_topic_message":true,"message_thread_id":42}}`,
-			wantTopic: true, wantID: 12,
+			name:   "topic message",
+			raw:    `{"update_id":12,"message":{"text":"and the memory?","chat":{"id":-100},"is_topic_message":true,"message_thread_id":42}}`,
+			wantID: 12,
 		},
 		{
-			name:      "explicit false is the general surface",
-			raw:       `{"update_id":13,"message":{"text":"hi","is_topic_message":false}}`,
-			wantTopic: false, wantID: 13,
-		},
-		{
-			name:      "update without a message is not a topic message",
-			raw:       `{"update_id":14}`,
-			wantTopic: false, wantID: 14,
+			name:   "update without a message",
+			raw:    `{"update_id":14}`,
+			wantID: 14,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			u, err := classifyUpdate(json.RawMessage(tc.raw))
+			u, err := parseUpdate(json.RawMessage(tc.raw))
 			if err != nil {
 				t.Fatal(err)
-			}
-			if u.IsTopicMessage != tc.wantTopic {
-				t.Fatalf("IsTopicMessage = %v, want %v", u.IsTopicMessage, tc.wantTopic)
 			}
 			if u.UpdateID != tc.wantID {
 				t.Fatalf("UpdateID = %d, want %d", u.UpdateID, tc.wantID)
@@ -60,11 +51,12 @@ func TestClassifyUpdate(t *testing.T) {
 	}
 }
 
-// TestRouteSendsToTheRightTarget covers the fan-out end to end over real HTTP,
-// including that the forwarded body is the update VERBATIM — receiving
-// adapters parse the Telegram shape themselves, so anything the router
-// re-encodes is a field they could lose.
-func TestRouteSendsToTheRightTarget(t *testing.T) {
+// TestRouteForwardsEveryUpdateToTheSignalAdapter covers the fan-out end to
+// end over real HTTP: every update, topic or not, reaches signal-telegram
+// alone and never channel-telegram (design D-h) — and the forwarded body is
+// the update VERBATIM, since the receiving adapter parses the Telegram shape
+// itself and anything the router re-encodes is a field it could lose.
+func TestRouteForwardsEveryUpdateToTheSignalAdapter(t *testing.T) {
 	var signalGot, channelGot string
 	signalSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/updates" {
@@ -84,24 +76,24 @@ func TestRouteSendsToTheRightTarget(t *testing.T) {
 	r := &router{cfg: cfg, down: NewDownstream()}
 
 	general := `{"update_id":1,"message":{"text":"hello","chat":{"id":-100}}}`
-	u, _ := classifyUpdate(json.RawMessage(general))
+	u, _ := parseUpdate(json.RawMessage(general))
 	r.route(context.Background(), u)
 	if signalGot != general {
 		t.Fatalf("general-surface update did not reach the signal adapter verbatim: %q", signalGot)
 	}
 	if channelGot != "" {
-		t.Fatalf("general-surface update leaked to the channel adapter: %q", channelGot)
+		t.Fatalf("general-surface update was pushed to the channel adapter: %q", channelGot)
 	}
 
 	signalGot, channelGot = "", ""
 	topic := `{"update_id":2,"message":{"text":"more","is_topic_message":true,"message_thread_id":7}}`
-	u, _ = classifyUpdate(json.RawMessage(topic))
+	u, _ = parseUpdate(json.RawMessage(topic))
 	r.route(context.Background(), u)
-	if channelGot != topic {
-		t.Fatalf("topic update did not reach the channel adapter verbatim: %q", channelGot)
+	if signalGot != topic {
+		t.Fatalf("topic update did not reach the signal adapter verbatim: %q", signalGot)
 	}
-	if signalGot != "" {
-		t.Fatalf("topic update leaked to the signal adapter: %q", signalGot)
+	if channelGot != "" {
+		t.Fatalf("topic update was pushed to the channel adapter: %q", channelGot)
 	}
 }
 
@@ -136,43 +128,40 @@ func TestOffsetDelegation(t *testing.T) {
 
 // ---- selections ----------------------------------------------------------
 //
-// A tap on a control the manager offered is classified by the SAME rule as the
-// message it hangs on. There is no second rule, because there is no second
-// question: the general surface originates, a topic continues.
+// A tap on a control the manager offered is forwarded exactly like a message,
+// whether or not it hangs off a topic — the router makes no distinction
+// between the two any more (design D-h), only whether an update carries a
+// callback id worth acknowledging.
 
-func TestClassifySelectionUsesTheSameRule(t *testing.T) {
+func TestParseUpdateReadsTheCallbackID(t *testing.T) {
 	cases := []struct {
-		name      string
-		raw       string
-		wantTopic bool
-		wantCB    string
+		name   string
+		raw    string
+		wantCB string
 	}{
 		{
-			name: "selection on the general surface is an origination",
+			name: "selection on the general surface",
 			raw: `{"update_id":21,"callback_query":{"id":"cb-1","data":"p:k8s-observe",
 				"message":{"message_id":9,"chat":{"id":-100}}}}`,
-			wantTopic: false, wantCB: "cb-1",
+			wantCB: "cb-1",
 		},
 		{
-			name: "selection inside a topic is a continuation",
+			name: "selection inside a topic",
 			raw: `{"update_id":22,"callback_query":{"id":"cb-2","data":"p:k8s-observe",
 				"message":{"message_id":9,"chat":{"id":-100},"is_topic_message":true}}}`,
-			wantTopic: true, wantCB: "cb-2",
+			wantCB: "cb-2",
 		},
 		{
-			name:      "selection with no attached message is the general surface",
-			raw:       `{"update_id":23,"callback_query":{"id":"cb-3","data":"p:x"}}`,
-			wantTopic: false, wantCB: "cb-3",
+			name:   "selection with no attached message",
+			raw:    `{"update_id":23,"callback_query":{"id":"cb-3","data":"p:x"}}`,
+			wantCB: "cb-3",
 		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			u, err := classifyUpdate(json.RawMessage(c.raw))
+			u, err := parseUpdate(json.RawMessage(c.raw))
 			if err != nil {
 				t.Fatal(err)
-			}
-			if u.IsTopicMessage != c.wantTopic {
-				t.Fatalf("IsTopicMessage = %v, want %v", u.IsTopicMessage, c.wantTopic)
 			}
 			if u.CallbackID != c.wantCB {
 				t.Fatalf("CallbackID = %q, want %q", u.CallbackID, c.wantCB)
@@ -183,7 +172,7 @@ func TestClassifySelectionUsesTheSameRule(t *testing.T) {
 
 // A plain message carries no callback id, so nothing is acknowledged for it.
 func TestPlainMessageIsNotASelection(t *testing.T) {
-	u, err := classifyUpdate(json.RawMessage(`{"update_id":24,"message":{"text":"hi"}}`))
+	u, err := parseUpdate(json.RawMessage(`{"update_id":24,"message":{"text":"hi"}}`))
 	if err != nil {
 		t.Fatal(err)
 	}

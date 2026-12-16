@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { Queues } from '../../../api/types'
+import { BUILTIN_ICONS } from '../../../icons/builtin'
 import { QueuesPage } from './Queues'
 
 const state = vi.hoisted(() => ({ value: {} as { data?: unknown; isLoading?: boolean; error?: unknown } }))
@@ -10,9 +11,18 @@ vi.mock('../../../model/queues', async (orig) => ({
   ...(await orig<typeof import('../../../model/queues')>()),
   useQueuesPage: () => state.value,
 }))
-vi.mock('../../../api/hooks', async (orig) => ({
-  ...(await orig<typeof import('../../../api/hooks')>()),
-  usePipelineIcon: () => () => 'aops:bot',
+// Distinguishes a conversation row WITH a pipeline from one without, and
+// from a pipeline mention itself — so a test can tell which `(kind, name,
+// originator)` a call actually carried, the same pattern `PipelineName.
+// test.tsx` uses.
+vi.mock('../../../model/entityIcon', async (orig) => ({
+  ...(await orig<typeof import('../../../model/entityIcon')>()),
+  useEntityIcon:
+    () =>
+    (kind: string, _name?: string, originator?: { kind: string; name?: string }) => {
+      if (kind === 'conversation') return originator ? 'aops:agent' : 'aops:conversation'
+      return 'aops:pipeline'
+    },
 }))
 
 function queues(over: Partial<Queues> = {}): Queues {
@@ -43,7 +53,7 @@ describe('workspace QueuesPage', () => {
     page(<QueuesPage />)
     expect(screen.getByRole('main', { name: 'Queues and capacity' })).toHaveClass('wk-pane', 'wk-page')
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Queues and capacity')
-    expect(screen.getByRole('heading', { name: 'Work queue — 2/5 slots, 1 waiting' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Work queue — Conversations 2/5 slots, 1 waiting' })).toBeInTheDocument()
     const work = within(screen.getByRole('table', { name: 'work queue' }))
     expect(work.getByRole('link', { name: 'Fix the build' })).toHaveAttribute('href', '/conversations/c-1')
     expect(work.getByRole('link', { name: 'c-2' })).toBeInTheDocument()
@@ -106,5 +116,61 @@ describe('workspace QueuesPage', () => {
   it('shows no pager for a single page', () => {
     page(<QueuesPage />)
     expect(screen.queryByRole('button', { name: 'Next page' })).not.toBeInTheDocument()
+  })
+
+  it('draws a resolved icon before each conversation title, inheriting the row\'s pipeline as originator when it has one', () => {
+    page(<QueuesPage />)
+    const titles = document.querySelectorAll('.wk-q-title')
+    expect(titles).toHaveLength(2)
+    // c-1 carries `pipeline: 'ops'` — the icon call gets an originator, so
+    // this is the "inherited from the pipeline" branch, not the
+    // conversation's own kind default.
+    expect(titles[0].querySelector('svg path')?.getAttribute('d')).toBe(BUILTIN_ICONS.agent)
+    // c-2 carries no pipeline — no originator, so this is the conversation
+    // kind default.
+    expect(titles[1].querySelector('svg path')?.getAttribute('d')).toBe(BUILTIN_ICONS.conversation)
+  })
+
+  // TASK 3.1 (separate-member-slot-pool): the members pool renders beside the
+  // conversations pool, each labelled by name, each stating its own ceiling.
+  it('shows the members pool beside the conversations pool, neither at ceiling', () => {
+    state.value = { data: queues({ members: { inUse: 2, max: 5, waiting: 0 } }) }
+    page(<QueuesPage />)
+    expect(
+      screen.getByRole('heading', { name: 'Work queue — Conversations 2/5 slots, 1 waiting · Members 2/5 slots, 0 waiting' }),
+    ).toBeInTheDocument()
+  })
+
+  it('flags whichever pool is at ceiling, independently of the other', () => {
+    state.value = {
+      data: queues({
+        capacity: { inUse: 5, max: 5, waiting: 3 },
+        members: { inUse: 1, max: 5, waiting: 0 },
+      }),
+    }
+    page(<QueuesPage />)
+    expect(
+      screen.getByRole('heading', {
+        name: 'Work queue — Conversations 5/5 slots, 3 waiting — at ceiling · Members 1/5 slots, 0 waiting',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('omits the members reading entirely until the backend reports it', () => {
+    state.value = { data: queues({ members: undefined }) }
+    page(<QueuesPage />)
+    expect(screen.getByRole('heading', { name: 'Work queue — Conversations 2/5 slots, 1 waiting' })).toBeInTheDocument()
+    expect(screen.queryByText(/Members/)).not.toBeInTheDocument()
+  })
+
+  it('names both pools\' env var in the at-ceiling flag, since the row alone does not say which pool it filled', () => {
+    state.value = {
+      data: queues({
+        work: [{ conversation: 'c-3', phase: 'Pending', queued: 1, ageSeconds: 10, stuck: 'at-runtime-ceiling' }],
+      }),
+    }
+    page(<QueuesPage />)
+    expect(screen.getByText(/MAX_ACTIVE_CONVERSATIONS/)).toBeInTheDocument()
+    expect(screen.getByText(/MAX_ACTIVE_MEMBERS/)).toBeInTheDocument()
   })
 })

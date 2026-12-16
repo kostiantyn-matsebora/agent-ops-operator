@@ -69,9 +69,14 @@ export function tsOf(ev: ActivityEvent): number {
 export function windowStats(
   g: Pick<ViewGraph, 'legs'>, index: HopIndex, events: ActivityEvent[], tEnd: number, windowMs: number,
 ): WindowStats {
-  const acc = new Map<string, EdgeStats & { intent: boolean; confirmed: boolean }>()
+  const acc = new Map<string, EdgeStats & { intent: boolean }>()
   const nodes = new Map<string, number>()
   const tStart = tEnd - windowMs
+  // A completion is the ADAPTER's report on the channel, a different drawn
+  // edge from the conversation's enqueue, so "confirmed" cannot be read off one
+  // edge: it is matched by the op id each side carries.
+  const completed = new Set<string>()
+  for (const ev of events) if (ev.kind === 'channel.op.completed' && ev.opId) completed.add(ev.opId)
   for (const ev of events) {
     const t = tsOf(ev)
     if (t <= tStart || t > tEnd) continue
@@ -82,15 +87,15 @@ export function windowStats(
       for (const id of [edge.from, edge.to]) nodes.set(id, (nodes.get(id) ?? 0) + 1)
       let s = acc.get(edge.id)
       if (!s) {
-        s = { events: 0, errors: 0, ratePerMin: 0, latencies: [], last: 0, intent: false, confirmed: false }
+        s = { events: 0, errors: 0, ratePerMin: 0, latencies: [], last: 0, intent: false }
         acc.set(edge.id, s)
       }
       s.events++
       if (ev.status === 'error') s.errors++
       if (ev.latencyMs) s.latencies.push(ev.latencyMs)
       if (t > s.last) s.last = t
-      if (ev.kind === 'channel.op.enqueued') s.intent = true
-      if (ev.kind === 'channel.op.completed') s.confirmed = true
+      // Unconfirmed only while an op on this edge has no completion by its id.
+      if (ev.kind === 'channel.op.enqueued' && (!ev.opId || !completed.has(ev.opId))) s.intent = true
     }
   }
   const edges = new Map<string, EdgeStats>()
@@ -101,7 +106,7 @@ export function windowStats(
       p50LatencyMs: lat.length ? lat[Math.floor(lat.length / 2)] : undefined,
       maxLatencyMs: lat.length ? lat[lat.length - 1] : undefined,
       lastTs: s.last ? new Date(s.last).toISOString() : undefined,
-      unconfirmed: s.intent && !s.confirmed, latencies: lat, last: s.last,
+      unconfirmed: s.intent, latencies: lat, last: s.last,
     })
   }
   return { edges, nodes }

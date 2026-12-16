@@ -26,13 +26,18 @@ name: claude-cli
 # alone it is the default without the flag. Every runtime is optional.
 default: false
 
+# Display only. Its own identity
+# (entity-icons D-8).
+icon: aops:claude-cli-runtime
+
 # The runtime image, and the one place its tag is written. NO domain tooling in
 # it: what an agent may reach is wiring — see docs/concepts.md#runtime-images-are-generic.
 #
 # A fresh component, starting at 0.1.0 — today's runtimes/claude code (spawn
 # per unit) moved here verbatim, published under its own name rather than
 # overwriting a tag runtimes/claude had already pushed.
-image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude-cli:0.1.1
+# 0.3.0 honours `repoContext: omit` (runtime specification 5.1.0).
+image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude-cli:0.3.0
 
 # WHERE THIS RUNTIME KEEPS ITS CONTEXT — include globs relative to $HOME, and
 # the declaration that turns context synchronisation ON.
@@ -48,7 +53,7 @@ image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude-cli:0.1.1
 # conversation told its context is not promised.
 contextSync:
   paths:
-    - ".claude/projects/-data-workspace/**"
+    - ".claude/projects/-workspace/**"
 
 # ONE secret with the model credential — a `claude setup-token` output or an
 # Anthropic API key. Projected as env via valueFrom; the manager reads no

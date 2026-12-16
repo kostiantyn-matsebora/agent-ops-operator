@@ -5,6 +5,13 @@ import { MemoryRouter } from 'react-router-dom'
 import { SignalFilters, SignalPhaseLabel, SignalRoutingCard } from './SignalRouting'
 import type { SignalStatusWire } from '../../../api/types'
 
+// A claimant's Name cell now draws an EntityIcon, which resolves through
+// `useEntityIcon()` — stub the vocabulary fetch it reads rather than wiring a
+// QueryClientProvider only this file would otherwise need.
+vi.mock('../../../api/hooks', () => ({
+  useVocabulary: () => ({ data: { icons: {} } }),
+}))
+
 describe('SignalPhaseLabel', () => {
   it('renders the phase text', () => {
     render(<SignalPhaseLabel phase="PartiallyRouted" />)

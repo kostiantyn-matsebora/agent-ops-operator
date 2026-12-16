@@ -1,7 +1,8 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './support/test'
 import { TESTID, testid, ANY_ROW } from '../src/model/testids'
 import { loadFixtures } from './support/fixtures'
 import { ManagerClient } from './support/manager'
+import { findConversationByName, waitFor } from './support/kube'
 
 // Item #28 QA — "Mine", "Unread", "Working" and "Errored" used to filter
 // PER ROW with no tree awareness: a root this session started is "mine",
@@ -41,7 +42,10 @@ test('"Mine" shows a self-started root together with the member it invoked, even
   if (!rootName) throw new Error(`could not read the new root's name from ${rootTestId}`)
 
   const manager = new ManagerClient(f.managerUrl, f.adapterToken)
-  const memberName = await manager.invoke(f.coordinators.open, rootName, 'domain', `echo mine-tree-member-${f.stamp}`)
+  // /coordinate/invoke resolves the caller strictly by its ID — the row's
+  // own data-testid carries only the reusable display Name.
+  const rootConv = await waitFor('the new root to appear in /state/conversations', () => findConversationByName(rootName))
+  const memberName = await manager.invoke(f.coordinators.open, rootName, rootConv.metadata.uid, 'domain', `echo mine-tree-member-${f.stamp}`)
 
   await page.goto('/conversations')
   await page.getByTestId(testid.scope('Mine')).click()

@@ -3,6 +3,7 @@ package integration
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -691,6 +692,47 @@ func TestStateReadTokenMustDifferFromTheOtherTwoCredentials(t *testing.T) {
 	if secretDoc(out, "agentops-state-read-token") == "" {
 		t.Fatal("agentops-state-read-token was not rendered")
 	}
+}
+
+// conversation-commands D-a: the console cannot hold env of its own, so its
+// copy of the command credential is a second key on its OWN Secret, written
+// by console.yaml re-deriving the value command-auth.yaml's own template
+// computes — never a value shared across the two templates in one render,
+// since `lookup` cannot see a sibling template's not-yet-applied output.
+// Pinned on both an install and an upgrade, because the upgrade path is the
+// one where a stale written copy could silently diverge from a rotated
+// explicit value.
+func TestConsoleCommandTokenCopyMatchesCommandAuthSecret(t *testing.T) {
+	assertCopiesMatch := func(t *testing.T, out string) {
+		t.Helper()
+		commandDoc := secretDoc(out, "agentops-command-token")
+		if commandDoc == "" {
+			t.Fatalf("agentops-command-token was not rendered:\n%s", out)
+		}
+		consoleDoc := secretDoc(out, "agentops-console-console")
+		if consoleDoc == "" {
+			t.Fatalf("agentops-console-console was not rendered:\n%s", out)
+		}
+		want := "token: " + base64.StdEncoding.EncodeToString([]byte("pinned-command-token"))
+		if !strings.Contains(commandDoc, want) {
+			t.Fatalf("agentops-command-token must carry the configured value (%s):\n%s", want, commandDoc)
+		}
+		wantCopy := "commandToken: " + base64.StdEncoding.EncodeToString([]byte("pinned-command-token"))
+		if !strings.Contains(consoleDoc, wantCopy) {
+			t.Fatalf("the console's Secret must carry the SAME value as a copy (%s):\n%s", wantCopy, consoleDoc)
+		}
+	}
+
+	t.Run("install", func(t *testing.T) {
+		assertCopiesMatch(t, helmTemplate(t, "--set", "commandAuth.token=pinned-command-token"))
+	})
+	// An upgrade with the value rotated explicitly still carries both copies,
+	// and they still agree — the case console.yaml's own `fail` guard exists
+	// to catch is a copy that STOPS agreeing, never one correctly re-derived
+	// from a changed explicit value.
+	t.Run("upgrade", func(t *testing.T) {
+		assertCopiesMatch(t, helmTemplate(t, "--is-upgrade", "--set", "commandAuth.token=pinned-command-token"))
+	})
 }
 
 func TestStateReadTokenEnvWiresToItsOwnSecret(t *testing.T) {
@@ -1557,6 +1599,48 @@ func TestCoordinatorClaimsConsoleWhenEnabled(t *testing.T) {
 	}
 }
 
+// The rendered Coordinator ships a ceiling on its own conversation tree: an
+// unset limit means UNLIMITED, and a coordinator once ran 136 turns on one alert
+// because nothing bounded it. Each key overrides alone, and 0 or "" switches
+// just that one limit off — never rendering a 0 the CRD's minimum refuses.
+func TestCoordinatorRendersDefaultLimits(t *testing.T) {
+	limits := func(args ...string) string {
+		t.Helper()
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=coordinator"}, args...)...)
+		doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+		_, rest, ok := strings.Cut(doc, "\n  limits:\n")
+		if !ok {
+			return ""
+		}
+		block, _, _ := strings.Cut(rest, "\n  agents:")
+		return block
+	}
+
+	def := limits()
+	for _, want := range []string{"maxAgents: 10", "maxTurns: 10", "maxMemberTurns: 10", "maxParallelMembers: 5", `deadline: "2h"`} {
+		if !strings.Contains(def, want) {
+			t.Errorf("default limits must render %q, got:\n%s", want, def)
+		}
+	}
+
+	over := limits("--set", "coordinator.limits.maxTurns=4")
+	if !strings.Contains(over, "maxTurns: 4") || !strings.Contains(over, "maxAgents: 10") || !strings.Contains(over, `deadline: "2h"`) {
+		t.Errorf("one overridden key must leave the other defaults in place, got:\n%s", over)
+	}
+
+	off := limits("--set", "coordinator.limits.maxTurns=0", "--set", "coordinator.limits.deadline=")
+	if strings.Contains(off, "maxTurns") || strings.Contains(off, "deadline") || !strings.Contains(off, "maxAgents: 10") {
+		t.Errorf("0 / empty must switch off only that limit, got:\n%s", off)
+	}
+
+	none := limits("--set", "coordinator.limits.maxAgents=0", "--set", "coordinator.limits.maxTurns=0",
+		"--set", "coordinator.limits.maxMemberTurns=0", "--set", "coordinator.limits.maxParallelMembers=0",
+		"--set", "coordinator.limits.deadline=")
+	if none != "" {
+		t.Errorf("every limit off must render no limits stanza, got:\n%s", none)
+	}
+}
+
 // Two Ready Pipelines on one source is a SUPPORTED shape — sources are
 // shareable and sourceConflicts was deleted. Failing the render here would be
 // that guard returning one layer up.
@@ -1706,7 +1790,13 @@ func TestPersistenceDefaultsContextOnWorkspaceOff(t *testing.T) {
 	if !strings.Contains(out, "\n  name: agentops-context\n") {
 		t.Error("the context claim must render by default (persistence.context.enabled: true)")
 	}
-	if strings.Contains(out, "agentops-workspace") {
+	// The claim's own metadata name, not a bare substring: the workspace-sync
+	// init container's image (multi-repo-workspace design D4) is
+	// agentops-workspace-sync, which shares this literal's PREFIX and would
+	// false-positive a plain Contains the moment that image renders
+	// unconditionally (WORKSPACE_SYNC_IMAGE, like CONTEXT_SYNC_IMAGE/
+	// EGRESS_PROXY_IMAGE above it).
+	if strings.Contains(out, "\n  name: agentops-workspace\n") {
 		t.Error("workspace persistence must be OFF by default — a stale shared checkout is worse than a re-clone")
 	}
 	// THE RUNTIME DECLARES NEITHER VOLUME, and the release-wide claim reaches
@@ -2299,8 +2389,21 @@ func TestHaMCPServerKeyIsFixed(t *testing.T) {
 	if !strings.Contains(cfg, "\n    homeassistant:\n") {
 		t.Fatalf("the MCP server key must be homeassistant:\n%s", cfg)
 	}
-	if !strings.Contains(cfg, "/mcp_server/sse") {
-		t.Fatalf("an empty url must default onto Home Assistant's own MCP endpoint:\n%s", cfg)
+	if !strings.Contains(cfg, "type: http") || !strings.Contains(cfg, "/api/mcp") {
+		t.Fatalf("an empty url must default onto Home Assistant's streamable HTTP endpoint:\n%s", cfg)
+	}
+	if strings.Contains(cfg, "/mcp_server/sse") {
+		t.Fatalf("the default must not be the legacy SSE endpoint, which a POST gets a 405 from:\n%s", cfg)
+	}
+}
+
+// The legacy transport stays reachable for a runtime that speaks it, and keeps
+// its own path.
+func TestHaMCPLegacySSEIsStillSelectable(t *testing.T) {
+	out := helmTemplate(t, append(haArgs(), "--set", "home-assistant.mcp.transport=sse")...)
+	cfg := stripComments(haDoc(t, out, "MCPConfig", "ha-api"))
+	if !strings.Contains(cfg, "type: sse") || !strings.Contains(cfg, "/mcp_server/sse") {
+		t.Fatalf("transport=sse must select the legacy endpoint:\n%s", cfg)
 	}
 }
 
@@ -3524,7 +3627,9 @@ func TestPiEnvOverlaysReplaceGeneratedNamesWithoutDuplicates(t *testing.T) {
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"\n", "name: PI_PROVIDER\n      value: anthropic\n"} {
+	// PI_RUN_TIMEOUT_S carries no trailing newline: it is the last line of the
+	// doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"", "name: PI_PROVIDER\n      value: anthropic\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("pi runtime lacks %q:\n%s", want, rt)
 		}
@@ -4527,5 +4632,386 @@ func TestCommandBusEmptyReceiptListRendersExplicitlyEmpty(t *testing.T) {
 	}
 	if !strings.Contains(deploy, "name: COMMANDBUS_BACKEND\n              value: \"nats\"") {
 		t.Fatalf("the command bus backend default must be unchanged:\n%s", deploy)
+	}
+}
+
+// The model limits reach each runtime that has a setting for them: the bundle's
+// own value over the release-wide default, and unset keeps today's behaviour.
+func TestModelLimitsReachPiAndOllamaEnv(t *testing.T) {
+	pi := []string{"--set", "pi.enabled=true", "--set", "pi.provider=anthropic", "--set", "pi.model=m"}
+	shipped := findDocByKindAndMetaName(helmTemplate(t, pi...), "AgentRuntime", "pi")
+	for _, want := range []string{"name: PI_CONTEXT_WINDOW\n      value: \"400000\"\n", "name: PI_MAX_TOKENS\n      value: \"128000\"\n"} {
+		if !strings.Contains(shipped, want) {
+			t.Errorf("the shipped limits must be defined, lacks %q:\n%s", want, shipped)
+		}
+	}
+	unset := findDocByKindAndMetaName(helmTemplate(t, append(pi, "--set", "pi.contextWindow=0", "--set", "pi.maxOutputTokens=0")...), "AgentRuntime", "pi")
+	if strings.Contains(unset, "PI_CONTEXT_WINDOW") || strings.Contains(unset, "PI_MAX_TOKENS") {
+		t.Errorf("0 must render no env:\n%s", unset)
+	}
+	def := findDocByKindAndMetaName(helmTemplate(t, append(pi,
+		"--set", "pi.contextWindow=0", "--set", "pi.maxOutputTokens=0",
+		"--set", "global.agentops.runtimeDefaults.contextWindow=1000000",
+		"--set", "global.agentops.runtimeDefaults.maxOutputTokens=64000")...), "AgentRuntime", "pi")
+	for _, want := range []string{"name: PI_CONTEXT_WINDOW\n      value: \"1000000\"\n", "name: PI_MAX_TOKENS\n      value: \"64000\"\n"} {
+		if !strings.Contains(def, want) {
+			t.Errorf("the release default must reach pi, lacks %q:\n%s", want, def)
+		}
+	}
+	own := findDocByKindAndMetaName(helmTemplate(t, append(pi,
+		"--set", "global.agentops.runtimeDefaults.contextWindow=500000",
+		"--set", "pi.contextWindow=200000")...), "AgentRuntime", "pi")
+	if !strings.Contains(own, "name: PI_CONTEXT_WINDOW\n      value: \"200000\"\n") {
+		t.Errorf("the bundle's value must win:\n%s", own)
+	}
+	if strings.Contains(own, "contextWindow:") {
+		t.Errorf("a limit is a chart value, never an AgentRuntime field:\n%s", own)
+	}
+	ol := []string{"--set", "ollama.enabled=true", "--set", "ollama.endpoint=http://o:11434"}
+	o := findDocByKindAndMetaName(helmTemplate(t, append(ol,
+		"--set", "ollama.contextWindow=32768",
+		"--set", "ollama.maxOutputTokens=2048")...), "AgentRuntime", "ollama")
+	// OLLAMA_NUM_PREDICT carries no trailing newline: it is the last line of
+	// the doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
+	for _, want := range []string{"name: OLLAMA_NUM_CTX\n      value: \"32768\"\n", "name: OLLAMA_NUM_PREDICT\n      value: \"2048\""} {
+		if !strings.Contains(o, want) {
+			t.Errorf("ollama lacks %q:\n%s", want, o)
+		}
+	}
+	both := findDocByKindAndMetaName(helmTemplate(t, append(ol, "--set", "ollama.numCtx=16384", "--set", "ollama.contextWindow=32768")...), "AgentRuntime", "ollama")
+	if !strings.Contains(both, "name: OLLAMA_NUM_CTX\n      value: \"16384\"\n") {
+		t.Errorf("numCtx must win over contextWindow:\n%s", both)
+	}
+}
+
+// A runtime whose vendor offers no setting refuses the value rather than
+// accepting it silently.
+func TestModelLimitsRefusedWhereTheVendorHasNoSetting(t *testing.T) {
+	got := helmTemplateErr(t, "--set", "claude.contextWindow=200000")
+	if !strings.Contains(got, "claude.contextWindow") {
+		t.Errorf("want a refusal naming claude.contextWindow, got:\n%s", got)
+	}
+}
+
+// ---- entity icons (entity-icons, D-8) --------------------------------------
+
+// The eleven authored kinds a chart template may render spec.icon on
+// (Conversation and Signal carry no field — they are never chart-rendered).
+var iconAuthoredKinds = map[string]bool{
+	"Pipeline": true, "Coordinator": true, "AgentCapability": true,
+	"AgentProfile": true, "AgentRuntime": true, "Channel": true,
+	"ChannelAdapter": true, "SignalSource": true, "SignalAdapter": true,
+	"MCPToolset": true, "MCPConfig": true,
+}
+
+// The closed built-in set (docs/concepts.md's "The built-in set" table,
+// itself a checked copy of platform/console/ui/src/icons/builtin.ts). A
+// chart-rendered object's default is always one of these, never a fetched
+// set, a URL or an emoji (design D-8) — only an adopter's own override may
+// use another form.
+var iconKindDefaultNames = map[string]bool{
+	"pipeline": true, "coordinator": true, "agent-capability": true,
+	"agent-profile": true, "agent-runtime": true, "channel": true,
+	"channel-adapter": true, "signal-source": true, "signal-adapter": true,
+	"signal": true, "conversation": true, "mcp-toolset": true, "mcp-config": true,
+}
+
+var iconBuiltinNames = map[string]bool{
+	"kubernetes": true, "observe": true, "operate": true, "alert": true,
+	"home": true, "chat": true, "user": true, "agent": true, "system": true,
+	"workload": true,
+	"schedule": true, "webhook": true, "events": true, "send": true,
+	"pulse": true, "search": true, "terminal": true, "tools": true,
+	// Chart object identities (entity-icons D-8) — one per chart-rendered
+	// object that would otherwise share an icon with another, or sit on its
+	// kind default.
+	"agentops-edit": true, "agentops-observe": true, "alert-investigate": true,
+	"alert-investigator-profile": true, "alert-source": true, "alertmanager": true,
+	"claude-runtime": true, "cluster-events": true, "console-adapter": true,
+	"console-channel": true, "console-signal": true, "console-source": true,
+	"coordinate-config": true, "coordinator-profile": true, "coordinator-root": true,
+	"default-runtime": true, "ha-actions": true, "ha-admin-api": true,
+	"ha-admin-toolset": true, "ha-api": true, "ha-control": true, "ha-logs": true,
+	"ha-observability": true, "ha-operator": true, "ha-ops": true, "ha-user": true,
+	"home-assistant-signal": true, "k8s-admin-toolset": true, "k8s-api": true,
+	"k8s-engineer": true, "k8s-events": true, "k8s-observability": true,
+	"k8s-observe": true, "k8s-operate": true, "k8s-observe-pipeline": true,
+	"pi-runtime": true, "prometheus-api": true, "prometheus-observability": true,
+	"pulse-admin-toolset": true, "pulse-observability": true,
+	"pulse-observer-capability": true, "pulse-observer-mcp": true,
+	"pulse-observer-profile": true, "pulse-operator-capability": true,
+	"pulse-operator-mcp": true, "pulse-operator-profile": true, "pulse-signal": true,
+	"pulse-alerts": true, "reaper-capability": true, "reaper-cron": true,
+	"reaper-profile": true, "reaper-sweep": true, "telegram-adapter": true,
+	"telegram-channel": true, "telegram-signal": true, "telegram-source": true,
+}
+
+func init() {
+	for name := range iconKindDefaultNames {
+		iconBuiltinNames[name] = true
+	}
+}
+
+type iconObjectDoc struct {
+	Kind     string `json:"kind"`
+	Metadata struct {
+		Name string `json:"name"`
+	} `json:"metadata"`
+	Spec struct {
+		Icon string `json:"icon"`
+	} `json:"spec"`
+}
+
+// checkEveryAuthoredObjectHasAnIcon walks every rendered document, and for
+// each of the eleven authored kinds, fails on a missing icon, a reference
+// that is not `aops:<name>`, an `aops:` name outside the closed set, a chart
+// object sitting on its KIND DEFAULT, or two chart objects sharing one icon
+// (design D-8, superseded 2026-12: every chart-rendered object gets its own
+// identity — the kind default is the fallback for a USER-created object with
+// no icon, never for anything the chart itself renders, and it is a failure
+// for two shipped objects to share a name either).
+func checkEveryAuthoredObjectHasAnIcon(t *testing.T, rendered string) {
+	t.Helper()
+	seen := 0
+	byIcon := map[string]string{}
+	for _, doc := range splitDocs(rendered) {
+		var parsed iconObjectDoc
+		if err := yaml.Unmarshal([]byte(doc), &parsed); err != nil {
+			continue
+		}
+		if !iconAuthoredKinds[parsed.Kind] {
+			continue
+		}
+		seen++
+		icon := parsed.Spec.Icon
+		who := parsed.Kind + "/" + parsed.Metadata.Name
+		name, ok := strings.CutPrefix(icon, "aops:")
+		switch {
+		case icon == "":
+			t.Errorf("%s renders no spec.icon:\n%s", who, doc)
+			continue
+		case !ok:
+			t.Errorf("%s declares %q, not an aops: reference:\n%s", who, icon, doc)
+			continue
+		case !iconBuiltinNames[name]:
+			t.Errorf("%s declares aops:%s, outside the built-in set:\n%s", who, name, doc)
+			continue
+		case iconKindDefaultNames[name]:
+			t.Errorf("%s sits on its kind default aops:%s — a chart-rendered object must declare its own icon", who, name)
+			continue
+		}
+		if other, dup := byIcon[icon]; dup {
+			t.Errorf("%s and %s both declare %s — every chart-rendered object needs its own icon", who, other, icon)
+			continue
+		}
+		byIcon[icon] = who
+	}
+	if seen == 0 {
+		t.Fatal("no authored-kind object rendered at all — the fixture is wrong, not the chart")
+	}
+}
+
+// TestEveryAuthoredObjectDeclaresAnIcon renders every bundle on, in both
+// wiring modes, and verifies every authored-kind object the chart ships
+// declares an icon from the built-in set (entity-icons D-8). Every chart
+// object was given one in section 7 — this is the test that keeps it true.
+func TestEveryAuthoredObjectDeclaresAnIcon(t *testing.T) {
+	everyBundleArgs := []string{
+		"--set", "reaper.enabled=true",
+		"--set", "kubernetes.enabled=true",
+		"--set", "kubernetes.wiringEnabled=true",
+		"--set", "kubernetes.pipelines.observe.enabled=true",
+		"--set", "kubernetes.pipelines.admin.enabled=true",
+		// allowMutations=true is what renders the k8s-admin toolset — the
+		// old fixture left it off and never saw the kubernetes bundle's own
+		// admin-route objects (entity-icons D-8, #596 review).
+		"--set", "kubernetes.allowMutations=true",
+		"--set", "global.demo.wiringShowcase=true",
+		"--set", "prometheus.enabled=true",
+		"--set", "prometheus.wiringEnabled=true",
+		// mcp.enabled=false by default — off meant the fixture never saw
+		// prometheus-api/prometheus-observability either.
+		"--set", "prometheus.mcp.enabled=true",
+		"--set", "prometheus.mcp.url=http://prometheus.example.org",
+		"--set", "prometheus.alertmanager.defaultSource.enabled=true",
+		"--set", "home-assistant.enabled=true",
+		"--set", "home-assistant.wiringEnabled=true",
+		"--set", "home-assistant.mcp.enabled=true",
+		"--set", "home-assistant.homeAssistant.endpoint=https://ha.example.org",
+		"--set", "home-assistant.homeAssistant.credentials.controlToken=CTOK",
+		"--set", "home-assistant.homeAssistant.credentials.operatorToken=OTOK",
+		// adminMcp.enabled=false by default — off meant the fixture never
+		// saw ha-admin-api/ha-admin (the admin MCPConfig and toolset).
+		"--set", "home-assistant.adminMcp.enabled=true",
+		"--set", "home-assistant.adminMcp.url=http://ha-mcp.example.org",
+		"--set", "pulse.enabled=true",
+		"--set", "pulse.wiringEnabled=true",
+		"--set", "pulse.mcp.url=https://pulse.example.org",
+		"--set", "pulse.mcp.observer.credentials.token=OBSTOK",
+		"--set", "pulse.mcp.operator.credentials.token=OPTOK",
+		"--set", "pulse.signal.defaultSource.enabled=true",
+		"--set", "pulse.signal.defaultSource.baseUrl=https://pulse.example.org",
+		"--set", "telegram.enabled=true",
+		"--set", "telegram.surface.enabled=true",
+		"--set", "telegram.surface.chatId=-100",
+		"--set", "telegram.surface.credentials.botToken=x",
+	}
+	t.Run("pipelines", func(t *testing.T) {
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=pipelines"}, everyBundleArgs...)...)
+		checkEveryAuthoredObjectHasAnIcon(t, out)
+	})
+	t.Run("coordinator", func(t *testing.T) {
+		out := helmTemplate(t, append([]string{"--set", "global.agentops.wiringMode=coordinator"}, everyBundleArgs...)...)
+		checkEveryAuthoredObjectHasAnIcon(t, out)
+	})
+}
+
+// TestAnEmptyIconOverrideStillRendersTheKindDefault pins the gap section 7
+// closed: the pre-existing Pipeline `{{- with .icon }}` pattern used to omit
+// the field entirely on an explicit empty override, unlike every other
+// object's `| default` pattern. An explicit empty string must still render
+// the kind's own default, never nothing.
+func TestAnEmptyIconOverrideStillRendersTheKindDefault(t *testing.T) {
+	out := helmTemplate(t, "--set", "pipelines[0].name=extra-pipe", "--set", "pipelines[0].profile=anything", "--set", "pipelines[0].icon=")
+	doc := findDocByKindAndName(t, out, "Pipeline", "extra-pipe")
+	if !strings.Contains(doc, `icon: "aops:pipeline"`) {
+		t.Errorf("an empty override must still render the kind default:\n%s", doc)
+	}
+}
+
+// TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefault
+// pins the #596 review finding closed: a chart TEMPLATE's own internal
+// `| default "aops:<kind-default>"` fallback — the safety net for a
+// genuinely user-created object's cleared override — must never be the one a
+// SHIPPED object's sibling routes fall back to, or clearing one (or both)
+// collapses them onto one shared icon. Each bundle route below has its own
+// D-8 name; this clears BOTH siblings of a chart-rendered pair at once and
+// checks each still renders its own, distinct, non-kind-default icon.
+func TestAClearedIconOnAChartShippedObjectRendersItsOwnDefaultNeverTheKindDefault(t *testing.T) {
+	cases := []struct {
+		name      string
+		mode      string
+		args      []string
+		kind      string
+		wantIcons map[string]string // object name -> expected icon
+	}{
+		{
+			name: "kubernetes pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "kubernetes.enabled=true", "--set", "kubernetes.wiringEnabled=true",
+				"--set", "kubernetes.allowMutations=true",
+				"--set", "kubernetes.pipelines.observe.enabled=true", "--set", "kubernetes.pipelines.admin.enabled=true",
+				"--set", "kubernetes.pipelines.observe.icon=", "--set", "kubernetes.pipelines.admin.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"k8s-observe": "aops:k8s-observe",
+				"k8s-operate": "aops:k8s-operate",
+			},
+		},
+		{
+			name: "kubernetes capabilities (coordinator mode), both routes cleared",
+			mode: "coordinator",
+			args: []string{
+				"--set", "kubernetes.enabled=true", "--set", "kubernetes.wiringEnabled=true",
+				"--set", "kubernetes.allowMutations=true",
+				"--set", "kubernetes.pipelines.observe.enabled=true", "--set", "kubernetes.pipelines.admin.enabled=true",
+				"--set", "kubernetes.pipelines.observe.icon=", "--set", "kubernetes.pipelines.admin.icon=",
+			},
+			kind: "AgentCapability",
+			wantIcons: map[string]string{
+				"k8s-observe": "aops:k8s-observe",
+				"k8s-operate": "aops:k8s-operate",
+			},
+		},
+		{
+			name: "pulse pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "pulse.enabled=true", "--set", "pulse.wiringEnabled=true",
+				"--set", "pulse.pipelines.observer.icon=", "--set", "pulse.pipelines.operator.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"pulse-observer": "aops:pulse-observer-capability",
+				"pulse-operator": "aops:pulse-operator-capability",
+			},
+		},
+		{
+			name: "pulse capabilities (coordinator mode), both routes cleared",
+			mode: "coordinator",
+			args: []string{
+				"--set", "pulse.enabled=true", "--set", "pulse.wiringEnabled=true",
+				"--set", "pulse.pipelines.observer.icon=", "--set", "pulse.pipelines.operator.icon=",
+			},
+			kind: "AgentCapability",
+			wantIcons: map[string]string{
+				"pulse-observer": "aops:pulse-observer-capability",
+				"pulse-operator": "aops:pulse-operator-capability",
+			},
+		},
+		{
+			name: "home-assistant pipelines, both routes cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "home-assistant.enabled=true", "--set", "home-assistant.wiringEnabled=true",
+				"--set", "home-assistant.homeAssistant.endpoint=https://ha.example.org",
+				"--set", "home-assistant.homeAssistant.credentials.controlToken=CTOK",
+				"--set", "home-assistant.homeAssistant.credentials.operatorToken=OTOK",
+				"--set", "home-assistant.pipelines.control.icon=", "--set", "home-assistant.pipelines.ops.icon=",
+			},
+			kind: "Pipeline",
+			wantIcons: map[string]string{
+				"ha-control": "aops:ha-control",
+				"ha-ops":     "aops:ha-ops",
+			},
+		},
+		{
+			name: "claude runtime, icon cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "claude.enabled=true", "--set", "claude.image=test:latest",
+				"--set", "claude.icon=",
+			},
+			kind: "AgentRuntime",
+			wantIcons: map[string]string{
+				"claude": "aops:claude-runtime",
+			},
+		},
+		{
+			name: "pi runtime, icon cleared",
+			mode: "pipelines",
+			args: []string{
+				"--set", "pi.enabled=true", "--set", "pi.image=test:latest",
+				"--set", "pi.provider=anthropic", "--set", "pi.model=test",
+				"--set", "pi.icon=",
+			},
+			kind: "AgentRuntime",
+			wantIcons: map[string]string{
+				"pi": "aops:pi-runtime",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--set", "global.agentops.wiringMode=" + tc.mode}, tc.args...)
+			out := helmTemplate(t, args...)
+			seenIcons := map[string]bool{}
+			for name, want := range tc.wantIcons {
+				doc := findDocByKindAndName(t, out, tc.kind, name)
+				if !strings.Contains(doc, fmt.Sprintf("icon: %q", want)) {
+					t.Errorf("%s/%s: want icon %q, got:\n%s", tc.kind, name, want, doc)
+				}
+				if seenIcons[want] {
+					t.Errorf("icon %q reused across sibling routes — clearing both collapsed them onto one icon", want)
+				}
+				seenIcons[want] = true
+				if iconKindDefaultNames[strings.TrimPrefix(want, "aops:")] {
+					t.Errorf("%s/%s: %q is a KIND DEFAULT, not this object's own shipped identity", tc.kind, name, want)
+				}
+			}
+		})
 	}
 }

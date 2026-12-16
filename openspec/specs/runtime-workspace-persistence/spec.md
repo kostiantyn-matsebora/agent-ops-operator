@@ -8,6 +8,7 @@ and — where an `AgentRuntime` declares one — the repository checkout too.
 The rule that shapes it is isolation: concurrent runtime pods never share a
 checkout, so persistence is per conversation and the claim ROOT is never handed
 to agent code.
+
 ## Requirements
 
 ### Requirement: Agent session persistence is the shipped default
@@ -30,9 +31,6 @@ off it. Checked against a live volume, it is not: a claim's contents appear AT
 the mount path, so the same volume mounted elsewhere shows the same bytes, and
 the stored transcript directory is named for the WORKING DIRECTORY rather than
 for `$HOME`.
-
-`/data/workspace` SHALL NOT move. THAT is the load-bearing path — the transcript
-directory is named for it, so relocating it strands every stored context.
 
 Turning persistence off SHALL NOT be silent at the moment it costs something. A
 run whose context is gone SHALL FAIL with an explicit reason rather than
@@ -58,33 +56,72 @@ question is asked.
 - **WHEN** a runtime pod is built after the rename
 - **THEN** the context volume is mounted at the context path, `$HOME` names it, and a conversation created before the rename resumes its context because nothing inside the volume moved
 
-#### Scenario: The checkout path is untouched
-- **WHEN** a runtime pod is built after the rename
-- **THEN** the repository checkout is at the same path as before, because the stored transcript directory is named for it
+#### Scenario: The checkout path stays put after its one move
+- **WHEN** a runtime pod is rebuilt, or a later release ships, after the one move to `/workspace`
+- **THEN** the workspace is at `/workspace` as before, because the stored transcript directory is named for it
+
+#### Scenario: The workspace path is the new one
+- **WHEN** a runtime pod is built after this change
+- **THEN** the workspace is mounted at `/workspace` and the former `/data/workspace` is no longer mounted
+
+#### Scenario: A conversation from before the move does not resume
+- **WHEN** a conversation created before the move continues its context after the upgrade
+- **THEN** its stored transcript is not found under the new working directory and the run fails with the lost-context reason
 
 ### Requirement: The workspace volume is declared on the wiring, not the runtime
 The workspace volume SHALL be declared where the context volume is — on the
 `Pipeline` — and `AgentRuntime` SHALL declare neither. When a route binds one,
-its runtime pods SHALL mount the repository checkout path from that claim, one
-subdirectory per conversation; when none resolves, the checkout path SHALL
+its runtime pods SHALL mount `/workspace` from that claim, one
+subdirectory per conversation. When none resolves, the workspace SHALL
 remain ephemeral.
 
-The checkout path SHALL NOT move — claude-code keys its stored transcripts by
-working directory, and relocating it breaks resume.
+The workspace path moves to `/workspace` in the same release that removed
+the former `/data/workspace`. The stored transcript directory is named for the working
+directory, so the move strands every context stored under the old path. No
+migration is provided, and an operator SHALL delete conversations before
+upgrading. The path SHALL then stay `/workspace` — claude-code keys its stored
+transcripts by working directory, and relocating it breaks resume. When the
+workspace survives a restart, the init container leaves a completed clone
+untouched, as `workspace-sync` specifies.
 
 #### Scenario: Workspace claim is mounted
 - **WHEN** a route resolves a workspace claim
-- **THEN** runtime pods mount the checkout path from that claim at the unchanged path
+- **THEN** runtime pods mount `/workspace` from that claim
 
 #### Scenario: Absent declaration stays ephemeral
 - **WHEN** neither the route nor the release supplies a workspace volume
 - **THEN** runtime pods use ephemeral storage for the checkout, as before
 
-### Requirement: Concurrent runtime pods never share one checkout
+### Requirement: A workspace subdirectory is named by the conversation's ID
+
+Where a workspace claim is used, the subdirectory a conversation's runtime pod mounts SHALL be named by the conversation's `ID`, and SHALL NOT be named by its name.
+
+A conversation created later under a reused name SHALL therefore mount a different subdirectory from the earlier one, and SHALL NOT find its files.
+
+This requirement names the subdirectory only. Where the checkout is mounted, and what is inside the subdirectory, are specified elsewhere and are unaffected. `/workspace` (moved from the former `/data/workspace`) and any later workspace path keep their own requirements.
+
+#### Scenario: A reused name gets a fresh directory
+
+- **WHEN** a conversation is deleted and another is created under the same name against the same workspace claim
+- **THEN** the second pod mounts a subdirectory named for its own `ID`, and the first conversation's tree is not visible in it
+
+#### Scenario: A restart keeps the directory
+
+- **WHEN** a runtime pod for an open conversation is deleted and recreated
+- **THEN** the new pod mounts the subdirectory named for the same `ID`
+
+### Requirement: Concurrent runtime pods never share one checkout, except a declared workspace share
 When a workspace claim is used, each conversation SHALL receive its own
 subdirectory within the claim, mounted so that no two runtime pods can observe
 or modify each other's checkout. A shared working tree across concurrent agents
-SHALL NOT be possible by configuration.
+SHALL NOT be possible by configuration, with exactly one exception: a member
+whose `Coordinator` entry declares `workspace: shared` mounts its workspace
+owner's subdirectory (`member-workspace-sharing`).
+
+The exception SHALL be declared on the Coordinator entry and nowhere else. No
+chart value, `Pipeline` field, runtime setting or equality of two claim names
+SHALL make two conversations share a subdirectory. The claim ROOT SHALL remain
+unreachable to agent code, shared or not.
 
 #### Scenario: Two conversations, two trees
 - **WHEN** two conversations run concurrently against the same workspace claim
@@ -93,6 +130,18 @@ SHALL NOT be possible by configuration.
 #### Scenario: Restart mid-conversation keeps the tree
 - **WHEN** a runtime pod for a conversation is deleted and recreated while the conversation is still open
 - **THEN** the new pod sees the same checkout, including work not yet committed
+
+#### Scenario: Two Coordinators' members on one claim stay separate
+- **WHEN** two members of different roots resolve the same workspace claim and neither entry declares `workspace: shared`
+- **THEN** each sees only its own subdirectory
+
+#### Scenario: A declared share is the only share
+- **WHEN** a member's entry declares `workspace: shared`
+- **THEN** it and its owner see the same subdirectory, and no third conversation does
+
+#### Scenario: The claim root is still unreachable
+- **WHEN** a member shares its owner's tree
+- **THEN** its pod mounts only the owner's subdirectory, never the claim root
 
 ### Requirement: Workspace persistence is opt-in and provisioned by the chart
 The chart SHALL expose a workspace persistence block that is disabled by

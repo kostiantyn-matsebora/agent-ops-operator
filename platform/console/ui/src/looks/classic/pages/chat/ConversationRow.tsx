@@ -1,6 +1,7 @@
 import { forwardRef } from 'react'
 import { Checkbox, Label } from '@patternfly/react-core'
 import { Icon } from '../../components/Icon'
+import { EntityIcon } from '../../components/Entity'
 import { PlainText } from '../../components/Text'
 import { relativeAge } from './format'
 import { prefersReducedMotion } from './motion'
@@ -60,7 +61,7 @@ function RowBadges({
   return (
     <>
       {isRoot && (
-        <Label isCompact color="purple">
+        <Label isCompact color="purple" icon={<EntityIcon kind="coordinator" name={row.coordinator} />}>
           <PlainText>{row.coordinator}</PlainText>
         </Label>
       )}
@@ -80,7 +81,7 @@ function RowBadges({
           anything older than the manager recording it — rendered as
           nothing, never guessed. */}
       {!(depth > 0 && row.causedBy) && row.source && (
-        <Label isCompact color="grey">
+        <Label isCompact color="grey" icon={<EntityIcon kind="signalsource" name={row.source} />}>
           <PlainText>{row.source}</PlainText>
         </Label>
       )}
@@ -90,7 +91,7 @@ function RowBadges({
         </Label>
       )}
       {plainPipeline && (
-        <Label isCompact color="grey">
+        <Label isCompact color="grey" icon={<EntityIcon kind="pipeline" name={row.pipeline} />}>
           <PlainText>{row.pipeline}</PlainText>
         </Label>
       )}
@@ -136,10 +137,15 @@ export interface ConversationRowProps {
   /** `⌘`/`Ctrl`-click adds to the selection instead of opening (design D-A). */
   onOpen: (e: React.MouseEvent) => void
   pipelineIcon?: string
+  /** Its kind default, to swap to if `pipelineIcon` names an image that fails to load. */
+  pipelineFallback?: string
   collapsed?: boolean
   onToggleCollapse?: () => void
   /** Whether the viewer may write at all — RowMenu omits every write action otherwise. */
   canWrite: boolean
+  /** Whether close/reopen/delete and the read marks have a command credential
+   * to run over (channel-output-only task 6.4) — RowMenu omits them otherwise. */
+  canCommand: boolean
   /** A per-person watermark exists to rewind — absent under a shared token (RowMenu, design D-E). */
   hasReader: boolean
   onMarkRead: () => void
@@ -195,8 +201,8 @@ function CollapseToggle({
 export const ConversationRow = forwardRef<HTMLButtonElement, ConversationRowProps>(function ConversationRow(
   {
     row, depth, memberCount, parentMissing, isNew, selectionMode, selected, highlighted,
-    onSelect, onOpen, pipelineIcon, collapsed, onToggleCollapse,
-    canWrite, hasReader, onMarkRead, onMarkUnread, onReopen, onExitRuntime, onClose, onDelete,
+    onSelect, onOpen, pipelineIcon, pipelineFallback, collapsed, onToggleCollapse,
+    canWrite, canCommand, hasReader, onMarkRead, onMarkUnread, onReopen, onExitRuntime, onClose, onDelete,
   },
   ref,
 ) {
@@ -325,7 +331,7 @@ export const ConversationRow = forwardRef<HTMLButtonElement, ConversationRowProp
             position: 'relative', flex: 'none',
           }}
         >
-          <Icon icon={pipelineIcon || 'aops:agent'} size="1.1em" />
+          <Icon icon={pipelineIcon || 'aops:agent'} fallback={pipelineFallback} size="1.1em" />
           {dot !== 'none' && (
             <span
               aria-hidden
@@ -377,6 +383,7 @@ export const ConversationRow = forwardRef<HTMLButtonElement, ConversationRowProp
         <RowMenu
           row={row}
           canWrite={canWrite}
+          canCommand={canCommand}
           hasReader={hasReader}
           onMarkRead={onMarkRead}
           onMarkUnread={onMarkUnread}

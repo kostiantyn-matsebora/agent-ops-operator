@@ -365,72 +365,12 @@ func TestSetCommandsIsScopedToTheChat(t *testing.T) {
 	}
 }
 
-// A SELECTION on the general surface belongs to signal-telegram — origination
-// is the signal path's, and this adapter must never start a conversation. A
-// forwarded callback is therefore inert here.
-func TestForwardedSelectionIsInertInTheChannelAdapter(t *testing.T) {
-	a := &adapter{channels: map[string]servedChannel{}, reported: map[string]string{}}
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":30,"callback_query":{"id":"cb-1","data":"p:k8s-observe",
-		"message":{"message_id":9,"chat":{"id":-100}}}}`, &upd)
-	// No panic, no inbound, nothing started.
-	a.dispatch(context.Background(), upd)
-}
-
-// A6: tapping a choice INSIDE A TOPIC sends the ORIGINAL command back
-// inbound, never Telegram's own callback_data encoding — the manager has no
-// idea what "p:k8s-observe" means, only what the choice itself said ("/k8s-observe").
-func TestTappedChoiceDispatchesTheOriginalCommandInbound(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{"telegram-ops": {ChatID: "-1001"}})
-	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	}))
-	defer bot.Close()
-	a.clients["|"] = NewTelegram(bot.URL, "gw-token")
-
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":31,"callback_query":{"id":"cb-2","data":"p:k8s-observe",
-		"from":{"id":42},
-		"message":{"chat":{"id":-1001},"is_topic_message":true,"message_thread_id":7}}}`, &upd)
-	a.dispatch(context.Background(), upd)
-
-	if len(*got) != 1 {
-		t.Fatalf("want one inbound push from the tap, got %d", len(*got))
-	}
-	in := (*got)[0]
-	if in.Text != "/k8s-observe" {
-		t.Fatalf("text = %q, want the ORIGINAL command, not callback_data's own encoding", in.Text)
-	}
-	if in.ThreadID == nil || *in.ThreadID != "7" {
-		t.Fatalf("threadId = %v, want 7", in.ThreadID)
-	}
-	if in.Channel != "telegram-ops" {
-		t.Fatalf("channel = %q", in.Channel)
-	}
-}
-
-// An unapproved tapper's selection is dropped exactly like an unapproved
-// typed message — the same approver gate, exercised on the tap path.
-func TestTappedChoiceRespectsApprovers(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{
-		"telegram-ops": {ChatID: "-1001", Approvers: []int64{42}},
-	})
-	bot := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
-	}))
-	defer bot.Close()
-	a.clients["|"] = NewTelegram(bot.URL, "gw-token")
-
-	var upd tgUpdate
-	mustJSON(t, `{"update_id":32,"callback_query":{"id":"cb-3","data":"p:k8s-observe",
-		"from":{"id":99},
-		"message":{"chat":{"id":-1001},"is_topic_message":true,"message_thread_id":7}}}`, &upd)
-	a.dispatch(context.Background(), upd)
-
-	if len(*got) != 0 {
-		t.Fatalf("an unapproved tap must not reach inbound: %v", *got)
-	}
-}
+// There is no forwarded-selection or tapped-choice test here any more
+// (design D-h, channel-output-only): this adapter receives no callback_query
+// at all — the router forwards every one to signals/telegram now, which
+// splits general-surface taps (origination) from in-topic taps (a reply) by
+// its own copy of the approver/chat filter. testAdapter above fails outright
+// if anything still reaches /channel/inbound.
 
 func botAPI(t *testing.T, body *map[string]any) *httptest.Server {
 	t.Helper()
@@ -439,13 +379,6 @@ func botAPI(t *testing.T, body *map[string]any) *httptest.Server {
 		_ = json.Unmarshal(raw, body)
 		_, _ = w.Write([]byte(`{"ok":true,"result":{}}`))
 	}))
-}
-
-func mustJSON(t *testing.T, raw string, out any) {
-	t.Helper()
-	if err := json.Unmarshal([]byte(raw), out); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // PIPELINES FIRST. Telegram lists commands in the order given, and typing `/`
@@ -494,13 +427,20 @@ func TestDescriptionTruncationIsRuneSafe(t *testing.T) {
 }
 
 // An entry with no icon is rendered without one — nothing is invented, and the
-// description is not left with a leading space.
+// description is not left with a leading space. A kind default MUST NEVER
+// reach a text surface (design D-1/entity-icons non-goal: "Telegram drawing
+// kind defaults" is explicitly out of scope) — the manager never publishes
+// one (it publishes only the declared string, or nothing), and emojiFor's
+// empty-string case confirms this adapter invents none of its own either.
 func TestMissingIconLeavesTheDescriptionAlone(t *testing.T) {
 	v := Vocabulary{Revision: "r", Entries: []VocabularyEntry{
 		{Kind: "pipeline", Name: "plain", Description: "some-profile", Position: "general"},
 	}}
 	if got := commandsFor(v)[0].Description; got != "some-profile" {
-		t.Fatalf("description = %q", got)
+		t.Fatalf("description = %q — a kind default must never be invented for a text surface", got)
+	}
+	if got := emojiFor(""); got != "" {
+		t.Fatalf("emojiFor(\"\") = %q, want nothing — an absent icon draws no kind default", got)
 	}
 }
 
@@ -653,6 +593,57 @@ func TestIconReferencesResolveOrDisappear(t *testing.T) {
 		if got := emojiFor(ref); got != want {
 			t.Errorf("emojiFor(%q) = %q, want %q", ref, got, want)
 		}
+	}
+}
+
+// The built-in set is a CLOSED list (entity-icons: "The built-in set is a
+// closed named list") and every drawing surface that draws `aops:` references
+// must carry every name in it. A name added to the contract with no matching
+// emoji here must fail this test, not ship silently mute.
+func TestBuiltinEmojiCoversTheClosedNameList(t *testing.T) {
+	names := []string{
+		// Kind defaults.
+		"pipeline", "coordinator", "agent-capability", "agent-profile",
+		"agent-runtime", "channel", "channel-adapter", "signal-source",
+		"signal-adapter", "signal", "conversation", "mcp-toolset", "mcp-config",
+		// Existing.
+		"kubernetes", "observe", "operate", "alert", "home", "chat", "user",
+		"agent", "system", "workload",
+		// Generic, for chart objects.
+		"schedule", "webhook", "events", "send", "pulse", "search", "terminal", "tools",
+		// Product marks (entity-icons D-8, second supersession) — one per
+		// product a shipped object represents.
+		"k8s-mark", "home-assistant-mark", "prometheus-mark", "alertmanager-mark",
+		"pulse-mark", "telegram-mark", "claude-mark", "pi-mark", "ollama-mark", "copilot-mark", "agent-ops-mark",
+		// Chart object identities (entity-icons D-8) — one per chart-rendered
+		// object that would otherwise share an icon with another.
+		"agentops-edit", "agentops-observe", "alert-investigate",
+		"alert-investigator-profile", "alert-source", "alertmanager",
+		"claude-cli-runtime", "claude-runtime", "cluster-events",
+		"console-adapter", "console-channel", "console-signal",
+		"console-source", "coordinate-config", "coordinator-profile",
+		"coordinator-root", "copilot-runtime", "default-runtime", "ha-actions",
+		"ha-admin-api", "ha-admin-toolset", "ha-api", "ha-control", "ha-logs",
+		"ha-observability", "ha-operator", "ha-ops", "ha-user",
+		"home-assistant-signal", "k8s-admin-toolset", "k8s-api", "k8s-engineer",
+		"k8s-events", "k8s-observability", "k8s-observe", "k8s-operate",
+		"ollama-runtime", "pi-runtime",
+		"prometheus-api", "prometheus-observability", "pulse-admin-toolset",
+		"pulse-observability", "pulse-observer-capability", "pulse-observer-mcp",
+		"pulse-observer-profile", "pulse-operator-capability", "pulse-operator-mcp",
+		"pulse-operator-profile", "pulse-signal", "pulse-alerts", "reaper-capability",
+		"reaper-cron", "reaper-profile", "reaper-sweep", "telegram-adapter",
+		"telegram-channel", "telegram-signal", "telegram-source",
+		"k8s-observe-pipeline",
+	}
+	for _, name := range names {
+		emoji, ok := builtinEmoji[name]
+		if !ok || emoji == "" {
+			t.Errorf("builtinEmoji[%q] is missing or empty — every built-in name needs a drawable emoji", name)
+		}
+	}
+	if got := len(builtinEmoji); got != len(names) {
+		t.Errorf("builtinEmoji has %d entries, want exactly the %d names of the closed list", got, len(names))
 	}
 }
 

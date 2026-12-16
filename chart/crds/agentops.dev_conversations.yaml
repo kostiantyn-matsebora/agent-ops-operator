@@ -63,6 +63,37 @@ spec:
               profile, and carries its queue of work units (append-only; pruned once
               processed).
             properties:
+              agentFile:
+                description: |-
+                  AgentFile is the RESOLVED agent file location, snapshotted alongside
+                  Repositories — travels with it, so a conversation whose capability
+                  replaced the list with no file of its own carries none.
+                properties:
+                  path:
+                    description: |-
+                      Path to the file, relative to Repo's root. Never absolute, never
+                      containing `..`. A path that passes this check yet resolves outside
+                      the repository through a symlink is refused at pod start instead,
+                      naming the path — admission cannot see the checked-out tree.
+                    maxLength: 1024
+                    minLength: 1
+                    type: string
+                  repo:
+                    description: |-
+                      Repo names the `repositories[]` entry holding the file. Optional
+                      when exactly one repository resolves, required with two or more —
+                      enforced on the holder's Ready condition (multi-repo-workspace),
+                      never here: admission sees only this object, never the resolved
+                      list a Pipeline or Coordinator reaches it through.
+                    maxLength: 63
+                    type: string
+                required:
+                - path
+                type: object
+                x-kubernetes-validations:
+                - message: agentFile.path must be relative to the repository root
+                    and must not contain '..'
+                  rule: '!self.path.startsWith(''/'') && !self.path.contains(''..'')'
               causedBy:
                 description: |-
                   CausedBy is set when this conversation was created by the `invoke`
@@ -128,25 +159,6 @@ spec:
                   bootstrap default, exactly as it did before.
                 maxLength: 253
                 type: string
-              conversationId:
-                description: |-
-                  ConversationID is the adopted initiationId of the signal that opened
-                  this conversation — the sender-minted correlation identity equality
-                  routing matches on. It replaces the derived Signature and the
-                  agentops.dev/signature-hash label: the manager routes by pure id
-                  equality now, nothing is computed from labels any more.
-
-                  OPAQUE. The manager compares it only for equality and never parses,
-                  derives or interprets it.
-
-                  WRITTEN ONCE AT CREATION, like PipelineRef and Signal above — reopening,
-                  re-wiring or reconciling this conversation never changes it.
-
-                  Absent on a conversation created before this field existed. NEVER
-                  backfilled — equality routing simply never matches a legacy
-                  conversation, so a recurrence opens a new one beside it rather than
-                  risking a wrong merge.
-                type: string
               coordinatorRef:
                 description: |-
                   CoordinatorRef names the Coordinator this conversation is itself the
@@ -172,6 +184,29 @@ spec:
                 required:
                 - name
                 type: object
+              correlationId:
+                description: |-
+                  CorrelationID is the adopted initiationId of the signal that opened
+                  this conversation — the sender-minted correlation identity equality
+                  routing matches on. It replaces the derived Signature and the
+                  agentops.dev/signature-hash label: the manager routes by pure id
+                  equality now, nothing is computed from labels any more.
+
+                  OPAQUE. The manager compares it only for equality and never parses,
+                  derives or interprets it.
+
+                  WRITTEN ONCE AT CREATION, like PipelineRef and Signal above — reopening,
+                  re-wiring or reconciling this conversation never changes it.
+
+                  Absent on a conversation created before this field existed. NEVER
+                  backfilled — equality routing simply never matches a legacy
+                  conversation, so a recurrence opens a new one beside it rather than
+                  risking a wrong merge.
+
+                  Not to be confused with ID (metadata.uid), the conversation's system
+                  identity — this is the correlation key, shared by many conversations
+                  over time (conversation-identity).
+                type: string
               escalationChannelRefs:
                 description: |-
                   EscalationChannelRefs is the SNAPSHOT of the originating Coordinator's
@@ -397,7 +432,7 @@ spec:
 
                   It exists because a source is SHAREABLE: two Pipelines listing one source
                   both open a conversation per signal, and those conversations carry the
-                  same conversationId. Without the ref, the second Pipeline's next signal would
+                  same correlationId. Without the ref, the second Pipeline's next signal would
                   be absorbed by the first Pipeline's conversation and run under the wrong
                   profile with the wrong tools. It also replaces attribution-by-inference,
                   which went blank exactly when two Pipelines wired identically.
@@ -424,6 +459,100 @@ spec:
                 required:
                 - name
                 type: object
+              repoContext:
+                description: |-
+                  RepoContext is the RESOLVED repository-context setting, snapshotted at
+                  creation from the originating Coordinator entry's own `repoContext`
+                  (member-repo-context) exactly as the fields above are. Never resolved
+                  again, so editing the entry moves only conversations created
+                  afterwards.
+
+                  Empty reads as `load`. A conversation not opened through a Coordinator
+                  entry carries none.
+                enum:
+                - load
+                - omit
+                type: string
+              repositories:
+                description: |-
+                  Repositories is the RESOLVED repository list this conversation's
+                  workspace checks out, snapshotted at creation exactly as RuntimeRef
+                  and the claim names above — a later edit to the originating profile
+                  or capability moves only conversations created afterwards
+                  (multi-repo-workspace). Empty means no checkout.
+                items:
+                  description: |-
+                    RepositoryEntry is one repository in a `repositories[]` list
+                    (multi-repo-workspace), replacing the deprecated single-repository
+                    RepositorySpec. A `repositories[]` list on one holder REPLACES another's,
+                    never merging — see the "capability's list replaces the profile's list"
+                    requirement.
+                  properties:
+                    auth:
+                      description: RepoAuth references credentials for a (possibly
+                        private) git repository.
+                      properties:
+                        secretRef:
+                          description: |-
+                            SecretRef points to a Secret holding either key `sshKey` (type=ssh,
+                            private deploy key) or key `token` (type=https, a PAT, with an optional `username`).
+                          properties:
+                            name:
+                              description: Name of the referenced object.
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type:
+                          description: RepoAuthType selects the git auth mechanism.
+                          enum:
+                          - ssh
+                          - https
+                          type: string
+                      required:
+                      - secretRef
+                      - type
+                      type: object
+                    keepGit:
+                      default: true
+                      description: |-
+                        KeepGit keeps the `.git` directory after the clone. Absent means
+                        TRUE — the agent can inspect history and the tree still looks like
+                        an ordinary checkout. False has the workspace-sync init container
+                        remove `.git` once the clone completes.
+                      type: boolean
+                    name:
+                      description: |-
+                        Name is this entry's identity within the list — a DNS label, and the
+                        list's map key, so the API server itself refuses two entries sharing
+                        one name.
+
+                        INERT for a single repository: there is no `/workspace/<name>` alias
+                        for it. It exists to be addressed once a SECOND repository joins the
+                        list — by `agentFile.repo`, `workingDir`, or a `<repo>:<path>` prompt
+                        qualifier.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    ref:
+                      default: main
+                      description: 'Ref: branch, tag or commit to check out.'
+                      type: string
+                    url:
+                      description: |-
+                        URL of the repository to check out, in any form git understands
+                        (ssh://, git@host:path, https://).
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  - url
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
               runtimeRef:
                 description: |-
                   RuntimeRef / ServiceAccountName are the originating Pipeline's execution
@@ -470,7 +599,7 @@ spec:
                   for display, and nothing is ever resolved through it.
 
                   It is on the CONVERSATION because a conversation has exactly one
-                  originating signal — reuse is scoped to one conversationId and one
+                  originating signal — reuse is scoped to one correlationId and one
                   pipeline, so every signal that lands here came from the same source
                   carrying the same correlation id.
 
@@ -492,7 +621,7 @@ spec:
                     description: |-
                       Labels are the signal's own context, as the adapter sent them — opaque
                       attribution only, rendered on signal cards. They feed no routing
-                      decision: the manager routes purely by ConversationID/InitiationID
+                      decision: the manager routes purely by CorrelationID/InitiationID
                       equality, never by a label.
 
                       BOUNDED at MaxSignalLabels. A Conversation is long-lived where the
@@ -575,12 +704,43 @@ spec:
                 required:
                 - refs
                 type: object
+              turnLimit:
+                description: |-
+                  TurnLimit is the ceiling on the model turns ONE run of this conversation
+                  may take. Set at creation on a coordinator's MEMBER, from the
+                  Coordinator's `limits.maxMemberTurns` as snapshotted into its parent's
+                  budget, and never edited after. Zero means unset: only the profile's own
+                  `maxTurns` applies.
+                format: int32
+                type: integer
+              workingDir:
+                description: |-
+                  WorkingDir is the RESOLVED working directory, naming an entry in
+                  Repositories, snapshotted alongside it. Empty means the workspace
+                  root.
+                maxLength: 63
+                type: string
               workspaceClaimName:
                 description: |-
                   WorkspaceClaimName is the resolved workspace claim, materialized at
                   creation exactly as ContextClaimName is — never hand-set, empty means
                   ephemeral.
                 maxLength: 253
+                type: string
+              workspaceOwnerID:
+                description: |-
+                  WorkspaceOwnerID is the resolved workspace owner's conversation ID
+                  (metadata.uid, never Name — terminology.md), snapshotted at creation
+                  exactly as WorkspaceClaimName is, when the originating Coordinator
+                  entry declared `workspace: shared` (member-workspace-sharing). Resolved
+                  ONCE, by one hop off the parent's own already-resolved owner, never
+                  walked again and never re-resolved by a later edit to the Coordinator,
+                  any capability or the owner's own record.
+
+                  Empty means this conversation is its own workspace owner — either it
+                  does not share, or it predates this field. A conversation recording an
+                  owner mounts THAT owner's WorkspaceClaimName and subPath instead of its
+                  own.
                 type: string
             required:
             - profileRef
@@ -620,17 +780,35 @@ spec:
                     type: integer
                   deadline:
                     description: |-
-                      Deadline is the ABSOLUTE instant after which this conversation is
-                      closed `budget-exceeded` — the Coordinator's relative `limits.deadline`
-                      resolved against this conversation's own creation time, once, at
-                      snapshot: re-resolving against a later clock would let the same
-                      duration mean a different moment depending on when it was read.
+                      Deadline is the ABSOLUTE instant after which this conversation
+                      escalates `budget-exceeded`, unless it already has this window — the
+                      Coordinator's relative `limits.deadline` resolved against the start of
+                      the current budget window (creation, then each root input), never
+                      against a later clock.
                     format: date-time
                     type: string
+                  deadlineWindowSeconds:
+                    description: |-
+                      DeadlineWindowSeconds is the length of `limits.deadline`, kept so each
+                      root input can move Deadline to its own receipt plus this window.
+                    format: int64
+                    type: integer
                   maxAgents:
                     description: |-
                       MaxAgents ceilings AgentsInvoked over this conversation's lifetime.
                       Zero means unset, not zero — enforcement supplies its own default.
+                    format: int32
+                    type: integer
+                  maxMemberTurns:
+                    description: |-
+                      MaxMemberTurns is the per-task turn ceiling every member this
+                      conversation invokes carries as its own `turnLimit`. Zero means unset.
+                    format: int32
+                    type: integer
+                  maxParallelMembers:
+                    description: |-
+                      MaxParallelMembers ceilings how many members may be working at once.
+                      Zero means unset.
                     format: int32
                     type: integer
                   maxTurns:
@@ -645,6 +823,14 @@ spec:
                       turn.
                     format: int32
                     type: integer
+                  windowStart:
+                    description: |-
+                      WindowStart is when the current budget window opened: the creation, or
+                      the latest root input (a person's message, the initial or a recurrence
+                      signal). Turns and Deadline count from here, and an escalation older
+                      than it no longer holds the budget.
+                    format: date-time
+                    type: string
                 type: object
               closeReason:
                 description: |-

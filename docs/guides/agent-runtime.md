@@ -43,24 +43,30 @@ curl "$CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25"
 curl "$env:CONTROL_URL/work?convo=$env:CONVO_ID&pod=$env:POD_NAME&wait=25"
 ```
 
-- `204`: nothing queued; `200`: returns a unit (see [`GET /work`]({{ '/contracts/runtime/' | relative_url }}#get-work))
+- `204`: nothing queued
+- `200`: returns a unit (see [`GET /work`]({{ '/contracts/runtime/' | relative_url }}#get-work))
 
-## 2. Clone the repository
+## 2. Read the workspace
+
+A `workspace-sync` init container clones every repository before your runtime
+starts. Your runtime never clones, never reads a git credential, and never
+sees `REPO_URL`, `REPO_REF` or any `GIT_*` variable — those are retired from
+the contract.
 
 ```sh
-if [ -n "$REPO_URL" ]; then
-  git clone --branch "$REPO_REF" "$REPO_URL" /data/workspace
-fi
+cd "${START_DIR:-$WORKSPACE}"
 ```
 
 ```powershell
-if ($env:REPO_URL) {
-  git clone --branch $env:REPO_REF $env:REPO_URL /data/workspace
-}
+Set-Location ($env:START_DIR ?? $env:WORKSPACE)
 ```
 
-- Empty `REPO_URL`: skip clone
-- Authenticate via `GIT_AUTH_TYPE` with `GIT_SSH_KEY` or `GIT_TOKEN`
+- `WORKSPACE` is always `/workspace`, populated whether it holds nothing, one
+  repository's files directly, or several under `/workspace/<name>/`.
+- `START_DIR` is set only when a conversation's `workingDir` resolves, and is
+  always a subdirectory of `WORKSPACE` — otherwise start in `WORKSPACE` itself.
+- `agentFile`, when the work unit carries one, is an absolute path. Read it
+  rather than assuming a conventional location.
 
 ## 3. Compose the tool allowlist
 
@@ -89,8 +95,10 @@ curl -X POST "$env:CONTROL_URL/work/done" -d '{
 }'
 ```
 
-- `status`: `succeeded`/`failed`; `result`: the deliverable
-- `runtimeContextId`: your handle for context continuation; `continuity`: `continued`/`new`/`unavailable`
+- `status`: `succeeded`/`failed`
+- `result`: the deliverable
+- `runtimeContextId`: your handle for context continuation
+- `continuity`: `continued`/`new`/`unavailable`
 - Trim `turns[]`/`toolCalls[]` to [bounds]({{ '/contracts/runtime/' | relative_url }}#bounds) (≤200 entries, ≤200 bytes per string)
 
 ## 5. Exit when idle
@@ -134,8 +142,10 @@ A typo in `runtimeRef` turns `Ready=False`. Existing conversations keep their ru
 
 - Poll returns `204` when idle, `200` with a work unit
 - Composed allowlist appears in logs before model execution
-- `POST /work/done` returns `200`; posting 201 `turns[]` entries returns `400`
-- Pipeline shows `Ready=True`; conversation logs show the unit, allowlist, and answer
+- `POST /work/done` returns `200`
+- Posting 201 `turns[]` entries returns `400`
+- Pipeline shows `Ready=True`
+- Conversation logs show the unit, allowlist, and answer
 
 ## What comes next
 

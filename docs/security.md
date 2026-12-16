@@ -26,7 +26,7 @@ name.
 
 ![Trust boundaries and the seven flows that cross them. The agent container runs untrusted model output inside the runtime pod, and each crossing carries a control or is named as residual risk.]({{ '/assets/img/security/threat-model-light.svg' | relative_url }}){: .ao-diagram}
 
-Seven flows cross a trust boundary. Six carry a control. One does not.
+Eight flows cross a trust boundary. Seven carry a control. One does not.
 
 | # | Crossing | Control | Catch |
 |---|---|---|---|
@@ -37,13 +37,15 @@ Seven flows cross a trust boundary. Six carry a control. One does not.
 | 5 | agent → context volume | agent container has no mount of it, a sidecar snapshots | needs a runtime that declares context paths, or the whole volume is mounted |
 | 6 | agent → pod logs | none | anyone with `pods/log` reads conversations |
 | 7 | any pod → state or bus server | chart-managed credential, plus network policy. Default: credential on, policy **off** | one shared credential |
+| 8 | manager → icon host | narrow `Accept`/`Content-Type` check, a size cap, a timeout, an SSRF floor (refuses private, loopback and link-local addresses on every redirect hop) and SVG sanitization before storage. See [icons](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/configuration.md#icons) | a reachable, allowed host can still serve a hostile but validly-typed image once |
 
 "Operator namespace" is the control namespace. A release may run runtime pods in a second, conversations namespace ([Concepts]({{ '/concepts/#where-things-run-the-control-and-conversations-namespaces' | relative_url }})). Every crossing is the same either way: it is deployment topology, not a trust boundary.
 
 **No `secrets` verb is not the same as cannot read Secrets.** The kubelet
 resolves a Secret when it builds a pod, so an agent that may create or enter a
-pod reads any Secret without asking the API server. Pod execution is the
-boundary, and it is off by default.
+pod reads any Secret without asking the API server.
+
+Pod execution is the boundary, and it is off by default.
 
 **Coordination adds no new crossing.** The manager enforces every bound on
 invoked agents (`agents[]`, `maxAgents`, `maxTurns`, `deadline`, no cycles), and
@@ -53,9 +55,10 @@ Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-ma
 
 ## What the platform guarantees
 
-- **The manager reads no Secrets** — it holds no verb on `secrets`; secret-shaped values compile to pod-spec references the kubelet resolves.
+- **The manager reads no Secrets.** It holds no verb on `secrets`. Secret-shaped values compile to pod-spec references the kubelet resolves.
 - **Credentials have one holder each.** Only `agentops-gateway-telegram` holds the bot token. Adapter tokens are an HMAC of a master key and the adapter's name, validated by re-deriving it, never stored.
-- **Surfaces do not share credentials.** `/control-plane/*` has its own token and refuses everything when unconfigured. `/state/*` is opened per adapter by `spec.stateAccess`, off by default.
+- **A repository credential reaches only `workspace-sync`.** Each entry's `secretRef` compiles to `valueFrom` on that init container alone. The agent container, and every sidecar, holds none, and the credential never lands in `.git/config` or any file under the checkout.
+- **Surfaces do not share credentials.** `/control-plane/*` has its own token and refuses everything when unconfigured. `/command/*` has its own token too (`COMMAND_TOKEN`), constant-time compared, and refuses everything when unconfigured — reach is the credential alone, never a channel binding. `/state/*` is opened per adapter by `spec.stateAccess`, off by default.
 - **Runtime pods are non-root**, each conversation's workspace is its own subpath, and under egress control all capabilities are dropped.
 - **The events adapter** has its own identity with `list`/`watch` on events, pods, replicasets and (cluster-wide only) nodes. No agent runs as it and it holds no `secrets` verb.
 - **`stateReadAuth` has a second copy** in the conversations namespace, beside the claims housekeeping mounts. It grants read on `/state/*` only, and reading it needs pod execution, which is off by default.
@@ -67,9 +70,11 @@ Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-ma
 Beyond the Catch column above:
 
 - **Repository hooks under `pi.piCode`** (on by default). A hook in the checked-out repository's `.claude/settings.json` runs as a shell command in the pod, outside the tool allowlist. `pi.piCode: false` removes it.
+- **A `workspace: shared` Coordinator entry is a path around ServiceAccount isolation.** A low-privilege member can write a script or git hook a higher-privilege owner later executes under its own account, and the reverse: content either writes is read by the other as its own. Neither direction is mediated — the filesystem is not. `workspace: own` (the default) carries none of this, and the author states `shared` by name next to the member it grants it to.
 - **No signing or attestation.** No image is signed, and the chart is not attested.
 - **Coordination depth.** Nothing bounds the number of levels, only a repeated Coordinator is refused.
 - **Consent is a prompt, not a gate.** An invoked member is told not to act past its task. The manager enforces who may be invoked, never what it does.
+- **A declared icon reaches eleven fields, and a URL icon is author-controlled.** `spec.icon` exists on every authored kind. A public icon set (`mdi:kubernetes`) or a URL (`https://…`) is fetched once by the **manager**, never a viewer's browser — crossing 8 above. The result is stored, keyed by the reference, and every surface reads that stored copy from then on. The `aops:` form is the only one that fetches nothing, ever, which is why every shipped object wears one.
 
 ## Reporting
 

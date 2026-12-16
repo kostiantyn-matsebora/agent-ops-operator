@@ -47,6 +47,11 @@ type AttributeFilterRequirement struct {
 // mirror is declared exclusively on a Pipeline that claims this source.
 // Unclaimed sources drop signals (Wired=False condition).
 type SignalSourceSpec struct {
+	// Icon is how this SignalSource is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Adapter names the SignalAdapter serving this source — a REFERENCE, not an
 	// attribute: the named adapter's implementation defines and validates
 	// Config's schema. Sibling of Config by design (see Channel.Adapter).

@@ -46,10 +46,7 @@ spec:
                   app.kubernetes.io/name: agentops-manager
               topologyKey: kubernetes.io/hostname
       {{- end }}
-      {{- with .Values.nodeSelector }}
-      nodeSelector:
-{{ toYaml . | indent 8 }}
-      {{- end }}
+      {{- include "agentops.nodeSelector" (dict "own" .Values.nodeSelector "global" .Values.global) | nindent 6 }}
       containers:
         - name: manager
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -156,6 +153,10 @@ spec:
               value: {{ include "agentops.managerReplicas" . | quote }}
             - name: MAX_ACTIVE_CONVERSATIONS
               value: {{ .Values.maxActiveConversations | quote }}
+            # separate-member-slot-pool: a Coordinator member is admitted
+            # against this cap instead, never MAX_ACTIVE_CONVERSATIONS.
+            - name: MAX_ACTIVE_MEMBERS
+              value: {{ .Values.maxActiveMembers | quote }}
             - name: MAX_QUEUED_CONVERSATIONS
               value: {{ .Values.maxQueuedConversations | quote }}
             # signal-persistence: the consumer pool's concurrency and the
@@ -181,6 +182,17 @@ spec:
             # produce forbidden loops in the log.
             - name: DRAIN_AWARE
               value: {{ .Values.rbac.drainAware | quote }}
+            # D-11's icon fetch: false leaves every non-aops: icon reference
+            # on its kind default, with no outbound reach at all.
+            {{- $iconFetch := dig "agentops" "iconFetch" dict (.Values.global | default dict) }}
+            - name: ICON_FETCH_ENABLED
+              value: {{ dig "enabled" true $iconFetch | quote }}
+            - name: ICON_FETCH_SERVICE_TEMPLATE
+              value: {{ dig "serviceTemplate" "https://api.iconify.design/{prefix}/{name}.svg" $iconFetch | quote }}
+            - name: ICON_FETCH_SIZE_CAP_BYTES
+              value: {{ dig "sizeCapBytes" 262144 $iconFetch | quote }}
+            - name: ICON_FETCH_TIMEOUT_SECONDS
+              value: {{ dig "timeoutSeconds" 5 $iconFetch | quote }}
             {{- /* THE SIDECAR AND PROXY IMAGES ARE RELEASE-WIDE, not per runtime:
             they implement a contract the manager builds pods against, and the
             manager reads them once as bootstrap configuration. What is PER
@@ -216,6 +228,16 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            # WORKSPACE_SYNC_IMAGE is release-wide like the two images above,
+            # but UNCONDITIONAL: whether the init container renders is a
+            # PER-CONVERSATION fact (any resolved repository,
+            # multi-repo-workspace design D4), never a per-runtime
+            # declaration the way contextSync/egressMediation are, so there
+            # is no "any runtime declares it" gate to check here. Empty
+            # disables the init container outright, the same defensive rule
+            # the two images above follow.
+            - name: WORKSPACE_SYNC_IMAGE
+              value: {{ (($defaults.workspaceSync | default dict).image) | quote }}
             {{- if .Values.retention.autoclose.enabled }}
             - name: CONVERSATION_AUTOCLOSE_ENABLED
               value: "true"
@@ -265,6 +287,17 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.stateReadAuth.existingSecret | default .Values.stateReadAuth.secretName }}
+                  key: token
+            # /command/*'s own credential (conversation-commands) — a FOURTH
+            # Secret, never ADAPTER_TOKEN, CONTROL_PLANE_TOKEN or
+            # STATE_READ_TOKEN. The console cannot receive this the same way
+            # (a ChannelAdapter carries no env of its own), so it gets a copy
+            # written into its own credential Secret instead — see
+            # command-auth.yaml and console.yaml.
+            - name: COMMAND_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.commandAuth.existingSecret | default .Values.commandAuth.secretName }}
                   key: token
             {{- /* THE FLOOR ACCOUNT, by name. An adapter naming none runs as it —
             bound to nothing, refused as a binding target, token mounted.

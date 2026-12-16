@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-2.0.2.
+5.1.0.
 
 **With this bundle, agent-ops runs a route on GitHub Copilot.** Each
 conversation gets a `runtime-copilot` pod, and the manager hands it work.
@@ -112,6 +112,11 @@ The runtime logs the turns it was asked for and enforces `maxAiCredits`
 instead. Without it, a run is bounded by its timeout (`COPILOT_RUN_TIMEOUT_S`,
 default an hour) and the pod's idle TTL.
 
+**`turnLimit` is not enforced either.** A coordinator's `limits.maxMemberTurns`
+reaches the run as `turnLimit`, and Copilot exposes no turn count to stop on.
+The runtime logs that it was ignored. Members on this runtime are bounded by
+the timeout and `maxAiCredits` only.
+
 ## The tools it gives
 
 One allowlist, translated into two Copilot layers:
@@ -169,6 +174,15 @@ so a run works on pod-local storage and the durable volume holds a snapshot.
 it would make it reproducible — and then a lost context could never be replaced
 by a fresh one, which is the failure the manager's latest-wins rule exists to
 undo.
+
+## A Coordinator member with no repository context
+
+This runtime builds its SDK client with `mode: 'empty'` and sets
+`skipCustomInstructions`/`enableConfigDiscovery: false` on every session —
+unconditionally, for every unit. It never loads repository instructions,
+skills or custom agents in the first place, so a Coordinator entry marked
+`repoContext: omit` ([Coordinate agents]({{
+'/guides/coordinate-agents/' | relative_url }})) changes nothing here.
 
 ## What it costs
 

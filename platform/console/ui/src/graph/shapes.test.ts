@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { CLEARANCE, type Clearance, ICON_HALF, NODE_STYLES, ROLE_GLYPH, shapePath } from './shapes'
+import { CLEARANCE, type Clearance, ICON_HALF, NODE_STYLES, type NodeStyle, ROLE_GLYPH, shapePath } from './shapes'
 
 // A glyph never touches its outline. Both are one path each, so the check is
 // geometric: flatten the path to points, and every glyph point lies inside one
@@ -137,11 +137,23 @@ const EPS = 1e-6
 const inside = ([x, y]: Pt, [x0, y0, x1, y1]: Clearance, strict: boolean) =>
   strict ? x > x0 + EPS && x < x1 - EPS && y > y0 + EPS && y < y1 - EPS : x >= x0 - EPS && x <= x1 + EPS && y >= y0 - EPS && y <= y1 + EPS
 
+// A CRD-kind class carries no glyph any more (`entity-icons` D-6): only
+// component and infrastructure classes do, and those are the only ones this
+// check still walks.
 const glyphs = [
-  ...Object.entries(NODE_STYLES).map(([cls, s]) => ({ what: cls, shape: s.shape, glyph: s.glyph })),
+  ...Object.entries(NODE_STYLES)
+    .filter((e): e is [string, NodeStyle & { glyph: string }] => Boolean(e[1].glyph))
+    .map(([cls, s]) => ({ what: cls, shape: s.shape, glyph: s.glyph })),
   // A pod wears its role's glyph on the box shape.
   ...Object.entries(ROLE_GLYPH).map(([role, glyph]) => ({ what: `pod as ${role}`, shape: 'box' as const, glyph })),
 ]
+
+// Every CRD kind, the classes above no longer cover: the icon box
+// (`ICON_HALF`, centred on the mark) must fit inside the outline's own
+// clearance, or a declared or kind-default icon would cross it.
+const crdClasses = Object.entries(NODE_STYLES)
+  .filter(([, s]) => !s.glyph)
+  .map(([cls, s]) => ({ cls, shape: s.shape }))
 
 describe('marks', () => {
   it.each(Object.keys(CLEARANCE))('keeps the %s outline out of its clearance', (shape) => {
@@ -156,8 +168,8 @@ describe('marks', () => {
     expect(offenders).toEqual([])
   })
 
-  it('leaves a pipeline mark room for the icon it declares', () => {
-    const [x0, y0, x1, y1] = CLEARANCE[NODE_STYLES.pipelines.shape][0]
+  it.each(crdClasses.map((c) => [c.cls, c] as const))('leaves the %s mark room for the icon it draws', (_cls, c) => {
+    const [x0, y0, x1, y1] = CLEARANCE[c.shape][0]
     expect([x0 <= -ICON_HALF, y0 <= -ICON_HALF, x1 >= ICON_HALF, y1 >= ICON_HALF]).toEqual([true, true, true, true])
   })
 

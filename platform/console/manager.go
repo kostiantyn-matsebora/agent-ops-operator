@@ -27,6 +27,13 @@ type Manager struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// TokenFunc, when set, is read on EVERY request instead of Token — the
+	// command identity (channel-output-only design D-g) is a Channel
+	// credential this pod can discover only after it starts and after a
+	// reconciler's own projection lands, never a static env var fixed at
+	// process start the way ADAPTER_TOKEN/SIGNAL_ADAPTER_TOKEN are. A Token
+	// captured once at construction would never see it arrive.
+	TokenFunc func() string
 }
 
 // dialAttempts and dialRetryPause bound how long a call waits out a refused
@@ -60,8 +67,14 @@ type Op struct {
 //
 // IT DOES NOT MOVE FOR THE BLOCK GRAMMAR. The body is markdown plus a grammar,
 // and the SPA parses both — see ui/src/api/blocks.ts. Nothing was added to the
-// wire, so there is nothing to version.
-const ContractVersion = "2"
+// wire for that, so there was nothing to version.
+//
+// Version 3 (conversation-identity): the op's `conversationId` field changes
+// meaning from the correlation key to the conversation's system identity, and
+// the correlation key moves to a new `correlationId` field. This console reads
+// neither today, but an adapter declaring 2 would be handed a `conversationId`
+// that quietly means something else, so it must move with the manager.
+const ContractVersion = "3"
 
 // VocabularyRevisionHeader carries the current vocabulary revision on every
 // /channel/ops long-poll response — the 200 that delivers an op, the 204 and
@@ -162,7 +175,7 @@ func (m *OpMessage) Render() string {
 		var parts []string
 		shown := map[string]bool{}
 		if m.Title != "" {
-			parts = append(parts, "📣 **"+m.Title+"**")
+			parts = append(parts, "**"+m.Title+"**")
 			for _, w := range strings.Fields(strings.ReplaceAll(m.Title, ":", " ")) {
 				shown[w] = true
 			}
@@ -275,7 +288,11 @@ func (m *Manager) send(ctx context.Context, method, path string, payload []byte)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+m.Token)
+		tok := m.Token
+		if m.TokenFunc != nil {
+			tok = m.TokenFunc()
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
 		if payload != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -323,77 +340,6 @@ type VocabularyEntry struct {
 	// Icon is how the entry is recognised in a list — an emoji, or nothing.
 	Icon    string `json:"icon,omitempty"`
 	Profile string `json:"profile,omitempty"`
-}
-
-// Inbound pushes one user message into the manager's router. threadId is
-// required by the contract: the console continues conversations, it never
-// originates one.
-func (m *Manager) Inbound(ctx context.Context, channel, threadID, sender, text string) error {
-	_, err := m.do(ctx, "POST", "/channel/inbound", map[string]any{
-		"channel": channel, "threadId": threadID, "text": text, "sender": sender,
-	}, nil)
-	return err
-}
-
-// Reopen brings a closed conversation back to Idle. The manager decides
-// whether this surface may: reach is the conversation's own channelRefs, read
-// there and never taken from this request.
-//
-// This and Delete below are the only calls the console makes that are not
-// /channel/inbound, and they exist because a CLOSED conversation has no thread
-// to post a command on. The console still performs no Kubernetes write — both
-// are manager verbs over the same authenticated adapter path as everything else
-// here.
-func (m *Manager) Reopen(ctx context.Context, channel, conversation string) error {
-	_, err := m.do(ctx, "POST", "/channel/conversations/"+url.PathEscape(conversation)+"/reopen",
-		map[string]any{"channel": channel}, nil)
-	return err
-}
-
-// Delete reclaims a conversation the manager has already closed. It refuses
-// anything not already Closed, which is what keeps the irreversible step
-// something an operator ordered twice.
-func (m *Manager) Delete(ctx context.Context, channel, conversation string) error {
-	_, err := m.do(ctx, "POST", "/channel/conversations/"+url.PathEscape(conversation)+"/delete",
-		map[string]any{"channel": channel}, nil)
-	return err
-}
-
-// ReadEntry reports one thread as seen up to a point in its activity.
-type ReadEntry struct {
-	ThreadID string `json:"threadId"`
-	ReadAt   string `json:"readAt"`
-	// Reader is the OPAQUE key of whoever read it — a salted hash, never an
-	// identity. Empty reports the channel-wide mark, which is what a console
-	// with no salt projected falls back to.
-	Reader string `json:"reader,omitempty"`
-	// Rewind asks "mark unread" rather than the ordinary monotonic advance:
-	// the named Reader's own watermark is set to ReadAt even where that is
-	// earlier than what is stored. Always sent with a non-empty Reader — the
-	// manager refuses a rewind naming none.
-	Rewind bool `json:"rewind,omitempty"`
-}
-
-// ReadOutcome is the manager's per-thread verdict on a read report.
-type ReadOutcome struct {
-	ThreadID string `json:"threadId"`
-	Outcome  string `json:"outcome"`
-	Reason   string `json:"reason,omitempty"`
-}
-
-// ReportRead records how far this console's threads have been seen. The manager
-// writes the watermark; the console performs no Kubernetes write, exactly as
-// with every other verb here.
-//
-// The watermark is monotonic and clamped manager-side, so a report that would
-// not advance comes back skipped rather than as an error.
-func (m *Manager) ReportRead(ctx context.Context, channel string, reads []ReadEntry) ([]ReadOutcome, error) {
-	var out struct {
-		Results []ReadOutcome `json:"results"`
-	}
-	_, err := m.do(ctx, "POST", "/channel/read",
-		map[string]any{"channel": channel, "reads": reads}, &out)
-	return out.Results, err
 }
 
 // Channels lists the channels this adapter serves.
@@ -451,6 +397,14 @@ type ManagerStatus struct {
 		Max     int `json:"max"`
 		Waiting int `json:"waiting"`
 	} `json:"runtimeSlots"`
+	// MemberSlots is the members pool's own sibling of RuntimeSlots, additive
+	// (separate-member-slot-pool design D-6) — a Coordinator member, `causedBy`
+	// set, draws from its own independent ceiling, never RuntimeSlots'.
+	MemberSlots struct {
+		InUse   int `json:"inUse"`
+		Max     int `json:"max"`
+		Waiting int `json:"waiting"`
+	} `json:"members"`
 	Queues    []QueueStat    `json:"queues"`
 	Cooldowns []CooldownStat `json:"cooldowns"`
 	// StorageOutage is present while context storage is being treated as

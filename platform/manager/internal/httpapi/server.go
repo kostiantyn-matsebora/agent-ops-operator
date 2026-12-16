@@ -10,22 +10,29 @@
 // ORIGINATES: there is no route that names a Pipeline, because a caller
 // choosing its own wiring is what the Pipeline model exists to prevent.
 //
-// plus the channel adapter contract (bearer-token auth, see ADAPTER_TOKEN):
+// plus the channel adapter contract (bearer-token auth, see ADAPTER_TOKEN) —
+// a channel is OUTPUT ONLY now (channel-output-only design D-f, contract
+// 4.0.0):
 //
 //	GET  /channel/ops?adapter=&wait=    read the next outbound op, changing nothing (204 on timeout)
 //	GET  /channel/ops/stream?adapter=   a receipt adapter's ops pushed over SSE (the console)
 //	POST /channel/ops/{id}/ack          the hand-over: the message is never sent again
 //	POST /channel/ops/{id}/done         the report: done, or failed with an error
-//	POST /channel/inbound               {"channel","threadId","text"} -> router
 //	GET  /channel/channels?adapter=     channels served by an adapter (+config)
-//	POST /channel/conversations/{name}/reopen         return a Closed one to Idle
-//	POST /channel/conversations/{name}/delete         remove an already-Closed one
-//	POST /channel/conversations/{name}/reset-context  clear its context handle
 //	GET  /channel/vocabulary            what may be typed, + its revision
 //	GET  /channel/state/{channel}/{key} adapter cursor state (Stores.AdapterState)
 //	PUT  /channel/state/{channel}/{key}
 //	POST /channel/channels/{name}/status  {"ready","reason"?,"message"?}
-//	POST /channel/read                  {"channel","reads":[{"threadId","readAt"}]}
+//
+// Five routes a channel used to carry input on are RETIRED (design D-f): for
+// one manager release they answer 410 naming their replacement, then 404 —
+// see retiredChannelRoute and RetiredRoutesGraceOver.
+//
+//	POST /channel/inbound                             -> POST /signal/inbound (kind chat)
+//	POST /channel/conversations/{name}/reopen         -> POST /command/conversations/{name}/reopen
+//	POST /channel/conversations/{name}/delete         -> POST /command/conversations/{name}/delete
+//	POST /channel/conversations/{name}/reset-context  -> POST /command/conversations/{name}/reset-context
+//	POST /channel/read                                -> POST /command/conversations/read
 //
 // plus the state read surface (state.go; design state-store-generic-contract
 // D-5/D-6), guarded by stateAuth rather than adapterAuth:
@@ -40,6 +47,19 @@
 // conformant and its threads simply carry no watermark. The manager owns the
 // write — the adapter reports how far a thread has been seen and issues no
 // Kubernetes write of its own.
+//
+// plus the conversation-commands surface (command.go; design D-a/D-b),
+// guarded by commandAuth, its own fourth credential — reach is the
+// credential alone, never a channel binding:
+//
+//	POST /command/conversations/{name}/close          202, accepted
+//	POST /command/conversations/{name}/reopen         202, accepted
+//	POST /command/conversations/{name}/delete         202, accepted
+//	POST /command/conversations/{name}/reset-context  202, accepted
+//	POST /command/conversations/read                  200, per-entry outcomes
+//
+// Every command body carries "actor" (required) and MAY carry
+// "conversationId" (refused 409 when stale).
 package httpapi
 
 import (
@@ -93,6 +113,10 @@ type Server struct {
 	Blobs         state.Blobs
 	// Signals is the only way publication stores a Signal.
 	Signals state.Expiring[state.SignalRecord]
+	// Icons is the only way GET /state/icons/{ref} reaches a fetched icon's
+	// stored bytes (entity-icons design D-11). Nil is usable: every lookup
+	// then reports not-found, same as an empty library.
+	Icons state.IconLibrary
 	// AdapterState is the only way /channel/state and /signal/state read or
 	// write an adapter's cursor (design D-4) — keyed by state.AdapterStateKey,
 	// never a raw annotation patch.
@@ -139,15 +163,31 @@ type Server struct {
 	// still open the surface.
 	StateReadToken string
 
+	// CommandToken guards /command/* (conversation-commands design D-a): the
+	// FOURTH credential, its own env var COMMAND_TOKEN, read by
+	// cmd/manager/main.go only and never from a Secret. Deliberately
+	// isolated from AdapterToken, ControlPlaneToken and StateReadToken — a
+	// command caller (an operator application, the console) is bounded by
+	// this credential ALONE, never by a channel binding, so it must never
+	// collapse into one of the other three. Empty disables the surface
+	// (503), the same unconfigured-is-unauthorized rule every other
+	// credential here follows.
+	CommandToken string
+
 	// Activity is the per-hop telemetry log served by /activity*. A nil log is
 	// inert, so every emission site can call it unguarded.
 	Activity *activity.Log
 
 	// Version is the manager build reported by GET /status.
 	Version string
-	// MaxActiveConversations is the runtime-slot ceiling reported by
-	// GET /status alongside the slots actually in use.
+	// MaxActiveConversations is the conversations-pool runtime-slot ceiling
+	// reported by GET /status alongside the slots actually in use
+	// (separate-member-slot-pool design D-1/D-6) — an uncaused conversation,
+	// CausedBy unset.
 	MaxActiveConversations int
+	// MaxActiveMembers is the members pool's own, fully independent ceiling —
+	// a conversation an `invoke` created, CausedBy set.
+	MaxActiveMembers int
 
 	// MaxQueuedConversations bounds the PENDING backlog. An unbounded queue
 	// reproduces the capacity complaint one level down — no pods, but unbounded
@@ -177,6 +217,16 @@ type Server struct {
 	// (tests, and any Server built with no leader election behind it at
 	// all), so a zero-valued Server keeps answering as it always has.
 	ReplicaIdentity string
+
+	// RetiredRoutesGraceOver ends the one-release grace design D-f
+	// (channel-output-only) names: while false (the default) the five
+	// retired /channel/* routes answer 410 naming their replacement and
+	// contractOK still serves wire contract "3" beside "4". Once true — set
+	// from cmd/manager/main.go's CHANNEL_V3_GRACE_OVER env var, for the
+	// release named in the changelog — the retired routes answer 404 like
+	// any unknown route, and "3" is refused with the existing 400 naming
+	// "4". A manager-release switch, never a per-request choice.
+	RetiredRoutesGraceOver bool
 
 	breakerOnce sync.Once
 }
@@ -209,6 +259,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /channel/ops/stream", s.adapterAuth(s.handleChannelOpsStream))
 	mux.HandleFunc("POST /channel/ops/{id}/ack", s.adapterAuth(s.handleChannelOpAck))
 	mux.HandleFunc("POST /channel/ops/{id}/done", s.adapterAuth(s.handleChannelOpDone))
+	// RETIRED (design D-f): kept registered, still behind adapterAuth so an
+	// unauthenticated caller still sees 401, but every handler now answers
+	// 410 (then 404 past RetiredRoutesGraceOver) and performs nothing.
 	mux.HandleFunc("POST /channel/inbound", s.adapterAuth(s.handleChannelInbound))
 	mux.HandleFunc("POST /channel/conversations/{name}/reopen", s.adapterAuth(s.handleConversationReopen))
 	mux.HandleFunc("POST /channel/conversations/{name}/delete", s.adapterAuth(s.handleConversationDelete))
@@ -218,17 +271,35 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /channel/state/{channel}/{key}", s.adapterAuth(s.handleStateGet))
 	mux.HandleFunc("PUT /channel/state/{channel}/{key}", s.adapterAuth(s.handleStatePut))
 	mux.HandleFunc("POST /channel/channels/{name}/status", s.adapterAuth(s.handleChannelStatus))
-	mux.HandleFunc("POST /channel/read", s.adapterAuth(s.handleChannelRead))
+	mux.HandleFunc("POST /channel/read", s.adapterAuth(s.handleChannelRead)) // RETIRED, see above
+	// /command/*: conversation-commands' own surface, the fourth credential
+	// (commandAuth). Reach is the credential alone — see command.go.
+	mux.HandleFunc("POST /command/conversations/{name}/close", s.commandAuth(s.handleCommandClose))
+	mux.HandleFunc("POST /command/conversations/{name}/reopen", s.commandAuth(s.handleCommandReopen))
+	mux.HandleFunc("POST /command/conversations/{name}/delete", s.commandAuth(s.handleCommandDelete))
+	mux.HandleFunc("POST /command/conversations/{name}/reset-context", s.commandAuth(s.handleCommandResetContext))
+	mux.HandleFunc("POST /command/conversations/read", s.commandAuth(s.handleCommandRead))
 	mux.HandleFunc("POST /signal/inbound", s.signalAuth(s.handleSignalInbound))
 	mux.HandleFunc("GET /signal/sources", s.signalAuth(s.handleSignalSources))
 	mux.HandleFunc("GET /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStateGet))
 	mux.HandleFunc("PUT /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStatePut))
 	mux.HandleFunc("POST /signal/sources/{name}/status", s.signalAuth(s.handleSignalStatus))
+	// GET /signal/threads (design D-d/D-i, channel-output-only): a signal
+	// adapter that carries replies learns a thread's ids without reading any
+	// conversation record — signalAuth already refuses a derived channel-
+	// adapter token, which never validates against the SignalAdapter list.
+	mux.HandleFunc("GET /signal/threads", s.signalAuth(s.handleSignalThreads))
 	mux.HandleFunc("GET /state/conversations", s.stateAuth(s.handleStateConversationsList))
 	mux.HandleFunc("GET /state/conversations/stream", s.stateAuth(s.handleStateConversationsStream))
 	mux.HandleFunc("GET /state/conversations/{name}", s.stateAuth(s.handleStateConversationGet))
 	mux.HandleFunc("GET /state/signals", s.stateAuth(s.handleStateSignalsList))
 	mux.HandleFunc("GET /state/signals/stream", s.stateAuth(s.handleStateSignalsStream))
+	// ?ref=, not a path segment: net/http's ServeMux cleans a request path
+	// before matching it against any pattern — including {ref...} — and
+	// collapses the "//" a URL reference's own scheme carries, redirecting
+	// instead of ever reaching the handler. A query parameter is never
+	// path-cleaned.
+	mux.HandleFunc("GET /state/icons", s.stateAuth(s.handleStateIconGet))
 	// async-command-bus task 5.8: read-only, same /state/* token scheme.
 	mux.HandleFunc("GET /state/tasks", s.stateAuth(s.handleStateTasksList))
 	mux.HandleFunc("GET /state/tasks/stream", s.stateAuth(s.handleStateTasksStream))
@@ -432,19 +503,19 @@ func (s *Server) resolvePayload(ctx context.Context) dispatch.PayloadResolver {
 }
 
 func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	convoName := r.URL.Query().Get("convo")
+	convoID := r.URL.Query().Get("convo")
 	podName := r.URL.Query().Get("pod")
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 	if wait > 30 {
 		wait = 30
 	}
-	if convoName == "" {
+	if convoID == "" {
 		writeJSON(w, 400, map[string]string{"error": "missing convo"})
 		return
 	}
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	for {
-		unit, served, err := s.tryDispatch(r.Context(), convoName, podName)
+		unit, served, err := s.tryDispatch(r.Context(), convoID, podName)
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})
 			return
@@ -513,28 +584,61 @@ func (s *Server) setToolingCondition(ctx context.Context, conv *state.Conversati
 	})
 }
 
-func (s *Server) tryDispatch(ctx context.Context, convoName, podName string) (dispatch.WorkUnit, bool, error) {
-	conv, rev, err := s.Conversations.Get(ctx, state.Key(convoName))
+// conversationByID resolves /work's convo= strictly by the runtime's own
+// CONVO_ID (conversation-identity Decision 1/7), never by the display Name a
+// reused name could share with an unrelated, later conversation. The runtime
+// pod is handed its CONVO_ID once, at creation (podspec.go), and echoes it
+// back on every poll for the rest of its life — a Name-keyed lookup here
+// would let a pod outlive its own Conversation's deletion and recreation
+// under the same name, and start polling a stranger's work queue.
+//
+// List has no revision, so this is Get's own compare-and-swap lookup done in
+// two steps: resolve the id to the record's current Name, then Get that Name
+// for the Revision the caller's own Update below is conditioned on.
+func (s *Server) conversationByID(ctx context.Context, id string) (state.ConversationRecord, state.Revision, error) {
+	matches, err := s.Conversations.List(ctx, state.ByID, id)
+	if err != nil {
+		return state.ConversationRecord{}, "", err
+	}
+	if len(matches) == 0 {
+		return state.ConversationRecord{}, "", fmt.Errorf("conversation id %q: %w", id, state.ErrNotFound)
+	}
+	return s.Conversations.Get(ctx, state.Key(matches[0].Name))
+}
+
+// anyChatChannel reports whether at least one named Channel resolves to an
+// adapter. A dangling ref counts as chat-less.
+func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
+	for _, ref := range refs {
+		var ch agentopsv1alpha1.Channel
+		if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref}, &ch); err == nil && ch.Spec.Adapter != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) tryDispatch(ctx context.Context, convoID, podName string) (dispatch.WorkUnit, bool, error) {
+	conv, rev, err := s.conversationByID(ctx, convoID)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
+	}
+	// A closed conversation is inert: it serves no work. A pod still polling
+	// after /close landed, with an input queued before it, would otherwise be
+	// handed that input, and the dispatch below writes Working over Closed.
+	// Closed is sticky until an explicit reopen, so the conversation never
+	// reads Closed again and its pod runs on until its idle timeout (the
+	// TestReplicasTwoDeliversEveryConsoleThread failure on manager-v0.65.0).
+	if conv.Phase == state.PhaseClosed {
+		return dispatch.WorkUnit{}, false, nil
 	}
 	// pending-topic gate: a channel-bound conversation waits until AT LEAST ONE
 	// thread binding exists before its first unit dispatches (waiting for all
 	// would deadlock on one broken channel; late topics catch up). Dangling
 	// channelRefs stay chat-less. Delivery itself needs no channel lookup — the
 	// operator routes every result to the bound channels after /work/done.
-	if len(conv.ChannelRefs) > 0 {
-		chatBound := false
-		for _, ref := range conv.ChannelRefs {
-			var ch agentopsv1alpha1.Channel
-			if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref}, &ch); err != nil || ch.Spec.Adapter == "" {
-				continue
-			}
-			chatBound = true
-		}
-		if chatBound && len(conv.Threads) == 0 {
-			return dispatch.WorkUnit{}, false, nil
-		}
+	if len(conv.Threads) == 0 && s.anyChatChannel(ctx, conv.ChannelRefs) {
+		return dispatch.WorkUnit{}, false, nil
 	}
 	var profile agentopsv1alpha1.AgentProfile
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: conv.ProfileRef}, &profile); err != nil {
@@ -740,8 +844,11 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	key := state.Key(d.Convo)
-	conv, _, err := s.Conversations.Get(ctx, key)
+	// d.Convo is the runtime's own CONVO_ID, echoed back verbatim from the
+	// value GET /work handed it — resolved the same way, by ID, never by a
+	// Name a deleted-and-recreated conversation could share with the one
+	// this report is actually for (conversation-identity Decision 1/7).
+	conv, _, err := s.conversationByID(ctx, d.Convo)
 	if err != nil {
 		code := 500
 		if errors.Is(err, state.ErrNotFound) {
@@ -750,6 +857,7 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
+	key := state.Key(conv.Name)
 	now := time.Now().UTC()
 	// An unavailable context during an OUTAGE holds its work instead of losing
 	// it: the input stays pending so it can be dispatched once contexts are
@@ -866,7 +974,7 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	// landing after close's own silently reverted phase to Idle/Queued while
 	// leaving ClosedAt stamped — measured live on the chart-v14.0.0 release
 	// smoke (TestConsoleLifecycle/close_then_delete).
-	if err := s.setPhaseUnlessClosed(ctx, d.Convo, desiredPhase); err != nil {
+	if err := s.setPhaseUnlessClosed(ctx, conv.Name, desiredPhase); err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
@@ -904,10 +1012,14 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	// nothing to route. The reconciler backstop re-derives a missed append from
 	// `causedBy and !RoutedToParent`.
 	if conv.CausedBy != nil && s.Router != nil {
-		dedup := "member:" + conv.Name + ":" + d.RunID
-		if err := s.Router.AppendMemberResult(ctx, conv.CausedBy, conv.Name, dedup, result); err != nil {
+		// Keyed on conv.ID, not conv.Name (conversation-identity Decision 6):
+		// a member deleted and recreated under the same name while its
+		// parent is still open must never have its first run's result
+		// skipped as a dup of its predecessor's.
+		dedup := "member:" + conv.ID + ":" + d.RunID
+		if err := s.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, result); err != nil {
 			log.FromContext(ctx).Info("routing member result to parent (backstop will retry)",
-				"conversation", conv.Name, "parent", conv.CausedBy.Parent, "error", err.Error())
+				"conversation", conv.Name, "parentId", conv.CausedBy.Parent, "error", err.Error())
 		} else if err := s.Runs.Grow(ctx, key, d.RunID, state.Run{RoutedToParent: true}); err != nil &&
 			!errors.Is(err, state.ErrNotFound) {
 			log.FromContext(ctx).Info("marking run routed to parent (backstop will retry)",
@@ -928,8 +1040,8 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	// rather than a second one.
 	if maxTurnsExceeded {
 		digest := fmt.Sprintf("budget-exceeded: maxTurns (%d) reached", conv.Budget.MaxTurns)
-		if err := s.closeBudgetExceeded(ctx, &conv, digest); err != nil {
-			log.FromContext(ctx).Info("closing conversation on maxTurns",
+		if err := s.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
+			log.FromContext(ctx).Info("escalating on maxTurns",
 				"conversation", conv.Name, "error", err.Error())
 		}
 	}
@@ -1127,6 +1239,32 @@ func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// ---- command surface auth ---------------------------------------------------
+
+const errCommandAuthUnset = "command auth not configured"
+
+// commandAuth guards /command/* (constant-time): ONE flat shared secret,
+// CommandToken/COMMAND_TOKEN — distinct from AdapterToken, ControlPlaneToken
+// and StateReadToken (conversation-commands design D-a), so a caller holding
+// any of the other three reaches nothing here, and this one reaches nothing
+// of theirs. Unlike adapterAuth there is no per-adapter derivation: reach is
+// stated by the credential alone, the WHOLE install (design D-b) — a command
+// caller is an operator application, not a channel with a binding to prove.
+func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.CommandToken == "" {
+			writeJSON(w, 503, map[string]string{"error": errCommandAuthUnset})
+			return
+		}
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		if subtle.ConstantTimeCompare([]byte(got), []byte(s.CommandToken)) == 1 {
+			next(w, r)
+			return
+		}
+		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
+	}
+}
+
 // ---- state read surface auth ------------------------------------------------
 
 // stateAuth guards /state/* (design D-6, constant-time): the master token
@@ -1222,9 +1360,17 @@ func adapterParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 // messages forever — healthy-looking, delivering nothing. So the check is at the
 // door, and the 400 names the version to build against, exactly as the retired
 // `?type=` parameter names its replacement.
-func contractOK(w http.ResponseWriter, r *http.Request) bool {
+//
+// chat.PreviousContractVersion ("3") is also served for one manager release
+// (design D-f): s.RetiredRoutesGraceOver false (the default) accepts it
+// identically to chat.ContractVersion; once true, "3" is refused with this
+// same 400, naming "4" as the version to build against.
+func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
 	got := r.URL.Query().Get("contract")
 	if got == chat.ContractVersion {
+		return true
+	}
+	if got == chat.PreviousContractVersion && !s.RetiredRoutesGraceOver {
 		return true
 	}
 	detail := "this adapter declared no outbound contract version"
@@ -1276,7 +1422,7 @@ func (s *Server) handleChannelOps(w http.ResponseWriter, r *http.Request) {
 		forbidScope(w)
 		return
 	}
-	if !contractOK(w, r) {
+	if !s.contractOK(w, r) {
 		return
 	}
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
@@ -1409,165 +1555,102 @@ func (s *Server) handleChannelOpDone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
-type inboundReq struct {
-	Channel  string  `json:"channel"`
-	ThreadID *string `json:"threadId,omitempty"`
-	Text     string  `json:"text"`
-	Sender   string  `json:"sender,omitempty"`
+// retiredReply is one retired /channel/* route's 410 body (design D-f): the
+// reason it no longer does anything, plus the exact replacement route to
+// call instead. Table lives on retiredChannelRoute's call sites, not here.
+type retiredReply struct {
+	Error       string `json:"error"`
+	Replacement string `json:"replacement"`
 }
 
-// handleChannelInbound is REPLY-ONLY. A channel carries conversations; it does
-// not start them, so every inbound message must name the thread it continues.
-// Origination goes through the signal path: a general-surface message is a
-// chat signal from a chat SignalSource, claimed by a Pipeline that declares who
-// answers — instead of a channel picking whichever pipeline was created first.
-// reachConversation resolves the conversation a surface is asking to act on,
-// and decides whether it MAY.
-//
-// Reach is the BINDING: a surface may act on a conversation whose
-// spec.channelRefs names its channel, and the binding is read from the
-// CONVERSATION, never taken from the request. This does not reopen the door
-// that "no remote close verb exists" shut — that rule protected a property, not
-// a syntax: you may only end a conversation you are part of, and reach had to
-// be PROVEN rather than asserted by naming one. Holding a live thread was the
-// proof, because posting a command on a thread is only possible for a surface
-// that has one. A CLOSED conversation has no thread, so that proof is
-// unavailable, and the binding that put the thread there is the next-strongest.
-func (s *Server) reachConversation(w http.ResponseWriter, r *http.Request) (*state.ConversationRecord, bool) {
-	name := r.PathValue("name")
-	var in struct {
-		Channel string `json:"channel"`
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
-	if err := json.Unmarshal(body, &in); err != nil || in.Channel == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"channel"}`})
-		return nil, false
-	}
-	ctx := r.Context()
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: in.Channel}, &ch); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown channel %q", in.Channel)})
-		return nil, false
-	}
-	if !scopeAllows(r, ch.Spec.Adapter) {
-		forbidScope(w)
-		return nil, false
-	}
-	conv, _, err := s.Conversations.Get(ctx, state.Key(name))
-	if err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown conversation %q", name)})
-		return nil, false
-	}
-	for _, ref := range conv.ChannelRefs {
-		if ref == ch.Name {
-			return &conv, true
-		}
-	}
-	writeJSON(w, 403, map[string]string{"error": fmt.Sprintf(
-		"conversation %q is not bound to channel %q — a surface may act only on a conversation it is bound to; "+
-			"bind the channel on the Pipeline that originates these conversations", name, ch.Name)})
-	return nil, false
-}
-
-// handleConversationReopen accepts and enqueues (async-command-bus design
-// D-9): the binding check (reachConversation) is the one cheap read accept
-// keeps. "Not Closed", "a successor is already open" and "a dangling ref"
-// all used to answer 409 here; they are all PRECONDITION_FAILED now (design
-// D-6: terminal, never retried) and surface on /state/tasks rather than in
-// this response, which is the breaking change task 5.1/proposal.md names.
-func (s *Server) handleConversationReopen(w http.ResponseWriter, r *http.Request) {
-	conv, ok := s.reachConversation(w, r)
-	if !ok {
-		return
-	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("reopen:" + conv.Name),
-		Key:       commandbus.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name}.Encode(),
-	})
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
-}
-
-// handleConversationDelete reclaims a CLOSED conversation for good.
-//
-// It refuses anything not already closed rather than closing it first: a
-// close-then-delete verb would let one call do the irreversible thing to a
-// conversation that was still working, with the confirmation naming only the
-// delete. Refusing makes the destructive step something ordered twice — and
-// per design D-9 this refusal "depends only on a cheap read", so it STAYS
-// IMMEDIATE (409), unlike every other outcome below it.
-//
-// async-command-bus task 5.7/D-6: a conversation already gone is the outcome
-// a delete wanted, so an ABSENT target succeeds too — checked before the
-// binding lookup, which has nothing to authorise a delete against once the
-// record itself is gone.
-//
-// async-command-bus task 5.10/D-7: deleting now ENQUEUES a cascade over
-// every already-closed descendant reachable by causedBy, one task per
-// conversation, DEEPEST-FIRST, ending with the target itself — all sharing
-// the target's own name as Key, so the bus serialises them and the target
-// is never claimed before its own descendants have settled.
-func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if _, _, err := s.Conversations.Get(r.Context(), state.Key(name)); err != nil {
-		if errors.Is(err, state.ErrNotFound) {
-			writeJSON(w, 202, map[string]any{"ok": true, "invocationId": "", "taskIds": []string{}})
+// retiredChannelRoute answers one of the five routes channel-output-only
+// retired (design D-f): 410 naming reply as long as the one-release grace
+// (s.RetiredRoutesGraceOver) holds, 404 — exactly as any route this mux
+// never registered — once it is over. adapterAuth wraps every one of these
+// in the route table, so an unauthenticated or wrongly-credentialed caller
+// is refused 401 before ever reaching here; this handler itself performs
+// NOTHING, the one requirement the spec states beside the status code.
+func (s *Server) retiredChannelRoute(reply retiredReply) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.RetiredRoutesGraceOver {
+			http.NotFound(w, r)
 			return
 		}
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
+		writeJSON(w, 410, reply)
 	}
-	conv, ok := s.reachConversation(w, r)
-	if !ok {
-		return
-	}
-	if conv.Phase != state.PhaseClosed {
-		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf(
-			"conversation %q is %s, not Closed — close it first. Deleting removes its recorded results, "+
-				"which are the only durable copy of what the agent answered", conv.Name, phaseOrOpen(conv))})
-		return
-	}
-	reqs, err := s.deleteCascadeRequests(r.Context(), conv.Name)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	resp, err := s.acceptAndEnqueue(r.Context(), reqs...)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
-// deleteCascadeRequests lists rootName's own causedBy subtree (chat.Router.
-// Descendants: current state, any depth) and turns it into one
+// handleChannelInbound answered a channel's inbound reply (async-command-bus
+// design D-9/chat.Router.HandleMessage, both removed). A channel is
+// output-only now (channel-output-only design D-f): a reply travels as a
+// chat signal carrying conversationId, POST /signal/inbound
+// (internal/httpapi/replysignal.go), never this route.
+func (s *Server) handleChannelInbound(w http.ResponseWriter, r *http.Request) {
+	s.retiredChannelRoute(retiredReply{
+		Error:       "retired in channel contract 4.0.0: a reply is a chat signal",
+		Replacement: "POST /signal/inbound with kind chat",
+	})(w, r)
+}
+
+// handleConversationReopen answered a channel's reopen verb directly
+// (reachConversation's binding check, removed with it). Reopening is a
+// conversation command now (conversation-commands design D-a/D-b): the
+// command surface's own credential is reach, never a channel binding.
+func (s *Server) handleConversationReopen(w http.ResponseWriter, r *http.Request) {
+	s.retiredChannelRoute(retiredReply{
+		Error:       "retired in channel contract 4.0.0: reopening a conversation is a command",
+		Replacement: "POST /command/conversations/{name}/reopen",
+	})(w, r)
+}
+
+// handleConversationDelete answered a channel's delete verb directly. See
+// handleConversationReopen's doc comment — same migration, same surface.
+func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request) {
+	s.retiredChannelRoute(retiredReply{
+		Error:       "retired in channel contract 4.0.0: deleting a conversation is a command",
+		Replacement: "POST /command/conversations/{name}/delete",
+	})(w, r)
+}
+
+// deleteCascadeRequestsForActor lists rootName's own causedBy subtree
+// (chat.Router.Descendants: current state, any depth) and turns it into one
 // commandbus.SubmitRequest per conversation, DEEPEST-FIRST post-order,
 // rootName itself last — task 5.10's exact ordering. Every descendant this
 // reaches is already Closed by the time its ancestor is (the close cascade
 // closes a whole subtree before any of it can be deleted), so there is no
 // "not yet closed" case to refuse here.
-func (s *Server) deleteCascadeRequests(ctx context.Context, rootName string) ([]commandbus.SubmitRequest, error) {
-	descendants, err := s.Router.Descendants(ctx, rootName)
+//
+// Descendants resolves on the ROOT'S ID now (conversation-identity Decision
+// 6: causedBy.Parent holds ID, not Name), so the root's own record is read
+// FIRST, ahead of the subtree walk rather than after it — a root already
+// gone (another racing delete) yields an empty rootID, and Descendants of
+// an empty ID is empty by the index's own construction (state.ByCausedBy
+// excludes an empty Parent), so the walk degenerates to "just the root's
+// own delete" rather than erroring.
+//
+// actor (the /command/* caller's own attribution, channel-output-only
+// design D-c) is stamped onto EVERY request's Payload, cascade members
+// included — so a command-surface delete's attribution survives into every
+// task the cascade enqueues, not only the one naming the caller's own named
+// target. handleCommandDelete (command.go) is the one caller now that the
+// old /channel/* route calling through with an empty actor is retired.
+func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, actor string) ([]commandbus.SubmitRequest, error) {
+	var rootID string
+	if root, _, err := s.Conversations.Get(ctx, state.Key(rootName)); err == nil {
+		rootID = root.ID
+	}
+	descendants, err := s.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
-	names := deleteCascadeOrder(rootName, descendants)
+	names := deleteCascadeOrder(rootID, rootName, descendants)
 	// A name is reused by a later conversation, and the queue suppresses a
 	// repeated command id for its dedup window. The record's ID is new for
 	// every life of a name, so a delete of the next conversation under the
 	// same name is never swallowed as a repeat of the previous one's.
-	ids := map[string]string{}
+	ids := map[string]string{rootName: rootID}
 	for i := range descendants {
 		ids[descendants[i].Name] = descendants[i].ID
-	}
-	if root, _, err := s.Conversations.Get(ctx, state.Key(rootName)); err == nil {
-		ids[rootName] = root.ID
 	}
 	reqs := make([]commandbus.SubmitRequest, 0, len(names))
 	for _, name := range names {
@@ -1579,7 +1662,7 @@ func (s *Server) deleteCascadeRequests(ctx context.Context, rootName string) ([]
 			Queue:     ConvQueue,
 			CommandID: commandbus.CommandID(id),
 			Key:       commandbus.Key(rootName),
-			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name}.Encode(),
+			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
 		})
 	}
 	return reqs, nil
@@ -1593,8 +1676,8 @@ func (s *Server) deleteCascadeRequests(ctx context.Context, rootName string) ([]
 // so it is written once and shared rather than kept as two copies that
 // could drift (this function stays, under its own name, only because
 // cascade_delete_test.go already pins it).
-func deleteCascadeOrder(rootName string, descendants []state.ConversationRecord) []string {
-	return convtask.CascadeOrder(rootName, descendants)
+func deleteCascadeOrder(rootID, rootName string, descendants []state.ConversationRecord) []string {
+	return convtask.CascadeOrder(rootID, rootName, descendants)
 }
 
 func phaseOrOpen(conv *state.ConversationRecord) string {
@@ -1602,85 +1685,6 @@ func phaseOrOpen(conv *state.ConversationRecord) string {
 		return "open"
 	}
 	return conv.Phase
-}
-
-// handleChannelInbound is the accept half of an inbound chat reply
-// (async-command-bus design D-9): the thread-to-conversation lookup step 6
-// names is chat.Router.ConversationByThread, run HERE rather than inside
-// the eventual task, because it IS the task's own Key. Three outcomes need
-// no task at all — a cheap read already answers them completely:
-//
-//   - empty text, or an unbound thread: dropped, exactly as before, 202.
-//   - the self-input loop guard (coordination-loop): refused immediately,
-//     400 — unchanged from the synchronous error this endpoint always gave.
-//   - a CLOSED conversation: the read-only notice is enqueued right here
-//     (chat.ClosedConversationNotice, the same text HandleMessage's own
-//     closed branch would send on a race), 202, no task — nothing about the
-//     conversation changes, so there is nothing to defer.
-//
-// Anything else enqueues ONE "conv" task (taskInboundMessage,
-// convtasks.go), which replays chat.Router.HandleMessage wholesale — see
-// that function's own doc comment for why it is not split further.
-func (s *Server) handleChannelInbound(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in inboundReq
-	if err := json.Unmarshal(body, &in); err != nil || in.Channel == "" || in.Text == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"channel","text","threadId"}`})
-		return
-	}
-	if in.ThreadID == nil || *in.ThreadID == "" {
-		writeJSON(w, 400, map[string]string{"error": "threadId is required: /channel/inbound continues an existing " +
-			"conversation thread and never starts one. A message on the channel's general surface is an ORIGINATION — " +
-			"post it as a chat signal to POST /signal/inbound from a chat SignalSource a Ready Pipeline claims"})
-		return
-	}
-	ctx := r.Context()
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: in.Channel}, &ch); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown channel %q", in.Channel)})
-		return
-	}
-	if !scopeAllows(r, ch.Spec.Adapter) {
-		forbidScope(w)
-		return
-	}
-	text := strings.TrimSpace(in.Text)
-	if text == "" {
-		writeJSON(w, 202, map[string]bool{"ok": true}) // nothing to act on — same silent no-op as before
-		return
-	}
-	conv, err := s.Router.ConversationByThread(ctx, &ch, *in.ThreadID)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	if conv == nil {
-		writeJSON(w, 202, map[string]bool{"ok": true}) // dropped by contract (IN-2): no conversation bound to this thread
-		return
-	}
-	if ch.Name == conv.Name {
-		writeJSON(w, 400, map[string]string{"error": chat.ErrSelfInput.Error()})
-		return
-	}
-	if conv.Phase == state.PhaseClosed {
-		s.Ops.EnqueueMessage(ctx, &ch, conv, in.ThreadID, chat.ClosedConversationNotice())
-		writeJSON(w, 202, map[string]bool{"ok": true})
-		return
-	}
-	resp, err := s.acceptAndEnqueue(ctx, commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: inboundMessageCommandID(r.Header.Get("Idempotency-Key"), ch.Name, *in.ThreadID, text, in.Sender),
-		Key:       commandbus.Key(conv.Name),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbInboundMessage, Conversation: conv.Name,
-			Channel: ch.Name, ThreadID: in.ThreadID, Text: in.Text, Sender: in.Sender,
-		}.Encode(),
-	})
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
 func (s *Server) handleChannelList(w http.ResponseWriter, r *http.Request) {
@@ -1799,7 +1803,7 @@ func putAdapterState(ctx context.Context, coll state.Collection[string], key sta
 	if !errors.Is(err, state.ErrNotFound) {
 		return err
 	}
-	_, err = coll.Create(ctx, key, v)
+	_, _, err = coll.Create(ctx, key, v)
 	if errors.Is(err, state.ErrAlreadyExists) {
 		// Lost a race against another writer's first Create: it exists now,
 		// so Mutate can get-modify-CAS it.

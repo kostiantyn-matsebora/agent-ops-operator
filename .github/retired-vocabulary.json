@@ -31,11 +31,16 @@
     "openspec/specs/**/*.md",
     "docs/*.md",
     "docs/guides/*.md",
+    "docs/adr/*.md",
     "README.md",
     "chart/values.yaml",
     "chart/charts/*/values.yaml",
     "chart/templates/NOTES.txt",
-    "CONTRIBUTING.md"
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    ".github/ISSUE_TEMPLATE/*.yml",
+    ".github/PULL_REQUEST_TEMPLATE.md"
   ],
   "skip": [
     "docs/CHANGELOG.md"
@@ -257,7 +262,9 @@
         "need no worker",
         "needs a worker",
         "needWorker",
-        "service worker"
+        "service worker",
+        "retired",
+        "retired vocabulary"
       ]
     },
     {
@@ -465,7 +472,7 @@
     {
       "id": "data-home-path",
       "pattern": "/data/home",
-      "says": "/data/context — the mount path moved with the name. /data/workspace is the load-bearing path and it did NOT move",
+      "says": "/data/context — the mount path moved with the name. /workspace is the current workspace path, replacing /data/workspace with no migration (multi-repo-workspace design D10) — /data/workspace is no longer the load-bearing path",
       "allow": [
         "removed",
         "retired",
@@ -1053,7 +1060,7 @@
     {
       "id": "signal-signature-hash-label",
       "pattern": "signature-hash\\b",
-      "says": "the agentops.dev/signature-hash label was removed with no successor label; equality routing reads an informer field index on spec.conversationId instead",
+      "says": "the agentops.dev/signature-hash label was removed with no successor label; equality routing reads spec.correlationId straight from the API server instead, never an informer index",
       "allow": [
         "removed",
         "retired",
@@ -1071,13 +1078,14 @@
         "history",
         "field index",
         "conversationId",
+        "correlationId",
         "gone"
       ]
     },
     {
       "id": "signal-signature",
       "pattern": "\\bsignatures?\\b",
-      "says": "a conversation's identity is spec.conversationId, the adopted initiationId; the manager-computed grouping signature (and Conversation.spec.signature) was removed",
+      "says": "a conversation's correlation key is spec.correlationId, the adopted initiationId; its system identity is a separate, backend-minted field, never a spec value — the manager-computed grouping signature (and Conversation.spec.signature) was removed",
       "allow": [
         "removed",
         "retired",
@@ -1096,12 +1104,38 @@
         "history",
         "initiationId",
         "conversationId",
+        "correlationId",
         "verified",
         "HMAC",
         "chart attestation",
         "webhook signature",
         "X-Pulse",
         "signing secret",
+        "gone"
+      ]
+    },
+    {
+      "id": "conversation-id-correlation-claim",
+      "pattern": "conversationId[`\\s]*(is|carries|holds|names|=|:)\\s*(the |a )?(signal's |adopted |conversation's )*(correlation|initiationId)|(correlation key|adopted initiationId|initiationId)[`\\s]*(is|as|called|named)\\s*(the |a )?`?conversationId",
+      "says": "conversationId is the conversation's system identity now (the backend-minted ID, conversation-identity); the signal's correlation key — the adopted initiationId — moved to correlationId",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "was named",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "system identity",
+        "correlationId",
         "gone"
       ]
     },
@@ -1442,6 +1476,238 @@
         "is now",
         "becomes",
         "renamed",
+        "gone"
+      ]
+    },
+    {
+      "id": "testing-station-ci-dispatch",
+      "pattern": "gh workflow run[^\\n]{0,40}system-(full|smoke)\\.yml|DISPATCHES the system tier|dispatch the system tier",
+      "says": "the testing station runs the system tier in its own session, never in a dispatched CI workflow",
+      "allow": [
+        "never",
+        "removed",
+        "retired",
+        "no longer",
+        "not ",
+        "is gone",
+        "deleted",
+        "replaced",
+        "instead",
+        "without"
+      ]
+    },
+    {
+      "id": "data-workspace-path",
+      "pattern": "/data/workspace",
+      "says": "/workspace — the mount path moved, with no migration (multi-repo-workspace design D10)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "was gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "was named",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "stranded",
+        "no migration",
+        "moved",
+        "replaces",
+        "gone"
+      ]
+    },
+    {
+      "id": "runtime-clones-repository",
+      "pattern": "the runtime clones? (the |its )?(own )?repository|runtime that clones (the |its )?repository|a runtime clones",
+      "says": "the workspace-sync init container clones it (multi-repo-workspace design D4) — a runtime never clones its own repository",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "never",
+        "workspace-sync",
+        "init container",
+        "gone"
+      ]
+    },
+    {
+      "id": "retired-repo-git-env",
+      "pattern": "\\bREPO_URL\\b|\\bREPO_REF\\b|\\bGIT_AUTH_TYPE\\b|\\bGIT_SSH_KEY\\b|\\bGIT_TOKEN\\b",
+      "says": "the repository list in the init manifest — WORKSPACE_REPOS plus one REPO_CRED_<n> per credentialed repository, read by the workspace-sync init container alone (multi-repo-workspace design D4/D5)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "becomes",
+        "renamed",
+        "used to",
+        "before the rename",
+        "predating",
+        "history",
+        "WORKSPACE_REPOS",
+        "REPO_CRED",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-inbound-route",
+      "pattern": "POST /channel/inbound\\b|`/channel/inbound`",
+      "says": "a reply is a chat signal — POST /signal/inbound with kind chat (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "signal/inbound",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-reopen-route",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/reopen\\b",
+      "says": "reopening a conversation is a command — POST /command/conversations/{name}/reopen (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-delete-route",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/delete\\b",
+      "says": "deleting a conversation is a command — POST /command/conversations/{name}/delete (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-conversations-reset-context-route",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/reset-context\\b",
+      "says": "resetting context is a command — POST /command/conversations/{name}/reset-context (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "channel-read-route",
+      "pattern": "POST /channel/read\\b|`/channel/read`",
+      "says": "marking a thread read is a command — POST /command/conversations/read (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "410",
+        "404",
+        "replacement",
+        "command/conversations",
+        "gone"
+      ]
+    },
+    {
+      "id": "ao-icon-short-names",
+      "pattern": "\\.ao-icon-runtime\\b|\\.ao-icon-toolset\\b",
+      "says": "the site's kind-icon classes are the contract's own kebab names — .ao-icon-agent-runtime and .ao-icon-mcp-toolset (entity-icons D-9)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "renamed",
+        "used to",
+        "before the rename",
+        "ao-icon-agent-runtime",
+        "ao-icon-mcp-toolset"
+      ]
+    },
+    {
+      "id": "console-kind-glyph-table",
+      "pattern": "class glyph stays\\b|styleFor\\(kind\\)\\.glyph\\b|\\bkind\\b.{0,50}NodeStyle\\.glyph\\b|NodeStyle\\.glyph\\b.{0,50}\\bkind\\b",
+      "says": "every kind draws its own resolved icon (declared, or its kind default) — EntityIcon/kindIcon (entity-icons D-1/D-3)",
+      "allow": [
+        "removed",
+        "retired",
+        "former",
+        "no longer",
+        "is gone",
+        "deleted",
+        "replaced",
+        "is now",
+        "used to",
+        "cleared",
+        "now-empty"
+      ]
+    },
+    {
+      "id": "ingest-chat-command",
+      "pattern": "`ingest-chat`|\\bingest-chat\\b",
+      "says": "a reply is an addressed chat signal on the ingest-signal queue, keyed by its conversation root (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "retires",
+        "replacement",
         "gone"
       ]
     }

@@ -34,6 +34,10 @@ func apiWithOptions(t *testing.T, staticToken string, writeEnabled bool, objs ..
 		Cache: cache, Transcripts: tr, Adapter: adapter,
 		Activity: NewActivityWindow(adapter.mgr, 500),
 		Manager:  adapter.mgr, Config: cfg,
+		// No Originator by default — TestOriginationRefusedWithoutASignalIdentity
+		// pins exactly this absence. A test exercising a SUCCESSFUL reply or
+		// origination builds its own API (see convapi_test.go) or uses authAPI,
+		// which does wire one.
 	})
 	return api, f, tr, cache
 }

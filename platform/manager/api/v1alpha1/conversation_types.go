@@ -75,7 +75,7 @@ type SignalProvenance struct {
 
 	// Labels are the signal's own context, as the adapter sent them — opaque
 	// attribution only, rendered on signal cards. They feed no routing
-	// decision: the manager routes purely by ConversationID/InitiationID
+	// decision: the manager routes purely by CorrelationID/InitiationID
 	// equality, never by a label.
 	//
 	// BOUNDED at MaxSignalLabels. A Conversation is long-lived where the
@@ -346,6 +346,13 @@ type ConversationSpec struct {
 	// snapshotted into status.
 	// +optional
 	EscalationChannelRefs []ObjectRef `json:"escalationChannelRefs,omitempty"`
+	// TurnLimit is the ceiling on the model turns ONE run of this conversation
+	// may take. Set at creation on a coordinator's MEMBER, from the
+	// Coordinator's `limits.maxMemberTurns` as snapshotted into its parent's
+	// budget, and never edited after. Zero means unset: only the profile's own
+	// `maxTurns` applies.
+	// +optional
+	TurnLimit int32 `json:"turnLimit,omitempty"`
 	// ChannelRefs — every listed channel mirrors the whole conversation (own
 	// thread per channel, replies and acks fanned out). Empty = chat-less
 	// (HTTP-only / shadow). For a Coordinator-rooted conversation this is
@@ -366,7 +373,7 @@ type ConversationSpec struct {
 	//
 	// It exists because a source is SHAREABLE: two Pipelines listing one source
 	// both open a conversation per signal, and those conversations carry the
-	// same conversationId. Without the ref, the second Pipeline's next signal would
+	// same correlationId. Without the ref, the second Pipeline's next signal would
 	// be absorbed by the first Pipeline's conversation and run under the wrong
 	// profile with the wrong tools. It also replaces attribution-by-inference,
 	// which went blank exactly when two Pipelines wired identically.
@@ -384,7 +391,7 @@ type ConversationSpec struct {
 	// for display, and nothing is ever resolved through it.
 	//
 	// It is on the CONVERSATION because a conversation has exactly one
-	// originating signal — reuse is scoped to one conversationId and one
+	// originating signal — reuse is scoped to one correlationId and one
 	// pipeline, so every signal that lands here came from the same source
 	// carrying the same correlation id.
 	//
@@ -407,7 +414,7 @@ type ConversationSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=500
 	Title string `json:"title,omitempty"`
-	// ConversationID is the adopted initiationId of the signal that opened
+	// CorrelationID is the adopted initiationId of the signal that opened
 	// this conversation — the sender-minted correlation identity equality
 	// routing matches on. It replaces the derived Signature and the
 	// agentops.dev/signature-hash label: the manager routes by pure id
@@ -423,8 +430,12 @@ type ConversationSpec struct {
 	// backfilled — equality routing simply never matches a legacy
 	// conversation, so a recurrence opens a new one beside it rather than
 	// risking a wrong merge.
+	//
+	// Not to be confused with ID (metadata.uid), the conversation's system
+	// identity — this is the correlation key, shared by many conversations
+	// over time (conversation-identity).
 	// +optional
-	ConversationID string `json:"conversationId,omitempty"`
+	CorrelationID string `json:"correlationId,omitempty"`
 	// OriginReader records WHO started this conversation, so their own read
 	// watermark can be stamped the moment their thread is created — the person
 	// who typed the request has by definition seen it, and presenting it back
@@ -509,6 +520,51 @@ type ConversationSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	WorkspaceClaimName string `json:"workspaceClaimName,omitempty"`
+	// WorkspaceOwnerID is the resolved workspace owner's conversation ID
+	// (metadata.uid, never Name — terminology.md), snapshotted at creation
+	// exactly as WorkspaceClaimName is, when the originating Coordinator
+	// entry declared `workspace: shared` (member-workspace-sharing). Resolved
+	// ONCE, by one hop off the parent's own already-resolved owner, never
+	// walked again and never re-resolved by a later edit to the Coordinator,
+	// any capability or the owner's own record.
+	//
+	// Empty means this conversation is its own workspace owner — either it
+	// does not share, or it predates this field. A conversation recording an
+	// owner mounts THAT owner's WorkspaceClaimName and subPath instead of its
+	// own.
+	// +optional
+	WorkspaceOwnerID string `json:"workspaceOwnerID,omitempty"`
+	// RepoContext is the RESOLVED repository-context setting, snapshotted at
+	// creation from the originating Coordinator entry's own `repoContext`
+	// (member-repo-context) exactly as the fields above are. Never resolved
+	// again, so editing the entry moves only conversations created
+	// afterwards.
+	//
+	// Empty reads as `load`. A conversation not opened through a Coordinator
+	// entry carries none.
+	// +kubebuilder:validation:Enum=load;omit
+	// +optional
+	RepoContext string `json:"repoContext,omitempty"`
+	// Repositories is the RESOLVED repository list this conversation's
+	// workspace checks out, snapshotted at creation exactly as RuntimeRef
+	// and the claim names above — a later edit to the originating profile
+	// or capability moves only conversations created afterwards
+	// (multi-repo-workspace). Empty means no checkout.
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	Repositories []RepositoryEntry `json:"repositories,omitempty"`
+	// AgentFile is the RESOLVED agent file location, snapshotted alongside
+	// Repositories — travels with it, so a conversation whose capability
+	// replaced the list with no file of its own carries none.
+	// +optional
+	AgentFile *AgentFileRef `json:"agentFile,omitempty"`
+	// WorkingDir is the RESOLVED working directory, naming an entry in
+	// Repositories, snapshotted alongside it. Empty means the workspace
+	// root.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	WorkingDir string `json:"workingDir,omitempty"`
 	// Inputs is the serial work queue — one inflight unit at a time, each
 	// entry pruned once status.runs[].inputs[] records it.
 	// +optional
@@ -919,11 +975,19 @@ type ConversationBudget struct {
 	// MaxTurns ceilings Turns.
 	// +optional
 	MaxTurns int32 `json:"maxTurns,omitempty"`
-	// Deadline is the ABSOLUTE instant after which this conversation is
-	// closed `budget-exceeded` — the Coordinator's relative `limits.deadline`
-	// resolved against this conversation's own creation time, once, at
-	// snapshot: re-resolving against a later clock would let the same
-	// duration mean a different moment depending on when it was read.
+	// MaxMemberTurns is the per-task turn ceiling every member this
+	// conversation invokes carries as its own `turnLimit`. Zero means unset.
+	// +optional
+	MaxMemberTurns int32 `json:"maxMemberTurns,omitempty"`
+	// MaxParallelMembers ceilings how many members may be working at once.
+	// Zero means unset.
+	// +optional
+	MaxParallelMembers int32 `json:"maxParallelMembers,omitempty"`
+	// Deadline is the ABSOLUTE instant after which this conversation
+	// escalates `budget-exceeded`, unless it already has this window — the
+	// Coordinator's relative `limits.deadline` resolved against the start of
+	// the current budget window (creation, then each root input), never
+	// against a later clock.
 	// +optional
 	Deadline *metav1.Time `json:"deadline,omitempty"`
 	// AgentsInvoked counts agents invoked over this conversation's lifetime,
@@ -937,6 +1001,16 @@ type ConversationBudget struct {
 	// turn.
 	// +optional
 	Turns int32 `json:"turns,omitempty"`
+	// DeadlineWindowSeconds is the length of `limits.deadline`, kept so each
+	// root input can move Deadline to its own receipt plus this window.
+	// +optional
+	DeadlineWindowSeconds int64 `json:"deadlineWindowSeconds,omitempty"`
+	// WindowStart is when the current budget window opened: the creation, or
+	// the latest root input (a person's message, the initial or a recurrence
+	// signal). Turns and Deadline count from here, and an escalation older
+	// than it no longer holds the budget.
+	// +optional
+	WindowStart *metav1.Time `json:"windowStart,omitempty"`
 }
 
 // MaxCloseReason bounds ConversationStatus.CloseReason.
@@ -1247,7 +1321,7 @@ func (c *Conversation) BoundTo(channel string) bool {
 
 // SameOrigin reports whether c and other were originated by the SAME
 // Pipeline or the SAME Coordinator — the scoping equality routing and
-// reopen's at-most-one-open check both apply on top of a conversationId
+// reopen's at-most-one-open check both apply on top of a correlationId
 // match (pipeline-model: "a signal MAY only be appended to an open
 // conversation originated by the SAME Pipeline"). The two refs are mutually
 // exclusive, and a conversation naming NEITHER predates both fields — never

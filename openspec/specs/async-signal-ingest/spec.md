@@ -9,9 +9,12 @@ queue, and how that queue's consumer answers chat commands and stores the
 
 ### Requirement: Signal ingest is one command on the `in.signal` queue
 
-`POST /signal/inbound` SHALL enqueue each admitted signal as one `ingest-signal` task on the `in.signal` queue. The ordering key SHALL be the source name and the signal's `initiationId`.
+`POST /signal/inbound` SHALL enqueue each admitted signal as one `ingest-signal` task on the `in.signal` queue.
+
+The ordering key SHALL be the source name and the signal's `initiationId`. A reply carries its conversation's `correlationId` as its `initiationId`, so replies from one source to one conversation share a key. The accept step SHALL NOT read the conversation to build the key.
 
 - Two signals of one source sharing an `initiationId` SHALL run one after the other, in the order they were accepted.
+- Two replies from one source to one conversation SHALL run one after the other, because they share the conversation's `correlationId`.
 - Signals with different keys MAY run in parallel.
 - A batch of N admitted signals SHALL yield N tasks, even when several share an `initiationId`.
 
@@ -22,8 +25,12 @@ The request carries the signal to the task unchanged, `reader` included. The tas
 - **THEN** three `ingest-signal` tasks are recorded on `in.signal`, and the two sharing a key run in acceptance order
 
 #### Scenario: Different sources never share a key
-- **WHEN** two sources each post a signal with the same `initiationId`
+- **WHEN** two sources each post a signal with the same `initiationId` and the signals match no conversation
 - **THEN** the two tasks carry different ordering keys and may run in parallel
+
+#### Scenario: Two replies from one source share a key
+- **WHEN** a person posts two replies in one Telegram thread
+- **THEN** both tasks carry the source and the thread's `correlationId` as their key and run in acceptance order
 
 ### Requirement: The accept step decides admission and enqueues
 

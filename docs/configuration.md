@@ -26,6 +26,30 @@ Switching it later is a migration, not a `helm upgrade`.
 | `global.agentops.conversationNamespace` | `agent-ops-conversations` | where runtime pods, their claims and the runtime accounts live. The release namespace gives the single-namespace layout |
 | `global.agentops.createConversationNamespace` | `true` | the chart creates the namespace and keeps it on uninstall. `false` when you made it yourself |
 
+## Where the platform pods run
+
+One value places every platform pod, the ones this release runs outside the
+conversations namespace: the manager, NATS, the Telegram gateway and every MCP
+server.
+
+| Key | Default | Consequence |
+|---|---|---|
+| `global.agentops.platformNodeSelector` | `{}` | a `nodeSelector` for every platform pod. Empty adds nothing |
+| `<component>.nodeSelector` | `{}` | that component's own. A non-empty value **replaces** the platform one for that component, it is not merged with it |
+
+The own keys are `nodeSelector` (the manager), `nats.nodeSelector`,
+`commandbus.nodeSelector`, `telegram.router.nodeSelector`,
+`kubernetes.mcpServers.nodeSelector`, `prometheus.mcpServers.nodeSelector`,
+`pulse.mcpServer.nodeSelector` and `home-assistant.adminMcpServer.nodeSelector`.
+
+Runtime pods, housekeeping and the context probe run beside the conversations
+and are placed by the runtime's own `nodeSelector`, never by this value. Adapters,
+signals and the console are built by the manager from their own resources and
+are not placed by it either.
+
+Check that a node carries the label before setting it. A selector nothing
+matches leaves every platform pod `Pending`.
+
 ## Storage
 
 The access mode and storage class are set once, before install — see
@@ -40,6 +64,11 @@ Everything else here is a `helm upgrade` away.
 
 **Turning context off is a supported configuration.** Conversations then answer
 each message fresh and say so, and nothing else needs changing to match.
+
+**A `workspace: shared` Coordinator entry needs the workspace claim on
+`ReadWriteMany`.** See [Installation](https://kostiantyn-matsebora.github.io/agent-ops-operator/installation/#storage)
+for the access-mode decision, and [Coordinate agents](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/#share-a-workspace)
+for the field itself.
 
 ### Pointing a volume at storage the chart did not create
 
@@ -160,7 +189,7 @@ runtime's image and credential:
 ```yaml
 claude:
   contextSync:
-    paths: [".claude/projects/-data-workspace/**"]
+    paths: [".claude/projects/-workspace/**"]
 ```
 
 **Not in `global.agentops.runtimeDefaults`.** An include list is one vendor's
@@ -177,8 +206,9 @@ with the pod:
 |---|---|---|
 | `global.agentops.runtimeDefaults.contextSync.liveSizeLimit` | `4Gi` | per conversation, on the node running it. Empty is unbounded, which is Kubernetes' own default |
 
-Budget node ephemeral storage for `maxActiveConversations` × this, and raise it
-before a run that checks out something large evicts itself.
+Budget node ephemeral storage for `(maxActiveConversations + maxActiveMembers)
+× this`, and raise it before a run that checks out something large evicts
+itself. Both pools can hold pods at once, so both count toward the total.
 
 `rbac.drainAware` costs the manager its only cluster-scoped permission — reading
 nodes. It shrinks the window in which a reboot can corrupt the volume. It does
@@ -415,7 +445,7 @@ global:
   agentops:
     runtimeDefaults:
       # the agent backend — swap it to change vendor
-      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.13.0
+      image: ghcr.io/kostiantyn-matsebora/agentops-runtime-claude:0.15.0
       credentialsSecret:
         # read by the kubelet, never by the operator
         name: agentops-claude
@@ -423,6 +453,11 @@ global:
         token: ""
       # set it when the runtime image is not multi-arch
       nodeSelector: {}
+      # clones every resolved repository before the agent starts — RELEASE-WIDE,
+      # like the image above, since it implements a contract rather than a
+      # per-runtime choice
+      workspaceSync:
+        image: ghcr.io/kostiantyn-matsebora/agentops-workspace-sync:0.1.0
 
 runtimes: []      # the `claude` bundle ships `claude`; `default` is its copy
 
@@ -433,6 +468,15 @@ image:
 
 **The defaults are SUFFICIENT.** The model credential is the only value with no
 defensible default, and therefore the only thing you must supply.
+
+**`workspaceSync.image` is release-wide, like the backend image above.** It
+clones every conversation's resolved repositories into `/workspace` before
+the agent container starts, and is the only place a git credential is read
+into a pod.
+
+Empty disables the init container outright, the same guard
+`contextSync`/`egressMediation` follow for a chart upgraded ahead of the
+manager.
 
 **Another vendor, or the same vendor run a different way, is a bundle, or an
 entry stating only its difference.** The chart ships
@@ -511,6 +555,7 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 | `global.agentops.wiringMode` | `null`, which resolves to `pipelines` — or `coordinator` when `global.demo.enabled` is `true` | whether an enabled bundle renders an inline `Pipeline` per route (`pipelines`) or a standalone `AgentCapability` gathered under one chart-rendered `Coordinator` (`coordinator`) |
 | `global.demo.wiringShowcase` | `null`, which resolves to `true` only under `demo.enabled: true` with a resolved `wiringMode` of `coordinator` | whether the kubernetes bundle also renders a plain, always-in-thread `Pipeline` (`k8s-observe-pipeline`) beside the chart-rendered `Coordinator`, reusing the observing route's profile and toolset. Explicit `true`/`false` wins both ways. No effect outside demo mode |
 | `reaper.enabled` | `false` | under `coordinator` mode, an hourly self-heal survey conversation over every open root. Real LLM cost, so it is opt-in |
+| `coordinator.limits` | `maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 10`, `maxParallelMembers: 5`, `deadline: 2h` | the ceiling on the chart-rendered `Coordinator`'s own conversation tree. Past `maxAgents`, `maxTurns` or `deadline` the manager closes the conversation `budget-exceeded` and escalates a digest. `maxMemberTurns` fails one member's run and `maxParallelMembers` refuses an `invoke`, and neither closes anything. Each key overrides alone. `0`, or `""` for `deadline`, switches that one limit off. An unset limit in the CRD means unlimited |
 | `coordinator.agents` | `[]` | empty renders the contributions-derived roster exactly as before. Set, it REPLACES that roster outright — never merged — with the stated list. Each entry carries `name`, `description`, and either `capability` (-> `capabilityRef`) or `coordinator` (-> `coordinatorRef`), the way to express a nested `Coordinator` member the chart could not state before |
 
 - **Chart rendering only.** It adds no CRD validation or CEL rule making a
@@ -528,6 +573,34 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 - See [Coordinate agents](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/)
   for what each mode deploys and what to watch for when trying `coordinator`
   mode.
+
+### A bundle route's icon
+
+Every chart-rendered authored object (every kind that declares `spec.icon`)
+carries an `icon:` value beside its `name:` — `kubernetes.pipelines.observe.icon`
+is one. Purely cosmetic: it changes nothing a reconciler decides, only what
+the console and the site draw. See
+[concepts](https://kostiantyn-matsebora.github.io/agent-ops-operator/concepts/#icons)
+for the full reference and the kind-default table.
+
+### Icons
+
+A chart-rendered object's `icon:` is always a built-in `aops:` name, so it
+never triggers a fetch. An adopter-authored object may instead name a
+public icon set (`mdi:kubernetes`) or an `https://…` URL — the MANAGER
+fetches that one, once per distinct reference, and stores the result.
+
+| Key | Default | Bounds |
+|---|---|---|
+| `global.agentops.iconFetch.enabled` | `true` | whether the manager fetches a non-`aops:` reference at all. `false` leaves every such object on its kind default |
+| `global.agentops.iconFetch.serviceTemplate` | `https://api.iconify.design/{prefix}/{name}.svg` | the host a `<set>:<name>` reference resolves against. An `https://…` reference ignores this and names its own host |
+| `global.agentops.iconFetch.sizeCapBytes` | `262144` (256 KiB) | enforced while reading the response, not after |
+| `global.agentops.iconFetch.timeoutSeconds` | `5` | per attempt, redirects included |
+
+See
+[security](https://kostiantyn-matsebora.github.io/agent-ops-operator/security/#threat-model)
+crossing 8 for the SSRF floor and the sanitization this fetch always
+applies, whatever these values are set to.
 
 ### Who may reach what
 
@@ -768,8 +841,9 @@ Every value here, and the rest the dependency takes, is in
 
 | Key | Default | Consequence |
 |---|---|---|
-| `maxActiveConversations` | `5` | how many agents hold a pod at once. Over-cap work waits in `Pending` with no pod and no thread |
-| `maxQueuedConversations` | `50` | the backlog bound. `0` queues nothing. Past it, a chat message is declined and the sender is told. A machine signal stays `Pending` and routes when the backlog drains |
+| `maxActiveConversations` | `5` | how many ordinary conversations hold a pod at once — a conversation with no `spec.causedBy`. Over-cap work waits in `Pending` with no pod and no thread |
+| `maxActiveMembers` | `5` | the same cap for Coordinator members, a separate pool — a conversation an `invoke` created, `spec.causedBy` set. A full pool never blocks the other, and total pods can reach the sum of both |
+| `maxQueuedConversations` | `50` | the backlog bound, both pools together. `0` queues nothing. Past it, a chat message is declined and the sender is told. A machine signal stays `Pending` and routes when the backlog drains |
 | `global.agentops.runtimeDefaults.idleTtlMinutes` | `1` | how long a finished agent keeps its pod. Raise it for expensive startup |
 | `replicas` | `2`, or `1` under demo mode | how many manager pods run. Demo mode is one node, where a second pod would sit Pending behind its own anti-affinity, so it defaults to one and drops that rule. A value you type wins in both modes. Safe above 1: every channel op is bus-backed and visible to every replica, never served from an in-memory queue only the leader populated |
 | `signalConsumerConcurrency` | `4` | how many consumers route stored signals at once on the leader. Messages of one `(source, initiationId)` still run one at a time, in arrival order |
@@ -817,6 +891,7 @@ hand-written copy is not.
 | `controlPlaneAuth.secretName` | `agentops-control-plane-token` | the token guarding `/control-plane/*` (`docs/contracts.md`). Generated the same way as `adapterAuth`, into its own Secret. Unset, the surface refuses every request with 503 |
 | `stateReadAuth.secretName` | `agentops-state-read-token` | the token guarding `/state/*` for a caller that is not an adapter — today, housekeeping and the console. Generated the same way, into its own Secret, and refused at render if it equals `adapterAuth.token` or `controlPlaneAuth.token` |
 | `console.enabled` | `true` | the browser console, on by default |
+| `console.defaultLook` | `workspace` | the look a viewer who chose none gets — `workspace` or `classic`. A viewer's own choice always wins |
 
 The console's own values — its token, ingress, TLS and forward-auth — are in
 [console.md](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/console.md),

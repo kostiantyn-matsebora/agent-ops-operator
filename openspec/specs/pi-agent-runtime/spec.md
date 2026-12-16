@@ -13,14 +13,15 @@ The project SHALL ship a fifth reference `AgentRuntime` image, `runtime-pi`, dri
 It SHALL implement the work contract unchanged:
 
 - long-poll `GET $CONTROL_URL/work`
-- execute the returned unit against the checkout at `/data/workspace`
+- execute the returned unit in the populated workspace at `/workspace`, starting in `START_DIR` when set
+- clone nothing and read no git credential, since the init container owns cloning
 - stream a human-readable transcript to stdout
 - `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`
 - exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work
 
 No CRD field, manager behaviour, `Pipeline`, `AgentProfile` or `MCPToolset` SHALL need to change for a conversation to run on it. `Pipeline.spec.runtimeRef` SHALL be the entire switch between vendors.
 
-The image SHALL stay generic by construction: the repository checkout it owns, generic shell utilities and the MCP extension it needs, and no domain tooling. What an agent may reach is wiring.
+The image SHALL stay generic by construction: the workspace it is handed, generic shell utilities and the MCP extension it needs, and no domain tooling. What an agent may reach is wiring.
 
 The runtime SHALL conform to the version of `docs/contracts/runtime.md` its page claims, walked item by item against the numbered conformance checklist.
 
@@ -30,16 +31,21 @@ The runtime SHALL conform to the version of `docs/contracts/runtime.md` its page
 
 #### Scenario: The contract is honoured end to end
 - **WHEN** the pi runtime receives a work unit
-- **THEN** it executes it against the checkout, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
+- **THEN** it executes it in the workspace, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
 - **AND** the manager handles the report with no runtime-specific branch
 
 #### Scenario: No domain tooling is baked in
-- **WHEN** an agent on this runtime needs to reach a system outside its checkout
+- **WHEN** an agent on this runtime needs to reach a system outside its workspace
 - **THEN** it reaches it through MCP servers its Pipeline binds, not through a CLI shipped in the image
 
 #### Scenario: Missing configuration is a crash, not an idle exit
 - **WHEN** the runtime starts without `CONTROL_URL`, `CONVO_ID` or the model credential it needs
 - **THEN** it exits nonzero before the first poll, naming what is missing
+
+#### Scenario: The runtime does not clone
+
+- **WHEN** a runtime pod starts
+- **THEN** the pi runtime finds `/workspace` already populated and performs no clone and reads no `GIT_*` variable
 
 ### Requirement: Built-in tools are enabled only when the composed allowlist names them
 The runtime SHALL compose the allowlist as the work unit's `toolsMode` directs, from the wiring's `allowedTools` and the named agent's declared `tools:`. It SHALL enable a pi built-in tool for the session only when the composed allowlist names its agent-ops equivalent: `Read`, `Write`, `Edit`, `Bash`, `Grep` or `Glob`.
@@ -206,12 +212,13 @@ The runtime SHALL take its model provider, model and credential from environment
 ### Requirement: Reading the checkout's `.claude/` configuration is optional, on by default, and adds no tool
 The image SHALL carry the `pi-code` package at an exact version from the lockfile.
 
-- The runtime SHALL load it only when `PI_CODE_ENABLED` is not `false`, `0`, `no` or `off`.
-- The bundle SHALL expose one boolean, `pi.piCode`, default true, that becomes that env.
+- The runtime SHALL load it only when `PI_CODE_ENABLED` is not `false`, `0`, `no` or `off`, AND the conversation's work unit does not carry `repoContext: omit`.
+- The bundle SHALL expose one boolean, `pi.piCode`, default true, that becomes that env. It is a ceiling for the whole install: a unit carrying `repoContext: load` or none SHALL NOT turn the package on when the env is off.
 - The package SHALL add no tool to a session.
 - The runtime's permission extension (its `tool_call` hook) SHALL still answer every call from the composed allowlist.
-- The runtime SHALL record its own workspace as approved, so the package loads the checkout's configuration on a headless run.
-- With it off, the session SHALL load exactly the runtime's own two extensions.
+- The runtime SHALL record its own workspace as approved, so the package loads the checkout's configuration on a headless run, except when `repoContext` is `omit`, when it SHALL record no approval for that conversation.
+- With it off, whether by the env or by `omit`, the session SHALL load exactly the runtime's own two extensions.
+- With `repoContext: omit` the runtime SHALL still append the agent definition's body named by the unit to the system prompt, and SHALL NOT load the checkout's `AGENTS.md` or `CLAUDE.md`, which its own session setup already declines to do.
 
 #### Scenario: The flag is off
 - **WHEN** `pi.piCode` is `false`
@@ -220,6 +227,14 @@ The image SHALL carry the `pi-code` package at an exact version from the lockfil
 #### Scenario: The flag is unset
 - **WHEN** the bundle is enabled and `pi.piCode` is not set
 - **THEN** the pod carries `PI_CODE_ENABLED=true` and the package's extensions load beside the runtime's own, with no load error
+
+#### Scenario: A member omits repository context
+- **WHEN** the pod carries `PI_CODE_ENABLED=true` and a work unit carries `repoContext: omit`
+- **THEN** the session loads only the permission and MCP extensions, no approval is recorded, and the unit's agent definition body is still in the system prompt
+
+#### Scenario: A unit cannot override the ceiling
+- **WHEN** the pod carries `PI_CODE_ENABLED=false` and a work unit carries `repoContext: load`
+- **THEN** the package is not loaded
 
 ### Requirement: The runtime ships as a bundle that declares only its vendor
 The chart SHALL ship the runtime as `chart/charts/pi/`, ON by default (`pi.enabled`), flagged as the default runtime (`pi.default`), in the same shape as the other runtime bundles. The chart booleans `pi.enabled` and `pi.default` turn it off and hand the default back. It is one `AgentRuntime` rendered through the parent's shared runtime renderer.

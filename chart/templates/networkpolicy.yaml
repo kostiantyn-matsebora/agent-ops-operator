@@ -79,7 +79,11 @@ spec:
               kubernetes.io/metadata.name: {{ $convNS }}
           {{- end }}
         # The console reads conversations and signals through /state/* too
-        # (spec.stateAccess), so it needs the same admission.
+        # (spec.stateAccess), and calls the conversation commands on
+        # /command/* with its own copy of the commandAuth credential
+        # (conversation-commands, channel-output-only) — both served on this
+        # SAME port by this SAME pod, so no second rule is needed for the
+        # second surface.
         {{- if .Values.console }}{{- if .Values.console.enabled }}
         # The pod label carries the ADAPTER's name, as the console's own
         # policy below selects it. `app.kubernetes.io/name` on the pod is

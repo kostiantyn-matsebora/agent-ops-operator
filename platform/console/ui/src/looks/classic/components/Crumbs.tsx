@@ -1,6 +1,6 @@
 import { Breadcrumb, BreadcrumbItem, PageBreadcrumb } from '@patternfly/react-core'
 import { Link } from 'react-router-dom'
-import { Icon } from './Icon'
+import { EntityIcon } from './Entity'
 import { PlainText } from './Text'
 
 // Breadcrumbs.
@@ -15,8 +15,10 @@ import { PlainText } from './Text'
 export interface Crumb {
   label: string
   to?: string
-  /** A declared icon beside the label — a Pipeline's, on its own page. */
+  /** The object's own declared icon beside the label, on its own page. */
   icon?: string
+  /** The object's kind, for the kind default `icon` falls back to. Omitted where the crumb names no object (a bare page title). */
+  kind?: string
 }
 
 export function Crumbs({ items }: { items: Crumb[] }) {
@@ -25,15 +27,16 @@ export function Crumbs({ items }: { items: Crumb[] }) {
       <Breadcrumb>
         {items.map((c, i) => {
           const last = i === items.length - 1
+          const icon = (c.icon || c.kind) && <EntityIcon kind={c.kind ?? ''} icon={c.icon} />
           return (
             <BreadcrumbItem key={`${c.label}-${i}`} isActive={last}>
               {c.to && !last ? (
                 <Link to={c.to}>
-                  {c.icon && <Icon icon={c.icon} />} <PlainText>{c.label}</PlainText>
+                  {icon} <PlainText>{c.label}</PlainText>
                 </Link>
               ) : (
                 <>
-                  {c.icon && <Icon icon={c.icon} />} <PlainText>{c.label}</PlainText>
+                  {icon} <PlainText>{c.label}</PlainText>
                 </>
               )}
             </BreadcrumbItem>

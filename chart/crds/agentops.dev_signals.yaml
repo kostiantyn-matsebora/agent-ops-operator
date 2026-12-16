@@ -266,6 +266,11 @@ spec:
                 - capacity
                 - overflow
                 - exhausted
+                - conversation_unknown
+                - correlation_mismatch
+                - conversation_closed
+                - channel_not_bound
+                - self_input
                 type: string
             type: object
         type: object

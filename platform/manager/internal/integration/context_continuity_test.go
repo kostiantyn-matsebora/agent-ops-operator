@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -27,11 +28,13 @@ func loadConversation(t *testing.T, name string) *agentopsv1alpha1.Conversation 
 	return &c
 }
 
-// reportRun completes a run, reporting the context handle under the CURRENT name.
+// reportRun completes a run, reporting the context handle under the CURRENT
+// name. convo is the conversation's display Name — reportRun resolves its
+// own CONVO_ID, same as a real runtime would from its own environment.
 func reportRun(t *testing.T, srv *httpapi.Server, convo, runID, contextID string) {
 	t.Helper()
 	rec := adapterReq(srv, "POST", "/work/done", map[string]any{
-		"convo": convo, "runId": runID, "status": "succeeded", "result": "ok",
+		"convo": convoID(t, convo), "runId": runID, "status": "succeeded", "result": "ok",
 		"runtimeContextId": contextID,
 	}, testMasterToken)
 	if rec.Code != 200 {
@@ -116,7 +119,7 @@ func TestAnOlderRuntimeStillReportingTheRetiredNameIsHonoured(t *testing.T) {
 	srv := apiServer()
 
 	rec := adapterReq(srv, "POST", "/work/done", map[string]any{
-		"convo": conv.Name, "runId": "r-1", "status": "succeeded", "result": "ok",
+		"convo": string(conv.UID), "runId": "r-1", "status": "succeeded", "result": "ok",
 		"sessionId": "ctx-from-old-runtime",
 	}, testMasterToken)
 	if rec.Code != 200 {
@@ -151,5 +154,77 @@ func TestNoHandleIsIssuedWhereContextCannotBeCarried(t *testing.T) {
 	// with storage could use it. What changes is that it is not handed back.
 	if got := loadConversation(t, conv.Name).ContextID(); got != "ctx-established" {
 		t.Fatalf("the handle should still be recorded, got %q", got)
+	}
+}
+
+// A conversation's runtime sees its own context on EVERY turn. A Coordinator
+// member's result reaches its parent as a task, not a reply, and a task unit
+// used to carry no handle: the runtime then started a fresh context, and its
+// report replaced the conversation's real handle with that empty one, so the
+// person's next message continued a context holding only the members' results.
+func TestAMemberResultContinuesTheConversationsContextNotAFreshOne(t *testing.T) {
+	ctx := context.Background()
+	mkProfile(t, "prof-ctx-member")
+	conv := contextConv(t, "ctx-member", "prof-ctx-member")
+	srv := apiServer()
+
+	dispatch := func() (handle, runID string) {
+		t.Helper()
+		rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, conv.Name)+"&wait=0", nil, "")
+		if rec.Code != 200 {
+			t.Fatalf("dispatch: %d %s", rec.Code, rec.Body.String())
+		}
+		var unit struct {
+			RunID            string `json:"runId"`
+			RuntimeContextID string `json:"runtimeContextId"`
+			ResumeSessionID  string `json:"resumeSessionId"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &unit); err != nil {
+			t.Fatal(err)
+		}
+		if unit.RuntimeContextID != unit.ResumeSessionID {
+			t.Fatalf("the two spellings of the handle disagree: %+v", unit)
+		}
+		return unit.RuntimeContextID, unit.RunID
+	}
+	addInput := func(id string, typ agentopsv1alpha1.InputType, payload string) {
+		t.Helper()
+		var c agentopsv1alpha1.Conversation
+		if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, &c); err != nil {
+			t.Fatal(err)
+		}
+		c.Spec.Inputs = append(c.Spec.Inputs, agentopsv1alpha1.InputItem{ID: id, Type: typ, Payload: payload})
+		if err := k8sClient.Update(ctx, &c); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The person's first message: nothing to continue yet.
+	addInput("i-1", agentopsv1alpha1.InputTask, "check the nodes")
+	handle, run := dispatch()
+	if handle != "" {
+		t.Fatalf("a conversation's first unit starts fresh, got handle %q", handle)
+	}
+	reportRun(t, srv, conv.Name, run, "ctx-chat")
+
+	// A member's result arrives, as a task.
+	addInput("i-2", agentopsv1alpha1.InputTask, "the member found nothing wrong")
+	handle, run = dispatch()
+	if handle != "ctx-chat" {
+		t.Fatalf("a member's result must continue the conversation's context, got handle %q", handle)
+	}
+	reportRun(t, srv, conv.Name, run, handle)
+
+	// A signal's recurrence and the person's reply continue the same context.
+	for i, typ := range []agentopsv1alpha1.InputType{agentopsv1alpha1.InputAlert, agentopsv1alpha1.InputJob, agentopsv1alpha1.InputReply} {
+		addInput("i-"+string(rune('3'+i)), typ, "{}")
+		handle, run = dispatch()
+		if handle != "ctx-chat" {
+			t.Fatalf("a %s unit must continue the conversation's context, got handle %q", typ, handle)
+		}
+		reportRun(t, srv, conv.Name, run, handle)
+	}
+	if got := loadConversation(t, conv.Name).ContextID(); got != "ctx-chat" {
+		t.Fatalf("the conversation's handle was replaced: %q", got)
 	}
 }

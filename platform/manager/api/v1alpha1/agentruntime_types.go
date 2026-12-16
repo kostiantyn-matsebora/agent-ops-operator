@@ -57,6 +57,11 @@ const (
 // different volumes without cloning it, which is exactly what expressing a
 // second trust level used to require.
 type AgentRuntimeSpec struct {
+	// Icon is how this AgentRuntime is drawn — same grammar, length bound and
+	// interface-metadata rule as `AgentCapabilitySpec.Icon`.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// Image implementing the work contract. Derive your own to add tooling:
 	// what an agent may REACH is wiring, so an image never grants it.
 	// +kubebuilder:validation:MinLength=1
@@ -178,7 +183,9 @@ const DefaultEgressMediationPort int32 = 15001
 type ContextSync struct {
 	// Paths are INCLUDE globs, relative to the runtime's HOME, naming what is
 	// worth persisting. For the reference runtime that is
-	// ".claude/projects/-data-workspace/**".
+	// ".claude/projects/-workspace/**" (multi-repo-workspace design D10: the
+	// working directory moved from /data/workspace to /workspace, and
+	// claude-code's session directory name is derived from it).
 	//
 	// An include list rather than an exclude list, deliberately: caches, tool
 	// state and telemetry are then excluded BY CONSTRUCTION, instead of by a

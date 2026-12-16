@@ -60,40 +60,25 @@ func getConv(t *testing.T, name string) *agentopsv1alpha1.Conversation {
 	return &got
 }
 
-// A surface may act only on a conversation it is bound to, and the refusal has
-// to name the binding — "forbidden" alone sends nobody anywhere.
-func TestVerbsRefuseASurfaceWithNoBinding(t *testing.T) {
-	srv := apiServer()
-	mkChannel(t, "verb-ch-a", "tg")
-	mkChannel(t, "verb-ch-b", "tg")
-	mkVerbConv(t, "verb-unbound", []string{"verb-ch-a"}, agentopsv1alpha1.ConversationClosed)
-
-	for _, verb := range []string{"reopen", "delete"} {
-		rec := adapterReq(srv, "POST", "/channel/conversations/verb-unbound/"+verb,
-			map[string]string{"channel": "verb-ch-b"}, "test-adapter-token")
-		if rec.Code != 403 {
-			t.Fatalf("%s from an unbound surface must be refused, got %d: %s", verb, rec.Code, rec.Body.String())
-		}
-		if body := rec.Body.String(); !strings.Contains(body, "not bound") {
-			t.Errorf("%s refusal must name the binding: %s", verb, body)
-		}
-	}
-	// and the conversation is untouched by the refusal
-	if getConv(t, "verb-unbound").Status.Phase != agentopsv1alpha1.ConversationClosed {
-		t.Error("a refused verb must change nothing")
-	}
-}
+// TestVerbsRefuseASurfaceWithNoBinding and TestVerbsRequireAdapterAuth
+// (the /channel/* binding-model's own auth story) are REMOVED along with
+// the routes themselves (channel-output-only design D-f): the command
+// surface's reach is the CommandToken credential alone, with no channel or
+// binding concept at all (conversation-commands design D-a/D-b) — there is
+// no equivalent "unbound surface" or "adapter auth" case left to prove
+// here. TestCommandTokenOpensNothingElse and the cross-credential cases in
+// platform/manager/internal/httpapi/command_test.go cover the command
+// surface's own auth model.
 
 // Delete refuses a live conversation rather than closing it first: a
 // close-then-delete verb would do the irreversible thing to a conversation that
 // was still working, behind a confirmation that named only the delete.
 func TestDeleteRefusesAConversationThatIsNotClosed(t *testing.T) {
 	srv := apiServer()
-	mkChannel(t, "verb-ch-live", "tg")
-	mkVerbConv(t, "verb-live", []string{"verb-ch-live"}, agentopsv1alpha1.ConversationIdle)
+	mkVerbConv(t, "verb-live", nil, agentopsv1alpha1.ConversationIdle)
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-live/delete",
-		map[string]string{"channel": "verb-ch-live"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-live/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 409 {
 		t.Fatalf("delete of a live conversation must be refused, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -103,27 +88,6 @@ func TestDeleteRefusesAConversationThatIsNotClosed(t *testing.T) {
 	// NOT closed as a side effect — the point of refusing
 	if got := getConv(t, "verb-live"); got.Status.Phase != agentopsv1alpha1.ConversationIdle {
 		t.Fatalf("a refused delete must not close it, phase=%q", got.Status.Phase)
-	}
-}
-
-// An unauthenticated or wrongly-scoped caller reaches neither verb.
-func TestVerbsRequireAdapterAuth(t *testing.T) {
-	srv := apiServer()
-	mkChannel(t, "verb-ch-auth", "tg")
-	mkVerbConv(t, "verb-auth", []string{"verb-ch-auth"}, agentopsv1alpha1.ConversationClosed)
-
-	for _, verb := range []string{"reopen", "delete"} {
-		if rec := adapterReq(srv, "POST", "/channel/conversations/verb-auth/"+verb,
-			map[string]string{"channel": "verb-ch-auth"}, ""); rec.Code != 401 {
-			t.Fatalf("%s without a token: %d", verb, rec.Code)
-		}
-		if rec := adapterReq(srv, "POST", "/channel/conversations/verb-auth/"+verb,
-			map[string]string{"channel": "verb-ch-auth"}, "wrong"); rec.Code != 401 {
-			t.Fatalf("%s with a bad token: %d", verb, rec.Code)
-		}
-	}
-	if getConv(t, "verb-auth").Status.Phase != agentopsv1alpha1.ConversationClosed {
-		t.Error("an unauthenticated verb must change nothing")
 	}
 }
 
@@ -138,8 +102,8 @@ func TestReopenRestoresIdleAndLeavesWiringExactlyAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-reopen/reopen",
-		map[string]string{"channel": "verb-ch-ok"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-reopen/reopen",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("reopen: %d %s", rec.Code, rec.Body.String())
 	}
@@ -185,8 +149,8 @@ func TestReopenFailsNamingAMissingProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-gone/reopen",
-		map[string]string{"channel": "verb-ch-gone"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-gone/reopen",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("reopen accept must still succeed synchronously, got %d %s", rec.Code, rec.Body.String())
 	}
@@ -219,8 +183,8 @@ func TestDeleteReclaimsAClosedConversation(t *testing.T) {
 	mkChannel(t, "verb-ch-del", "tg")
 	mkVerbConv(t, "verb-del", []string{"verb-ch-del"}, agentopsv1alpha1.ConversationClosed)
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-del/delete",
-		map[string]string{"channel": "verb-ch-del"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-del/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("delete of a closed conversation: %d %s", rec.Code, rec.Body.String())
 	}
@@ -239,14 +203,16 @@ func TestDeleteReclaimsAClosedConversation(t *testing.T) {
 // mkCascadeConv builds a conversation for the delete-cascade test: a root
 // with no parent, or a member/grandchild naming one via causedBy — the same
 // label the cascade filters on, and the same field it confirms against.
-func mkCascadeConv(t *testing.T, name, parent string) *agentopsv1alpha1.Conversation {
+// parentID is the parent's own UID: CausedBy.Parent holds the parent's ID,
+// not its Name (conversation-identity Decision 6).
+func mkCascadeConv(t *testing.T, name, parentID string) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = name, ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "verb-profile"}
-	if parent != "" {
-		conv.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: parent, Entry: "worker"}
-		conv.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: parent}
+	if parentID != "" {
+		conv.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: parentID, Entry: "worker"}
+		conv.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: parentID}
 	} else {
 		conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "verb-ch-cascade"}}
 	}
@@ -271,12 +237,12 @@ func TestDeleteCascadesToDescendantsAtAnyDepth(t *testing.T) {
 	mkChannel(t, "verb-ch-cascade", "tg")
 
 	root := mkCascadeConv(t, "cascade-root", "")
-	mkCascadeConv(t, "cascade-member-a", root.Name)
-	memberB := mkCascadeConv(t, "cascade-member-b", root.Name)
-	mkCascadeConv(t, "cascade-grandchild", memberB.Name)
+	mkCascadeConv(t, "cascade-member-a", string(root.UID))
+	memberB := mkCascadeConv(t, "cascade-member-b", string(root.UID))
+	mkCascadeConv(t, "cascade-grandchild", string(memberB.UID))
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/cascade-root/delete",
-		map[string]string{"channel": "verb-ch-cascade"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/cascade-root/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("delete of the root: %d %s", rec.Code, rec.Body.String())
 	}
@@ -426,20 +392,20 @@ func TestCloseTopicResumesOnceATopicArrives(t *testing.T) {
 	}
 }
 
-// mkCorrelatedConv creates a conversation carrying a conversationId and a
+// mkCorrelatedConv creates a conversation carrying a correlationId and a
 // pipelineRef directly — the two fields reopen's at-most-one-open check
 // (design: "Reopen keeps the at-most-one-open invariant") reads — without
 // going through the signal-ingest path, which is pinned separately in
 // correlation_test.go. No channel is bound: validateRefs only walks
 // ChannelRefs, so leaving it empty keeps these fixtures about reopen's own
 // successor check rather than about topic binding.
-func mkCorrelatedConv(t *testing.T, name, profile, pipeline, conversationID string, phase agentopsv1alpha1.ConversationPhase) *agentopsv1alpha1.Conversation {
+func mkCorrelatedConv(t *testing.T, name, profile, pipeline, correlationID string, phase agentopsv1alpha1.ConversationPhase) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = name, ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: profile}
 	conv.Spec.PipelineRef = &agentopsv1alpha1.ObjectRef{Name: pipeline}
-	conv.Spec.ConversationID = conversationID
+	conv.Spec.CorrelationID = correlationID
 	if err := k8sClient.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
@@ -455,13 +421,13 @@ func mkCorrelatedConv(t *testing.T, name, profile, pipeline, conversationID stri
 }
 
 // Reopen's at-most-one-open invariant: a closed conversation MUST NOT reopen
-// while another OPEN conversation already carries the same conversationId
+// while another OPEN conversation already carries the same correlationId
 // for the same pipeline — design.md's "Reopen keeps the at-most-one-open
 // invariant", which the proposal's reopen-tiebreak decision states as a
 // SHALL. Without this refusal, two conversations would answer for one
 // correlation id — the bug this whole change exists to kill, in mirror
 // image on the reopen path rather than on ingest.
-func TestReopenRefusedWhileOpenSuccessorSharesConversationID(t *testing.T) {
+func TestReopenRefusedWhileOpenSuccessorSharesCorrelationID(t *testing.T) {
 	mkProfile(t, "profile-reopen-guard")
 	closed := mkCorrelatedConv(t, "reopen-guard-closed", "profile-reopen-guard", "pipe-reopen-guard", "reopen-guard-1", agentopsv1alpha1.ConversationClosed)
 	successor := mkCorrelatedConv(t, "reopen-guard-open", "profile-reopen-guard", "pipe-reopen-guard", "reopen-guard-1", agentopsv1alpha1.ConversationIdle)
@@ -470,7 +436,7 @@ func TestReopenRefusedWhileOpenSuccessorSharesConversationID(t *testing.T) {
 	srv := apiServer()
 	err := srv.Router.ReopenConversation(context.Background(), recOf(t, closed.Name))
 	if err == nil {
-		t.Fatal("reopen must be refused while an open successor shares the conversationId")
+		t.Fatal("reopen must be refused while an open successor shares the correlationId")
 	}
 	if !strings.Contains(err.Error(), successor.Name) {
 		t.Errorf("the refusal must NAME the successor, got: %v", err)
@@ -481,10 +447,10 @@ func TestReopenRefusedWhileOpenSuccessorSharesConversationID(t *testing.T) {
 }
 
 // The mirror of the refusal above: once no OPEN conversation carries the
-// same conversationId for the same pipeline, reopen proceeds exactly as it
+// same correlationId for the same pipeline, reopen proceeds exactly as it
 // always did — the successor check adds a refusal, never a NEW permission
 // requirement.
-func TestReopenPermittedOnceNoOpenSuccessorSharesConversationID(t *testing.T) {
+func TestReopenPermittedOnceNoOpenSuccessorSharesCorrelationID(t *testing.T) {
 	mkProfile(t, "profile-reopen-free")
 	closed := mkCorrelatedConv(t, "reopen-free-closed", "profile-reopen-free", "pipe-reopen-free", "reopen-free-1", agentopsv1alpha1.ConversationClosed)
 

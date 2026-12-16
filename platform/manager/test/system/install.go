@@ -18,9 +18,19 @@ type InstallValues struct {
 	Tier              string
 	AdapterToken      string
 	ControlPlaneToken string
-	UIToken           string
-	BotToken          string
-	ChatID            string
+	// CommandToken guards /command/* (channel-output-only, conversation-
+	// commands design D-a) — the FOURTH credential, distinct from
+	// AdapterToken, ControlPlaneToken and the state-read token: a caller
+	// holding any of the other three reaches nothing on /command/*.
+	CommandToken string
+	// StateReadToken (chart's stateReadAuth.token) opens GET /state/* only —
+	// pinned explicitly here (rather than left to the chart's own generated
+	// fallback) solely so 10.3's credential matrix has a known value to show
+	// commandAuth refuses, beside AdapterToken and ControlPlaneToken.
+	StateReadToken string
+	UIToken        string
+	BotToken       string
+	ChatID         string
 	// Runtime is the AgentRuntime the stub answers to.
 	Runtime string
 	// Housekeeping renders the housekeeping CronJob (11.2: off everywhere
@@ -44,6 +54,8 @@ func DefaultValues(tier string) *InstallValues {
 		Tier:              tier,
 		AdapterToken:      "e2e-adapter-token-not-a-secret",
 		ControlPlaneToken: "e2e-control-plane-token-not-a-secret",
+		CommandToken:      "e2e-command-token-not-a-secret",
+		StateReadToken:    "e2e-state-read-token-not-a-secret",
 		UIToken:           "e2e-ui-token-not-a-secret",
 		BotToken:          "1234567890:e2e-fake-bot-token",
 		ChatID:            "-1001234567890",
@@ -78,6 +90,10 @@ adapterAuth:
   token: %[1]q
 controlPlaneAuth:
   token: %[8]q
+commandAuth:
+  token: %[10]q
+stateReadAuth:
+  token: %[11]q
 global:
   agentops:
     runtimeDefaults:
@@ -86,6 +102,11 @@ global:
         image: agentops-context-sync:e2e
       egressMediation:
         image: agentops-egress-proxy:e2e
+      # multi-repo-workspace task 8: the real init container, built from this
+      # working tree and imported like every other pack image (images.go) —
+      # never the chart's ghcr default, which nothing here builds or imports.
+      workspaceSync:
+        image: agentops-workspace-sync:e2e
 claude:
   enabled: %[2]s
   image: agentops-runtime-claude:e2e
@@ -107,6 +128,9 @@ runtimes:
 # ReadWriteMany default is for a real cluster with a real shared filesystem.
 persistence:
   context:
+    accessModes: [ReadWriteOnce]
+  workspace:
+    enabled: true
     accessModes: [ReadWriteOnce]
 console:
   enabled: true
@@ -156,7 +180,7 @@ housekeeping:
   image:
     repository: agentops-housekeeping
     tag: e2e
-`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ChatID, v.BotToken, k8sMCP, v.ControlPlaneToken, v.Housekeeping)
+`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ChatID, v.BotToken, k8sMCP, v.ControlPlaneToken, v.Housekeeping, v.CommandToken, v.StateReadToken)
 }
 
 // Install applies the CRDs, deploys the fake Bot API, and installs the chart
@@ -205,6 +229,9 @@ func Install(ctx context.Context, c *Cluster, v *InstallValues) error {
 		"-n", Namespace, "-f", values, "--timeout", "10m"}
 	for _, kv := range v.ExtraSet {
 		args = append(args, "--set", kv)
+	}
+	if c.PostRenderer != "" {
+		args = append(args, "--post-renderer", c.PostRenderer)
 	}
 	out, err := c.Helm(ctx, args...)
 	if err != nil {

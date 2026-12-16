@@ -53,8 +53,9 @@ The lane is told apart by the signal's kind, which the `Signal` carries. No
 An addressed message SHALL be routed by the name it carries, however many
 Pipelines list the source.
 
-A message arriving with a thread id SHALL be unaffected. It continues an
-existing Conversation, never travels the signal path, and needs no address.
+A message arriving inside a thread SHALL be a reply, as the requirement `A chat signal is a new request or a reply` states. It continues the addressed Conversation as `signal-adapter-contract` states.
+
+It SHALL need no pipeline address, SHALL spend no cooldown, and SHALL NOT require its source to be claimed.
 
 #### Scenario: Bare chat message opens a conversation when one agent serves the surface
 
@@ -102,20 +103,21 @@ existing Conversation, never travels the signal path, and needs no address.
 
 - **WHEN** a user replies inside a conversation's thread with no prefix, on a
   surface served by several Pipelines
-- **THEN** the reply is appended to that conversation as an input, unaffected by
-  this rule
+- **THEN** the reply, a chat signal carrying the thread's `correlationId` and `conversationId`, is appended to that conversation as an input, unaffected by this rule
 
 #### Scenario: Topic messages are not originations
 
 - **WHEN** a message arrives in a topic the manager does not recognize
-- **THEN** no conversation is adopted or created
+- **THEN** the signal adapter's lookup finds no conversation, it posts no signal, and no conversation is adopted or created
 
 ### Requirement: Chat signals carry their originating surface
 
 A chat signal SHALL carry `kind: chat` and the reserved labels
 `agentops.dev/channel` (the originating `Channel` name) and optionally
-`agentops.dev/sender`. The manager SHALL reject a `chat` signal without
+`agentops.dev/sender`. A reply SHALL additionally carry the `conversationId` field, which a new request does not, and the field is not a label. The manager SHALL reject a `chat` signal without
 `agentops.dev/channel` rather than accept one it cannot answer.
+
+The label is the surface of record. It names where an answer goes, and for a reply it names the surface excluded from the delivery of the person's own message.
 
 #### Scenario: Reply lands on the originating surface
 
@@ -127,6 +129,11 @@ A chat signal SHALL carry `kind: chat` and the reserved labels
 
 - **WHEN** a `chat` signal arrives without `agentops.dev/channel`
 - **THEN** `/signal/inbound` rejects it naming the missing label
+
+#### Scenario: The label drives the exclusion
+
+- **WHEN** a reply labelled with one bound channel arrives
+- **THEN** the person's message is delivered to the conversation's other bound channels and not to the labelled one
 
 ### Requirement: Commands are answered without creating a conversation
 
@@ -148,7 +155,7 @@ through the signal path, carrying that Pipeline's profile AND its
 capabilities.
 
 The named Pipeline is the `Signal`'s one claimant. Its conversation adopts
-the signal's `initiationId` as its `conversationId`, so a repeated pass
+the signal's `initiationId` as its `correlationId`, so a repeated pass
 finds it instead of opening a second.
 
 The retired listing spelling `/agents` SHALL keep answering. It SHALL NOT be
@@ -171,7 +178,7 @@ printed, offered or registered anywhere.
 - **WHEN** a user sends `/k8s-ops check nodes` naming a Ready Pipeline
 - **THEN** a task conversation is created for `k8s-ops`, carrying its profile,
   channel set and capabilities, with the `Signal`'s `initiationId` as its
-  `conversationId`
+  `correlationId`
 
 #### Scenario: A repeated pass over an addressed message opens one conversation
 
@@ -189,7 +196,7 @@ A chat surface applies the contract's one id rule — minted or propagated — a
 | Case | Instance of | The id |
 |---|---|---|
 | a new human request | minting — the request is its own aggregation unit | a FRESH `initiationId`, own conversation by construction |
-| a person writing into a thread the manager already bound | propagation — the thread carries the manager-issued id back | the `conversationId` the manager stamped on that thread binding, passed through verbatim |
+| a person writing into a thread the manager already bound | propagation — the thread carries the manager-issued id back | the `correlationId` the manager stamped on that thread binding, passed through verbatim |
 
 A fresh origination id SHALL be minted deterministically from the transport's own delivery identity, scoped to the matched SOURCE — never from the delivery identity alone.
 
@@ -216,7 +223,7 @@ No chat-specific routing branch and no second addressing mode SHALL exist manage
 
 #### Scenario: A thread reply echoes the stamped id
 
-- **WHEN** a person writes into a thread the manager bound, and the surface sends the `conversationId` stamped on that binding as the signal's `initiationId`
+- **WHEN** a person writes into a thread the manager bound, and the surface sends the `correlationId` stamped on that binding as the signal's `initiationId`
 - **THEN** equality routing appends the message to that open conversation, with no special inbound path
 
 #### Scenario: A re-delivered update is not a second question
@@ -279,7 +286,7 @@ Each adapter tags the ids it mints with its own tag, and this adapter's tag is `
 
 The `signalId` is the same string a fresh `initiationId` is minted as.
 
-For a thread reply the `initiationId` is the propagated `conversationId`
+For a thread reply the `initiationId` is the propagated `correlationId`
 while the `signalId` stays the delivery's own, so two replies in one thread
 are two messages that correlate to one conversation.
 
@@ -291,5 +298,58 @@ are two messages that correlate to one conversation.
 #### Scenario: Two replies in one thread are two messages
 
 - **WHEN** a person sends two replies in a bound thread
-- **THEN** both carry the thread's `conversationId` as `initiationId` and
+- **THEN** both carry the thread's `correlationId` as `initiationId` and
   different `signalId`s, and two `Signal`s exist
+
+### Requirement: A chat signal is a new request or a reply
+
+A `chat` signal SHALL cover two cases, told apart by the signal's optional `conversationId` field:
+
+| Case | The `initiationId` | Outcome |
+|---|---|---|
+| a new request on a general surface | a fresh id minted by the adapter, `conversationId` absent or null | opens a conversation, as this capability states |
+| a reply in a bound thread | the thread's `correlationId`, propagated, with the conversation's `conversationId` | appended to the conversation that field addresses, as `signal-adapter-contract` states |
+
+No second lane SHALL carry either case. The manager SHALL NOT accept a person's reply on any route other than `POST /signal/inbound`.
+
+A signal adapter fronting a surface SHALL tell the two cases apart by whether the update arrived inside a thread. For a thread it SHALL resolve the thread's `conversationId` and `correlationId` through the signal contract and SHALL post nothing when the thread is unknown.
+
+#### Scenario: One lane for both cases
+
+- **WHEN** a person starts a request on a general surface and later replies in the thread it opened
+- **THEN** both arrive as chat signals on `/signal/inbound`, the first with a fresh `initiationId` and the second with the thread's `correlationId` and the conversation's `conversationId` field
+
+#### Scenario: A reply in an unknown thread posts nothing
+
+- **WHEN** a person writes in a thread no conversation holds
+- **THEN** the adapter's lookup answers 404, it posts no signal, and no conversation is created or adopted
+
+### Requirement: A typed command in a thread is interpreted by the manager
+
+A reply whose whole text is a command the manager recognizes in a thread, `/close` or `/exit` with the optional bot suffix, SHALL be performed by the manager and SHALL NOT become an input.
+
+The interpretation SHALL be the manager's, so a surface needs no knowledge of what a command does.
+
+A typed command SHALL reach the manager as an ordinary reply signal. The proof of membership SHALL be that the addressed conversation is bound to the labelled channel.
+
+Any other reply text, including text that merely begins with a slash, SHALL be an input.
+
+#### Scenario: A typed close is performed
+
+- **WHEN** a reply whose text is `/close` arrives as a signal for an open conversation bound to the labelled channel
+- **THEN** the conversation is closed through the one close implementation and no input is appended
+
+#### Scenario: A typed exit releases the runtime
+
+- **WHEN** a reply whose text is `/exit` arrives as a signal for an idle conversation bound to the labelled channel
+- **THEN** the conversation's runtime pod is released, the conversation stays open and no input is appended
+
+#### Scenario: The bot suffix does not change the command
+
+- **WHEN** a reply whose text is `/close@opsbot` arrives as a signal for an open conversation bound to the labelled channel
+- **THEN** it is performed exactly as `/close` is and no input is appended
+
+#### Scenario: Prose that begins with a slash is an input
+
+- **WHEN** a reply reads `/close the maintenance window once the rollout drains`
+- **THEN** it is appended as an input and nothing is closed

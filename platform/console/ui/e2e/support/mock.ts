@@ -13,7 +13,7 @@ export const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 
 export const SESSION = {
   authenticated: true, configured: true, identity: 'e2e@example.com', identitySource: 'forward-auth',
-  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canOriginate: true, metrics: false,
+  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canCommand: true, canOriginate: true, metrics: false,
 }
 
 export const base = { runCount: 1, queued: 0, joined: true, errored: false, unread: false, ageSeconds: 0, deleting: false }
@@ -65,6 +65,40 @@ export const DETAIL = {
   ],
 }
 
+/** The stream-health shape every page that joins live events reads. */
+export const STREAM_HEALTH = { connected: true, events: 3, resyncs: 0 }
+
+/** `/api/overview`'s shape — the installation, its capacity and what reports a problem. */
+export const OVERVIEW = {
+  namespace: 'agent-ops',
+  manager: {
+    version: 'v0.1.0', leader: 'agentops-manager-0', now: at(0),
+    runtimeSlots: { inUse: 1, max: 5, waiting: 0 }, queues: [], cooldowns: [],
+  },
+  stream: STREAM_HEALTH,
+  workloads: [{ name: 'agentops-manager', desired: 1, ready: 1, restarts: 0 }],
+  runtimes: [{ name: 'default' }],
+  adapters: [{ kind: 'channeladapters', name: 'console', health: 'ok', serves: 1 }],
+  counts: { conversations: 2 },
+  synced: { conversations: true },
+  problems: [],
+}
+
+/** `/api/queues`'s shape — the two admission pools, work and delivery. */
+export const QUEUES = {
+  capacity: { inUse: 1, max: 5, waiting: 0 },
+  members: { inUse: 0, max: 5, waiting: 0 },
+  work: [],
+  delivery: [],
+  cooldowns: [],
+}
+
+/** `/api/config`'s shape — every kind the console watches, with its count. */
+export const CONFIG_KINDS = [
+  { kind: 'pipelines', title: 'Pipelines', count: 1, synced: true },
+  { kind: 'coordinators', title: 'Coordinators', count: 1, synced: true },
+]
+
 export const TOPOLOGY = {
   windowSeconds: 300,
   eventNodeKinds: { pipeline: 'pipelines', channel: 'channels', runtime: 'agentruntimes' },
@@ -84,15 +118,28 @@ export const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json',
 }
 
-type Extra = { rows?: object[]; vocabulary?: object[] }
+type Extra = { rows?: object[]; vocabulary?: object[]; icons?: Record<string, string> }
 
 export function answer(path: string, query: URLSearchParams, extra: Extra = {}): unknown {
   const rows = [...ROWS, ...(extra.rows ?? [])]
   if (path === '/api/session') return SESSION
-  if (path === '/api/topology') return { topology: TOPOLOGY, oldestEvent: at(-120), unjoinedPipelines: [], synced: {}, metricsAvailable: false }
+  if (path === '/api/overview') return OVERVIEW
+  if (path === '/api/queues') return QUEUES
+  if (path === '/api/config') return CONFIG_KINDS
+  if (path === '/api/topology') {
+    return {
+      topology: TOPOLOGY, oldestEvent: at(-120), unjoinedPipelines: [], synced: {}, metricsAvailable: false,
+      stream: STREAM_HEALTH, consoleChannel: 'console',
+    }
+  }
   if (path === `/api/conversations/${ROOT.name}/graph`) return { ...TOPOLOGY, events: DETAIL.events, diverged: false, pipeline: 'incident' }
   if (path === '/api/sources') return { sources: [{ name: 'console', wired: true, pipeline: 'k8s-observe' }], canOriginate: true, writeEnabled: true }
-  if (path === '/api/vocabulary') return { entries: [{ kind: 'coordinator', name: 'incident', position: 'general' }, { kind: 'pipeline', name: 'k8s-observe', position: 'general' }, ...(extra.vocabulary ?? [])] }
+  if (path === '/api/vocabulary') {
+    return {
+      entries: [{ kind: 'coordinator', name: 'incident', position: 'general' }, { kind: 'pipeline', name: 'k8s-observe', position: 'general' }, ...(extra.vocabulary ?? [])],
+      icons: extra.icons ?? {},
+    }
+  }
   if (path === '/api/conversations') {
     const page = { total: rows.length, unreadTotal: 1, offset: 0, limit: 100, scopes: { open: 1, working: 1, mine: 0, errored: 1, closed: 0, incident: 1 } }
     return query.get('count') === '1' ? { ...page, items: [] } : { ...page, items: rows }
@@ -114,7 +161,7 @@ export interface Harness {
   stop(): Promise<void>
 }
 
-export async function startHarness(extra: { rows?: object[]; vocabulary?: object[] } = {}): Promise<Harness> {
+export async function startHarness(extra: Extra = {}): Promise<Harness> {
   const live = new Set<ServerResponse>()
   const dist = join(process.cwd(), 'dist')
   const server: Server = createServer(async (req, res) => {
@@ -124,6 +171,16 @@ export async function startHarness(extra: { rows?: object[]; vocabulary?: object
       res.write('event: resync\ndata: {"reason":"connected"}\n\n')
       live.add(res)
       req.on('close', () => live.delete(res))
+      return
+    }
+    if (path === '/api/icons') {
+      // entity-icons design D-11: this mock stands in for configapi.go's own
+      // proxy, never for a real manager — so it always 404s, same as a
+      // reference the manager has never fetched. Good enough for every spec
+      // here: the point under test is that this request landed on the
+      // console's OWN origin at all, never on a third party.
+      res.writeHead(404)
+      res.end()
       return
     }
     if (path.startsWith('/api/')) {

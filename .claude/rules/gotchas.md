@@ -18,6 +18,7 @@
 | A hand-patched field survives `helm upgrade` | 3-way merge only patches diffs, check the OBJECT |
 | Kubelet remembers a pulled image ID forever | push a DERIVED image (extra `LABEL`) |
 | Cilium: EPERM not ECONNREFUSED on no endpoint | a rollout race, check endpoint/ReplicaSet age |
+| A member-result dedup id built from `conv.Name` | reopens the exact name-reuse hazard `conversation-identity` closes — key it on `conv.ID` in BOTH the fast path (`internal/httpapi/server.go`) and the reconciler backstop (`internal/controller/conversation_controller.go`'s `deliverMemberResults`), which must agree on the string or the backstop never recognizes the fast path's append |
 | HA config-entry failures log under `config_entries` | parse the domain from the MESSAGE TEXT |
 | Telegram's `reply_to_message` never nests | name the addressed form in the menu text |
 | Two `getUpdates` consumers, one bot token | 409s — stop the old poller, confirm, then start new |
@@ -35,6 +36,7 @@
 | A Helm `{{- define -}}` template's trailing `-}}` trims the leading indent of only its FIRST content line, de-indenting one list item when `rules:` is followed by `{{ include "X" . }}` with no explicit indent | write the rule chunk at column zero and pipe every call site through `\| indent 2`, the pattern `chart/charts/kubernetes/templates/mcp-server.yaml` already uses calling `agentops.runtimeReadRules`/`runtimeWriteRules` (hit in `chart/templates/rbac.yaml`, `split-conversation-namespace`) |
 | A value delivered to a `ChannelAdapter`/`SignalAdapter`-driven workload as a literal env var (POD_NAMESPACE, MANAGER_URL, ADAPTER_TOKEN — reconciler-injected constants) and a value delivered through the bound Channel's opaque `spec.config` (displayName, writeEnabled, metricsUrl — adopter-set, read live) are TWO DIFFERENT DELIVERY MECHANISMS, and `adapters.md`'s "a ChannelAdapter CR carries no env" is about the FIRST kind only | `CONVERSATION_NAMESPACE` first shipped through `spec.config`, assuming no env path existed at all — it belongs beside `POD_NAMESPACE` instead, a protocol constant every adapter already gets, not adopter configuration |
 | A runtime pod declares no container port of its own — it only long-polls the manager — so "does a NetworkPolicy admit no ingress to it" has no obvious socket to dial | the egress-proxy sidecar's own listener (`global.agentops.runtimeDefaults.egressMediation.enabled`, `platform/egress-proxy/proxy.go`, default `:15001`) is the one socket inside the pod bound wider than loopback, mediating the agent's own OUTBOUND calls — probing it from another namespace is what tells a policy DROP apart from "nothing is listening here anyway" (`split-conversation-namespace`, `platform/manager/test/system/namespace_split_test.go`) |
+| `ProbeDue` let the storage breaker's one canary pod through, but nothing ever closed the breaker from that attempt's OWN success — only a run reporting `continued` did, and a brand-new conversation's first-ever pod has nothing to continue, so it reports `new` and the breaker stayed open for every later, unrelated conversation regardless of whether storage had actually recovered (#567) | `storagebreaker.Breaker.Probing`/`.ConfirmProbe` name the one conversation `ProbeDue` let through, so ITS pod reaching `Running` — read in `conversation_controller.go`'s `podStarted` check — closes the breaker directly, without waiting on any run's continuity report. Verify: `TestCanaryPodStartClosesTheBreaker` |
 
 ### Wiring, review and CI mechanics
 
@@ -46,6 +48,24 @@
 | `apt-get upgrade` in a cached layer patches nothing | every Dockerfile reads a CI-dated `ARG APT_REFRESH` |
 | A `pull_request` run's `base.sha` freezes at opening | diff `origin/<base>...<head>`, `fetch-depth: 0` |
 | `t.Run` does NOT lower Sonar's `go:S3776` (closure charges the enclosing fn) | extract to a separate named top-level function |
+
+### The testing station
+
+| Gotcha | Fix |
+|---|---|
+| A station returned to `testing` by a new head waited forever: the fire record was permanent, so `fire()` read "a session is at work" from a session that ended a day earlier, and the fixing loop waited behind it (#547) | a session is at work from its fire comment until its next round marker (`conveyor.testing_session_at_work`). `testing-station.py begin` sends `restart` when a round has ended, and caps a station whose rounds are spent instead of leaving it at `testing` |
+| A tier that ran but left no coverage file reads as "0 lines changed" and passes | no data is `collection_failed`, never a pass |
+| A stub-runtime run proves plumbing only | an agent-facing diff needs a real-model run, and without one no tier passes |
+| The tester's model equal to the author's tests the author's beliefs | `testing-station.py models` exits 5 on equal or unset |
+| A cloud session never sees `CLAUDE_CODE_OAUTH_TOKEN`, though the environment sets it: the platform owns that name for its own login | store the credential as `AGENTOPS_REAL_MODEL_TOKEN`, and map it for the test process only |
+| An image build in a cloud session hangs at `npm ci` and dies with `Exit handler never called`: the sandbox re-signs HTTPS with a CA the host trusts and a build container does not (a bridge container reaches the network directly, the loopback proxy is irrelevant) | `SYSTEM_BUILD_CA=<host bundle>` makes the pack bake it into local copies of the base images (`buildca.go`) |
+| A cloud session's pods all fail with runc `oom_score_adj: Permission denied`: kubelet gives the pause sandbox a negative score, and lowering one needs `CAP_SYS_RESOURCE`, which the sandbox withholds | `SYSTEM_K3S_OOM_FIX=1` (ON BY DEFAULT in a cloud session, `CLAUDE_CODE_REMOTE`, though an explicit value wins) mounts a containerd drop-in (`restrict_oom_score_adj = true`) as a DIRECTORY (a single-file mount breaks `k3d kubeconfig get` with `mkdirat ... file exists`). The system pack then runs in the session. Never dispatch it to CI |
+| A passed round's carry-to-fix dispatch (`cmd_judge` in `testing-station.py`) called `gh workflow run` with no `--ref`, which resolves the repository's default branch through GraphQL — refused in a cloud session's sandbox, same as `gh pr view`/`gh issue view`. The caught-and-reported fallback told a person to run the identical command by hand, which hit the same wall in another cloud session, and the 15-minute sweep never retries this carry at all, so a passed round could stall for days (#571) | resolve the default branch over REST first (`conveyor_io.default_branch`, `gh api repos/{repo} --jq .default_branch`) and pass it as `--ref` explicitly, on both the dispatch and the fallback message |
+| The pack's coverage collection failed every full run with `stop the manager: context deadline exceeded` | the harness's one context had a 30-minute SETUP deadline and collection ran on it after an 85-minute pack: it has its own context now |
+| `gh pr view`, `gh issue view`, `gh issue edit` and `gh issue comment` fail in a cloud session with HTTP 403 | they are GraphQL, and the sandbox refuses it: the testing station and `conveyor-state.py` use `gh api` REST routes |
+| `k3d cluster create` times out on a cloud session: its host is cgroup v1, and k3s's kubelet refuses to start on one | `--kubelet-arg=fail-cgroupv1=false@server:0` in the pack's create call |
+| The e2e-live specs run against an UNinstrumented console | browser coverage comes from the mocked suite (`npm run test:e2e:coverage`) only |
+| A bare `node --test` in `runtimes/pi` (no explicit file list) hangs forever in this sandbox, deterministically right after `runtime.test.js`'s own child process exits: process-isolated concurrency leaves the orchestrating `node --test` idle in `epoll_wait` with zero children, and it never dispatches the files still unrun (`tools.test.js`, `vocabulary.test.js`) or prints a summary. CI never runs this suite at all (`node-runtimes`'s matrix is `[claude, copilot]` only, and `review-build.sh` has no recipe for `runtimes/pi`), so only a session's own local run ever hits it (#569) | always give `node --test` an explicit file list in `runtimes/pi` — `runtimes/pi/package.json`'s own `test` script now reads `node --test *.test.js`. Typing the coverage recipe by hand still needs the same glob BEFORE any further flags, since one positional file argument turns every token after it into another file, not an option |
 
 ### The conveyor loop — one drifted rule per issue, now in `conveyor.py`
 
@@ -63,6 +83,7 @@
 | — | `run-name:` breaks a `workflow_run.name` match | match `.path` instead |
 | #325 | `land`'s self-dispatch (`workflow_dispatch`, always sent as the bot) required a standing grant even when a person placed `conveyor:fix` directly, with none needed | gate on `trigger.label_carried` too, not `trigger.sender.bot` alone |
 | #325 | `land-dispatch.py` checked only a finding's own anchor `path`, so a correct fix landed in a second file the finding's own `Where:` line named read as `unaddressed` | accept a patch touching any path the finding's `Where:` line names |
+| The coordinator's prompt grew past 128 KiB on a long-lived pull request (every thread is in it), and `claude -p "$prompt"` died with `Argument list too long` before reading, so the review posted nothing and `review-clean` stayed red | pass the prompt on STDIN (`< "$prompt_file"`), never as an argument |
 
 ### Replica scaling — chat delivery and rollout races above 1 replica
 
@@ -81,6 +102,7 @@
 | `t.Cleanup` after a risky call skips on `t.Fatal` | register `t.Cleanup` BEFORE the risky call |
 | Idle conversations hold a GLOBAL slot, starving the next lane | each lane closes its own, waits for `Closed` |
 | `port-forward` doesn't survive its pod being deleted | a supervisor goroutine relaunches it |
+| A relaunch after a lost pod waited out kubectl's full 30s "never came up" timeout even when the process had already exited ("no endpoints available") within milliseconds, so a 30-40s console rollout under `SYSTEM_REUSE` (#568) cost one or two wasted 30s waits instead of a dozen quick ones | `Forward.start()` races the ready-scan against the process's own exit and fails at once on the latter. `Cluster.Forward`'s first connect retries too, instead of failing outright on a Service still mid-rollout |
 | Leader churn stalls a few conversations for whole staleness cycles | widen only that wait to 5m |
 | `/channel/ops` 503'd any non-leader unconditionally — a Service pins one connection to one replica for its whole life | non-leader reverse-proxies to the leader (`leaderProxyMiddleware`), refuses only if truly unreachable. A Telegram topic went uncreated 9+ hours before this was measured. Verify: `TestChannelOpsProxiesToLeaderWhenReachable` |
 | `/activity/stream`'s SSE connection has the same pinning, but the activity log is itself a per-process ring buffer a non-leader's copy never fills | proxy it too, but fall through to LOCAL state when unreachable — a partial activity view beats none, unlike `/channel/ops`. Verify: `TestActivityProxiesToLeaderWhenReachable` |

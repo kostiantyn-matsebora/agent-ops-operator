@@ -1,9 +1,33 @@
 package main
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 )
+
+// exitOnSetupError is every setup step's one failure path: a nil error is
+// a no-op, a non-nil one stops the process with status 1. The exit runs in
+// a re-executed test binary, since os.Exit would end this one.
+func TestExitOnSetupErrorNilIsANoOp(t *testing.T) {
+	exitOnSetupError("a step that succeeded", nil)
+}
+
+func TestExitOnSetupErrorExitsWithStatusOne(t *testing.T) {
+	if os.Getenv("AGENTOPS_TEST_EXIT_ON_SETUP_ERROR") == "1" {
+		exitOnSetupError("a step that failed", errors.New("boom"))
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestExitOnSetupErrorExitsWithStatusOne$")
+	cmd.Env = append(os.Environ(), "AGENTOPS_TEST_EXIT_ON_SETUP_ERROR=1")
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("a failed setup step must exit with status 1, got %v", err)
+	}
+}
 
 // The env-reading helpers main() wires the whole process from -- pure enough
 // to need no mocking, but never pinned, which is why every one of them still
@@ -134,6 +158,38 @@ func TestMaxActiveConversationsPrefersTheNewSpelling(t *testing.T) {
 	t.Setenv("MAX_ACTIVE_CONVERSATIONS", "3")
 	if n, dep := maxActiveConversations(); n != 3 || dep {
 		t.Fatalf("both set: got (%d, %v), want the new spelling (3, false)", n, dep)
+	}
+}
+
+// maxActiveMembers is the members pool's own cap, independent of the
+// conversations pool: default 5, an explicit value, and an invalid one
+// falling back to 5 — same rule as maxActiveConversations, but MAX_RUNTIMES
+// (the conversations pool's deprecated alias) must never feed it.
+func TestMaxActiveMembersDefaultsAndIgnoresTheConversationsAlias(t *testing.T) {
+	t.Setenv("MAX_ACTIVE_MEMBERS", "")
+	t.Setenv("MAX_RUNTIMES", "")
+	if n := maxActiveMembers(); n != 5 {
+		t.Fatalf("default: got %d, want 5", n)
+	}
+
+	t.Setenv("MAX_ACTIVE_MEMBERS", "7")
+	if n := maxActiveMembers(); n != 7 {
+		t.Fatalf("set: got %d, want 7", n)
+	}
+
+	for _, invalid := range []string{"0", "-1", "nope"} {
+		t.Setenv("MAX_ACTIVE_MEMBERS", invalid)
+		if n := maxActiveMembers(); n != 5 {
+			t.Fatalf("invalid %q: got %d, want the fallback 5", invalid, n)
+		}
+	}
+
+	// MAX_RUNTIMES sets only the conversations pool (proposal.md, design
+	// D-5) -- it must never feed the members cap, however it is set.
+	t.Setenv("MAX_ACTIVE_MEMBERS", "")
+	t.Setenv("MAX_RUNTIMES", "9")
+	if n := maxActiveMembers(); n != 5 {
+		t.Fatalf("MAX_RUNTIMES must never feed the members pool: got %d, want the default 5", n)
 	}
 }
 

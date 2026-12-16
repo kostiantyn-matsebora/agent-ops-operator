@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,26 @@ func TestTaskUsesBuiltinTemplate(t *testing.T) {
 	}
 }
 
+// TestWorkUnitConvoIsTheConversationID pins conversation-identity Decision
+// 1/7: /work/done resolves a report's convo strictly by ID
+// (httpapi.conversationByID), so a runtime that echoes GET /work's own convo
+// field back on its completion report — the documented, contract-legal
+// pattern, and what the stub runtime and runtimes/ollama's context store both
+// do — must receive the ID there, never the display Name. A regression here
+// 404s every completion report system-test-wide ("conversationByID: not
+// found"), since Name and ID differ for every real conversation.
+func TestWorkUnitConvoIsTheConversationID(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
+	c.ID = "id-123"
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.Convo != c.ID {
+		t.Fatalf("WorkUnit.Convo = %q, want the conversation's ID %q (got Name %q)", u.Convo, c.ID, c.Name)
+	}
+}
+
 // TestQueuedAgentOverrideStillDispatches pins the DEPRECATED dual-read.
 // Nothing writes InputItem.Agent any more, but an input queued before the
 // upgrade must still reach the agent it was parsed with — changing agent
@@ -86,7 +107,11 @@ func TestProfilePromptWins(t *testing.T) {
 	p.Spec.Prompt = "scripts/custom.md"
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
 	u, _, _, _ := dispatchNext(c, p)
-	if u.PromptFile != "scripts/custom.md" || u.PromptText != "" {
+	// Resolved to its absolute path under /workspace (multi-repo-workspace
+	// design D7) — a conversation with no snapshotted repositories still
+	// resolves against the workspace root, exactly as a single repository
+	// would.
+	if u.PromptFile != "/workspace/scripts/custom.md" || u.PromptText != "" {
 		t.Fatalf("profile prompt must win: %+v", u)
 	}
 	if u.PromptVars["USER_TASK"] != "x" {
@@ -424,7 +449,7 @@ func TestRootProfilePromptStillWins(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err, ok)
 	}
-	if u.PromptFile != "prompts/coordinate.md" || u.PromptText != "" {
+	if u.PromptFile != "/workspace/prompts/coordinate.md" || u.PromptText != "" {
 		t.Fatalf("profile prompt must win on a root: %+v", u)
 	}
 	if u.PromptVars["USER_TASK"] != "x" || u.PromptVars["FROM"] != "a signal on source cron-nightly" {
@@ -506,6 +531,115 @@ func TestRenderNeverRescansAValue(t *testing.T) {
 		out := render("a={{A}} b={{B}}", map[string]string{"A": "{{B}}", "B": "tail"})
 		if out != "a={{B}} b=tail" {
 			t.Fatalf("a value was rescanned: %q", out)
+		}
+	}
+}
+
+func TestWorkUnitCarriesTheConversationsTurnLimitAsAHardCeiling(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.TurnLimit = 15
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.TurnLimit != 15 {
+		t.Fatalf("the unit must carry the manager's ceiling as turnLimit, got %d", u.TurnLimit)
+	}
+	if u.MaxTurns != 15 {
+		t.Fatalf("maxTurns must drop to the lower of the profile's 60 and the limit 15, got %d", u.MaxTurns)
+	}
+}
+
+func TestWorkUnitKeepsTheProfilesLowerMaxTurns(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.TurnLimit = 100
+	u, _, _, _ := dispatchNext(c, profile())
+	if u.MaxTurns != 60 || u.TurnLimit != 100 {
+		t.Fatalf("a profile maxTurns below the limit stays, got maxTurns=%d turnLimit=%d", u.MaxTurns, u.TurnLimit)
+	}
+}
+
+func TestWorkUnitHasNoTurnLimitWhenTheManagerImposesNone(t *testing.T) {
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	u, _, _, _ := dispatchNext(c, profile())
+	if u.TurnLimit != 0 || u.MaxTurns != 60 {
+		t.Fatalf("no limit set: want turnLimit 0 and the profile's maxTurns, got %+v", u)
+	}
+	p := profile()
+	p.Spec.MaxTurns = 0
+	c.TurnLimit = 9
+	u, _, _, _ = dispatchNext(c, p)
+	if u.MaxTurns != 9 {
+		t.Fatalf("a profile with no maxTurns takes the limit, got %d", u.MaxTurns)
+	}
+}
+
+// TestWorkUnitSendsRepoContextOnlyForOmit pins design D6
+// (member-shared-workspace): the field rides the work unit only for "omit" —
+// both an absent record field and an explicit "load" must reach the runtime
+// as an absent repoContext, the way an unset ToolsMode reads merge.
+func TestWorkUnitSendsRepoContextOnlyForOmit(t *testing.T) {
+	cases := []struct {
+		name   string
+		record string
+		want   string
+	}{
+		{"absent", "", ""},
+		{"load", agentopsv1alpha1.RepoContextLoad, ""},
+		{"omit", agentopsv1alpha1.RepoContextOmit, agentopsv1alpha1.RepoContextOmit},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) { checkRepoContextOnUnit(t, tc.record, tc.want) })
+	}
+}
+
+func checkRepoContextOnUnit(t *testing.T, record, want string) {
+	t.Helper()
+	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check"})
+	c.RepoContext = record
+	u, _, ok, err := dispatchNext(c, profile())
+	if err != nil || !ok {
+		t.Fatal(err, ok)
+	}
+	if u.RepoContext != want {
+		t.Fatalf("record RepoContext %q: got unit RepoContext %q, want %q", record, u.RepoContext, want)
+	}
+	if want != "" {
+		return
+	}
+	if b, err := json.Marshal(u); err != nil || strings.Contains(string(b), "repoContext") {
+		t.Fatalf("repoContext must be omitted from the wire shape, got %s (err=%v)", b, err)
+	}
+}
+
+// A conversation's runtime sees its own context on EVERY unit once one exists,
+// whatever the input's type — a member's result arrives as a task, a signal as
+// an alert or a job. Without the handle the unit ran in a fresh context and
+// its report (latest-wins) replaced the conversation's real handle.
+func TestEveryInputTypeCarriesTheConversationsContextHandle(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply, state.InputRecurrence} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		c.SetContextID("ctx-1")
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "ctx-1" || u.ResumeSessionID != "ctx-1" {
+			t.Fatalf("%s unit dropped the context handle: %+v", typ, u)
+		}
+	}
+}
+
+// Nothing to continue yet: the first unit starts fresh, whatever its type.
+func TestAConversationWithNoContextYetStartsFresh(t *testing.T) {
+	for _, typ := range []string{state.InputTask, state.InputJob, state.InputAlert, state.InputReply} {
+		c := conv(state.InputItem{ID: "i1", Type: typ, Payload: "x"})
+		u, _, ok, err := dispatchNext(c, profile())
+		if err != nil || !ok {
+			t.Fatalf("%s: %v %v", typ, err, ok)
+		}
+		if u.RuntimeContextID != "" || u.ResumeSessionID != "" {
+			t.Fatalf("%s: a conversation with no context yet must start fresh: %+v", typ, u)
 		}
 	}
 }

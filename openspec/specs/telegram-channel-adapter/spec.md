@@ -19,9 +19,8 @@ precedent `runtimes/claude/`) SHALL serve Channels whose `spec.adapter`
 names its `ChannelAdapter` CR.
 
 It SHALL consume the channel adapter contract: offset persistence on
-behalf of the router, approver filtering by Telegram user id, topic
-creation via `createForumTopic`, and message sends with HTML parse mode
-and general-topic fallback.
+behalf of the router, topic creation via `createForumTopic`, and message sends with HTML parse mode
+and general-topic fallback. Approver filtering by Telegram user id belongs to the signal adapter, which carries a person's input.
 
 The adapter SHALL hold NO Telegram credential of its own
 (chat-ops-broker-telegram-gateway). Every Bot API call it composes
@@ -42,21 +41,21 @@ It MAY present an oversized `signal` payload as a document rather than
 text.
 
 Routing-visible behavior (commands, adoption, busy-acks) SHALL be
-whatever the shared router implements. The adapter adds no routing
+whatever the manager implements. The adapter adds no routing
 rules of its own, so a command naming a Pipeline reaches Telegram users
 through exactly the same path as any other surface.
 
 #### Scenario: End-to-end Telegram flow through the adapter
-- **WHEN** a Telegram user sends `/pipelines` to a bot whose adapter serves a Channel naming it
-- **THEN** the listing of addressable Pipelines arrives in Telegram, produced by the shared router as a `notice` message and rendered by the adapter
+- **WHEN** a Telegram user sends `/pipelines` to a bot whose signal adapter serves a source naming a Channel the adapter serves
+- **THEN** the listing of addressable Pipelines arrives in Telegram, produced by the manager as a `notice` message and rendered by the channel adapter
 
 #### Scenario: Manager has no Telegram surface
 - **WHEN** the manager runs with no Telegram adapter deployed
 - **THEN** it performs no Telegram API calls and no bot-token secret reads, and non-Telegram channels work normally
 
 #### Scenario: Approver filtering stays enforced
-- **WHEN** a Telegram update arrives from a user id not in the channel's configured approvers
-- **THEN** the adapter drops it without posting to `/channel/inbound`
+- **WHEN** a Telegram update arrives from a user id not in the source's configured approvers
+- **THEN** the signal adapter drops it without posting a signal and the channel adapter is never involved
 
 #### Scenario: Oversized message is split, not failed
 - **WHEN** a message renders longer than Telegram's per-message limit
@@ -131,7 +130,9 @@ response would be, including `parameters.retry_after` on a `429`.
 ### Requirement: Single getUpdates consumer preserved
 Exactly one getUpdates consumer per **bot token** SHALL hold at all times. The polling loop SHALL live in the telegram ROUTER component, not in the channel adapter.
 
-The router SHALL run one loop per distinct token, its workload SHALL run single-instance (replicas 1, Recreate), and the channel adapter SHALL NOT poll at all. It receives topic messages forwarded by the router and continues posting them to `/channel/inbound`.
+The router SHALL run one loop per distinct token, its workload SHALL run single-instance (replicas 1, Recreate), and the channel adapter SHALL NOT poll at all. It receives no update from the router.
+
+Every message, in a topic or not, is forwarded to the signal adapter.
 
 The documented migration SHALL sequence shutdown of the previously-polling adapter before the router starts, so two consumers of one token are never live simultaneously.
 
@@ -621,3 +622,31 @@ The adapter's total wait for one operation SHALL be the acknowledged delivery TT
 #### Scenario: A restart after the acknowledgement does not duplicate
 - **WHEN** the adapter restarts after acknowledging and delivering an op whose report was lost
 - **THEN** it does not post the message again and the manager fails or settles the op by its own rules
+
+### Requirement: The channel adapter carries output only
+
+The Telegram channel adapter SHALL consume `/channel/ops`, acknowledge and report each operation, serve its own cursor state and report its channels' readiness. It SHALL post no message, no read mark and no command to the manager, and it SHALL receive no update from the router.
+
+The router's `getUpdates` offset SHALL stay persisted by the channel adapter. The router reports each confirmed offset to the adapter's `/offset` endpoint, and the adapter writes it to its own cursor state. That is the router's call and it is no update, so the adapter still receives none.
+
+`GET /offset` SHALL answer `200` with `{"value": "<offset>"}`. `PUT /offset` SHALL take `{"value": "<offset>"}` and answer `204`, or `400` for a body that is not that shape. Both SHALL answer `503` while the adapter serves no channel yet, and `502` when the manager's state API fails.
+
+#### Scenario: The router reports and reads its offset
+
+- **WHEN** the router sends `PUT /offset` with `{"value": "4812"}` and later `GET /offset` after a restart
+- **THEN** the first answers `204`, the second answers `200` with `{"value": "4812"}`, and the adapter has received no update
+
+#### Scenario: An offset call before any channel is served
+
+- **WHEN** the router calls `GET /offset` before the adapter serves a channel
+- **THEN** it answers `503` and the router retries, so no offset is invented
+
+#### Scenario: A topic message makes the channel adapter do nothing
+
+- **WHEN** a person writes in a topic
+- **THEN** the channel adapter issues no request to the manager, and the reply travels as a signal under `telegram-ingest-router`
+
+#### Scenario: The offset survives the change
+
+- **WHEN** the router restarts after this change
+- **THEN** it resumes from the offset the channel adapter persisted

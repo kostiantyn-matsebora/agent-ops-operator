@@ -10,7 +10,360 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+**BREAKING.** Five `/channel/*` write routes retire. Read
+[Upgrade](#upgrade-unreleased) before you roll this out.
+
+### Added
+
+- **A dedicated command surface, `/command/conversations/*`.** Five routes —
+  `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a
+  new `COMMAND_TOKEN` credential, constant-time compared, never a channel
+  binding. A single-conversation command requires `actor` in its body (1–256
+  printable bytes) and accepts an optional `conversationId` precondition,
+  refused `409` on a name reused since.
+- **`GET /signal/threads?channel=&threadId=`.** Resolves a signal adapter's
+  own thread id to the conversation and correlation id behind it. Every
+  `/signal/*` response now carries `X-Agentops-Signal-Contract: 2.7.0`.
+- **A `chat` signal may carry `conversationId`.** It then addresses an
+  existing conversation as a reply instead of starting a new one, dropped on
+  an unknown conversation, a correlation mismatch, a closed conversation, an
+  unbound channel, or the channel's own post echoing back.
+- **The console speaks both new surfaces.** It replies and originates over
+  `/signal/inbound`, and closes, reopens, deletes and marks read over
+  `/command/*` with its own copy of `COMMAND_TOKEN`. `GET /api/session` gains
+  `canCommand`.
+- **`commandAuth` chart values** render the `COMMAND_TOKEN` Secret and the
+  console's projected copy, following the same three-source rule as the
+  chart's other credentials.
+
+### Removed
+
+- **BREAKING: `POST /channel/inbound` and the four
+  `/channel/conversations/{name}/*` write routes retire.** `reopen`, `delete`,
+  `reset-context` and `read` move to `/command/conversations/*`. A reply or an
+  origination moves to `/signal/inbound`. Each retired route answers `410`
+  naming its replacement for one manager release, then `404`. Wire contract
+  `"3"` is accepted alongside `"4"` for that same release.
+
+### Upgrade {#upgrade-unreleased}
+
+1. **A channel adapter stops posting replies.** Pair it with a signal
+   adapter that resolves `conversationId` via `GET /signal/threads` and
+   posts on `/signal/inbound` instead, before this release's grace period
+   ends.
+2. **A caller of the retired `/channel/*` write routes switches to
+   `/command/*`.** It needs the new `COMMAND_TOKEN` credential and an
+   `actor` on every single-conversation call.
+
+## [28.0.0] — 2026-12-15
+
+**BREAKING.** Every object kind that has a spec gains `spec.icon`, and the CRDs
+must be applied before `helm upgrade`. Read [Upgrade](#upgrade) first.
+
+Images: `manager` 0.68.0, `console` 0.48.0, `channel-telegram` 0.29.0,
+`housekeeping` 0.5.0, `runtime-pi` 0.4.0, `runtime-claude` 0.15.0,
+`runtime-claude-cli` 0.3.0, `runtime-ollama` 0.3.1. Every other image is
+unchanged.
+
+### Added
+
+- **A Coordinator entry may share its parent's workspace.** `agents[].workspace: shared`
+  mounts the member on its workspace OWNER's subdirectory instead of resolving
+  its own. The member gets no init container, credential or clone of its own.
+  The owner is the first non-sharing ancestor along `causedBy`, resolved once
+  at the member's creation.
+  `agents[].repoContext: omit` additionally stops the member's runtime from
+  loading the checkout's repository context. That covers CLAUDE.md, rules,
+  skills, commands, hooks and settings.
+  Both fields default to today's behaviour (`own`, `load`), so no existing
+  Coordinator changes.
+
+- **BREAKING: `spec.icon` on `Pipeline`, `Coordinator`, `AgentCapability`,
+  `AgentProfile`, `AgentRuntime`, `Channel`, `ChannelAdapter`, `SignalSource`,
+  `SignalAdapter`, `MCPToolset` and `MCPConfig`.** A reference string in one
+  of four forms — `aops:<name>` (the built-in set), `<set>:<name>` (a public
+  icon set, fetched and stored once by the manager, never by a browser), a
+  `http`/`https` URL (fetched and stored the same way), or an emoji/text.
+  Every chart-shipped object of these kinds now declares one. An object with
+  none wears its kind's default. `Conversation` and `Signal` carry no field
+  of their own — each inherits the resolved icon of what originated it,
+  live. See [Upgrade](#upgrade).
+
 ### Changed
+
+- **Every console surface draws an icon for every kind**, not only a
+  Pipeline's. The per-CRD-kind glyph table is gone — an object with no
+  declared icon shows its kind's own default instead of a generic class
+  glyph or a blank space. The topology graph's own component and
+  infrastructure classes keep their own glyphs, unchanged.
+
+- **The runtime specification is version 5.1.0.** It adds `RT-5` and `RT-5.1` for
+  the new `repoContext` work-unit field. A runtime that ignores the field keeps
+  working. Every shipped runtime conforms.
+
+### Upgrade
+
+1. **Apply the CRDs before `helm upgrade`.** Helm never upgrades an installed
+   CRD, and without the new `spec.icon`, `agents[].workspace` and
+   `agents[].repoContext` fields the API server silently prunes them from any
+   object that declares them.
+
+   ```sh
+   kubectl apply -f chart/crds/
+   ```
+
+   ```powershell
+   kubectl apply -f chart/crds/
+   ```
+
+2. **The manager now fetches an icon on its own.** A `<set>:<name>` or URL
+   reference is fetched once, by the manager, from `api.iconify.design` or the
+   named host. The fetch is on by default. To run fully air-gapped, set
+   `global.agentops.iconFetch.enabled: false` and every such reference stays on
+   its kind's default icon.
+
+## [27.0.1] — 2026-12-11
+
+Images: manager 0.67.2. Every other image is unchanged.
+
+### Changed
+
+- The runtime specification is version 5.0.0 (`API-3.1`, `MGR-7`): a unit that
+  carries the handle runs in that context whatever its framing, and the manager
+  sends it on every unit. Every shipped runtime already conforms, each with a
+  test. A runtime you built that resumes only a reply-framed unit stops
+  conforming.
+
+### Fixed
+
+- **A conversation's runtime now sees its own context on every turn.** The
+  manager sent the runtime's context handle only for a person's reply, so a
+  Coordinator member's result (a task) ran in a fresh context on a runtime that
+  opens a session per unit — `runtime-pi`, the default. Its report then replaced
+  the conversation's real handle, and the person's next message continued a
+  context holding only the members' results: the agent said it could not see
+  the earlier messages. The manager now sends the handle on every unit once the
+  conversation has one. `runtime-claude` kept one session open in the pod and so
+  hid the gap while the pod lived. No value changes and no upgrade step.
+
+## [27.0.0] — 2026-12-10
+
+Images: manager 0.67.1, console 0.47.1, housekeeping 0.4.0, channel-telegram 0.28.1,
+runtime-claude 0.14.0, runtime-claude-cli 0.2.0, runtime-copilot 0.3.0,
+runtime-ollama 0.3.0, runtime-pi 0.3.0, workspace-sync 0.1.0. Every other image is unchanged.
+
+### Changed
+
+- **The chart-rendered `Coordinator` now carries default limits.** `coordinator.limits`
+  was empty, so a coordinator conversation had no ceiling. One ran 136 turns on a single
+  alert and posted a message per turn. The defaults are `maxAgents: 10`, `maxTurns: 10`
+  and `deadline: 2h`. A conversation past one closes `budget-exceeded` and escalates a digest.
+- **Two new coordinator limits.** `limits.maxMemberTurns` (default 10) caps the model
+  turns one member may take for one task, and fails that run with the limit as its reason.
+  `limits.maxParallelMembers` (default 5) refuses an `invoke` past that many working
+  members with a retryable 409. The pi runtime now enforces the work unit's new
+  `turnLimit`. The copilot runtime cannot and logs that it did not.
+- **`maxTurnsPerRun` on a Pipeline, a Coordinator or an AgentCapability.** The ceiling on the
+  model turns of one run, meaning one signal or one message. Unlike the profile's
+  `maxTurns`, the pi runtime enforces it. Unset imposes none. The chart does not set it,
+  so state it on the Pipeline or capability you want bounded.
+  - **To keep the old behaviour**, set the limit to `0` (`""` for `deadline`) under
+    `coordinator.limits`. Each key overrides alone.
+
+### Fixed
+
+- **A Coordinator root past its budget is no longer stuck, and no longer closed.** The budget was
+  fixed when the conversation was created, so a root that lived past its `deadline` never ran a
+  queued reply or recurrence again, and could not close either. Now a person's message, the initial
+  signal and each recurrence open a fresh budget window: `maxTurns` counts from that input and
+  `deadline` moves to the input plus its window. `maxAgents` stays a lifetime count of distinct
+  members. A limit hit escalates once per window and closes neither the root nor its members, and the
+  deadline does not apply to a root that has already escalated. No chart value changes. The
+  Conversation status gains `budget.deadlineWindowSeconds` and `budget.windowStart`, so apply
+  `chart/crds/` on upgrade as usual.
+
+### Security
+
+- **BREAKING.** **The manager's chart Role grants no verb on `serviceaccounts`.** The grant
+  was unused — no reconciler calls, watches or lists the type — and
+  contradicted `docs/concepts.md`'s and `.claude/rules/wiring.md`'s existing
+  claim that the manager holds no such RBAC. Nothing to migrate: removing an
+  unused grant changes no existing behaviour.
+
+### Upgrade
+
+1. The new coordinator limits and `turnLimit` are new CRD fields. Apply the CRDs:
+
+   ```sh
+   kubectl apply -f chart/crds/
+   ```
+
+   ```powershell
+   kubectl apply -f chart/crds/
+   ```
+
+## [26.0.0] — 2026-11-28
+
+Images: manager 0.67.0, workspace-sync 0.1.0 (new), runtime-claude 0.14.0,
+runtime-claude-cli 0.1.2, runtime-ollama 0.3.0, runtime-copilot 0.3.0,
+runtime-pi 0.3.0. Every other image is unchanged.
+
+### Added
+
+- **An agent can run from more than one repository.** `repositories[]` on
+  `AgentProfile` and `AgentCapability`, each entry `{name, url, ref, auth,
+  keepGit}`. A capability's list REPLACES the profile's, never merges. One
+  repository clones to `/workspace`, two or more each clone to
+  `/workspace/<name>/`. `agentFile: {repo, path}` names the agent
+  definition's location, exclusive with `agent`. `workingDir` picks which
+  repository the agent starts in, valid only with two or more resolved.
+  `prompt`/`replyPrompt` take an optional `<repo>:<path>` qualifier. A
+  dangling `agentFile.repo` or `workingDir` fails `Ready` on the `Pipeline`
+  or `Coordinator` naming it, before any pod is built.
+- **A new component, `platform/workspace-sync`** (`agentops-workspace-sync`),
+  clones every repository in an init container before the runtime starts. It
+  is the only holder of a repository's git credential — `REPO_CRED_<n>`,
+  `valueFrom` on that container alone, never the agent container or a
+  sidecar. A completed clone is left untouched on a pod restart, whatever
+  `keepGit` says, so an agent's uncommitted edits survive it. `keepGit:
+  false` clones at depth 1 and removes `.git`.
+
+### Changed
+
+- **BREAKING. The workspace moves from `/data/workspace` to `/workspace`.**
+  Every runtime stops cloning. `REPO_URL`, `REPO_REF` and `GIT_*` leave the
+  runtime contract, replaced by `WORKSPACE` (always) and `START_DIR` (when
+  `workingDir` resolves). The work unit carries `agentFile` as an absolute
+  path.
+
+### Deprecated
+
+- **`AgentProfile.spec.repository`**, kept as shorthand for a one-entry
+  `repositories` list carrying the name `default`. Both spellings on one
+  profile are refused.
+
+### Upgrade
+
+1. **Delete every `Conversation` before upgrading.** claude-code keys stored
+   transcripts by working directory, so every context stored under
+   `/data/workspace` is stranded by the move. No migration is provided.
+2. **Apply the CRDs before `helm upgrade`**: `kubectl apply -f chart/crds/`.
+   Helm never upgrades an existing CRD on its own.
+3. **Re-pin any `workingDir` or `agentFile.repo` value** against the
+   `repositories[]` list it now names. Move `repository` to `repositories`
+   at your own pace — the deprecated field keeps working.
+4. **A `persistence.workspace` claim already in use needs no resize or
+   move.** Only the path mounted from it inside the pod changes, and step 1
+   already cleared any checkout under the old one.
+5. **Rolling back** to the previous chart version needs the same first step
+   in reverse: delete every `Conversation` created under the new release,
+   since their transcripts sit under `/workspace`.
+
+## [25.0.0] — 2026-11-22
+
+Images: manager 0.66.0, console 0.46.0, channel-telegram 0.28.0.
+
+### Added
+
+- **A testing station in the delivery workflow.** Between implement and fix, a
+  session runs the unit, system and e2e tests, measures the coverage of the lines
+  the pull request adds against floors of 90, 70 and 50 percent, and has a
+  different model write what is missing. Behaviour that depends on the model is
+  tested against a real one. The fixing loop now also merges the base branch in.
+  Delivery tooling only: no chart value, image or CRD changes, and no upgrade step.
+
+### Changed
+
+- **The Home Assistant bundle's MCP server now defaults to streamable HTTP at
+  `/api/mcp`.** It was the legacy SSE transport at `/mcp_server/sse`, and a
+  POST there is refused with `405`, which is all the pi runtime (the default
+  runtime) can send. `ha-control` and every agent bound to `ha-api` lost all its
+  Home Assistant tools under pi, silently. `home-assistant.mcp.transport: sse`
+  keeps the old endpoint for a runtime that speaks it, and a `home-assistant.mcp.url`
+  you set is untouched. `home-assistant.mcp.transport: http` with no `url` used
+  to resolve to `/mcp`, which Home Assistant does not serve, and now resolves to
+  `/api/mcp`.
+- **BREAKING.** A conversation's `ID` is now its system identity, minted once
+  by the backend at `Create` and never reused. `Name` stays the readable
+  word-chain — the store key and the pod name — reusable once a prior life
+  under that name is deleted. Every internal reference moves to `ID`: the
+  workspace subpath, `CONVO_ID`, the runtime pod's
+  `agentops.dev/conversation-id` label, op ids and `causedBy.Parent`. The
+  signal and chat correlation key, formerly `ConversationID`/`conversationId`,
+  is renamed to `CorrelationID`/`correlationId` throughout the API types, the
+  CRD and both contract pages. The channel adapter wire field
+  `conversationId` is repurposed to carry the new system identity instead of
+  the correlation key — the correlation key moves to a new `correlationId`
+  field on the same operation. The channel adapter contract moves to wire
+  `contract=3`, and an adapter still declaring `contract=2` is refused `400`.
+
+### Fixed
+
+- **The console lost the parent-child relation between a Coordinator root and
+  its members.** A member's `causedBy.parent` is its parent's system ID now, and
+  the console's tree, scopes, breadcrumbs and Coordinator counts resolve it by
+  name, so every member sat at the top level beside its root. The console's API
+  names the parent by name again, and a member counts toward its root's
+  Coordinator.
+- **A Coordinator's `aops` tool calls were refused with "token does not match
+  the declared identity".** The chart's `aops` MCPConfig forwards `CONVO_ID` as
+  the caller's identity, which is now the conversation's system ID, and the
+  `/coordinate/*` handlers still looked the caller up by name. They now
+  resolve the caller by ID. The token is still derived from the name, and a
+  target a tool names stays a name.
+- **`runtime-claude` read a failed resume against an unreadable context store as
+  `continued`.** The vendor opens a new session and returns its id on the error
+  result, and that id was counted as a recovery, so the outage check never ran. A
+  failed turn now counts as recovered only when it says something, and the run
+  reports the outage. Takes effect with the next `runtime-claude` image.
+
+### Upgrade
+
+1. **Delete every `Conversation` before upgrading.** The old CRD has no
+   `correlationId` field, and `kubectl apply` would prune it from any object
+   still carrying the renamed one.
+2. **Apply the CRDs before running `helm upgrade`**:
+   `kubectl apply -f chart/crds/`. Helm never upgrades an existing CRD on its
+   own.
+3. **Rolling back** to the previous chart version needs the same step in
+   reverse: delete every `Conversation` again first, since the old CRD would
+   otherwise prune `spec.correlationId` from each one.
+
+## [24.0.0] — 2026-11-22
+
+Images: manager 0.66.0, console 0.46.0, runtime-pi 0.2.0, runtime-ollama 0.2.0. Every other image is unchanged.
+
+### Added
+
+- **`maxActiveMembers` (`MAX_ACTIVE_MEMBERS`, default `5`) bounds Coordinator
+  members on their own pool**, separate from `maxActiveConversations`. A
+  member is a conversation an `invoke` created, `spec.causedBy` set.
+- **Model limits as chart values.** `contextWindow` and `maxOutputTokens`, on
+  the `pi` and `ollama` bundles and in `global.agentops.runtimeDefaults`, the
+  bundle's own value winning. `pi` writes them into its `models.json` entry
+  (it assumed 128000 and 16384 otherwise). The bundle defines them, 400000 and
+  128000, for its default model. `ollama` takes `contextWindow` as the new name
+  of `numCtx` and sends `maxOutputTokens` as `num_predict`. `claude`,
+  `claude-cli` and `copilot` have no setting and refuse the value on their own
+  bundle. `0` leaves a runtime's own behaviour.
+- **`global.agentops.platformNodeSelector` places every platform pod.** The
+  manager, NATS, the Telegram gateway and every MCP server take it as their
+  `nodeSelector`, and a component's own `nodeSelector` replaces it for that
+  component. The default is empty, so nothing about an install changes until it
+  is set. Adapters, signals and the console are not covered, because the
+  manager builds their pods from their own resources.
+
+### Changed
+
+- **BREAKING (capacity): runtime-pod capacity is now two independent pools.**
+  `maxActiveConversations` keeps its default of `5` and now counts
+  conversations only. Coordinator members draw from the new
+  `maxActiveMembers` pool instead, so total simultaneous pods can reach 10
+  where it was 5. Admission, FIFO ordering, idle eviction and the
+  freed-slot pickup all run per pool — a full pool never blocks the other.
+  The `agentops_runtime_slots_in_use` and `agentops_runtime_slots_max`
+  gauges gain a `pool` label (`conversations`, `members`), and the old
+  unlabelled series are retired in this same change.
 
 - **The command bus delivers with plain JetStream and a sequential convoy.**
   A message is stored once and its task is a record. Order per key comes from
@@ -32,6 +385,32 @@ for the source and the reference material beside this file.
 
 ### Fixed
 
+- A turn that stops on `length` with no text now fails the run naming the token
+  counts, on `pi` and `ollama`, instead of "no answer".
+- `pi` reports `tokensIn` as the contract defines it, cache parts included, so
+  the console's "Fresh" column is no longer negative, and reports each tool
+  call's `resultBytes`, so "Result size" is filled.
+- **A closed conversation no longer serves work, so it stays closed.** A runtime
+  pod still polling when `/close` landed, with an input queued before it, was
+  handed that input, and dispatching it wrote `Working` over `Closed`. Closed is
+  sticky until a reopen, so the conversation never read Closed again and its pod
+  ran on until its idle timeout. The work endpoint now answers nothing for a
+  closed conversation.
+- **A command bus that cannot accept messages no longer stops conversations
+  from starting.** A reconcile posted to the chat channels (topics, the thread
+  entries, member results) before it created the agent's pod, all on one
+  deadline. With the bus stuck, the first post used the whole deadline, the
+  pod was never created, and every slot stayed free while conversations waited
+  (#527). The chat steps now share a short budget (ten seconds) and starting
+  the agent comes after them within the rest of the reconcile.
+- **Reading a conversation's runs no longer creates a NATS consumer per
+  call.** Each read, trim and cascade listed the runs bucket's keys, which made
+  the server create and delete a consumer. During a disturbance a quarter of
+  those never delivered, so a reconcile almost never completed, and the dead
+  consumers piled up (637 on one stream). The runs are now served from a
+  watch-fed mirror, like the conversation records. The orphan sweep also
+  trims a conversation holding more than its ten runs back to ten, which clears
+  what failed trims left behind.
 - **The manager's watch on the state store backs off instead of retrying every
   second.** A mirror whose watch could not be opened retried once a second,
   per bucket and per replica, and every attempt that timed out could leave a
@@ -40,6 +419,23 @@ for the source and the reference material beside this file.
   list reads timing out. The pause now doubles on each failure up to 30
   seconds and starts over once a watch has delivered. The same applies to the
   command bus's queue mirror.
+- **One stuck call no longer stops every conversation from starting or
+  closing.** The conversation controller reconciled one conversation at a time
+  with no time limit, so a single call that never answered held the only
+  worker and everything behind it waited, with free capacity (#527). It now runs
+  four workers, each reconcile has a two-minute deadline that turns a hang into
+  a retried error, and the active-conversation cap is decided and claimed in
+  one guarded step so parallel workers cannot exceed it.
+
+### Upgrade
+
+- **To hold today's total pod count, lower `maxActiveConversations` and
+  `maxActiveMembers` between them.** Each has a minimum of `1`. Size node
+  resources for the sum of both, not for `maxActiveConversations` alone.
+- **A Prometheus rule or dashboard reading `agentops_runtime_slots_in_use`
+  or `agentops_runtime_slots_max` with no `pool` label stops matching.** Add
+  `pool="conversations"` to keep today's reading, or sum both pools to
+  recover the old combined figure.
 
 ## [23.0.0] — 2026-11-21
 
@@ -288,777 +684,15 @@ still carries `resource-policy: keep`.
 promised context it no longer has fails its run rather than answering
 fresh, same as any other `promised-and-lost` case.
 
-## [19.0.1] — 2026-11-14
-
-A security patch. Six images are rebuilt on current base images, with no
-source change, so every published image passes the weekly vulnerability scan
-again.
-
-- `context-sync` 0.2.6, `egress-proxy` 0.2.7, `gateway-telegram` 0.7.1,
-  `mcp-pulse` 0.1.1, `runtime-claude-cli` 0.1.1, `runtime-ollama` 0.1.4.
-- Bundles `telegram` 0.6.1 and `pulse` 0.2.2, each shipping its rebuilt
-  image, above.
-
-### Security
-
-- Go standard library CVE-2026-111943 (`crypto/x509`), fixed by building
-  with Go 1.27.4. Affected `context-sync`, `egress-proxy`,
-  `gateway-telegram` and `mcp-pulse`.
-- Debian `apt` CVE-2026-109518, fixed in apt 2.6.2. Affected
-  `egress-proxy`, `runtime-claude-cli` and `runtime-ollama`.
-- Debian `libssl3` CVE-2026-84782, fixed in 3.0.22-1~deb12u2. Affected
-  `runtime-claude-cli` and `runtime-ollama`.
-
-### Fixed
-
-- The weekly image scan picked a component's newest tag by version sort,
-  which ranks a pre-release tag above its release. It judged
-  `manager` 0.62.0-state-store.1, an image no chart ships, and failed on a
-  finding `manager` 0.62.0 does not have. It now scans release tags only.
-
-No values or CRDs change. Upgrade with `helm upgrade` as usual.
-
-## [19.0.0] — 2026-11-14
-
-**BREAKING.** The default state backend is now `nats`, the manager accepts
-work through a durable command bus, and channel adapters read, acknowledge,
-then report each op. Read [Upgrade](#upgrade-1) before upgrading.
-
-- `manager` 0.62.0, `console` 0.41.0, `channel-telegram` 0.27.0,
-  `housekeeping` 0.3.0, `mcp-aops` 0.2.0, `runtime-claude` 0.13.0,
-  `runtime-copilot` 0.2.2.
-- `signal-alertmanager` 0.9.0, `signal-cron` 0.3.0, `signal-ha` 0.5.0,
-  `signal-k8s-events` 0.6.0, `signal-pulse` 0.3.0, `signal-telegram` 0.7.0,
-  each sending a `signalId`.
-- Bundles `prometheus` 0.2.3, `pulse` 0.2.1, `home-assistant` 0.2.3,
-  `kubernetes` 0.4.2 and `telegram` 0.6.0, each shipping the adapters it
-  embeds, above.
-
-### Added
-
-- A new values key, `stateStore.backend`, selecting where the manager keeps
-  conversation state. Exactly one backend may be selected, and the render
-  refuses an unknown value. The key covers `Signal`s and each source's
-  cooldown window and receipt counters as well as conversations.
-- A new `nats` state backend, a clustered JetStream KV and Object Store the
-  chart runs as its own three-server bundle. It passes the same conformance
-  suite and bench as `kube`.
-- **BREAKING: the default backend is now `nats`, not `kube`.** State lives on
-  the bundle's own clustered volumes, not the Kubernetes API —
-  `kubectl get conv` and `kubectl get sig` no longer show anything live on a
-  fresh install. Pin the old behaviour with `stateStore.backend: kube`.
-- **BREAKING: a default install now runs three more pods and three more
-  volumes**, for the `nats` bundle.
-- Retention behaves the same on both backends. Deleting a conversation now
-  also releases the bodies of its queued inputs, deleting a source clears its
-  receipt counters as well as its cooldown window, and under `nats` a
-  conversation's runs are removed with it and a periodic sweep catches what a
-  crash left behind. A conversation keeps its newest ten runs either way.
-- The state streams write a keep-alive, and the console drops a stream that
-  stays silent and relists, so a manager that dies without closing its socket
-  no longer freezes the console's view.
-- The manager waits for the state server to accept its buckets instead of
-  exiting while the cluster forms its quorum.
-- An upgrade from `kube` imports every conversation with its runs and queued inputs,
-  every signal, cooldown window, receipt counter and adapter state into `nats` on the manager's first start, before it
-  reports ready, and leaves the custom resources in place.
-- A new NetworkPolicy admits the state server's client port from the manager
-  alone, and its peer port from its own pods alone, where network
-  restriction is enabled.
-- A new chart-managed credential, the Secret `agentops-nats-credentials`,
-  resolved explicit value, then existing Secret, then generation on install
-  only — the same order as `adapterAuth`/`controlPlaneAuth`.
-- A new `Signal` CRD and a publish/consume split on `POST /signal/inbound`.
-  The endpoint validates, stores one `Signal` per admitted message and
-  acknowledges. A separate consumer pool on the leader then claims it, spends
-  cooldown, applies capacity and routes it, so a leader change or a crash
-  loses and duplicates nothing. Each `Signal` records a per-claimant routing
-  workflow and a roll-up phase.
-- An optional per-message `signalId` on a normalized signal. A re-send with
-  the same `signalId` is stored once. Every shipped signal adapter now sends
-  one.
-- Six chart values bound the queue: `signalConsumerConcurrency`,
-  `signalRetryDeadline`, `maxSignalsPerSource`, `signalTtlRouted`,
-  `signalTtlDropped` and `signalTtlFailed`.
-- The console's read-only signals view, with the per-claimant routing detail,
-  reached from the Configuration pages.
-- Input origin `manager`, for an input the manager appends under a rule of its
-  own. Today only the corrective input, named `move-per-turn`. The console
-  attributes it to the manager.
-- `status.inflight.moved` on a Conversation, written by the manager's own
-  verb handlers and read when a run completes.
-- A new `/state/*` HTTP surface: `GET /state/conversations`,
-  `GET /state/conversations/{name}`, `GET /state/conversations/stream`,
-  `GET /state/signals` and `GET /state/signals/stream`. The one door onto
-  Conversations and Signals for a reader that is not a reconciler.
-- A new CRD field, `spec.stateAccess` (default `false`), on `ChannelAdapter`
-  and `SignalAdapter`. Grants that adapter's own derived token the state
-  read surface above. Silence grants nothing.
-- A new values key, `stateReadAuth.{secretName, existingSecret, token}`, the
-  credential guarding `/state/*` for a caller that is not an adapter —
-  today, housekeeping. Generated the same way as `adapterAuth` and
-  `controlPlaneAuth`, and refused at render if it equals either.
-- A new command bus, `platform/manager/internal/commandbus/`, independent of
-  the state store: accepts work durably, runs it later on any replica, and
-  records what became of it. Two backends, `nats` and `memory`, pass one
-  conformance suite and bench.
-- A new `commandBus.backend` values key (default `nats`). By default the
-  bus shares the state store's NATS server and credential, so nothing is
-  added or configured. `commandBus.nats.enabled: true` renders a dedicated
-  three-server bundle (`commandBus.nats.*`) and `commandBus.nats.url` points
-  at an external one, each independent of `stateStore.backend`. `memory` is for
-  tests and local development, refused above one manager replica.
-- A new read-only surface: `GET /state/tasks` (per-queue statistics),
-  `GET /state/tasks/{id}`, `GET /state/tasks/stream` and
-  `GET /state/dead-letters`, on the existing `/state/*` token scheme.
-- Every channel adapter now takes an outbound op in three steps: a read that
-  changes nothing, an acknowledgement that hands it over, and a report. See
-  the breaking change below. The channel operations endpoints are
-  `GET /channel/ops`, `POST /channel/ops/{id}/ack` and
-  `POST /channel/ops/{id}/done`, and any manager replica answers each. They
-  used to proxy to the leader.
-- A new endpoint, `GET /channel/ops/stream`, for receipt-only adapters (the
-  console): the ops pushed over one server-sent-events connection in queue
-  order. It only reads. After a reconnect it pushes again exactly what was
-  never acknowledged, with no cursor. The console consumes it, so a dropped
-  connection or a rollout no longer leaves it stale until a refresh.
-- Two chart values for the channel delivery contract:
-  `commandBus.channelReceiptAdapters` (default `[console]`) and
-  `commandBus.deliveryTtl.{stable,ephemeral,topic,deleteConversation}`
-  (default 10m, 2m, 5m and 5m). They render `CHANNEL_RECEIPT_ADAPTERS` and
-  `CHANNEL_DELIVERY_TTL_*`.
-
-### Changed
-
-- A finished `Signal` now expires through the state store: the write that makes
-  its phase terminal stamps an expiry (under `kube`, the same expiry annotation
-  a conversation carries), and the store's sweep removes it. This replaces the
-  consumer's conditional delete and requeue. The TTL values are unchanged.
-- Deleting a `SignalSource` now releases its `Signal`s and cooldown window
-  through the manager instead of relying on the owner-reference cascade. The
-  outcome is the same, except that a source deleted and recreated under one
-  name may still lose its new incarnation's signals and window to a narrow
-  race, pending the departed-identity release tracked as task 6.9.
-- A source's `receivedTotal` and `lastReceived` counters are now written
-  through the state store too, so no manager state is left outside it. Under
-  `kube` the fields and their values are unchanged.
-- An adapter's own cursor (`/channel/state`, `/signal/state`) is now written
-  through the state store too. Under `kube` it is the same
-  `agentops.dev/adapter-state-<key>` annotation, byte-identical, so an
-  adapter upgraded across this change reads back what it wrote before.
-- The housekeeping job now lists conversations through the manager's
-  `/state/*` surface, never the Kubernetes API, and **holds no RBAC at all**.
-  It needs `MANAGER_URL` and `STATE_READ_TOKEN` reachable, both now
-  projected by the chart automatically. A release with
-  `global.agentops.networkPolicy.enabled: true` must admit it on the
-  manager's NetworkPolicy, which this chart version does unconditionally —
-  no values change needed.
-- The console now reads Conversations and Signals through the same surface
-  instead of a Kubernetes watch. Its `ChannelAdapter` now declares
-  `spec.stateAccess: true`, so its derived adapter token opens `/state/*`
-  (not the `stateReadAuth` credential housekeeping uses). Its Role no longer
-  grants either kind.
-- A re-sent `signalId` whose earlier signal has expired but is not yet swept
-  (up to the sweep period, 30 seconds) is now stored, not acknowledged as a
-  duplicate and dropped.
-- The per-source cooldown cache no longer keeps a source whose window could not
-  be read, so the next signal reads it again instead of running on an empty
-  window.
-- The manager now reaches `Conversation`, `ConversationInput` and `Signal` through a state
-  store contract. There is **no upgrade step and no CRD change**. The objects
-  are byte-identical and `kubectl get conv` is unchanged.
-- Behaviour under `kube`: the manager's read of a single conversation now goes
-  to the Kubernetes API server instead of its informer cache, so a write's
-  compare-and-swap never races a stale copy. Listings stay cached. Expect more
-  API server reads.
-- A closed or evicted conversation's pod and ConfigMap are now deleted by the
-  manager explicitly. The owner reference remains, but nothing depends on
-  garbage collection.
-- The signal adapter specification moves to **2.3.0**. The `200` response is
-  now `{"queued": n}`: the `conversations` field is withdrawn, and no routing
-  outcome appears on it (`API-2` is replaced). A `5xx` asks for a re-send
-  (`API-3`). No shipped adapter read the withdrawn field, so none stops
-  conforming.
-- The signal adapter specification moves again to **2.3.1**, wording only:
-  `API-7` says the manager's per-phase TTL expires a terminal `Signal`, where
-  it said the TTL deletes it. Behaviour is unchanged.
-- The signal adapter specification moves again to **2.4.0**.
-  `POST /signal/inbound` now accepts, then processes: the success status
-  moves from `200` to `202`, and gains `invocationId` and `taskIds`, one per
-  admitted signal (`API-2`, `API-3` replaced). `queued` now means accepted,
-  not stored. No shipped adapter checks for exactly `200`, so none stops
-  conforming, and every shipped adapter's claimed version moves to `2.4.0`
-  in this same change.
-- A machine signal arriving at a full conversation backlog now waits as
-  `Pending` and routes when it drains. A chat message is still declined at
-  once and told on its surface.
-- An addressed conversation adopts the `initiationId` as its
-  `conversationId`, like every other claimant.
-- A Coordinator root's turn must end in a move: `invoke`, `escalate`, `close`
-  or an answer to a person. A succeeded root run that made none of them and
-  answered no person is handed back once as an input, then escalated on the
-  second consecutive miss. The manager only refuses an undecided turn and
-  never picks the move. See [concepts](concepts.md#every-root-turn-ends-in-a-move).
-- A Coordinator root's work unit is framed as coordination, without the
-  checkout and role-file framing a repository agent gets. The profile's
-  `systemPrompt` is appended as before.
-- `runtime-claude` offers the model only the built-ins its allowlist grants.
-  A route granting none sees none. Per-call enforcement is unchanged.
-- The `aops` tool descriptions say which tools are moves and which are reads.
-- A cascading close closes descendants before the ancestor.
-- **BREAKING (semantic): `close`, `exit`, `reopen`, `delete`, `reset-context`
-  and `escalate` now mean accepted, not performed.** `POST
-  /channel/conversations/{name}/reset-context` moves from `200` to `202`.
-  Every other converted endpoint keeps its existing status and gains
-  `invocationId`/`taskIds` in its body. A caller that needs the outcome
-  reads `/state/tasks/{id}`.
-- `delete` now cascades deepest-first as one task per conversation, instead
-  of one request walking the whole subtree inline.
-- A reopen naming a conversation with a missing profile, and a
-  `/coordinate/close` outside its caller's widened bound, used to answer
-  `409`/`403` immediately. Both now accept and the task dies with
-  `precondition_failed` or `forbidden`.
-- **BREAKING (channel adapters): a channel adapter reads, acknowledges, then
-  reports.** `GET /channel/ops` no longer takes the op. `POST
-  /channel/ops/{id}/ack` hands it over, after which the manager never sends it
-  again and a delivery TTL starts. `POST /channel/ops/{id}/done` reports done,
-  or failed with an `error`. An op with no report by its TTL is failed by the
-  manager, and a failure is final. The `reclaimAfterSeconds` field and the
-  claim window are removed. The channel adapter specification moves to 2.0.0.
-- A channel op's failure is final, not retried by the manager. What is still
-  owed is derived again from the conversation after a cool-off.
-- Every command-bus queue is an append-only log. A message that succeeded is
-  removed, and one never consumed is kept 7 days. Dead letters are kept in a
-  log of their own (7 days, 10000 records).
-- `status.threads[].claim` is no longer written. The command bus's own
-  dedup makes the reconciler-level dispatch claim unnecessary. A value a
-  pre-upgrade record still carries is ignored, never trusted.
-- `POST /signal/inbound` now accepts, then processes, like every other
-  converted endpoint. It validates, applies the source's
-  `attributeFilters`, durably enqueues one `ingest-signal` task per
-  admitted signal on its own queue, `in.signal`, and replies `202`. The
-  `in.signal` consumer then answers an in-place chat command, or creates
-  the `Signal`, with the bus's bounded retry and dead-letter record. No
-  adapter needs to change.
-
-### Fixed
-
-- A change the state feed reported could be skipped for good on a three-server
-  state store, because a follower that had not applied a write yet could
-  answer the read of its record. Reads now go to the stream leader.
-- The manager's liveness probe no longer kills it while a slow state server
-  elects a leader. The pod now has a startup probe of up to five minutes.
-- A non-leader replica that cannot reach the leader keeps the request body for
-  its own handler.
-- A chat message whose conversation cannot be read is refused for retry
-  instead of dropped.
-- The console waits out a refused connection to the manager for a few seconds
-  instead of failing the call, so a message or a close typed while the manager
-  rolls is no longer lost.
-- A state-store feed opened without a resume point no longer skips what is
-  written after the server resets its consumer. The reconciler could miss new
-  conversations for good, leaving them with no status and no pod.
-- The manager's start-up against a state server that is still forming its
-  cluster no longer spends the whole two-minute wait on one request the server
-  never answers. Each attempt is bounded and retried.
-- A changed `nats.replicas` leaves the existing buckets as they are and logs
-  the difference. It no longer re-replicates a live bucket.
-
-### Upgrade
-
-**BREAKING: the default state backend changes to `nats`.** Helm never
-upgrades an existing CRD, so apply the new and changed ones with the chart
-before `helm upgrade`:
-
-```sh
-kubectl apply -f chart/crds/
-```
-
-```powershell
-kubectl apply -f chart/crds/
-```
-
-This adds the `Signal` CRD, one Conversation field and one enum value.
-Adapter and manager upgrade in either order: an older manager ignores
-`signalId`. An adapter that reads `conversations` from the response, if you
-wrote one, must stop.
-
-An upgrade that can read the cluster and finds no `agentops-nats-credentials`
-Secret and no explicit value fails the render. The error names the Secret and `nats.auth.existingSecret`.
-
-The new manager starts and finds the empty `nats` buckets and the `kube`
-records. The replica that wins the leader lease imports them and reports
-ready once the import finishes.
-
-Verify through the console or `/state/conversations` before trusting it.
-Then delete the old custom resources yourself — the import never does:
-
-```sh
-kubectl -n agent-ops delete conversations,conversationinputs,signals --all
-```
-
-```powershell
-kubectl -n agent-ops delete conversations,conversationinputs,signals --all
-```
-
-**Pin the old behaviour instead** with `stateStore.backend: kube` if you rely
-on reading conversations through the Kubernetes API.
-
-**Rollback loses what `nats` received after the upgrade.** Setting
-`stateStore.backend` back to `kube` and upgrading again does not copy
-anything written to `nats` since the first upgrade — every conversation
-opened or continued after it is lost. Snapshot (`nats stream snapshot`)
-first if that matters.
-
-**BREAKING: `close`, `exit`, `reopen`, `delete`, `reset-context` and
-`escalate` now mean accepted, not performed.** A caller that read a `200`
-or a `202` body as confirmation the work finished must instead read
-`/state/tasks/{id}` for the outcome, using the `taskIds` the same response
-now also carries.
-
-**BREAKING: upgrade every channel adapter image together with the manager.** The wire contract of `/channel/ops` changed. An adapter that never calls the acknowledgement is offered the same op forever and delivers nothing.
-
-The shipped `channels/telegram` and the console move with this release. A hand-built adapter follows the [channel adapter specification](contracts/channel-adapter.md), 2.0.0.
-
-With the state store on `nats` (the default), the command bus shares its three-server bundle and credential, adding nothing to render. With the `kube` store it renders its own three-server bundle, three more pods and volumes.
-
-Pin `commandBus.backend: memory` on a single manager replica to avoid them, at the cost of losing every accepted task across a restart.
-
-**Rollback** is the same shape as the state store's own: set
-`commandBus.backend: memory` on one replica, or roll back the chart.
-Accepted but unprocessed tasks are lost either way.
-
-The queue log starts empty on first install. Work owed at the moment of
-upgrade is re-derived by the reconciler, exactly as after any restart
-today.
-
-An install that ran a pre-release build of the command bus holds KV buckets
-named `tasks`, `ids` and `dead` (under the bus's scope prefix) on its NATS
-server. The release reads none of them, and they may be deleted. Its streams are
-`cmdbus_log` and `cmdbus_dead`.
-
-## [18.0.1] — 2026-10-25
-
-### Fixed
-
-- `adapterAuth`/`controlPlaneAuth`'s generated Secrets could only ever mint
-  on a fresh `helm install`. An existing install adopting 18.0.0's new
-  `controlPlaneAuth` token had no automatic path to it — the first upgrade
-  that needed the Secret rendered nothing, leaving the manager pod stuck on
-  `CreateContainerConfigError`. A render with real cluster access (a real
-  `helm upgrade`, never `helm template`) now generates or adopts it on an
-  upgrade too, via a new `agentops.clusterConnected` helper that probes
-  `kube-system` rather than trusting `.Release.IsInstall` alone. A
-  cluster-less renderer (`helm template`, CI, a GitOps repo-server) still
-  renders neither Secret, unchanged.
-
-## [18.0.0] — 2026-10-25
-
-- `manager` 0.61.0, `console` 0.40.0, `runtime-claude` 0.12.0,
-  `runtime-claude-cli` 0.1.0 (new), `runtime-copilot` 0.2.1,
-  `runtime-ollama` 0.1.3.
-- `signal-alertmanager` 0.8.1, `signal-pulse` 0.2.0, `signal-ha` 0.4.3,
-  `signal-k8s-events` 0.5.1, `signal-cron` 0.2.2, `signal-telegram` 0.6.7,
-  `channel-telegram` 0.26.2.
-- Bundles `prometheus` 0.2.2, `pulse` 0.2.0, `home-assistant` 0.2.2,
-  `kubernetes` 0.4.1, `telegram` 0.5.2 — each ships the signal adapter it
-  embeds, above. `claude-cli` 0.1.0 joins `claude`/`ollama`/`copilot` as a
-  fourth optional runtime bundle.
-
-### Added
-
-- The adopter site carries a spec page per CRD under `/crds/<kind>/` — hand
-  prose around a generated example instance and field table, with a CRDs
-  sidebar group. The Introduction presents the model as a domain-model
-  diagram, every kind on it linking its spec page. Sidebar groups are
-  collapsible, the current page's group open.
-- A published page for the reference runtime at `/runtimes/claude/`, first
-  in the Runtimes sidebar group — the SDK bundle a fresh install runs on,
-  beside the `claude-cli` compatibility bundle's page. The Integrations and
-  Runtimes sidebar entries carry their marks.
-- A normalized signal may carry an optional `severity` field — one of
-  `critical`, `error`, `warning`, `info`. `POST /signal/inbound` validates
-  it and refuses an unknown value with a `400` naming the four accepted
-  values. Absent severity behaves exactly as before this field existed —
-  not breaking for any adapter or manifest that sends none. No shipped
-  adapter populates it yet.
-- A new `/control-plane/*` HTTP surface on the manager, guarded by its own
-  `controlPlaneAuth` token, for operational configuration going forward. It
-  ships with one disposable placeholder CRD, `ControlPlaneProbe`, proving the
-  surface end to end — see [contracts](contracts.md#the-control-plane-contract)
-  and [concepts](concepts.md#controlplaneprobe).
-- `SignalAdapter`/`ChannelAdapter` workloads carry `app.kubernetes.io/instance`
-  (the CR name), on top of the unchanged `app.kubernetes.io/name`. Every
-  instance of a given adapter kind used to render the same
-  `app.kubernetes.io/name` with no instance label, so label-grouping tooling
-  — a Cilium Hubble service map, Grafana, `kubectl get pods -l` — could not
-  tell `cron` apart from `alertmanager`, or the console's own adapter from
-  `telegram`.
-- The [signal adapter specification](contracts/signal-adapter.md) moves to
-  2.2.0. It names the post-emit refractory window as the one carve-out from
-  its no-dedup rule (`ADP-8`), and lists `signals/pulse` beside the other
-  five shipped adapters. Additive — no adapter needs to change to stay
-  conformant.
-- `chart/charts/claude-cli/`, a new optional bundle (off by default, like
-  `ollama`/`copilot`) running today's spawn-per-unit `claude` CLI — see
-  [runtimes/claude-cli](runtimes/claude-cli.md).
-
-### Changed
-
-**BREAKING: `runtime-claude` (the chart's default-eligible runtime) now
-drives `@anthropic-ai/claude-agent-sdk` in-process instead of spawning the
-`claude` CLI.** Its image no longer carries the CLI binary.
-
-It holds one vendor session open across a pod's work units. It re-opens
-that session only when the session-affecting configuration changes —
-system prompt, MCP servers, `maxTurns`, cwd, or agent. See
-[the runtime contract](contracts/runtime.md).
-
-#### Upgrade
-
-An adopter who needs to keep running the CLI-spawning behavior must, in
-order:
-
-1. Enable the new bundle: `claude-cli.enabled=true`.
-2. Point every Pipeline or Coordinator that should keep running CLI-driven
-   `claude-code` at `runtimeRef: claude-cli`.
-3. Decide which bundle holds `default: true` for routes naming no
-   `runtimeRef` — the render fails unless exactly one does.
-
-Conversations in flight keep their handle regardless of which component
-serves them. Both resume from `runtimeContextId`.
-
-**BREAKING: the Pulse signal adapter's default `initiationId` now folds in
-the alert's start time, not just its Pulse-assigned id.** A `SignalSource`
-served by `signal-pulse` gains `spec.config.correlationStrategy`, `"id"` or
-`"id+startTime"`.
-
-Pulse can reuse an alert id for what it calls a new occurrence. The new
-default, `"id+startTime"`, opens a fresh conversation for that re-fire
-instead of continuing an old one.
-
-### Removed
-
-- `docs/cr-reference.md` — the per-kind spec pages under `/crds/` replaced
-  it. Every in-repo pointer moved with it.
-- `docs/claude.md` — the published page at `/runtimes/claude/` replaced it.
-  Every in-repo pointer moved with it.
-- The landing page's animated presentation and its `ao-presentation` theme
-  component. The "How it works" tab shows the generated readme-flow picture
-  the README already carries.
-
-### Fixed
-
-- Every agent runtime (`claude`, `ollama`, `copilot`) now reports continuity
-  truthfully — `continued` only when a context was actually resumed, never
-  on a failed resume. A false `continued` claim used to record a recovery
-  on the storage breaker that never happened.
-- The `copilot` runtime now extracts `<brief>` from the agent's output, so
-  `status.brief` updates instead of the block rendering in chat as a named
-  section.
-- The `ollama` runtime now sends MCP auth headers on HTTP MCP servers —
-  dropped before, so an authenticated server (including `aops`) failed.
-- The Telegram channel adapter's in-process retry budget is now per
-  operation, not per transport call, so a chunked or multi-call send can no
-  longer exceed the manager's reclaim window and double-post.
-- A console send carrying no thread id is now visible on the channel's
-  general feed, instead of completing as success with nothing to show for
-  it.
-- **`signal-pulse`: a rotated signing secret now heals the registered
-  webhook on its own.** Before, every delivery after a rotation was refused
-  `401` until the webhook was re-registered by hand.
-- `signal-pulse`: the `404` for an unmatched source now names the source.
-- `signal-alertmanager` and `signal-k8s-events`: a degraded registration now
-  points at `spec.serviceAccountName`, not a field the CRD no longer has.
-- `signal-alertmanager`: a malformed `register:` block now degrades to a
-  manual-registration message naming the parse problem. It used to fail
-  silently.
-- `signal-k8s-events`: a relist pass that hits its batch cap now reports the
-  clip on the source's Ready condition. It used to skip the remaining events
-  without a trace.
-- `signal-k8s-events`: a suppression rule shadowed by an earlier one now
-  surfaces as a warning on the source's Ready condition.
-- `signal-k8s-events`: a mute window now reports its close even when the
-  lane has gone quiet, with a count of zero.
-- **`signal-k8s-events`: an unreadable object cache now fails OPEN.** A pod
-  whose health cannot be read at the close — the cache has not synced, or its
-  pod reads are denied — is emitted, marked unverified in its payload. It
-  used to be dropped unless it was still recurring.
-- **`signal-ha`: an unreadable system log now fails OPEN.** A record still
-  failing when the log becomes unreadable is emitted, where it used to be
-  dropped as churn. Expect MORE signals during a Home Assistant outage, not
-  fewer — that is the specification's fail-open rule working.
-
-### Security
-
-- **`signal-pulse`: a configured `signingSecret` is now enforced on every
-  delivery, whether or not the adapter registered the webhook itself.** A
-  source whose `baseUrl`/`webhookUrl` was absent, incomplete or invalid used
-  to accept unsigned posts. A hand-registered Pulse presenting the same
-  secret now verifies exactly as an adapter-registered one does.
-
-### Upgrade
-
-To keep the previous, id-alone behavior, set `correlationStrategy: id` on
-each `SignalSource` served by `signal-pulse`. The chart value is
-`signal.defaultSource.correlationStrategy` in the `pulse` bundle.
-
-Helm never upgrades an existing CRD. Run
-`kubectl apply -f chart/crds/` before `helm upgrade` to pick up the new
-`ControlPlaneProbe` CRD, or the `/control-plane/*` surface's handlers fail
-against a kind the cluster does not have.
-
-## [17.0.0] — 2026-10-18
-
-- `manager` 0.60.0, `console` 0.39.1.
-- `signal-alertmanager` 0.8.0, `signal-pulse` 0.1.1, `signal-ha` 0.4.2,
-  `signal-k8s-events` 0.5.0, `signal-cron` 0.2.1, `signal-telegram` 0.6.6,
-  `channel-telegram` 0.26.1.
-- Bundles `prometheus` 0.2.1, `pulse` 0.1.1, `home-assistant` 0.2.1,
-  `kubernetes` 0.4.0, `telegram` 0.5.1 — each ships the signal adapter it
-  embeds, above.
-
-### Changed
-
-**BREAKING: a signal names its own correlation id now, instead of the
-manager computing one from labels.** Every `POST /signal/inbound` signal
-carries `initiationId`, replacing `fingerprint`. The manager routes a
-recurrence by comparing it against an open conversation's `conversationId`
-— pure equality, never a derived grouping key.
-
-- `SignalSource.spec.grouping` (`signatureLabels`, `windowDays`,
-  `cooldownHours`) is GONE. The one surviving knob is a top-level
-  `spec.cooldownHours` (default 6).
-- `Conversation.spec.signature` and the `agentops.dev/signature-hash` label
-  are GONE, replaced by `spec.conversationId` — the adopted `initiationId`,
-  opaque, written once at creation.
-- **Every shipped adapter mints or propagates its own id**: Alertmanager
-  uses the webhook's own `groupKey`, Pulse its alert id, Home Assistant
-  `<source>@<integration>`, Kubernetes Events `<source>@<namespace>/<workload>`
-  (dropping the event's reason and the pod name from the key), cron the
-  source's own job identity, `signal-telegram` a fresh mint per
-  general-surface message (deterministic from the update id, so a replay
-  converges), and the console a fresh mint per new task with verbatim
-  propagation on continuation. A thread reply's continuation travels
-  `channel-telegram`'s own path (`POST /channel/inbound`), correlated by the
-  binding's `conversationId` rather than a propagated `initiationId`.
-- `/channel/ops` and every outbound op now carry `conversationId` alongside
-  the thread it binds (additive, `docs/contracts/channel-adapter.md` 1.1.0).
-- A reopen is refused while another OPEN conversation already carries the
-  same `conversationId` for that pipeline, naming the successor.
-
-See [the signal adapter specification](contracts/signal-adapter.md) (now
-2.0.0) for the full shape.
-
-### Upgrade
-
-**Apply the CRDs before you upgrade** — `SignalSource.spec.grouping` and
-`Conversation.spec.signature` are removed fields, and Helm never upgrades an
-existing CRD:
-
-```sh
-kubectl apply -f chart/crds/
-```
-
-**A 1.x signal adapter posting `fingerprint` instead of `initiationId` gets
-a `4xx`, not a silent drop.** There is no synthesis and no fallback — update
-every custom adapter to mint or propagate `initiationId` before you upgrade
-a production install. A shipped bundle adapter already does this at 17.0.0.
-
-A `SignalSource.spec.grouping` value left in your own manifests is simply
-unread after the CRD upgrade — move any non-default `cooldownHours` you set
-under `grouping` to the new top-level field.
-
-## [16.0.0] — 2026-10-18
-
-- `signal-pulse` 0.1.0, `mcp-pulse` 0.1.0, bundle `pulse` 0.1.0.
-- `manager` 0.59.1, `console` 0.39.0, `runtime-claude` 0.11.0.
-- Bundles `kubernetes` 0.3.2, `prometheus` 0.2.0 and `home-assistant` 0.2.0
-  take the breaking `wiringEnabled` rename (see Changed).
-
-### Added
-
-- **The `pulse` bundle.** A webhook-receiving `SignalAdapter` for Pulse
-  (rcourtman/pulse — Proxmox VE/PBS/PMG, Docker/Podman, Kubernetes, TrueNAS),
-  a first-party `mcp-pulse` MCP server, and two AgentProfiles split by
-  privilege: `pulse-observer` only investigates, `pulse-operator` can
-  additionally record a Community-tier operator-state annotation
-  (maintenance window, criticality tag). See
-  [the integration page](integrations/pulse.md).
-  - The real wall between the two profiles is which pre-scoped Pulse API
-    token each route's `MCPConfig` carries, not the toolset — `mcp-pulse`
-    forwards whichever token the caller presented and decides no reach of
-    its own.
-  - The adapter self-registers its webhook against Pulse's own
-    `POST /api/notifications/webhooks`, reading the base URL and token from
-    the served `SignalSource`'s own `spec.config`/`spec.credentialsSecretRef`
-    — the `SignalAdapter` CRD carries no generic pod-env passthrough, so
-    that is the only delivery path that reaches the adapter's pod.
-- **The claude runtime reports cache writes.** `cacheCreationTokens` carries
-  through the work contract (`report.js` → `workreport.go` → the console),
-  and the Runs table splits usage into In / Cached / Written / Fresh / Out
-  instead of folding a cache write into In unexplained. A vendor reporting
-  no cache facts renders dashes, never zeros.
-
-### Changed
-
-**BREAKING: every bundle's wiring switch is now `<bundle>.wiringEnabled`,**
-not `<bundle>.pipelines.enabled`. `kubernetes`, `prometheus` and
-`home-assistant` all move. `pulse` is new this release and ships the new name.
-
-The old spelling named one of the two shapes a bundle's route can take — a
-`Pipeline`, under `global.agentops.wiringMode: pipelines` — even though the
-same flag also gates the `AgentCapability` objects `wiringMode: coordinator`
-renders instead. `wiringEnabled` says only WHETHER the bundle's own route(s)
-render. `wiringMode` still says AS WHAT.
-
-Per-route sub-flags are unaffected: `pulse.pipelines.observer.enabled` and
-`pulse.pipelines.operator.enabled` keep their names and their place under
-`pipelines:`.
-
-### Fixed
-
-- **The chart-rendered Coordinator escalates to an acting agent instead of
-  claiming it has no tools.** Its prompt told it to delegate but never to
-  retry through an acting agent once an observing one ran out of evidence
-  for lack of a tool. The `kubernetes` bundle's profile had the matching
-  gap: turning `allowPodExecution` on removed the "no shell fallback"
-  paragraph instead of replacing it, leaving the agent no reason to connect
-  a tool-less workload to the `pods_exec` tool it had just been granted.
-- **The Coordinator anchors on its roster, not its own toolbox.** A
-  conversation that had been delegating correctly could drift into
-  inventorying its own generic tools and answering "this can't be answered
-  live" from them. The prompt now mandates `list_agents` as the first tool
-  call of every conversation, re-scopes the generic tools as housekeeping
-  rather than denying them, and reserves infeasibility verdicts to an
-  invoked agent's own report.
-- **The chart pinned `runtime-claude` and `runtime-copilot` releases that
-  predate the work-report contract**, three weeks after it landed — every
-  install's Runs view showed no model/tool-call statistics, with every code
-  test green since each half of the contract passed alone.
-  `pinned-runtime-guard.py` now fails `ci-green` on a pin whose tagged tree
-  doesn't carry the runtime's report module.
-- **A coordinator's internal round-trips with an invoked member no longer
-  inflate the console's unread counts.** A run triggered solely by a member
-  reaching back up with its report — already shown in full on the invoke
-  card — was counted as a new unread message like any other reply.
-- **`close-topic` no longer retries forever for a thread with no topic
-  yet.** `reconcileClosed` enqueued it unconditionally, even when
-  `ensure-topic` had never succeeded (auth failure, bot removed from a
-  group, rate limit), logging an error every few seconds for as long as
-  the conversation existed.
-
-### Upgrade
-
-Action needed if you set any `<bundle>.pipelines.enabled` value. **The
-render FAILS until you move it**, deliberately — Helm never reports an
-unread values key, so an unguarded rename would present as a successful
-upgrade that silently turned wiring off.
-
-Rename `<bundle>.pipelines.enabled` to `<bundle>.wiringEnabled` for each
-bundle you set it on:
-
-```yaml
-kubernetes:
-  wiringEnabled: true   # was: pipelines.enabled
-```
-
-## [15.0.0] — 2026-10-12
-
-- `manager` 0.58.0, `channel-telegram` 0.26.0, `gateway-telegram` 0.7.0.
-
-### Changed
-
-- **The chart-rendered Coordinator's own agent is an orchestrator, not a
-  dispatcher.**
-  - **The old failure.** Asked to act, it answered that it had no tools while
-    an acting entry sat in its own `agents[]`. Its prompt picked an entry
-    whose description matched what arrived. Every shipped description was a
-    trigger ("a cluster event", "once the cause is known"), so a person's
-    instruction matched none of them.
-  - **The new prompt.** It analyses what arrived, delegates to the
-    `agents[]` entry whose purpose covers it, and reads the result back
-    before deciding what to do next.
-  - **Authority.** A person's instruction authorises its own action. A
-    change the agent discovers on its own is proposed first.
-  - **Descriptions.** Every bundle route's description now states what that
-    agent IS, what it CAN do, what it CANNOT, and what to HAND it. That
-    covers `kubernetes`'s `k8s-observe`/`k8s-operate`, `home-assistant`'s
-    `ha-control`/`ha-ops` and `prometheus`'s `alert-investigator`.
-    `ha-control` stops being described as read-only, which it never was.
-  - **The cap.** `Coordinator.spec.agents[].description` rises from 512 to
-    2048 bytes, since the new shape did not fit the old one.
-
-- **Breaking.** `gateway-telegram` is now the SOLE holder of the Telegram bot
-  credential, inbound and outbound alike. The telegram bundle's
-  `surface.credentials` Secret no longer carries an `apiBase` key, and the
-  channel adapter reads a new `gatewayUrl`/`gatewayToken` Secret instead.
-  Hand-built Secrets must change.
-- **`channel-telegram` no longer calls `api.telegram.org` directly.** Every
-  send, document upload, forum topic operation and command registration is
-  relayed through `gateway-telegram`'s new `POST /telegram/call/{method}`,
-  authenticated with a shared token the chart generates. A new chart-managed
-  Secret (`agentops-telegram-gateway`) carries the binding through the same
-  `credentialsSecretRef` projection.
-- **`gateway-telegram` gains a Service and a NetworkPolicy** for its new call
-  endpoint, on `router.callPort` (default `8080`).
-
-### Removed
-
-- **`Channel.spec.config.pollingEnabled` is deleted for the Telegram
-  channel adapter.** It never polls, so the setting selected nothing. Delete
-  the key from the Channel's `spec.config`. A leftover key is ignored.
-
-### Fixed
-
-- **`GET /channel/ops` no longer refuses a non-leader manager replica with
-  `503`.** A non-leader now reverse-proxies the poll to whichever replica
-  the leader-election Lease names, instead of rejecting it, so a channel
-  adapter's long-poll connection pinned to a non-leader pod is answered
-  instead of starved. The leader stays the sole claimant and dispatcher —
-  only the HTTP routing changed. Falls back to the old 503 only when the
-  leader cannot be resolved or reached. Fixes a measured incident on a
-  3-replica install where a Telegram topic was never created and three
-  replies sat undelivered for 9+ hours — see
-  `.claude/rules/invariants.md` and `.claude/rules/gotchas.md` for the
-  detail.
-- **`GET /activity`, `GET /activity/stream` and `POST /activity` get the
-  same dumb-proxy treatment**, for a different reason: the activity log is a
-  per-process, in-memory ring buffer with no cross-replica fan-out, and a
-  hop the Conversation reconciler emits (reconciliation is leader-elected)
-  only ever lands in the leader's own buffer. A console SSE connection
-  pinned to a non-leader replica would silently stop seeing reconciler-
-  driven events — invoked agents, final answers — for the life of that
-  connection, looking exactly like "the coordinator stopped reasoning."
-  Unlike `/channel/ops` there is no correctness reason to refuse when the
-  leader is unreachable, so these three fall back to serving/recording
-  locally instead of a 503.
-- **The proxy is now the DEFAULT for every manager route**, not two
-  endpoints fixed one at a time. `leaderProxyMiddleware` wraps the whole
-  mux: a non-leader proxies any request to the leader before it reaches a
-  handler, exempting only `/healthz`. `/channel/ops` and `/activity*` are
-  proxied like every other route — they just keep their own unchanged local
-  fallback (refuse, or serve/record locally) when the leader can't be
-  reached.
-- **The manager's own `NetworkPolicy` now admits its own kind.** The proxy
-  needs manager-to-manager traffic on port 8080, a pattern nothing
-  previously needed — without this rule the whole fix was a silent no-op
-  on any install enforcing `networkPolicy.enabled: true`, confirmed live
-  (every poll from the console fell back to its pre-fix local behavior for
-  15+ minutes across a stable leader).
-
-### Upgrade
-
-1. Rebuild any hand-made channel Secret for the new shape. It carries
-   `gatewayUrl`, `gateway-telegram`'s call endpoint, and `gatewayToken`,
-   which must equal `gateway-telegram`'s `TELEGRAM_CALL_TOKEN`. It no longer
-   carries `botToken` or `apiBase` — a chart-rendered Secret picks up the new
-   shape automatically.
-
 ## Older versions
 
 | Archive | Covers |
 |---|---|
+| [CHANGELOG-19.0.1.md](changelog/CHANGELOG-19.0.1.md) | chart 19.0.1 |
+| [CHANGELOG-19.0.0.md](changelog/CHANGELOG-19.0.0.md) | chart 19.0.0 |
+| [CHANGELOG-18.0.1.md](changelog/CHANGELOG-18.0.1.md) | chart 18.0.1 |
+| [CHANGELOG-17.0.0-18.0.0.md](changelog/CHANGELOG-17.0.0-18.0.0.md) | chart 17.0.0 through 18.0.0 |
+| [CHANGELOG-15.0.0-16.0.0.md](changelog/CHANGELOG-15.0.0-16.0.0.md) | chart 15.0.0 through 16.0.0 |
 | [CHANGELOG-14.0.1.md](changelog/CHANGELOG-14.0.1.md) | chart 14.0.1 |
 | [CHANGELOG-14.0.0.md](changelog/CHANGELOG-14.0.0.md) | chart 14.0.0 |
 | [CHANGELOG-13.4.0.md](changelog/CHANGELOG-13.4.0.md) | chart 13.4.0 |

@@ -19,6 +19,11 @@ import (
 
 const testMasterToken = "test-adapter-token"
 
+// testCommandToken is the shared fixture's CommandToken (conversation-commands
+// design D-a) — distinct from testMasterToken so a cross-credential test can
+// tell the two surfaces apart, same pattern as httpapi's own cmdTestToken.
+const testCommandToken = "test-command-token"
+
 func adapterReconciler() *controller.ChannelAdapterReconciler {
 	return &controller.ChannelAdapterReconciler{
 		Client: k8sClient, Scheme: scheme,
@@ -292,11 +297,11 @@ func TestAdapterAuthScoping(t *testing.T) {
 	derived := chat.DeriveAdapterToken(testMasterToken, "scope-slack")
 
 	// cross-key: derived token polling another adapter's key -> 403
-	if rec := get("/channel/ops?adapter=scope-tg-type&contract=2&wait=0", derived); rec.Code != 403 {
+	if rec := get("/channel/ops?adapter=scope-tg-type&contract=3&wait=0", derived); rec.Code != 403 {
 		t.Fatalf("cross-type ops: want 403, got %d %s", rec.Code, rec.Body.String())
 	}
 	// own key (the adapter's NAME) -> served (204: no ops queued)
-	if rec := get("/channel/ops?adapter=scope-slack&contract=2&wait=0", derived); rec.Code != 204 {
+	if rec := get("/channel/ops?adapter=scope-slack&contract=3&wait=0", derived); rec.Code != 204 {
 		t.Fatalf("own-type ops: want 204, got %d %s", rec.Code, rec.Body.String())
 	}
 	// channel-scoped endpoints enforce the resolved channel's type
@@ -304,11 +309,11 @@ func TestAdapterAuthScoping(t *testing.T) {
 		t.Fatalf("cross-type state: want 403, got %d", rec.Code)
 	}
 	// master token keeps full scope
-	if rec := get("/channel/ops?adapter=scope-tg-type&contract=2&wait=0", testMasterToken); rec.Code != 204 {
+	if rec := get("/channel/ops?adapter=scope-tg-type&contract=3&wait=0", testMasterToken); rec.Code != 204 {
 		t.Fatalf("master scope: want 204, got %d", rec.Code)
 	}
 	// garbage token -> 401
-	if rec := get("/channel/ops?adapter=scope-tg-type&contract=2&wait=0", "nonsense"); rec.Code != 401 {
+	if rec := get("/channel/ops?adapter=scope-tg-type&contract=3&wait=0", "nonsense"); rec.Code != 401 {
 		t.Fatalf("bad token: want 401, got %d", rec.Code)
 	}
 

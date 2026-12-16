@@ -13,7 +13,8 @@ import { mergeEvents } from '../../../../graph/hops'
 import { PlainText, RawText } from '../../components/Text'
 import { Graph } from '../../../../graph/Graph'
 import { useDisplay } from '../../../../graph/display'
-import { PipelineName } from '../../components/PipelineName'
+import { EntityIcon, EntityName } from '../../components/Entity'
+import { useEntityIcon } from '../../../../model/entityIcon'
 import { ComposerHint } from '../../components/ComposerHint'
 import { Icon } from '../../components/Icon'
 import { Yaml } from '../../components/Yaml'
@@ -30,7 +31,7 @@ import type {
   ActivityEvent, ConversationSummary, Run, RunToolCall, RunTurn, VocabularyEntry,
 } from '../../../../api/types'
 import {
-  chainStepLabel, memberTranscript, useMemberChain, useMemberExchange, useThread, useThreadMembers,
+  chainStepLabel, conversationOriginator, memberTranscript, useMemberChain, useMemberExchange, useThread, useThreadMembers,
   type Thread,
 } from '../../../../model/thread'
 import { sendText } from '../../../../model/verbs'
@@ -63,7 +64,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
   if (error || !data) return <ErrorState title="Conversation not found">{String(error)}</ErrorState>
 
   const c = data.conversation
-  const { pipelineIcon, title, isRoot, isMember } = thread
+  const { pipelineIcon, pipelineFallback, title, isRoot, isMember } = thread
 
   return (
     <div style={{ flex: 1, minWidth: 0, background: 'var(--ao-surface)', display: 'flex', flexDirection: 'column' }}>
@@ -90,7 +91,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
               display: 'block', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
             }}
           >
-            <Icon icon={pipelineIcon} /> <PlainText>{title}</PlainText>
+            <Icon icon={pipelineIcon} fallback={pipelineFallback} /> <PlainText>{title}</PlainText>
           </span>
           {c.presence && (
             <Label color="blue" icon={<Icon icon="aops:system" />}>
@@ -98,9 +99,17 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
             </Label>
           )}
           <Tooltip content="every channel a reply here also reaches">
-            <Label color="grey">
-              <PlainText>{(c.threads ?? []).map((t) => t.channel).join(' · ') || 'no bound channel'}</PlainText>
-            </Label>
+            <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+              {(c.threads ?? []).length === 0 ? (
+                <Label color="grey">no bound channel</Label>
+              ) : (
+                (c.threads ?? []).map((t) => (
+                  <Label key={t.channel} color="grey">
+                    <EntityName kind="channel" name={t.channel} />
+                  </Label>
+                ))
+              )}
+            </span>
           </Tooltip>
           {/* Runs shows a member its OWN turns/tool calls/stop reason — the
               same `RunTimeline` a root gets, reading the same `detail.
@@ -120,6 +129,7 @@ export function ThreadPane({ name, onBack }: Readonly<{ name: string; onBack?: (
           <ViewButton id="yaml" active={view === 'yaml'} onClick={() => setView('yaml')}>YAML</ViewButton>
           {view !== 'transcript' && <ViewButton active onClick={() => setView('transcript')}>Back to transcript</ViewButton>}
         </div>
+        <ConversationAttribution conversation={c} />
         {c.brief && (
           <p style={{ color: 'var(--ao-text-subtle)', margin: 0, fontSize: '0.9em' }}>
             <PlainText>{c.brief}</PlainText>
@@ -169,6 +179,42 @@ function ViewButton({ id, active, onClick, children }: Readonly<{ id?: string; a
 }
 
 /**
+ * The conversation's own attribution — Source, Coordinator, Profile — each a
+ * small icon+name chip, shown only when the field is a non-empty string
+ * (`ConversationSummary`'s own fields, never guessed). No Runtime chip:
+ * `ConversationDetail` (api/types.ts) carries no `resolved` field at all —
+ * `ResolvedCapabilities`/`Detail.resolved` is populated only for a KIND
+ * page's own detail fetch (Pipeline, Coordinator, …), never wired into a
+ * conversation's — so there is nothing here to look up without fabricating
+ * one. Added back once the conversation detail endpoint resolves it.
+ */
+function ConversationAttribution({ conversation: c }: Readonly<{ conversation: ConversationSummary }>) {
+  if (!c.source && !c.coordinator && !c.profile) return null
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: '0.8em', color: 'var(--ao-text-subtle)' }}>
+      {c.source && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="signalsource" name={c.source} />
+          <PlainText>{c.source}</PlainText>
+        </span>
+      )}
+      {c.coordinator && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="coordinator" name={c.coordinator} />
+          <PlainText>{c.coordinator}</PlainText>
+        </span>
+      )}
+      {c.profile && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <EntityIcon kind="agentprofile" name={c.profile} />
+          <PlainText>{c.profile}</PlainText>
+        </span>
+      )}
+    </div>
+  )
+}
+
+/**
  * The parent chain, the uncaused root through every parent ABOVE this
  * conversation (console-conversation-tree). There is no "incident" entity in
  * this domain — the leading label names the Coordinator the chain belongs
@@ -180,7 +226,7 @@ function MemberCrumb({ conversation }: Readonly<{ conversation: ConversationSumm
   const { coordinator: coordinatorName, ancestors } = useMemberChain(conversation)
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.85em', color: 'var(--ao-text-subtle)' }}>
-      <Icon icon="aops:agent" />
+      {coordinatorName ? <EntityIcon kind="coordinator" name={coordinatorName} /> : <Icon icon="aops:agent" />}
       {coordinatorName && (
         <strong style={{ color: 'var(--ao-accent)' }}>
           <PlainText>{coordinatorName}</PlainText>
@@ -214,6 +260,13 @@ function AgentText({ text }: Readonly<{ text: string }>) {
  * was actually given and what it answered, each a full-width block at
  * ordinary message type scale rather than a cramped side-card (the
  * transcript-concept mockup).
+ *
+ * The icon's originator falls Coordinator → Pipeline → AgentProfile — a
+ * member a Coordinator's `agents[]` invoked through an inline capability
+ * (no named Pipeline) still names a real, distinctly-iconned object: the
+ * AgentProfile that answered. Without this, the member drew the bare
+ * Conversation kind default for the overwhelmingly common inline case
+ * (entity-icons task 23.4, found live).
  */
 function MemberInvocation({ member }: Readonly<{ member: ConversationSummary }>) {
   const [expanded, setExpanded] = useState(false)
@@ -231,7 +284,15 @@ function MemberInvocation({ member }: Readonly<{ member: ConversationSummary }>)
       onToggle={(e) => setExpanded((e.target as HTMLDetailsElement).open)}
     >
       <summary data-testid={TESTID.memberInvocationToggle} style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <Icon icon="aops:agent" />
+        <EntityIcon
+          kind="conversation"
+          name={member.name}
+          originator={
+            member.coordinator ? { kind: 'coordinator', name: member.coordinator }
+              : member.pipeline ? { kind: 'pipeline', name: member.pipeline }
+                : { kind: 'agentprofile', name: member.profile }
+          }
+        />
         <span>
           {'↳ invoked '}
           <strong><PlainText>{entry}</PlainText></strong>
@@ -367,9 +428,16 @@ function CoordinatorBody({
  */
 function MemberOwnBody({ conversation }: Readonly<{ conversation: ConversationSummary }>) {
   const exchange = useMemberExchange(conversation.name)
+  const entityIcon = useEntityIcon()
   if (exchange.isLoading && !exchange.loaded) return <Loading />
   if (exchange.error || !exchange.conversation) return <ErrorState title="Could not load this member">{String(exchange.error)}</ErrorState>
   const messages = memberTranscript(conversation, exchange.conversation.runs)
+  // Same resolution as `useThread`'s `pipelineIcon` — this body skips that
+  // hook (it renders a member opened DIRECTLY, from the conversation the
+  // caller already holds, not a fetched thread), so it must call the shared
+  // rule itself or drift back to the generic `aops:agent` glyph on every
+  // message, which is what task 23.4 found here.
+  const pipelineIcon = entityIcon('conversation', conversation.name, conversationOriginator(conversation))
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ padding: '8px 24px 0' }}>
@@ -377,7 +445,7 @@ function MemberOwnBody({ conversation }: Readonly<{ conversation: ConversationSu
           Its result reaches its parent as an input. This transcript is read-only.
         </Alert>
       </div>
-      <Timeline messages={messages} events={[]} presence={Boolean(conversation.presence)} />
+      <Timeline messages={messages} events={[]} presence={Boolean(conversation.presence)} pipelineIcon={pipelineIcon} />
     </div>
   )
 }
@@ -514,6 +582,7 @@ function ConversationThread({
         readAt={detail.conversation.readAt}
         pipelineIcon={pipelineIcon}
         pipelineName={detail.conversation.pipeline}
+        source={detail.conversation.source}
         extraItems={extraItems}
         onChoiceSelect={canWrite ? insertIntoComposer : undefined}
       />
@@ -544,7 +613,7 @@ function ConversationThread({
                         background: i === activeCommand ? 'var(--ao-brand-soft)' : 'transparent',
                       }}
                     >
-                      <Icon icon={cmd.icon} /> /{cmd.name}
+                      <EntityIcon kind={cmd.kind} icon={cmd.icon} /> /{cmd.name}
                     </button>
                   </li>
                 ))}
@@ -797,7 +866,8 @@ function ConversationGraphTab({ name }: Readonly<{ name: string }>) {
     <div style={{ padding: 16, overflow: 'hidden', flex: 1, display: 'flex', flexDirection: 'column' }}>
       {data.diverged && (
         <Alert variant="info" isInline title="The pipeline has been re-wired since this ran" style={{ marginBottom: 12 }}>
-          This conversation materialized different bindings from <PipelineName name={data.pipeline ?? 'the pipeline'} />'s current wiring.
+          This conversation materialized different bindings from{' '}
+          <EntityName kind="pipeline" name={data.pipeline ?? 'the pipeline'} />'s current wiring.
         </Alert>
       )}
       <div style={{ flex: 1, minHeight: 0 }}>

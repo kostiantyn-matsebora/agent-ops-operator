@@ -36,7 +36,18 @@ func NewManager(baseURL, token string) *Manager {
 // IT DOES NOT MOVE FOR THE BLOCK GRAMMAR. No field was added and none changed
 // meaning: a body that was markdown is now markdown plus a grammar, read by the
 // component that already read the markdown — this one.
-const ContractVersion = "2"
+//
+// Version 3 (conversation-identity): Op's `conversationId` changes meaning
+// from the correlation key to the conversation's system identity, and the
+// correlation key moves to a new `correlationId` field. This adapter reads
+// neither for its own logic, but an adapter still declaring 2 would be handed
+// a `conversationId` that quietly means something else, so it must move too.
+//
+// Version 4 (channel-output-only, design D-f): this adapter posts no
+// message, no read mark and no command to the manager any more — the five
+// retired write routes, `POST /channel/inbound` foremost — so it now
+// conforms to the obligations "3" no longer describes.
+const ContractVersion = "4"
 
 // MessageKind names what the manager is saying.
 type MessageKind string
@@ -118,16 +129,22 @@ type Op struct {
 	ID           string `json:"id"`
 	Channel      string `json:"channel"`
 	Conversation string `json:"conversation,omitempty"`
-	// ConversationID is the conversation's manager-issued correlation id,
-	// carried beside Conversation. OPAQUE to this adapter — never parsed,
+	// ConversationID is the conversation's system identity (conversation-identity),
+	// carried beside Conversation, the display name. OPAQUE to this adapter —
+	// never parsed, never derived, never minted here. This adapter keys no
+	// state on it today; it is read, if at all, only to tell a reused
+	// conversation name apart from a stranger's.
+	ConversationID string `json:"conversationId,omitempty"`
+	// CorrelationID is the conversation's manager-issued correlation id,
+	// carried beside ConversationID. OPAQUE to this adapter — never parsed,
 	// never derived, never minted here (channel-adapter.md ADA-14). This
 	// adapter's own thread mapping stays exactly what it already was: the
 	// transport's ThreadID on one side, this id on the other, with nothing
 	// else keying it. Absent on an op for a conversation created before the
 	// field existed.
-	ConversationID string  `json:"conversationId,omitempty"`
-	Kind           string  `json:"kind"` // "ensure-topic" | "send" | "close-topic" | "delete-conversation"
-	ThreadID       *string `json:"threadId,omitempty"`
+	CorrelationID string  `json:"correlationId,omitempty"`
+	Kind          string  `json:"kind"` // "ensure-topic" | "send" | "close-topic" | "delete-conversation"
+	ThreadID      *string `json:"threadId,omitempty"`
 
 	Topic   *TopicDescriptor `json:"topic,omitempty"`   // ensure-topic
 	Message *Message         `json:"message,omitempty"` // send, delete-conversation
@@ -323,13 +340,12 @@ func (m *Manager) CompleteOp(ctx context.Context, opID, threadID, opErr string) 
 	return err
 }
 
-// Inbound pushes one user message into the manager's router.
-func (m *Manager) Inbound(ctx context.Context, channel string, threadID *string, text string) error {
-	_, err := m.do(ctx, "POST", "/channel/inbound", map[string]any{
-		"channel": channel, "threadId": threadID, "text": text,
-	}, nil)
-	return err
-}
+// There is no Inbound method any more (design D-h, channel-output-only):
+// POST /channel/inbound is a retired route, and this adapter has no update
+// to push into it in the first place — the router forwards every one to
+// signals/telegram now. This adapter posts no message, no read mark and no
+// command to the manager; it holds the channel-adapter token for the ops
+// contract alone, never a signal identity.
 
 // Channels lists the channels of this adapter's type.
 func (m *Manager) Channels(ctx context.Context, channelType string) ([]ChannelInfo, error) {

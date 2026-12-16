@@ -9,7 +9,9 @@ import { plural, styleFor } from '../../../../graph/shapes'
 import { VIEWS, type ViewId } from '../../../../graph/types'
 import type { Detail } from '../../../../graph/views'
 import { SPINE_CLASS, VIEW_CLASSES } from '../../../../graph/views/classes'
+import { kindIcon } from '../../../../model/entityIcon'
 import { Chevron } from '../../icons'
+import { LaneLegend } from '../../../../graph/LaneLegend'
 import { Fold, PipelineIcon, Plain } from './parts'
 
 // The graph's toolbar in the workspace's own controls: two rows, as the
@@ -133,10 +135,16 @@ export function Display({ hidden, viewLabel }: Readonly<{ hidden: HiddenSummary;
         <legend>Classes in the {viewLabel} view</legend>
         {VIEW_CLASSES[view].map((c) => {
           const fixed = c === spine && view !== 'infrastructure'
+          const style = styleFor(c)
+          // A CRD-kind class is a domain entity: its own kind default stands
+          // for the whole class here (`entity-icons`). A component or
+          // infrastructure class keeps its glyph's mark instead.
+          const icon = style.glyph ? undefined : kindIcon(c)
           return (
             <label key={c} className="wk-tp-check">
               <input type="checkbox" checked={fixed || !hiddenSet.has(c)} disabled={fixed} onChange={() => d.toggleClass(c)} />
-              {`${plural(styleFor(c).label)}${c === spine && view === 'infrastructure' ? ' (the manager’s stays)' : ''}`}
+              <PipelineIcon icon={icon} />
+              {`${plural(style.label)}${c === spine && view === 'infrastructure' ? ' (the manager’s stays)' : ''}`}
             </label>
           )
         })}
@@ -159,6 +167,7 @@ export function Display({ hidden, viewLabel }: Readonly<{ hidden: HiddenSummary;
           <option value="latency">Latency (p50)</option>
         </select>
       </label>
+      <LaneLegend />
       <button type="button" className="wk-btn link" onClick={d.reset}>Reset display</button>
     </Fold>
   )

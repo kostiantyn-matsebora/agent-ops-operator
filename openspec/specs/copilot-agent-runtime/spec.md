@@ -6,11 +6,11 @@ The third reference runtime, driving GitHub Copilot through its SDK: its obligat
 ## Requirements
 
 ### Requirement: A third reference runtime implements the same work contract
-The project SHALL ship a third reference `AgentRuntime` image, `runtime-copilot`, driving GitHub Copilot through its SDK. It SHALL be a self-contained component under `runtimes/copilot/` with no dependency on any other module here, and SHALL implement the work contract unchanged: long-poll `GET $CONTROL_URL/work`, execute the returned unit against the checkout at `/data/workspace`, stream a human-readable transcript to stdout, `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`, and exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
+The project SHALL ship a third reference `AgentRuntime` image, `runtime-copilot`, driving GitHub Copilot through its SDK. It SHALL be a self-contained component under `runtimes/copilot/` with no dependency on any other module here, and SHALL implement the work contract unchanged: long-poll `GET $CONTROL_URL/work`, execute the returned unit in the populated workspace at `/workspace` starting in `START_DIR` when set, stream a human-readable transcript to stdout, `POST $CONTROL_URL/work/done` carrying `continuity`/`continuityReason`, and exit `0` after `RUNTIME_IDLE_TTL_M` minutes without work.
 
 No CRD field, manager behaviour, `Pipeline`, `AgentProfile` or `MCPToolset` SHALL need to change for a conversation to run on it. `Pipeline.spec.runtimeRef` SHALL be the entire switch between vendors.
 
-The image SHALL stay generic by construction — the repository checkout it owns plus generic shell utilities, and no domain tooling. What an agent may reach is wiring.
+The image SHALL stay generic by construction — generic shell utilities, and git only as the agent's own tool and never required by the contract, with no clone routine and no git credential, and no domain tooling. What an agent may reach is wiring.
 
 #### Scenario: The same wiring runs on any vendor
 - **WHEN** a `Pipeline`'s `runtimeRef` is pointed from a claude or ollama runtime at the copilot runtime, changing nothing else
@@ -18,12 +18,17 @@ The image SHALL stay generic by construction — the repository checkout it owns
 
 #### Scenario: The contract is honoured end to end
 - **WHEN** the copilot runtime receives a work unit
-- **THEN** it executes it against the checkout, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
+- **THEN** it executes it against the workspace, streams the transcript to stdout, reports the outcome to `/work/done`, and exits `0` once idle for the configured TTL
 - **AND** the manager handles the report with no runtime-specific branch
 
 #### Scenario: No domain tooling is baked in
-- **WHEN** an agent on this runtime needs to reach a system outside its checkout
+- **WHEN** an agent on this runtime needs to reach a system outside its workspace
 - **THEN** it reaches it through MCP servers its Pipeline binds, not through a CLI shipped in the image
+
+#### Scenario: The runtime does not clone
+
+- **WHEN** a runtime pod starts
+- **THEN** the copilot runtime finds `/workspace` already populated and performs no clone and reads no `GIT_*` variable
 
 ### Requirement: The context handle is minted by the runtime and stays opaque
 The runtime SHALL supply the vendor session identifier itself rather than discovering one after the fact. On a unit carrying no `runtimeContextId` it SHALL generate an identifier, create the vendor session under it, and report it on `/work/done` with `continuity: new`. On a unit carrying one it SHALL resume that session and report `continuity: continued`. The handle it reports SHALL be the one that now exists — latest-wins, the rule the manager applies when storing it.
@@ -148,3 +153,20 @@ The bundle SHALL be visible to the parent's declared-runtime list, so that the d
 #### Scenario: The bundle ships no substrate
 - **WHEN** the bundle is enabled
 - **THEN** it renders no runtime defaults, no floor ServiceAccount, no context volume and no ServiceAccount of its own
+
+### Requirement: The runtime honours repoContext
+When a work unit carries `repoContext: omit`, the runtime SHALL load none of the checkout's repository context into the session: no repository instruction file, skill, hook or agent definition other than the one the unit names. The unit's own agent definition, system prompt and tool allowlist SHALL still apply. When the field is absent or `load`, behaviour SHALL be unchanged.
+
+Where the vendor SDK offers no way to stop it loading a class of repository context, the runtime SHALL fail the run with a reason naming `repoContext`, as `runtime-contract` states, rather than load it silently.
+
+#### Scenario: Omit suppresses repository context
+- **WHEN** a unit carries `repoContext: omit` and the checkout holds repository instruction files and skills
+- **THEN** none of them is in the session, and the unit's agent definition is still present
+
+#### Scenario: An unsuppressable class fails the run
+- **WHEN** a unit carries `repoContext: omit` and the SDK cannot be told to skip a class of repository context the checkout holds
+- **THEN** the run is reported failed with a reason naming `repoContext`
+
+#### Scenario: Absent is unchanged
+- **WHEN** a unit carries no `repoContext`
+- **THEN** the session is built exactly as before this change

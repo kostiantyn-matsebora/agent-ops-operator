@@ -35,15 +35,19 @@ func setContextHandle(t *testing.T, name, handle string) {
 	}
 }
 
+// resetContext drives the real route — POST
+// /command/conversations/{name}/reset-context (channel-output-only design
+// D-f migrated this off the retired POST /channel/conversations/{name}/
+// reset-context) — through commandAuth, with a fresh apiServer() carrying
+// testCommandToken. channel is now unused: announceContextReset
+// (contextreset.go) tells every bound channel, not one named in the
+// request, so the parameter stays only to keep every call site's intent
+// readable at a glance.
 func resetContext(t *testing.T, name, channel string) *httptest.ResponseRecorder {
 	t.Helper()
 	srv := apiServer()
-	req := httptest.NewRequest("POST", "/channel/conversations/"+name+"/reset-context",
-		strings.NewReader(`{"channel":"`+channel+`"}`))
-	req.SetPathValue("name", name)
-	rec := httptest.NewRecorder()
-	srv.ResetContextForTest(rec, req)
-	return rec
+	return adapterReq(srv, "POST", "/command/conversations/"+name+"/reset-context",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 }
 
 // The conversation survives the reset entirely — only its memory goes.

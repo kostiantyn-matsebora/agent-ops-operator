@@ -14,7 +14,35 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
+
+// handleReply is this package's own test stand-in for the retired
+// HandleMessage (channel-output-only design D-f): every caller below used
+// to post a bound-thread message through HandleMessage directly, which no
+// longer exists now that a channel carries no inbound route of its own.
+// It resolves the conversation exactly as HandleMessage did (convByThread's
+// public wrapper), applies the same self-input/closed checks in the same
+// order, then runs HandleAddressedReply — the live reply lane every
+// production caller (httpapi's resolveReply) reaches the same way.
+func handleReply(ctx context.Context, r *Router, ch *agentopsv1alpha1.Channel, threadID, text string) error {
+	conv, err := r.ConversationByThread(ctx, ch, threadID)
+	if err != nil {
+		return err
+	}
+	if conv == nil {
+		return nil // dropped by contract: no conversation bound to this thread
+	}
+	if ch.Name == conv.Name {
+		return ErrSelfInput
+	}
+	if conv.Phase == state.PhaseClosed {
+		r.Ops.EnqueueMessage(ctx, ch, conv, &threadID, ClosedConversationNotice())
+		return nil
+	}
+	_, err = r.HandleAddressedReply(ctx, ch, conv, text, "")
+	return err
+}
 
 // /close is the one command the REPLY path handles. Everything else a person
 // types in a thread is the agent's business, so the tests here are mostly about
@@ -35,9 +63,26 @@ func closeTestScheme(t *testing.T) *runtime.Scheme {
 	return s
 }
 
+// assignUIDs gives every pre-seeded fixture a UID derived from its own Name
+// when it carries none — the fake client, unlike a real apiserver, never
+// mints one for an object seeded through WithObjects. conversation-identity
+// moved CausedBy.Parent to the parent's ID, and most fixtures in this
+// package still write it as the parent's Name — the trivial, legitimate
+// case the design permits, where a test does not care whether the two
+// differ. A test that DOES care sets a distinct UID itself, which this never
+// overrides.
+func assignUIDs(objs []client.Object) {
+	for _, o := range objs {
+		if o.GetUID() == "" {
+			o.SetUID(types.UID(o.GetName()))
+		}
+	}
+}
+
 // closeFixture builds a conversation bound to two channels, each with a thread.
 func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, client.Client) {
 	t.Helper()
+	assignUIDs(objs)
 	// WithStatusSubresource: closing is a STATUS write now, and the fake client
 	// silently drops status patches for types it does not know have the
 	// subresource — which would make every assertion here pass for the wrong
@@ -110,8 +155,7 @@ func TestCloseInThreadClosesAndSaysGoodbyeOnEveryChannel(t *testing.T) {
 	r, q, c := closeFixture(t, nsChannel("c1", "slack"), nsChannel("c2", "teams"), conv)
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,8 +205,7 @@ func TestCloseInThreadCascadesToMembersTwoLevelsDeep(t *testing.T) {
 	r, _, c := closeFixture(t, nsChannel("c1", "slack"), root, member, grandchild)
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,8 +230,7 @@ func TestCloseInThreadWithNoMembersIsUnaffected(t *testing.T) {
 	r, _, c := closeFixture(t, nsChannel("c1", "slack"), conv)
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close"); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -206,8 +248,7 @@ func TestCloseIsNotHandedToTheAgent(t *testing.T) {
 	r, _, c := closeFixture(t, nsChannel("c1", "slack"), conv)
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close@AgentOpsBot"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close@AgentOpsBot"); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -228,8 +269,7 @@ func TestCloseNamesAbandonedWork(t *testing.T) {
 	r, q, _ := closeFixture(t, nsChannel("c1", "slack"), conv)
 
 	thread := "thread-c1"
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close"); err != nil {
 		t.Fatal(err)
 	}
 	ops := drain(q, "slack")
@@ -244,8 +284,7 @@ func TestOrdinaryReplyStillReachesTheAgent(t *testing.T) {
 
 	thread := "thread-c1"
 	// trailing text makes it an instruction, not the command
-	if err := r.HandleMessage(context.Background(), nsChannel("c1", "slack"),
-		InboundMessage{ThreadID: &thread, Text: "/close the incident once you have filed it"}); err != nil {
+	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread, "/close the incident once you have filed it"); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation

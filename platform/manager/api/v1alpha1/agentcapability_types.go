@@ -13,6 +13,47 @@ import (
 // a Coordinator adds around it. An AgentCapability nothing wires is inert —
 // unwired is the ordinary state of one that exists only to be REFERENCED.
 type AgentCapabilitySpec struct {
+	// Icon is how this object is RECOGNISED in a list of them. On a Pipeline or
+	// a Coordinator it is that route's own icon, and on a standalone
+	// AgentCapability it is that capability's own. It is one of `aops:<name>`
+	// (the built-in set), `mdi:<name>` (a public icon set), an image URL or an
+	// emoji. Optional, and purely how the name is presented.
+	//
+	// A REFERENCE, not an image. Four forms, and the manager tells them apart
+	// not at all — it publishes the string and interprets it no further:
+	//
+	//	aops:kubernetes            the built-in set, shipped inside each surface
+	//	mdi:kubernetes             a named icon from a public set
+	//	https://example/logo.svg   your own, by URL
+	//	🔎                         an emoji, drawable by anything
+	//
+	// WHAT A SURFACE CAN DRAW IS THE SURFACE'S BUSINESS. `aops:` and an emoji
+	// work everywhere, because every adapter ships the first and every
+	// transport can print the second. Telegram can draw neither a URL nor a
+	// named set — a command menu takes no image — so it renders what it can and
+	// omits the rest. Nothing fails over an icon.
+	//
+	// Prefer `aops:` for anything shipped: it needs no network, survives an
+	// air-gapped install, and is the only form guaranteed on every surface.
+	//
+	// It is INTERFACE METADATA, not wiring, and it does not weaken the rule
+	// that this CR carries the wiring exclusively: nothing routes on it, no
+	// condition reads it, and removing it changes where not one signal goes.
+	// Same category as `ChannelAdapter.spec.configSchema`.
+	//
+	// It lives HERE, not on the profile, so a Pipeline or a Coordinator gets
+	// it for free through this struct's existing inline embedding — the same
+	// way each already gets `profileRef`, `runtimeRef` and the rest. A second,
+	// directly-declared `Icon` on `PipelineSpec` or `CoordinatorSpec` would
+	// collide with this one on the wire: both map to the same `icon` JSON key,
+	// and `controller-gen` does not apply Go's shallower-field-wins shadowing
+	// rule when it merges an embedded struct's schema into the host's, so it
+	// produces one `allOf`-duplicated, wrong-description property instead of
+	// two. One declaration, shared by promotion, is the only form that avoids
+	// it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Icon string `json:"icon,omitempty"`
 	// ProfileRef: the agent this capability answers as. Optional on the
 	// struct because a Pipeline embedding this inline may instead name a
 	// `capabilityRef` for the whole capability — CEL cannot express "one of"
@@ -72,6 +113,42 @@ type AgentCapabilitySpec struct {
 	// reads a Pipeline or Coordinator at pod-build time.
 	// +optional
 	Persistence *PipelinePersistence `json:"persistence,omitempty"`
+	// Repositories lists every repository this capability's conversations
+	// check out — the SAME shape and resolution rule
+	// AgentProfileSpec.Repositories carries: a non-empty list here REPLACES
+	// the profile's, never merging (multi-repo-workspace).
+	// +listType=map
+	// +listMapKey=name
+	// +optional
+	Repositories []RepositoryEntry `json:"repositories,omitempty"`
+	// AgentFile names the agent definition file by its location, taking
+	// precedence over both the profile's AgentFile and its Agent name form
+	// when set. Travels with Repositories: declaring none here, while
+	// Repositories replaces the profile's list, leaves the conversation
+	// with no agent file — it never inherits the profile's.
+	// +optional
+	AgentFile *AgentFileRef `json:"agentFile,omitempty"`
+	// WorkingDir names a Repositories entry this capability's conversations
+	// start in, instead of the workspace root — same rule as
+	// AgentProfileSpec.WorkingDir.
+	// +optional
+	// +kubebuilder:validation:MaxLength=63
+	WorkingDir string `json:"workingDir,omitempty"`
+	// MaxTurnsPerRun is the ceiling on the model turns of ONE run of this
+	// capability's conversations. A run is one signal or one message: a
+	// conversation that a person keeps answering gets a fresh count each time.
+	//
+	// A HARD ceiling, unlike `AgentProfile.spec.maxTurns`, which only runtimes
+	// that honour it enforce. A run that reaches it stops and is reported
+	// failed, saying so. Absent means the manager imposes none.
+	//
+	// The CONVERSATION snapshots it at creation as `spec.turnLimit`, so editing
+	// this field re-wires only conversations created afterwards. On a
+	// Coordinator's member, a Coordinator's `limits.maxMemberTurns` also
+	// applies, and the lower of the two wins.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxTurnsPerRun int32 `json:"maxTurnsPerRun,omitempty"`
 }
 
 // ProfileName returns the referenced profile's name, or empty when this

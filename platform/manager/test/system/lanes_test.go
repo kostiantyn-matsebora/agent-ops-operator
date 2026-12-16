@@ -145,7 +145,7 @@ func conversationAboutBrokenWorkloadExists(ctx context.Context, e *Env, ns strin
 		return false, err
 	}
 	for _, c := range items {
-		if c.Spec.Signal != nil && c.Spec.Signal.SourceRef != nil && c.Spec.Signal.SourceRef.Name == SourceEvents && strings.Contains(c.Spec.Title+c.Spec.ConversationID, ns) {
+		if c.Spec.Signal != nil && c.Spec.Signal.SourceRef != nil && c.Spec.Signal.SourceRef.Name == SourceEvents && strings.Contains(c.Spec.Title+c.Spec.CorrelationID, ns) {
 			return true, nil
 		}
 		if c.Spec.Signal != nil && c.Spec.Signal.SourceRef != nil && c.Spec.Signal.SourceRef.Name == SourceEvents {
@@ -170,6 +170,7 @@ func conversationAboutBrokenWorkloadExists(ctx context.Context, e *Env, ns strin
 // instead of riding out a multi-minute dwell — this lane belongs in the
 // SMOKE tier, gating every release, not the nightly full pack.
 func TestK8sEventsDrainAwareness(t *testing.T) {
+	fullTier(t) // ~60-80s: kept out of the gating tier to hold its 20m budget
 	e := requireEnv(t)
 	ctx := context.Background()
 	ns := "e2e-drain-" + fmt.Sprint(time.Now().Unix()%100000)
@@ -275,7 +276,7 @@ func conversationMentioning(ctx context.Context, e *Env, marker string) (bool, e
 		if c.Spec.Signal == nil || c.Spec.Signal.SourceRef == nil || c.Spec.Signal.SourceRef.Name != SourceEvents {
 			continue
 		}
-		if strings.Contains(c.Spec.Title+c.Spec.ConversationID, marker) {
+		if strings.Contains(c.Spec.Title+c.Spec.CorrelationID, marker) {
 			return true, nil
 		}
 		for _, in := range c.Spec.Inputs {

@@ -329,8 +329,19 @@ export interface DeliveryRow {
   adapterHealth?: Health
 }
 
+/** One pool's slots: how many are in use, the ceiling, and how many wait behind it. */
+export interface PoolStat {
+  inUse: number
+  max: number
+  waiting: number
+}
+
 export interface Queues {
-  capacity: { inUse: number; max: number; waiting: number }
+  /** The conversations pool — an uncaused conversation, no `spec.causedBy`. */
+  capacity: PoolStat
+  /** The members pool — a Coordinator member, `causedBy` set. Additive: absent
+   * until the backend reports it, same shape as `capacity`. */
+  members?: PoolStat
   work: WorkRow[]
   delivery: DeliveryRow[]
   cooldowns: CooldownStat[]
@@ -348,7 +359,7 @@ export interface KindInfo {
 
 export interface InventoryRow {
   name: string
-  /** A pipeline's declared icon reference, verbatim. */
+  /** The object's own declared icon reference, verbatim, for any kind. */
   icon?: string
   uid?: string
   created?: string
@@ -374,6 +385,8 @@ export interface InboundRef {
   kind: string
   name: string
   field: string
+  /** The referencing object's own declared icon, verbatim — so a "used by" chip draws it with no second lookup. */
+  icon?: string
 }
 
 export interface ResolvedCapabilities {
@@ -952,6 +965,14 @@ export interface VocabularyEntry {
 export interface VocabularyResponse {
   entries: VocabularyEntry[]
   revision?: string
+  /**
+   * `(kind, name) -> icon` for every authored object, keyed `<kind>/<name>`
+   * with the plural API kind string (`pipelines/p1`). Absent from the map
+   * means "no such object", an empty string means "declares none" — design
+   * D-4's fourth bullet. Resolving a kind default for an absent entry is the
+   * caller's job, never this map's.
+   */
+  icons?: Record<string, string>
 }
 
 export interface Session {
@@ -968,6 +989,14 @@ export interface Session {
   /** writeEnabled AND an identity to attribute the write to. */
   canWrite: boolean
   canOriginate: boolean
+  /**
+   * Close/reopen/delete/reset-context and the read marks, over /command/*
+   * (channel-output-only task 6.4). Distinct from canWrite — the read marks
+   * need no console.write.enabled at all — but it needs an identity AND the
+   * chart's commandToken to have reached this console. False renders every
+   * command action unavailable rather than erroring on first use.
+   */
+  canCommand: boolean
   metrics: boolean
   /** The install's default look; omitted when it names no known look. */
   defaultLook?: string

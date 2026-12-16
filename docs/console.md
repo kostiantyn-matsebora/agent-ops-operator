@@ -51,8 +51,40 @@ Nothing downstream of the cache can tell which backend a kind came from.
 A `resync` frame on either state stream relists through the plain `GET`,
 the same recovery a Kubernetes 410 already triggers.
 
-Plus two write paths, both through the manager: `POST /channel/inbound` (reply)
-and `POST /signal/inbound` (originate).
+Plus two write paths, both through the manager's signal surface: `POST
+/signal/inbound` with `conversationId` (reply) and `POST /signal/inbound`
+with neither (originate). The route `/channel/inbound` carried the reply
+path before channel-output-only, and is now retired.
+
+A third path, commands, goes through its own surface and its own
+credential — see [Commands](#commands) below.
+
+## Look
+
+The console ships two looks — one behaviour layer, two presentations. Colour
+scheme (light, dark, system) is `useTheme.ts`'s separate choice, and either
+look takes it.
+
+| Look | Is |
+|---|---|
+| `workspace` | the current build default — rounded panes on a canvas |
+| `classic` | the console's original shell, still fully supported |
+
+The switcher, in the masthead, sets the viewer's own choice and stores it
+under `agentops-console-look`.
+
+Resolution order, first match wins:
+
+| Order | Source | Stored? |
+|---|---|---|
+| 1 | this page load's `?look=` query parameter | no |
+| 2 | the viewer's stored choice (the switcher) | yes |
+| 3 | the install's named default (`console.defaultLook`) | chart value |
+| 4 | the build default (`workspace`) | no |
+
+A step naming a look this build does not register is skipped. A stored
+choice naming one is cleared rather than kept as a fallback, so a later
+install default is not shadowed by a stale value.
 
 ## How it stays current
 
@@ -159,10 +191,12 @@ because they fail differently:
   acknowledged but never reported. This exists in **no Kubernetes object**. Without
   the manager's `/status` it is reported unavailable rather than rendered empty.
 
-The work table shows five conversations a page, with `<` and `>` to move between
-pages. A long title is cut to one line with an ellipsis and carries its full text
-as a hover tooltip. Slots held by an idle runtime have no row: a row needs queued
-input or a run in flight, so the slot count can exceed the number of rows.
+The work table shows five conversations a page, with `<` and `>` to move
+between pages. A long title is cut to one line with an ellipsis and carries
+its full text as a hover tooltip.
+
+Slots held by an idle runtime have no row: a row needs queued input or a run
+in flight, so the slot count can exceed the number of rows.
 
 Every row carries an age, and stuck items are flagged with the cause, because
 each cause has a different fix:
@@ -171,7 +205,7 @@ each cause has a different fix:
 |---|---|
 | `nothing claiming` | ops queued, no adapter polling — its pod is down |
 | `adapter wedged` | claimed and never completed — stuck mid-delivery |
-| `at runtime ceiling` | capacity-bound, **not broken** — raise `maxActiveConversations` or shed load |
+| `at runtime ceiling` | capacity-bound, **not broken** — raise `maxActiveConversations` (conversations) or `maxActiveMembers` (members), or shed load |
 | `runtime hung` | inflight far beyond typical — the runtime is hung, not queued |
 
 Cooldowns are shown here too: a suppressed signal lane looks exactly like an idle
@@ -200,6 +234,10 @@ verbatim.
 
 No control mutates a `Signal`. The kind carries no write path, console or
 otherwise.
+
+**Every row and detail page wears its object's icon** beside the name — its
+own declared one, or its kind's default when it declared none. A
+`Conversation`/`Signal` row wears what originated it instead, resolved live.
 
 The console does not recompute composition. A second implementation would
 eventually disagree with the one that runs.
@@ -323,7 +361,15 @@ follows its rate in the window.
 - **Errors appear in the edge's own proportion.** A fifth of its hops failing
   makes a fifth of its marks error marks, and tones the edge as failing.
 - **Unconfirmed delivery is marked distinctly.** An op the manager enqueued but
-  no adapter confirmed reads **sent, unconfirmed**, never success.
+  no adapter confirmed reads **sent, unconfirmed**, never success. The
+  confirmation is matched by the op's id, because the adapter's report crosses
+  a different edge from the enqueue.
+- **Three kinds of traffic differ in colour and shape.** An edge touching a
+  signal adapter or source is a **signal** (violet, square marks), one touching
+  a channel or its adapter is a **channel** (teal, round marks), and the rest is
+  **agent work** (green, triangular marks). The kind is a property of the
+  edge's ends, never of the hop, and the Display panel carries the legend. An
+  error is a red diamond in every kind.
 - **Every recorded hop is also a PULSE**, larger than the stream, in the
   direction it travelled. A hop with no destination pulses on its node. A pulse
   is clickable.
@@ -451,23 +497,33 @@ happened to draw an external system, so no screenshot showed it.
 **An unrouted edge bows around the marks between its ends.** A quadratic's bow
 is chosen per edge, and to the side that clears more of them.
 
-**A pipeline wears the icon it declares, wherever it is named.** In the
-graph, `Pipeline.spec.icon` is drawn in the mark in place of the class glyph.
+**Every domain-entity kind wears its icon, wherever it is named.** In the
+graph, an object's own declared icon is drawn in its mark — a Pipeline's,
+Coordinator's, SignalSource's, own `spec.icon` — in place of the retired
+per-class glyph the graph used to draw.
+
+**A Components or Infrastructure node naming one domain object wears that
+object's resolved icon too**, not a second glyph set of its own — the same
+lookup the Model view's mark uses, cross-referenced by id.
 
 Everywhere else the name is drawn, the icon sits beside it:
 
 - the Configuration list and detail, the crumb and a reference chip
-- a conversation's chips and a queue row
+- a conversation's chips and a queue row — a Conversation's own avatar wears
+  its originating Pipeline's or Coordinator's resolved icon, live
 - the topology's panels, its routes chip and its pipeline selector
 
-One lookup serves them all, so no mention draws a different icon from the next.
+One lookup (`useEntityIcon`) serves them all, so no mention draws a
+different icon from the next, and nothing resolves a default of its own.
 
 | Reference | Drawn as |
 |---|---|
 | the built-in `aops:` set | a path |
 | a URL, or a named set | an image |
 | an emoji | text |
-| anything unknown | nothing: the class glyph stays, as the list stays blank |
+| nothing declared | the kind's own default — never blank, and never the retired class glyph |
+| a declared image that fails to load | the kind default, the same floor |
+| an `aops:` name the built-in set does not hold | the kind default, the same floor |
 
 #### What crossed: the hop feed and the content panel
 
@@ -830,7 +886,7 @@ again.
   cannot un-read a thread for anyone else.
 - **It is the one exception to monotonic.** Every other report only ever
   advances a watermark — see [the rewind
-  rule](contracts/channel-adapter.md#post-channelread).
+  rule](contracts.md#the-conversation-commands-contract).
 - **Bounded at 50 and attributed exactly like mark read.**
 
 Threads bound before this existed are treated as **read** — see the backfill
@@ -843,12 +899,14 @@ Select rows and press **Close selected**. The confirmation names the count of
 selected roots, how many of them are working, and that the conversation stays
 and **can be reopened** — closing is reversible.
 
-**It is `/close`, fanned out.** Each selected conversation is sent the literal
-text `/close` on its own console thread, exactly as a person typing it would.
+**It is `POST /command/conversations/{name}/close`, fanned out** — the
+command surface's own close, the same verb a typed `/close` performs, no
+longer the typed text itself. See [Commands](#commands) below for the
+surface this and the console's other three single-conversation writes now
+share.
 
-The manager intercepts it on the reply path, posts the farewell to every bound
-thread, archives them and moves the conversation to phase `Closed` — inert, but
-intact.
+The manager posts the farewell to every bound thread, archives them and
+moves the conversation to phase `Closed` — inert, but intact.
 
 The runtime pod and the MCP ConfigMap go, the freed slot admits a waiting
 conversation, and the conversation's recorded answers, context handle and
@@ -859,11 +917,12 @@ typed close.
 
 What that costs, and why each cost is the right one:
 
-- **Reach is the threads the console holds.** A conversation the console merely
-  *observes* has no console thread and so nowhere to post. It comes back
-  `skipped` with the fix — add the console channel to that conversation's
-  pipeline `channels[]`. This is the joined/observed distinction made visible,
-  not a permission gap.
+- **The console still limits itself to the threads it holds.** The
+  command surface's own reach is the credential alone, with no channel
+  check — but this view still refuses a conversation with no console
+  thread, `skipped` with the fix: add the console channel to that
+  conversation's pipeline `channels[]`. This is the joined/observed
+  distinction made visible, not a permission gap.
 - **Working conversations are left alone** unless the confirmation's
   *include working — abandons in-progress runs* toggle is turned on. The phase is
   read server-side from the conversation's own state. Nothing the browser asserts
@@ -883,6 +942,9 @@ What that costs, and why each cost is the right one:
   (`console.write.enabled`) and a forwarded identity all apply, and each close is
   logged against the identity that ordered it. A read-only console renders no
   close action, and refuses the request if one is made anyway.
+- **It also needs the command credential.** With none projected yet, every
+  attempt comes back `skipped` rather than erroring — see
+  [Commands](#commands).
 
 **Closing cascades to every live descendant.** `/close` on a root closes
 every conversation it caused, recursively, in the manager — not a second
@@ -956,18 +1018,52 @@ root is, so none is ever turned away as not-yet-closed.
 **Delete and reopen are manager verbs the console calls**, not Kubernetes
 writes — the console still has no write path to the API.
 
-Their reach is the **binding**: a surface may act on a conversation whose
-`spec.channelRefs` names its channel, read from the conversation and never taken
-from the request.
+Their reach is now the **command credential alone** — `POST
+/command/conversations/{name}/delete` and `.../reopen`, read off nothing the
+request supplies and checking no channel binding. See
+[Commands](#commands).
 
-That is the amendment the archived-thread case forces on "no remote close verb
-exists". Holding a live thread was how membership was proven, and a closed
-conversation has none, so the binding that put the thread there stands in.
+That credential is what stands in for the binding a thread used to prove:
+a `Closed` conversation's thread is already archived, so the console
+cannot act through it the way the thread-bound verbs this change retired
+once required.
 
 Disk is **not** reclaimed by deleting. The conversation's workspace directory
 and session transcripts become orphans, and the opt-in housekeeping CronJob
 removes them on its next run — see
 [concepts](concepts.md#what-reclaims-what-and-why-the-manager-cannot).
+
+### Commands
+
+Close, reopen, delete, reset-context and the read-mark batch all go
+through one surface now — [the conversation commands
+contract](contracts.md#the-conversation-commands-contract) — instead of
+the retired `/channel/*` verbs each used before.
+
+**The console holds a copy of the command credential, never the
+original.** The chart projects it from the manager's own `commandAuth`
+Secret into a key of the console's existing Secret, the same way every
+other console-specific credential reaches this pod.
+
+A reconciler-owned workload can only ever receive a credential this
+way — never a direct Secret projection of its own.
+
+**That copy can arrive after the console does.** One connected upgrade
+separates installing `commandAuth` from the console's own next render, so
+"no command credential yet" is a normal, reportable state, never an error.
+
+| With the credential | Without it |
+|---|---|
+| Close, reopen, delete, reset-context and read-marking all work, each sent with the identity forwarded to the console as `actor` | Reads are unaffected. Every command action is **unavailable**, not erroring — omitted from both looks' row menu and selection bar rather than shown and refused |
+
+`GET /api/session` reports `canCommand`, and the UI reads only that field.
+Nothing renders a disabled button waiting on a credential it cannot see.
+
+**Every command still needs a forwarded identity.** `actor` is required on
+the manager's side, refused `400` when missing, so a write with none to
+attribute it to is refused before it reaches `/command/*` at all — the
+same `X-Forwarded-Email`/`X-Auth-Request-User` check every other console
+write already makes.
 
 ## Counter reference
 
