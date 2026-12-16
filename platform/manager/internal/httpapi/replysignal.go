@@ -117,13 +117,20 @@ func (s *Server) sendClosedNotice(ctx context.Context, sig *NormalizedSignal, co
 	s.Router.Ops.EnqueueMessage(ctx, ch, conv, conv.ThreadFor(ch.Name), chat.ClosedConversationNotice())
 }
 
+// replyOutcome is recordReplySignal's phase and reason, bundled to stay
+// under the argument-limit linter (revive) without losing either field.
+type replyOutcome struct {
+	Phase  string
+	Reason string
+}
+
 // recordReplySignal stores one Signal CR for a reply, in its FINAL phase —
 // unlike publishOne's unaddressed signals, a reply's whole outcome is
 // already decided by the time this runs, so there is no separate routing
 // pass left to write it Pending for. Named exactly as publishOne names an
 // unaddressed one, so the two schemes never collide and a redelivery of this
 // same task dedupes the same way (AlreadyExists).
-func (s *Server) recordReplySignal(ctx context.Context, source *agentopsv1alpha1.SignalSource, in *NormalizedSignal, taskUID, phase, reason string) error {
+func (s *Server) recordReplySignal(ctx context.Context, source *agentopsv1alpha1.SignalSource, in *NormalizedSignal, taskUID string, outcome replyOutcome) error {
 	name := signalNameFromTask(taskUID)
 	if in.SignalID != "" {
 		name = agentopsv1alpha1.SignalNameFor(source.Name, in.SignalID)
@@ -140,8 +147,8 @@ func (s *Server) recordReplySignal(ctx context.Context, source *agentopsv1alpha1
 		Labels:       boundedLabels(in.Labels),
 		Reader:       in.Reader,
 		Payload:      in.Payload,
-		Phase:        phase,
-		Reason:       reason,
+		Phase:        outcome.Phase,
+		Reason:       outcome.Reason,
 	})
 	switch {
 	case err == nil:
@@ -156,7 +163,7 @@ func (s *Server) recordReplySignal(ctx context.Context, source *agentopsv1alpha1
 // recordReplyDrop stores the Signal dropped with reason, the audit trail
 // signal-adapter-contract's validation table requires of every refused step.
 func (s *Server) recordReplyDrop(ctx context.Context, source *agentopsv1alpha1.SignalSource, in *NormalizedSignal, taskUID, reason string) error {
-	if err := s.recordReplySignal(ctx, source, in, taskUID, state.SignalDropped, reason); err != nil {
+	if err := s.recordReplySignal(ctx, source, in, taskUID, replyOutcome{Phase: state.SignalDropped, Reason: reason}); err != nil {
 		return err
 	}
 	log.FromContext(ctx).Info("reply signal dropped", "source", source.Name, "reason", reason, "initiationId", in.InitiationID)
@@ -166,5 +173,5 @@ func (s *Server) recordReplyDrop(ctx context.Context, source *agentopsv1alpha1.S
 // recordReplyRouted stores the Signal for a reply that was appended, after
 // the append itself succeeded.
 func (s *Server) recordReplyRouted(ctx context.Context, source *agentopsv1alpha1.SignalSource, in *NormalizedSignal, taskUID string) error {
-	return s.recordReplySignal(ctx, source, in, taskUID, state.SignalRouted, "")
+	return s.recordReplySignal(ctx, source, in, taskUID, replyOutcome{Phase: state.SignalRouted})
 }

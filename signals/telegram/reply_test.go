@@ -123,7 +123,7 @@ func replyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig, warm b
 
 func postReply(a *adapter, raw string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	a.handleUpdate(rec, httptest.NewRequest("POST", "/updates", strings.NewReader(raw)))
+	a.handleUpdate(rec, httptest.NewRequestWithContext(context.Background(), "POST", "/updates", strings.NewReader(raw)))
 	return rec
 }
 

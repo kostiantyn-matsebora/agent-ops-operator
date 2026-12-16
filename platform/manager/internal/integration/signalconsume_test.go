@@ -33,9 +33,9 @@ func testConsumer() *controller.SignalReconciler {
 	}
 }
 
-func signalNames() map[string]bool {
+func signalNames(ctx context.Context) map[string]bool {
 	var list agentopsv1alpha1.SignalList
-	if err := k8sClient.List(context.Background(), &list, client.InNamespace(ns)); err != nil {
+	if err := k8sClient.List(ctx, &list, client.InNamespace(ns)); err != nil {
 		panic(err)
 	}
 	out := map[string]bool{}
@@ -49,9 +49,9 @@ func signalNames() map[string]bool {
 // every Signal created since `before` until each is terminal or only waiting,
 // (envtest runs no garbage collector, and every test names its own sources, so
 // what a test leaves behind is inert to the others).
-func consumeNewSignals(before map[string]bool) {
+func consumeNewSignals(ctx context.Context, before map[string]bool) {
 	var fresh []string
-	for name := range signalNames() {
+	for name := range signalNames(ctx) {
 		if !before[name] {
 			fresh = append(fresh, name)
 		}

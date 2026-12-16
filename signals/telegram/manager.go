@@ -141,13 +141,13 @@ func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("marshal %s %s: %w", method, path, err)
 		}
 		body = bytes.NewReader(b)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("build request %s %s: %w", method, path, err)
 	}
 	req.Header.Set("Authorization", "Bearer "+m.Token)
 	if in != nil {
@@ -155,7 +155,7 @@ func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any
 	}
 	resp, err := m.HTTP.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("do %s %s: %w", method, path, err)
 	}
 	defer resp.Body.Close()
 	m.recordContract(resp.Header.Get(SignalContractHeader))
@@ -164,7 +164,9 @@ func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any
 		return resp.StatusCode, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, bytes.TrimSpace(b))
 	}
 	if out != nil && resp.StatusCode != 204 {
-		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return resp.StatusCode, fmt.Errorf("decode %s %s: %w", method, path, err)
+		}
 	}
 	return resp.StatusCode, nil
 }

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -105,36 +106,46 @@ func TestConversationIDAbsentRoutesAsToday(t *testing.T) {
 
 // ---- shared reply-lane fixtures ---------------------------------------------
 
+// replyConvSpec is mkReplyConv's fixture, bundled to stay under the
+// argument-limit linter (revive) without losing any of the per-case shape.
+type replyConvSpec struct {
+	Name          string
+	CorrelationID string
+	Phase         string
+	Channels      []string
+	Threads       map[string]string
+}
+
 // mkReplyConv creates a ConversationRecord through the store, bound to
-// channels, with the given correlationId and phase. The fake client mints no
-// UID on Create (unlike a real apiserver — sigTestSource's own comment notes
-// the same gap for a SignalSource's owner link), so this stamps one directly
-// and re-reads through the store, which is what gives the returned record a
-// non-empty, backend-shaped ID an addressed reply can target.
-func mkReplyConv(t *testing.T, s *Server, c client.Client, name, correlationID, phase string, channels []string, threads map[string]string) state.ConversationRecord {
+// spec.Channels, with spec's correlationId and phase. The fake client mints
+// no UID on Create (unlike a real apiserver — sigTestSource's own comment
+// notes the same gap for a SignalSource's owner link), so this stamps one
+// directly and re-reads through the store, which is what gives the returned
+// record a non-empty, backend-shaped ID an addressed reply can target.
+func mkReplyConv(t *testing.T, s *Server, c client.Client, spec replyConvSpec) state.ConversationRecord {
 	t.Helper()
 	ctx := context.Background()
-	tb := make([]state.ThreadBinding, 0, len(threads))
-	for ch, tid := range threads {
+	tb := make([]state.ThreadBinding, 0, len(spec.Threads))
+	for ch, tid := range spec.Threads {
 		tb = append(tb, state.ThreadBinding{Channel: ch, ThreadID: tid})
 	}
-	if _, _, err := s.Conversations.Create(ctx, state.Key(name), state.ConversationRecord{
-		Name: name, CorrelationID: correlationID, Phase: phase,
-		ChannelRefs: channels, Threads: tb,
+	if _, _, err := s.Conversations.Create(ctx, state.Key(spec.Name), state.ConversationRecord{
+		Name: spec.Name, CorrelationID: spec.CorrelationID, Phase: spec.Phase,
+		ChannelRefs: spec.Channels, Threads: tb,
 	}); err != nil {
-		t.Fatalf("create fixture conversation %q: %v", name, err)
+		t.Fatalf("create fixture conversation %q: %v", spec.Name, err)
 	}
 	var conv agentopsv1alpha1.Conversation
-	if err := c.Get(ctx, client.ObjectKey{Namespace: sigTestNamespace, Name: name}, &conv); err != nil {
-		t.Fatalf("read back fixture conversation %q: %v", name, err)
+	if err := c.Get(ctx, client.ObjectKey{Namespace: sigTestNamespace, Name: spec.Name}, &conv); err != nil {
+		t.Fatalf("read back fixture conversation %q: %v", spec.Name, err)
 	}
-	conv.UID = ktypes.UID("uid-" + name)
+	conv.UID = ktypes.UID("uid-" + spec.Name)
 	if err := c.Update(ctx, &conv); err != nil {
-		t.Fatalf("stamp a UID on fixture conversation %q: %v", name, err)
+		t.Fatalf("stamp a UID on fixture conversation %q: %v", spec.Name, err)
 	}
-	rec, _, err := s.Conversations.Get(ctx, state.Key(name))
+	rec, _, err := s.Conversations.Get(ctx, state.Key(spec.Name))
 	if err != nil {
-		t.Fatalf("reload fixture conversation %q: %v", name, err)
+		t.Fatalf("reload fixture conversation %q: %v", spec.Name, err)
 	}
 	return rec
 }
@@ -144,12 +155,21 @@ func mkReplyConv(t *testing.T, s *Server, c client.Client, name, correlationID, 
 // vocabulary forbids, so it is never derived from the payload.
 var replySignalIDSeq int
 
+// replySpec is replyPost's own argument bundle, same reason as replyConvSpec.
+type replySpec struct {
+	Source         string
+	ConversationID string
+	InitiationID   string
+	Channel        string
+	Payload        string
+}
+
 // replyPost posts one addressed chat signal reply.
-func replyPost(s *Server, source, conversationID, initiationID, channel, payload string) *httptest.ResponseRecorder {
+func replyPost(s *Server, spec replySpec) *httptest.ResponseRecorder {
 	replySignalIDSeq++
-	return postSig(s, source, []map[string]any{
-		{"initiationId": initiationID, "conversationId": conversationID, "kind": KindChat, "payload": payload,
-			"signalId": fmt.Sprintf("reply-%d", replySignalIDSeq), "labels": map[string]string{LabelChatChannel: channel}},
+	return postSig(s, spec.Source, []map[string]any{
+		{"initiationId": spec.InitiationID, "conversationId": spec.ConversationID, "kind": KindChat, "payload": spec.Payload,
+			"signalId": fmt.Sprintf("reply-%d", replySignalIDSeq), "labels": map[string]string{LabelChatChannel: spec.Channel}},
 	})
 }
 
@@ -170,7 +190,7 @@ func TestResolveReplyDropsConversationUnknown(t *testing.T) {
 	s, c := sigServer(t, source, chatChannelObj("reply-unknown-chan", "tg"))
 	before := len(listConvs(t, c))
 
-	rec := replyPost(s, source.Name, "no-such-conversation-id", "init-1", "reply-unknown-chan", "hello")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: "no-such-conversation-id", InitiationID: "init-1", Channel: "reply-unknown-chan", Payload: "hello"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -188,11 +208,13 @@ func TestResolveReplyDropsConversationUnknown(t *testing.T) {
 func TestResolveReplyDropsCorrelationMismatch(t *testing.T) {
 	source := sigTestSource("reply-mismatch-src", "ad")
 	s, c := sigServer(t, source, chatChannelObj("reply-mismatch-chan", "tg"))
-	conv := mkReplyConv(t, s, c, "reply-mismatch-conv", "the-real-correlation", state.PhaseIdle,
-		[]string{"reply-mismatch-chan"}, map[string]string{"reply-mismatch-chan": "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-mismatch-conv", CorrelationID: "the-real-correlation", Phase: state.PhaseIdle,
+		Channels: []string{"reply-mismatch-chan"}, Threads: map[string]string{"reply-mismatch-chan": "t1"},
+	})
 	before := len(listConvs(t, c))
 
-	rec := replyPost(s, source.Name, conv.ID, "a-different-initiationid", "reply-mismatch-chan", "hello")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "a-different-initiationid", Channel: "reply-mismatch-chan", Payload: "hello"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -213,11 +235,13 @@ func TestResolveReplyDropsCorrelationMismatch(t *testing.T) {
 func TestResolveReplyDropsConversationClosed(t *testing.T) {
 	source := sigTestSource("reply-closed-src", "ad")
 	s, c := sigServer(t, source, chatChannelObj("reply-closed-chan", "tg"))
-	conv := mkReplyConv(t, s, c, "reply-closed-conv", "closed-correlation", state.PhaseClosed,
-		[]string{"reply-closed-chan"}, map[string]string{"reply-closed-chan": "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-closed-conv", CorrelationID: "closed-correlation", Phase: state.PhaseClosed,
+		Channels: []string{"reply-closed-chan"}, Threads: map[string]string{"reply-closed-chan": "t1"},
+	})
 	before := len(listConvs(t, c))
 
-	rec := replyPost(s, source.Name, conv.ID, "closed-correlation", "reply-closed-chan", "still there?")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "closed-correlation", Channel: "reply-closed-chan", Payload: "still there?"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -242,12 +266,14 @@ func TestResolveReplyDropsConversationClosed(t *testing.T) {
 func TestResolveReplyDropsChannelNotBound(t *testing.T) {
 	source := sigTestSource("reply-notbound-src", "ad")
 	s, c := sigServer(t, source, chatChannelObj("reply-notbound-chan", "tg"), chatChannelObj("reply-notbound-other", "tg"))
-	conv := mkReplyConv(t, s, c, "reply-notbound-conv", "notbound-correlation", state.PhaseIdle,
-		[]string{"reply-notbound-chan"}, map[string]string{"reply-notbound-chan": "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-notbound-conv", CorrelationID: "notbound-correlation", Phase: state.PhaseIdle,
+		Channels: []string{"reply-notbound-chan"}, Threads: map[string]string{"reply-notbound-chan": "t1"},
+	})
 	before := len(listConvs(t, c))
 
 	// the label names a channel the conversation holds NO binding on
-	rec := replyPost(s, source.Name, conv.ID, "notbound-correlation", "reply-notbound-other", "hello")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "notbound-correlation", Channel: "reply-notbound-other", Payload: "hello"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -270,9 +296,12 @@ func TestResolveReplyDropsSelfInput(t *testing.T) {
 	s, c := sigServer(t, source)
 	// Bound to nothing real: the self-input check fires before any bound-
 	// channel check is reached (router.go/resolveReply ordering).
-	conv := mkReplyConv(t, s, c, "reply-self-conv", "self-correlation", state.PhaseIdle, nil, nil)
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-self-conv", CorrelationID: "self-correlation", Phase: state.PhaseIdle,
+		Channels: nil, Threads: nil,
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "self-correlation", conv.Name, "echo of myself")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "self-correlation", Channel: conv.Name, Payload: "echo of myself"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -311,11 +340,13 @@ func TestAddressedReplyIsExemptFromCooldown(t *testing.T) {
 	source := sigTestSource("reply-cooldown-src", "ad")
 	source.Spec.CooldownHours = 6
 	s, c := sigServer(t, source, chatChannelObj("reply-cooldown-chan", "tg"))
-	conv := mkReplyConv(t, s, c, "reply-cooldown-conv", "cooldown-correlation", state.PhaseIdle,
-		[]string{"reply-cooldown-chan"}, map[string]string{"reply-cooldown-chan": "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-cooldown-conv", CorrelationID: "cooldown-correlation", Phase: state.PhaseIdle,
+		Channels: []string{"reply-cooldown-chan"}, Threads: map[string]string{"reply-cooldown-chan": "t1"},
+	})
 
 	for i, text := range []string{"first reply", "second reply"} {
-		rec := replyPost(s, source.Name, conv.ID, "cooldown-correlation", "reply-cooldown-chan", text)
+		rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "cooldown-correlation", Channel: "reply-cooldown-chan", Payload: text})
 		if rec.Code != 202 {
 			t.Fatalf("reply %d accept: %d %s", i, rec.Code, rec.Body.String())
 		}
@@ -348,11 +379,12 @@ func TestAddressedReplyExcludesOriginButReachesOtherBoundChannels(t *testing.T) 
 	origin := chatChannelObj("reply-echo-origin", "origin-type")
 	other := chatChannelObj("reply-echo-other", "other-type")
 	s, c := sigServer(t, source, origin, other)
-	conv := mkReplyConv(t, s, c, "reply-echo-conv", "echo-correlation", state.PhaseIdle,
-		[]string{origin.Name, other.Name},
-		map[string]string{origin.Name: "t-origin", other.Name: "t-other"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-echo-conv", CorrelationID: "echo-correlation", Phase: state.PhaseIdle,
+		Channels: []string{origin.Name, other.Name}, Threads: map[string]string{origin.Name: "t-origin", other.Name: "t-other"},
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "echo-correlation", origin.Name, "does anyone see this twice?")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "echo-correlation", Channel: origin.Name, Payload: "does anyone see this twice?"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -397,10 +429,12 @@ func TestReplyToClosedConversationPostsNoticeAndStaysClosed(t *testing.T) {
 	source := sigTestSource("reply-noticeclosed-src", "ad")
 	ch := chatChannelObj("reply-noticeclosed-chan", "noticeclosed-type")
 	s, c := sigServer(t, source, ch)
-	conv := mkReplyConv(t, s, c, "reply-noticeclosed-conv", "notice-correlation", state.PhaseClosed,
-		[]string{ch.Name}, map[string]string{ch.Name: "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-noticeclosed-conv", CorrelationID: "notice-correlation", Phase: state.PhaseClosed,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "t1"},
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "notice-correlation", ch.Name, "still there?")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "notice-correlation", Channel: ch.Name, Payload: "still there?"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -426,7 +460,7 @@ func TestReplyToClosedConversationPostsNoticeAndStaysClosed(t *testing.T) {
 // ---- 3.6: GET /signal/threads ------------------------------------------------
 
 func getThreads(s *Server, channel, threadID string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("GET", "/signal/threads?channel="+channel+"&threadId="+threadID, nil)
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/signal/threads?channel="+channel+"&threadId="+threadID, http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+s.AdapterToken)
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -464,7 +498,10 @@ func TestSignalThreadsConversationWithoutCorrelationIdIs409(t *testing.T) {
 	ch := chatChannelObj("threads-409-chan", "tg")
 	s, c := sigServer(t, ch)
 	// CorrelationID deliberately left empty: a conversation that predates it.
-	mkReplyConv(t, s, c, "threads-409-conv", "", state.PhaseIdle, []string{ch.Name}, map[string]string{ch.Name: "th-409"})
+	mkReplyConv(t, s, c, replyConvSpec{
+		Name: "threads-409-conv", CorrelationID: "", Phase: state.PhaseIdle,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "th-409"},
+	})
 
 	rec := getThreads(s, ch.Name, "th-409")
 	if rec.Code != 409 {
@@ -475,8 +512,10 @@ func TestSignalThreadsConversationWithoutCorrelationIdIs409(t *testing.T) {
 func TestSignalThreadsResolvesIdsAndNothingElse(t *testing.T) {
 	ch := chatChannelObj("threads-ok-chan", "tg")
 	s, c := sigServer(t, ch)
-	conv := mkReplyConv(t, s, c, "threads-ok-conv", "threads-ok-correlation", state.PhaseIdle,
-		[]string{ch.Name}, map[string]string{ch.Name: "th-ok"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "threads-ok-conv", CorrelationID: "threads-ok-correlation", Phase: state.PhaseIdle,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "th-ok"},
+	})
 
 	rec := getThreads(s, ch.Name, "th-ok")
 	if rec.Code != 200 {
@@ -503,7 +542,7 @@ func TestSignalThreadsRefusesADerivedChannelToken(t *testing.T) {
 	ch := chatChannelObj("threads-401-chan", adapter.Name)
 	s, _ := sigServer(t, ch, adapter)
 
-	req := httptest.NewRequest("GET", "/signal/threads?channel="+ch.Name+"&threadId=t1", nil)
+	req := httptest.NewRequestWithContext(context.Background(), "GET", "/signal/threads?channel="+ch.Name+"&threadId=t1", http.NoBody)
 	req.Header.Set("Authorization", "Bearer "+chat.DeriveAdapterToken(s.AdapterToken, adapter.Name))
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -539,7 +578,7 @@ func TestSignalContractHeaderOnRefusal(t *testing.T) {
 
 func TestSignalContractHeaderOnUnauthorized(t *testing.T) {
 	s, _ := sigServer(t)
-	req := httptest.NewRequest("POST", "/signal/inbound", strings.NewReader(`{"source":"x","signals":[]}`))
+	req := httptest.NewRequestWithContext(context.Background(), "POST", "/signal/inbound", strings.NewReader(`{"source":"x","signals":[]}`))
 	req.Header.Set("Authorization", "Bearer wrong-token")
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
@@ -561,10 +600,12 @@ func TestAddressedReplyInterpretsClose(t *testing.T) {
 	source := sigTestSource("reply-close-src", "ad")
 	ch := chatChannelObj("reply-close-chan", "tg")
 	s, c := sigServer(t, source, ch)
-	conv := mkReplyConv(t, s, c, "reply-close-conv", "close-correlation", state.PhaseIdle,
-		[]string{ch.Name}, map[string]string{ch.Name: "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-close-conv", CorrelationID: "close-correlation", Phase: state.PhaseIdle,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "t1"},
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "close-correlation", ch.Name, "/close")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "close-correlation", Channel: ch.Name, Payload: "/close"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -586,10 +627,12 @@ func TestAddressedReplyInterpretsExit(t *testing.T) {
 	source := sigTestSource("reply-exit-src", "ad")
 	ch := chatChannelObj("reply-exit-chan", "exit-type")
 	s, c := sigServer(t, source, ch)
-	conv := mkReplyConv(t, s, c, "reply-exit-conv", "exit-correlation", state.PhaseIdle,
-		[]string{ch.Name}, map[string]string{ch.Name: "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-exit-conv", CorrelationID: "exit-correlation", Phase: state.PhaseIdle,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "t1"},
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "exit-correlation", ch.Name, "/exit")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "exit-correlation", Channel: ch.Name, Payload: "/exit"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}
@@ -615,10 +658,12 @@ func TestAddressedReplyWithTrailingTextIsNotACommand(t *testing.T) {
 	source := sigTestSource("reply-notcmd-src", "ad")
 	ch := chatChannelObj("reply-notcmd-chan", "tg")
 	s, c := sigServer(t, source, ch)
-	conv := mkReplyConv(t, s, c, "reply-notcmd-conv", "notcmd-correlation", state.PhaseIdle,
-		[]string{ch.Name}, map[string]string{ch.Name: "t1"})
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-notcmd-conv", CorrelationID: "notcmd-correlation", Phase: state.PhaseIdle,
+		Channels: []string{ch.Name}, Threads: map[string]string{ch.Name: "t1"},
+	})
 
-	rec := replyPost(s, source.Name, conv.ID, "notcmd-correlation", ch.Name, "/close the ticket once filed")
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "notcmd-correlation", Channel: ch.Name, Payload: "/close the ticket once filed"})
 	if rec.Code != 202 {
 		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
 	}

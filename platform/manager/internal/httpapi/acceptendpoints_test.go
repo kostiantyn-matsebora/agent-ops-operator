@@ -169,7 +169,7 @@ func TestRetiredRouteUnauthenticatedCallerGets401(t *testing.T) {
 	for _, tc := range retiredRouteCases {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, _ := busServer(t)
-			req := httptest.NewRequest("POST", tc.path, bytes.NewReader(nil))
+			req := httptest.NewRequestWithContext(context.Background(), "POST", tc.path, bytes.NewReader(nil))
 			// No Authorization header at all — the "no valid token" case the
 			// spec requires still answering 401, not the retirement notice.
 			rec := httptest.NewRecorder()
@@ -187,7 +187,7 @@ func TestRetiredRouteUnauthenticatedCallerGets401(t *testing.T) {
 // wrong bearer token either, not only to one presenting none.
 func TestRetiredRouteWrongCredentialGets401(t *testing.T) {
 	s, _, _ := busServer(t)
-	req := httptest.NewRequest("POST", "/channel/inbound", bytes.NewReader(nil))
+	req := httptest.NewRequestWithContext(context.Background(), "POST", "/channel/inbound", bytes.NewReader(nil))
 	req.Header.Set("Authorization", "Bearer not-the-adapter-token")
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)

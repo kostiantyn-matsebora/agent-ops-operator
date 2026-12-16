@@ -199,8 +199,9 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	// and a message typed in the UI continues the conversation like any
 	// addressed reply (design D-i, channel-output-only migrated this off the
 	// retired POST /channel/inbound)
-	rec = addressedReply(t, srv, "src-console", "chan-console-ui",
-		created.Spec.CorrelationID, string(created.UID), "also check the disks")
+	rec = addressedReply(t, srv, addressedReplySpec{
+		Source: "src-console", Channel: "chan-console-ui", CorrelationID: created.Spec.CorrelationID, ConversationID: string(created.UID), Text: "also check the disks",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("console inbound: %d %s", rec.Code, rec.Body.String())
 	}

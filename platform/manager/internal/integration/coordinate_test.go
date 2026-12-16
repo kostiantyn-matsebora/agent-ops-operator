@@ -445,8 +445,9 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 	// A person's reply on that thread is an ordinary root input — an
 	// ADDRESSED reply now (design D-i), migrated off the retired
 	// POST /channel/inbound (design D-f).
-	if rec := addressedReply(t, srv, "src-esc3", "esc3-desk",
-		root.Spec.CorrelationID, string(root.UID), "who is handling this?"); rec.Code != 202 {
+	if rec := addressedReply(t, srv, addressedReplySpec{
+		Source: "src-esc3", Channel: "esc3-desk", CorrelationID: root.Spec.CorrelationID, ConversationID: string(root.UID), Text: "who is handling this?",
+	}); rec.Code != 202 {
 		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)

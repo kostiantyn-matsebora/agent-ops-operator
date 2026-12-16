@@ -65,52 +65,12 @@ func (s *Server) markThreadRead(ctx context.Context, name, channel string, targe
 	}
 	var pending map[*readTarget]bool
 	_, err := state.Mutate(ctx, s.Conversations, state.Key(name), func(conv *state.ConversationRecord) error {
-		t := conv.Thread(channel)
-		if t == nil {
-			return fmt.Errorf("conversation %q holds no thread on channel %q", name, channel)
-		}
-		pending = map[*readTarget]bool{}
-		for _, target := range targets {
-			// A REWIND is exempt from the monotonic check by design — "mark
-			// unread" exists precisely to set a reader's own entry EARLIER
-			// than what is stored. It still names a reader (refused above
-			// otherwise), so it can never reach the channel-wide mark.
-			//
-			// A reader with no entry inherits the channel-wide mark, so an
-			// ORDINARY report that would not pass THAT is not an advance for
-			// them either.
-			if !target.rewind {
-				if cur := t.Watermark(target.reader); cur != nil {
-					if curTime, ok := state.ParseWatermark(*cur); ok && !target.at.After(curTime) {
-						for _, i := range target.results {
-							setOutcome(i, readSkipped, "the watermark would not advance")
-						}
-						continue
-					}
-				}
-			}
-			setWatermark(t, target.reader, target.at)
-			pending[target] = true
-		}
-		if len(pending) == 0 {
-			return nil
-		}
-		// A binding written before this mechanism existed is being read NOW, so
-		// it is tracked from here on: leaving it untracked would keep it
-		// permanently "read" whatever the watermark said.
-		t.ReadTracked = true
-		return nil
+		var mutateErr error
+		pending, mutateErr = applyReadTargets(name, channel, conv, targets, setOutcome)
+		return mutateErr
 	})
 	if err != nil {
-		if errors.Is(err, state.ErrNotFound) {
-			fail(fmt.Sprintf("conversation %q no longer exists", name))
-			return
-		}
-		if errors.Is(err, state.ErrConflict) {
-			fail(fmt.Sprintf("conflict marking thread on %q read: %v", name, err))
-			return
-		}
-		fail(err.Error())
+		fail(readFailureReason(err, name))
 		return
 	}
 	// The monotonic check ran against the record the winning write was built
@@ -121,6 +81,74 @@ func (s *Server) markThreadRead(ctx context.Context, name, channel string, targe
 			setOutcome(i, readMarked, "")
 		}
 	}
+}
+
+// applyReadTargets is markThreadRead's own Mutate body, extracted to keep
+// markThreadRead itself under the complexity limits (cyclop/gocognit):
+// resolves the thread, applies every target through targetAdvances, and
+// marks the binding tracked once anything actually advanced.
+func applyReadTargets(name, channel string, conv *state.ConversationRecord, targets []*readTarget, setOutcome func(i int, outcome, reason string)) (map[*readTarget]bool, error) {
+	t := conv.Thread(channel)
+	if t == nil {
+		return nil, fmt.Errorf("conversation %q holds no thread on channel %q", name, channel)
+	}
+	pending := map[*readTarget]bool{}
+	for _, target := range targets {
+		if !targetAdvances(t, target, setOutcome) {
+			continue
+		}
+		setWatermark(t, target.reader, target.at)
+		pending[target] = true
+	}
+	if len(pending) > 0 {
+		// A binding written before this mechanism existed is being read NOW, so
+		// it is tracked from here on: leaving it untracked would keep it
+		// permanently "read" whatever the watermark said.
+		t.ReadTracked = true
+	}
+	return pending, nil
+}
+
+// readFailureReason turns a Mutate error into the reason markThreadRead's
+// fail callback reports at every target's result positions.
+func readFailureReason(err error, name string) string {
+	switch {
+	case errors.Is(err, state.ErrNotFound):
+		return fmt.Sprintf("conversation %q no longer exists", name)
+	case errors.Is(err, state.ErrConflict):
+		return fmt.Sprintf("conflict marking thread on %q read: %v", name, err)
+	default:
+		return err.Error()
+	}
+}
+
+// targetAdvances reports whether target's report should advance the stored
+// watermark, reporting a skip itself (at target's own result positions) when
+// it should not.
+//
+// A REWIND is exempt from the monotonic check by design — "mark unread"
+// exists precisely to set a reader's own entry EARLIER than what is stored.
+// It still names a reader (refused above otherwise), so it can never reach
+// the channel-wide mark.
+//
+// A reader with no entry inherits the channel-wide mark, so an ORDINARY
+// report that would not pass THAT is not an advance for them either.
+func targetAdvances(t *state.ThreadBinding, target *readTarget, setOutcome func(i int, outcome, reason string)) bool {
+	if target.rewind {
+		return true
+	}
+	cur := t.Watermark(target.reader)
+	if cur == nil {
+		return true
+	}
+	curTime, ok := state.ParseWatermark(*cur)
+	if !ok || target.at.After(curTime) {
+		return true
+	}
+	for _, i := range target.results {
+		setOutcome(i, readSkipped, "the watermark would not advance")
+	}
+	return false
 }
 
 // setWatermark records one reader's mark, or the channel-wide one when no

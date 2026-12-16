@@ -6,6 +6,8 @@
 package httpapi
 
 import (
+	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -30,7 +32,7 @@ func TestContractOKAcceptsBothValuesDuringGraceAndOnlyTheCurrentOneAfter(t *test
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			s := &Server{RetiredRoutesGraceOver: tc.graceOver}
-			req := httptest.NewRequest("GET", "/channel/ops?adapter=slack&contract="+tc.contract, nil)
+			req := httptest.NewRequestWithContext(context.Background(), "GET", "/channel/ops?adapter=slack&contract="+tc.contract, http.NoBody)
 			rec := httptest.NewRecorder()
 			got := s.contractOK(rec, req)
 			if got != tc.wantOK {

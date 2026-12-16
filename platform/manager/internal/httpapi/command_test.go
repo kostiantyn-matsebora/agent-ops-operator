@@ -49,7 +49,7 @@ func tokenReq(s *Server, method, path, token string, body any) *httptest.Respons
 	if body != nil {
 		_ = json.NewEncoder(&buf).Encode(body)
 	}
-	req := httptest.NewRequest(method, path, &buf)
+	req := httptest.NewRequestWithContext(context.Background(), method, path, &buf)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -253,13 +253,17 @@ func TestCommandReopenAcceptsThenReopens(t *testing.T) {
 
 	// Accepted, not yet performed.
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("accept must not perform the work: want still Closed, got %s", got.Status.Phase)
 	}
 
 	drainAllConvTasks(t, s, bus, ids)
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationIdle {
 		t.Fatalf("once processed, want Idle, got %s", got.Status.Phase)
 	}
@@ -308,13 +312,17 @@ func TestCommandCloseAcceptsThenCloses(t *testing.T) {
 	ids := acceptedIDs(t, rec)
 
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("accept must not perform the work: want not yet Closed")
 	}
 
 	drainAllConvTasks(t, s, bus, ids)
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("once processed, want Closed, got %s", got.Status.Phase)
 	}
@@ -354,7 +362,9 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 	}
 	drainAllConvTasks(t, s, bus, acceptedIDs(t, rec))
 	var got agentopsv1alpha1.Conversation
-	c.Get(ctx, key, &got)
+	if err := c.Get(ctx, key, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("first close: want Closed, got %s", got.Status.Phase)
 	}
@@ -364,7 +374,9 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 		t.Fatalf("reopen: want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
 	drainAllConvTasks(t, s, bus, acceptedIDs(t, rec))
-	c.Get(ctx, key, &got)
+	if err := c.Get(ctx, key, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationIdle {
 		t.Fatalf("reopen: want Idle, got %s", got.Status.Phase)
 	}
@@ -381,7 +393,9 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 		t.Fatal("second close: must enqueue a task, not dedupe against the first close's CommandID")
 	}
 	drainAllConvTasks(t, s, bus, ids)
-	c.Get(ctx, key, &got)
+	if err := c.Get(ctx, key, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("second close: want Closed, got %s (dedup against the first close's CommandID would strand it Idle)", got.Status.Phase)
 	}
@@ -455,7 +469,9 @@ func TestCommandResetContextAcceptsThenClearsAndAnnounces(t *testing.T) {
 	drainAllConvTasks(t, s, bus, ids)
 
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.RuntimeContextID != "" {
 		t.Fatalf("want the handle cleared once processed, got %q", got.Status.RuntimeContextID)
 	}
@@ -597,13 +613,17 @@ func TestCommandAcceptPrecedesWork(t *testing.T) {
 	}
 
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("the reply must precede the work: conv-1 must not be Closed yet")
 	}
 
 	drainAllConvTasks(t, s, bus, out.TaskIDs)
-	c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got); err != nil {
+		t.Fatalf("Get conv-1: %v", err)
+	}
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("once the task is handled, want Closed, got %s", got.Status.Phase)
 	}

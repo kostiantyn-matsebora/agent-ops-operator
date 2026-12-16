@@ -59,7 +59,7 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 	// Two quick ADDRESSED replies both land — cooldown is never consulted
 	// for them (httpapi/replysignal.go bypasses signalroute entirely).
 	for i, text := range []string{"reply one", "reply two"} {
-		rec := adapterReq(srv, "POST", "/signal/inbound", map[string]any{
+		replyRec := adapterReq(srv, "POST", "/signal/inbound", map[string]any{
 			"source": "src-replycool",
 			"signals": []map[string]any{{
 				"initiationId": correlationID, "conversationId": convID, "kind": "chat",
@@ -67,8 +67,8 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 				"labels": map[string]string{"agentops.dev/channel": "chan-replycool"},
 			}},
 		}, testMasterToken)
-		if rec.Code != 202 {
-			t.Fatalf("reply %d: %d %s", i, rec.Code, rec.Body.String())
+		if replyRec.Code != 202 {
+			t.Fatalf("reply %d: %d %s", i, replyRec.Code, replyRec.Body.String())
 		}
 	}
 	drainIngestTasks(t)

@@ -379,13 +379,15 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	rec := addressedReplyFrom(t, srv, "mc-src", "mc-b", conv.Spec.CorrelationID, string(conv.UID), "and the disks?", "operator")
+	rec := addressedReplyFromCtx(ctx, t, srv, addressedReplySpec{
+		Source: "mc-src", Channel: "mc-b", CorrelationID: conv.Spec.CorrelationID, ConversationID: string(conv.UID), Text: "and the disks?", Sender: "operator",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}
 	// the reply and its relay land once the "in.signal" queue's own task
 	// (handleReplySignal) has run.
-	drainIngestTasks(t)
+	drainIngestTasksCtx(ctx, t)
 	var bound agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &bound)
 	n := len(bound.Spec.Inputs)

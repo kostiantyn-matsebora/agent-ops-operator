@@ -283,28 +283,36 @@ type commandReadGroupKey struct{ conversation, channel string }
 // with per-entry outcomes — not a converted verb, exactly as /channel/read
 // never was: the result IS the per-entry outcome, so there is nothing left
 // to defer.
-func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
+// commandReadBody is handleCommandRead's own parsed-and-validated request —
+// kept apart from commandBody since this verb's shape is a batch of reads,
+// not a single conversationId precondition.
+type commandReadBody struct {
+	Actor string             `json:"actor"`
+	Reads []commandReadEntry `json:"reads"`
+}
+
+// parseCommandReadBody reads and validates handleCommandRead's own request:
+// a valid actor, a non-empty batch within MaxReadBatch, and every reader key
+// opaque — never an identity, same rule as /channel/read's.
+func parseCommandReadBody(w http.ResponseWriter, r *http.Request) (commandReadBody, bool) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in struct {
-		Actor string             `json:"actor"`
-		Reads []commandReadEntry `json:"reads"`
-	}
+	var in commandReadBody
 	if err := json.Unmarshal(body, &in); err != nil {
 		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return
+		return commandReadBody{}, false
 	}
 	if !validActor(in.Actor) {
 		writeJSON(w, 400, map[string]string{"error": errActorInvalid})
-		return
+		return commandReadBody{}, false
 	}
 	if len(in.Reads) == 0 {
 		writeJSON(w, 400, map[string]string{"error": "reads is empty: nothing to mark"})
-		return
+		return commandReadBody{}, false
 	}
 	if len(in.Reads) > MaxReadBatch {
 		writeJSON(w, 400, map[string]string{"error": fmt.Sprintf(
 			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)})
-		return
+		return commandReadBody{}, false
 	}
 	// A reader key is an OPAQUE token the caller derived — never the
 	// identity itself, same rule as /channel/read's.
@@ -312,64 +320,79 @@ func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(e.Reader, "@") {
 			writeJSON(w, 400, map[string]string{"error": "reader must be an OPAQUE key derived by the caller, " +
 				"never an identity: the manager stores it verbatim and must not learn who read a conversation"})
-			return
+			return commandReadBody{}, false
 		}
 	}
+	return in, true
+}
 
-	ctx := r.Context()
-	now := time.Now()
+// validateReadEntry checks one entry's shape and parses its readAt, clamped
+// to now — groupReadEntries' three failure reasons, each reported at the
+// entry's own result position.
+func validateReadEntry(e commandReadEntry, now time.Time) (time.Time, string, bool) {
+	if e.Conversation == "" || e.Channel == "" || e.ReadAt == nil || *e.ReadAt == "" {
+		return time.Time{}, "each read needs a conversation, a channel and a readAt", false
+	}
+	at, err := time.Parse(time.RFC3339Nano, *e.ReadAt)
+	if err != nil {
+		return time.Time{}, "readAt must be an RFC3339 timestamp", false
+	}
+	if e.Rewind && e.Reader == "" {
+		return time.Time{}, "a rewind must name a reader", false
+	}
+	if at.After(now) {
+		at = now
+	}
+	return at, "", true
+}
 
-	results := make([]commandReadOutcome, len(in.Reads))
+// mergeReadTarget finds or creates key's *readTarget for e.Reader within
+// groups, merging a repeat onto its latest readAt and rewind, and records
+// key in order the first time it is seen.
+func mergeReadTarget(groups map[commandReadGroupKey][]*readTarget, order *[]commandReadGroupKey, key commandReadGroupKey, e commandReadEntry, at time.Time) *readTarget {
+	if _, seen := groups[key]; !seen {
+		*order = append(*order, key)
+	}
+	for _, t := range groups[key] {
+		if t.reader == e.Reader {
+			if at.After(t.at) {
+				t.at = at
+				t.rewind = t.rewind || e.Rewind
+			}
+			return t
+		}
+	}
+	target := &readTarget{reader: e.Reader, at: at, rewind: e.Rewind}
+	groups[key] = append(groups[key], target)
+	return target
+}
+
+// groupReadEntries validates each entry, then groups them by (conversation,
+// channel) into the *readTarget batches markThreadRead takes — merging
+// same-reader repeats onto their latest readAt. results is indexed exactly
+// as reads is, so a caller's positions map straight back onto its request.
+func groupReadEntries(reads []commandReadEntry, now time.Time) ([]commandReadOutcome, map[commandReadGroupKey][]*readTarget, []commandReadGroupKey) {
+	results := make([]commandReadOutcome, len(reads))
 	groups := map[commandReadGroupKey][]*readTarget{}
 	var order []commandReadGroupKey
-	for i, e := range in.Reads {
+	for i, e := range reads {
 		results[i] = commandReadOutcome{Conversation: e.Conversation, Channel: e.Channel, Reader: e.Reader}
-		if e.Conversation == "" || e.Channel == "" || e.ReadAt == nil || *e.ReadAt == "" {
+		at, reason, ok := validateReadEntry(e, now)
+		if !ok {
 			results[i].Outcome = readFailed
-			results[i].Reason = "each read needs a conversation, a channel and a readAt"
+			results[i].Reason = reason
 			continue
-		}
-		at, err := time.Parse(time.RFC3339Nano, *e.ReadAt)
-		if err != nil {
-			results[i].Outcome = readFailed
-			results[i].Reason = "readAt must be an RFC3339 timestamp"
-			continue
-		}
-		if e.Rewind && e.Reader == "" {
-			results[i].Outcome = readFailed
-			results[i].Reason = "a rewind must name a reader"
-			continue
-		}
-		if at.After(now) {
-			at = now
 		}
 		key := commandReadGroupKey{e.Conversation, e.Channel}
-		if _, seen := groups[key]; !seen {
-			order = append(order, key)
-		}
-		var target *readTarget
-		for _, t := range groups[key] {
-			if t.reader == e.Reader {
-				target = t
-				break
-			}
-		}
-		if target == nil {
-			target = &readTarget{reader: e.Reader, at: at, rewind: e.Rewind}
-			groups[key] = append(groups[key], target)
-		} else if at.After(target.at) {
-			target.at = at
-			target.rewind = target.rewind || e.Rewind
-		}
+		target := mergeReadTarget(groups, &order, key, e, at)
 		target.results = append(target.results, i)
 	}
+	return results, groups, order
+}
 
-	for _, key := range order {
-		s.markThreadRead(ctx, key.conversation, key.channel, groups[key], func(i int, outcome, reason string) {
-			results[i].Outcome, results[i].Reason = outcome, reason
-		})
-	}
-	marked, skipped, failed := 0, 0, 0
+// tallyReadOutcomes counts handleCommandRead's own per-entry results for its
+// response summary and activity emission.
+func tallyReadOutcomes(results []commandReadOutcome) (marked, skipped, failed int) {
 	for _, res := range results {
 		switch res.Outcome {
 		case readMarked:
@@ -380,6 +403,22 @@ func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
 			failed++
 		}
 	}
+	return marked, skipped, failed
+}
+
+func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
+	in, ok := parseCommandReadBody(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	results, groups, order := groupReadEntries(in.Reads, time.Now())
+	for _, key := range order {
+		s.markThreadRead(ctx, key.conversation, key.channel, groups[key], func(i int, outcome, reason string) {
+			results[i].Outcome, results[i].Reason = outcome, reason
+		})
+	}
+	marked, skipped, failed := tallyReadOutcomes(results)
 	s.emitCommandReadActivity(ctx, in.Actor, marked, skipped, failed)
 	writeJSON(w, 200, map[string]any{
 		"results": results, "marked": marked, "skipped": skipped, "failed": failed,

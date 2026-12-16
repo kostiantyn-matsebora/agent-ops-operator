@@ -420,8 +420,9 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 	// An ADDRESSED reply now (design D-i), migrated off the retired
 	// POST /channel/inbound's threadId shape (design D-f) — the thread
 	// binding above is proved by conv.BoundTo("chan-thread") instead.
-	rec := addressedReply(t, srv, "src-thread", "chan-thread",
-		conv.Spec.CorrelationID, string(conv.UID), "and the disks?")
+	rec := addressedReply(t, srv, addressedReplySpec{
+		Source: "src-thread", Channel: "chan-thread", CorrelationID: conv.Spec.CorrelationID, ConversationID: string(conv.UID), Text: "and the disks?",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}

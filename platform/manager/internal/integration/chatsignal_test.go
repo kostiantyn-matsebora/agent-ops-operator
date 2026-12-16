@@ -87,36 +87,52 @@ func mkChatSource(t *testing.T, name, channel string) {
 
 var addressedReplySeq int
 
+// addressedReplySpec is addressedReply/addressedReplyFrom's argument bundle,
+// kept under the argument-limit linter (revive) without losing any field —
+// Sender stays the one addressedReply's callers leave zero.
+type addressedReplySpec struct {
+	Source         string
+	Channel        string
+	CorrelationID  string
+	ConversationID string
+	Text           string
+	Sender         string
+}
+
 // addressedReply posts one ADDRESSED reply (channel-output-only design D-i)
 // against an already-open conversation — the replacement for the retired
 // POST /channel/inbound's threaded-reply shape (design D-f), correlationId/
 // conversationId taking over from threadId.
-func addressedReply(t *testing.T, srv *httpapi.Server, source, channel, correlationID, conversationID, text string) *httptest.ResponseRecorder {
+func addressedReply(t *testing.T, srv *httpapi.Server, spec addressedReplySpec) *httptest.ResponseRecorder {
 	t.Helper()
-	return addressedReplyFrom(t, srv, source, channel, correlationID, conversationID, text, "")
+	return addressedReplyFromCtx(context.Background(), t, srv, spec)
 }
 
-// addressedReplyFrom is addressedReply plus the originating surface's own
-// sender attribution (sig.Labels[LabelChatSender], replysignal.go) — kept
-// separate so the common case stays a five-argument call.
-func addressedReplyFrom(t *testing.T, srv *httpapi.Server, source, channel, correlationID, conversationID, text, sender string) *httptest.ResponseRecorder {
+// addressedReplyFromCtx is addressedReply over a caller-supplied
+// context — for the rare test helper that already holds one (contextcheck),
+// rather than threading a context through every one of addressedReply's
+// callers that has no use for one.
+func addressedReplyFromCtx(ctx context.Context, t *testing.T, srv *httpapi.Server, spec addressedReplySpec) *httptest.ResponseRecorder {
 	t.Helper()
 	addressedReplySeq++
-	labels := map[string]string{"agentops.dev/channel": channel}
-	if sender != "" {
-		labels["agentops.dev/sender"] = sender
+	labels := map[string]string{"agentops.dev/channel": spec.Channel}
+	if spec.Sender != "" {
+		labels["agentops.dev/sender"] = spec.Sender
 	}
-	return adapterReq(srv, "POST", "/signal/inbound", map[string]any{
-		"source": source,
-		"signals": []map[string]any{{
-			"initiationId":   correlationID,
-			"conversationId": conversationID,
-			"kind":           "chat",
-			"payload":        text,
-			"signalId":       fmt.Sprintf("reply-%d", addressedReplySeq),
-			"labels":         labels,
-		}},
-	}, testMasterToken)
+	return adapterReqCtx(ctx, srv, adapterHTTPReq{
+		Method: "POST", Path: "/signal/inbound", Token: testMasterToken,
+		Body: map[string]any{
+			"source": spec.Source,
+			"signals": []map[string]any{{
+				"initiationId":   spec.CorrelationID,
+				"conversationId": spec.ConversationID,
+				"kind":           "chat",
+				"payload":        spec.Text,
+				"signalId":       fmt.Sprintf("reply-%d", addressedReplySeq),
+				"labels":         labels,
+			}},
+		},
+	})
 }
 
 func convsBoundTo(t *testing.T, channel string) []agentopsv1alpha1.Conversation {
