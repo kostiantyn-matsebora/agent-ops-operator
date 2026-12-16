@@ -14,6 +14,7 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 | Routing maps a queue name to regular, convoy or hand-over. The default is convoy | `internal/commandbus/nats/bus.go`, `wm_pubsub.go` |
 | A claim reads one subscription per queue per process and returns any key's next message | `internal/commandbus/nats/lifecycle.go` `feedFor` |
 | The record is shared by the `kube` and `nats` state backends. The `kube` mapping has 19 uses of the input fields | `internal/state/kube/mapping.go` |
+| Human input is a chat signal since `channel-output-only` (#605). `signalroute/conversation.go` appends it, deduped on the payload blob key, while the input id is random. `chat/router.go` and `chat/coordinate.go` still append for commands, `invoke` and member results | `internal/signalroute/conversation.go`, `internal/chat/` |
 | 13 non-test files read `Inputs`, `Inflight`, `ProcessedInputIDs` or `PendingInputs` | grep over `internal/` and `cmd/` |
 | The same specs lean on an "inflight run" on the conversation | `aops-mcp-server`, `console-live-runs` |
 
@@ -38,6 +39,13 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 An input is a person's message. It cannot be derived again. Every other queue may lose a message, because the reconciler re-derives the work. This one may not.
 
 The record keeps an input until its run is recorded. The queue must give the same guarantee.
+
+A person's message now arrives as a chat signal, so "cannot be derived again" needs checking.
+
+- The `in.signal` message is consumed when the signal is routed.
+- Whether the stored `Signal` outlives it is **to verify** in task 1.2.
+- Inputs from commands, `invoke` and member results have no signal behind them.
+- Option A is chosen whatever that check finds. It only decides how much of the premise holds for a person's message.
 
 | Option | Verdict |
 |---|---|
@@ -87,10 +95,10 @@ Two reasons:
 
 | Need | How |
 |---|---|
-| Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle` |
+| Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle`. It also replaces `dispatch.PendingInputs`, whose callers in `httpapi/server.go` and `httpapi/status.go` read the same count |
 | The text of what is waiting, for the console | `Peek(queue, limit)`. Today it reads hand-over queues. Whether it can read a convoy queue is **to verify** |
 | A held input | `Fail` with a delay, so the redelivery waits for the context to come back |
-| Delete a conversation | A new `Purge(queue, key)` on the bus. It discards the key's waiting messages and removes its convoy queue |
+| Delete a conversation | A new `Purge(queue, key)` on the bus. A conversation is one key, so this discards that conversation's waiting messages and removes its convoy queue. It never touches another key. There is no whole-queue purge |
 
 `Purge` and `ClaimKey` are the two additions. `ClaimKey` is an optional interface. `Purge` is on `Bus` itself.
 
@@ -137,13 +145,25 @@ The first task spikes it, to record the answer with evidence. The expected answe
 
 ### D9. Redelivery and a retried report
 
-Nothing changes in kind:
+A signal is delivered at least once, so the same signal can reach `signalroute` twice. Today `inputDelivered` and `queuedInput` catch that by the payload blob key. The input id is random, so it is not the command id.
+
+- **The command id is the submit's idempotency key**, always one value the caller already derives the same way twice.
+- A signal input uses the payload blob key, because the input id there is random and could not dedup. Commands, `invoke` and member results use the input id, which is deterministic for them.
+- The bus's command id dedup then replaces `queuedInput`, and `inputDelivered` still checks the recorded runs.
+- The budget reset a root input does (`Budget.ResetForInput`) stays a record write beside the submit.
+
+Nothing else changes in kind:
 
 - A retried report finds `Inflight` already cleared for that run id and is judged as today.
 - A redelivered input after a pod crash runs again, as it does today when `Inflight` is cleared and the inputs re-dispatch.
 - Delivery stays at least once, and the report stays idempotent per run id.
 
-The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id dedup window replaces it and is also bounded. Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
+The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id dedup window replaces it and is also bounded, and an input never expires, so a submit retried after the window could duplicate.
+
+- The input family's dedup window SHALL outlast the longest retry of a submit, and the spec says so.
+- The signal path keeps `inputDelivered`, which checks the recorded runs, as a second guard.
+- A retry past the window and past that guard is a manager outage longer than the window, which is treated as out of scope.
+- Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
 
 ### D10. Large payloads
 
@@ -178,4 +198,5 @@ During N's rollout an old replica still appends to the record. The sweep runs on
 ## Open Questions
 
 - Whether `Peek` can serve the console's list for a convoy queue, or the console needs its own read.
+- Whether a chat signal's stored `Signal` outlives its `in.signal` message, which decides how much of D1's premise holds for a person's message.
 - The exact family name. `in.conversation` is a working name until the inventory is changed.

@@ -35,15 +35,66 @@ SHALL be longer than the longest run the runtime permits.
 - **WHEN** the pod running an input is gone
 - **THEN** the input is failed with a delay and delivered again, without waiting for the redelivery wait
 
+### Requirement: A claim can be scoped to one key
+A backend SHALL offer a claim scoped to one key of a queue. It SHALL return
+only that key's next message, and SHALL NOT return a message of another key.
+While one of that key's messages is in flight it SHALL return nothing.
+
+For the conversation input family the key is the conversation's name. The
+claim and the purge below are scoped by that same key.
+
+#### Scenario: A key-scoped claim ignores other keys
+- **WHEN** keys A and B both have a waiting message and a claim is scoped to B
+- **THEN** it returns B's message and A's stays waiting
+
+#### Scenario: One message in flight per key
+- **WHEN** a key's message is claimed and a second claim is scoped to the same key
+- **THEN** the second claim returns nothing until the first is settled or failed
+
+### Requirement: A submit is idempotent by its command id
+A submit SHALL carry a command id. The bus SHALL create no second message for
+a command id it already holds within its dedup window.
+
+The id is the caller's idempotency key. A caller whose input has a
+deterministic identity of its own SHALL use that identity.
+
+The dedup window of the conversation input family SHALL outlast the longest
+retry of a submit. A repeat after the window is not guaranteed to be caught.
+
+#### Scenario: The same signal delivered twice leaves one input
+- **WHEN** an input is submitted twice with one command id
+- **THEN** one message is waiting and it is delivered once
+
+#### Scenario: An input from a delivered signal uses its payload key
+- **WHEN** a signal is delivered twice and each delivery submits the input derived from it
+- **THEN** both submits carry the key of the input's stored payload as the command id, and one input is waiting
+
+#### Scenario: An input with no signal behind it uses its own id
+- **WHEN** an input is created by a command, an `invoke` or a member result
+- **THEN** its command id is the input's own id, which is the same on every retry of that submit
+
+#### Scenario: Different command ids are different inputs
+- **WHEN** two inputs are submitted for one conversation with different command ids
+- **THEN** both are waiting, in submit order
+
 ### Requirement: Deleting a conversation purges its inputs
 Deleting a conversation SHALL discard the inputs still waiting for it and
-remove its convoy queue. Closing a conversation SHALL NOT discard them.
+remove its convoy queue.
+
+The purge SHALL be scoped to that conversation's key. It SHALL NOT discard
+another conversation's inputs.
+
+Closing a conversation SHALL NOT discard its inputs.
 
 A purge SHALL NOT record a success for any input it discards.
 
 #### Scenario: Delete discards waiting inputs
 - **WHEN** a conversation with two waiting inputs is deleted
 - **THEN** its convoy queue no longer exists and neither input is reported as settled
+
+#### Scenario: Delete leaves other conversations alone
+- **WHEN** conversation A is deleted while conversation B has a waiting input
+- **THEN** B's input is still waiting
 
 #### Scenario: Close keeps waiting inputs
 - **WHEN** a conversation with a waiting input is closed and then reopened
