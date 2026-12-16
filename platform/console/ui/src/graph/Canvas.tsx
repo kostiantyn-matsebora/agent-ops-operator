@@ -57,7 +57,14 @@ export interface EdgeLineProps {
 
 export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, onSelect }: EdgeLineProps) {
   const lane = laneOf(edge.from, edge.to)
-  const dasharray = edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : laneDash(lane, edge.dashed)
+  let dasharray: string | undefined
+  if (edge.dangling) {
+    dasharray = '2 4'
+  } else if (tone === 'unconfirmed') {
+    dasharray = '6 4'
+  } else {
+    dasharray = laneDash(lane, edge.dashed)
+  }
   return (
     <g
       data-testid={`edge-${edge.id}`}
@@ -287,7 +294,14 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
           return (
             <g key={e.id} data-testid={`stream-${e.id}`} pointerEvents="none">
               {marks.map((m, i) => {
-                const fill = m.cls === 'error' ? 'var(--ao-danger)' : m.cls === 'unconfirmed' ? 'none' : LANE_COLOR[lane]
+                let fill: string
+                if (m.cls === 'error') {
+                  fill = 'var(--ao-danger)'
+                } else if (m.cls === 'unconfirmed') {
+                  fill = 'none'
+                } else {
+                  fill = LANE_COLOR[lane]
+                }
                 return (
                   <path
                     key={i}
@@ -307,6 +321,7 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
         // hop is on the graph from the frame it arrives in
         const m = pulseAt(p, Math.max(now, p.t0), curves, pos)
         if (!m) return null
+        const color = m.cls === 'error' ? 'var(--ao-danger)' : LANE_COLOR[m.lane]
         return (
           <path
             key={p.key}
@@ -315,8 +330,8 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
             data-edge={p.x.edges[0]?.edge.id ?? p.x.pop}
             data-lane={m.lane}
             d={m.cls === 'error' ? markPath(m.x, m.y, m.r, true) : lanePath(m.lane, m.x, m.y, m.r)}
-            fill={m.pop ? 'none' : m.cls === 'error' ? 'var(--ao-danger)' : LANE_COLOR[m.lane]}
-            stroke={m.pop ? (m.cls === 'error' ? 'var(--ao-danger)' : LANE_COLOR[m.lane]) : 'none'}
+            fill={m.pop ? 'none' : color}
+            stroke={m.pop ? color : 'none'}
             strokeWidth={2}
             opacity={m.opacity}
             style={{ cursor: 'pointer', filter: `drop-shadow(0 0 3px ${LANE_COLOR[m.lane]})` }}
