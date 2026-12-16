@@ -918,71 +918,120 @@ func (a *API) closeOne(r *http.Request, name string, includeWorking bool, identi
 // Selection-scoped and bounded at one page, for the reason bulk close is: there
 // is no "mark everything matching the filter", because the blast radius must
 // equal one screen of conversations.
-func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Names []string `json:"names"`
-	}
+type markReadRequest struct {
+	Names []string `json:"names"`
+}
+
+// decodeMarkRead validates a mark-read request. It has written the refusal
+// itself when it returns false.
+func (a *API) decodeMarkRead(w http.ResponseWriter, r *http.Request) (markReadRequest, bool) {
+	var in markReadRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
-		return
+		return in, false
 	}
 	if len(in.Names) == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
-		return
+		return in, false
 	}
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": "a read batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
-		return
+		return in, false
 	}
-	if !a.requireIdentity(w, r) {
-		return
-	}
+	return in, true
+}
 
-	consoleChannel := a.adapter.PrimaryChannel()
-	pipelines := a.cache.List("pipelines")
-	coordinators := a.cache.List("coordinators")
-	reader := a.adapter.ReaderKey(Identity(r))
-	reports := make([]ReadReport, 0, len(in.Names))
-	results := make([]ReadResult, 0, len(in.Names))
-	for _, name := range in.Names {
+// markContext bundles the lookups mark-read and mark-unread both need, to
+// stay under revive's five-argument limit on the functions that take it.
+type markContext struct {
+	pipelines, coordinators []*Object
+	consoleChannel, reader  string
+}
+
+// buildMarkReadReports resolves each named conversation's read report, or
+// records why it could not be read.
+func (a *API) buildMarkReadReports(names []string, mc markContext) ([]ReadReport, []ReadResult) {
+	reports := make([]ReadReport, 0, len(names))
+	results := make([]ReadResult, 0, len(names))
+	for _, name := range names {
 		obj := a.cache.Get("conversations", name)
 		if obj == nil {
 			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
 				Reason: errNoSuchConversation})
 			continue
 		}
-		s := summarize(obj, pipelines, coordinators, consoleChannel, reader, a.transcripts)
+		s := summarize(obj, mc.pipelines, mc.coordinators, mc.consoleChannel, mc.reader, a.transcripts)
 		reports = append(reports, ReadReport{Conversation: name, ReadAt: s.readReportTime()})
 	}
-	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), Identity(r), reader, reports)
-		if err != nil {
-			reason := "marking read failed"
-			if errors.Is(err, errNoCommandCredential) {
-				reason = noCommandReason
-			}
-			log.Printf("mark read: %v", err)
-			for _, rep := range reports {
-				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: reason})
-			}
-		} else {
-			results = append(results, out...)
-		}
+	return reports, results
+}
+
+// readSubmission names the reader a report is filed as, and the one log
+// line and failure reason its action uses.
+type readSubmission struct {
+	reader, logAction, failReason string
+}
+
+// submitReadReports hands a non-empty batch to the adapter, folding any
+// failure into results per conversation under the given reason.
+func (a *API) submitReadReports(r *http.Request, reports []ReadReport, results []ReadResult, sub readSubmission) []ReadResult {
+	if len(reports) == 0 {
+		return results
 	}
+	out, err := a.adapter.ReportRead(r.Context(), Identity(r), sub.reader, reports)
+	if err != nil {
+		reason := sub.failReason
+		if errors.Is(err, errNoCommandCredential) {
+			reason = noCommandReason
+		}
+		log.Printf("%s: %v", sub.logAction, err)
+		for _, rep := range reports {
+			results = append(results, ReadResult{Name: rep.Conversation,
+				Outcome: closeOutcomeFailed, Reason: reason})
+		}
+		return results
+	}
+	return append(results, out...)
+}
+
+// writeReadResults totals the batch's outcomes, logs the action, and
+// answers the caller. Attributed like every other action this console
+// takes, and NOT behind the write gate: a watermark instructs no agent and
+// starts no work.
+func (a *API) writeReadResults(w http.ResponseWriter, r *http.Request, action string, names []string, results []ReadResult) {
 	totals := map[string]int{}
 	for _, res := range results {
 		totals[res.Outcome]++
 	}
-	// Attributed like every other action this console takes, and NOT behind the
-	// write gate: a watermark instructs no agent and starts no work.
-	log.Printf("console read: action=mark-read identity=%s conversations=%d", Identity(r), len(in.Names))
+	log.Printf("console read: action=%s identity=%s conversations=%d", action, Identity(r), len(names))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"results": results,
 		"marked":  totals["marked"], "skipped": totals[closeOutcomeSkipped], "failed": totals[closeOutcomeFailed],
 	})
+}
+
+func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
+	in, ok := a.decodeMarkRead(w, r)
+	if !ok {
+		return
+	}
+	if !a.requireIdentity(w, r) {
+		return
+	}
+
+	mc := markContext{
+		pipelines:      a.cache.List("pipelines"),
+		coordinators:   a.cache.List("coordinators"),
+		consoleChannel: a.adapter.PrimaryChannel(),
+		reader:         a.adapter.ReaderKey(Identity(r)),
+	}
+	reports, results := a.buildMarkReadReports(in.Names, mc)
+	results = a.submitReadReports(r, reports, results, readSubmission{
+		reader: mc.reader, logAction: "mark read", failReason: "marking read failed",
+	})
+	a.writeReadResults(w, r, "mark-read", in.Names, results)
 }
 
 type markUnreadRequest struct {
@@ -1017,6 +1066,30 @@ func (a *API) decodeMarkUnread(w http.ResponseWriter, r *http.Request) (markUnre
 	return in, reader, true
 }
 
+// buildMarkUnreadReports resolves each named conversation's rewind target
+// for the acting reader, or records why it has nothing to rewind.
+func (a *API) buildMarkUnreadReports(names []string, mc markContext) ([]ReadReport, []ReadResult) {
+	reports := make([]ReadReport, 0, len(names))
+	results := make([]ReadResult, 0, len(names))
+	for _, name := range names {
+		obj := a.cache.Get("conversations", name)
+		if obj == nil {
+			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
+				Reason: errNoSuchConversation})
+			continue
+		}
+		s := summarize(obj, mc.pipelines, mc.coordinators, mc.consoleChannel, mc.reader, a.transcripts)
+		at, ok := s.RewindTarget()
+		if !ok {
+			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeSkipped,
+				Reason: "nothing on this console thread has to be read yet"})
+			continue
+		}
+		reports = append(reports, ReadReport{Conversation: name, ReadAt: at, Rewind: true})
+	}
+	return reports, results
+}
+
 // handleMarkUnread rewinds the selection's console-thread watermark for the
 // ACTING reader alone — design D-E's reader-scoped "mark unread". Bounded
 // and attributed exactly as mark read is, and mirrors its shape: names only,
@@ -1037,52 +1110,17 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	consoleChannel := a.adapter.PrimaryChannel()
-	pipelines := a.cache.List("pipelines")
-	coordinators := a.cache.List("coordinators")
-	reports := make([]ReadReport, 0, len(in.Names))
-	results := make([]ReadResult, 0, len(in.Names))
-	for _, name := range in.Names {
-		obj := a.cache.Get("conversations", name)
-		if obj == nil {
-			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
-				Reason: errNoSuchConversation})
-			continue
-		}
-		s := summarize(obj, pipelines, coordinators, consoleChannel, reader, a.transcripts)
-		at, ok := s.RewindTarget()
-		if !ok {
-			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeSkipped,
-				Reason: "nothing on this console thread has to be read yet"})
-			continue
-		}
-		reports = append(reports, ReadReport{Conversation: name, ReadAt: at, Rewind: true})
+	mc := markContext{
+		pipelines:      a.cache.List("pipelines"),
+		coordinators:   a.cache.List("coordinators"),
+		consoleChannel: a.adapter.PrimaryChannel(),
+		reader:         reader,
 	}
-	if len(reports) > 0 {
-		out, err := a.adapter.ReportRead(r.Context(), Identity(r), reader, reports)
-		if err != nil {
-			reason := "marking unread failed"
-			if errors.Is(err, errNoCommandCredential) {
-				reason = noCommandReason
-			}
-			log.Printf("mark unread: %v", err)
-			for _, rep := range reports {
-				results = append(results, ReadResult{Name: rep.Conversation,
-					Outcome: closeOutcomeFailed, Reason: reason})
-			}
-		} else {
-			results = append(results, out...)
-		}
-	}
-	totals := map[string]int{}
-	for _, res := range results {
-		totals[res.Outcome]++
-	}
-	log.Printf("console read: action=mark-unread identity=%s conversations=%d", Identity(r), len(in.Names))
-	writeJSON(w, http.StatusOK, map[string]any{
-		"results": results,
-		"marked":  totals["marked"], "skipped": totals[closeOutcomeSkipped], "failed": totals[closeOutcomeFailed],
+	reports, results := a.buildMarkUnreadReports(in.Names, mc)
+	results = a.submitReadReports(r, reports, results, readSubmission{
+		reader: reader, logAction: "mark unread", failReason: "marking unread failed",
 	})
+	a.writeReadResults(w, r, "mark-unread", in.Names, results)
 }
 
 // notJoinedReason names the FIX rather than the failure: reach is bounded by
