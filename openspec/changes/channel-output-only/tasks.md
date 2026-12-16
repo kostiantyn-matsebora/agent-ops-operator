@@ -63,9 +63,9 @@
 
 ## 10. System tests
 
-- [ ] 10.1 Add a lane in `platform/manager/test/system/` for a reply to an open conversation through `signals/telegram` against the fake Bot API. The reply joins the conversation and no new one opens.
-- [ ] 10.2 Add a lane for a reply to a Closed conversation. The notice is delivered, the conversation stays Closed and nothing new opens.
-- [ ] 10.3 Add a lane for the command credential. It closes, reopens and deletes through `/command/*`, and the other credentials and an unconfigured install are refused. Verify with `kubectl auth can-i` that the console holds no new Kubernetes grant.
+- [x] 10.1 Add a lane in `platform/manager/test/system/` for a reply to an open conversation through `signals/telegram` against the fake Bot API. The reply joins the conversation and no new one opens.
+- [x] 10.2 Add a lane for a reply to a Closed conversation. The notice is delivered, the conversation stays Closed and nothing new opens.
+- [x] 10.3 Add a lane for the command credential. It closes, reopens and deletes through `/command/*`, and the other credentials and an unconfigured install are refused. Verify with `kubectl auth can-i` that the console holds no new Kubernetes grant.
 - [ ] 10.4 Run the system pack and the `e2e-live` suite against a real install. The console conversation views still render from real data and a reply typed in the console reaches the agent.
 
 ## 11. Documentation
