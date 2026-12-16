@@ -32,8 +32,10 @@ const (
 	NodePipeline      = "pipeline"
 	// NodeCoordinator is a Coordinator claiming a source or opening a root
 	// conversation — the coordinated-agents sibling of NodePipeline.
-	NodeCoordinator    = "coordinator"
-	NodeConversation   = "conversation"
+	NodeCoordinator  = "coordinator"
+	NodeConversation = "conversation"
+	// NodeCapability is an AgentCapability — the agent a Coordinator invokes.
+	NodeCapability     = "capability"
 	NodeProfile        = "profile"
 	NodeRuntime        = "runtime"
 	NodeChannel        = "channel"
@@ -65,6 +67,7 @@ const (
 	KindSignalDropped       = "signal.dropped"       // signal-source   -> nothing
 	KindSignalReplied       = "signal.replied"       // signal-source   -> conversation (an addressed reply, no claim)
 	KindConversationCreated = "conversation.created" // pipeline        -> conversation
+	KindAgentInvoked        = "agent.invoked"        // coordinator     -> capability (or nested coordinator)
 	KindInputQueued         = "input.queued"         // *               -> conversation
 	KindRunDispatched       = "run.dispatched"       // pipeline        -> runtime
 	KindRunCompleted        = "run.completed"        // runtime         -> pipeline

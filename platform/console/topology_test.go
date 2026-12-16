@@ -395,3 +395,47 @@ func TestActivityBadgesCountMembersThatNameTheirParentByID(t *testing.T) {
 		t.Fatalf("a member naming its parent by ID must count toward the coordinator: %+v", n)
 	}
 }
+
+// A member a Coordinator invoked is opened by the capability its agents[]
+// entry names, so the member's run, model and tool activity credit that
+// capability's own edges — and a hop touching the member lands on the
+// capability, never on nothing.
+func TestMemberConversationIsOpenedByItsCapability(t *testing.T) {
+	c := staticCache(
+		obj("agentprofiles", "lead", "1", `{}`, cond("Ready", "True", "")),
+		obj("agentcapabilities", "member-cap", "1", `{"profileRef":{"name":"lead"}}`, cond("Ready", "True", "")),
+		obj("coordinators", "nested", "1", `{"profileRef":{"name":"lead"}}`, cond("Ready", "True", "")),
+		obj("coordinators", "incident", "1",
+			`{"profileRef":{"name":"lead"},"agents":[`+
+				`{"name":"triage","capabilityRef":{"name":"member-cap"}},`+
+				`{"name":"escalation","coordinatorRef":{"name":"nested"}}]}`,
+			cond("Ready", "True", "")),
+		obj("conversations", "root", "1", `{"coordinatorRef":{"name":"incident"}}`, ""),
+		obj("conversations", "member-triage", "1", `{"causedBy":{"parent":"uid-root","entry":"triage"}}`, ""),
+		obj("conversations", "member-escalation", "1", `{"causedBy":{"parent":"uid-root","entry":"escalation"}}`, ""),
+		obj("conversations", "orphan", "1", `{"causedBy":{"parent":"uid-gone","entry":"triage"}}`, ""),
+	)
+	topo := BuildTopology(c)
+	if e := hasEdge(topo, "agentcapabilities/member-cap", "conversations/member-triage"); e == nil || e.Kind != "opened" {
+		t.Fatalf("capability -> member opened edge missing: %+v", e)
+	}
+	if e := hasEdge(topo, "coordinators/nested", "conversations/member-escalation"); e == nil || e.Kind != "opened" {
+		t.Fatalf("nested coordinator -> member opened edge missing: %+v", e)
+	}
+	for _, e := range topo.Edges {
+		if e.To == "conversations/orphan" {
+			t.Fatalf("a member whose parent is gone attributes to none, got %+v", e)
+		}
+	}
+
+	a := &API{cache: c}
+	pairs := a.wiringPairs(NodeRef{Kind: "conversation", Name: "root"}, NodeRef{Kind: "conversation", Name: "member-triage"})
+	if got := a.routeNodeOfConversation("member-triage"); got != "agentcapabilities/member-cap" {
+		t.Fatalf("member route node: got %q (pairs %v)", got, pairs)
+	}
+	// The invoke hop itself: coordinator -> capability, a drawn "invokes" edge.
+	hop := a.wiringPairs(NodeRef{Kind: "coordinator", Name: "incident"}, NodeRef{Kind: "capability", Name: "member-cap"})
+	if len(hop) == 0 || hop[0] != [2]string{"coordinators/incident", "agentcapabilities/member-cap"} {
+		t.Fatalf("invoke hop must resolve to the drawn invokes edge, got %v", hop)
+	}
+}

@@ -749,6 +749,20 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		Conversation: member.Name,
 		Detail:       "invoked as " + entry.Name,
 	})
+	// The hop the topology draws: the Coordinator to the agent its entry
+	// names. The conversation.created above joins two conversations, neither
+	// of which is a wiring node, so on its own nothing on the graph moved.
+	target := activity.Node(activity.NodeCapability, persistenceName)
+	if nested != nil {
+		target = activity.Node(activity.NodeCoordinator, nested.Name)
+	}
+	r.Activity.Emit(activity.Event{
+		Kind:         activity.KindAgentInvoked,
+		From:         activity.Node(activity.NodeCoordinator, co.Name),
+		To:           target,
+		Conversation: member.Name,
+		Detail:       "invoked as " + entry.Name,
+	})
 	return member, nil
 }
 

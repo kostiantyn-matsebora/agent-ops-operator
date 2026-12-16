@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -184,6 +185,51 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	if member.Spec.Inputs[0].Origin == nil || member.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginMember ||
 		member.Spec.Inputs[0].Origin.Name != caller.Name || member.Spec.Inputs[0].Origin.Entry != "worker" {
 		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", member.Spec.Inputs[0].Origin)
+	}
+}
+
+// The invoke is a hop the topology can draw: Coordinator -> the capability (or
+// nested Coordinator) the entry names. conversation.created joins two
+// conversations, neither a wiring node, so alone it moves nothing on the graph.
+func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
+	for _, tc := range []struct {
+		name, wantKind, wantName string
+		entry                    agentopsv1alpha1.CoordinatorAgentEntry
+		extra                    []client.Object
+	}{
+		{"capability", activity.NodeCapability, "cap-worker",
+			agentopsv1alpha1.CoordinatorAgentEntry{Name: "worker", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"}},
+			[]client.Object{testCapability("cap-worker", "profile-worker"), testProfile("profile-worker")}},
+		{"nested coordinator", activity.NodeCoordinator, "co-b",
+			agentopsv1alpha1.CoordinatorAgentEntry{Name: "nested", CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: "co-b"}},
+			[]client.Object{testCoordinator("co-b")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := coordinatorRoot("root-1", "co-a")
+			objs := append([]client.Object{testCoordinator("co-a", tc.entry), root}, tc.extra...)
+			r, _ := coordFixture(t, objs...)
+			r.Activity = activity.New(50)
+
+			out, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), tc.entry.Name, "go")
+			if err != nil {
+				t.Fatalf("invoke: %v", err)
+			}
+			events, _ := r.Activity.Since("", 0)
+			n := 0
+			for _, e := range events {
+				if e.Kind != activity.KindAgentInvoked {
+					continue
+				}
+				n++
+				if e.From == nil || e.From.Kind != activity.NodeCoordinator || e.From.Name != "co-a" ||
+					e.To == nil || e.To.Kind != tc.wantKind || e.To.Name != tc.wantName || e.Conversation != out.Member {
+					t.Fatalf("agent.invoked must run co-a -> %s/%s for %s, got %+v", tc.wantKind, tc.wantName, out.Member, e)
+				}
+			}
+			if n != 1 {
+				t.Fatalf("want exactly one agent.invoked, got %d", n)
+			}
+		})
 	}
 }
 

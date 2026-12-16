@@ -49,7 +49,8 @@ describe('one hop, three pictures', () => {
     const call = hop('model.call', IMG, 'model/claude-sonnet-5', {
       conversation: 'prometheus-alerts-a1', pipeline: 'alert-triage', data: { tokensIn: '1200' },
     })
-    expect(path(modelView(topo), call)).toEqual(['@agentruntimes/default'])
+    // a thinking agent lands on the profile that answers for its route
+    expect(path(modelView(topo), call)).toEqual(['pipelines/alert-triage>agentprofiles/alert-investigator'])
     expect(path(componentsView(topo), call)).toEqual([
       `${IMG}>egress-proxy/egress-proxy`, 'egress-proxy/egress-proxy>model/claude-sonnet-5',
     ])
@@ -205,5 +206,38 @@ describe('an expanded conversation pod', () => {
     const closed = infrastructureView(topo, new Set())
     expect(closed.nodes.map((n) => n.id)).toContain(`pods/${A1}`)
     expect(path(closed, call)).toEqual([`pods/${A1}>model/claude-sonnet-5`])
+  })
+})
+
+describe('a Coordinator invoking an agent', () => {
+  const topo = () => {
+    const t = fixtureTopology()
+    const node = (kind: string, name: string) => ({ id: `${kind}/${name}`, kind, name, health: 'ok' as const, active: 0, recent: 0 })
+    t.nodes.push(node('coordinators', 'incident'), node('agentcapabilities', 'ha-ops'), node('agentprofiles', 'ha-operator'),
+      node('conversations', 'root'), node('conversations', 'member-ha-ops-1'))
+    t.edges.push(
+      { from: 'coordinators/incident', to: 'agentcapabilities/ha-ops', kind: 'invokes' },
+      { from: 'agentcapabilities/ha-ops', to: 'agentprofiles/ha-operator', kind: 'answers' },
+      { from: 'agentcapabilities/ha-ops', to: 'agentruntimes/default', kind: 'runs-on' },
+      { from: 'agentcapabilities/ha-ops', to: 'conversations/member-ha-ops-1', kind: 'opened' },
+    )
+    t.eventNodeKinds = { ...t.eventNodeKinds, coordinator: 'coordinators', capability: 'agentcapabilities' }
+    return t
+  }
+
+  it('moves the invokes edge, then the opened edge, from the invoke hop', () => {
+    const g = modelView(topo())
+    expect(path(g, hop('agent.invoked', 'coordinator/incident', 'capability/ha-ops', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['coordinators/incident>agentcapabilities/ha-ops'])
+    expect(path(g, hop('conversation.created', 'conversation/root', 'conversation/member-ha-ops-1', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>conversations/member-ha-ops-1'])
+  })
+
+  it('credits the member\'s runs and model calls to the capability and its profile', () => {
+    const g = modelView(topo())
+    expect(path(g, hop('run.dispatched', 'conversation/member-ha-ops-1', 'runtime/default', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>agentruntimes/default'])
+    expect(path(g, hop('model.call', IMG, 'model/claude-sonnet-5', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>agentprofiles/ha-operator'])
   })
 })

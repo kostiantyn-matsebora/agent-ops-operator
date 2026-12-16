@@ -50,7 +50,14 @@ export function modelView(topo: Topology): ViewGraph {
   const pipelineOfConv = new Map<string, string>()
   const runtimeOf = new Map<string, string>()
   const configsOf = new Map<string, string[]>()
+  // Who answers: the profile a route (or the capability it names) is dressed
+  // in. A thinking agent moves along THIS edge, so the profile node is where
+  // the model call is seen to land.
+  const profileOf = new Map<string, string>()
+  const capabilityOf = new Map<string, string>()
   for (const e of topo.edges) {
+    if (e.kind === 'answers') profileOf.set(e.from, e.to)
+    if (e.kind === 'capability') capabilityOf.set(e.from, e.to)
     if (e.kind === 'opened') pipelineOfConv.set(e.to, e.from)
     if (e.kind === 'runs-on') runtimeOf.set(e.from, e.to)
     if (e.kind === 'uses' && e.to.startsWith('mcpconfigs/')) {
@@ -68,8 +75,16 @@ export function modelView(topo: Topology): ViewGraph {
     const rt = p ? runtimeOf.get(p) : undefined
     const on = (id?: string): Leg[][] => (id ? [[[id, null]]] : [])
     switch (ev.kind) {
-      case 'model.call':
-        return on(rt ?? p)
+      case 'model.call': {
+        const prof = p ? profileOf.get(p) : undefined
+        const cap = p ? capabilityOf.get(p) : undefined
+        const viaCap = cap ? profileOf.get(cap) : undefined
+        return [
+          ...(p && prof ? [[[p, prof] as Leg]] : []),
+          ...(p && cap && viaCap ? [[[p, cap] as Leg, [cap, viaCap] as Leg]] : []),
+          ...on(rt ?? p),
+        ]
+      }
       case 'tool.call': {
         // A shared image's calls are the ROUTE's: credited along the route's
         // own MCP config, never along the image every route shares.
