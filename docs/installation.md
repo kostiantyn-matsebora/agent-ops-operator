@@ -162,6 +162,14 @@ helm upgrade agent-ops `
 > `persistence.workspace` volume carries no uncommitted work across the
 > move — delete conversations on the old release before you upgrade.
 
+{: .ao-callout}
+> **A release moving a conversation's queued inputs onto the command bus is
+> not a release you can roll back past.** A leader-elected sweep moves
+> whatever a conversation record still carries onto the `in.conversation`
+> queue, once a minute, then clears the record. Once that sweep has run, the
+> release before it reads neither the queue nor the record it cleared —
+> 28.0.0 stops being a supported rollback target at that point.
+
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)
 first — it is the only place migration steps live, newest first.
 

@@ -150,3 +150,10 @@ spec:
 Most of these fields are snapshots and provenance — what each means for
 capacity and queueing stays in
 [Concepts](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/concepts.md).
+
+**`inputs[]` and `status.processedInputIds[]` are deprecated.** A
+conversation's live, ordered inputs travel on the manager's own
+`in.conversation` command-bus queue now, read back through
+[`GET /state/conversations`](../contracts.md#the-state-read-surface).
+Nothing writes either field any more, and a release migrates whatever an
+upgrade finds there onto the queue, then clears it.

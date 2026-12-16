@@ -369,7 +369,7 @@ an image nobody ran is not.
 |---|---|---|
 | `signal.received` | signal-adapter → signal-source | `POST /signal/inbound` accepted |
 | `signal.claimed` | signal-source → pipeline | a Ready Pipeline claims the source |
-| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended; it bypasses the claim, so no `signal.claimed` |
+| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended. It bypasses the claim, so no `signal.claimed` |
 | `signal.dropped` | signal-source → ∅ | unclaimed source, or the pending backlog is full |
 | `agent.invoked` | coordinator → capability (or nested coordinator) | a Coordinator `invoke` opened a member, so the wiring edge it travelled lights |
 | `conversation.created` | pipeline → conversation | Conversation CR created |
@@ -470,6 +470,15 @@ this surface instead, and carry no RBAC on either kind.
 Signals have no single-record route and carry no items: nothing reads one
 signal on its own, or a signal's history. Conversation listings and feed
 events do carry a record's `runs[].inputs[]`.
+
+**`spec.inputs[]` on this wire reads the queue, not the record.** A
+conversation's queued work lives on the command bus's `in.conversation`
+queue, keyed by its name.
+
+- This route reads that queue's own head-of-key entry and reports it as
+  `spec.inputs[]`, the same shape a pre-migration reader expects.
+- A second input already queued behind an unsettled first one of the same
+  conversation is not visible here until the first settles.
 
 **A sharing member's record names its workspace owner.** `spec.workspaceOwnerID`
 on a Conversation holds the owner's conversation `ID`, absent for every

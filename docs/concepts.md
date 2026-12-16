@@ -1975,11 +1975,14 @@ no dispatch.
 
 - **Suppressing the topic is the point.** It is what stops a thousand signals
   becoming a thousand chat threads before anyone has read the first one.
-- **Its inputs, `correlationId` and pipeline wiring snapshot are kept**, so
-  equality routing treats it exactly like an admitted conversation — a
-  matching signal recurs onto it rather than opening a second one.
-- **The Conversation CR *is* the queue**, so the backlog survives a manager
-  restart with no extra CRD.
+- **Its `correlationId` and pipeline wiring snapshot are kept**, so equality
+  routing treats it exactly like an admitted conversation — a matching
+  signal recurs onto it rather than opening a second one.
+- **Its queued input lives on the command bus, not the CR.** Every input —
+  admitted or still `Pending` — is submitted to the `in.conversation` queue,
+  keyed by the conversation's own name. The backlog survives a manager
+  restart in the bus's own durability, with no extra CRD and no dependency
+  on the Conversation object holding anything.
 
 **Admission is FIFO by creation time, within a conversation's own pool.** A
 pending conversation takes a slot only when one is free in its pool, and
@@ -2135,8 +2138,14 @@ reopened all read the same history in the same order.
 (`status.runs[].inputs[]`): its text, when it arrived, the surface it entered
 on, and who sent it.
 
-`spec.inputs[]` stays a QUEUE and is still pruned once processed. What changed
-is that pruning is no longer the last copy of what a person said.
+**The live queue is the command bus, not the record.** An input is submitted
+to the `in.conversation` queue (keyed by the conversation's name) and settles
+there once a run consumes it.
+
+- **`spec.inputs[]` is deprecated.** Nothing writes it. A leader sweep moves
+  whatever an upgrade finds there onto the queue, then clears it.
+- **`status.processedInputIds[]` is deprecated the same way.** Settling by
+  the queue's own task identity replaces it.
 
 Text is inlined up to a cap and marked as a fragment beyond it, so a large
 payload is not copied into the conversation object.

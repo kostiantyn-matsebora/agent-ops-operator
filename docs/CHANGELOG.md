@@ -36,6 +36,15 @@ for the source and the reference material beside this file.
   console's projected copy, following the same three-source rule as the
   chart's other credentials.
 
+### Deprecated
+
+- **`Conversation.spec.inputs[]` and `status.processedInputIds[]`.** A
+  conversation's queued input now travels on the manager's own
+  `in.conversation` command-bus queue, keyed by the conversation's name, not
+  on the record. A leader-elected sweep moves whatever a pre-migration
+  record still carries onto the queue, once a minute, then clears both
+  fields.
+
 ### Removed
 
 - **BREAKING: `POST /channel/inbound` and the four
@@ -54,6 +63,10 @@ for the source and the reference material beside this file.
 2. **A caller of the retired `/channel/*` write routes switches to
    `/command/*`.** It needs the new `COMMAND_TOKEN` credential and an
    `actor` on every single-conversation call.
+3. **Roll back to 28.0.0 or earlier only before this release's legacy-input
+   sweep has run.** Once the sweep moves a record's inputs onto the queue,
+   28.0.0 reads neither the queue nor what the sweep cleared from the
+   record, so 28.0.0 is not a supported rollback target after that point.
 
 ## [28.0.0] — 2026-12-15
 
