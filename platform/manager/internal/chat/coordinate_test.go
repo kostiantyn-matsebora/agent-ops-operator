@@ -211,6 +211,7 @@ func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
 }
 
 func testAgentInvokedHop(t *testing.T, tc agentInvokedHopCase) {
+	t.Helper()
 	root := coordinatorRoot("root-1", "co-a")
 	objs := append([]client.Object{testCoordinator("co-a", tc.entry), root}, tc.extra...)
 	r, _ := coordFixture(t, objs...)
@@ -222,7 +223,8 @@ func testAgentInvokedHop(t *testing.T, tc agentInvokedHopCase) {
 	}
 	events, _ := r.Activity.Since("", 0)
 	n := 0
-	for _, e := range events {
+	for i := range events {
+		e := &events[i]
 		if e.Kind != activity.KindAgentInvoked {
 			continue
 		}
