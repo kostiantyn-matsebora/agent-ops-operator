@@ -1592,7 +1592,7 @@
     },
     {
       "id": "channel-conversations-reopen-route",
-      "pattern": "POST /channel/conversations/\\{?name\\}?/reopen\\b",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/reopen\\b",
       "says": "reopening a conversation is a command — POST /command/conversations/{name}/reopen (channel-output-only design D-f)",
       "allow": [
         "removed",
@@ -1609,7 +1609,7 @@
     },
     {
       "id": "channel-conversations-delete-route",
-      "pattern": "POST /channel/conversations/\\{?name\\}?/delete\\b",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/delete\\b",
       "says": "deleting a conversation is a command — POST /command/conversations/{name}/delete (channel-output-only design D-f)",
       "allow": [
         "removed",
@@ -1626,7 +1626,7 @@
     },
     {
       "id": "channel-conversations-reset-context-route",
-      "pattern": "POST /channel/conversations/\\{?name\\}?/reset-context\\b",
+      "pattern": "POST /channel/conversations/(\\{[^}]+\\}|[\\w-]+)/reset-context\\b",
       "says": "resetting context is a command — POST /command/conversations/{name}/reset-context (channel-output-only design D-f)",
       "allow": [
         "removed",
