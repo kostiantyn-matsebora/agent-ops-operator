@@ -44,7 +44,7 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 
 - The `in.signal` message is consumed when the signal is routed.
 - Whether the stored `Signal` outlives it is **to verify** in task 1.2.
-- Inputs from `invoke` and member results have no signal behind them.
+- Inputs from commands, `invoke` and member results have no signal behind them.
 - Option A is chosen whatever that check finds. It only decides how much of the premise holds for a person's message.
 
 | Option | Verdict |
@@ -148,7 +148,7 @@ The first task spikes it, to record the answer with evidence. The expected answe
 A signal is delivered at least once, so the same signal can reach `signalroute` twice. Today `inputDelivered` and `queuedInput` catch that by the payload blob key. The input id is random, so it is not the command id.
 
 - **The command id is the submit's idempotency key**, always one value the caller already derives the same way twice.
-- A signal input uses the payload blob key, because the input id there is random and could not dedup. `invoke` and member results use the input id, which is deterministic for them.
+- A signal input uses the payload blob key, because the input id there is random and could not dedup. Commands, `invoke` and member results use the input id, which is deterministic for them.
 - The bus's command id dedup then replaces `queuedInput`, and `inputDelivered` still checks the recorded runs.
 - The budget reset a root input does (`Budget.ResetForInput`) stays a record write beside the submit.
 

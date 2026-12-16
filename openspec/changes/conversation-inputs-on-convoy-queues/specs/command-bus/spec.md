@@ -40,6 +40,9 @@ A backend SHALL offer a claim scoped to one key of a queue. It SHALL return
 only that key's next message, and SHALL NOT return a message of another key.
 While one of that key's messages is in flight it SHALL return nothing.
 
+For the conversation input family the key is the conversation's name. The
+claim and the purge below are scoped by that same key.
+
 #### Scenario: A key-scoped claim ignores other keys
 - **WHEN** keys A and B both have a waiting message and a claim is scoped to B
 - **THEN** it returns B's message and A's stays waiting
