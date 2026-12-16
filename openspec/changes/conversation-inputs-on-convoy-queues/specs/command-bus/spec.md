@@ -59,6 +59,14 @@ deterministic identity of its own SHALL use that identity.
 - **WHEN** an input is submitted twice with one command id
 - **THEN** one message is waiting and it is delivered once
 
+#### Scenario: An input from a delivered signal uses its payload key
+- **WHEN** a signal is delivered twice and each delivery submits the input derived from it
+- **THEN** both submits carry the key of the input's stored payload as the command id, and one input is waiting
+
+#### Scenario: An input with no signal behind it uses its own id
+- **WHEN** an input is created by a command, an `invoke` or a member result
+- **THEN** its command id is the input's own id, which is the same on every retry of that submit
+
 #### Scenario: Different command ids are different inputs
 - **WHEN** two inputs are submitted for one conversation with different command ids
 - **THEN** both are waiting, in submit order

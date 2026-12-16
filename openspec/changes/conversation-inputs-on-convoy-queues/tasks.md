@@ -14,7 +14,7 @@
 
 ## 3. The manager on the queue
 
-- [ ] 3.1 Submit every input through the queue in `signalroute/conversation.go` (the chat signal path), `chat/router.go` and `chat/coordinate.go`. The command id is the submit's idempotency key, per design D9. The signal path uses the payload blob key, since its input id is random. The other two use the input id Keep the budget reset beside the submit. Verify: a unit test per caller finds one waiting input and no entry on the record, and the same signal delivered twice leaves one input.
+- [ ] 3.1 Submit every input through the queue in `signalroute/conversation.go` (the chat signal path), `chat/router.go` and `chat/coordinate.go`. The command id is the submit's idempotency key, per design D9. The signal path uses the payload blob key, since its input id is random. The other two use the input id. Keep the budget reset beside the submit. Verify: a unit test per caller finds one waiting input and no entry on the record, and the same signal delivered twice leaves one input.
 - [ ] 3.2 Make `GET /work` claim the conversation's own key and drop the 2 second record poll. Verify: an envtest shows an idle pod receives a new input within one poll, and a second claim returns nothing while one is inflight.
 - [ ] 3.3 Keep `Inflight` as the current run with the task uid and the claim's token, and settle in `POST /work/done`. Verify: a retried report settles once and records one run.
 - [ ] 3.4 Fail with a delay on an unavailable context and when the pod is gone. Verify: an envtest holds an input through a context outage and runs it after.

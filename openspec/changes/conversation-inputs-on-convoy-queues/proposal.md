@@ -68,7 +68,7 @@ None.
 | `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus |
 | `platform/manager/internal/dispatch/` | `Next` stops reading `Inputs` and `Inflight` |
 | `platform/manager/internal/state/`, `state/kube/`, `state/nats/` | `ConversationRecord` loses `Inputs` and `ProcessedInputIDs`. The `kube` mapping carries 19 uses of them |
-| `platform/manager/internal/signalroute/`, `internal/chat/` | every place that appends an input submits to the queue instead. A person's message is a chat signal, so `signalroute/conversation.go` is the main path. `chat/router.go` and `chat/coordinate.go` still append for commands, `invoke` and member results. `router.go`, `fanout.go` and `httpapi/server.go` also read the list |
+| `platform/manager/internal/signalroute/`, `internal/chat/` | each of the three places that append an input today submits to the queue instead. A person's message is a chat signal, so `signalroute/conversation.go` is the main one. `chat/router.go` and `chat/coordinate.go` append today for commands, `invoke` and member results, and convert the same way. `router.go`, `fanout.go` and `httpapi/server.go` also read the list |
 | `platform/manager/internal/controller/` | the conversation reconciler derives phase and capacity from the queue |
 | `platform/manager/internal/httpapi/state.go` | `/state/conversations` serves queued inputs from the queue |
 | `platform/console/` | the work queue view |
