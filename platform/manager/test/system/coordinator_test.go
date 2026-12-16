@@ -583,7 +583,7 @@ func TestCoordinatorCloseEndsLiveMemberBeforeRoot(t *testing.T) {
 
 	const reason = "children-first close under test"
 	code, out := e.coordinateCall(t, "/coordinate/close", coordinatorToken(e, coordName, root.Name),
-		map[string]any{"conversation": root.Name, "target": root.Name, "reason": reason})
+		map[string]any{"conversation": string(root.UID), "target": root.Name, "reason": reason})
 	if code != 200 {
 		t.Fatalf("close the root: %d %v", code, out)
 	}
