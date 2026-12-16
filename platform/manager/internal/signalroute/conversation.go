@@ -367,15 +367,23 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 	// The budget reset stays a record write BESIDE the submit (design D9),
 	// unchanged in kind: the initial signal and every recurrence are root
 	// inputs, each opening a fresh budget window.
-	if fresh.Budget != nil {
-		if _, err := state.Mutate(ctx, deps.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
-			if rec.Budget != nil {
-				rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
-			}
-			return nil
-		}); err != nil {
-			return fmt.Errorf("reset budget for %s: %w", conv.Name, err)
+	//
+	// LastActivity is touched UNCONDITIONALLY, never only when Budget is
+	// set: state.Mutate skips its own write when the record comes out
+	// byte-identical, and the conversation reconciler's primary watch is the
+	// record's own store feed (internal/controller/feed.go), not the bus. A
+	// pod-less conversation whose only change was this submit would
+	// otherwise never be reconciled again to notice the new work waiting on
+	// the bus.
+	now := time.Now()
+	if _, err := state.Mutate(ctx, deps.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
+		if rec.Budget != nil {
+			rec.Budget.ResetForInput(now, rec.CreatedAt)
 		}
+		rec.LastActivity = &now
+		return nil
+	}); err != nil {
+		return fmt.Errorf("reset budget for %s: %w", conv.Name, err)
 	}
 	deps.Activity.Emit(activity.Event{
 		Kind:     activity.KindInputQueued,

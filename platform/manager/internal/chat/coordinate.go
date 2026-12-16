@@ -869,6 +869,18 @@ func (r *Router) appendInputIdempotent(ctx context.Context, convName string, ite
 	if _, err := convinput.Submit(ctx, r.Bus, convName, item.ID, item); err != nil {
 		return fmt.Errorf("submit input to %s: %w", convName, err)
 	}
+	// LastActivity is touched so the submit is never a byte-identical
+	// no-op for state.Mutate: the conversation reconciler's primary watch
+	// is the record's own store feed (internal/controller/feed.go), not the
+	// bus, so a parent with no pod running would otherwise never be
+	// reconciled again to notice the member result waiting on the bus.
+	now := time.Now()
+	if _, err := state.Mutate(ctx, r.Conversations, state.Key(convName), func(rec *state.ConversationRecord) error {
+		rec.LastActivity = &now
+		return nil
+	}); err != nil {
+		return fmt.Errorf("touch activity for %s: %w", convName, err)
+	}
 	return nil
 }
 

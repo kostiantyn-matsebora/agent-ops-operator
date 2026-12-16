@@ -969,10 +969,20 @@ func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord
 	// A person's message is a root input: it opens a fresh budget window.
 	// Kept as its own record write beside the submit (D9) — budget state
 	// stays on the record, the input itself does not.
+	//
+	// LastActivity is touched UNCONDITIONALLY, not only when Budget is set:
+	// state.Mutate skips its own write when the record comes out
+	// byte-identical, and the conversation reconciler's primary watch is the
+	// record's own store feed (internal/controller/feed.go), not the bus. A
+	// pod-less conversation whose only change was this submit would
+	// otherwise never be reconciled again to notice the new work waiting on
+	// the bus.
+	now := time.Now()
 	if _, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
 		if rec.Budget != nil {
-			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+			rec.Budget.ResetForInput(now, rec.CreatedAt)
 		}
+		rec.LastActivity = &now
 		return nil
 	}); err != nil {
 		return fmt.Errorf("reset budget for %s: %w", conv.Name, err)
