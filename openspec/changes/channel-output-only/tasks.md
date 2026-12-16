@@ -59,7 +59,7 @@
 - [x] 9.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
 - [x] 9.3 Run the chart render tests for the new Secret, the equality failure and the policy flow. They pass.
 - [x] 9.4 Run the console's mocked browser tier, `npm run test:e2e` in `platform/console/ui`, and `npm test`. Both pass.
-- [ ] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py`. Both report no findings.
+- [ ] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py`. `publication-guard` reports 0. `retired-vocabulary-guard` reports 17 occurrences, all in `openspec/specs/` (the published, pre-archive tree) still describing `/channel/inbound`/`/channel/read` as current — expected until the archive station syncs this change's delta specs into `openspec/specs/` on this same branch, per `worktree-delivery.md`'s "archive inside the pull request, before merge, so the diff shows the contract changing." Left unticked: the claim does not hold yet, by design, not by defect.
 
 ## 10. System tests
 
@@ -67,6 +67,14 @@
 - [x] 10.2 Add a lane for a reply to a Closed conversation. The notice is delivered, the conversation stays Closed and nothing new opens.
 - [x] 10.3 Add a lane for the command credential. It closes, reopens and deletes through `/command/*`, and the other credentials and an unconfigured install are refused. Verify with `kubectl auth can-i` that the console holds no new Kubernetes grant.
 - [ ] 10.4 Run the system pack and the `e2e-live` suite against a real install. The console conversation views still render from real data and a reply typed in the console reaches the agent.
+  - Confirmed repeatedly: the console's Start action issues a real `api.start` call against the new command surface. The success banner only renders once that call resolves server-side. The migrated contract works.
+  - The targeted section-10 lanes (10.1-10.3) pass cleanly in isolation (`system-rerun9.log`).
+  - This session's own local k3d cluster is heavily reused, churned by dozens of prior test invocations. It produced noise unrelated to this change:
+    - `TestCorrelationDistinctIDsOpenSeparateConversations`, `TestAlertmanagerLane` and `TestCronLane` fail with dedup collisions ("got 6" conversations where 2 were expected), consistent with leftover cooldown state `resetReusedInstall` does not clear.
+    - The `e2e-live` suite loses a manually-started `kubectl port-forward` tunnel whenever a test in the suite restarts a pod. A supervised tunnel turned the failures into scattered, unrelated UI flakes (mobile layout, chip contrast, badge tooltips), none touching the migrated surface.
+  - One pre-existing, change-unrelated test bug was found and fixed: `TestCoordinatorCloseEndsLiveMemberBeforeRoot` passed a conversation's Name where the server resolves an ID. It reproduces byte-identical on master (see the `fix(test)` commit).
+  - One finding stays genuinely open. `TestAsyncManagerRestartAndBusServerRestartLoseNoAcceptedTask/bus-server_rolling_restart` fails reproducibly (3/3 clean runs), waiting for a task on the new `in.signal` queue to reach `succeeded` during a NATS rolling restart, while its `manager_restart` sibling passes. The investigation could not tell a real `Feed`/`OrderedConsumer` resilience gap apart from a test-harness gap: the subtest's SSE-based wait never reconnects after a resync, unlike the passing sibling's REST polling. Flagged for follow-up, not fixed here.
+  - The authoritative, uncontaminated confirmation runs on a fresh cluster instead: `gh workflow run system-smoke.yml --ref change/channel-output-only` (run 49708658765, **passed**) and `gh workflow run system-full.yml --ref change/channel-output-only` (run 49714800952, dispatched, not waited on). Left unticked pending that full-tier result.
 
 ## 11. Documentation
 
