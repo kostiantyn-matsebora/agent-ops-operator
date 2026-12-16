@@ -50,3 +50,22 @@ export function lanePath(lane: Lane, x: number, y: number, r: number): string {
   if (lane === 'agent') return `M${x} ${y - r - 1} L${x + r + 1} ${y + r} L${x - r - 1} ${y + r} Z`
   return `M${x - r} ${y} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0`
 }
+
+/**
+ * The line's own colour. Signal and channel wires keep their lane colour while
+ * idle, so a wire is recognisable before anything crosses it. A signal is
+ * bursty, and a grey line between bursts reads as a dead one. Agent wiring
+ * stays grey at rest, or the whole graph would be coloured.
+ */
+export function laneStroke(lane: Lane, tone: 'idle' | 'ok' | 'error' | 'unconfirmed'): string {
+  if (tone === 'error') return 'var(--ao-danger)'
+  if (tone === 'unconfirmed') return 'var(--ao-warning)'
+  if (tone === 'ok' || lane !== 'agent') return LANE_COLOR[lane]
+  return 'var(--ao-edge-idle)'
+}
+
+/** A signal wire is dash-dot, so it differs from a channel's line by shape too. */
+export function laneDash(lane: Lane, dashed?: boolean): string | undefined {
+  if (lane === 'signal') return '9 3 2 3'
+  return dashed ? '3 4' : undefined
+}

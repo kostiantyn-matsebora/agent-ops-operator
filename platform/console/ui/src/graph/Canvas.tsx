@@ -6,7 +6,7 @@ import type { Curve, Pt } from './layout/curve'
 import { kindIcon } from '../model/entityIcon'
 import { resolveIcon } from '../model/icon'
 import { CAPTION_Y, ICON_HALF, LABEL_Y, MARK_SCALE, ROLE_GLYPH, shapePath, styleFor } from './shapes'
-import { LANE_COLOR, laneOf, lanePath } from './lane'
+import { LANE_COLOR, laneDash, laneOf, lanePath, laneStroke } from './lane'
 import { markPath, pulseAt, pulseLife, streamMarks, type Pulse } from './traffic'
 import type { ViewEdge, ViewNode } from './types'
 import { ViewportScale } from './Viewport'
@@ -14,13 +14,6 @@ import { ViewportScale } from './Viewport'
 // The drawing. Colours come from the app's own tokens (theme/theme.css), which
 // BOTH themes define, so the graph follows light and dark without a palette of
 // its own.
-
-const TONE_COLOR: Record<EdgeTone, string> = {
-  idle: 'var(--ao-edge-idle)',
-  ok: 'var(--ao-success)',
-  error: 'var(--ao-danger)',
-  unconfirmed: 'var(--ao-warning)',
-}
 
 const HEALTH_COLOR: Record<string, string> = {
   ok: 'var(--ao-success)',
@@ -76,9 +69,10 @@ export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, o
       <path
         d={curve.d}
         fill="none"
-        stroke={selected ? 'var(--ao-brand)' : tone === 'ok' ? LANE_COLOR[lane] : TONE_COLOR[tone]}
+        stroke={selected ? 'var(--ao-brand)' : laneStroke(lane, tone)}
         strokeWidth={selected ? 3 : tone === 'error' ? 2.2 : 2}
-        strokeDasharray={edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : edge.dashed ? '3 4' : undefined}
+        strokeDasharray={edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : laneDash(lane, edge.dashed)}
+        strokeOpacity={tone === 'idle' && lane !== 'agent' ? 0.7 : 1}
         markerEnd="url(#ao-arrow)"
       />
       <path

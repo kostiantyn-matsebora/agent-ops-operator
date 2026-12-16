@@ -271,3 +271,16 @@ describe('traffic kinds', () => {
     expect(stat([enq('a')])?.unconfirmed).toBe(true)
   })
 })
+
+describe('a wire keeps its kind at rest', () => {
+  it('colours signal and channel wires while idle, and leaves agent wiring grey', async () => {
+    const { laneStroke, laneDash, LANE_COLOR } = await import('./lane')
+    expect(laneStroke('signal', 'idle')).toBe(LANE_COLOR.signal)
+    expect(laneStroke('channel', 'idle')).toBe(LANE_COLOR.channel)
+    expect(laneStroke('agent', 'idle')).toBe('var(--ao-edge-idle)')
+    expect(laneStroke('signal', 'error')).toBe('var(--ao-danger)')
+    expect(laneStroke('channel', 'unconfirmed')).toBe('var(--ao-warning)')
+    expect(laneDash('signal')).toBeDefined()
+    expect(laneDash('channel')).toBeUndefined()
+  })
+})
