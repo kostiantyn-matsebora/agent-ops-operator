@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -62,7 +63,7 @@ func adapterReq(srv *httpapi.Server, method, path string, body any, token string
 // of adapterReq's many callers threading a context they have no use for.
 func adapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq) *httptest.ResponseRecorder {
 	rec := rawAdapterReqCtx(ctx, srv, req)
-	if req.Method == "GET" && strings.HasPrefix(req.Path, "/channel/ops?") && rec.Code == 200 {
+	if req.Method == http.MethodGet && strings.HasPrefix(req.Path, "/channel/ops?") && rec.Code == 200 {
 		var op struct {
 			ID string `json:"id"`
 		}
@@ -72,7 +73,7 @@ func adapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq)
 		}
 		if json.Unmarshal(rec.Body.Bytes(), &op) == nil && op.ID != "" && adapter != "" {
 			rawAdapterReqCtx(ctx, srv, adapterHTTPReq{
-				Method: "POST", Path: "/channel/ops/" + url.PathEscape(op.ID) + "/ack?adapter=" + url.QueryEscape(adapter), Token: req.Token,
+				Method: http.MethodPost, Path: "/channel/ops/" + url.PathEscape(op.ID) + "/ack?adapter=" + url.QueryEscape(adapter), Token: req.Token,
 			})
 		}
 	}
@@ -100,7 +101,7 @@ func rawAdapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPR
 	// both, once a test calls it — this just records the "before" snapshot
 	// for it to use, exactly as it always recorded one for consumeNewSignals
 	// directly, before storage moved behind a queue.
-	publishing := req.Method == "POST" && req.Path == "/signal/inbound"
+	publishing := req.Method == http.MethodPost && req.Path == "/signal/inbound"
 	var before map[string]bool
 	if publishing {
 		lastServer = srv

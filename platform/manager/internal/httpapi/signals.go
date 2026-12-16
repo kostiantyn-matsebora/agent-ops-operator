@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,10 +100,10 @@ func (sig *NormalizedSignal) ConversationID() (id string, err error) {
 		return "", nil
 	}
 	if err := json.Unmarshal(raw, &id); err != nil {
-		return "", fmt.Errorf("conversationId must be a string")
+		return "", errors.New("conversationId must be a string")
 	}
 	if id == "" {
-		return "", fmt.Errorf("conversationId must not be an empty string")
+		return "", errors.New("conversationId must not be an empty string")
 	}
 	return id, nil
 }
