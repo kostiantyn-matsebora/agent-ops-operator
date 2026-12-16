@@ -57,6 +57,7 @@ export interface EdgeLineProps {
 
 export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, onSelect }: EdgeLineProps) {
   const lane = laneOf(edge.from, edge.to)
+  const dasharray = edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : laneDash(lane, edge.dashed)
   return (
     <g
       data-testid={`edge-${edge.id}`}
@@ -71,7 +72,7 @@ export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, o
         fill="none"
         stroke={selected ? 'var(--ao-brand)' : laneStroke(lane, tone)}
         strokeWidth={selected ? 3 : tone === 'error' ? 2.2 : 2}
-        strokeDasharray={edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : laneDash(lane, edge.dashed)}
+        strokeDasharray={dasharray}
         strokeOpacity={tone === 'idle' && lane !== 'agent' ? 0.7 : 1}
         markerEnd="url(#ao-arrow)"
       />
@@ -285,16 +286,19 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
           const lane = laneOf(e.from, e.to)
           return (
             <g key={e.id} data-testid={`stream-${e.id}`} pointerEvents="none">
-              {marks.map((m, i) => (
-                <path
-                  key={i}
-                  data-lane={lane}
-                  d={m.cls === 'error' ? markPath(m.x, m.y, 4.2, true) : lanePath(lane, m.x, m.y, 4.2)}
-                  fill={m.cls === 'error' ? 'var(--ao-danger)' : m.cls === 'unconfirmed' ? 'none' : LANE_COLOR[lane]}
-                  stroke={m.cls === 'unconfirmed' ? 'var(--ao-warning)' : 'none'}
-                  strokeWidth={2}
-                />
-              ))}
+              {marks.map((m, i) => {
+                const fill = m.cls === 'error' ? 'var(--ao-danger)' : m.cls === 'unconfirmed' ? 'none' : LANE_COLOR[lane]
+                return (
+                  <path
+                    key={i}
+                    data-lane={lane}
+                    d={m.cls === 'error' ? markPath(m.x, m.y, 4.2, true) : lanePath(lane, m.x, m.y, 4.2)}
+                    fill={fill}
+                    stroke={m.cls === 'unconfirmed' ? 'var(--ao-warning)' : 'none'}
+                    strokeWidth={2}
+                  />
+                )
+              })}
             </g>
           )
         })}
