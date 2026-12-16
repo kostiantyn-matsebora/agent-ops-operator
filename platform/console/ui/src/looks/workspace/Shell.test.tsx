@@ -175,6 +175,14 @@ describe('the navigation panel', () => {
     expect(within(nav).getByTestId(testid.scope('Closed'))).toHaveTextContent('4')
   })
 
+  it('lists the conversations ahead of the configuration', () => {
+    mount()
+    const nav = screen.getByTestId(TESTID.appNav)
+    const conversations = within(nav).getByText('Conversations')
+    const configuration = within(nav).getByText('Configuration')
+    expect(conversations.compareDocumentPosition(configuration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('folds to icons and keeps every count as a badge, and the fold is remembered', async () => {
     mount()
     await userEvent.click(screen.getByRole('button', { name: 'Collapse the navigation' }))
