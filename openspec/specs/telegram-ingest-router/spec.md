@@ -47,8 +47,8 @@ The single-consumer rule SHALL be enforced STRUCTURALLY: one router workload per
 
 #### Scenario: Topic message is a continuation
 - **WHEN** an update arrives with a topic id
-- **THEN** the router forwards it to the channel adapter, which posts
-  `/channel/inbound` with that thread id exactly as today
+- **THEN** the router forwards it to the signal adapter, never to the channel
+  adapter, and the signal adapter posts it as a reply
 
 #### Scenario: A selection is classified by the same rule
 - **WHEN** a person selects a control on a general-surface message

@@ -40,7 +40,7 @@ The no-relay-loops rule is load-bearing here: a message may be delivered toward 
 
 #### Scenario: Relay never loops
 - **WHEN** a relayed attributed message is posted to another bound channel
-- **THEN** it is not fed back through `/channel/inbound` (or any provider's inbound path) as a new user message
+- **THEN** it is not fed back to the manager as a new chat signal by any adapter
 
 ### Requirement: Manager fans out agent replies on multi-channel conversations
 For conversations bound to one or more channels, the run's result SHALL be fanned out as one `send` op per bound channel targeting that channel's thread, carrying an `answer` message with the result as its markdown body. Failed or empty results SHALL fan out a short failure `notice` — mirrored surfaces never mistake silence for success. Each bound channel's adapter renders the same semantic message independently, so one answer MAY be presented differently per surface (chunked, collapsed, attached) without the manager knowing any transport's limits. Composition uses the existing op pipeline only: external adapters and in-process providers require no changes.

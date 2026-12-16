@@ -40,13 +40,16 @@ solely on the tree's UNCAUSED root — never on a nested member, however deep.
 
 ### Requirement: A conversation never receives its own output as input
 
-`/channel/inbound` SHALL refuse an input whose origin surface is the target
-conversation itself, and the manager SHALL never append a root's own result to
-the root.
+A reply signal SHALL be refused when its origin surface is the target
+conversation itself, and the manager SHALL never append a root's own result
+to the root.
+
+The refusal SHALL drop the signal with reason `self_input`, record it on its
+`Signal`, and append no input.
 
 #### Scenario: Self-input refused
-- **WHEN** an inbound message names a thread and carries an origin identifying the same conversation
-- **THEN** it is refused with a reason, and no input is appended
+- **WHEN** a reply names a thread and carries an origin identifying the same conversation
+- **THEN** it is refused with reason `self_input`, and no input is appended
 
 ### Requirement: Three limits bound a coordination at every level
 

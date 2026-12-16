@@ -55,8 +55,8 @@ through exactly the same path as any other surface.
 - **THEN** it performs no Telegram API calls and no bot-token secret reads, and non-Telegram channels work normally
 
 #### Scenario: Approver filtering stays enforced
-- **WHEN** a Telegram update arrives from a user id not in the channel's configured approvers
-- **THEN** the adapter drops it without posting to `/channel/inbound`
+- **WHEN** a Telegram update arrives from a user id not in the source's configured approvers
+- **THEN** the signal adapter drops it without posting a signal and the channel adapter is never involved
 
 #### Scenario: Oversized message is split, not failed
 - **WHEN** a message renders longer than Telegram's per-message limit
@@ -131,7 +131,9 @@ response would be, including `parameters.retry_after` on a `429`.
 ### Requirement: Single getUpdates consumer preserved
 Exactly one getUpdates consumer per **bot token** SHALL hold at all times. The polling loop SHALL live in the telegram ROUTER component, not in the channel adapter.
 
-The router SHALL run one loop per distinct token, its workload SHALL run single-instance (replicas 1, Recreate), and the channel adapter SHALL NOT poll at all. It receives topic messages forwarded by the router and continues posting them to `/channel/inbound`.
+The router SHALL run one loop per distinct token, its workload SHALL run single-instance (replicas 1, Recreate), and the channel adapter SHALL NOT poll at all.
+
+It receives no update from the router. Every message, in a topic or not, is forwarded to the signal adapter.
 
 The documented migration SHALL sequence shutdown of the previously-polling adapter before the router starts, so two consumers of one token are never live simultaneously.
 
