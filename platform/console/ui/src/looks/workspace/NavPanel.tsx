@@ -110,6 +110,14 @@ export function NavPanel({
             </li>
           ))}
         </ul>
+        {heading('Channel')}
+        <ul>{scopeButton(general)}</ul>
+        {heading('Conversations')}
+        <ul>{fixed.map(scopeButton)}</ul>
+        {targets.length > 0 && heading('Pipelines & coordinators')}
+        {targets.length > 0 && <ul>{targets.map(scopeButton)}</ul>}
+        {heading('Closed')}
+        <ul>{scopeButton(closed)}</ul>
         {heading('Configuration')}
         <ul>
           <li>
@@ -140,14 +148,6 @@ export function NavPanel({
             </li>
           ))}
         </ul>
-        {heading('Channel')}
-        <ul>{scopeButton(general)}</ul>
-        {heading('Conversations')}
-        <ul>{fixed.map(scopeButton)}</ul>
-        {targets.length > 0 && heading('Pipelines & coordinators')}
-        {targets.length > 0 && <ul>{targets.map(scopeButton)}</ul>}
-        {heading('Closed')}
-        <ul>{scopeButton(closed)}</ul>
       </div>
       {!drawer && (
         <div className="wk-sidefoot">
