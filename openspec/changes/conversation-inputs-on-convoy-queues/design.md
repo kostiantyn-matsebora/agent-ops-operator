@@ -43,7 +43,8 @@ The record keeps an input until its run is recorded. The queue must give the sam
 A person's message now arrives as a chat signal, so "cannot be derived again" needs checking.
 
 - The `in.signal` message is consumed when the signal is routed.
-- Whether the stored `Signal` outlives it is **to verify** in task 1.2.
+- Whether the stored `Signal` outlives it is **resolved** in Open Questions
+  below: it does not, for a person's message. D1's premise holds in full.
 - Inputs from commands, `invoke` and member results have no signal behind them.
 - Option A is chosen whatever that check finds. It only decides how much of the premise holds for a person's message.
 
@@ -96,7 +97,7 @@ Two reasons:
 | Need | How |
 |---|---|
 | Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle`. It also replaces `dispatch.PendingInputs`, whose callers in `httpapi/server.go` and `httpapi/status.go` read the same count |
-| The text of what is waiting, for the console | `Peek(queue, limit)`. Today it reads hand-over queues. Whether it can read a convoy queue is **to verify** |
+| The text of what is waiting, for the console | `Peek(queue, limit)`, widened to any queue (resolved in Open Questions below) |
 | A held input | `Fail` with a delay, so the redelivery waits for the context to come back |
 | Delete a conversation | A new `Purge(queue, key)` on the bus. A conversation is one key, so this discards that conversation's waiting messages and removes its convoy queue. It never touches another key. There is no whole-queue purge |
 
