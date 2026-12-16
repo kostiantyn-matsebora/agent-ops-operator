@@ -57,7 +57,7 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 What option A needs:
 
 1. The input family declares no time to live. A task of this family leaves the queue only by settle, or when its conversation is deleted.
-2. Its records live in a bucket with no age limit. Whether NATS 2.10 can expire per key is **to verify** in the first task. If it cannot, a separate bucket is the answer either way.
+2. Its records live in a bucket with no age limit. **Confirmed needed**: `nats/bus.go`'s `Open` creates one shared `cbtasks` bucket for every queue, with `TTL: cfg.deadLetterMaxAge * 2` (14 days by default) — the family's own records would still age out of it, so a second bucket with no TTL is the answer, not a per-key override. Not yet built: task 2.2 still owes the second bucket, the `taskMirror` watching both, and `getDoc`/`putDoc`/`drop` routing by family.
 3. A failure parks and retries. It never ends in the dead-letter drop.
 4. The `memory` bus loses inputs on a restart. That is declared, not hidden. It stays for tests and a single replica.
 
