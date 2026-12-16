@@ -45,7 +45,7 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 - The `in.signal` message is consumed when the signal is routed.
 - Whether the stored `Signal` outlives it is **to verify** in task 1.2.
 - Inputs from `invoke` and member results have no signal behind them.
-- The durable family is needed either way.
+- Option A is chosen whatever that check finds. It only decides how much of the premise holds for a person's message.
 
 | Option | Verdict |
 |---|---|
@@ -98,7 +98,7 @@ Two reasons:
 | Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle` |
 | The text of what is waiting, for the console | `Peek(queue, limit)`. Today it reads hand-over queues. Whether it can read a convoy queue is **to verify** |
 | A held input | `Fail` with a delay, so the redelivery waits for the context to come back |
-| Delete a conversation | A new `Purge(queue, key)` on the bus. It discards the key's waiting messages and removes its convoy queue |
+| Delete a conversation | A new `Purge(queue, key)` on the bus. A conversation is one key, so this discards that conversation's waiting messages and removes its convoy queue. It never touches another key. There is no whole-queue purge |
 
 `Purge` and `ClaimKey` are the two additions. `ClaimKey` is an optional interface. `Purge` is on `Bus` itself.
 
@@ -147,7 +147,8 @@ The first task spikes it, to record the answer with evidence. The expected answe
 
 A signal is delivered at least once, so the same signal can reach `signalroute` twice. Today `inputDelivered` and `queuedInput` catch that by the payload blob key. The input id is random, so it is not the command id.
 
-- **The command id is the payload blob key** for a signal input, and the input id for the others.
+- **The command id is the submit's idempotency key**, always one value the caller already derives the same way twice.
+- A signal input uses the payload blob key, because the input id there is random and could not dedup. `invoke` and member results use the input id, which is deterministic for them.
 - The bus's command id dedup then replaces `queuedInput`, and `inputDelivered` still checks the recorded runs.
 - The budget reset a root input does (`Budget.ResetForInput`) stays a record write beside the submit.
 

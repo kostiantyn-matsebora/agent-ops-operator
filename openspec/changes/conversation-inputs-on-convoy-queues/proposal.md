@@ -20,7 +20,7 @@ A convoy queue per conversation already gives one message in flight, order, rede
   - a declared input family, durable and never dropped
   - a redelivery wait longer than a run
   - a purge when a conversation is deleted
-  - two additions to the bus: `ClaimKey`, an optional interface that claims one key's next message, and `Purge(queue, key)` on `Bus` itself (design D3, D5)
+  - two additions to the bus: `ClaimKey`, an optional interface that claims one key's next message, and `Purge(queue, key)` on `Bus` itself. A conversation is one key of the input queue, so deleting it purges that key and never the whole queue (design D3, D5)
   - the manager and record side: claim from the queue in `/work`, settle in `/work/done`, and the migration
 - **`GET /work` claims from the conversation's convoy queue.** It no longer re-reads the record every 2 seconds. `POST /work/done` settles the claim.
 - **The runtime contract does not change.** Runtimes still long-poll `/work` and report to `/work/done`. No runtime changes.
