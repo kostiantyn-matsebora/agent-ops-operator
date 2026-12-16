@@ -143,7 +143,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-close:" + conv.Name + ":" + conv.ID),
+		CommandID: commandbus.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       commandbus.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
@@ -171,7 +171,7 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reopen:" + conv.Name + ":" + conv.ID),
+		CommandID: commandbus.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       commandbus.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
@@ -240,7 +240,7 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	}
 	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID),
+		CommandID: commandbus.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       commandbus.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})

@@ -333,6 +333,60 @@ func TestCommandCloseOfAClosedConversationIsRefused409(t *testing.T) {
 	}
 }
 
+// A close issued after an intervening reopen must not collide with the
+// dedup window of the FIRST close's CommandID — conv.ID is stable across a
+// reopen (same life, terminology.md), so the id must carry conv.Reopens too,
+// exactly as internal/chat/ops.go already does for its own op ids. Without
+// it, commandbus answers the second close with the first close's
+// already-succeeded task and never runs the handler again.
+func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
+	conv := convTestBoundConv("conv-1", "c1", "t1")
+	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-1"}
+	profile := &agentopsv1alpha1.AgentProfile{}
+	profile.Name, profile.Namespace = "prof-1", "agent-ops"
+	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv, profile)
+	ctx := context.Background()
+	key := types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}
+
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	if rec.Code != 202 {
+		t.Fatalf("first close: want 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	drainAllConvTasks(t, s, bus, acceptedIDs(t, rec))
+	var got agentopsv1alpha1.Conversation
+	c.Get(ctx, key, &got)
+	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
+		t.Fatalf("first close: want Closed, got %s", got.Status.Phase)
+	}
+
+	rec = cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	if rec.Code != 202 {
+		t.Fatalf("reopen: want 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	drainAllConvTasks(t, s, bus, acceptedIDs(t, rec))
+	c.Get(ctx, key, &got)
+	if got.Status.Phase != agentopsv1alpha1.ConversationIdle {
+		t.Fatalf("reopen: want Idle, got %s", got.Status.Phase)
+	}
+	if got.Status.Reopens != 1 {
+		t.Fatalf("reopen: want Reopens=1, got %d", got.Status.Reopens)
+	}
+
+	rec = cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	if rec.Code != 202 {
+		t.Fatalf("second close: want 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	ids := acceptedIDs(t, rec)
+	if len(ids) == 0 {
+		t.Fatal("second close: must enqueue a task, not dedupe against the first close's CommandID")
+	}
+	drainAllConvTasks(t, s, bus, ids)
+	c.Get(ctx, key, &got)
+	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
+		t.Fatalf("second close: want Closed, got %s (dedup against the first close's CommandID would strand it Idle)", got.Status.Phase)
+	}
+}
+
 func TestCommandDeleteRefusesANotYetClosedConversationImmediately(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
