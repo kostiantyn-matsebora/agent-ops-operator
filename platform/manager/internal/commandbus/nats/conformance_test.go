@@ -28,6 +28,12 @@ func fastInventory() []commandbus.Declaration {
 		p.ParkCoolOff = scale(p.ParkCoolOff)
 		p.TTL = scale(p.TTL)
 		p.DeliveryTTL = scale(p.DeliveryTTL)
+		// AckWait is cleared, not scaled: the generic declaration scenarios
+		// drive every queue through the bus-wide WithLeaseDuration(testLease)
+		// this file already sets, via Backing.LeaseDuration(). A dedicated
+		// test (TestAckWaitOverridesTheBusLease) proves the override itself,
+		// against its own short value and its own bus.
+		p.AckWait = 0
 	}
 	return inv
 }

@@ -27,6 +27,27 @@ const (
 	takeRecordRetryDelay = 20 * time.Millisecond
 )
 
+// maxDeliverOf translates a declaration's Attempts into the JetStream
+// consumer's own MaxDeliver: -1, NATS' own "no limit" sentinel, for the
+// conversation input family's unbounded zero (Policy.Attempts' own
+// zero-means-no-limit convention), otherwise the attempt count itself.
+func maxDeliverOf(attempts int) int {
+	if attempts <= 0 {
+		return -1
+	}
+	return attempts
+}
+
+// leaseOf is decl's own Policy.AckWait when it declares a positive one,
+// otherwise fallback — the bus-wide lease duration every queue used before
+// AckWait existed.
+func leaseOf(decl commandbus.Declaration, fallback time.Duration) time.Duration {
+	if decl.Policy.AckWait > 0 {
+		return decl.Policy.AckWait
+	}
+	return fallback
+}
+
 // Submit durably accepts a request: the message is stored in the stream, then
 // the task's record is written, and the call returns. It reads nothing from any
 // consumer, so no consumer's view can hold it up. A command id that is already
@@ -131,8 +152,8 @@ func (b *Bus) feedFor(queue commandbus.Queue) (<-chan *message.Message, error) {
 		return nil, err
 	}
 	sub := newSubscriber(b.pubsubConfig(), b.cfg.concurrency)
-	sub.ackWait = b.cfg.leaseDuration
-	sub.maxDeliver = max(decl.Policy.Attempts, 1)
+	sub.ackWait = leaseOf(decl, b.cfg.leaseDuration)
+	sub.maxDeliver = maxDeliverOf(decl.Policy.Attempts)
 	sub.renew = false
 	ch, err := sub.Subscribe(b.ctx, string(queue))
 	if err != nil {
@@ -200,7 +221,7 @@ func (b *Bus) attachKeyConsumer(ctx context.Context, queue commandbus.Queue, key
 	}
 	cons, err := b.js.CreateOrUpdateConsumer(ctx, b.stream, jetstream.ConsumerConfig{
 		Durable: cv.Consumer, FilterSubject: cv.Subject, AckPolicy: jetstream.AckExplicitPolicy,
-		AckWait: b.cfg.leaseDuration, MaxDeliver: max(decl.Policy.Attempts, 1),
+		AckWait: leaseOf(decl, b.cfg.leaseDuration), MaxDeliver: maxDeliverOf(decl.Policy.Attempts),
 		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
 	})
 	if err != nil {
@@ -328,7 +349,8 @@ func (b *Bus) take(ctx context.Context, m *message.Message, holder string) (comm
 	token := m.Metadata.Get(metaReply)
 	t.State, t.NotBefore, t.UpdatedAt = commandbus.StateRunning, time.Time{}, now
 	t.Attempt = attemptOf(m, doc.Task.Attempt)
-	t.Lease = &commandbus.Lease{Token: token, Holder: holder, Until: now.Add(b.cfg.leaseDuration)}
+	decl, _ := commandbus.Resolve(b.cfg.inventory, t.Queue, t.Kind)
+	t.Lease = &commandbus.Lease{Token: token, Holder: holder, Until: now.Add(leaseOf(decl, b.cfg.leaseDuration))}
 	doc.Task = t
 	if _, err := b.putDoc(ctx, rk, *doc, rev); err != nil {
 		if errors.Is(err, errConflict) {
@@ -374,7 +396,7 @@ func (b *Bus) Fail(ctx context.Context, taskUID, leaseToken string, code command
 	code = commandbus.ParseErrorCode(string(code))
 	return b.answer(ctx, taskUID, leaseToken, func(t commandbus.Task, decl commandbus.Declaration, now time.Time) (commandbus.Task, reply) {
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = code, detail, nil, now
-		if code.Retryable() && t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+		if code.Retryable() && decl.Policy.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
 			delay := entrylog.Backoff(decl.Policy.Backoff, t.Attempt)
 			t.State, t.NotBefore = commandbus.StateRetrying, now.Add(delay)
 			return t, reply{delay: delay}
@@ -657,7 +679,7 @@ func (b *Bus) renewOnce(ctx context.Context, rk, taskUID, leaseToken string) err
 		return commandbus.ErrLeaseLost
 	}
 	decl, _ := commandbus.Resolve(b.cfg.inventory, t.Queue, t.Kind)
-	lease := b.cfg.leaseDuration
+	lease := leaseOf(decl, b.cfg.leaseDuration)
 	if decl.Policy.DeliveryTTL > 0 {
 		lease = decl.Policy.DeliveryTTL
 	}

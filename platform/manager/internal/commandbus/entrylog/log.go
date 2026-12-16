@@ -363,8 +363,11 @@ func lapse(t *commandbus.Task, p commandbus.Policy) {
 	until := t.Lease.Until
 	t.Code, t.Detail, t.Lease, t.UpdatedAt = commandbus.CodeUnavailable, leaseLapsed, nil, until
 	// A hand-over queue never redelivers: a message with no report by its
-	// delivery TTL is failed, and failed is final (design D-17).
-	if t.Attempt < t.MaxAttempts && p.DeliveryTTL <= 0 {
+	// delivery TTL is failed, and failed is final (design D-17). MaxAttempts
+	// of zero is the input family's own "never ends in the dead-letter drop"
+	// (design conversation-inputs-on-convoy-queues, D1): retried without end,
+	// the same zero-means-no-limit convention Policy's other fields already use.
+	if p.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
 		t.State, t.NotBefore = commandbus.StateRetrying, until
 		return
 	}

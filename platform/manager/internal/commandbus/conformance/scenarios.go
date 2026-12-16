@@ -529,6 +529,9 @@ func testLeaseLapseExpiresUnderAShortTTL(t *testing.T, open func() Backing, d co
 }
 
 func testBoundedRetryIntoDead(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	if d.Policy.Attempts <= 0 {
+		t.Skip("queue declares unbounded attempts; see testUnboundedAttemptsNeverGoesDead")
+	}
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -563,6 +566,49 @@ func testBoundedRetryIntoDead(t *testing.T, open func() Backing, d commandbus.De
 	defer emptyCancel()
 	if _, err := bus.Claim(emptyCtx, queue, "c1"); err == nil {
 		t.Fatalf("Claim returned a task after the only one went Dead")
+	}
+}
+
+// testUnboundedAttemptsNeverGoesDead pins Policy.Attempts' own
+// zero-means-no-limit convention (design conversation-inputs-on-convoy-queues,
+// D1): a queue declaring it never ends in the dead-letter drop, however many
+// times a retryable failure lapses it. testBoundedRetryIntoDead is this
+// scenario's mirror for every other queue.
+func testUnboundedAttemptsNeverGoesDead(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	if d.Policy.Attempts > 0 {
+		t.Skip("queue declares a bounded number of attempts; see testBoundedRetryIntoDead")
+	}
+	// A real broker's Advance waits in real time (up to 1.1s a call, see
+	// natsBacking.Advance), and this scenario runs more rounds than
+	// scenarioTimeout budgets for any one scenario: its own, longer context.
+	ctx, cancel := context.WithTimeout(context.Background(), 4*scenarioTimeout)
+	defer cancel()
+	b := open()
+	bus := b.Bus()
+
+	task, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-unbounded", "key-unbounded"))
+	mustNoErr(t, err, "Submit")
+
+	const rounds = 3
+	for attempt := 1; attempt <= rounds; attempt++ {
+		claimed, claimErr := bus.Claim(ctx, queue, "c1")
+		mustNoErr(t, claimErr, fmt.Sprintf("Claim attempt %d", attempt))
+		if claimed.UID != task.UID {
+			t.Fatalf(fmtClaimedWanted, claimed.UID, task.UID)
+		}
+		if claimed.Attempt != attempt {
+			t.Fatalf("Attempt = %d, want %d", claimed.Attempt, attempt)
+		}
+		mustNoErr(t, bus.Fail(ctx, claimed.UID, claimed.Lease.Token, commandbus.CodeConflict, "keep failing"),
+			fmt.Sprintf("Fail attempt %d", attempt))
+		b.Advance(d.Policy.Backoff.Max + time.Second)
+	}
+
+	got, err := bus.GetTask(ctx, task.UID)
+	mustNoErr(t, err, "GetTask")
+	if got.State != commandbus.StateRetrying {
+		t.Fatalf("state after %d failed attempts = %v, want Retrying — unbounded attempts never go Dead", rounds, got.State)
 	}
 }
 

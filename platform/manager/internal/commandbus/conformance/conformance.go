@@ -110,7 +110,7 @@ func sampleQueue(t *testing.T, d commandbus.Declaration) commandbus.Queue {
 	switch d.Queue {
 	case commandbus.OutFamily:
 		return commandbus.OutQueue("conformance")
-	case "conv", "in.signal":
+	case "conv", "in.signal", "in.conversation":
 		return d.Queue
 	default:
 		t.Fatalf("conformance: DefaultInventory declares queue %q kind %q, which sampleQueue does not know how to drive — add it here", d.Queue, d.Kind)
@@ -140,6 +140,7 @@ var declarationScenarios = []declarationScenario{
 	{name: "lease-lapse redelivery", retryOnly: true, run: testLeaseLapseRedelivery},
 	{name: "lease-lapse expires under a short TTL", retryOnly: true, run: testLeaseLapseExpiresUnderAShortTTL},
 	{name: "bounded retry into dead", run: testBoundedRetryIntoDead},
+	{name: "unbounded attempts never go dead", retryOnly: true, run: testUnboundedAttemptsNeverGoesDead},
 	{name: "TTL expiry counts as settled", run: testTTLExpiryCountsAsSettled},
 	{name: "dead-letter listing", run: testDeadLetterListing},
 	{name: "per-queue statistics", run: testPerQueueStatistics},

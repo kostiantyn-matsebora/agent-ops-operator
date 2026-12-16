@@ -96,7 +96,11 @@ func (b *Bus) viewOf(t commandbus.Task, now time.Time) commandbus.Task {
 	if t.State == commandbus.StateRunning && t.Lease != nil && now.After(t.Lease.Until) {
 		until := t.Lease.Until
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = commandbus.CodeUnavailable, "lease lapsed", nil, until
-		if t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+		// MaxAttempts of zero is the conversation input family's own "never
+		// ends in the dead-letter drop" (design
+		// conversation-inputs-on-convoy-queues, D1), the same convention
+		// entrylog's own lapse() mirrors for the memory backend.
+		if decl.Policy.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
 			t.State, t.NotBefore = commandbus.StateRetrying, until
 		} else {
 			t.State, t.DeadAt, t.ParkedUntil = commandbus.StateDead, until, until.Add(decl.Policy.ParkCoolOff)

@@ -301,7 +301,7 @@ func (l *Log) failure(rec *record, t commandbus.Task, code commandbus.ErrorCode,
 	decl, _ := commandbus.Resolve(l.inventory, t.Queue, t.Kind)
 	e := l.descriptor(rec, TypeFailed, now)
 	e.Attempt, e.Code, e.Detail = t.Attempt, code, detail
-	if code.Retryable() && t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+	if code.Retryable() && decl.Policy.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
 		e.NotBefore = now.Add(Backoff(decl.Policy.Backoff, t.Attempt))
 	} else {
 		e.Dead, e.ParkedUntil = true, now.Add(decl.Policy.ParkCoolOff)
