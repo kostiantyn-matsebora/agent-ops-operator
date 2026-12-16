@@ -95,7 +95,7 @@ Two reasons:
 
 | Need | How |
 |---|---|
-| Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle` |
+| Is anything waiting, and how many | `Stats(queue)`. The phase is `Queued` when it is above 0 or a run is inflight, otherwise `Idle`. It also replaces `dispatch.PendingInputs`, whose callers in `httpapi/server.go` and `httpapi/status.go` read the same count |
 | The text of what is waiting, for the console | `Peek(queue, limit)`. Today it reads hand-over queues. Whether it can read a convoy queue is **to verify** |
 | A held input | `Fail` with a delay, so the redelivery waits for the context to come back |
 | Delete a conversation | A new `Purge(queue, key)` on the bus. A conversation is one key, so this discards that conversation's waiting messages and removes its convoy queue. It never touches another key. There is no whole-queue purge |
@@ -158,7 +158,12 @@ Nothing else changes in kind:
 - A redelivered input after a pod crash runs again, as it does today when `Inflight` is cleared and the inputs re-dispatch.
 - Delivery stays at least once, and the report stays idempotent per run id.
 
-The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id dedup window replaces it and is also bounded. Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
+The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id dedup window replaces it and is also bounded, and an input never expires, so a submit retried after the window could duplicate.
+
+- The input family's dedup window SHALL outlast the longest retry of a submit, and the spec says so.
+- The signal path keeps `inputDelivered`, which checks the recorded runs, as a second guard.
+- A retry past the window and past that guard is a manager outage longer than the window, which is treated as out of scope.
+ Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
 
 ### D10. Large payloads
 

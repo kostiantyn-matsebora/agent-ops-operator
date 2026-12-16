@@ -20,7 +20,7 @@ A convoy queue per conversation already gives one message in flight, order, rede
   - a declared input family, durable and never dropped
   - a redelivery wait longer than a run
   - a purge when a conversation is deleted
-  - two additions to the bus: `ClaimKey`, an optional interface that claims one key's next message, and `Purge(queue, key)` on `Bus` itself. A conversation is one key of the input queue, so deleting it purges that key and never the whole queue (design D3, D5)
+  - two additions to the bus: `Purge(queue, key)` on `Bus` itself, and `ClaimKey`, a new optional interface beside it that claims one key's next message. A conversation is one key of the input queue, so deleting it purges that key and never the whole queue (design D3, D5)
   - the manager and record side: claim from the queue in `/work`, settle in `/work/done`, and the migration
 - **`GET /work` claims from the conversation's convoy queue.** It no longer re-reads the record every 2 seconds. `POST /work/done` settles the claim.
 - **The runtime contract does not change.** Runtimes still long-poll `/work` and report to `/work/done`. No runtime changes.
@@ -32,7 +32,7 @@ A convoy queue per conversation already gives one message in flight, order, rede
 - **The console reads queued inputs through `/state`**, from the queue.
 - **One-time migration.** Inputs already stored on records move to their queues during the rollout.
 
-This is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by two methods, `ClaimKey` and `Purge`, and adds no other abstraction.
+This is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by `Purge` and adds the optional `ClaimKey` interface beside it, and adds no other abstraction.
 
 **BREAKING:** the conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
 
@@ -68,7 +68,7 @@ None.
 | `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus |
 | `platform/manager/internal/dispatch/` | `Next` stops reading `Inputs` and `Inflight` |
 | `platform/manager/internal/state/`, `state/kube/`, `state/nats/` | `ConversationRecord` loses `Inputs` and `ProcessedInputIDs`. The `kube` mapping carries 19 uses of them |
-| `platform/manager/internal/signalroute/`, `internal/chat/` | each of the three places that append an input today submits to the queue instead. A person's message is a chat signal, so `signalroute/conversation.go` is the main one. `chat/router.go` and `chat/coordinate.go` append today for commands, `invoke` and member results, and convert the same way. `router.go`, `fanout.go` and `httpapi/server.go` also read the list |
+| `platform/manager/internal/signalroute/`, `internal/chat/` | each of the three places that append an input today submits to the queue instead. A person's message is a chat signal, so `signalroute/conversation.go` is the main one. `chat/router.go` and `chat/coordinate.go` append today for commands, `invoke` and member results, and convert the same way. `chat/router.go` also reads the list, as do `chat/fanout.go` and `httpapi/server.go` |
 | `platform/manager/internal/controller/` | the conversation reconciler derives phase and capacity from the queue |
 | `platform/manager/internal/httpapi/state.go` | `/state/conversations` serves queued inputs from the queue |
 | `platform/console/` | the work queue view |

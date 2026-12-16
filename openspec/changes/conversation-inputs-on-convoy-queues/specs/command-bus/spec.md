@@ -55,6 +55,9 @@ a command id it already holds within its dedup window.
 The id is the caller's idempotency key. A caller whose input has a
 deterministic identity of its own SHALL use that identity.
 
+The dedup window of the conversation input family SHALL outlast the longest
+retry of a submit. A repeat after the window is not guaranteed to be caught.
+
 #### Scenario: The same signal delivered twice leaves one input
 - **WHEN** an input is submitted twice with one command id
 - **THEN** one message is waiting and it is delivered once
