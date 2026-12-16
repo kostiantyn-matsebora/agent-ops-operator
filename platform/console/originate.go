@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -162,14 +163,14 @@ type ReplyRequest struct {
 // only error this returns is "nothing was posted".
 func (o *Originator) Reply(ctx context.Context, req ReplyRequest) error {
 	if o == nil {
-		return fmt.Errorf("this console holds no signal identity: declare a SignalAdapter with " +
+		return errors.New("this console holds no signal identity: declare a SignalAdapter with " +
 			"servedBy pointing at this ChannelAdapter, and set SIGNAL_SOURCE_NAME")
 	}
 	if req.Channel == "" {
-		return fmt.Errorf("no console Channel is served, so a reply would have nowhere to go")
+		return errors.New("no console Channel is served, so a reply would have nowhere to go")
 	}
 	if req.CorrelationID == "" || req.ConversationID == "" {
-		return fmt.Errorf("this conversation predates correlation ids, so a reply cannot be routed to it")
+		return errors.New("this conversation predates correlation ids, so a reply cannot be routed to it")
 	}
 	_, err := o.mgr.do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
