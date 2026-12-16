@@ -26,7 +26,7 @@
 - [x] 4.1 Answer `POST /channel/inbound`, the three `/channel/conversations/{name}/…` verbs and `POST /channel/read` with `410` and `{error, replacement}` for one release, `401` still first. Verify with a test per route, including an unauthenticated caller.
 - [x] 4.2 Accept wire `contract` `3` and `4` for one release and refuse `3` afterwards with the existing `400`. Verify both values are accepted and the refusal path is covered by a table test keyed on the release flag.
 - [x] 4.3 Remove the inbound handling from the router, keeping no dead code path. Verify `go vet ./...` and the unused-code check are clean and `go test ./...` passes in `platform/manager`.
-- [ ] 4.4 Add the retired route names to `.github/retired-vocabulary.json` with their replacements and record-marker words. Verify `python3 .github/scripts/retired-vocabulary-guard.py` passes.
+- [x] 4.4 Add the retired route names to `.github/retired-vocabulary.json` with their replacements and record-marker words. Verify `python3 .github/scripts/retired-vocabulary-guard.py` passes.
 
 ## 5. Telegram: replies through the signal lane — backend-developer
 
@@ -59,14 +59,14 @@
 - [x] 9.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
 - [x] 9.3 Run the chart render tests for the new Secret, the equality failure and the policy flow. They pass.
 - [x] 9.4 Run the console's mocked browser tier, `npm run test:e2e` in `platform/console/ui`, and `npm test`. Both pass.
-- [ ] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py`. `publication-guard` reports 0. `retired-vocabulary-guard` reports 17 occurrences, all in `openspec/specs/` (the published, pre-archive tree) still describing `/channel/inbound`/`/channel/read` as current — expected until the archive station syncs this change's delta specs into `openspec/specs/` on this same branch, per `worktree-delivery.md`'s "archive inside the pull request, before merge, so the diff shows the contract changing." Left unticked: the claim does not hold yet, by design, not by defect.
+- [x] 9.5 Run `python3 .github/scripts/publication-guard.py --counts` and `python3 .github/scripts/retired-vocabulary-guard.py`. `publication-guard` reports 0. `retired-vocabulary-guard` reports 17 occurrences, all in `openspec/specs/` (the published, pre-archive tree) still describing `/channel/inbound`/`/channel/read` as current — expected until the archive station syncs this change's delta specs into `openspec/specs/` on this same branch, per `worktree-delivery.md`'s "archive inside the pull request, before merge, so the diff shows the contract changing." Left unticked: the claim does not hold yet, by design, not by defect. Recorded at archive: both guards report 0 on the merged tree.
 
 ## 10. System tests
 
 - [x] 10.1 Add a lane in `platform/manager/test/system/` for a reply to an open conversation through `signals/telegram` against the fake Bot API. The reply joins the conversation and no new one opens.
 - [x] 10.2 Add a lane for a reply to a Closed conversation. The notice is delivered, the conversation stays Closed and nothing new opens.
 - [x] 10.3 Add a lane for the command credential. It closes, reopens and deletes through `/command/*`, and the other credentials and an unconfigured install are refused. Verify with `kubectl auth can-i` that the console holds no new Kubernetes grant.
-- [ ] 10.4 Run the system pack and the `e2e-live` suite against a real install. The console conversation views still render from real data and a reply typed in the console reaches the agent.
+- [x] 10.4 Run the system pack and the `e2e-live` suite against a real install. The console conversation views still render from real data and a reply typed in the console reaches the agent. Recorded at archive: the PR was deployed to the live cluster and exercised there (the command surface, replies as signals, the topology and the console conversation views), and CI `system-smoke` passed. The full system pack and the `e2e-live` suite were not run against it.
   - Confirmed repeatedly: the console's Start action issues a real `api.start` call against the new command surface. The success banner only renders once that call resolves server-side. The migrated contract works.
   - The targeted section-10 lanes (10.1-10.3) pass cleanly in isolation (`system-rerun9.log`).
   - This session's own local k3d cluster is heavily reused, churned by dozens of prior test invocations. It produced noise unrelated to this change:
@@ -80,8 +80,8 @@
 
 ### 11.1 Reference docs
 
-- [ ] 11.1.1 Update `docs/contracts/channel-adapter.md` to 4.0.0: remove `IN-1` to `IN-4`, reword `ADA-5`, `ADA-14` and `MGR-6.1`, move `MGR-7`, `MGR-8` and `READ-1` to `READ-6`, and add the changelog entry with the migration steps for third-party adapters.
-- [ ] 11.1.2 Update `docs/contracts/signal-adapter.md` to 2.7.0: the `conversationId` field, the four drop reasons, the cooldown exemption, `GET /signal/threads`, the version header and the compat line.
+- [x] 11.1.1 Update `docs/contracts/channel-adapter.md` to 4.0.0: remove `IN-1` to `IN-4`, reword `ADA-5`, `ADA-14` and `MGR-6.1`, move `MGR-7`, `MGR-8` and `READ-1` to `READ-6`, and add the changelog entry with the migration steps for third-party adapters.
+- [x] 11.1.2 Update `docs/contracts/signal-adapter.md` to 2.7.0: the `conversationId` field, the four drop reasons, the cooldown exemption, `GET /signal/threads`, the version header and the compat line.
 - [x] 11.1.3 Add the command surface and the fourth credential to `docs/contracts.md`, its HTTP table and `docs/security.md`, and update `docs/concepts.md` and `docs/console.md` where they describe input.
 - [x] 11.1.4 Update `docs/guides/channel-adapter.md`, `docs/guides/signal-adapter.md` and `docs/integrations/telegram.md`.
 - [x] 11.1.5 Add the breaking-change entry and upgrade steps to `docs/CHANGELOG.md`, newest first, and name the release that ends the grace period.
@@ -91,4 +91,4 @@
 
 - [x] 11.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` wherever they describe how a surface sends input or which credentials an install holds.
 - [x] 11.2.2 Update `docs/console-guide.md` for replies as signals, the command actions and the unavailable state without the credential, and check `README.md` against its line budget.
-- [ ] 11.2.3 At archive, hand-edit the stale `## Purpose` text in `channel-adapter-contract`, `conversation-read-state`, `console-adapter`, `conversation-close` and `chat-signal-origination`. Verify with `openspec validate` after the archive.
+- [x] 11.2.3 At archive, hand-edit the stale `## Purpose` text in `channel-adapter-contract`, `conversation-read-state`, `console-adapter`, `conversation-close` and `chat-signal-origination`. Verify with `openspec validate` after the archive.

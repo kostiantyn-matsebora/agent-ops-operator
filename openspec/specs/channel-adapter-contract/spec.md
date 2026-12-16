@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The HTTP contract between the manager and out-of-process channel adapters: outbound op delivery, async completion, inbound routing, config/state/status serving, and auth.
+The HTTP contract between the manager and out-of-process channel adapters: outbound op delivery, async completion, config/state/status serving, and auth. A channel is output-only. What a person types reaches the manager as a chat signal on the signal contract, and a conversation command reaches it on the command surface.
 
 ## Requirements
 
@@ -183,7 +183,7 @@ The three names are distinct and SHALL NOT be conflated:
 
 #### Scenario: An adapter at the current contract may ignore the field
 
-- **WHEN** an adapter declaring `contract` `3` never reads `conversationId`
+- **WHEN** an adapter declaring `contract` `4` never reads `conversationId`
 - **THEN** it receives and completes operations as any conformant adapter does
 
 ### Requirement: Asynchronous operation completion

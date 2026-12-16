@@ -165,7 +165,7 @@ TTL: the message lives in the bus, which a failover does not touch.
 ### Requirement: A thread entry is fanned out once, in causal order
 Every thread entry (an input, a run reply, an escalation, a notice) SHALL be enqueued from one function to the `out.<channel>` queue of each channel bound to the conversation, except the surface it entered on.
 
-That surface is the channel whose adapter the entry arrived through, and it is excepted unless its adapter declares `echoesOwnMessages: false`.
+That surface is the channel the entry's signal names in its `agentops.dev/channel` label, and it is excepted unless its adapter declares `echoesOwnMessages: false`.
 
 The order in which entries are enqueued SHALL be the order in which they happened. No other code path SHALL enqueue a thread entry. The reconciler MAY call the same function as a backstop.
 
