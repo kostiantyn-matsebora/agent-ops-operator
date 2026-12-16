@@ -10,16 +10,16 @@ poll for themselves.
 This capability covers:
 
 - The three-component split: one router owning the poll loop and
-  classifying each update locally by topic presence, two receiving
-  adapters that never poll.
+  classifying each update locally by topic presence and forwarding every
+  update to the signal adapter, and two adapters that never poll.
 - The delegation of offset storage.
-- The `ChannelAdapter` port parity that lets an adapter be pushed to.
+- The `ChannelAdapter` port parity that lets an adapter serve HTTP, which the router's offset calls reach.
 - The chart bundle that ships it all.
 
 ## Requirements
 
 ### Requirement: One process reads a bot token's update stream
-Exactly one component SHALL call `getUpdates` for a given bot token at any time. Telegram ingest SHALL be split into a router that owns the polling loop and a receiving signal adapter.
+Exactly one component SHALL call `getUpdates` for a given bot token at any time. Telegram ingest SHALL be split into a router that owns the polling loop and a signal adapter that receives every update.
 
 Neither the router nor the channel adapter polls, and the channel adapter receives no update.
 
@@ -104,11 +104,11 @@ rather than leaving the process idle.
 - **WHEN** the forwarding target or the bot token is absent from the environment
 - **THEN** the process exits naming the missing values, so the pod crash-loops with the reason visible rather than running and doing nothing
 
-### Requirement: Channel adapters can receive pushed updates
+### Requirement: A channel adapter can serve a port
 
 `ChannelAdapter` SHALL support `spec.port` with the same semantics
 `SignalAdapter` already has: when set, the reconciler owns the Service and
-injects the listen address into the workload.
+injects the listen address into the workload. A channel adapter serves it for the router's offset calls and for nothing that carries a person's input.
 
 #### Scenario: Reconciler owns the channel adapter Service
 
@@ -118,7 +118,7 @@ injects the listen address into the workload.
 
 ### Requirement: The chart delivers the whole stack as one bundle
 The chart SHALL package Telegram as an embedded `telegram-bundle` subchart,
-default off. Enabling it SHALL render the two RECEIVING adapters as adapter
+default off. Enabling it SHALL render the signal adapter and the channel adapter as adapter
 CRs.
 
 The router SHALL be rendered as a chart-owned `Deployment` — it produces no
@@ -180,7 +180,7 @@ The bundle SHALL NOT render a `Pipeline`.
 ### Requirement: Offset persistence is delegated downstream
 The router SHALL own the in-flight offset value but SHALL NOT own its
 storage. It SHALL obtain the offset at startup and report each confirmed
-offset downstream, where a receiving adapter persists it through the
+offset downstream, where the channel adapter persists it through the
 existing adapter state API.
 
 Because storage never moves, replacing the router workload SHALL NOT lose

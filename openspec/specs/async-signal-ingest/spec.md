@@ -41,7 +41,8 @@ Before replying, `POST /signal/inbound` SHALL, in this order:
 3. refuse an unknown source with `404`
 4. record the "signal received" activity receipt for every signal, including one the filters drop next (the receipt is the hop the adapter made, as today)
 5. apply the source's `attributeFilters`
-6. durably enqueue one task per admitted signal
+6. for a chat signal carrying `conversationId`, read the root of the conversation it addresses, which becomes the task's ordering key
+7. durably enqueue one task per admitted signal
 
 The accept step SHALL NOT answer a chat command, create a `Signal` or make any routing decision.
 

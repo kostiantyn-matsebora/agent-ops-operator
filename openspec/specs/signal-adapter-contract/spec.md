@@ -589,7 +589,7 @@ A normalized signal MAY carry `signalId`, OPTIONAL. The manager SHALL accept its
 - Absent: today's behaviour. A re-send is stored again and the manager's
   cooldown and equality reuse resolve it.
 - Invalid: the WHOLE batch is refused with `400` naming `signalId`.
-- Unknown to an older manager: ignored, per `COMPAT-2`.
+- Unknown to an older manager: ignored, per `COMPAT-2` of `docs/contracts/signal-adapter.md`.
 
 The field is additive, so by the page's own rule the change is MINOR. A
 conformant `2.2.0` adapter that sends none stays conformant, which is why the
@@ -650,13 +650,13 @@ A person's reply in a thread the manager bound SHALL reach the manager as a `cha
 | `labels["agentops.dev/channel"]` | the `Channel` the thread belongs to |
 | `signalId` | the delivery's own id, different for every message |
 
-A reply carries BOTH ids. The `initiationId` is the conversation's `correlationId`, unchanged from `ADP-2`. The `conversationId` field ADDRESSES the conversation. It is a first-class field of the signal and not a label, because a label is metadata and the address is part of the signal's meaning.
+A reply carries BOTH ids. The `initiationId` is the conversation's `correlationId`, unchanged from `ADP-2` of `docs/contracts/signal-adapter.md`. The `conversationId` field ADDRESSES the conversation. It is a first-class field of the signal and not a label, because a label is metadata and the address is part of the signal's meaning.
 
 A signal whose `conversationId` is absent or null is UNADDRESSED. Every initial signal, a new request or any other kind, is unaddressed and routes exactly as today.
 
 Addressing is a plain lookup by ID, as `/<pipeline> <task>` addressing is a plain `Get` with no claim check and no Ready check. A claim (`signalSourceRefs`) only decides who answers UNADDRESSED input. So no claiming Pipeline check, no `pipelineRef` check and no disambiguation among conversations that share a `correlationId` applies.
 
-`MGR-2` is UNCHANGED for unaddressed signals. An addressed signal bypasses it exactly as addressing already does.
+`MGR-2` of that page is UNCHANGED for unaddressed signals. An addressed signal bypasses it exactly as addressing already does.
 
 A reply SHALL be appended to the conversation it addresses as an input once the validation below passes.
 
@@ -678,7 +678,7 @@ A reply SHALL be appended to the conversation it addresses as an input once the 
 #### Scenario: A chat signal without the field is a new request
 
 - **WHEN** a chat signal carries no `conversationId`
-- **THEN** it is routed as a new request under `chat-signal-origination` and `MGR-2`, even when its `initiationId` equals a conversation's `correlationId`
+- **THEN** it is routed as a new request under `chat-signal-origination` and `MGR-2` of `docs/contracts/signal-adapter.md`, even when its `initiationId` equals a conversation's `correlationId`
 
 ### Requirement: The `conversationId` field has a schema, a kind rule and a compatibility line
 
@@ -697,9 +697,9 @@ The field SHALL be accepted on a `chat` signal only. On any other `kind` the bat
 }]}
 ```
 
-`agentops.dev/channel` stays a LABEL and stays REQUIRED on a chat signal (`LANE-2`).
+`agentops.dev/channel` stays a LABEL and stays REQUIRED on a chat signal (`LANE-2` of `docs/contracts/signal-adapter.md`).
 
-COMPAT: a manager older than `2.7.0` ignores the unknown field (`COMPAT-2`) and would treat the reply as a NEW REQUEST. A signal adapter that sends replies SHALL NOT send one to such a manager.
+COMPAT: a manager older than `2.7.0` ignores the unknown field (`COMPAT-2` of `docs/contracts/signal-adapter.md`) and would treat the reply as a NEW REQUEST. A signal adapter that sends replies SHALL NOT send one to such a manager.
 
 Every response on `/signal/*` SHALL carry the header `X-Agentops-Signal-Contract`, naming the contract version the manager implements.
 

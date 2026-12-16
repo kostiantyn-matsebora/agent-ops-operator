@@ -360,7 +360,7 @@ record. A flow SHALL NOT be satisfied by the reply code alone, because a
 - **WHEN** a root with closed members is deleted
 - **THEN** the log shows each member's `delete` task settle before the root's, and no conversation of the tree remains
 
-#### Scenario: A Telegram message and a console message each become one input
+#### Scenario: A Telegram reply and a console reply each become one input
 - **WHEN** a reply arrives through the fake Bot API lane and another through the console
 - **THEN** each is accepted as a chat signal, each becomes exactly one input of its conversation, and a repeated delivery of either adds no second input
 

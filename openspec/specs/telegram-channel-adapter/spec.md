@@ -627,7 +627,7 @@ The adapter's total wait for one operation SHALL be the acknowledged delivery TT
 
 The Telegram channel adapter SHALL consume `/channel/ops`, acknowledge and report each operation, serve its own cursor state and report its channels' readiness. It SHALL post no message, no read mark and no command to the manager, and it SHALL receive no update from the router.
 
-The router's offset SHALL stay persisted through the channel adapter's cursor state, which is its own operation.
+The router's `getUpdates` offset SHALL stay persisted by the channel adapter. The router reports each confirmed offset to the adapter's `/offset` endpoint, and the adapter writes it to its own cursor state. That is the router's call and it is no update, so the adapter still receives none.
 
 #### Scenario: A topic message makes the channel adapter do nothing
 

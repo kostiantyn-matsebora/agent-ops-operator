@@ -132,6 +132,10 @@ conversation.
 
 ### Requirement: Closing has exactly one implementation
 Every close — however it is ordered — SHALL take the same path: a farewell
+enqueued to every bound thread, the transition to phase `Closed` with
+`status.closedAt` stamped, the teardown of the runtime pod and MCP ConfigMap.
+
+That path SHALL be performed by a `close` task. A `close` task closes one
 conversation. A request, whatever surface it came from, enqueues `close` tasks
 and does not close a conversation itself.
 
@@ -143,7 +147,7 @@ this one directly caused. There SHALL be exactly one implementation of that
 sequence, cascade included, and every originator SHALL call it rather than
 reproduce it.
 
-The originators are the `/close` command on a thread, the close command of `conversation-commands`, the manager's own idle timer, a budget being
+The originators are the `/close` command on a thread, the close command (`POST /command/conversations/{name}/close`, on the command credential, every call carrying an actor, as `conversation-commands` states), the manager's own idle timer, a budget being
 exceeded, a Coordinator's own MCP `close` verb, and a member's `escalate`. What differs between them
 is WHO decided and what the farewell says.
 

@@ -53,7 +53,7 @@ The lane is told apart by the signal's kind, which the `Signal` carries. No
 An addressed message SHALL be routed by the name it carries, however many
 Pipelines list the source.
 
-A message arriving inside a thread SHALL be a reply, a chat signal carrying the thread's `correlationId` and its conversation's `conversationId`. It continues the addressed Conversation as `signal-adapter-contract` states.
+A message arriving inside a thread SHALL be a reply, as the requirement "A chat signal is a new request or a reply" states. It continues the addressed Conversation as `signal-adapter-contract` states.
 
 It SHALL need no pipeline address, SHALL spend no cooldown, and SHALL NOT require its source to be claimed.
 
@@ -338,6 +338,16 @@ Any other reply text, including text that merely begins with a slash, SHALL be a
 
 - **WHEN** a reply whose text is `/close` arrives as a signal for an open conversation bound to the labelled channel
 - **THEN** the conversation is closed through the one close implementation and no input is appended
+
+#### Scenario: A typed exit releases the runtime
+
+- **WHEN** a reply whose text is `/exit` arrives as a signal for an idle conversation bound to the labelled channel
+- **THEN** the conversation's runtime pod is released, the conversation stays open and no input is appended
+
+#### Scenario: The bot suffix does not change the command
+
+- **WHEN** a reply whose text is `/close@opsbot` arrives as a signal for an open conversation bound to the labelled channel
+- **THEN** it is performed exactly as `/close` is and no input is appended
 
 #### Scenario: Prose that begins with a slash is an input
 
