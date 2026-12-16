@@ -100,11 +100,22 @@ func (s *replyManagerStub) lookups() int {
 	return s.threadCalls
 }
 
-// replyAdapter wires an adapter against the stub and, unless warm is false,
-// warms the version gate exactly as the registry loop would in production —
-// one ordinary poll of GET /signal/sources, well before any reply ever needs
-// to send one (Manager.ReadyForReplies's own doc comment).
-func replyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig, warm bool) (*adapter, *httptest.Server) {
+// replyAdapter wires an adapter against the stub and warms the version gate
+// exactly as the registry loop would in production — one ordinary poll of
+// GET /signal/sources, well before any reply ever needs to send one
+// (Manager.ReadyForReplies's own doc comment).
+func replyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig) (*adapter, *httptest.Server) {
+	t.Helper()
+	a, srv := coldReplyAdapter(t, stub, cfg)
+	if _, err := a.mgr.Sources(context.Background(), "telegram"); err != nil {
+		t.Fatalf("warm-up Sources call failed: %v", err)
+	}
+	return a, srv
+}
+
+// coldReplyAdapter wires an adapter against the stub without warming the
+// version gate, for a test asserting what happens before that first poll.
+func coldReplyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig) (*adapter, *httptest.Server) {
 	t.Helper()
 	srv := httptest.NewServer(stub.handler())
 	t.Cleanup(srv.Close)
@@ -112,11 +123,6 @@ func replyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig, warm b
 		mgr:      NewManager(srv.URL, "tok"),
 		sources:  map[string]servedSource{"tg-chat": {cfg: cfg}},
 		reported: map[string]string{},
-	}
-	if warm {
-		if _, err := a.mgr.Sources(context.Background(), "telegram"); err != nil {
-			t.Fatalf("warm-up Sources call failed: %v", err)
-		}
 	}
 	return a, srv
 }
@@ -137,7 +143,7 @@ func TestReplyInATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	if rec := postReply(a, topicReply); rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want 204", rec.Code)
@@ -171,7 +177,7 @@ func TestTwoRepliesAreTwoMessages(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	postReply(a, topicReply)
 	second := `{"update_id":101,"message":{"message_id":56,"text":"and now?",
@@ -197,7 +203,7 @@ func TestARedeliveredUpdateIsOneMessage(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	postReply(a, topicReply)
 	postReply(a, topicReply) // replayed, byte for byte
@@ -217,7 +223,7 @@ func TestARedeliveredUpdateIsOneMessage(t *testing.T) {
 func TestMessageInAnUnknownTopicIsDropped(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	rec := postReply(a, topicReply)
 	if rec.Code != http.StatusNoContent {
@@ -234,7 +240,7 @@ func TestReplyUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	postReply(a, topicReply) // from id 42, not approver 7
 	if n := stub.lookups(); n != 0 {
@@ -256,7 +262,7 @@ func TestReplyToAClosedConversationStillJustPostsTheSignal(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-closed", CorrelationID: "corr-closed"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	rec := postReply(a, topicReply)
 	if rec.Code != http.StatusNoContent {
@@ -278,7 +284,7 @@ func TestOlderManagerProducesNoReply(t *testing.T) {
 	stub := &replyManagerStub{} // no contract header, ever
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true) // the warm-up call itself sees no header
+	a, _ := replyAdapter(t, stub, cfg) // the warm-up call itself sees no header
 
 	rec := postReply(a, topicReply)
 	if rec.Code != http.StatusNoContent {
@@ -297,7 +303,7 @@ func TestOlderManagerProducesNoReply(t *testing.T) {
 func TestOlderManagerStillAcceptsANewRequest(t *testing.T) {
 	stub := &replyManagerStub{} // no contract header, ever
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	rec := postReply(a, `{"update_id":200,"message":{"message_id":1,"text":"new request",
 		"chat":{"id":-1001},"from":{"id":42}}}`)
@@ -320,7 +326,7 @@ func TestNoPriorContractSeenHoldsBackAReply(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, false) // no warm-up
+	a, _ := coldReplyAdapter(t, stub, cfg)
 
 	postReply(a, topicReply)
 	if n := stub.lookups(); n != 0 {
@@ -339,7 +345,7 @@ func TestSelectionInsideATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
 	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
-	a, _ := replyAdapter(t, stub, cfg, true)
+	a, _ := replyAdapter(t, stub, cfg)
 
 	raw := `{"update_id":300,"callback_query":{"id":"cb-topic-1","data":"p:close",
 		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001},
