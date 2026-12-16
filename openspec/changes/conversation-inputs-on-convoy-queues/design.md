@@ -163,7 +163,7 @@ The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id 
 - The input family's dedup window SHALL outlast the longest retry of a submit, and the spec says so.
 - The signal path keeps `inputDelivered`, which checks the recorded runs, as a second guard.
 - A retry past the window and past that guard is a manager outage longer than the window, which is treated as out of scope.
- Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
+- Whether the window is long enough for a retry after a manager restart is **to verify** in the system tests.
 
 ### D10. Large payloads
 

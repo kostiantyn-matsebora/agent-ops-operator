@@ -76,8 +76,12 @@ retry of a submit. A repeat after the window is not guaranteed to be caught.
 
 ### Requirement: Deleting a conversation purges its inputs
 Deleting a conversation SHALL discard the inputs still waiting for it and
-remove its convoy queue. The purge SHALL be scoped to that conversation's key
-and SHALL NOT discard another conversation's inputs. Closing a conversation SHALL NOT discard them.
+remove its convoy queue.
+
+The purge SHALL be scoped to that conversation's key. It SHALL NOT discard
+another conversation's inputs.
+
+Closing a conversation SHALL NOT discard its inputs.
 
 A purge SHALL NOT record a success for any input it discards.
 
