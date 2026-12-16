@@ -6,6 +6,7 @@ import {
   useMarkRead, useMarkUnread, useReopenConversation, useSession,
 } from '../../../../api/hooks'
 import { kindIcon, useEntityIcon } from '../../../../model/entityIcon'
+import { conversationOriginator } from '../../../../model/thread'
 import { useShell } from '../../../../shell'
 import { Empty, ErrorState, Loading } from '../../components/States'
 import {
@@ -423,12 +424,8 @@ export function ChatView() {
                       highlighted={highlighted === row.name || name === row.name}
                       onSelect={(checked) => toggleSelect(row.name, checked)}
                       onOpen={(e) => openRow(row.name, Boolean(row.causedBy), e)}
-                      pipelineIcon={entityIcon(
-                        'conversation',
-                        row.name,
-                        row.coordinator ? { kind: 'coordinator', name: row.coordinator } : { kind: 'pipeline', name: row.pipeline },
-                      )}
-                      pipelineFallback={kindIcon(row.coordinator ? 'coordinator' : 'pipeline')}
+                      pipelineIcon={entityIcon('conversation', row.name, conversationOriginator(row))}
+                      pipelineFallback={kindIcon(conversationOriginator(row).kind)}
                       canWrite={canWrite}
                       canCommand={canCommand}
                       hasReader={hasReader}

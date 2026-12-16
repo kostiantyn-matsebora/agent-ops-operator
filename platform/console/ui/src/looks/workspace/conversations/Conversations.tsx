@@ -8,6 +8,7 @@ import {
 import { useMarkRead, useMarkUnread, useReopen } from '../../../model/actions'
 import { rowCommand, useCommands } from '../../../model/commands'
 import { kindIcon, useEntityIcon } from '../../../model/entityIcon'
+import { conversationOriginator } from '../../../model/thread'
 import { GENERAL_FEED_NAME, useConsoleSession } from '../../../model/session'
 import { TESTID } from '../../../model/testids'
 import { exitRuntime } from '../../../model/verbs'
@@ -306,12 +307,8 @@ function ListPane({ current, collapsed, draft }: Readonly<{ current?: string; co
               }}
               onMultiSelect={collapsed || isMember ? undefined : () => deps.select(t.row.name)}
               selection={selecting && !collapsed && !isMember ? { selected: selected.has(t.row.name), onToggle: () => toggleSelected(t.row.name) } : undefined}
-              pipelineIcon={entityIcon(
-                'conversation',
-                t.row.name,
-                t.row.coordinator ? { kind: 'coordinator', name: t.row.coordinator } : { kind: 'pipeline', name: t.row.pipeline },
-              )}
-              pipelineFallback={kindIcon(t.row.coordinator ? 'coordinator' : 'pipeline')}
+              pipelineIcon={entityIcon('conversation', t.row.name, conversationOriginator(t.row))}
+              pipelineFallback={kindIcon(conversationOriginator(t.row).kind)}
             />
           )
         })}
