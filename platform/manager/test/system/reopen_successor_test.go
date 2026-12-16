@@ -16,9 +16,7 @@ package system
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/url"
 	"testing"
 	"time"
 
@@ -90,8 +88,8 @@ func TestReopenRefusedWhileAnOpenSuccessorSharesTheCorrelationID(t *testing.T) {
 		t.Fatalf("the first life must adopt the posted initiationId verbatim, got %q want %q", first.Spec.CorrelationID, id)
 	}
 
-	thread := waitThreadOn(t, ctx, e, first.Name, ChannelConsole, 2*time.Minute)
-	closeCode, closeAccepted := postChannelInbound(t, e, auth, ChannelConsole, thread, "/close", "e2e-reopen-successor")
+	waitThreadOn(t, ctx, e, first.Name, ChannelConsole, 2*time.Minute)
+	closeCode, closeAccepted := postCommandClose(t, e, first.Name)
 	if closeCode != 202 || len(closeAccepted.TaskIDs) != 1 {
 		t.Fatalf("closing the first life: %d %+v", closeCode, closeAccepted)
 	}
@@ -135,13 +133,9 @@ func TestReopenRefusedWhileAnOpenSuccessorSharesTheCorrelationID(t *testing.T) {
 // the conversation to stay Closed.
 func requireReopenRefused(t *testing.T, ctx context.Context, e *Env, auth, name string) {
 	t.Helper()
-	reopenCode, reopenOut := e.do(t, "POST",
-		e.Manager.URL()+"/channel/conversations/"+url.PathEscape(name)+"/reopen",
-		[]byte(`{"channel":"`+ChannelConsole+`"}`), auth)
-	var accepted acceptedWire
-	_ = json.Unmarshal([]byte(reopenOut), &accepted)
+	reopenCode, accepted := postCommandReopen(t, e, name)
 	if reopenCode != 202 || len(accepted.TaskIDs) != 1 {
-		t.Fatalf("the reopen request itself must be ACCEPTED — the refusal is the task's own terminal outcome, never an immediate 4xx here: %d %s", reopenCode, reopenOut)
+		t.Fatalf("the reopen request itself must be ACCEPTED — the refusal is the task's own terminal outcome, never an immediate 4xx here: %d %+v", reopenCode, accepted)
 	}
 	dead := waitTaskState(t, e, auth, accepted.TaskIDs[0], "dead", 2*time.Minute)
 	if dead.Code != "precondition_failed" {

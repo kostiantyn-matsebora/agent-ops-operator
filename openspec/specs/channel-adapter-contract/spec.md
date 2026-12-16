@@ -6,6 +6,96 @@ The HTTP contract between the manager and out-of-process channel adapters: outbo
 
 ## Requirements
 
+### Requirement: A channel is output only
+
+A channel adapter SHALL carry a conversation onto a surface and SHALL NOT carry input from it. The channel contract SHALL consist of what an adapter owes its own operation:
+
+- reading, acknowledging and reporting outbound operations, and the receipt-only push stream
+- listing the channels it serves
+- persisting its own cursor state
+- reporting a channel's readiness
+- reading the command vocabulary
+
+No `/channel/*` route SHALL accept a person's message, act on a conversation or record a read mark. A person's input reaches the manager as a signal, and an action on a conversation is a conversation command.
+
+An adapter that consumes only these routes SHALL be fully conformant.
+
+#### Scenario: An output-only adapter is conformant
+
+- **WHEN** an adapter reads, acknowledges and reports operations and never calls any other route
+- **THEN** it is fully conformant and serves its channels completely
+
+#### Scenario: The channel token opens no input
+
+- **WHEN** an adapter holding a channel token looks for a route that accepts a person's message
+- **THEN** none exists under `/channel/*`
+
+#### Scenario: The channel token does not open the command surface
+
+- **WHEN** a derived or master adapter token is presented on `/command/*`
+- **THEN** the manager responds 401
+
+### Requirement: A retired route answers 410 naming its replacement
+
+For one manager release after this contract moves to its fourth major version, each retired route SHALL answer an authenticated request with `410 Gone`. The body SHALL be a JSON object carrying `error` and `replacement`, and the route SHALL perform nothing.
+
+| Retired route | Replacement named |
+|---|---|
+| `POST /channel/inbound` | `POST /signal/inbound` carrying a `chat` signal |
+| `POST /channel/conversations/{name}/reopen` | `POST /command/conversations/{name}/reopen` |
+| `POST /channel/conversations/{name}/delete` | `POST /command/conversations/{name}/delete` |
+| `POST /channel/conversations/{name}/reset-context` | `POST /command/conversations/{name}/reset-context` |
+| `POST /channel/read` | `POST /command/conversations/read` |
+
+An unauthenticated request SHALL still receive 401, so the answer reveals nothing to a caller with no credential. After that release the routes SHALL answer 404 as any unknown route does.
+
+```
+POST /channel/inbound
+410
+{"error": "retired in channel contract 4.0.0: a reply is a chat signal",
+ "replacement": "POST /signal/inbound with kind chat"}
+```
+
+#### Scenario: A retired route says where to go
+
+- **WHEN** an authenticated adapter posts to `/channel/inbound` during the release that serves the notice
+- **THEN** the manager responds 410 with `replacement` naming the signal route, and nothing is routed
+
+#### Scenario: An unauthenticated caller learns nothing
+
+- **WHEN** a request with no valid token reaches a retired route
+- **THEN** the manager responds 401
+
+#### Scenario: The notice ends
+
+- **WHEN** the release that served the notice has passed
+- **THEN** the retired routes answer 404
+
+### Requirement: The wire contract value is 4, and 3 is served for one release
+
+The wire `contract` value an adapter declares on the outbound long-poll SHALL move from `3` to `4` with the document's fourth major version. The shape of every operation is unchanged.
+
+For one manager release the manager SHALL accept `3` as well as `4` and serve operations identically. A `3` is a declaration that the adapter may still call a retired route, which then answers 410.
+
+After that release a `3` SHALL be refused with the existing `400` naming the version to build against.
+
+An absent or unknown value SHALL be refused with `400` naming the accepted values.
+
+#### Scenario: A current adapter declares 4
+
+- **WHEN** an adapter declaring `contract` `4` polls for operations
+- **THEN** it is served
+
+#### Scenario: A previous adapter is served for one release
+
+- **WHEN** an adapter declaring `contract` `3` polls during the release that accepts it
+- **THEN** it is served the same operations, and a call to a retired route answers 410
+
+#### Scenario: A previous adapter is refused after the grace
+
+- **WHEN** an adapter declaring `contract` `3` polls after that release
+- **THEN** the manager refuses it with `400` naming `4` as the version to build against
+
 ### Requirement: Every outbound operation carries the conversation's correlation id
 
 Each operation delivered on `/channel/ops` SHALL additionally carry the conversation's `correlationId`, beside the channel and conversation names it already carries. The id is OPAQUE to the adapter — carried, compared, never parsed.
@@ -42,31 +132,36 @@ An adapter declaring `2` SHALL be refused with the existing `400` naming the ver
 
 A channel adapter SHALL NOT create, derive or alter any correlation id. It sits downstream of signal processing: the manager-issued `correlationId` reaches it with the binding and its operations.
 
-The adapter's only id work is transport translation — `correlationId` on one side, the thread id on the other.
+The adapter's only id work is transport translation: `correlationId` on one side, the transport's thread id on the other. A channel adapter holds no input role, so it never posts a reply.
 
-An inbound message on a bound thread stays reply-only (`POST /channel/inbound`, the existing invariant that a channel CARRIES a conversation and never starts one). It is correlated by the binding's `correlationId` — the adapter attaches what it was given and mints nothing.
+The component that carries a person's reply on a surface is a signal adapter, and it propagates the `correlationId` verbatim under `signal-adapter-contract`.
 
-Origination from a chat surface stays on the signal lane, owned by `chat-signal-origination`, never on this contract.
+Origination and reply both travel the signal lane. No `/channel/*` route accepts a new conversation or a reply.
 
 #### Scenario: A reply carries the id it was given
 
-- **WHEN** a person replies in a bound thread and the adapter posts it inbound
-- **THEN** the message is correlated by the `correlationId` the manager issued for that binding, and the adapter has created no id of its own
+- **WHEN** a person replies in a bound thread and the signal adapter fronting that surface posts the reply
+- **THEN** the signal is correlated by the `correlationId` the manager issued for that binding, which the operations carried, and no channel adapter has created an id of its own
 
 #### Scenario: No origination through the channel contract
 
 - **WHEN** a channel adapter wants a new conversation started
-- **THEN** no `/channel/*` route accepts one — origination travels the signal lane, where the originating surface supplies the `initiationId`
+- **THEN** no `/channel/*` route accepts one, and origination travels the signal lane, where the originating surface supplies the `initiationId`
+
+#### Scenario: No reply through the channel contract
+
+- **WHEN** a person replies in a bound thread
+- **THEN** the channel adapter posts nothing for it, and the reply is a chat signal under `signal-adapter-contract`
 
 ### Requirement: Every outbound operation carries the conversation's identity
 
-Each operation delivered on `/channel/ops` SHALL additionally carry `conversationId`, the conversation's system identity (`conversation-identity`), beside the display name in `conversation` and the `correlationId`. The value is OPAQUE to the adapter — carried, compared for equality, never parsed, and never shown to a person as a name.
+Each operation delivered on `/channel/ops` SHALL additionally carry `conversationId`, the conversation's system identity (`conversation-identity`), beside the display name in `conversation` and the `correlationId`. The value is OPAQUE to the adapter.
+
+It is carried, compared for equality, never parsed, and never shown to a person as a name.
 
 `conversationId` is the field an adapter keys its own per-conversation state on. `conversation` stays what a person reads. A name can be reused by a later conversation and `conversationId` never is, so state keyed on the name can be inherited by a stranger.
 
-An adapter points back at a conversation by `threadId` on `POST /channel/inbound` and `POST /channel/read`, never by name or by `conversationId`. Those requests are unchanged.
-
-The field travels with the `contract` `3` bump of the requirement above. An adapter that does not use it SHALL remain fully conformant, ignoring it as it ignores any field it does not know.
+The field travels with the `contract` `3` bump. An adapter that does not use it SHALL remain fully conformant, ignoring it as it ignores any field it does not know.
 
 The three names are distinct and SHALL NOT be conflated:
 
@@ -74,7 +169,7 @@ The three names are distinct and SHALL NOT be conflated:
 |---|---|
 | `conversation` | the display name, reusable, what a person types |
 | `conversationId` | the system identity, unique for one life of a conversation |
-| `correlationId` | the signal's adopted `initiationId`, shared by many conversations, empty for a chat-originated one |
+| `correlationId` | the signal's adopted `initiationId`, shared by many conversations |
 
 #### Scenario: An op carries all three
 
@@ -133,29 +228,13 @@ A failed `delete-conversation` is logged and not re-derived. No object remains t
 - **WHEN** an adapter reports a `delete-conversation` op failed
 - **THEN** the failure is logged and no op is re-derived
 
-### Requirement: Inbound messages enter through the shared router
-The manager SHALL expose `POST /channel/inbound` accepting `{channel, threadId, text, sender?}` as the CONTINUATION path only: `threadId` is REQUIRED, and the message SHALL be routed through the transport-neutral router as a reply input on the matching conversation (busy-ack preserved). Resulting acks SHALL flow back to the adapter as `send` operations, and the message SHALL be delivered to every OTHER bound channel that did not already display it as a `relay` message carrying its attribution as fields rather than composed into the text. Whether the originating surface displayed it is the serving adapter's declaration (`ChannelAdapter.spec.echoesOwnMessages`), not a property of the message — the decision is made PER DESTINATION. In-process (registry) providers SHALL use the same operation pipeline so routing behavior is identical for built-in and external types.
-
-The ORIGINATION branch is removed: command parsing and default-profile conversation creation no longer occur here, and a message in an unrecognized thread is no longer adopted as a new conversation. A request without `threadId` SHALL be rejected with a message naming the signal path as the origination route. Channel implementations MAY omit inbound entirely when a separate component handles their ingest.
-
-#### Scenario: Threaded reply is queued serially
-- **WHEN** an adapter posts an inbound message whose thread id matches a conversation with an inflight unit
-- **THEN** a reply input is appended (not dispatched concurrently) and a busy-ack `send` op is emitted
-
-#### Scenario: Missing thread id is refused, not originated
-- **WHEN** an adapter posts an inbound message with no thread id
-- **THEN** the request is rejected with a message naming the signal path, and no Conversation is created
-
-#### Scenario: Unknown thread is not adopted
-- **WHEN** an adapter posts an inbound message whose thread id matches no conversation
-- **THEN** no conversation is created or adopted
-
-#### Scenario: Reply still reaches every channel that has not shown it
-- **WHEN** a reply arrives on one channel of a multi-channel conversation
-- **THEN** it is delivered as a `relay` message to every other bound channel, attributed by each adapter's own rendering, and to the originating one too when its adapter declares that it does not echo a person's own message
-
 ### Requirement: Adapters need no Kubernetes access
-The contract SHALL carry everything an adapter needs beyond ops and inbound: `GET /channel/channels?adapter=<t>` returns the channels of that type with their opaque `spec.config` **and a `credentialEnvPrefix` locating each channel's projected credentials in the adapter's own environment (Secret key `K` is env `<prefix>K`)**; `GET/PUT /channel/state/{channel}/{key}` persists adapter cursor state (manager-side, as Channel annotations) across adapter restarts; `POST /channel/channels/{name}/status` sets the Channel's Ready condition (adapters report their own config validation results there). The prefix SHALL be derived from projection metadata (the Channel name), never from Secret values or key enumeration.
+
+The contract SHALL carry everything an adapter needs beyond ops: `GET /channel/channels?adapter=<t>` returns the channels of that type with their opaque `spec.config` and a `credentialEnvPrefix` locating each channel's projected credentials in the adapter's own environment (Secret key `K` is env `<prefix>K`).
+
+`GET/PUT /channel/state/{channel}/{key}` persists adapter cursor state (manager-side, as Channel annotations) across adapter restarts. `POST /channel/channels/{name}/status` sets the Channel's Ready condition, where adapters report their own config validation results.
+
+The prefix SHALL be derived from projection metadata (the Channel name), never from Secret values or key enumeration.
 
 #### Scenario: Adapter reads its config through the contract
 - **WHEN** an adapter lists `GET /channel/channels?adapter=telegram`
@@ -228,55 +307,6 @@ can actually do, and both are recorded.
 - **WHEN** `ensure-topic` is delivered for a conversation that was never closed
 - **THEN** `previousThreadId` is absent and the adapter creates a thread as it always has
 
-### Requirement: Manager verbs let a bound surface act on a conversation it carries
-The manager SHALL expose three operations a channel adapter may call over its
-existing authenticated contract, each naming a conversation and the channel the
-caller serves:
-
-| Verb | Does |
-|---|---|
-| reopen | returns a `Closed` conversation to `Idle` |
-| delete | removes a conversation that is ALREADY `Closed` |
-| reset-context | clears the conversation's runtime context handle |
-
-Reach SHALL be the BINDING — a surface may act on a conversation whose
-`spec.channelRefs` names its channel — read from the CONVERSATION and never
-taken from the request. Delete SHALL additionally refuse any conversation that
-is not already `Closed`, with a reason naming the missing step.
-
-Reset-context SHALL clear the handle under both its current and its retired
-spelling, so the dual-read that exists for upgrades cannot resurrect what the
-call removed, SHALL record a `ContextContinuity=False` condition naming the
-operator as the cause, and SHALL announce itself on every bound thread — a
-conversation that silently resumed without its memory is what the verb exists to
-prevent. A conversation carrying no handle SHALL be reported as success, because
-the caller wanted a conversation with no stale handle and that is what they have.
-
-These are not a remote CLOSE verb. Closing remains reachable only by posting
-`/close` on a thread the surface holds. They exist because a closed conversation
-holds no thread, so the proof of membership that closing relies on is
-unavailable, and the binding that put the thread there is the next-strongest.
-
-#### Scenario: A bound surface may use all three verbs
-- **WHEN** an adapter calls any of the three for a conversation whose bindings name its channel
-- **THEN** the manager performs it
-
-#### Scenario: An unbound surface is refused with a reason
-- **WHEN** an adapter calls any of the three for a conversation its channel is not bound to
-- **THEN** the request is refused and the reason names the binding that would extend its reach
-
-#### Scenario: A reset conversation is told it starts fresh
-- **WHEN** an adapter resets the context of a conversation that carries a handle
-- **THEN** the handle is cleared under both spellings, the conversation carries `ContextContinuity=False` naming the operator, and every bound thread is told
-
-#### Scenario: Resetting a conversation with no handle succeeds
-- **WHEN** an adapter resets the context of a conversation that carries none
-- **THEN** the call succeeds reporting that nothing was cleared, rather than failing
-
-#### Scenario: Delete refuses anything not already closed
-- **WHEN** an adapter asks to delete a conversation that is not `Closed`
-- **THEN** the request is refused and the conversation is not closed as a side effect
-
 ### Requirement: A delete-conversation operation reports that a conversation ended for good
 The manager SHALL deliver an operation of kind `delete-conversation` once per
 bound thread when a `Conversation` is being deleted. It SHALL carry the target
@@ -318,71 +348,6 @@ once the grace expires.
 #### Scenario: An adapter that does not implement the kind still deletes cleanly
 - **WHEN** an adapter completes `delete-conversation` with an unknown-kind error
 - **THEN** the deletion proceeds after the bounded grace and the object is removed
-
-### Requirement: An adapter MAY report a thread read
-The channel adapter contract SHALL offer `POST /channel/read`, by which an
-adapter reports how far one or more of its threads have been seen. The request
-SHALL name the channel and carry a list of `{threadId, readAt}` entries; the
-manager SHALL resolve each thread to its conversation and write the watermark to
-that conversation's status.
-
-Each entry MAY additionally carry a `reader` — an OPAQUE key identifying who
-read it, computed by the adapter. When present the manager SHALL record that
-reader's own watermark; when absent it SHALL advance the channel-wide one. The
-manager SHALL NOT derive, interpret or reverse the key, and an adapter SHALL NOT
-send an address or any other identity in it.
-
-The verb SHALL be OPTIONAL, and so SHALL the `reader` field within it. An adapter
-that never calls it SHALL remain fully conformant, and its threads SHALL simply
-carry no watermark; one that calls it without a reader SHALL remain fully
-conformant, and its threads SHALL carry only the channel-wide mark.
-
-#### Scenario: An adapter reports a read for one reader
-- **WHEN** an adapter posts a read naming an opaque reader key
-- **THEN** that reader's watermark advances and no other reader's does
-
-#### Scenario: A reader-less report still works
-- **WHEN** an adapter posts a read with no reader
-- **THEN** the channel-wide watermark advances, exactly as before the field existed
-
-The route SHALL be guarded by the same adapter authentication and channel scope
-as every other `/channel/*` route: an adapter SHALL be able to report reads only
-for channels it serves.
-
-#### Scenario: An adapter reports a thread read
-- **WHEN** an adapter posts a read for a thread on a channel it serves
-- **THEN** the manager writes the watermark to that thread's binding and answers with the per-thread outcome
-
-#### Scenario: An adapter cannot report for another adapter's channel
-- **WHEN** an adapter scoped to one adapter name posts a read for a channel served by another
-- **THEN** the request is refused with 403 and nothing is written
-
-#### Scenario: An unauthenticated report is refused
-- **WHEN** a read report arrives without a valid adapter token
-- **THEN** it is refused with 401
-
-#### Scenario: An adapter that never reports stays conformant
-- **WHEN** an adapter implements every other contract operation and never calls this one
-- **THEN** it serves its channels normally and its threads carry no watermark
-
-### Requirement: A read report is a bounded batch with per-thread outcomes
-A read report SHALL carry at most 50 entries, bounded by the manager and not only
-by the caller. The response SHALL carry one outcome per requested thread —
-`marked`, `skipped` or `failed` — with a reason for anything not marked, plus
-totals. A batch in which some threads were not marked SHALL still be a successful
-request, and a failure on one entry SHALL NOT stop the rest.
-
-#### Scenario: An oversized batch is refused
-- **WHEN** a read report carries more than 50 entries
-- **THEN** the request is rejected with 400 and nothing is written
-
-#### Scenario: A mixed batch succeeds with per-thread detail
-- **WHEN** a batch marks some threads, skips others whose watermark would not advance, and fails on one whose conversation has been deleted
-- **THEN** the response is 200 and names each thread with its own outcome and reason, plus the totals
-
-#### Scenario: An unknown thread does not fail the batch
-- **WHEN** a batch names a thread no conversation holds
-- **THEN** that entry is reported failed with a reason and the remaining entries are still marked
 
 ### Requirement: Outbound pacing belongs to the adapter
 An adapter SHALL pace its own outbound calls to its transport's documented

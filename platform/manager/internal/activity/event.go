@@ -32,8 +32,10 @@ const (
 	NodePipeline      = "pipeline"
 	// NodeCoordinator is a Coordinator claiming a source or opening a root
 	// conversation — the coordinated-agents sibling of NodePipeline.
-	NodeCoordinator    = "coordinator"
-	NodeConversation   = "conversation"
+	NodeCoordinator  = "coordinator"
+	NodeConversation = "conversation"
+	// NodeCapability is an AgentCapability — the agent a Coordinator invokes.
+	NodeCapability     = "capability"
 	NodeProfile        = "profile"
 	NodeRuntime        = "runtime"
 	NodeChannel        = "channel"
@@ -63,7 +65,9 @@ const (
 	KindSignalReceived      = "signal.received"      // signal-adapter  -> signal-source
 	KindSignalClaimed       = "signal.claimed"       // signal-source   -> pipeline
 	KindSignalDropped       = "signal.dropped"       // signal-source   -> nothing
+	KindSignalReplied       = "signal.replied"       // signal-source   -> conversation (an addressed reply, no claim)
 	KindConversationCreated = "conversation.created" // pipeline        -> conversation
+	KindAgentInvoked        = "agent.invoked"        // coordinator     -> capability (or nested coordinator)
 	KindInputQueued         = "input.queued"         // *               -> conversation
 	KindRunDispatched       = "run.dispatched"       // pipeline        -> runtime
 	KindRunCompleted        = "run.completed"        // runtime         -> pipeline
@@ -108,6 +112,18 @@ const (
 	// requirement that Failed is as loud as the unwired drop. Only the
 	// consumer and housekeeping (internal/controller) produce it.
 	KindSignalFailed = "signal.failed" // signal-source -> nothing
+
+	// Command hops (channel-output-only design D-c): one per /command/*
+	// verb, emitted only once its task's Actor is set — a typed chat
+	// /close, the idle timer and the budget edge all leave Actor empty, so
+	// they never produce these. From is always the manager itself: the
+	// caller is an operator application holding the command credential,
+	// never a graph node this install already draws.
+	KindCommandClose        = "command.close"         // manager -> conversation
+	KindCommandReopen       = "command.reopen"        // manager -> conversation
+	KindCommandDelete       = "command.delete"        // manager -> conversation
+	KindCommandResetContext = "command.reset-context" // manager -> conversation
+	KindCommandRead         = "command.read"          // manager -> conversation
 )
 
 // Context checkpoint codes — BOUNDED, so they are safe as metric labels.

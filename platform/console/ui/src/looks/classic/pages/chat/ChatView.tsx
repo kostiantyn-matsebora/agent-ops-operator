@@ -6,6 +6,7 @@ import {
   useMarkRead, useMarkUnread, useReopenConversation, useSession,
 } from '../../../../api/hooks'
 import { kindIcon, useEntityIcon } from '../../../../model/entityIcon'
+import { conversationOriginator } from '../../../../model/thread'
 import { useShell } from '../../../../shell'
 import { Empty, ErrorState, Loading } from '../../components/States'
 import {
@@ -164,6 +165,10 @@ export function ChatView() {
   const session = useSession()
   const entityIcon = useEntityIcon()
   const canWrite = session.data?.canWrite ?? false
+  // close/reopen/delete and the read marks now run over the command
+  // credential (channel-output-only task 6.4) — absent, the row menu must
+  // omit them rather than let a click land on a 503.
+  const canCommand = session.data?.canCommand ?? false
   const hasReader = Boolean(session.data?.identity)
   const reopen = useReopenConversation()
   const markRead = useMarkRead()
@@ -396,6 +401,7 @@ export function ChatView() {
                 items={items}
                 selected={selected}
                 canWrite={canWrite}
+                canCommand={canCommand}
                 hasReader={hasReader}
                 onClear={() => setSelected(new Set())}
                 onDone={() => setSelected(new Set())}
@@ -418,13 +424,10 @@ export function ChatView() {
                       highlighted={highlighted === row.name || name === row.name}
                       onSelect={(checked) => toggleSelect(row.name, checked)}
                       onOpen={(e) => openRow(row.name, Boolean(row.causedBy), e)}
-                      pipelineIcon={entityIcon(
-                        'conversation',
-                        row.name,
-                        row.coordinator ? { kind: 'coordinator', name: row.coordinator } : { kind: 'pipeline', name: row.pipeline },
-                      )}
-                      pipelineFallback={kindIcon(row.coordinator ? 'coordinator' : 'pipeline')}
+                      pipelineIcon={entityIcon('conversation', row.name, conversationOriginator(row))}
+                      pipelineFallback={kindIcon(conversationOriginator(row).kind)}
                       canWrite={canWrite}
+                      canCommand={canCommand}
                       hasReader={hasReader}
                       onMarkRead={() => markRead.mutate({ names: [row.name] })}
                       onMarkUnread={() => markUnread.mutate({ names: [row.name] })}

@@ -33,6 +33,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -132,12 +133,13 @@ type tgChat struct {
 }
 
 type tgMessage struct {
-	MessageID      int64      `json:"message_id"`
-	Text           string     `json:"text"`
-	From           *tgFrom    `json:"from"`
-	Chat           *tgChat    `json:"chat"`
-	IsTopicMessage bool       `json:"is_topic_message"`
-	ReplyToMessage *tgMessage `json:"reply_to_message"`
+	MessageID       int64      `json:"message_id"`
+	Text            string     `json:"text"`
+	From            *tgFrom    `json:"from"`
+	Chat            *tgChat    `json:"chat"`
+	IsTopicMessage  bool       `json:"is_topic_message"`
+	MessageThreadID int64      `json:"message_thread_id"`
+	ReplyToMessage  *tgMessage `json:"reply_to_message"`
 }
 
 type tgUpdate struct {
@@ -333,7 +335,7 @@ func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not a telegram update", http.StatusBadRequest)
 		return
 	}
-	source, sig, ok := a.normalize(upd)
+	source, sig, ok := a.handle(r.Context(), upd)
 	if !ok {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -350,20 +352,36 @@ func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// normalize applies chat-id matching and approver filtering, then renders the
-// chat signal. Returns ok=false when the update is not ours to originate.
-//
-// A topic message must never arrive here — that is the router's continuation
-// branch — but if one does, it is dropped rather than turned into a second
-// conversation alongside the one it belongs to.
-func (a *adapter) normalize(upd tgUpdate) (string, Signal, bool) {
+// handle is the ENTIRE split the router no longer makes (design D-h,
+// channel-output-only): every update the router forwards — message or
+// selection, topic or not — lands here, and topic presence alone decides
+// which lane it takes. No topic is a NEW REQUEST, normalized exactly as
+// before this change. A topic is a REPLY into a conversation this adapter
+// does not hold any mapping for — channel-telegram is a separate process —
+// so it is resolved through the thread lookup instead (normalizeReply /
+// normalizeReplySelection).
+func (a *adapter) handle(ctx context.Context, upd tgUpdate) (string, Signal, bool) {
 	if upd.CallbackQuery != nil {
+		cb := upd.CallbackQuery
+		if cb.Message != nil && cb.Message.IsTopicMessage {
+			return a.normalizeReplySelection(ctx, upd)
+		}
 		return a.normalizeSelection(upd)
 	}
 	m := upd.Message
-	if m == nil || m.Chat == nil || m.Text == "" || m.IsTopicMessage {
+	if m == nil || m.Chat == nil || m.Text == "" {
 		return "", Signal{}, false
 	}
+	if m.IsTopicMessage {
+		return a.normalizeReply(ctx, upd, m)
+	}
+	return a.normalizeNewRequest(upd, m)
+}
+
+// normalizeNewRequest applies chat-id matching and approver filtering, then
+// renders the chat signal that originates a conversation. Returns ok=false
+// when the update is not ours to originate.
+func (a *adapter) normalizeNewRequest(upd tgUpdate, m *tgMessage) (string, Signal, bool) {
 	match, cfg, ok := a.sourceFor(m.Chat.ID)
 	if !ok {
 		return "", Signal{}, false
@@ -459,6 +477,104 @@ func (a *adapter) normalizeSelection(upd tgUpdate) (string, Signal, bool) {
 		Payload:      payload,
 		Title:        title(payload),
 	}, true
+}
+
+// normalizeReply turns a message inside a forum topic into the addressed
+// reply signal the manager's addressed-reply lane expects (design D-h/D-i,
+// channel-output-only; telegram-ingest-router's "A reply in a topic is
+// carried by the signal adapter"). Chat-id matching and approver filtering
+// come first, exactly as the new-request path's — only an approved sender
+// on a served chat ever reaches the lookup below.
+//
+// This process shares no in-memory mapping with channel-telegram: the
+// thread lookup is the one way it learns which conversation a topic belongs
+// to, and it is skipped outright — along with any reply at all — while this
+// adapter has not yet seen a manager that understands the conversationId it
+// would carry.
+func (a *adapter) normalizeReply(ctx context.Context, upd tgUpdate, m *tgMessage) (string, Signal, bool) {
+	match, cfg, ok := a.sourceFor(m.Chat.ID)
+	if !ok {
+		return "", Signal{}, false
+	}
+	if !approved(cfg, m.From) {
+		return "", Signal{}, false // not an approved user — dropped before any lookup
+	}
+	thread, ok := a.resolveThread(ctx, match, cfg.Channel, m.MessageThreadID)
+	if !ok {
+		return "", Signal{}, false
+	}
+	return match, Signal{
+		InitiationID:   thread.CorrelationID,
+		ConversationID: thread.ConversationID,
+		// Scoped to the update id, same as a new request's: two replies in
+		// one topic are two update ids and so two signalIds, while the
+		// router's redelivery of one crashed update repeats the same id and
+		// collapses to the one Signal it already made.
+		SignalID: "tg-reply-" + match + "-" + strconv.FormatInt(upd.UpdateID, 10),
+		Labels:   a.chatLabels(cfg, m.From, m.MessageID),
+		Kind:     "chat",
+		Payload:  reverseSpelling(m.Text),
+	}, true
+}
+
+// normalizeReplySelection is normalizeReply's counterpart for a tap on a
+// control inside a topic — "A tap on a control inside a topic SHALL take
+// the same path, carrying the command the control stands for as the
+// signal's text" (telegram-ingest-router). No ReplyToMessage task-appending:
+// unlike the general surface's bare-command prompt, an addressed reply names
+// its conversation by id, and the tapped command is already the complete
+// text the manager interprets (D-j).
+func (a *adapter) normalizeReplySelection(ctx context.Context, upd tgUpdate) (string, Signal, bool) {
+	cb := upd.CallbackQuery
+	if cb.Message == nil || cb.Message.Chat == nil {
+		return "", Signal{}, false
+	}
+	name, found := strings.CutPrefix(cb.Data, ChoicePrefix)
+	if !found || name == "" {
+		return "", Signal{}, false // not a control this adapter offered
+	}
+	match, cfg, ok := a.sourceFor(cb.Message.Chat.ID)
+	if !ok {
+		return "", Signal{}, false
+	}
+	if !approved(cfg, cb.From) {
+		return "", Signal{}, false
+	}
+	thread, ok := a.resolveThread(ctx, match, cfg.Channel, cb.Message.MessageThreadID)
+	if !ok {
+		return "", Signal{}, false
+	}
+	return match, Signal{
+		InitiationID:   thread.CorrelationID,
+		ConversationID: thread.ConversationID,
+		SignalID:       "tg-reply-cb-" + match + "-" + cb.ID,
+		Labels:         a.chatLabels(cfg, cb.From, 0),
+		Kind:           "chat",
+		Payload:        "/" + name,
+	}, true
+}
+
+// resolveThread is normalizeReply's and normalizeReplySelection's shared
+// tail: the version gate (design D-f), then the thread lookup, then the
+// uniform "post nothing" outcome the contract requires on either failure —
+// an unready manager and an unknown topic read identically to the person on
+// the other end, who is told nothing either way (telegram-ingest-router: "a
+// message in an unknown topic is dropped").
+func (a *adapter) resolveThread(ctx context.Context, source, channel string, topicID int64) (ThreadResult, bool) {
+	if !a.mgr.ReadyForReplies() {
+		log.Printf("reply on source %s held back: manager has not reported signal contract %s or later",
+			sanitizeLogText(source), MinReplyContract)
+		return ThreadResult{}, false
+	}
+	threadID := strconv.FormatInt(topicID, 10)
+	thread, err := a.mgr.LookupThread(ctx, channel, threadID)
+	if err != nil {
+		if !errors.Is(err, errThreadUnknown) {
+			log.Printf("thread lookup %s/%s: %s", sanitizeLogText(channel), threadID, sanitizeLog(err))
+		}
+		return ThreadResult{}, false
+	}
+	return thread, true
 }
 
 // promptedCommand returns the addressed command this message is answering, or

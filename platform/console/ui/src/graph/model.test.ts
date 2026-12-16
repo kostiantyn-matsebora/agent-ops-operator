@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CLAUDE_IMAGE, fixtureTopology, hop } from '../test-fixtures/topology'
-import { crossing, hopIndex } from './hops'
+import { crossing, hopIndex, windowStats } from './hops'
 import { reach, routeMembers, routeOwners } from './route'
 import { isSpine, type ViewGraph } from './types'
 import { buildView, componentsView, foldToRoutes, infrastructureView, modelView } from './views'
@@ -49,7 +49,8 @@ describe('one hop, three pictures', () => {
     const call = hop('model.call', IMG, 'model/claude-sonnet-5', {
       conversation: 'prometheus-alerts-a1', pipeline: 'alert-triage', data: { tokensIn: '1200' },
     })
-    expect(path(modelView(topo), call)).toEqual(['@agentruntimes/default'])
+    // a thinking agent lands on the profile that answers for its route
+    expect(path(modelView(topo), call)).toEqual(['pipelines/alert-triage>agentprofiles/alert-investigator'])
     expect(path(componentsView(topo), call)).toEqual([
       `${IMG}>egress-proxy/egress-proxy`, 'egress-proxy/egress-proxy>model/claude-sonnet-5',
     ])
@@ -205,5 +206,81 @@ describe('an expanded conversation pod', () => {
     const closed = infrastructureView(topo, new Set())
     expect(closed.nodes.map((n) => n.id)).toContain(`pods/${A1}`)
     expect(path(closed, call)).toEqual([`pods/${A1}>model/claude-sonnet-5`])
+  })
+})
+
+describe('a Coordinator invoking an agent', () => {
+  const topo = () => {
+    const t = fixtureTopology()
+    const node = (kind: string, name: string) => ({ id: `${kind}/${name}`, kind, name, health: 'ok' as const, active: 0, recent: 0 })
+    t.nodes.push(node('coordinators', 'incident'), node('agentcapabilities', 'ha-ops'), node('agentprofiles', 'ha-operator'),
+      node('conversations', 'root'), node('conversations', 'member-ha-ops-1'))
+    t.edges.push(
+      { from: 'coordinators/incident', to: 'agentcapabilities/ha-ops', kind: 'invokes' },
+      { from: 'agentcapabilities/ha-ops', to: 'agentprofiles/ha-operator', kind: 'answers' },
+      { from: 'agentcapabilities/ha-ops', to: 'agentruntimes/default', kind: 'runs-on' },
+      { from: 'agentcapabilities/ha-ops', to: 'conversations/member-ha-ops-1', kind: 'opened' },
+    )
+    t.eventNodeKinds = { ...t.eventNodeKinds, coordinator: 'coordinators', capability: 'agentcapabilities' }
+    return t
+  }
+
+  it('moves the invokes edge, then the opened edge, from the invoke hop', () => {
+    const g = modelView(topo())
+    expect(path(g, hop('agent.invoked', 'coordinator/incident', 'capability/ha-ops', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['coordinators/incident>agentcapabilities/ha-ops'])
+    expect(path(g, hop('conversation.created', 'conversation/root', 'conversation/member-ha-ops-1', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>conversations/member-ha-ops-1'])
+  })
+
+  it('credits the member\'s runs and model calls to the capability and its profile', () => {
+    const g = modelView(topo())
+    expect(path(g, hop('run.dispatched', 'conversation/member-ha-ops-1', 'runtime/default', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>agentruntimes/default'])
+    expect(path(g, hop('model.call', IMG, 'model/claude-sonnet-5', { conversation: 'member-ha-ops-1' })))
+      .toEqual(['agentcapabilities/ha-ops>agentprofiles/ha-operator'])
+  })
+})
+
+describe('traffic kinds', () => {
+  it('tells a signal, a channel and an agent edge apart from their ends', async () => {
+    const { laneOf, laneOfHop, lanePath } = await import('./lane')
+    expect(laneOf('signaladapters/alertmanager', 'signalsources/prometheus-alerts')).toBe('signal')
+    expect(laneOf('signalsources/prometheus-alerts', 'pipelines/alert-triage')).toBe('signal')
+    expect(laneOf('pipelines/alert-triage', 'channels/ops-chat')).toBe('channel')
+    expect(laneOf('channel-adapter/telegram', 'manager/manager')).toBe('channel')
+    expect(laneOf('coordinators/incident', 'agentcapabilities/ha-ops')).toBe('agent')
+    expect(laneOfHop('signal.replied')).toBe('signal')
+    expect(laneOfHop('channel.op.enqueued')).toBe('channel')
+    expect(laneOfHop('agent.invoked')).toBe('agent')
+    // shape carries it too: three lanes, three outlines
+    expect(new Set((['signal', 'channel', 'agent'] as const).map((l) => lanePath(l, 0, 0, 4))).size).toBe(3)
+  })
+
+  it('confirms a delivery by its op id, not by sharing an edge with the report', () => {
+    const topo = fixtureTopology()
+    const g = modelView(topo)
+    const index = hopIndex(g)
+    const enq = (op: string) => hop('channel.op.enqueued', 'conversation/prometheus-alerts-a1', 'channel/ops-chat',
+      { conversation: 'prometheus-alerts-a1', pipeline: 'alert-triage', opId: op })
+    const done = (op: string) => hop('channel.op.completed', 'channel-adapter/telegram', 'channel/ops-chat', { opId: op })
+    const edge = 'pipelines/alert-triage->channels/ops-chat'
+    const stat = (events: ReturnType<typeof enq>[]) => windowStats(g, index, events, Date.UTC(2026, 8, 23, 10, 1, 0), 600_000).edges.get(edge)
+    expect(stat([enq('a'), done('a')])?.unconfirmed).toBe(false)
+    expect(stat([enq('a'), enq('b'), done('a')])?.unconfirmed).toBe(true)
+    expect(stat([enq('a')])?.unconfirmed).toBe(true)
+  })
+})
+
+describe('a wire keeps its kind at rest', () => {
+  it('colours signal and channel wires while idle, and leaves agent wiring grey', async () => {
+    const { laneStroke, laneDash, LANE_COLOR } = await import('./lane')
+    expect(laneStroke('signal', 'idle')).toBe(LANE_COLOR.signal)
+    expect(laneStroke('channel', 'idle')).toBe(LANE_COLOR.channel)
+    expect(laneStroke('agent', 'idle')).toBe('var(--ao-edge-idle)')
+    expect(laneStroke('signal', 'error')).toBe('var(--ao-danger)')
+    expect(laneStroke('channel', 'unconfirmed')).toBe('var(--ao-warning)')
+    expect(laneDash('signal')).toBeDefined()
+    expect(laneDash('channel')).toBeUndefined()
   })
 })

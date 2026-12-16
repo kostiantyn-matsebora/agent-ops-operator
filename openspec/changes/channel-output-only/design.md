@@ -57,7 +57,11 @@ The new capability is `conversation-commands`.
 
 The routes are `/command/conversations/{name}/{close,reopen,delete,reset-context}` and `POST /command/conversations/read`. The credential is NEW. It is not the control-plane credential.
 
-The chart renders it as its own Secret. The kubelet projects it into the manager and the console. The manager reads no Secret. Unset means 503. Equal to another credential fails the render, as it does for the state-read credential.
+The chart renders it as its own Secret.
+
+- The kubelet projects it into the manager.
+- A caller that is a reconciler-owned workload, such as the console, gets a copy as a key of the Secret its channel already reads. A render test checks that the copies are equal.
+- The manager reads no Secret. Unset means 503. Equal to another credential fails the render, as it does for the state-read credential.
 
 Why not the control-plane credential:
 

@@ -225,6 +225,7 @@ func (a *API) Handler(ui http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/conversations/unread", a.auth(a.handleMarkUnread))
 	mux.HandleFunc("POST /api/conversations/{name}/messages", a.write("send-message", a.handleSend))
 	mux.HandleFunc("POST /api/conversations/{name}/reopen", a.write("reopen", a.handleReopen))
+	mux.HandleFunc("POST /api/conversations/{name}/reset-context", a.write("reset-context", a.handleResetContext))
 
 	mux.HandleFunc("GET /api/stream", a.auth(a.handleStream))
 	mux.Handle("/", ui)

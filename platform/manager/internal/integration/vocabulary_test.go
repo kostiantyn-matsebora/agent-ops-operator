@@ -141,17 +141,27 @@ func TestReadyPipelineChangesTheObservedRevision(t *testing.T) {
 // A body that was markdown is now markdown plus a block grammar, read by the
 // component that already read the markdown — nothing was added to the wire.
 // conversation-identity moved it to 3 for an unrelated reason (the renamed
-// correlation id), so this guard now pins THAT value.
+// correlation id). channel-output-only's design D-f moved it again, to 4,
+// for the channel contract's own 3.0.0→4.0.0 bump — but ONLY for one manager
+// release does an adapter still sending the retired wire value 3 keep
+// working, via chat.PreviousContractVersion/RetiredRoutesGraceOver
+// (server.go's contractOK) rather than forever, so this guard now pins 4 as
+// the CURRENT value and drives 3 only to prove the grace period, not
+// permanence.
 func TestVocabularyIsPurelyAdditiveForOlderAdapters(t *testing.T) {
 	mkChannel(t, "old-chan", "telegram")
 	srv := apiServer()
 	rec := adapterReq(srv, "GET", "/channel/ops?adapter=telegram&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 204 {
-		t.Fatalf("older adapter refused: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("an older adapter's wire value must still be accepted during the grace period: %d %s",
+			rec.Code, rec.Body.String())
 	}
-	if chat.ContractVersion != "3" {
+	if chat.ContractVersion != "4" {
 		t.Fatalf("contract version moved to %q — update this guard deliberately, not incidentally",
 			chat.ContractVersion)
+	}
+	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=telegram&contract=4&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
+		t.Fatalf("the current wire value must be accepted too: %d %s", rec.Code, rec.Body.String())
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=telegram&contract=1&wait=0", nil, "test-adapter-token"); rec.Code != 400 {
 		t.Fatalf("contract handshake weakened: %d", rec.Code)
@@ -204,9 +214,11 @@ func TestPreVocabularyAdapterIsUnaffected(t *testing.T) {
 
 	assertOpsArriveInParsableShape(t, srv)
 
-	// The contract version is pinned deliberately (conversation-identity moved
-	// it to 3). An adapter pinning it keeps working.
-	if chat.ContractVersion != "3" {
+	// The contract version is pinned deliberately (channel-output-only's
+	// design D-f moved it to 4). This test still drives the RETIRED wire
+	// value 3 throughout — an adapter pinning it keeps working for the one
+	// manager release the grace period covers.
+	if chat.ContractVersion != "4" {
 		t.Fatalf("contract version is now %q — this test drives %q", chat.ContractVersion, "3")
 	}
 }

@@ -1070,6 +1070,26 @@ stateReadAuth:
   # Pin the token; changing it 401s /state/* for housekeeping until its next run.
   token: ""
 
+# Auth for the manager's /command/* surface (channel-output-only,
+# conversation-commands) — a FOURTH, dedicated credential, separate from
+# adapterAuth, controlPlaneAuth and stateReadAuth above. It is never derived
+# from or equal to any of the other three. Same three-source shape: explicit
+# value, then an existing Secret, then generation at install.
+#
+# A reconciler-owned caller (the console) cannot receive this by its own
+# secretKeyRef — a ChannelAdapter carries no env of its own — so the chart
+# also writes a COPY of this value as key `commandToken` into the console's
+# own credential Secret (console.auth.existingSecret or the chart-generated
+# one), kept equal to this Secret's value on every connected render.
+commandAuth:
+  # Name of the token Secret (key: token). Generated at install, then unmanaged.
+  secretName: agentops-command-token
+  # Use an existing Secret (key: token) instead of generating one.
+  existingSecret: ""
+  # Pin the token; changing it 503/401s /command/* until the pod restarts, and
+  # the console's copy until its next connected render.
+  token: ""
+
 # Scrape configuration for the manager's `agentops_*` metrics.
 #
 # The metrics are ALWAYS exposed on the manager's existing :9090 — this only

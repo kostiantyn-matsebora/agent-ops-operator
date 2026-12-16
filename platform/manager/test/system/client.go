@@ -47,6 +47,11 @@ type Kube struct {
 	// there would see nothing.
 	StateURL   string
 	StateToken string
+	// CommandToken, once set, is the command credential this client's own
+	// cleanup (deleteStored) uses to close and delete through /command/*
+	// (channel-output-only design D-a) — distinct from StateToken/
+	// AdapterToken, which /command/* refuses.
+	CommandToken string
 }
 
 // NewKube builds the client from a kubeconfig.
@@ -271,12 +276,16 @@ func (k *Kube) DeleteAllConversations(ctx context.Context) error {
 }
 
 // deleteStored closes, then deletes, the named conversations through the
-// manager. A name already gone is not
-// an error: a cleanup that races another is still a cleanup. A conversation
-// with no thread has nothing to post a close on, so only its pod is removed.
+// manager's /command/* surface (channel-output-only design D-a/D-b): reach
+// there is the command credential alone, never a channel binding, so unlike
+// the retired channel verbs this needs no thread lookup at all. A name
+// already gone is not an error: a cleanup that races another is still a
+// cleanup. A caused member binds no channel or command reach of its own
+// worth exercising here — its root's own close/delete cascades to it
+// (design D-7) — so this only ever frees the pod a still-Open member holds.
 func (k *Kube) deleteStored(ctx context.Context, names []string) error {
 	var live, open []string
-	channels := map[string]string{}
+	members := map[string]bool{}
 	for _, n := range names {
 		c, err := k.Conversation(ctx, n)
 		if apierrors.IsNotFound(err) {
@@ -286,24 +295,19 @@ func (k *Kube) deleteStored(ctx context.Context, names []string) error {
 			return err
 		}
 		live = append(live, n)
-		channel, thread := conversationChannel(c)
-		channels[n] = channel
+		members[n] = c.Spec.CausedBy != nil
 		if c.Status.Phase == agentopsv1alpha1.ConversationClosed {
 			continue
 		}
-		if thread == "" {
-			// No channel holds it, so no manager verb can close it: a thread is
-			// what a close is posted on. What a caller clearing the admission
-			// pool needs is the slot, and a slot is a pod. The record stays,
-			// Idle and holding nothing.
+		if members[n] {
 			live = live[:len(live)-1]
 			if err := k.deleteConversationPods(ctx, n); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := k.managerPost(ctx, "/channel/inbound", map[string]any{
-			"channel": channel, "threadId": thread, "sender": "system-pack", "text": "/close"}); err != nil {
+		if err := k.managerCommandPost(ctx, "/command/conversations/"+url.PathEscape(n)+"/close",
+			map[string]any{"actor": "system-pack"}); err != nil {
 			return fmt.Errorf("close %s: %w", n, err)
 		}
 		open = append(open, n)
@@ -321,10 +325,11 @@ func (k *Kube) deleteStored(ctx context.Context, names []string) error {
 	for _, n := range live {
 		// A caused member binds no channel of its own, so no surface may name
 		// it in a delete: its root's delete cascades to it.
-		if channels[n] == "" {
+		if members[n] {
 			continue
 		}
-		if err := k.managerPost(ctx, "/channel/conversations/"+url.PathEscape(n)+"/delete", map[string]any{"channel": channels[n]}); err != nil {
+		if err := k.managerCommandPost(ctx, "/command/conversations/"+url.PathEscape(n)+"/delete",
+			map[string]any{"actor": "system-pack"}); err != nil {
 			return fmt.Errorf("delete %s: %w", n, err)
 		}
 	}
@@ -349,24 +354,12 @@ func (k *Kube) deleteConversationPods(ctx context.Context, name string) error {
 	return nil
 }
 
-// conversationChannel names the channel a conversation is bound to and the
-// thread it holds there. The thread is empty until the topic exists.
-func conversationChannel(c *agentopsv1alpha1.Conversation) (channel, thread string) {
-	for _, t := range c.Status.Threads {
-		if t.ThreadID != "" {
-			return t.Channel, t.ThreadID
-		}
-	}
-	if len(c.Spec.ChannelRefs) > 0 {
-		return c.Spec.ChannelRefs[0].Name, ""
-	}
-	return "", ""
-}
-
-// managerPost sends a verb to the manager with the master adapter token,
-// retrying a transport error: a port-forward whose pod just rolled answers EOF
-// once and recovers.
-func (k *Kube) managerPost(ctx context.Context, path string, payload map[string]any) error {
+// managerCommandPost sends a /command/* verb to the manager with the
+// dedicated command credential (channel-output-only design D-a — distinct
+// from the master adapter token the retired channel verbs used), retrying a
+// transport error: a port-forward whose pod just rolled answers EOF once
+// and recovers.
+func (k *Kube) managerCommandPost(ctx context.Context, path string, payload map[string]any) error {
 	body, _ := json.Marshal(payload)
 	var last error
 	for attempt := 0; attempt < 3; attempt++ {
@@ -375,7 +368,7 @@ func (k *Kube) managerPost(ctx context.Context, path string, payload map[string]
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+k.StateToken)
+		req.Header.Set("Authorization", "Bearer "+k.CommandToken)
 		resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
 		if err != nil {
 			last = err

@@ -184,8 +184,13 @@ asked it to.
 from the manager, not watched over the Kubernetes API — see
 [the state read surface](contracts.md#the-state-read-surface).
 
-The one write anywhere is a message posted to the manager, over the ordinary
-channel contract. Everything else you see is a read.
+The only writes anywhere go to the manager, never to Kubernetes.
+
+A message is a signal, posted the same way any other signal adapter would.
+Closing, reopening, deleting and marking read go over a separate command
+surface, with its own credential.
+
+Everything else you see is a read.
 
 Wiring is declared in YAML and belongs to whatever manages your cluster. A
 console that edited it would be competing with your GitOps.

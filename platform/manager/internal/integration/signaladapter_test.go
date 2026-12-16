@@ -80,7 +80,7 @@ func postSignal(t *testing.T, srv http.Handler, token, source string, signals []
 	req := httptest.NewRequest("POST", "/signal/inbound", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
-	before := signalNames()
+	before := signalNames(req.Context())
 	srv.ServeHTTP(rec, req)
 	if rec.Code == 202 {
 		pendingSignalRouteBefore = before

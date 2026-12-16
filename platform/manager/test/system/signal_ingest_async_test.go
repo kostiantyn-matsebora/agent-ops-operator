@@ -10,7 +10,7 @@ package system
 // section 9's own end-to-end flows (async_e2e_test.go) and section 11's own
 // command-bus lanes (async_system_test.go) already use — every helper this
 // file needs (openTaskStream, awaitTaskUIDSucceeded, waitTaskState,
-// waitTaskSettled, deadLetters, streamFrames, postInboundDuringRestart,
+// waitTaskSettled, deadLetters, streamFrames, postDuringRestart,
 // restartManagerSchedulable, acceptedWire, taskStateWire) is reused from
 // there, and setupDedicatedSignalSource/waitSignalPhase from
 // signal_persistence_test.go, never redefined.
@@ -104,9 +104,9 @@ func TestSignalIngestTaskReachesSucceededAndSignalAppears(t *testing.T) {
 //
 // Mirrors TestAsyncManagerRestartAndBusServerRestartLoseNoAcceptedTask's own
 // manager-half mechanics (async_system_test.go's assertManagerRestartLoses
-// NoAcceptedTask: restartManagerSchedulable racing postInboundDuringRestart)
+// NoAcceptedTask: restartManagerSchedulable racing postDuringRestart)
 // for the ingest-signal task instead of the chat `/close` task that lane
-// already covers for the "conv" queue — postInboundDuringRestart takes a raw
+// already covers for the "conv" queue — postDuringRestart takes a raw
 // URL and body, tied to neither surface, so it is reused verbatim against
 // POST /signal/inbound.
 func TestSignalIngestTaskSurvivesManagerRestartBetweenAcceptAndConsume(t *testing.T) {
@@ -130,7 +130,7 @@ func TestSignalIngestTaskSurvivesManagerRestartBetweenAcceptAndConsume(t *testin
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		code, accepted, postErr = postInboundDuringRestart(ctx, e.Manager.URL()+"/signal/inbound", auth, body, 6*time.Minute)
+		code, accepted, postErr = postDuringRestart(ctx, e.Manager.URL()+"/signal/inbound", auth, body, 6*time.Minute)
 	}()
 	if err := restartManagerSchedulable(ctx, e.Cluster); err != nil {
 		t.Fatalf("restart the manager: %v", err)

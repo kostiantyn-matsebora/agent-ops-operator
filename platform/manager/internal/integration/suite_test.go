@@ -223,6 +223,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// and it must not answer that differently from dispatch.
 		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
 		AdapterToken:           "test-adapter-token",
+		CommandToken:           testCommandToken,
 		Activity:               acts,
 		Version:                "test",
 		MaxActiveConversations: 5,
@@ -347,6 +348,11 @@ func drainConvTasks(t *testing.T) {
 // pendingSignalRouteBefore's own comment for why that hop moved here.
 func drainIngestTasks(t *testing.T) {
 	t.Helper()
+	drainIngestTasksCtx(t.Context(), t)
+}
+
+func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
+	t.Helper()
 	srv := lastServer
 	if srv == nil || srv.Bus == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
@@ -358,15 +364,15 @@ func drainIngestTasks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("drainIngestTasks: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pool.Run(ctx)
+		_ = pool.Run(runCtx)
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(context.Background(), httpapi.SignalIngestQueue, commandbus.KindDefault)
+		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, commandbus.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -387,7 +393,7 @@ func drainIngestTasks(t *testing.T) {
 	if pendingSignalRouteBefore != nil {
 		before := pendingSignalRouteBefore
 		pendingSignalRouteBefore = nil
-		consumeNewSignals(before)
+		consumeNewSignals(ctx, before)
 	}
 }
 

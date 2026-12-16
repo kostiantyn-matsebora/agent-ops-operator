@@ -6,6 +6,7 @@ import type { Curve, Pt } from './layout/curve'
 import { kindIcon } from '../model/entityIcon'
 import { resolveIcon } from '../model/icon'
 import { CAPTION_Y, ICON_HALF, LABEL_Y, MARK_SCALE, ROLE_GLYPH, shapePath, styleFor } from './shapes'
+import { LANE_COLOR, laneDash, laneOf, lanePath, laneStroke } from './lane'
 import { markPath, pulseAt, pulseLife, streamMarks, type Pulse } from './traffic'
 import type { ViewEdge, ViewNode } from './types'
 import { ViewportScale } from './Viewport'
@@ -13,13 +14,6 @@ import { ViewportScale } from './Viewport'
 // The drawing. Colours come from the app's own tokens (theme/theme.css), which
 // BOTH themes define, so the graph follows light and dark without a palette of
 // its own.
-
-const TONE_COLOR: Record<EdgeTone, string> = {
-  idle: 'var(--ao-edge-idle)',
-  ok: 'var(--ao-success)',
-  error: 'var(--ao-danger)',
-  unconfirmed: 'var(--ao-warning)',
-}
 
 const HEALTH_COLOR: Record<string, string> = {
   ok: 'var(--ao-success)',
@@ -62,10 +56,20 @@ export interface EdgeLineProps {
 }
 
 export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, onSelect }: EdgeLineProps) {
+  const lane = laneOf(edge.from, edge.to)
+  let dasharray: string | undefined
+  if (edge.dangling) {
+    dasharray = '2 4'
+  } else if (tone === 'unconfirmed') {
+    dasharray = '6 4'
+  } else {
+    dasharray = laneDash(lane, edge.dashed)
+  }
   return (
     <g
       data-testid={`edge-${edge.id}`}
       data-tone={tone}
+      data-lane={lane}
       data-stream={streaming ? 'on' : 'off'}
       data-dim={dim ? 'true' : 'false'}
       opacity={dim ? 0.18 : 1}
@@ -73,9 +77,10 @@ export function EdgeLine({ edge, curve, tone, label, streaming, selected, dim, o
       <path
         d={curve.d}
         fill="none"
-        stroke={selected ? 'var(--ao-brand)' : TONE_COLOR[tone]}
+        stroke={selected ? 'var(--ao-brand)' : laneStroke(lane, tone)}
         strokeWidth={selected ? 3 : tone === 'error' ? 2.2 : 2}
-        strokeDasharray={edge.dangling ? '2 4' : tone === 'unconfirmed' ? '6 4' : edge.dashed ? '3 4' : undefined}
+        strokeDasharray={dasharray}
+        strokeOpacity={tone === 'idle' && lane !== 'agent' ? 0.7 : 1}
         markerEnd="url(#ao-arrow)"
       />
       <path
@@ -285,17 +290,29 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
           // A slow stream has instants with no mark in flight; the edge is
           // still streaming through them.
           const marks = streamMarks(t, now, curve)
+          const lane = laneOf(e.from, e.to)
           return (
             <g key={e.id} data-testid={`stream-${e.id}`} pointerEvents="none">
-              {marks.map((m, i) => (
-                <path
-                  key={i}
-                  d={markPath(m.x, m.y, 4.2, m.cls === 'error')}
-                  fill={m.cls === 'error' ? 'var(--ao-danger)' : m.cls === 'unconfirmed' ? 'none' : 'var(--ao-brand)'}
-                  stroke={m.cls === 'unconfirmed' ? 'var(--ao-warning)' : 'none'}
-                  strokeWidth={2}
-                />
-              ))}
+              {marks.map((m, i) => {
+                let fill: string
+                if (m.cls === 'error') {
+                  fill = 'var(--ao-danger)'
+                } else if (m.cls === 'unconfirmed') {
+                  fill = 'none'
+                } else {
+                  fill = LANE_COLOR[lane]
+                }
+                return (
+                  <path
+                    key={i}
+                    data-lane={lane}
+                    d={m.cls === 'error' ? markPath(m.x, m.y, 4.2, true) : lanePath(lane, m.x, m.y, 4.2)}
+                    fill={fill}
+                    stroke={m.cls === 'unconfirmed' ? 'var(--ao-warning)' : 'none'}
+                    strokeWidth={2}
+                  />
+                )
+              })}
             </g>
           )
         })}
@@ -304,18 +321,20 @@ export function TrafficLayer({ edges, curves, pos, traffic, pulses, stream, onHo
         // hop is on the graph from the frame it arrives in
         const m = pulseAt(p, Math.max(now, p.t0), curves, pos)
         if (!m) return null
+        const color = m.cls === 'error' ? 'var(--ao-danger)' : LANE_COLOR[m.lane]
         return (
           <path
             key={p.key}
             data-testid="pulse"
             data-hop={p.ev.kind}
             data-edge={p.x.edges[0]?.edge.id ?? p.x.pop}
-            d={markPath(m.x, m.y, m.r, m.cls === 'error')}
-            fill={m.pop ? 'none' : m.cls === 'error' ? 'var(--ao-danger)' : 'var(--ao-brand)'}
-            stroke={m.pop ? (m.cls === 'error' ? 'var(--ao-danger)' : 'var(--ao-brand)') : 'none'}
+            data-lane={m.lane}
+            d={m.cls === 'error' ? markPath(m.x, m.y, m.r, true) : lanePath(m.lane, m.x, m.y, m.r)}
+            fill={m.pop ? 'none' : color}
+            stroke={m.pop ? color : 'none'}
             strokeWidth={2}
             opacity={m.opacity}
-            style={{ cursor: 'pointer', filter: 'drop-shadow(0 0 3px var(--ao-brand))' }}
+            style={{ cursor: 'pointer', filter: `drop-shadow(0 0 3px ${LANE_COLOR[m.lane]})` }}
             onClick={(e) => {
               e.stopPropagation()
               onHop(p.ev)

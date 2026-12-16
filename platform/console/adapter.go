@@ -85,6 +85,17 @@ type Adapter struct {
 	// Projected as a channel credential, so it never leaves this pod — the
 	// manager stores hashes it cannot reverse and never learns who read what.
 	readerSalt string
+	// commandToken is this console's copy of the manager's /command/*
+	// credential (conversation-commands, design D-g) — projected the SAME
+	// way uiToken/readerSalt are, a Channel credential key rather than a
+	// static env var, because a ChannelAdapter CR carries no env of its own.
+	// Empty means no command has reached this install yet: cmdMgr.do still
+	// runs, the manager answers 503, but command.go's CommandAvailable lets
+	// every caller refuse before that round trip.
+	commandToken string
+	// cmdMgr calls /command/* with commandToken, read fresh on every request
+	// via TokenFunc — the credential can arrive after this pod starts.
+	cmdMgr *Manager
 	// saltLogged records that the missing-salt degradation has been reported,
 	// so a console without one says so once rather than every refresh.
 	saltLogged bool
@@ -103,11 +114,18 @@ type Adapter struct {
 
 // NewAdapter builds the channel-side half of the console.
 func NewAdapter(mgr *Manager, cache *Cache, transcripts *Transcripts, adapterName string) *Adapter {
-	return &Adapter{
+	a := &Adapter{
 		mgr: mgr, cache: cache, transcripts: transcripts, adapterName: adapterName,
 		channels: map[string]consoleChannelConfig{}, reported: map[string]string{},
 		vocabSubs: map[int]chan struct{}{},
 	}
+	if mgr != nil {
+		// Same BaseURL, a DIFFERENT credential, resolved fresh on every call
+		// (TokenFunc) rather than fixed at construction — commandToken is
+		// discovered later than this constructor runs.
+		a.cmdMgr = &Manager{BaseURL: mgr.BaseURL, HTTP: mgr.HTTP, TokenFunc: a.CommandToken}
+	}
+	return a
 }
 
 // Run refreshes the served channel list, then serves ops until ctx ends, from the
@@ -211,7 +229,7 @@ func (a *Adapter) hasChannels() bool {
 // rather than asked for. First match wins, which is what refreshChannels does
 // with several channels anyway.
 func (a *Adapter) adoptProjectedCredentials() {
-	token, salt := "", ""
+	token, salt, cmdToken := "", "", ""
 	for _, kv := range os.Environ() {
 		name, value, ok := strings.Cut(kv, "=")
 		if !ok || value == "" || !strings.HasPrefix(name, credentialEnvPrefix) {
@@ -222,6 +240,8 @@ func (a *Adapter) adoptProjectedCredentials() {
 			token = value
 		case salt == "" && strings.HasSuffix(name, "_readerSalt"):
 			salt = value
+		case cmdToken == "" && strings.HasSuffix(name, "_commandToken"):
+			cmdToken = value
 		}
 	}
 	a.mu.Lock()
@@ -230,6 +250,9 @@ func (a *Adapter) adoptProjectedCredentials() {
 	}
 	if salt != "" && a.readerSalt == "" {
 		a.readerSalt = salt
+	}
+	if cmdToken != "" && a.commandToken == "" {
+		a.commandToken = cmdToken
 	}
 	a.mu.Unlock()
 }
@@ -248,7 +271,7 @@ func (a *Adapter) refreshChannels(ctx context.Context) {
 		return
 	}
 	next := map[string]consoleChannelConfig{}
-	token, salt := "", ""
+	token, salt, cmdToken := "", "", ""
 	for _, info := range infos {
 		var cfg consoleChannelConfig
 		problem := ""
@@ -262,6 +285,9 @@ func (a *Adapter) refreshChannels(ctx context.Context) {
 		}
 		if info.CredentialEnvPrefix != "" && salt == "" {
 			salt = os.Getenv(info.CredentialEnvPrefix + "readerSalt")
+		}
+		if info.CredentialEnvPrefix != "" && cmdToken == "" {
+			cmdToken = os.Getenv(info.CredentialEnvPrefix + "commandToken")
 		}
 		a.mu.Lock()
 		last := a.reported[info.Name]
@@ -290,6 +316,9 @@ func (a *Adapter) refreshChannels(ctx context.Context) {
 	}
 	if salt != "" {
 		a.readerSalt = salt
+	}
+	if cmdToken != "" {
+		a.commandToken = cmdToken
 	}
 	degraded := a.readerSalt == "" && !a.saltLogged
 	if degraded {
@@ -529,37 +558,44 @@ func (a *Adapter) SubscribeVocabulary() (<-chan struct{}, func()) {
 	}
 }
 
-// Send posts a UI-typed message into the manager's router and records it as
-// pending locally.
+// SendRequest is what Send needs to route a person's typed message —
+// Conversation names which thread it replies on, the rest is ReplyRequest's
+// own clump, passed through once Send has resolved the channel itself.
+type SendRequest struct {
+	// Conversation is the console-facing name Send resolves to a joined
+	// thread via ThreadFor.
+	Conversation   string
+	CorrelationID  string
+	ConversationID string
+	Sender         string
+	Reader         string
+	Text           string
+}
+
+// Send posts a person's typed message as a REPLY chat signal through the
+// console's SIGNAL identity (design D-g) — channel-output-only retired
+// /channel/inbound, so this is no longer a call on a.mgr at all. The
+// conversation must already be joined (ThreadFor) and carry a
+// correlationId and system ID; the API layer resolves both from the
+// Conversation's own spec before calling this, since that is a read this
+// file has no reason to hold.
 //
-// This is the ONLY caller of /channel/inbound in the console. Ops arriving on
-// the outbound path never reach it, so a relay of a console user's own message
-// cannot loop back out — it can only confirm the pending bubble.
-func (a *Adapter) Send(ctx context.Context, conversation, sender, text string) (Message, error) {
-	channel, thread, ok := a.ThreadFor(conversation)
+// Ops arriving on the outbound path never reach this method, so a relay of
+// a console user's own message cannot loop back out — it can only confirm
+// the pending bubble (see execute's "send" case).
+func (a *Adapter) Send(ctx context.Context, originator *Originator, req SendRequest) (Message, error) {
+	channel, thread, ok := a.ThreadFor(req.Conversation)
 	if !ok {
 		return Message{}, errNotJoined
 	}
-	if err := a.mgr.Inbound(ctx, channel, thread, sender, text); err != nil {
+	err := originator.Reply(ctx, ReplyRequest{
+		Channel: channel, CorrelationID: req.CorrelationID, ConversationID: req.ConversationID,
+		Sender: req.Sender, Reader: req.Reader, Text: req.Text,
+	})
+	if err != nil {
 		return Message{}, err
 	}
-	return a.transcripts.AppendLocal("local:"+nowRFC3339(), thread, sender, strings.TrimSpace(text)), nil
-}
-
-// Reopen and Delete reach a conversation through its BINDING rather than
-// through a thread it holds, because a closed conversation holds none. The
-// manager enforces the reach; this side supplies the channel it serves and
-// nothing else.
-//
-// PrimaryChannel rather than ThreadFor: a closed conversation's thread is
-// archived and may be gone, so asking for one would refuse every conversation
-// these two verbs exist for.
-func (a *Adapter) Reopen(ctx context.Context, conversation string) error {
-	channel := a.PrimaryChannel()
-	if channel == "" {
-		return errNotJoined
-	}
-	return a.mgr.Reopen(ctx, channel, conversation)
+	return a.transcripts.AppendLocal("local:"+nowRFC3339(), thread, req.Sender, strings.TrimSpace(req.Text)), nil
 }
 
 // ReaderKey turns a resolved identity into the opaque key sent upstream.
@@ -608,19 +644,21 @@ type ReadResult struct {
 	Reason  string `json:"reason,omitempty"`
 }
 
-// ReportRead marks this console's threads read up to the reported watermarks.
+// ReportRead marks this console's threads read up to the reported
+// watermarks, over the command credential (design D-g) — the console's
+// replacement for /channel/read, addressing each entry by conversation and
+// channel directly rather than resolving a threadId first.
 //
-// Conversations the console merely OBSERVES are skipped here rather than sent:
-// with no console thread there is nothing to report against, and it is the same
-// reach boundary bulk close draws.
-func (a *Adapter) ReportRead(ctx context.Context, reader string, reports []ReadReport) ([]ReadResult, error) {
+// Conversations the console merely OBSERVES are skipped here rather than
+// sent: with no console thread there is nothing to report against, and it
+// is the same reach boundary bulk close draws (design.md's open question
+// 1 — left unchanged by this surface's move to /command/*).
+func (a *Adapter) ReportRead(ctx context.Context, actor, reader string, reports []ReadReport) ([]ReadResult, error) {
 	channel := a.PrimaryChannel()
 	results := make([]ReadResult, 0, len(reports))
-	entries := make([]ReadEntry, 0, len(reports))
-	byThread := map[string]string{}
+	entries := make([]CommandReadEntry, 0, len(reports))
 	for _, rep := range reports {
-		_, thread, ok := a.ThreadFor(rep.Conversation)
-		if !ok || channel == "" {
+		if _, _, ok := a.ThreadFor(rep.Conversation); !ok || channel == "" {
 			results = append(results, ReadResult{Name: rep.Conversation,
 				Outcome: closeOutcomeSkipped, Reason: notJoinedReason})
 			continue
@@ -630,28 +668,21 @@ func (a *Adapter) ReportRead(ctx context.Context, reader string, reports []ReadR
 				Outcome: closeOutcomeSkipped, Reason: "this conversation has no activity to have been read"})
 			continue
 		}
-		byThread[thread] = rep.Conversation
-		entries = append(entries, ReadEntry{ThreadID: thread, ReadAt: rep.ReadAt, Reader: reader, Rewind: rep.Rewind})
+		entries = append(entries, CommandReadEntry{
+			Conversation: rep.Conversation, Channel: channel, ReadAt: rep.ReadAt, Reader: reader, Rewind: rep.Rewind,
+		})
 	}
 	if len(entries) == 0 {
 		return results, nil
 	}
-	outcomes, err := a.mgr.ReportRead(ctx, channel, entries)
+	outcomes, err := a.ReadMarks(ctx, actor, entries)
 	if err != nil {
 		return results, err
 	}
 	for _, o := range outcomes {
-		results = append(results, ReadResult{Name: byThread[o.ThreadID], Outcome: o.Outcome, Reason: o.Reason})
+		results = append(results, ReadResult{Name: o.Conversation, Outcome: o.Outcome, Reason: o.Reason})
 	}
 	return results, nil
-}
-
-func (a *Adapter) Delete(ctx context.Context, conversation string) error {
-	channel := a.PrimaryChannel()
-	if channel == "" {
-		return errNotJoined
-	}
-	return a.mgr.Delete(ctx, channel, conversation)
 }
 
 // errNotJoined: the conversation has no console thread, so there is nowhere to

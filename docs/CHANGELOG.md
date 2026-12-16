@@ -10,6 +10,51 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+**BREAKING.** Five `/channel/*` write routes retire. Read
+[Upgrade](#upgrade-unreleased) before you roll this out.
+
+### Added
+
+- **A dedicated command surface, `/command/conversations/*`.** Five routes —
+  `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a
+  new `COMMAND_TOKEN` credential, constant-time compared, never a channel
+  binding. A single-conversation command requires `actor` in its body (1–256
+  printable bytes) and accepts an optional `conversationId` precondition,
+  refused `409` on a name reused since.
+- **`GET /signal/threads?channel=&threadId=`.** Resolves a signal adapter's
+  own thread id to the conversation and correlation id behind it. Every
+  `/signal/*` response now carries `X-Agentops-Signal-Contract: 2.7.0`.
+- **A `chat` signal may carry `conversationId`.** It then addresses an
+  existing conversation as a reply instead of starting a new one, dropped on
+  an unknown conversation, a correlation mismatch, a closed conversation, an
+  unbound channel, or the channel's own post echoing back.
+- **The console speaks both new surfaces.** It replies and originates over
+  `/signal/inbound`, and closes, reopens, deletes and marks read over
+  `/command/*` with its own copy of `COMMAND_TOKEN`. `GET /api/session` gains
+  `canCommand`.
+- **`commandAuth` chart values** render the `COMMAND_TOKEN` Secret and the
+  console's projected copy, following the same three-source rule as the
+  chart's other credentials.
+
+### Removed
+
+- **BREAKING: `POST /channel/inbound` and the four
+  `/channel/conversations/{name}/*` write routes retire.** `reopen`, `delete`,
+  `reset-context` and `read` move to `/command/conversations/*`. A reply or an
+  origination moves to `/signal/inbound`. Each retired route answers `410`
+  naming its replacement for one manager release, then `404`. Wire contract
+  `"3"` is accepted alongside `"4"` for that same release.
+
+### Upgrade {#upgrade-unreleased}
+
+1. **A channel adapter stops posting replies.** Pair it with a signal
+   adapter that resolves `conversationId` via `GET /signal/threads` and
+   posts on `/signal/inbound` instead, before this release's grace period
+   ends.
+2. **A caller of the retired `/channel/*` write routes switches to
+   `/command/*`.** It needs the new `COMMAND_TOKEN` credential and an
+   `actor` on every single-conversation call.
+
 ## [28.0.0] — 2026-12-15
 
 **BREAKING.** Every object kind that has a spec gains `spec.icon`, and the CRDs

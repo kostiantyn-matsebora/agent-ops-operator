@@ -48,7 +48,19 @@ import (
 // correlation key moves to a new `correlationId` field. An adapter still
 // declaring 2 would be handed a `conversationId` that quietly means
 // something else, so it is refused rather than served.
-const ContractVersion = "3"
+//
+// Version 4 (channel-output-only design D-f): the obligations changed, not
+// the ops shape — a channel is output-only now, so the five retired routes
+// answer 410 instead of doing anything. PreviousContractVersion ("3") is
+// still served for one manager release (httpapi.Server.contractOK), the
+// grace design D-f asks for, so an adapter that has not yet moved keeps
+// working until it is refused with the existing 400.
+const ContractVersion = "4"
+
+// PreviousContractVersion is the one wire value contractOK still accepts
+// beside ContractVersion, for exactly one manager release (design D-f).
+// Refused with the existing 400 once Server.RetiredRoutesGraceOver is set.
+const PreviousContractVersion = "3"
 
 // MessageKind names what the manager is saying. Four kinds cover everything it
 // ever says; an adapter that does not recognise one should render the body

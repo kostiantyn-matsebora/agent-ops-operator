@@ -350,8 +350,16 @@ func (w *ActivityWindow) Edges(window time.Duration) []EdgeStat {
 	type agg struct {
 		stat      EdgeStat
 		latencies []int64
-		confirmed bool
 		intent    bool
+	}
+	// A completion is the ADAPTER's report on the channel, a different edge
+	// from the conversation's enqueue, so "confirmed" is matched by the op id
+	// both carry rather than read off one edge.
+	completed := map[string]bool{}
+	for i := range w.events {
+		if e := &w.events[i]; e.Kind == "channel.op.completed" && e.OpID != "" {
+			completed[e.OpID] = true
+		}
 	}
 	byEdge := map[EdgeKey]*agg{}
 	for _, e := range w.events {
@@ -377,11 +385,8 @@ func (w *ActivityWindow) Edges(window time.Duration) []EdgeStat {
 		if e.TS.Format(time.RFC3339Nano) > a.stat.LastTS {
 			a.stat.LastTS = e.TS.Format(time.RFC3339Nano)
 		}
-		switch e.Kind {
-		case "channel.op.enqueued":
+		if e.Kind == "channel.op.enqueued" && (e.OpID == "" || !completed[e.OpID]) {
 			a.intent = true
-		case "channel.op.completed":
-			a.confirmed = true
 		}
 	}
 
@@ -394,7 +399,7 @@ func (w *ActivityWindow) Edges(window time.Duration) []EdgeStat {
 			a.stat.P50LatencyMs = a.latencies[len(a.latencies)/2]
 			a.stat.MaxLatencyMs = a.latencies[len(a.latencies)-1]
 		}
-		a.stat.Unconfirmed = a.intent && !a.confirmed
+		a.stat.Unconfirmed = a.intent
 		out = append(out, a.stat)
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -15,12 +15,23 @@ next:
   url: /agent-ops-operator/crds/channel-adapter/
 ---
 
-**Version 3.1.0**
+**Version 4.0.0**
 
 This specification gives everything necessary to build and maintain a
 `ChannelAdapter` — a component agent-ops does not ship, that carries a
 conversation onto a chat surface (Telegram, a web console, Slack, anything
 with a reply box).
+
+**As of 4.0.0, that carrying is OUTPUT ONLY.** No `/channel/*` route accepts
+a person's message, acts on a conversation, or records a read mark.
+
+| Input used to travel as | Now travels as |
+|---|---|
+| a message | a signal — [the signal adapter contract](signal-adapter.md) |
+| an action on a conversation, a read mark | a conversation command — [the command contract](../contracts.md#the-conversation-commands-contract) |
+
+See [No input through this contract](#no-input-through-this-contract) and
+[Retired routes](#retired-routes).
 
 ## Conventions
 
@@ -30,8 +41,6 @@ stable ID, prefixed by the section it belongs to:
 | Prefix | Section |
 |---|---|
 | `OPS-n` | [GET /channel/ops](#get-channelops) / [the acknowledgement](#acknowledging-an-operation) / [POST /channel/ops/{id}/done](#post-channelopsiddone) / [GET /channel/ops/stream](#get-channelopsstream) |
-| `IN-n` | [POST /channel/inbound](#post-channelinbound) |
-| `READ-n` | [POST /channel/read](#post-channelread) |
 | `MGR-n` | [Manager's provisions](#managers-provisions) |
 | `ADA-n` | [Adapter's obligations](#adapters-obligations) |
 | `SEC-n` | [Auth](#auth) |
@@ -278,29 +287,50 @@ its own onward push to a browser, which stays fire-and-forget.
 | `OPS-25` | The manager assigns a receipt adapter's thread id when it enqueues `ensure-topic` (`console-<conversation uid>`), so the adapter uses the id it is given. No result travels back. |
 | `OPS-26` | The mechanism is generic. A new adapter needs no manager change: it gets the full contract above, and becomes receipt-only by being named in `CHANNEL_RECEIPT_ADAPTERS`. |
 
-## POST /channel/inbound
+## No input through this contract
 
-Pushes a user reply into an existing conversation thread.
-
-`POST $MANAGER_URL/channel/inbound`
-
-### The inbound request
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `channel` | string | yes | The `Channel` CR the message arrived on. |
-| `threadId` | string | yes | The thread this message continues. |
-| `text` | string | yes | The message, as the person typed it. |
-| `sender` | string | no | The transport-side identity, when the adapter can supply one. |
+A channel adapter carries a conversation onto a surface and carries nothing
+back. It holds no input role of any kind.
 
 | ID | Requirement |
 |---|---|
-| `IN-1` | The manager MUST refuse a request with no `threadId` — this endpoint continues an existing conversation and never starts one. A general-surface message is an ORIGINATION, posted instead as a chat signal to `POST /signal/inbound` from a chat `SignalSource` a Ready Pipeline claims. |
-| `IN-2` | A message naming a thread the manager does not know MUST be dropped, not adopted. |
-| `IN-3` | The manager MUST refuse a message whose origin surface names the thread's own target conversation — the shape a self-feeding loop takes. |
-| `IN-4` | A reply on a bound thread is correlated by that binding's `correlationId`, not minted by the adapter — see `ADA-14`. |
-| `ADA-5` | An adapter MUST NOT re-ingest its own outbound post as inbound. Delivery to the other bound surfaces, and busy-acks, happen manager-side — a reply the adapter pushes is delivered back to it only when it declares `echoesOwnMessages: false`. |
-| `ADA-14` | A channel adapter MUST NOT create, derive, or alter any correlation id. The manager-issued `correlationId` reaches it already attached to the binding and its operations. The adapter's only id work is transport translation: `correlationId` on one side, the thread id on the other. Origination stays on the signal lane — no `/channel/*` route accepts a new conversation. |
+| `ADA-5` | An adapter MUST NOT re-ingest its own outbound post as a signal. Delivery to the other bound surfaces, and busy-acks, happen manager-side — a reply the adapter pushes is delivered back to it only when it declares `echoesOwnMessages: false`. |
+| `ADA-14` | A channel adapter MUST NOT create, derive, or alter any correlation id, and MUST NOT post a reply — it has no input role. The manager-issued `correlationId` reaches it already attached to the binding and its operations. Its only id work is transport translation: `correlationId` on one side, the thread id on the other. |
+
+**A signal adapter carries the reply instead**, propagating the
+`correlationId` verbatim — see [the signal adapter
+contract](signal-adapter.md). Origination and reply both travel the signal
+lane. No `/channel/*` route accepts either.
+
+## Retired routes
+
+Five routes a channel adapter used to carry input and conversation actions
+on are retired with this document's fourth major version. For one manager
+release each answers `410 Gone` naming its replacement, then `404`:
+
+| Retired route | Replacement |
+|---|---|
+| `POST /channel/inbound` | `POST /signal/inbound` with kind `chat` |
+| `POST /channel/conversations/{name}/reopen` | `POST /command/conversations/{name}/reopen` |
+| `POST /channel/conversations/{name}/delete` | `POST /command/conversations/{name}/delete` |
+| `POST /channel/conversations/{name}/reset-context` | `POST /command/conversations/{name}/reset-context` |
+| `POST /channel/read` | `POST /command/conversations/read` |
+
+```
+POST /channel/inbound
+410
+{"error": "retired in channel contract 4.0.0: a reply is a chat signal",
+ "replacement": "POST /signal/inbound with kind chat"}
+```
+
+| ID | Requirement |
+|---|---|
+| `COMPAT-4` | An authenticated request to a retired route MUST answer `410` with `error` and `replacement` naming the surviving route, for one manager release, then `404`. An unauthenticated request MUST still answer `401`, so the notice leaks nothing. |
+| `COMPAT-5` | The wire `contract` value `3` MUST be accepted for that same release, served identically to `4`, then refused with the existing `400` naming `4` as the version to build against. |
+
+None of the five replacements is reachable with a channel adapter's own
+token — the command surface and the signal surface each hold their own
+credential (see [Auth](#auth)).
 
 ## GET /channel/channels
 
@@ -328,69 +358,6 @@ Lists the Channels this adapter serves, with their opaque config.
 > `Served=False` condition. Typos fail visibly instead of queueing ops
 > forever.
 {: .ao-callout}
-
-## POST /channel/read
-
-**Optional** — see [Optional capabilities](#optional-capabilities).
-
-```jsonc
-POST /channel/read
-{"channel":"console",
- "reads":[{"threadId":"console-uid-abc","readAt":"2026-08-13T10:12:04Z",
-           "reader":"sha256:9f2a…"}]}
-
-200
-{"results":[{"threadId":"console-uid-abc","outcome":"marked"}],
- "marked":1,"skipped":0,"failed":0}
-```
-
-### A read-report entry
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `threadId` | string | yes | Which thread was read. The manager resolves it to a conversation. |
-| `readAt` | string | yes | An RFC3339(-Nano) timestamp, opaque to the manager. |
-| `reader` | string | no | OPAQUE key for whoever read the thread. Absent means the CHANNEL-WIDE mark. |
-| `rewind` | boolean | no | "Mark unread" — sets the named reader's own watermark to `readAt` even where that is earlier than stored. Refused with no `reader`. |
-
-### A read-report outcome
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `threadId` | string | yes | Echoes the entry's own `threadId`. |
-| `reader` | string | no | Echoes the entry's own `reader`. |
-| `outcome` | string | yes | `marked`, `skipped`, or `failed` — see [Enums](#enums). |
-| `reason` | string | no | Set for anything not `marked`. |
-
-| ID | Requirement |
-|---|---|
-| `READ-1` | A batch MUST hold at least one entry and at most 50. An empty or oversized batch is refused whole, with nothing written. |
-| `READ-2` | A watermark at or before the one already stored for its reader (or the channel-wide mark, when no reader is named) MUST be `skipped`, not written and not an error. |
-| `READ-3` | A watermark ahead of the manager's own clock MUST be clamped to that clock. |
-| `READ-4` | A mixed batch MUST still answer `200`, with one `marked`/`skipped`/`failed` outcome per entry — one bad entry MUST NOT stop the rest. |
-| `READ-5` | `reader` MUST be an OPAQUE token, never an identity. A key containing `@` MUST be refused with `400`. |
-| `READ-6` | At most 50 readers per thread binding are kept, oldest watermark evicted first — never the entry that triggered the eviction. An evicted reader falls back to the channel-wide mark. |
-
-**The manager owns the write.** The adapter reports and issues no
-Kubernetes write of its own, exactly as with
-`POST /channel/channels/{name}/status`. See
-[Read state](../concepts.md#read-state-per-thread) for the field and the
-backfill rule.
-
-## Acting on a bound conversation
-
-All three take `{"channel":"…"}` in the body:
-
-| Verb | Does |
-|---|---|
-| `POST /channel/conversations/{name}/reopen` | returns a `Closed` conversation to `Idle` |
-| `POST /channel/conversations/{name}/delete` | removes an already-`Closed` conversation for good |
-| `POST /channel/conversations/{name}/reset-context` | clears the conversation's `runtimeContextId` |
-
-| ID | Requirement |
-|---|---|
-| `MGR-7` | Reach for all three MUST be the BINDING, read from the conversation's `spec.channelRefs` and never taken from the request — a surface may act only on a conversation whose bindings name its channel. |
-| `MGR-8` | `delete` MUST additionally refuse anything not already `Closed`, naming the missing step, and MUST NOT close the conversation itself first. |
 
 ## GET /channel/vocabulary
 
@@ -533,6 +500,7 @@ All `/channel/*` calls carry `Authorization: Bearer <token>`.
 | `SEC-1` | A per-adapter token MUST be derived, never minted or stored — the manager validates a presented token by re-deriving it against every `ChannelAdapter`, stateless across restarts. |
 | `SEC-2` | The manager MUST reject an unauthenticated or wrongly-scoped call with `401`/`403` naming which. |
 | `SEC-3` | No reconciler MUST grant a channel adapter any Kubernetes permission of its own. `spec.serviceAccountName` is a reference the operator never creates, validates or binds. |
+| `SEC-4` | A channel adapter's token, derived or master, MUST NOT be accepted on `/command/*` or `/signal/*`. Each surface holds its own credential. |
 
 ### Discovering what `config` needs
 
@@ -549,24 +517,22 @@ All `/channel/*` calls carry `Authorization: Bearer <token>`.
 
 | ID | Obligation |
 |---|---|
-| `ADA-1` | **Consume the `/channel/*` endpoints it needs** — read, acknowledge and report operations, inbound replies, channel listing, cursor state, channel status. |
+| `ADA-1` | **Consume the `/channel/*` endpoints it needs** — read, acknowledge and report operations, channel listing, cursor state, channel status. |
 | `ADA-2` | **Parse the body grammar** — the markdown subset plus the block grammar, under the shared `structured-agent-output` recognition rules. |
 | `OPS-18`/`OPS-23` | **Acknowledge an operation before acting on it, and report every one acknowledged, done or failed, before its delivery TTL passes** — see [Acknowledging an operation](#acknowledging-an-operation). |
 | `ADA-3`/`ADA-3.1`/`ADA-3.2`/`ADA-3.3`/`ADA-4` | **Absorb retryable backpressure inside the delivery TTL, PER OPERATION never per call**, and **own its outbound pacing** — see [Backpressure](#backpressure-is-the-adapters-to-absorb). |
-| `ADA-5` | **Never re-ingest its own outbound post as inbound.** |
+| `ADA-5` | **Never re-ingest its own outbound post as a signal.** |
 | `ADA-6` | **Declare `echoesOwnMessages` truthfully**, and decide for itself what its transport can express from the UNFILTERED vocabulary. |
-| `ADA-14` | **Never create, derive, or alter a `correlationId`** — translate it to and from the transport's own thread id, and nothing more. |
+| `ADA-14` | **Never create, derive, or alter a `correlationId`, and never post a reply** — it has no input role, and translates `correlationId` to and from the transport's own thread id, nothing more. |
 | `ADA-15` | **Treat an id matching no published shape as opaque** — see [Delivery operation ids](#delivery-operation-ids-are-published-shapes). |
 
 ### Optional capabilities
 
 | Capability | An adapter may | Trigger |
 |---|---|---|
-| Read reporting | call [`POST /channel/read`](#post-channelread) and track per-reader watermarks | its surface renders unreadness |
 | Config/credential metadata | declare [`spec.configSchema`/`spec.credentialKeys`](#discovering-what-config-needs) | the CR wants its interface machine-checked |
 | Thread reopening | honour `previousThreadId` and resume the archived thread (`ADA-7`) | its transport can un-archive a thread |
 | Name translation | translate a vocabulary name on the way out and back (`ADA-6.1`) | its transport rejects the name's own characters |
-| Reset-context | expose [`reset-context`](#acting-on-a-bound-conversation) as a user action | its surface offers that control |
 | Op stream | consume [`GET /channel/ops/stream`](#get-channelopsstream) in place of the long-poll | it is a receipt adapter and wants ops pushed |
 | Vocabulary entry icons | draw `entries[].icon`, or a kind default of its own, for a `pipeline`/`coordinator` entry (`ADA-6.2`) | its surface renders a command menu with icons |
 
@@ -583,7 +549,7 @@ An adapter implementing none of these stays fully conformant — see
 | `MGR-4` | **The vocabulary revision** — every long-poll response carries the current revision, and `GET /channel/vocabulary` serves the entries to the same authentication. |
 | `MGR-5` | **Derived-token auth** — the master token plus per-adapter tokens derived as `HMAC(masterKey, "adapter:"+name)`, validated by re-derivation, scoped to the adapter's own name. |
 | `MGR-6` | **Delivery recording** — completions land on the Conversation: the thread id in `status.threads[]`, the archive in `status.threadsArchived[]`, read watermarks on the thread bindings. |
-| `MGR-6.1` | **Delivery exclusion** — an input MUST be delivered to every bound channel except the surface it entered on, unless that surface declares `ChannelAdapter.spec.echoesOwnMessages: false`. |
+| `MGR-6.1` | **Delivery exclusion** — an input MUST be delivered to every bound channel except the one named by the signal's `agentops.dev/channel` label, unless that surface declares `ChannelAdapter.spec.echoesOwnMessages: false`. |
 | `MGR-6.2` | **Idempotent reply ids** — a reply op's id MUST be stable per conversation × channel × run (`send:<conversation>:<channel>:<runId>`), so a manager restart between a run's completion and its delivery re-derives the answer, appending the channel to `status.runs[].delivered[]`. |
 | `MGR-12` | **`conversationId` and `correlationId` on every op** — each operation delivered on `/channel/ops` additionally carries the conversation's system identity (`conversationId`) and its adopted correlation id (`correlationId`), both opaque to the adapter (`correlationId` is additive, the changed meaning of `conversationId` is BREAKING, contract `3`), absent only on a conversation created before the field existed. |
 | `MGR-13` | **The op stream** — `GET /channel/ops/stream`, the long-poll's ops pushed to a receipt adapter in queue order, on any replica (`OPS-12` to `OPS-16`). OPTIONAL: an adapter that never calls it is unaffected. |
@@ -607,7 +573,7 @@ An adapter implementing none of these stays fully conformant — see
 | ID | Requirement |
 |---|---|
 | `COMPAT-1` | An adapter MUST ignore an operation field it does not know. |
-| `COMPAT-2` | The manager MUST ignore a field it does not know in a completion, an inbound request, or a read report. |
+| `COMPAT-2` | The manager MUST ignore a field it does not know in a completion or a channel status report. |
 | `COMPAT-3` | A published section anchor on this page is a stable name. Renaming one is MAJOR. |
 
 | Version part | Moves when |
@@ -622,6 +588,9 @@ its own integer series, unrelated to this document's semver:
 
 | Document version | Wire `contract` value |
 |---|---|
+| 4.0.0 | `4` |
+| 3.1.0 | `3` |
+| 3.0.0 | `3` |
 | 2.0.0 | `2` |
 | 1.3.0 | `2` |
 | 1.2.0 | `2` |
@@ -652,6 +621,7 @@ Both stay fully conformant with this version unchanged.
 
 | Version | Date | Changed |
 |---|---|---|
+| 4.0.0 | 2026-12-16 | **BREAKING.** A channel is OUTPUT ONLY. `POST /channel/inbound`, the two `/channel/conversations/{name}/*` action verbs, `/channel/conversations/{name}/reopen`, `/channel/conversations/{name}/delete`, `/channel/conversations/{name}/reset-context` and `POST /channel/read` are RETIRED — removed from this contract (`IN-1` to `IN-4`, `MGR-7`, `MGR-8`, `READ-1` to `READ-6`). The wire `contract` value moves to `4`. `ADA-5` and `ADA-14` are reworded: a channel adapter never re-ingests its own outbound post and never posts a reply at all. `MGR-6.1` is reworded: delivery exclusion reads the origin from the signal's `agentops.dev/channel` label, not from which surface a now-removed route named. See [No input through this contract](#no-input-through-this-contract) and [Retired routes](#retired-routes) (`COMPAT-4`, `COMPAT-5`). **Migration for a third-party adapter:** post a person's reply as a `chat` signal to `POST /signal/inbound` with the `conversationId` field, after confirming `X-Agentops-Signal-Contract` is `2.7.0` or later — never to a manager older than that. Drop every call to the five retired routes, which answer `410` naming their replacement for one manager release, then `404`. Declare `contract=4` on the ops long-poll. |
 | 3.1.0 | 2026-12-11 | A vocabulary entry of kind `coordinator` now carries `entries[].icon` as declared, same as `pipeline` already did (`MGR-15`). An adapter owes none of it — drawing an entry's icon, or the kind default for one that declares none, is optional either way (`ADA-6.2`). ADDITIVE: the wire `contract` value is unchanged. |
 | 3.0.0 | 2026-11-22 | **BREAKING.** The wire `contract` value moves to `3`. `conversationId` on every `/channel/ops` operation now carries the conversation's system identity (`conversation-identity`), not the correlation key. The correlation key moves to the new `correlationId` field, carrying exactly what `conversationId` carried before. An adapter declaring `contract=2` is refused `400` naming the version to build against (`MGR-12`). `OPS-9`, `ADA-14` and `IN-4` are reworded for the rename. |
 | 2.0.0 | 2026-11-13 | **BREAKING.** An outbound operation is taken in three steps: a read that changes nothing, an acknowledgement (`POST /channel/ops/{id}/ack`) that hands it over and starts a per-kind delivery TTL, and a report (`/done`) that is done or failed. The manager never resends an acknowledged op, fails one with no report at its TTL, and a failure is final (`OPS-18` to `OPS-23`, `MGR-2`). `reclaimAfterSeconds` and the claim window are removed. An adapter that never acknowledges is offered the same op forever, so adapter images upgrade together with the manager. Added an optional push stream, `GET /channel/ops/stream`, and the receipt-only exception for the console (`OPS-12` to `OPS-16`, `OPS-24` to `OPS-26`, `MGR-13`, `MGR-14`). The wire `contract` value is unchanged. |

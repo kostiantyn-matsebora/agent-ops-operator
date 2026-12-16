@@ -4,7 +4,7 @@ import { curatedConversations, curatedDetail } from '../test-fixtures/conversati
 import type { ConversationDetail, ConversationSummary, Message } from '../api/types'
 import { resetCommands, runCommand, useCommandStore } from './commands'
 import {
-  chainStepLabel, firstTaskInput, invokeCardAt, invokedByReply, lastResult, memberChain, memberTranscript, messageSource,
+  chainStepLabel, conversationOriginator, firstTaskInput, invokeCardAt, invokedByReply, lastResult, memberChain, memberTranscript, messageSource,
   useMemberChain, useMemberExchange, useThread, useThreadMembers,
 } from './thread'
 
@@ -202,5 +202,17 @@ describe('which reply each member belongs under', () => {
 
   it('attaches nothing where the thread holds no reply', () => {
     expect(invokedByReply([], [{ member: member('a'), at: 1 }]).size).toBe(0)
+  })
+})
+
+// A row in the conversation tree and the thread header name the same icon: a
+// Coordinator's member has neither a pipeline nor a coordinator of its own, so
+// it wears the profile its capability answers with, never the generic glyph.
+describe('conversationOriginator', () => {
+  const base = { name: 'm', profile: 'ha-operator' } as unknown as ConversationSummary
+  it('prefers the coordinator, then the pipeline, then the profile', () => {
+    expect(conversationOriginator({ ...base, coordinator: 'incident', pipeline: 'p' })).toEqual({ kind: 'coordinator', name: 'incident' })
+    expect(conversationOriginator({ ...base, pipeline: 'p' })).toEqual({ kind: 'pipeline', name: 'p' })
+    expect(conversationOriginator(base)).toEqual({ kind: 'agentprofile', name: 'ha-operator' })
   })
 })

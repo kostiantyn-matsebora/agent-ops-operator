@@ -217,37 +217,32 @@ a way to close. Deleting's cascade is the requirement added in this file.
 - **THEN** every member the cascade reaches is `Closed` with that SAME reason, verbatim
 
 ### Requirement: A surface's close reach is bounded by the threads it holds
-A channel surface SHALL be able to CLOSE only the conversations it holds a
-thread on. A conversation it merely observes SHALL NOT be closeable from it,
-because `/channel/inbound` is reply-only and there is no thread to post the
-command on. This SHALL be reported as a bounded reach — naming the binding that
-would extend it — and never as a permission error.
+A typed `/close` SHALL end only a conversation whose thread the person typed it in.
 
-DELETING and REOPENING are bounded differently, by the BINDING: a surface may
-delete or reopen a conversation whose `spec.channelRefs` names its channel, read
-from the conversation and never taken from the request. That is not a weakening
-of the rule above but the same property proven another way — *you may only end a
-conversation you are part of* — because a CLOSED conversation holds no thread,
-so holding one cannot be the proof. Delete SHALL additionally refuse any
-conversation that is not already `Closed`.
+A surface SHALL NOT be able to close a conversation it holds no thread on, because a typed command needs a thread of that conversation, and the binding on the labelled channel is the proof of membership.
 
-The bound applies to SURFACES. It does not describe the manager, which holds no
-threads and closes conversations directly.
+This SHALL be reported as a bounded reach, naming the binding that would extend it, and never as a permission error.
+
+The close, reopen, delete and reset-context COMMANDS are bounded differently. Their reach is the credential's: any conversation in the install, as `conversation-commands` states. The binding does not bound them, because the caller is an operator application and holds no thread. Every command records its actor.
+
+Delete SHALL refuse any conversation that is not already `Closed`, by whichever route it was asked.
+
+The bound applies to SURFACES. It does not describe the manager, which holds no threads and closes conversations directly.
 
 #### Scenario: An observed conversation cannot be closed
-- **WHEN** a surface attempts to close a conversation it holds no thread on
+- **WHEN** a person on a surface attempts to close, by a typed command, a conversation the surface holds no thread on
 - **THEN** the close does not happen and the reason names the missing channel binding
 
 #### Scenario: Reach follows the binding
 - **WHEN** a channel is added to a conversation's pipeline and a thread is bound
-- **THEN** that surface can close the conversation
+- **THEN** a person on that surface can close the conversation by typing
 
 #### Scenario: Delete and reopen reach through the binding
-- **WHEN** a surface asks to delete or reopen a closed conversation whose `spec.channelRefs` names its channel
-- **THEN** the manager performs it; a surface not named in those refs is refused with a reason naming the binding
+- **WHEN** an application holding the command credential deletes or reopens a closed conversation none of its surfaces holds a thread on
+- **THEN** the manager performs it and records the actor, because a command's reach is the credential's and not the binding
 
 #### Scenario: Delete refuses a conversation that is not closed
-- **WHEN** a surface asks to delete a conversation that is `Idle`, `Queued` or `Working`
+- **WHEN** a caller asks to delete a conversation that is `Idle`, `Queued` or `Working`
 - **THEN** the request is refused with a reason naming the missing step, and the conversation is NOT closed as a side effect
 
 ### Requirement: A closed conversation can be reopened

@@ -11,6 +11,7 @@ import type { Detail } from '../../../../graph/views'
 import { SPINE_CLASS, VIEW_CLASSES } from '../../../../graph/views/classes'
 import { kindIcon } from '../../../../model/entityIcon'
 import { Chevron } from '../../icons'
+import { LaneLegend } from '../../../../graph/LaneLegend'
 import { Fold, PipelineIcon, Plain } from './parts'
 
 // The graph's toolbar in the workspace's own controls: two rows, as the
@@ -166,6 +167,7 @@ export function Display({ hidden, viewLabel }: Readonly<{ hidden: HiddenSummary;
           <option value="latency">Latency (p50)</option>
         </select>
       </label>
+      <LaneLegend />
       <button type="button" className="wk-btn link" onClick={d.reset}>Reset display</button>
     </Fold>
   )

@@ -3,8 +3,9 @@
 ## Purpose
 How far a conversation thread has been read: the per-channel watermark on
 `Conversation.status.threads[]`, the per-identity overlay beside it, the
-`POST /channel/read` contract verb the manager serves for both, and the
-backfill rules that keep an upgrade and a new reader from inventing a backlog.
+read command of `conversation-commands` that the manager serves for both, and
+the backfill rules that keep an upgrade and a new reader from inventing a
+backlog.
 
 ## Requirements
 

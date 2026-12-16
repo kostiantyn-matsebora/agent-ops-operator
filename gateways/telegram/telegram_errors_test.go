@@ -68,11 +68,11 @@ func TestGetUpdatesReturnsErrorOnMalformedResult(t *testing.T) {
 	}
 }
 
-// TestGetUpdatesReturnsErrorWhenAnUpdateFailsToClassify closes the gap on
-// GetUpdates' propagation of classifyUpdate's own error — a single malformed
+// TestGetUpdatesReturnsErrorWhenAnUpdateFailsToParse closes the gap on
+// GetUpdates' propagation of parseUpdate's own error — a single malformed
 // update in an otherwise valid batch must fail the whole call rather than be
 // silently dropped, since offset advancement is per-batch.
-func TestGetUpdatesReturnsErrorWhenAnUpdateFailsToClassify(t *testing.T) {
+func TestGetUpdatesReturnsErrorWhenAnUpdateFailsToParse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ok":true,"result":[{"update_id":"not-a-number"}]}`))
 	}))
@@ -80,15 +80,15 @@ func TestGetUpdatesReturnsErrorWhenAnUpdateFailsToClassify(t *testing.T) {
 
 	tg := &Telegram{Token: "t", HTTP: srv.Client(), BaseURL: srv.URL}
 	if _, err := tg.GetUpdates(context.Background(), 0); err == nil {
-		t.Fatal("expected classifyUpdate's error to propagate from GetUpdates")
+		t.Fatal("expected parseUpdate's error to propagate from GetUpdates")
 	}
 }
 
-// TestClassifyUpdateReturnsErrorOnMalformedJSON closes the gap on
-// classifyUpdate's own json.Unmarshal error branch, called directly rather
-// than through GetUpdates.
-func TestClassifyUpdateReturnsErrorOnMalformedJSON(t *testing.T) {
-	if _, err := classifyUpdate([]byte(`{not-json`)); err == nil {
+// TestParseUpdateReturnsErrorOnMalformedJSON closes the gap on parseUpdate's
+// own json.Unmarshal error branch, called directly rather than through
+// GetUpdates.
+func TestParseUpdateReturnsErrorOnMalformedJSON(t *testing.T) {
+	if _, err := parseUpdate([]byte(`{not-json`)); err == nil {
 		t.Fatal("expected an error for malformed update JSON")
 	}
 }

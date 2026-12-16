@@ -369,17 +369,25 @@ func mirroringAssertOpeningMessageReachesLateChannelOnly(t *testing.T, ctx conte
 }
 
 // mirroringAssertThreadedReplyRelaysAndAcksBoth: a threaded reply on channel
-// B → same conversation; relay to A (attributed), acks on both.
+// B → same conversation; relay to A (attributed), acks on both. An ADDRESSED
+// reply now (channel-output-only design D-i), migrated off the retired
+// POST /channel/inbound's threadId shape (design D-f) — correlationId and
+// conversationId resolve the same conversation threadId used to.
 func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Context, srv *httpapi.Server, convName string) {
 	t.Helper()
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "mc-b", "threadId": "222", "text": "and the disks?", "sender": "operator"}, "test-adapter-token")
+	var conv agentopsv1alpha1.Conversation
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &conv); err != nil {
+		t.Fatal(err)
+	}
+	rec := addressedReplyFromCtx(ctx, t, srv, addressedReplySpec{
+		Source: "mc-src", Channel: "mc-b", CorrelationID: conv.Spec.CorrelationID, ConversationID: string(conv.UID), Text: "and the disks?", Sender: "operator",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: the reply and its relay land once the "conv" queue's
-	// own task (taskInboundMessage) has run.
-	drainConvTasks(t)
+	// the reply and its relay land once the "in.signal" queue's own task
+	// (handleReplySignal) has run.
+	drainIngestTasksCtx(ctx, t)
 	var bound agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &bound)
 	n := len(bound.Spec.Inputs)

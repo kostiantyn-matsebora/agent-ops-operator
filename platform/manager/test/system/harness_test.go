@@ -271,6 +271,9 @@ func openHarnessEnv(cluster *Cluster, k *Kube, values *InstallValues, artifact s
 	}
 	// Conversations are read through /state, which both backends serve.
 	k.StateURL, k.StateToken = e.Manager.URL(), values.AdapterToken
+	// Close/delete through the manager's own cleanup now go over /command/*
+	// (channel-output-only), which the adapter token does not open.
+	k.CommandToken = values.CommandToken
 	if e.Console, err = cluster.Forward(Namespace, "svc/agentops-adapter-console", 8080); err != nil {
 		return nil, fmt.Errorf("forward console: %w", err)
 	}

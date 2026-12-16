@@ -266,3 +266,41 @@ func TestResourcePathsCoverBothAPIRoots(t *testing.T) {
 		t.Fatal("install kinds must be distinguishable from agentops.dev kinds")
 	}
 }
+
+// A delivery is confirmed by the op id its enqueue and its completion share,
+// not by landing on one edge: the adapter's report names a different edge
+// (adapter -> channel) from the conversation's enqueue (conversation ->
+// channel), so reading it off one edge left every output "unconfirmed".
+func TestEdgesConfirmADeliveryByOpID(t *testing.T) {
+	w := NewActivityWindow(NewManager("http://unused", "t"), 20)
+	conv := &NodeRef{Kind: "conversation", Name: "c"}
+	ch := &NodeRef{Kind: "channel", Name: "chat"}
+	adapter := &NodeRef{Kind: "channel-adapter", Name: "telegram"}
+	n := 0
+	add := func(kind, op string, from, to *NodeRef) {
+		n++
+		w.add(ActivityEvent{Cursor: fmt.Sprintf("%016d", n), TS: time.Now(), Kind: kind, From: from, To: to, OpID: op})
+	}
+	unconfirmed := func() bool {
+		for _, s := range w.Edges(time.Minute) {
+			if s.From.Kind == "conversation" && s.To.Kind == "channel" {
+				return s.Unconfirmed
+			}
+		}
+		t.Fatal("no conversation -> channel edge")
+		return false
+	}
+
+	add("channel.op.enqueued", "op-1", conv, ch)
+	if !unconfirmed() {
+		t.Fatal("an op with no completion is unconfirmed")
+	}
+	add("channel.op.completed", "op-1", adapter, ch)
+	if unconfirmed() {
+		t.Fatal("a completion with the op's id confirms it, though it crossed another edge")
+	}
+	add("channel.op.enqueued", "op-2", conv, ch)
+	if !unconfirmed() {
+		t.Fatal("a second op still awaiting its completion is unconfirmed")
+	}
+}

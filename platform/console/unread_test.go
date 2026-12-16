@@ -227,7 +227,7 @@ func TestMarkReadMarksTheSelection(t *testing.T) {
 		t.Fatalf("an unknown name must not fail the batch: %+v", out)
 	}
 	// a watermark that would not advance comes back skipped, not marked
-	f.skipReads["console-uid-a"] = true
+	f.skipReads["a"] = true
 	if _, out := postRead(t, h, `{"names":["a"]}`); out.Skipped != 1 {
 		t.Fatalf("a report that would not advance must be skipped: %+v", out)
 	}

@@ -386,8 +386,9 @@ func TestAddressingWorksWithSeveralServers(t *testing.T) {
 }
 
 // THE OBVIOUS WAY TO IMPLEMENT THIS WRONG. A reply inside a thread carries a
-// threadId, arrives on /channel/inbound, and never travels the signal path — so
-// it needs no prefix even where a bare general-surface message would be refused.
+// conversationId, arrives on /signal/inbound as an ADDRESSED reply (design
+// D-i), and bypasses the claim/admit/route machinery entirely — so it needs
+// no prefix even where a bare general-surface message would be refused.
 func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 	ctx := context.Background()
 	mkProfile(t, "prof-thread")
@@ -404,6 +405,9 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-thread"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-thread"}}
 	conv.Spec.PipelineRef = &agentopsv1alpha1.ObjectRef{Name: "thread-a"}
+	// an addressed reply (design D-i) needs a correlationId to reply
+	// against — real origination would have set one; this fixture must too.
+	conv.Spec.CorrelationID = "corr-thread-1"
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
@@ -413,15 +417,16 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-thread", "threadId": "7000", "text": "and the disks?"},
-		"test-adapter-token")
+	// An ADDRESSED reply now (design D-i), migrated off the retired
+	// POST /channel/inbound's threadId shape (design D-f) — the thread
+	// binding above is proved by conv.BoundTo("chan-thread") instead.
+	rec := addressedReply(t, srv, addressedReplySpec{
+		Source: "src-thread", Channel: "chan-thread", CorrelationID: conv.Spec.CorrelationID, ConversationID: string(conv.UID), Text: "and the disks?",
+	})
 	if rec.Code != 202 {
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: the reply lands once the "conv" queue's own task
-	// (taskInboundMessage) has run.
-	drainConvTasks(t)
+	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "thread-conv"}, &after); err != nil {
 		t.Fatal(err)

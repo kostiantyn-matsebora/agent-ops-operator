@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -275,53 +274,10 @@ func TestExecuteReportsAnUnknownOpKind(t *testing.T) {
 	}
 }
 
-// ---- handleUpdate: the real HTTP entry point --------------------------------
-//
-// Every other dispatch test calls a.dispatch directly. Nothing exercised the
-// HTTP handler itself — request body reading, JSON decoding and the status
-// codes the router actually sees.
-
-func TestHandleUpdateAcceptsAValidUpdate(t *testing.T) {
-	a, got := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
-	h := a.handler()
-	body := `{"update_id":1,"message":{"text":"go","chat":{"id":-100},"from":{"id":1},"is_topic_message":true,"message_thread_id":7}}`
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/updates", strings.NewReader(body)))
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204", rec.Code)
-	}
-	if len(*got) != 1 {
-		t.Fatal("a valid topic update must reach the manager as inbound")
-	}
-}
-
-func TestHandleUpdateRejectsMalformedJSON(t *testing.T) {
-	a, _ := testAdapter(t, nil)
-	h := a.handler()
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/updates", strings.NewReader("not json")))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-}
-
-// errReader always fails, to drive handleUpdate's io.ReadAll error branch —
-// the router is a dumb pipe, so a truncated or broken body must answer 400
-// rather than panic.
-type errReader struct{}
-
-func (errReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
-
-func TestHandleUpdateRejectsAnUnreadableBody(t *testing.T) {
-	a, _ := testAdapter(t, nil)
-	h := a.handler()
-	req := httptest.NewRequest(http.MethodPost, "/updates", io.NopCloser(errReader{}))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
-}
+// There is no handleUpdate test here any more (design D-h,
+// channel-output-only): this adapter has no /updates route left to drive —
+// every update goes to signals/telegram now, and testAdapter above fails
+// outright if anything reaches /channel/inbound instead.
 
 // ---- menu.displayName -------------------------------------------------------
 //

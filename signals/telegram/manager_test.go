@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -98,6 +99,118 @@ func TestSourcesSurfacesTheServersErrorStatus(t *testing.T) {
 	m := NewManager(srv.URL, "tok")
 	if _, err := m.Sources(context.Background(), "telegram"); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("err = %v, want it to name the 403 status", err)
+	}
+}
+
+// ---- the reply lane's own manager-client pieces ----------------------------
+
+// LookupThread's success path: the path/query it builds and the two fields
+// it decodes, nothing else.
+func TestLookupThreadBuildsTheRequestAndDecodesTheIDs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/signal/threads" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		if got := r.URL.Query().Get("channel"); got != "telegram-ops" {
+			t.Fatalf("channel query = %q", got)
+		}
+		if got := r.URL.Query().Get("threadId"); got != "42" {
+			t.Fatalf("threadId query = %q", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ThreadResult{ConversationID: "conv-1", CorrelationID: "corr-1"})
+	}))
+	defer srv.Close()
+
+	m := NewManager(srv.URL, "tok")
+	out, err := m.LookupThread(context.Background(), "telegram-ops", "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.ConversationID != "conv-1" || out.CorrelationID != "corr-1" {
+		t.Fatalf("out = %+v", out)
+	}
+}
+
+// LookupThread's two negative answers, both collapsed to errThreadUnknown —
+// the contract is deliberate that neither tells an adapter apart from the
+// other.
+func TestLookupThreadCollapsesNotFoundAndConflict(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusConflict} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"error":"nope"}`))
+		}))
+		m := NewManager(srv.URL, "tok")
+		_, err := m.LookupThread(context.Background(), "c", "1")
+		srv.Close()
+		if !errors.Is(err, errThreadUnknown) {
+			t.Fatalf("status %d: err = %v, want errThreadUnknown", status, err)
+		}
+	}
+}
+
+// A genuine transport failure is a real error, not errThreadUnknown.
+func TestLookupThreadSurfacesATransportError(t *testing.T) {
+	m := NewManager("http://127.0.0.1:1", "tok")
+	_, err := m.LookupThread(context.Background(), "c", "1")
+	if err == nil || errors.Is(err, errThreadUnknown) {
+		t.Fatalf("err = %v, want a transport error distinct from errThreadUnknown", err)
+	}
+}
+
+// The version gate: unseen and seen-but-old both read as not ready, and the
+// header only ever moves forward — a response with no header at all leaves
+// a prior good reading untouched.
+func TestReadyForRepliesTracksTheContractHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v := r.URL.Query().Get("v"); v != "" {
+			w.Header().Set(SignalContractHeader, v)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	m := NewManager(srv.URL, "tok")
+
+	if m.ReadyForReplies() {
+		t.Fatal("a manager never spoken to must not be ready for replies")
+	}
+	if err := m.do(context.Background(), "GET", "/x?v=2.6.0", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m.ReadyForReplies() {
+		t.Fatal("a contract older than 2.7.0 must not be ready for replies")
+	}
+	if err := m.do(context.Background(), "GET", "/x?v=2.7.0", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !m.ReadyForReplies() {
+		t.Fatal("a contract at exactly 2.7.0 must be ready for replies")
+	}
+	if err := m.do(context.Background(), "GET", "/x", nil, nil); err != nil { // no header this time
+		t.Fatal(err)
+	}
+	if !m.ReadyForReplies() {
+		t.Fatal("a response with no header must not erase a prior good reading")
+	}
+}
+
+func TestVersionAtLeast(t *testing.T) {
+	cases := []struct {
+		have, want string
+		want2      bool
+	}{
+		{"", "2.7.0", false},
+		{"2.7.0", "2.7.0", true},
+		{"2.7.1", "2.7.0", true},
+		{"2.6.9", "2.7.0", false},
+		{"3.0.0", "2.7.0", true},
+		{"2.7", "2.7.0", true},
+	}
+	for _, c := range cases {
+		if got := versionAtLeast(c.have, c.want); got != c.want2 {
+			t.Errorf("versionAtLeast(%q, %q) = %v, want %v", c.have, c.want, got, c.want2)
+		}
 	}
 }
 

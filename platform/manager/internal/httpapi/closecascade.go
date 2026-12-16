@@ -15,19 +15,19 @@
 //
 // Deliberately not every close-shaped entry point: a plain chat `/close`
 // (and the console's bulk close, already established as N individual chat
-// closes) is discovered only by PARSING the inbound message's text, inside
-// chat.Router.HandleMessage — which runs already INSIDE a single "conv"
-// task (taskInboundMessage) that has no commandbus.Bus of its own to reach
+// closes) is discovered only by PARSING a reply's text, inside
+// chat.Router.HandleAddressedReply — which runs already INSIDE the
+// "in.signal" consumer's addressed-reply branch (handleReplySignal,
+// replysignal.go) that has no commandbus.Bus of its own to reach
 // (chat.Router holds no Bus field, and giving it one would be the one
 // place this package's own dependency direction — httpapi/controller
 // depend into chat, never the reverse — would have to bend). Decomposing
 // it further would mean either chat importing commandbus directly, or
-// httpapi re-parsing command text ahead of HandleMessage, which
-// taskInboundMessage's own doc comment already argues against (forking one
-// piece of logic into two places that must then be kept in step). Left as
-// the documented simplification it already was: a /close command still
-// cascades correctly, wholesale, inside the one task HandleMessage runs in
-// — see accept.go's own package doc.
+// httpapi re-parsing command text ahead of HandleAddressedReply, which
+// would fork one piece of logic into two places that must then be kept in
+// step. Left as the documented simplification it already was: a /close
+// reply still cascades correctly, wholesale, inside the one task
+// handleReplySignal runs in — see accept.go's own package doc.
 package httpapi
 
 import (

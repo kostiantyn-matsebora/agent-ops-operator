@@ -658,6 +658,11 @@ func main() {
 		// own, read from the kubelet-projected env only, never a Secret the
 		// manager itself reads.
 		StateReadToken: os.Getenv("STATE_READ_TOKEN"),
+		// /command/*'s own fourth credential (conversation-commands design
+		// D-a) — the console (and any other operator application) holds it,
+		// read from the kubelet-projected env only, never a Secret the
+		// manager itself reads.
+		CommandToken: os.Getenv("COMMAND_TOKEN"),
 		// durable-chat-ops-broker: the SAME identity the reconciler's claims
 		// carry, so a replica that is not the current Lease holder rejects a
 		// channel-ops poll (503) instead of answering from an OpQueue the
@@ -667,6 +672,11 @@ func main() {
 		// and HandleConvTask below is the "conv" queue's own consumer.Pool
 		// Handler.
 		Bus: bus,
+		// channel-output-only design D-f: the retired /channel/* routes and
+		// wire contract 3 are served for one manager release, then refused.
+		// Off by default (grace active) — an operator flips it once that
+		// release has passed.
+		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
 	exitOnSetupError("http api", mgr.Add(api))
 

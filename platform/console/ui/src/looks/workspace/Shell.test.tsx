@@ -13,7 +13,7 @@ import { Shell } from './Shell'
 
 const SESSION: Session = {
   authenticated: true, configured: true, identity: 'dana@example.com', identitySource: 'forward-auth',
-  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canOriginate: true, metrics: false,
+  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canCommand: true, canOriginate: true, metrics: false,
 }
 let session: { data?: Session; isLoading: boolean } = { data: SESSION, isLoading: false }
 let inFlight = 0
@@ -173,6 +173,14 @@ describe('the navigation panel', () => {
     expect(within(nav).getByTestId(testid.scope('Open'))).toHaveTextContent('7')
     expect(within(nav).getByTestId(testid.scope('k8s-observe'))).toHaveTextContent('3')
     expect(within(nav).getByTestId(testid.scope('Closed'))).toHaveTextContent('4')
+  })
+
+  it('lists the conversations ahead of the configuration', () => {
+    mount()
+    const nav = screen.getByTestId(TESTID.appNav)
+    const conversations = within(nav).getByText('Conversations')
+    const configuration = within(nav).getByText('Configuration')
+    expect(conversations.compareDocumentPosition(configuration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('folds to icons and keeps every count as a badge, and the fold is remembered', async () => {

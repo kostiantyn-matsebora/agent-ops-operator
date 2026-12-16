@@ -13,7 +13,7 @@ export const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 
 export const SESSION = {
   authenticated: true, configured: true, identity: 'e2e@example.com', identitySource: 'forward-auth',
-  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canOriginate: true, metrics: false,
+  authMode: 'token', externalAuthenticator: '', writeEnabled: true, canWrite: true, canCommand: true, canOriginate: true, metrics: false,
 }
 
 export const base = { runCount: 1, queued: 0, joined: true, errored: false, unread: false, ageSeconds: 0, deleting: false }

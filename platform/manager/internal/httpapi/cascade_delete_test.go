@@ -40,8 +40,9 @@ func conversationExists(t *testing.T, c client.Client, name string) bool {
 }
 
 // routerFor wires a bare chat.Router over c, the one dependency
-// deleteCascadeRequests needs (Router.Descendants) that cascade_delete_test.go
-// used not to need back when the cascade walked the tree itself.
+// deleteCascadeRequestsForActor needs (Router.Descendants) that
+// cascade_delete_test.go used not to need back when the cascade walked the
+// tree itself.
 func routerFor(t *testing.T, c client.WithWatch, ns string) *chat.Router {
 	t.Helper()
 	store := testConversations(t, c, ns)
@@ -96,7 +97,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
 
-	reqs, err := s.deleteCascadeRequests(context.Background(), "root")
+	reqs, err := s.deleteCascadeRequestsForActor(context.Background(), "root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +167,7 @@ func TestDeleteCascadeRequestsReportsADescendantsFailure(t *testing.T) {
 	}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
-	if _, err := s.deleteCascadeRequests(context.Background(), "root"); !errors.Is(err, boom) {
+	if _, err := s.deleteCascadeRequestsForActor(context.Background(), "root", ""); !errors.Is(err, boom) {
 		t.Fatalf("a list failure must surface, got %v", err)
 	}
 }
@@ -180,7 +181,7 @@ func TestDeleteCommandIDDiffersAcrossTwoLivesOfOneName(t *testing.T) {
 		c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(conv).Build()
 		s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 			Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
-		reqs, err := s.deleteCascadeRequests(context.Background(), "root")
+		reqs, err := s.deleteCascadeRequestsForActor(context.Background(), "root", "")
 		if err != nil || len(reqs) != 1 {
 			t.Fatalf("requests: %v %v", reqs, err)
 		}

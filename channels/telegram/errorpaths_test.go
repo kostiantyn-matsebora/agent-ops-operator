@@ -11,10 +11,10 @@ import (
 	"time"
 )
 
-// Both handlers below log a wrapped error (via sanitizeLog) when the
-// manager call fails -- an already-existing gap this session's mechanical
+// The handler below logs a wrapped error (via sanitizeLog) when the manager
+// call fails -- an already-existing gap this session's mechanical
 // %v -> %s, sanitizeLog(err) edit made "new" without a test ever having
-// reached it. Neither call must panic or hide the failure.
+// reached it. The call must not panic or hide the failure.
 
 func failingManager(t *testing.T) *Manager {
 	t.Helper()
@@ -23,18 +23,6 @@ func failingManager(t *testing.T) *Manager {
 	}))
 	t.Cleanup(srv.Close)
 	return NewManager(srv.URL, "tok")
-}
-
-func TestDispatchLogsAndSwallowsAFailedInbound(t *testing.T) {
-	a := &adapter{
-		mgr:      failingManager(t),
-		channels: map[string]servedChannel{"telegram-ops": {cfg: channelConfig{ChatID: "-1001"}}},
-		reported: map[string]string{},
-	}
-	// Must not panic even though the manager call fails -- dispatch has no
-	// response to check, only that a bad Inbound never brings the handler down.
-	a.dispatch(context.Background(), mustUpdate(t,
-		`{"update_id":1,"message":{"text":"go","chat":{"id":-1001},"from":{"id":42},"is_topic_message":true,"message_thread_id":7}}`))
 }
 
 func TestOffsetPutReturnsBadGatewayOnAFailedWrite(t *testing.T) {

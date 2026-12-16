@@ -45,4 +45,6 @@ export const DEFAULT_EVENT_NODE_KINDS: Record<string, string> = {
   toolset: 'mcptoolsets',
   'mcp-config': 'mcpconfigs',
   conversation: 'conversations',
+  coordinator: 'coordinators',
+  capability: 'agentcapabilities',
 }

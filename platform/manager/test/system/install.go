@@ -18,9 +18,19 @@ type InstallValues struct {
 	Tier              string
 	AdapterToken      string
 	ControlPlaneToken string
-	UIToken           string
-	BotToken          string
-	ChatID            string
+	// CommandToken guards /command/* (channel-output-only, conversation-
+	// commands design D-a) — the FOURTH credential, distinct from
+	// AdapterToken, ControlPlaneToken and the state-read token: a caller
+	// holding any of the other three reaches nothing on /command/*.
+	CommandToken string
+	// StateReadToken (chart's stateReadAuth.token) opens GET /state/* only —
+	// pinned explicitly here (rather than left to the chart's own generated
+	// fallback) solely so 10.3's credential matrix has a known value to show
+	// commandAuth refuses, beside AdapterToken and ControlPlaneToken.
+	StateReadToken string
+	UIToken        string
+	BotToken       string
+	ChatID         string
 	// Runtime is the AgentRuntime the stub answers to.
 	Runtime string
 	// Housekeeping renders the housekeeping CronJob (11.2: off everywhere
@@ -44,6 +54,8 @@ func DefaultValues(tier string) *InstallValues {
 		Tier:              tier,
 		AdapterToken:      "e2e-adapter-token-not-a-secret",
 		ControlPlaneToken: "e2e-control-plane-token-not-a-secret",
+		CommandToken:      "e2e-command-token-not-a-secret",
+		StateReadToken:    "e2e-state-read-token-not-a-secret",
 		UIToken:           "e2e-ui-token-not-a-secret",
 		BotToken:          "1234567890:e2e-fake-bot-token",
 		ChatID:            "-1001234567890",
@@ -78,6 +90,10 @@ adapterAuth:
   token: %[1]q
 controlPlaneAuth:
   token: %[8]q
+commandAuth:
+  token: %[10]q
+stateReadAuth:
+  token: %[11]q
 global:
   agentops:
     runtimeDefaults:
@@ -164,7 +180,7 @@ housekeeping:
   image:
     repository: agentops-housekeeping
     tag: e2e
-`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ChatID, v.BotToken, k8sMCP, v.ControlPlaneToken, v.Housekeeping)
+`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ChatID, v.BotToken, k8sMCP, v.ControlPlaneToken, v.Housekeeping, v.CommandToken, v.StateReadToken)
 }
 
 // Install applies the CRDs, deploys the fake Bot API, and installs the chart

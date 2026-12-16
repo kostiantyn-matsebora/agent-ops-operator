@@ -12,6 +12,11 @@ import type { ConversationSummary } from '../../../../api/types'
 export interface RowMenuProps {
   row: ConversationSummary
   canWrite: boolean
+  /** Close/reopen/delete and the read marks now run over the command
+   * credential (channel-output-only task 6.4) — absent, every one of them
+   * is OMITTED rather than offered to fail. Exit runtime is unaffected: it
+   * is a typed `/exit` chat command, never a /command/* call. */
+  canCommand: boolean
   /** A per-person watermark exists to rewind — absent under a shared token (design D-E). */
   hasReader: boolean
   onMarkRead: () => void
@@ -41,7 +46,7 @@ function renderToggle(title: string, open: boolean, onToggle: () => void) {
 }
 
 export function RowMenu(props: Readonly<RowMenuProps>) {
-  const { row, canWrite, hasReader } = props
+  const { row, canWrite, canCommand, hasReader } = props
   const [open, setOpen] = useState(false)
   const title = row.title || row.name
   const isMember = Boolean(row.causedBy)
@@ -65,9 +70,9 @@ export function RowMenu(props: Readonly<RowMenuProps>) {
       ]
     : [
         isUnread ? (
-          <DropdownItem key="mark-read" onClick={act(props.onMarkRead)}>Mark read</DropdownItem>
+          canCommand && <DropdownItem key="mark-read" onClick={act(props.onMarkRead)}>Mark read</DropdownItem>
         ) : (
-          hasReader && (
+          hasReader && canCommand && (
             <DropdownItem key="mark-unread" onClick={act(props.onMarkUnread)}>Mark unread</DropdownItem>
           )
         ),
@@ -81,13 +86,15 @@ export function RowMenu(props: Readonly<RowMenuProps>) {
         !isClosed && canWrite && (
           <DropdownItem key="exit" onClick={act(props.onExitRuntime)}>Exit runtime</DropdownItem>
         ),
-        !isClosed && canWrite && (
+        // Close/reopen/delete also need the command credential — absent, they
+        // are omitted rather than left to fail at click time (task 6.4).
+        !isClosed && canWrite && canCommand && (
           <DropdownItem key="close" isDanger onClick={act(props.onClose)}>Close</DropdownItem>
         ),
-        isClosed && canWrite && (
+        isClosed && canWrite && canCommand && (
           <DropdownItem key="reopen" onClick={act(props.onReopen)}>Reopen</DropdownItem>
         ),
-        isClosed && canWrite && (
+        isClosed && canWrite && canCommand && (
           <DropdownItem key="delete" isDanger onClick={act(props.onDelete)}>Delete</DropdownItem>
         ),
       ].filter((it): it is React.JSX.Element => Boolean(it))

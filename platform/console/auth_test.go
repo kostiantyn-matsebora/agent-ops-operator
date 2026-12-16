@@ -31,6 +31,7 @@ func authAPI(t *testing.T, staticToken string, authEnabled bool, external string
 		Cache: cache, Transcripts: tr, Adapter: adapter,
 		Activity: NewActivityWindow(adapter.mgr, 500),
 		Manager:  adapter.mgr,
+		Originator: NewOriginator(f.server.URL, "signal-token", "console"),
 		Config: &Config{
 			Namespace: "agent-ops", AdapterName: "console", UIToken: staticToken,
 			WriteEnabled: true, SignalSourceName: "console",
@@ -44,7 +45,7 @@ func authAPI(t *testing.T, staticToken string, authEnabled bool, external string
 // has somewhere to go.
 func joinedConversation(name string) *Object {
 	return obj("conversations", name, "1",
-		`{"profileRef":{"name":"ops"},"channelRefs":[{"name":"console"}]}`,
+		`{"profileRef":{"name":"ops"},"channelRefs":[{"name":"console"}],"correlationId":"corr-`+name+`"}`,
 		`{"threads":[{"channel":"console","threadId":"console-uid-`+name+`"}]}`)
 }
 

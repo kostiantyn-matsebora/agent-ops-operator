@@ -60,40 +60,25 @@ func getConv(t *testing.T, name string) *agentopsv1alpha1.Conversation {
 	return &got
 }
 
-// A surface may act only on a conversation it is bound to, and the refusal has
-// to name the binding — "forbidden" alone sends nobody anywhere.
-func TestVerbsRefuseASurfaceWithNoBinding(t *testing.T) {
-	srv := apiServer()
-	mkChannel(t, "verb-ch-a", "tg")
-	mkChannel(t, "verb-ch-b", "tg")
-	mkVerbConv(t, "verb-unbound", []string{"verb-ch-a"}, agentopsv1alpha1.ConversationClosed)
-
-	for _, verb := range []string{"reopen", "delete"} {
-		rec := adapterReq(srv, "POST", "/channel/conversations/verb-unbound/"+verb,
-			map[string]string{"channel": "verb-ch-b"}, "test-adapter-token")
-		if rec.Code != 403 {
-			t.Fatalf("%s from an unbound surface must be refused, got %d: %s", verb, rec.Code, rec.Body.String())
-		}
-		if body := rec.Body.String(); !strings.Contains(body, "not bound") {
-			t.Errorf("%s refusal must name the binding: %s", verb, body)
-		}
-	}
-	// and the conversation is untouched by the refusal
-	if getConv(t, "verb-unbound").Status.Phase != agentopsv1alpha1.ConversationClosed {
-		t.Error("a refused verb must change nothing")
-	}
-}
+// TestVerbsRefuseASurfaceWithNoBinding and TestVerbsRequireAdapterAuth
+// (the /channel/* binding-model's own auth story) are REMOVED along with
+// the routes themselves (channel-output-only design D-f): the command
+// surface's reach is the CommandToken credential alone, with no channel or
+// binding concept at all (conversation-commands design D-a/D-b) — there is
+// no equivalent "unbound surface" or "adapter auth" case left to prove
+// here. TestCommandTokenOpensNothingElse and the cross-credential cases in
+// platform/manager/internal/httpapi/command_test.go cover the command
+// surface's own auth model.
 
 // Delete refuses a live conversation rather than closing it first: a
 // close-then-delete verb would do the irreversible thing to a conversation that
 // was still working, behind a confirmation that named only the delete.
 func TestDeleteRefusesAConversationThatIsNotClosed(t *testing.T) {
 	srv := apiServer()
-	mkChannel(t, "verb-ch-live", "tg")
-	mkVerbConv(t, "verb-live", []string{"verb-ch-live"}, agentopsv1alpha1.ConversationIdle)
+	mkVerbConv(t, "verb-live", nil, agentopsv1alpha1.ConversationIdle)
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-live/delete",
-		map[string]string{"channel": "verb-ch-live"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-live/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 409 {
 		t.Fatalf("delete of a live conversation must be refused, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -103,27 +88,6 @@ func TestDeleteRefusesAConversationThatIsNotClosed(t *testing.T) {
 	// NOT closed as a side effect — the point of refusing
 	if got := getConv(t, "verb-live"); got.Status.Phase != agentopsv1alpha1.ConversationIdle {
 		t.Fatalf("a refused delete must not close it, phase=%q", got.Status.Phase)
-	}
-}
-
-// An unauthenticated or wrongly-scoped caller reaches neither verb.
-func TestVerbsRequireAdapterAuth(t *testing.T) {
-	srv := apiServer()
-	mkChannel(t, "verb-ch-auth", "tg")
-	mkVerbConv(t, "verb-auth", []string{"verb-ch-auth"}, agentopsv1alpha1.ConversationClosed)
-
-	for _, verb := range []string{"reopen", "delete"} {
-		if rec := adapterReq(srv, "POST", "/channel/conversations/verb-auth/"+verb,
-			map[string]string{"channel": "verb-ch-auth"}, ""); rec.Code != 401 {
-			t.Fatalf("%s without a token: %d", verb, rec.Code)
-		}
-		if rec := adapterReq(srv, "POST", "/channel/conversations/verb-auth/"+verb,
-			map[string]string{"channel": "verb-ch-auth"}, "wrong"); rec.Code != 401 {
-			t.Fatalf("%s with a bad token: %d", verb, rec.Code)
-		}
-	}
-	if getConv(t, "verb-auth").Status.Phase != agentopsv1alpha1.ConversationClosed {
-		t.Error("an unauthenticated verb must change nothing")
 	}
 }
 
@@ -138,8 +102,8 @@ func TestReopenRestoresIdleAndLeavesWiringExactlyAsItWas(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-reopen/reopen",
-		map[string]string{"channel": "verb-ch-ok"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-reopen/reopen",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("reopen: %d %s", rec.Code, rec.Body.String())
 	}
@@ -185,8 +149,8 @@ func TestReopenFailsNamingAMissingProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-gone/reopen",
-		map[string]string{"channel": "verb-ch-gone"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-gone/reopen",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("reopen accept must still succeed synchronously, got %d %s", rec.Code, rec.Body.String())
 	}
@@ -219,8 +183,8 @@ func TestDeleteReclaimsAClosedConversation(t *testing.T) {
 	mkChannel(t, "verb-ch-del", "tg")
 	mkVerbConv(t, "verb-del", []string{"verb-ch-del"}, agentopsv1alpha1.ConversationClosed)
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/verb-del/delete",
-		map[string]string{"channel": "verb-ch-del"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/verb-del/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("delete of a closed conversation: %d %s", rec.Code, rec.Body.String())
 	}
@@ -277,8 +241,8 @@ func TestDeleteCascadesToDescendantsAtAnyDepth(t *testing.T) {
 	memberB := mkCascadeConv(t, "cascade-member-b", string(root.UID))
 	mkCascadeConv(t, "cascade-grandchild", string(memberB.UID))
 
-	rec := adapterReq(srv, "POST", "/channel/conversations/cascade-root/delete",
-		map[string]string{"channel": "verb-ch-cascade"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/command/conversations/cascade-root/delete",
+		map[string]any{"actor": "test-actor"}, testCommandToken)
 	if rec.Code != 202 {
 		t.Fatalf("delete of the root: %d %s", rec.Code, rec.Body.String())
 	}

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -38,36 +39,59 @@ func mkChannel(t *testing.T, name, typ string) {
 	}
 }
 
+// adapterHTTPReq is adapterReqCtx/rawAdapterReqCtx's argument bundle (revive's
+// argument-limit), the method/path/body/token a call needs beside its context
+// and server.
+type adapterHTTPReq struct {
+	Method string
+	Path   string
+	Body   any
+	Token  string
+}
+
 // adapterReq is one HTTP call as an adapter makes it. A GET /channel/ops that
 // returns an op is followed by its acknowledgement, so the suite's many "take the
 // next op, then report it" flows keep reading as a claim: the adapter's two
 // steps (design D-17). rawAdapterReq is the call alone, for a test about what a
 // read does by itself.
 func adapterReq(srv *httpapi.Server, method, path string, body any, token string) *httptest.ResponseRecorder {
-	rec := rawAdapterReq(srv, method, path, body, token)
-	if method == "GET" && strings.HasPrefix(path, "/channel/ops?") && rec.Code == 200 {
+	return adapterReqCtx(context.Background(), srv, adapterHTTPReq{Method: method, Path: path, Body: body, Token: token})
+}
+
+// adapterReqCtx is adapterReq, over a caller-supplied context — for the rare
+// test helper that already holds one (contextcheck), rather than every one
+// of adapterReq's many callers threading a context they have no use for.
+func adapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq) *httptest.ResponseRecorder {
+	rec := rawAdapterReqCtx(ctx, srv, req)
+	if req.Method == http.MethodGet && strings.HasPrefix(req.Path, "/channel/ops?") && rec.Code == 200 {
 		var op struct {
 			ID string `json:"id"`
 		}
 		adapter := ""
-		if u, err := url.Parse(path); err == nil {
+		if u, err := url.Parse(req.Path); err == nil {
 			adapter = u.Query().Get("adapter")
 		}
 		if json.Unmarshal(rec.Body.Bytes(), &op) == nil && op.ID != "" && adapter != "" {
-			rawAdapterReq(srv, "POST", "/channel/ops/"+url.PathEscape(op.ID)+"/ack?adapter="+url.QueryEscape(adapter), nil, token)
+			rawAdapterReqCtx(ctx, srv, adapterHTTPReq{
+				Method: http.MethodPost, Path: "/channel/ops/" + url.PathEscape(op.ID) + "/ack?adapter=" + url.QueryEscape(adapter), Token: req.Token,
+			})
 		}
 	}
 	return rec
 }
 
 func rawAdapterReq(srv *httpapi.Server, method, path string, body any, token string) *httptest.ResponseRecorder {
+	return rawAdapterReqCtx(context.Background(), srv, adapterHTTPReq{Method: method, Path: path, Body: body, Token: token})
+}
+
+func rawAdapterReqCtx(ctx context.Context, srv *httpapi.Server, req adapterHTTPReq) *httptest.ResponseRecorder {
 	var buf bytes.Buffer
-	if body != nil {
-		_ = json.NewEncoder(&buf).Encode(body)
+	if req.Body != nil {
+		_ = json.NewEncoder(&buf).Encode(req.Body)
 	}
-	req := httptest.NewRequest(method, path, &buf)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	httpReq := httptest.NewRequestWithContext(ctx, req.Method, req.Path, &buf)
+	if req.Token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+req.Token)
 	}
 	rec := httptest.NewRecorder()
 	// A signal posted is only ACCEPTED (202) by the endpoint now
@@ -77,13 +101,13 @@ func rawAdapterReq(srv *httpapi.Server, method, path string, body any, token str
 	// both, once a test calls it — this just records the "before" snapshot
 	// for it to use, exactly as it always recorded one for consumeNewSignals
 	// directly, before storage moved behind a queue.
-	publishing := method == "POST" && path == "/signal/inbound"
+	publishing := req.Method == http.MethodPost && req.Path == "/signal/inbound"
 	var before map[string]bool
 	if publishing {
 		lastServer = srv
-		before = signalNames()
+		before = signalNames(ctx)
 	}
-	srv.Handler().ServeHTTP(rec, req)
+	srv.Handler().ServeHTTP(rec, httpReq)
 	if publishing && rec.Code == 202 {
 		pendingSignalRouteBefore = before
 	}
@@ -277,16 +301,23 @@ func assertDuplicateDoneKeepsThread(t *testing.T, srv *httpapi.Server, opID stri
 	}
 }
 
+// A reply now travels addressed, as a chat signal carrying conversationId
+// (channel-output-only design D-i) rather than through the retired
+// /channel/inbound — ported from this test's own former POST to that route
+// (taskInboundMessage, removed with it): the queueing and the busy ack are
+// otherwise unchanged.
 func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	ctx := context.Background()
 	mkProfile(t, "prof-reply")
 	mkChannel(t, "chan-reply", "tg-reply")
+	mkChatSource(t, "src-reply", "chan-reply")
 	srv := apiServer()
 
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = "reply-1", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-reply"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-reply"}}
+	conv.Spec.CorrelationID = "corr-reply-1"
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
@@ -297,15 +328,21 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := adapterReq(srv, "POST", "/channel/inbound",
-		map[string]any{"channel": "chan-reply", "threadId": "4242", "text": "also check the disks"}, "test-adapter-token")
+	rec := adapterReq(srv, "POST", "/signal/inbound", map[string]any{
+		"source": "src-reply",
+		"signals": []map[string]any{{
+			"initiationId": "corr-reply-1", "conversationId": string(conv.UID), "kind": "chat",
+			"payload": "also check the disks", "signalId": "reply-1-msg",
+			"labels": map[string]string{"agentops.dev/channel": "chan-reply"},
+		}},
+	}, "test-adapter-token")
 	if rec.Code != 202 {
-		t.Fatalf("threaded inbound: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
-	// async-command-bus: /channel/inbound only ACCEPTS synchronously now; the
-	// replay of HandleMessage (the reply input, the busy ack) runs inside the
-	// "conv" queue's own task (taskInboundMessage).
-	drainConvTasks(t)
+	// async-signal-ingest: /signal/inbound only ACCEPTS synchronously now;
+	// the append (the reply input, the busy ack) runs inside the
+	// "in.signal" queue's own consumer (handleReplySignal, replysignal.go).
+	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
 	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
@@ -313,7 +350,7 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	}
 
 	// busy ack queued for the adapter, addressed to the thread
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=3&wait=0", nil, "test-adapter-token")
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-reply&contract=4&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("busy ack op expected: %d", rec.Code)
 	}

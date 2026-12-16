@@ -311,6 +311,7 @@ var eventNodeKinds = map[string]string{
 	"mcp-config":      "mcpconfigs",
 	"conversation":    "conversations",
 	"coordinator":     "coordinators",
+	"capability":      "agentcapabilities",
 }
 
 // applyTraffic attaches windowed edge stats to the graph, serves them raw for
@@ -409,13 +410,13 @@ func (a *API) wiringPairs(from, to NodeRef) [][2]string {
 	// the other. Credit its pipeline: that is the wiring the movement
 	// travelled, and the conversation view shows the per-conversation detail.
 	if fromOK && to.Kind == "conversation" {
-		if p := a.pipelineOfConversation(to.Name); p != "" {
-			out = append(out, [2]string{fromID, nodeID("pipelines", p)})
+		if route := a.routeNodeOfConversation(to.Name); route != "" {
+			out = append(out, [2]string{fromID, route})
 		}
 	}
 	if toOK && from.Kind == "conversation" {
-		if p := a.pipelineOfConversation(from.Name); p != "" {
-			out = append(out, [2]string{nodeID("pipelines", p), toID})
+		if route := a.routeNodeOfConversation(from.Name); route != "" {
+			out = append(out, [2]string{route, toID})
 		}
 	}
 	return out
@@ -438,6 +439,89 @@ func (a *API) pipelineOfConversation(name string) string {
 		return ""
 	}
 	return AttributePipeline(conv, a.cache.List("pipelines"))
+}
+
+// routeNodeOfConversation names the drawn node a conversation's traffic is
+// credited to: its Pipeline, else the Coordinator that opened it, else — for
+// a member a Coordinator invoked — the capability (or nested Coordinator) the
+// invocation named. "" when it can be attributed to none, never a guess.
+func (a *API) routeNodeOfConversation(name string) string {
+	conv := a.cache.Get("conversations", name)
+	if conv == nil {
+		return ""
+	}
+	return routeNode(conv, a.cache.List("pipelines"), a.cache.List("coordinators"), a.cache.List("conversations"))
+}
+
+func routeNode(conv *Object, pipelines, coordinators, conversations []*Object) string {
+	if p := AttributePipeline(conv, pipelines); p != "" {
+		return nodeID("pipelines", p)
+	}
+	if co := AttributeCoordinator(conv, coordinators); co != "" {
+		return nodeID("coordinators", co)
+	}
+	return memberTargetNode(conv, coordinators, conversations)
+}
+
+// memberTargetNode resolves a member conversation to the agents[] entry that
+// invoked it: the parent's Coordinator names the entry, and the entry names
+// the AgentCapability (or nested Coordinator) it runs. A member invoked by a
+// member reads the nearer parent's own coordinatorRef, which createMember sets
+// only when the entry nested a Coordinator — exactly the one that holds the
+// next entries.
+func memberTargetNode(conv *Object, coordinators, conversations []*Object) string {
+	causedBy := conversationView(conv).Spec.CausedBy
+	if causedBy == nil || causedBy.Parent == "" || causedBy.Entry == "" {
+		return ""
+	}
+	parent := conversationByUID(conversations, causedBy.Parent)
+	if parent == nil {
+		return ""
+	}
+	coName := AttributeCoordinator(parent, coordinators)
+	if coName == "" {
+		return ""
+	}
+	co := coordinatorByName(coordinators, coName)
+	if co == nil {
+		return ""
+	}
+	for _, entry := range decodeSpec[coordinatorSpec](co.Spec).Agents {
+		if entry.Name == causedBy.Entry {
+			return agentEntryTargetNode(entry)
+		}
+	}
+	return ""
+}
+
+func conversationByUID(conversations []*Object, uid string) *Object {
+	for _, o := range conversations {
+		if o.Metadata.UID == uid {
+			return o
+		}
+	}
+	return nil
+}
+
+func coordinatorByName(coordinators []*Object, name string) *Object {
+	for _, co := range coordinators {
+		if co.Metadata.Name == name {
+			return co
+		}
+	}
+	return nil
+}
+
+// agentEntryTargetNode resolves one Coordinator agents[] entry to the node it
+// targets on the graph — a capability or a nested coordinator.
+func agentEntryTargetNode(entry coordinatorAgentEntry) string {
+	switch {
+	case entry.CapabilityRef != nil && entry.CapabilityRef.Name != "":
+		return nodeID("agentcapabilities", entry.CapabilityRef.Name)
+	case entry.CoordinatorRef != nil && entry.CoordinatorRef.Name != "":
+		return nodeID("coordinators", entry.CoordinatorRef.Name)
+	}
+	return ""
 }
 
 func nodeID(kind, name string) string { return kind + "/" + name }
@@ -677,12 +761,19 @@ func BuildTopology(c *Cache) Topology {
 	// guess.
 	pipelines := c.List("pipelines")
 	coordinators := c.List("coordinators")
-	for _, conv := range c.List("conversations") {
+	convs := c.List("conversations")
+	for _, conv := range convs {
 		if p := AttributePipeline(conv, pipelines); p != "" {
 			edges = append(edges, Edge{From: nodeID("pipelines", p), To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
 		}
 		if co := AttributeCoordinator(conv, coordinators); co != "" {
 			edges = append(edges, Edge{From: nodeID("coordinators", co), To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
+		}
+		// A member the Coordinator invoked was opened by the capability its
+		// entry names, which is what carries the member's run, model and tool
+		// activity onto that capability's own edges.
+		if node := memberTargetNode(conv, coordinators, convs); node != "" {
+			edges = append(edges, Edge{From: node, To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
 		}
 	}
 
