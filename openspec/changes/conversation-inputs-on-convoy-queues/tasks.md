@@ -1,8 +1,8 @@
 ## 1. Measure and spike before any code
 
-- [ ] 1.1 Measure the share of runs carrying more than one input, from `runs[].inputs` in the run history of the live install, and record the verdict in `design.md` D7. Verify: the number is written and D7 is either confirmed or reopened with the user.
+- [ ] 1.1 Measure the share of runs carrying more than one input, from `runs[].inputs` in the run history of the live install, and record the verdict in `design.md` D7. Verify: the number is written and D7 is either confirmed or reopened with the user. — **BLOCKED on this machine**: a remote implementing session has no live install to read. D7 records this and proceeds on Option A unmeasured. A person with install access still owes this measurement.
 - [ ] 1.2 Spike on a real NATS server: can the input family keep records with no age limit, and can a claim attach only one key's convoy queue. Also check whether a chat signal's stored `Signal` outlives its `in.signal` message. Verify: a throwaway test passes, and the answers are written in `design.md` D1 and D3.
-- [ ] 1.3 Spike a runtime pod consuming its own queue. Verify: the evidence for refusing it is written in `design.md` D8.
+- [x] 1.3 Spike a runtime pod consuming its own queue. Verify: the evidence for refusing it is written in `design.md` D8. — **Answered by architecture, not an empirical spike**: `invariants.md`'s adapter-RBAC row and the bus spec's "nothing except the manager talks to the bus server" already forbid it. Evidence written in D8.
 - [ ] 1.4 Check that `Peek` can read a convoy queue's waiting messages. Verify: a test proves it, or `design.md` lists the console read as its own task.
 
 ## 2. The input family in the bus

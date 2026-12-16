@@ -137,11 +137,37 @@ The measurement:
 - The task list runs it before any code changes.
 - If the share is high, this decision is reopened first.
 
+**Not measurable from this session.** A remote implementing session has no
+live install to read — no cluster, no state store, no `runs[].inputs`. Only
+this repository's own clone.
+
+- Option A stands UNMEASURED, not confirmed.
+- A person with access to a live install's `/state/conversations` still owes
+  this measurement before the decision counts as settled.
+- The implementation proceeds on Option A anyway: the code cannot wait on a
+  measurement nobody present can take, and one input one run is the simpler
+  shape to build, and to revert from if the share turns out high.
+
 ### D8. Direct consumption by the pod is not done
 
 A runtime pod could consume its queue itself. That needs a bus credential in the pod. The invariants say the manager reads no secrets and runtime pods talk only to the manager. The `/work` contract is also the one every runtime already implements.
 
-The first task spikes it, to record the answer with evidence. The expected answer is no.
+**Answered by architecture, not a live spike.** This is a settled invariant,
+not an empirical unknown — no NATS server needed to confirm it:
+
+- `invariants.md`'s "Adapters get NO Kubernetes permissions from the
+  operator" and the bus spec's "Nothing except the manager SHALL talk to the
+  bus server" both already forbid a runtime pod holding a bus credential.
+- Giving a pod `ClaimKey` access would mean minting and rotating a
+  per-conversation bus credential, scoped to one key, inside every runtime
+  image (`claude`, `claude-cli`, `ollama`, `copilot`, `pi`) — five vendor
+  surfaces instead of one `/work` contract.
+- The egress-proxy wall (`platform/egress-proxy/`) exists specifically
+  because a runtime is not trusted to hold its own credentials for anything
+  it reaches.
+
+**Rejected.** The pod keeps long-polling `/work`. The manager alone claims
+from the bus.
 
 ### D9. Redelivery and a retried report
 
@@ -197,6 +223,26 @@ During N's rollout an old replica still appends to the record. The sweep runs on
 
 ## Open Questions
 
-- Whether `Peek` can serve the console's list for a convoy queue, or the console needs its own read.
-- Whether a chat signal's stored `Signal` outlives its `in.signal` message, which decides how much of D1's premise holds for a person's message.
+- ~~Whether `Peek` can serve the console's list for a convoy queue, or the
+  console needs its own read.~~ **Resolved.** `nats/lifecycle.go`'s `Peek`
+  refuses any queue that is not a hand-over queue, but the function it reads
+  through, `records.go`'s `eligible`, has no hand-over-specific logic at all.
+  `Peek` is widened to any queue. `Acknowledge` stays hand-over-only, since
+  acknowledging is the hand-over claim mechanism itself.
+- ~~Whether a chat signal's stored `Signal` outlives its `in.signal`
+  message~~ **Resolved, by reading the two `in.signal` consumer branches
+  (`internal/httpapi/ingesttask.go`, `replysignal.go`):**
+  - The **unaddressed** branch (`publishOne`) always creates a durable
+    `Signal` state-store record before the task can settle. A person's
+    message never reaches this branch — it carries `conversationId` and
+    takes the addressed branch instead.
+  - The **addressed-reply** branch (`handleReplySignal`) creates a durable
+    `Signal` record only on a DROP (`recordReplyDrop`). On success it calls
+    `chat.Router.HandleAddressedReply` directly — no durable record is
+    written before `appendInput` stores the input.
+  - **D1's premise holds in full for a person's message.** The
+    `in.conversation` message (or the record it migrates from, pre-cutover)
+    is the only durable copy between the `in.signal` claim and `appendInput`'s
+    own write. This is additional confirmation for Option A, not a reason to
+    revisit it.
 - The exact family name. `in.conversation` is a working name until the inventory is changed.
