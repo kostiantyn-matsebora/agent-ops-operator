@@ -20,6 +20,7 @@ A convoy queue per conversation already gives one message in flight, order, rede
   - a declared input family, durable and never dropped
   - a redelivery wait longer than a run
   - a purge when a conversation is deleted
+  - two additions to the bus: `ClaimKey`, an optional interface that claims one key's next message, and `Purge(queue, key)` on `Bus` itself (design D3, D5)
   - the manager and record side: claim from the queue in `/work`, settle in `/work/done`, and the migration
 - **`GET /work` claims from the conversation's convoy queue.** It no longer re-reads the record every 2 seconds. `POST /work/done` settles the claim.
 - **The runtime contract does not change.** Runtimes still long-poll `/work` and report to `/work/done`. No runtime changes.
@@ -31,13 +32,13 @@ A convoy queue per conversation already gives one message in flight, order, rede
 - **The console reads queued inputs through `/state`**, from the queue.
 - **One-time migration.** Inputs already stored on records move to their queues during the rollout.
 
-This is an implementation change behind the existing `Bus` interface, plus the removal of the hand-built protocol. It adds no new abstraction.
+This is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by two methods, `ClaimKey` and `Purge`, and adds no other abstraction.
 
 **BREAKING:** the conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
 
 ## Open questions
 
-The design settles these. None is guessed here.
+The design decides each of these, or names the task that verifies it (tasks 1.1 to 1.4). None is guessed here.
 
 - **Durability.** An input is a person's message. It cannot be derived again. The bus keeps an unconsumed message for 7 days, and the `memory` backend keeps nothing across a restart. The record keeps an input until its run is recorded. The queue must give the same guarantee, or the change loses messages. This question comes first.
 - **Batching.** Today same-type pending inputs go out as one unit. A convoy queue hands over one message at a time.
@@ -75,4 +76,8 @@ None.
 | `.claude/rules/` | `invariants.md` (the strictly-serial row, the queue logs as a bounded state home, the conversation messages row), `terminology.md`, `wiring.md` |
 | Adopter site | `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*` do not mention the input queue. The documentation task checks each and records that. The `installation.md` upgrade note for the migration is the one addition |
 
-**Builds on #532, which is merged.** The convoy queue code is in master. The `command-bus` spec on master still describes the log engine that #532 replaced, and no spec change for #532 exists yet. This change's deltas are additive and do not rely on those stale requirements. That spec change is owed separately.
+**Builds on #532, which is merged.** The convoy queue code is in master.
+
+- The `command-bus` spec on master still describes the log engine #532 replaced.
+- No spec change for #532 exists yet, and it is owed separately.
+- This change's deltas are additive and do not rely on those stale requirements.

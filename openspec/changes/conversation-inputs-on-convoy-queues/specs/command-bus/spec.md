@@ -35,6 +35,19 @@ SHALL be longer than the longest run the runtime permits.
 - **WHEN** the pod running an input is gone
 - **THEN** the input is failed with a delay and delivered again, without waiting for the redelivery wait
 
+### Requirement: A claim can be scoped to one key
+A backend SHALL offer a claim scoped to one key of a queue. It SHALL return
+only that key's next message, and SHALL NOT return a message of another key.
+While one of that key's messages is in flight it SHALL return nothing.
+
+#### Scenario: A key-scoped claim ignores other keys
+- **WHEN** keys A and B both have a waiting message and a claim is scoped to B
+- **THEN** it returns B's message and A's stays waiting
+
+#### Scenario: One message in flight per key
+- **WHEN** a key's message is claimed and a second claim is scoped to the same key
+- **THEN** the second claim returns nothing until the first is settled or failed
+
 ### Requirement: Deleting a conversation purges its inputs
 Deleting a conversation SHALL discard the inputs still waiting for it and
 remove its convoy queue. Closing a conversation SHALL NOT discard them.
