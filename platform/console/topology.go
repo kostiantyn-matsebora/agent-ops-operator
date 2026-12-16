@@ -474,13 +474,7 @@ func memberTargetNode(conv *Object, coordinators, conversations []*Object) strin
 	if causedBy == nil || causedBy.Parent == "" || causedBy.Entry == "" {
 		return ""
 	}
-	var parent *Object
-	for _, o := range conversations {
-		if o.Metadata.UID == causedBy.Parent {
-			parent = o
-			break
-		}
-	}
+	parent := conversationByUID(conversations, causedBy.Parent)
 	if parent == nil {
 		return ""
 	}
@@ -488,21 +482,44 @@ func memberTargetNode(conv *Object, coordinators, conversations []*Object) strin
 	if coName == "" {
 		return ""
 	}
+	co := coordinatorByName(coordinators, coName)
+	if co == nil {
+		return ""
+	}
+	for _, entry := range decodeSpec[coordinatorSpec](co.Spec).Agents {
+		if entry.Name == causedBy.Entry {
+			return agentEntryTargetNode(entry)
+		}
+	}
+	return ""
+}
+
+func conversationByUID(conversations []*Object, uid string) *Object {
+	for _, o := range conversations {
+		if o.Metadata.UID == uid {
+			return o
+		}
+	}
+	return nil
+}
+
+func coordinatorByName(coordinators []*Object, name string) *Object {
 	for _, co := range coordinators {
-		if co.Metadata.Name != coName {
-			continue
+		if co.Metadata.Name == name {
+			return co
 		}
-		for _, entry := range decodeSpec[coordinatorSpec](co.Spec).Agents {
-			if entry.Name != causedBy.Entry {
-				continue
-			}
-			switch {
-			case entry.CapabilityRef != nil && entry.CapabilityRef.Name != "":
-				return nodeID("agentcapabilities", entry.CapabilityRef.Name)
-			case entry.CoordinatorRef != nil && entry.CoordinatorRef.Name != "":
-				return nodeID("coordinators", entry.CoordinatorRef.Name)
-			}
-		}
+	}
+	return nil
+}
+
+// agentEntryTargetNode resolves one Coordinator agents[] entry to the node it
+// targets on the graph — a capability or a nested coordinator.
+func agentEntryTargetNode(entry coordinatorAgentEntry) string {
+	switch {
+	case entry.CapabilityRef != nil && entry.CapabilityRef.Name != "":
+		return nodeID("agentcapabilities", entry.CapabilityRef.Name)
+	case entry.CoordinatorRef != nil && entry.CoordinatorRef.Name != "":
+		return nodeID("coordinators", entry.CoordinatorRef.Name)
 	}
 	return ""
 }

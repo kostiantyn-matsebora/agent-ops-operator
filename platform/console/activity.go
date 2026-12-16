@@ -356,8 +356,8 @@ func (w *ActivityWindow) Edges(window time.Duration) []EdgeStat {
 	// from the conversation's enqueue, so "confirmed" is matched by the op id
 	// both carry rather than read off one edge.
 	completed := map[string]bool{}
-	for _, e := range w.events {
-		if e.Kind == "channel.op.completed" && e.OpID != "" {
+	for i := range w.events {
+		if e := &w.events[i]; e.Kind == "channel.op.completed" && e.OpID != "" {
 			completed[e.OpID] = true
 		}
 	}
