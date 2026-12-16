@@ -567,6 +567,12 @@ type ConversationSpec struct {
 	WorkingDir string `json:"workingDir,omitempty"`
 	// Inputs is the serial work queue — one inflight unit at a time, each
 	// entry pruned once status.runs[].inputs[] records it.
+	//
+	// Deprecated: a conversation's live, ordered inputs travel on the
+	// "in.conversation" command-bus queue now (internal/convinput, design
+	// conversation-inputs-on-convoy-queues). Nothing writes here any more;
+	// a release-N leader sweep migrates whatever an upgrade finds here onto
+	// the queue and clears it. Removed in N+1.
 	// +optional
 	Inputs []InputItem `json:"inputs,omitempty"`
 }
@@ -1103,6 +1109,11 @@ type ConversationStatus struct {
 	// +optional
 	Runs []RunStatus `json:"runs,omitempty"`
 	// IDs of processed inputs (bounded; used to prune spec.inputs).
+	//
+	// Deprecated: settle-by-task-uid and the "in.conversation" queue's own
+	// commandID dedup (internal/convinput, design
+	// conversation-inputs-on-convoy-queues D9) replace this list. Nothing
+	// writes here any more. Removed in N+1.
 	// +optional
 	ProcessedInputIDs []string `json:"processedInputIds,omitempty"`
 	// +optional

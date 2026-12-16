@@ -136,7 +136,7 @@ func orderedEntries(ctx context.Context, env Env, conv *state.ConversationRecord
 	}
 	entries = append(entries, runReplyEntries(runs)...)
 
-	seenInput := make(map[string]bool, len(conv.Inputs))
+	seenInput := make(map[string]bool, len(conv.Inputs)) //nolint:staticcheck // sized against the legacy record read below, release N's own dual read (D11)
 	entries = append(entries, recordedInputEntries(conv, seenInput)...)
 	entries = append(entries, queuedInputEntries(ctx, env, conv, seenInput)...)
 	if e, ok := inflightInputEntry(ctx, env, conv, seenInput); ok {
@@ -178,11 +178,18 @@ func runReplyEntries(runs []state.Run) []threadEntry {
 }
 
 // recordedInputEntries reads the legacy conv.Inputs record (predating this
-// migration's bus queue). It marks every entry it emits in seenInput, so
-// queuedInputEntries and inflightInputEntry never double-deliver one a
-// dual-write already recorded here.
+// migration's bus queue) — release N's own dual read (design D11): nothing
+// writes conv.Inputs any more, but an entry can still sit there, either
+// from before the upgrade or from an old replica mid-rollout, until
+// internal/controller.LegacyInputSweeper's own timer migrates it onto the
+// queue and clears it. Without this, such an entry would wait on that
+// sweep (and the next reconcile pass) before fanning out at all, rather
+// than being lost — but reading it here keeps the delay at zero. It marks
+// every entry it emits in seenInput, so queuedInputEntries and
+// inflightInputEntry never double-deliver one a dual-write already
+// recorded here. Removed in N+1, with the field.
 func recordedInputEntries(conv *state.ConversationRecord, seenInput map[string]bool) []threadEntry {
-	entries := make([]threadEntry, 0, len(conv.Inputs))
+	entries := make([]threadEntry, 0, len(conv.Inputs)) //nolint:staticcheck // the legacy record, read here as release N's own dual read (D11)
 	for i := range conv.Inputs {
 		item := &conv.Inputs[i]
 		if item.Origin == nil { // predates provenance: delivered nowhere

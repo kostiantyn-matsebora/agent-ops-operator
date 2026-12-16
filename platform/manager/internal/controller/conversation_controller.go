@@ -710,10 +710,23 @@ func lastActivity(conv *state.ConversationRecord, runs []state.Run) time.Time {
 	if conv.LastActivity != nil {
 		note(*conv.LastActivity)
 	}
-	for i := range conv.Inputs {
-		note(conv.Inputs[i].ReceivedAt)
-	}
+	// conv.Inputs (the deprecated legacy record, design
+	// conversation-inputs-on-convoy-queues D4/D11) is never read here any
+	// more: autoClose only runs once dispatch.NeedsWorker is false, which
+	// — by PendingInputs' own construction — already means every legacy
+	// entry still on the record (if any) is already in ProcessedInputIDs,
+	// so its ReceivedAt can only be EARLIER than the run that consumed it,
+	// which runs[i].Inputs below already covers. On the live queue path
+	// there is no record-side equivalent to read at all: a settled input
+	// leaves the bus entirely, and runs[i].Inputs is where its ReceivedAt
+	// survives, bounded by the same RunHistoryLimit the legacy path's own
+	// ProcessedInputIDs bound approximated.
 	for i := range runs {
+		for j := range runs[i].Inputs {
+			if t := runs[i].Inputs[j].ReceivedAt; t != nil {
+				note(*t)
+			}
+		}
 		if f := runs[i].FinishedAt; f != nil {
 			note(*f)
 		}
@@ -1454,16 +1467,73 @@ func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *stat
 	}
 	// The FIRST input is what opened the conversation, so it names the lane and
 	// the source the topic is about; later recurrences share both.
-	for i := range conv.Inputs {
-		if o := conv.Inputs[i].Origin; o != nil {
-			d.Source, d.Kind = o.Name, o.SignalKind
-			if payload, ok := chat.InputPayload(ctx, r.Blobs, &conv.Inputs[i]); ok {
-				d.Labels = payload.Labels
-			}
-			break
+	if item := r.firstOriginatingInput(ctx, conv); item != nil {
+		d.Source, d.Kind = item.Origin.Name, item.Origin.SignalKind
+		if payload, ok := chat.InputPayload(ctx, r.Blobs, item); ok {
+			d.Labels = payload.Labels
 		}
 	}
 	return d
+}
+
+// firstOriginatingInput resolves the input that opened conv, the one
+// topicDescriptor names the topic after — on the live path (design
+// conversation-inputs-on-convoy-queues) nothing writes conv.Inputs any
+// more, so that input is found on the bus instead: still queued
+// (convinput.Waiting's own head-of-key read) or already claimed
+// (conv.Inflight's own task uid, decoded the way chat.FanOutThread's
+// inflightInputEntry does). conv.Inputs is tried last, as release N's own
+// dual read — a record not yet reached by LegacyInputSweeper. Only an
+// input carrying an Origin counts; one that predates provenance names no
+// lane or source to show.
+func (r *ConversationReconciler) firstOriginatingInput(ctx context.Context, conv *state.ConversationRecord) *state.InputItem {
+	if item := firstOrigin(convinputWaitingItems(ctx, r.Bus, conv.Name)); item != nil {
+		return item
+	}
+	if item := r.firstOriginatingInflightInput(ctx, conv); item != nil {
+		return item
+	}
+	return firstOrigin(conv.Inputs) //nolint:staticcheck // the legacy record, tried last as release N's own dual read (D11)
+}
+
+// convinputWaitingItems is convinput.Waiting with a failed read folded into
+// "nothing waiting" — the caller falls back to the next source either way.
+func convinputWaitingItems(ctx context.Context, bus commandbus.Bus, conversation string) []state.InputItem {
+	waiting, err := convinput.Waiting(ctx, bus, conversation)
+	if err != nil {
+		return nil
+	}
+	return waiting
+}
+
+// firstOriginatingInflightInput decodes conv.Inflight's claimed task the way
+// chat.FanOutThread's inflightInputEntry does, returning its input only when
+// it carries an Origin.
+func (r *ConversationReconciler) firstOriginatingInflightInput(ctx context.Context, conv *state.ConversationRecord) *state.InputItem {
+	if conv.Inflight == nil || conv.Inflight.TaskUID == "" || r.Bus == nil {
+		return nil
+	}
+	task, err := r.Bus.GetTask(ctx, conv.Inflight.TaskUID)
+	if err != nil {
+		return nil
+	}
+	p, err := convinput.Decode(task.Payload)
+	if err != nil || p.Item.Origin == nil {
+		return nil
+	}
+	item := p.Item
+	return &item
+}
+
+// firstOrigin returns the first item carrying an Origin, or nil — shared by
+// every source firstOriginatingInput tries in turn.
+func firstOrigin(items []state.InputItem) *state.InputItem {
+	for i := range items {
+		if items[i].Origin != nil {
+			return &items[i]
+		}
+	}
+	return nil
 }
 
 // inferredPipeline names the route that originated a conversation, or "" when

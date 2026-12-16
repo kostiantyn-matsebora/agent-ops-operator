@@ -318,8 +318,8 @@ func jsonFence(payload string) string {
 // Deprecated: a legacy-record path only. A conversation's live, ordered
 // inputs now travel on the "in.conversation" command-bus queue
 // (internal/convinput, design conversation-inputs-on-convoy-queues) — a
-// writer migrated onto it no longer appends here at all, and Next/NeedsWorker
-// below only ever see an entry a record carried BEFORE that migration, kept
+// writer migrated onto it no longer appends here at all, and NeedsWorker
+// below only ever sees an entry a record carried BEFORE that migration, kept
 // readable for task 4's own dual read. c.Inflight.InputIDs is gone (design
 // D4: the queue claim itself, not the record, is now the source of truth
 // for which input a run consumed), so there is nothing of THIS record's own
@@ -381,174 +381,11 @@ func ToolsModeOfRecord(b *state.ToolsetBinding) string {
 	return b.Mode
 }
 
-// Next resolves the next work unit. Returns the unit and the consumed input
-// ids, or ok=false when there is nothing to dispatch (inflight or empty).
-// contextID is the handle to continue, or "" to start fresh. The CALLER decides
-// it, because whether continuity is possible depends on the execution backend —
-// which runtime, and whether this deployment gives it somewhere to keep context
-// — and resolving that here would put runtime knowledge in the prompt builder.
-//
-// EVERY unit of a conversation carries the handle once one exists, whatever the
-// input's type. A conversation's runtime sees its own context on every turn —
-// a member's result, a signal or a task as much as a reply. A unit that
-// omitted it ran in a fresh context, and its report (latest-wins) then
-// replaced the conversation's real handle with that empty one.
-func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
-	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
-	unit, ids, ok, err := next(c, profile, tools, resolve, now, contextID)
-	if ok && err == nil && contextID != "" {
-		unit.RuntimeContextID = contextID
-		unit.ResumeSessionID = contextID
-	}
-	return unit, ids, ok, err
-}
-
-func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
-	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
-
-	if c.Inflight != nil {
-		return WorkUnit{}, nil, false, nil
-	}
-	pending := PendingInputs(c)
-	if len(pending) == 0 {
-		return WorkUnit{}, nil, false, nil
-	}
-	first := pending[0]
-
-	runID := now.UTC().Format("2006-01-02T15-04-05-000Z")
-	unit := WorkUnit{
-		Convo:        c.ID,
-		ThreadID:     singleThread(c),
-		AllowedTools: tools.AllowedTools,
-		ToolsMode:    tools.Mode,
-		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
-		TurnLimit:    c.TurnLimit,
-		SystemPrompt: profile.Spec.SystemPrompt,
-	}
-	// Sent only for "omit" (member-repo-context design D6) — "load" and
-	// absent both reach the runtime as an absent field, the way an unset
-	// ToolsMode reads merge.
-	if c.RepoContext == agentopsv1alpha1.RepoContextOmit {
-		unit.RepoContext = c.RepoContext
-	}
-	// ONE call, before any lane branches: both prompt lanes get the same
-	// treatment, and a new lane cannot forget it.
-	appendFormatSpec(&unit, profile)
-
-	agentName := profile.Spec.Agent
-	// DEPRECATED DUAL-READ, one release only. Nothing writes InputItem.Agent
-	// any more — the `/<pipeline>:<agent>` form is gone, because a caller
-	// selecting its own agent reaches past the wiring that originated it. This
-	// branch exists so an input QUEUED BEFORE the upgrade still dispatches to
-	// the agent it was parsed with, rather than silently changing agent
-	// mid-conversation on a manager restart. Delete it with the field.
-	if first.Agent != "" {
-		agentName = first.Agent
-	}
-	// The runtime resolves .claude/agents/<agent>.md from this — the same name
-	// the lane templates put in front of the model, so the definition it reads
-	// and the definition its tools come from are always the same file.
-	unit.Agent = agentName
-	// AgentFile (multi-repo-workspace) rides beside Agent rather than
-	// replacing it here — the two are exclusive by the profile's own CEL
-	// rule, enforced at admission, so sending both costs nothing and a
-	// runtime simply picks whichever is set.
-	if c.AgentFile != nil {
-		unit.AgentFile = workspacePath(c.Repositories, c.AgentFile.Repo, c.AgentFile.Path)
-	}
-	// prompt/replyPrompt resolve ONCE, against this conversation's own
-	// snapshot, whatever lane ends up using them — a `<repo>:<path>`
-	// qualifier (design D7) is parsed here and nowhere else.
-	taskPromptFile := resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile)
-	replyPromptFile := resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile)
-
-	switch first.Type {
-	case state.InputTask, state.InputJob:
-		payload, err := resolve(first)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		unit.RunID = runID
-		framed{
-			promptFile: taskPromptFile,
-			template:   taskTemplate,
-			vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     []state.InputItem{first},
-			inputBlock: quoteBlock(payload),
-		}.into(&unit, isRoot(c))
-		return unit, []string{first.ID}, true, nil
-
-	case state.InputAlert:
-		payload, err := resolve(first)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		unit.RunID = runID
-		framed{
-			promptFile: taskPromptFile,
-			template:   investigateTemplate,
-			vars:       map[string]string{"AGENT_NAME": agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     []state.InputItem{first},
-			inputBlock: jsonFence(payload),
-		}.into(&unit, isRoot(c))
-		return unit, []string{first.ID}, true, nil
-
-	case state.InputReply, state.InputRecurrence:
-		if contextID == "" {
-			// nothing to continue — degrade to a task around the text (v0.6
-			// behavior). Reached both before the first run has produced a handle
-			// and in a deployment that cannot carry context at all, where the
-			// handle is withheld deliberately.
-			payload, err := resolve(first)
-			if err != nil {
-				return WorkUnit{}, nil, false, err
-			}
-			unit.RunID = runID
-			framed{
-				template:   taskTemplate,
-				vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-				inputs:     []state.InputItem{first},
-				inputBlock: quoteBlock(payload),
-			}.into(&unit, isRoot(c))
-			return unit, []string{first.ID}, true, nil
-		}
-		batch, texts, err := batchSameType(pending, resolve)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		ids := make([]string, 0, len(batch))
-		for _, in := range batch {
-			ids = append(ids, in.ID)
-		}
-		joined := strings.Join(texts, "\n---\n")
-		if first.Type == state.InputRecurrence {
-			joined = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n" +
-				joined + "\n```\nRe-assess with your previous context: has anything changed? Update the diagnosis or proposed fix if needed; keep it short if nothing changed."
-		}
-		unit.RunID = runID + "-resume"
-		// Both names for one release: the current one, and the retired spelling
-		// so a runtime image upgrades independently of the manager.
-		unit.RuntimeContextID = contextID
-		unit.ResumeSessionID = contextID
-		framed{
-			promptFile: replyPromptFile,
-			template:   replyTemplate,
-			vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     batch,
-			inputBlock: quoteBlock(joined),
-		}.into(&unit, isRoot(c))
-		return unit, ids, true, nil
-	}
-	return WorkUnit{}, nil, false, fmt.Errorf("unknown input type %q", first.Type)
-}
-
 // ItemContext bundles NextForItem's per-conversation inputs that never vary
-// across a batch's items — c, profile, tools and contextID — the way
-// Next/next's own argument list still carries them loose, one by one
-// (legacy record-path shape, see those functions' own comments). A single
-// already-claimed input's caller has no batch to iterate, so packing them
-// keeps NextForItem's own argument count within this package's revive
-// limit without changing what each field means.
+// across a conversation's units — c, profile, tools and contextID — so a
+// single already-claimed input's caller can pass them once rather than
+// loose, one by one, keeping NextForItem's own argument count within this
+// package's revive limit without changing what each field means.
 type ItemContext struct {
 	Conv      *state.ConversationRecord
 	Profile   *agentopsv1alpha1.AgentProfile
@@ -559,10 +396,9 @@ type ItemContext struct {
 // NextForItem resolves ONE work unit from a single already-claimed input
 // (design conversation-inputs-on-convoy-queues, D7: "one input, one run" —
 // a convoy queue hands over one message at a time, so there is no second
-// claim left to batch a run's consecutive same-type followers against, the
-// way Next/batchSameType above still do for the legacy record path). The
-// caller already holds a claimed item, by construction, so unlike Next
-// there is no "nothing to dispatch" to report.
+// claim to batch a run's consecutive same-type followers against). The
+// caller already holds a claimed item, by construction, so there is never
+// a "nothing to dispatch" case to report.
 func NextForItem(ic ItemContext, resolve PayloadResolver, now time.Time, item state.InputItem) (WorkUnit, error) {
 	unit, err := nextForItem(ic, resolve, now, item)
 	if err == nil && ic.ContextID != "" {
@@ -633,9 +469,8 @@ func buildItemPrelude(ic ItemContext, item state.InputItem) itemPrelude {
 	appendFormatSpec(&unit, profile)
 
 	agentName := profile.Spec.Agent
-	// DEPRECATED DUAL-READ, one release only — see Next's own comment on
-	// InputItem.Agent; a queued item submitted after that release carries
-	// none.
+	// DEPRECATED DUAL-READ, one release only — see state.InputItem.Agent's
+	// own comment; a queued item submitted after that release carries none.
 	if item.Agent != "" {
 		agentName = item.Agent
 	}
@@ -718,29 +553,4 @@ func nextForReplyOrRecurrence(promptFile string, cc nextForItemCase) (WorkUnit, 
 		inputBlock: quoteBlock(joined),
 	}.into(&unit, cc.root)
 	return unit, nil
-}
-
-// batchSameType collects the consecutive pending inputs sharing the first one's
-// type into one resume, with their resolved payloads in the same order. The
-// first input's payload failing is the unit's error; a later one failing ends
-// the batch there, leaving that input pending for the next dispatch.
-func batchSameType(pending []state.InputItem, resolve PayloadResolver) ([]state.InputItem, []string, error) {
-	first := pending[0]
-	p, err := resolve(first)
-	if err != nil {
-		return nil, nil, err
-	}
-	batch, texts := []state.InputItem{first}, []string{p}
-	for _, in := range pending[1:] {
-		if in.Type != first.Type {
-			break
-		}
-		p, err := resolve(in)
-		if err != nil {
-			break
-		}
-		batch = append(batch, in)
-		texts = append(texts, p)
-	}
-	return batch, texts, nil
 }

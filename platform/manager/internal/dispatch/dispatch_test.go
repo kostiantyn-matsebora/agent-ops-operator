@@ -28,13 +28,35 @@ func profile() *agentopsv1alpha1.AgentProfile {
 
 var now = time.Date(2026, 8, 4, 0, 0, 0, 0, time.UTC)
 
-// dispatchNext runs a work unit with a fixed allowlist. Capability resolution
-// is the caller's job now (it holds the client that reads the bound toolsets),
-// so these tests pin prompt/lane behavior only.
+// dispatchNext runs a work unit for the fixture's own already-claimed head
+// input, with a fixed allowlist, through NextForItem — the live production
+// path (GET /work claims one item off the "in.conversation" queue and
+// resolves it, design conversation-inputs-on-convoy-queues D7: one input,
+// one run). Capability resolution is the caller's job now (it holds the
+// client that reads the bound toolsets), so these tests pin prompt/lane
+// behavior only.
+//
+// conv()'s fixtures below still build on c.Inputs/c.Inputs[0] as a plain
+// slice literal — a test-only convenience for naming the one input a case
+// exercises, not a read of the deprecated record field: nothing here goes
+// through dispatch.PendingInputs or the old batching path.
 func dispatchNext(c *state.ConversationRecord, p *agentopsv1alpha1.AgentProfile) (WorkUnit, []string, bool, error) {
+	if len(c.Inputs) == 0 { //nolint:staticcheck // test-only fixture convenience, see the doc comment above
+		return WorkUnit{}, nil, false, nil
+	}
+	item := c.Inputs[0] //nolint:staticcheck // same
+	ic := ItemContext{
+		Conv: c, Profile: p,
+		Tools:     Tooling{AllowedTools: "Read,Bash", Mode: agentopsv1alpha1.ToolsModeMerge},
+		ContextID: c.ContextID(),
+	}
 	// Passing c.ContextID() is what the manager does, so tests that set the
 	// RETIRED field also prove the dual-read fallback keeps working.
-	return Next(c, p, Tooling{AllowedTools: "Read,Bash", Mode: agentopsv1alpha1.ToolsModeMerge}, inlineResolver, now, c.ContextID())
+	u, err := NextForItem(ic, inlineResolver, now, item)
+	if err != nil {
+		return WorkUnit{}, nil, false, err
+	}
+	return u, []string{item.ID}, true, nil
 }
 
 func TestTaskUsesBuiltinTemplate(t *testing.T) {
@@ -119,25 +141,27 @@ func TestProfilePromptWins(t *testing.T) {
 	}
 }
 
-func TestReplyBatchingAndResume(t *testing.T) {
-	c := conv(
-		state.InputItem{ID: "r1", Type: state.InputReply, Payload: "first"},
-		state.InputItem{ID: "r2", Type: state.InputReply, Payload: "second"},
-		state.InputItem{ID: "a1", Type: state.InputAlert, Payload: "{}"},
-	)
+// A reply resumes the conversation's existing context, batching dropped
+// (design conversation-inputs-on-convoy-queues D7: a convoy queue hands
+// over one message at a time, so there is no second claim left to batch a
+// run's consecutive same-type followers against — the share of runs that
+// carried more than one input was never measured and D7 stands unmeasured
+// on Option A, "one input, one run").
+func TestReplyResumesTheConversationsContext(t *testing.T) {
+	c := conv(state.InputItem{ID: "r1", Type: state.InputReply, Payload: "first"})
 	c.SessionID = "sess-1"
 	u, ids, ok, err := dispatchNext(c, profile())
 	if err != nil || !ok {
 		t.Fatal(err, ok)
 	}
-	if len(ids) != 2 {
-		t.Fatalf("must batch consecutive replies only: %v", ids)
+	if len(ids) != 1 || ids[0] != "r1" {
+		t.Fatalf("want the one claimed input's id: %v", ids)
 	}
 	if u.ResumeSessionID != "sess-1" || !strings.HasSuffix(u.RunID, "-resume") {
 		t.Fatalf("resume expected: %+v", u)
 	}
-	if !strings.Contains(u.PromptText, "first\n---\nsecond") {
-		t.Fatalf("joined replies missing:\n%s", u.PromptText)
+	if !strings.Contains(u.PromptText, "first") {
+		t.Fatalf("reply text missing:\n%s", u.PromptText)
 	}
 }
 
@@ -149,26 +173,17 @@ func TestReplyWithoutSessionDegradesToTask(t *testing.T) {
 	}
 }
 
-func TestInflightBlocksDispatch(t *testing.T) {
-	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
-	c.Inflight = &state.InflightRun{RunID: "r", TaskUID: "task-other"}
-	_, _, ok, err := dispatchNext(c, profile())
-	if ok || err != nil {
-		t.Fatal("inflight must block dispatch (strictly serial)")
-	}
-}
-
-func TestProcessedInputsSkipped(t *testing.T) {
-	c := conv(
-		state.InputItem{ID: "i1", Type: state.InputTask, Payload: "old"},
-		state.InputItem{ID: "i2", Type: state.InputTask, Payload: "new"},
-	)
-	c.ProcessedInputIDs = []string{"i1"}
-	u, ids, ok, _ := dispatchNext(c, profile())
-	if !ok || len(ids) != 1 || ids[0] != "i2" || !strings.Contains(u.PromptText, "new") {
-		t.Fatalf("processed input not skipped: %v %+v", ids, u)
-	}
-}
+// Exclusivity is no longer a dispatch-level check: a convoy queue hands over
+// at most one message per key (commandbus's own one-in-flight-per-key rule,
+// proven by internal/commandbus/nats/conformance's
+// testKeyClaimOneInFlightPerKey), so GET /work never holds a second,
+// already-claimed input to pass NextForItem while a run is inflight. The
+// record's own Inflight only carries the current run's task uid and lease
+// token now (design D4) — nothing in this package reads it any more.
+//
+// A conversation's "processed" filtering is retired with the batching path:
+// NextForItem's caller already holds the one claimed item the bus handed
+// over, so there is no list to skip the done ones out of.
 
 func TestDefaultDeliveryIsPrintedAnswer(t *testing.T) {
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
@@ -226,10 +241,14 @@ func TestToolsModeIsCarriedThrough(t *testing.T) {
 // unit must carry BOTH the mode and the agent whose definition it applies to.
 func TestWorkUnitCarriesToolsModeAndAgent(t *testing.T) {
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
-	u, _, ok, err := Next(c, profile(),
-		Tooling{AllowedTools: "Bash", Mode: agentopsv1alpha1.ToolsModeOverwrite}, inlineResolver, now, c.ContextID())
-	if err != nil || !ok {
-		t.Fatal(err, ok)
+	ic := ItemContext{
+		Conv: c, Profile: profile(),
+		Tools:     Tooling{AllowedTools: "Bash", Mode: agentopsv1alpha1.ToolsModeOverwrite},
+		ContextID: c.ContextID(),
+	}
+	u, err := NextForItem(ic, inlineResolver, now, c.Inputs[0]) //nolint:staticcheck // test-only fixture convenience, see dispatchNext's doc comment
+	if err != nil {
+		t.Fatal(err)
 	}
 	if u.ToolsMode != agentopsv1alpha1.ToolsModeOverwrite {
 		t.Fatalf("toolsMode: want overwrite, got %q", u.ToolsMode)
@@ -460,26 +479,24 @@ func TestRootProfilePromptStillWins(t *testing.T) {
 	}
 }
 
-// A batched resume on a root carries every input verbatim and one FROM phrase
-// per input, in order — a member's result followed by a person's reply reads
-// as both, not as one anonymous blob.
-func TestRootBatchedReplyNamesEveryOrigin(t *testing.T) {
+// A root's resumed reply still names the one origin it came from and never
+// renders reply.md — batching across inputs is retired (D7, see
+// TestReplyResumesTheConversationsContext), so a root resume now has
+// exactly one input and one FROM phrase, never a joined "; then" chain.
+func TestRootResumedReplyNamesItsOrigin(t *testing.T) {
 	c := rootConv(
 		state.InputItem{ID: "r1", Type: state.InputReply, Payload: "member says: OOM",
 			Origin: &state.InputOrigin{Kind: state.OriginMember, Name: "c1-k8s-7f", Entry: "k8s"}},
-		state.InputItem{ID: "r2", Type: state.InputReply, Payload: "person says: raise the limit",
-			Origin: &state.InputOrigin{Kind: state.OriginChannel, Name: "ops-room"}},
 	)
 	c.SessionID = "sess-1"
 	u, ids, ok, err := dispatchNext(c, profile())
-	if err != nil || !ok || len(ids) != 2 {
+	if err != nil || !ok || len(ids) != 1 {
 		t.Fatal(err, ok, ids)
 	}
 	if u.RuntimeContextID != "sess-1" || !strings.HasSuffix(u.RunID, "-resume") {
 		t.Fatalf("resume expected: %+v", u)
 	}
-	assertCoordinationFraming(t, u, "> member says: OOM\n> ---\n> person says: raise the limit",
-		"the member invoked as k8s (conversation c1-k8s-7f); then a person on channel ops-room")
+	assertCoordinationFraming(t, u, "> member says: OOM", "the member invoked as k8s (conversation c1-k8s-7f)")
 	if strings.Contains(u.PromptText, "Approval") {
 		t.Fatalf("reply.md leaked into a root's resume:\n%s", u.PromptText)
 	}

@@ -472,7 +472,7 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-broken"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "bk-good"}, {Name: "bk-missing"}}
 	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "go"}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed} //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}

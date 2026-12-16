@@ -45,7 +45,7 @@ func mkChanConv(t *testing.T, name, profile string, channels ...string) *agentop
 	}
 	conv.Spec.Title = name
 	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed} //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 	if err := k8sClient.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}

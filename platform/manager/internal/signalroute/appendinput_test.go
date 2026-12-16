@@ -77,8 +77,8 @@ func TestAppendInputSubmitsToTheQueueNotTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Inputs) != 0 {
-		t.Fatalf("appendInput must never append to the record's own Inputs field, got %+v", got.Inputs)
+	if len(got.Inputs) != 0 { //nolint:staticcheck // asserting the deprecated field stays empty is the point of this test
+		t.Fatalf("appendInput must never append to the record's own Inputs field, got %+v", got.Inputs) //nolint:staticcheck // same assertion
 	}
 }
 

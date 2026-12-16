@@ -194,7 +194,7 @@ func TestAMemberResultContinuesTheConversationsContextNotAFreshOne(t *testing.T)
 			t.Fatal(err)
 		}
 		item := agentopsv1alpha1.InputItem{ID: id, Type: typ, Payload: payload}
-		c.Spec.Inputs = append(c.Spec.Inputs, item)
+		c.Spec.Inputs = append(c.Spec.Inputs, item) //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 		if err := k8sClient.Update(ctx, &c); err != nil {
 			t.Fatal(err)
 		}

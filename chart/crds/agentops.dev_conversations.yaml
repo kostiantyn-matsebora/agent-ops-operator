@@ -239,6 +239,12 @@ spec:
                 description: |-
                   Inputs is the serial work queue — one inflight unit at a time, each
                   entry pruned once status.runs[].inputs[] records it.
+
+                  Deprecated: a conversation's live, ordered inputs travel on the
+                  "in.conversation" command-bus queue now (internal/convinput, design
+                  conversation-inputs-on-convoy-queues). Nothing writes here any more;
+                  a release-N leader sweep migrates whatever an upgrade finds here onto
+                  the queue and clears it. Removed in N+1.
                 items:
                   description: |-
                     InputItem is one queued work unit. Payload is inline OR referenced via
@@ -1047,7 +1053,13 @@ spec:
                 - Closed
                 type: string
               processedInputIds:
-                description: IDs of processed inputs (bounded; used to prune spec.inputs).
+                description: |-
+                  IDs of processed inputs (bounded; used to prune spec.inputs).
+
+                  Deprecated: settle-by-task-uid and the "in.conversation" queue's own
+                  commandID dedup (internal/convinput, design
+                  conversation-inputs-on-convoy-queues D9) replace this list. Nothing
+                  writes here any more. Removed in N+1.
                 items:
                   type: string
                 type: array

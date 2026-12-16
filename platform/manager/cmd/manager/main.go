@@ -585,6 +585,19 @@ func main() {
 		}
 	}
 
+	// Release N's own dual-read migration (design
+	// conversation-inputs-on-convoy-queues D11): NOT gated on the
+	// conversation record's own backend — that gate is about where the
+	// RECORD lives, irrelevant here, since this sweep runs whenever a
+	// command bus exists, which is always.
+	if sweepErr := mgr.Add(&controller.LegacyInputSweeper{
+		Conversations: stores.Conversations,
+		Bus:           bus,
+	}); sweepErr != nil {
+		setupLog.Error(sweepErr, "legacy input sweeper")
+		os.Exit(1)
+	}
+
 	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11): one
 	// controller, so both go through ONE work queue, and — like every
 	// reconciler here — it runs only while this process holds the Lease. The

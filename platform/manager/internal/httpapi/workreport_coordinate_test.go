@@ -157,7 +157,7 @@ func TestHandleWorkDoneNeverAppendsToAClosedParent(t *testing.T) {
 	var gotParent agentopsv1alpha1.Conversation
 	s.Reader.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "root-1"}, &gotParent)
 	if len(gotParent.Spec.Inputs) != 0 {
-		t.Fatalf("a closed parent gets nothing appended to its record, got %+v", gotParent.Spec.Inputs)
+		t.Fatalf("a closed parent gets nothing appended to its record, got %+v", gotParent.Spec.Inputs) //nolint:staticcheck // asserting the legacy field stays empty on the new path
 	}
 	queued, err := convinput.Waiting(context.Background(), s.Bus, "root-1")
 	if err != nil {

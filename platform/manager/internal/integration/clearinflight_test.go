@@ -35,7 +35,7 @@ func clearInflight(t *testing.T, name string) {
 	}
 	spec := client.MergeFrom(conv.DeepCopy())
 	seed := agentopsv1alpha1.InputItem{ID: "again-" + name, Type: agentopsv1alpha1.InputTask, Payload: "again"}
-	conv.Spec.Inputs = append(conv.Spec.Inputs, seed)
+	conv.Spec.Inputs = append(conv.Spec.Inputs, seed) //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 	if err := k8sClient.Patch(ctx, &conv, spec); err != nil {
 		t.Fatal(err)
 	}

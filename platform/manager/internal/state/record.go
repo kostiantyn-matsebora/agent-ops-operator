@@ -334,14 +334,28 @@ type ConversationRecord struct {
 	Repositories          []RepositoryEntry
 	AgentFile             *AgentFileRef
 	WorkingDir            string
-	Inputs                []InputItem
+	// Inputs is the legacy serial work queue.
+	//
+	// Deprecated: a conversation's live, ordered inputs travel on the
+	// "in.conversation" command-bus queue now (internal/convinput, design
+	// conversation-inputs-on-convoy-queues). Nothing writes here any more;
+	// a release-N leader sweep (internal/controller.LegacyInputSweeper)
+	// migrates whatever an upgrade finds here onto the queue and clears it.
+	// Removed in N+1.
+	Inputs []InputItem
 
-	Phase                   string
-	Threads                 []ThreadBinding
-	RuntimeContextID        string
-	SessionID               string
-	RuntimePod              string
-	Inflight                *InflightRun
+	Phase            string
+	Threads          []ThreadBinding
+	RuntimeContextID string
+	SessionID        string
+	RuntimePod       string
+	Inflight         *InflightRun
+	// ProcessedInputIDs is the legacy pruning record for Inputs.
+	//
+	// Deprecated: settle-by-task-uid and the "in.conversation" queue's own
+	// commandID dedup (internal/convinput, design
+	// conversation-inputs-on-convoy-queues D9) replace this list. Nothing
+	// writes here any more. Removed in N+1.
 	ProcessedInputIDs       []string
 	LastActivity            *time.Time
 	ClosedAt                *time.Time

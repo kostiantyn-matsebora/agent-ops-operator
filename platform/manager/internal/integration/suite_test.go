@@ -603,7 +603,7 @@ func TestConversationLifecycle(t *testing.T) {
 	conv.Name, conv.Namespace = "life-1", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-life"}
 	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed} //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}

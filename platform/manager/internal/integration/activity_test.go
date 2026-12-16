@@ -566,7 +566,7 @@ func TestPipelineResolvedMatchesDispatch(t *testing.T) {
 	conv.Spec.ProfileRef = *p.Spec.ProfileRef
 	conv.Spec.Toolsets = p.Spec.Toolsets.DeepCopy()
 	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "x"}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed} //nolint:staticcheck // fixture seeds the legacy field, release N's own dual-read path (D11)
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}

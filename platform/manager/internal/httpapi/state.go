@@ -139,7 +139,7 @@ func conversationSpecWire(ctx context.Context, bus commandbus.Bus, r *state.Conv
 		log.FromContext(ctx).Error(err, "reading queued inputs for /state/conversations", "conversation", r.Name)
 	}
 	for _, in := range waiting {
-		spec.Inputs = append(spec.Inputs, inputItemWire(in))
+		spec.Inputs = append(spec.Inputs, inputItemWire(in)) //nolint:staticcheck // the wire DTO's own deprecated field, still the display shape task 4's dual read fills
 	}
 	return spec
 }
