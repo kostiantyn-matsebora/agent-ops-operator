@@ -361,7 +361,15 @@ follows its rate in the window.
 - **Errors appear in the edge's own proportion.** A fifth of its hops failing
   makes a fifth of its marks error marks, and tones the edge as failing.
 - **Unconfirmed delivery is marked distinctly.** An op the manager enqueued but
-  no adapter confirmed reads **sent, unconfirmed**, never success.
+  no adapter confirmed reads **sent, unconfirmed**, never success. The
+  confirmation is matched by the op's id, because the adapter's report crosses
+  a different edge from the enqueue.
+- **Three kinds of traffic differ in colour and shape.** An edge touching a
+  signal adapter or source is a **signal** (violet, square marks), one touching
+  a channel or its adapter is a **channel** (teal, round marks), and the rest is
+  **agent work** (green, triangular marks). The kind is a property of the
+  edge's ends, never of the hop, and the Display panel carries the legend. An
+  error is a red diamond in every kind.
 - **Every recorded hop is also a PULSE**, larger than the stream, in the
   direction it travelled. A hop with no destination pulses on its node. A pulse
   is clickable.

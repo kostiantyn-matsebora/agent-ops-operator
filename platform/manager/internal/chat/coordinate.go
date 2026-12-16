@@ -141,6 +141,7 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 		}); err != nil {
 			return nil, err
 		}
+		r.emitAgentInvoked(&co, entry, member.Name)
 		return &InvokeResult{Member: member.Name, Created: false}, nil
 	}
 
@@ -154,7 +155,30 @@ func (r *Router) InvokeMember(ctx context.Context, caller *state.ConversationRec
 	if err := r.closeMemberIfCallerClosed(ctx, caller.Name, created); err != nil {
 		return nil, err
 	}
+	r.emitAgentInvoked(&co, entry, created.Name)
 	return &InvokeResult{Member: created.Name, Created: true}, nil
+}
+
+// emitAgentInvoked records the hop the topology draws: the Coordinator to the
+// agent its entry names. It fires for EVERY invoke, a fresh member and a task
+// handed to a live one alike — conversation.created joins two conversations,
+// neither a wiring node, and exists only for a new member, so on its own the
+// edge stayed dark for most calls.
+func (r *Router) emitAgentInvoked(co *agentopsv1alpha1.Coordinator, entry *agentopsv1alpha1.CoordinatorAgentEntry, member string) {
+	target := activity.Node(activity.NodeCapability, "")
+	switch {
+	case entry.CapabilityRef != nil:
+		target = activity.Node(activity.NodeCapability, entry.CapabilityRef.Name)
+	case entry.CoordinatorRef != nil:
+		target = activity.Node(activity.NodeCoordinator, entry.CoordinatorRef.Name)
+	}
+	r.Activity.Emit(activity.Event{
+		Kind:         activity.KindAgentInvoked,
+		From:         activity.Node(activity.NodeCoordinator, co.Name),
+		To:           target,
+		Conversation: member,
+		Detail:       "invoked as " + entry.Name,
+	})
 }
 
 // closeMemberIfCallerClosed is the other half of ErrCallerClosed. The check at
@@ -746,20 +770,6 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 		Kind:         activity.KindConversationCreated,
 		From:         activity.Node(activity.NodeConversation, caller.Name),
 		To:           activity.Node(activity.NodeConversation, member.Name),
-		Conversation: member.Name,
-		Detail:       "invoked as " + entry.Name,
-	})
-	// The hop the topology draws: the Coordinator to the agent its entry
-	// names. The conversation.created above joins two conversations, neither
-	// of which is a wiring node, so on its own nothing on the graph moved.
-	target := activity.Node(activity.NodeCapability, persistenceName)
-	if nested != nil {
-		target = activity.Node(activity.NodeCoordinator, nested.Name)
-	}
-	r.Activity.Emit(activity.Event{
-		Kind:         activity.KindAgentInvoked,
-		From:         activity.Node(activity.NodeCoordinator, co.Name),
-		To:           target,
 		Conversation: member.Name,
 		Detail:       "invoked as " + entry.Name,
 	})

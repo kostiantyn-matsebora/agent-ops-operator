@@ -1,6 +1,7 @@
 import type { ActivityEvent, EdgeTraffic } from '../api/types'
 import type { Crossing } from './hops'
 import type { Curve, Pt } from './layout/curve'
+import { laneOf, laneOfHop, type Lane } from './lane'
 
 // TWO KINDS OF MARK, as in Kiali. The steady STREAM is density: each edge
 // emits continuously at an interval set by its rate in the window, errors in
@@ -64,6 +65,7 @@ export function pulseLife(p: Pulse): number {
 }
 
 export interface PulseMark extends Pt {
+  lane: Lane
   r: number
   cls: 'ok' | 'error'
   pop: boolean
@@ -81,14 +83,14 @@ export function pulseAt(
     const at = pos.get(p.x.pop)
     if (!at) return null
     const t = age / 1200
-    return { ...at, r: 6 + t * 16, cls, pop: true, opacity: 1 - t }
+    return { ...at, lane: laneOfHop(p.ev.kind), r: 6 + t * 16, cls, pop: true, opacity: 1 - t }
   }
   const leg = Math.min(p.x.edges.length - 1, Math.floor(age / p.dur))
   const { edge, dir } = p.x.edges[leg]
   const curve = curves.get(edge.id)
   if (!curve) return null
   const t = Math.min(1, (age - leg * p.dur) / p.dur)
-  return { ...curve.at(dir === 1 ? t : 1 - t), r: 7, cls, pop: false, opacity: 1 }
+  return { ...curve.at(dir === 1 ? t : 1 - t), lane: laneOf(edge.from, edge.to), r: 7, cls, pop: false, opacity: 1 }
 }
 
 /** A mark's outline: a dot, a diamond for an error, a ring for a pop. */

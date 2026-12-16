@@ -15,6 +15,7 @@ import { plural, styleFor } from './shapes'
 import { VIEWS, type ViewId } from './types'
 import { SPINE_CLASS, VIEW_CLASSES } from './views/classes'
 import type { Detail } from './views'
+import { LaneLegend } from './LaneLegend'
 import { WINDOWS, type Mode, type ToolbarProps } from './chrome'
 
 // The graph's toolbar, in PatternFly controls rather than the mockup's own.
@@ -166,6 +167,7 @@ export function DisplayPanel({ hidden, viewLabel }: { hidden: HiddenSummary; vie
                   )
                 })}
               </FormGroup>
+              <LaneLegend />
               <small>
                 {hidden.count} hidden
                 {hidden.failing > 0 && `, including ${hidden.failing} failing (${hidden.classes.join(', ')})`}. Health counts

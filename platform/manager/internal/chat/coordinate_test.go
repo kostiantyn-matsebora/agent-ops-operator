@@ -233,6 +233,34 @@ func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
 	}
 }
 
+// A task handed to a LIVE member is an invoke too, and the usual one: only the
+// first call of an entry creates a member. The edge must light for it as well.
+func TestInvokeMemberAttachingToALiveMemberEmitsAnAgentInvokedHop(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "worker", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"}}
+	root := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a", entry), root, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
+	r.Activity = activity.New(50)
+
+	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "worker", "one")
+	if err != nil || !first.Created {
+		t.Fatalf("first invoke: %+v %v", first, err)
+	}
+	second, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "worker", "two")
+	if err != nil || second.Created || second.Member != first.Member {
+		t.Fatalf("second invoke must attach to %s: %+v %v", first.Member, second, err)
+	}
+	events, _ := r.Activity.Since("", 0)
+	n := 0
+	for _, e := range events {
+		if e.Kind == activity.KindAgentInvoked && e.To != nil && e.To.Name == "cap-worker" {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("want one agent.invoked per invoke (2), got %d", n)
+	}
+}
+
 func TestInvokeMemberAttachesToALiveMemberOfTheSameEntry(t *testing.T) {
 	entry := agentopsv1alpha1.CoordinatorAgentEntry{
 		Name: "worker", Description: "does the work",
