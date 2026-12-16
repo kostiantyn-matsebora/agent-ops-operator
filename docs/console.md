@@ -878,7 +878,7 @@ again.
   cannot un-read a thread for anyone else.
 - **It is the one exception to monotonic.** Every other report only ever
   advances a watermark — see [the rewind
-  rule](contracts/channel-adapter.md#post-channelread).
+  rule](contracts.md#the-conversation-commands-contract).
 - **Bounded at 50 and attributed exactly like mark read.**
 
 Threads bound before this existed are treated as **read** — see the backfill
