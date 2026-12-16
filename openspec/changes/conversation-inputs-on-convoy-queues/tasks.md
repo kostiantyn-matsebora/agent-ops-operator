@@ -30,10 +30,10 @@
 
 ## 5. Unit tests
 
-- [ ] 5.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` and fix every failure the change caused. Verify: exit 0 on the whole module.
-- [ ] 5.2 Run the full envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
-- [ ] 5.3 Run `go test -race` over `internal/commandbus/...`, `internal/httpapi/...` and `internal/controller/...`. Verify: no data race reported by this change.
-- [ ] 5.4 Run the console's `vitest` and `npm run test:e2e` if the work queue view changed. Verify: both pass, or a line says the view did not change.
+- [x] 5.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` and fix every failure the change caused. Verify: exit 0 on the whole module. — **Done**: both independently re-run with `-count=1` (no cache) after task 4's hand-back. `go build ./...` and `go vet ./...` exit 0. `go test ./...` exits 0 across every package.
+- [x] 5.2 Run the full envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0. — **Done**: `KUBEBUILDER_ASSETS=... go test -count=1 -timeout 480s ./...` exits 0, `internal/integration` (134s), `internal/state/kube` (62s) and `internal/state/nats` (42s) all included and green.
+- [x] 5.3 Run `go test -race` over `internal/commandbus/...`, `internal/httpapi/...` and `internal/controller/...`. Verify: no data race reported by this change. — **Done**: `go test -race -count=1 -timeout 480s ./internal/commandbus/... ./internal/httpapi/... ./internal/controller/...` exits 0, no race reported.
+- [x] 5.4 Run the console's `vitest` and `npm run test:e2e` if the work queue view changed. Verify: both pass, or a line says the view did not change. — **Not applicable**: this change touches only `platform/manager`. `git diff --stat origin/master -- platform/console/` is empty, the work queue view did not change.
 
 ## 6. System tests
 
