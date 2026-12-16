@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -27,9 +28,20 @@ import (
 // the shared-pool problem clearRuntimePods already solves for pods; the waiting
 // set is its other half, and a capacity test needs both to be exclusive.
 //
-// Only abandoned conversations are removed: those still owed work with no pod
-// backing them. Tests run sequentially, so these belong to runs that have
-// finished.
+// Every non-Closed conversation found here is abandoned by construction: this
+// runs before the calling test creates anything of its own, tests run
+// sequentially, and each of this suite's own fixtures registers its own
+// t.Cleanup — so anything still here belongs to an already-finished run.
+//
+// This used to narrow that to "still owed work", read off c.Spec.Inputs. That
+// field is no longer live: no current producer writes it (design
+// conversation-inputs-on-convoy-queues — inputs queue on the bus instead), so
+// a hand-seeded fixture (mkChanConv and friends) now carries whatever it was
+// created with FOREVER, never pruned, and a bus check can't stand in for it
+// either — each test's own apiServer() call opens a FRESH, throwaway bus
+// (suite_test.go), so a conversation's own submitting bus is long gone by the
+// time a LATER test's clearCapacityPool runs. Dropping the qualifier is the
+// fix, not a workaround: every leftover here already deserves deletion.
 func clearCapacityPool(t *testing.T) {
 	t.Helper()
 	clearRuntimePods(t)
@@ -40,7 +52,7 @@ func clearCapacityPool(t *testing.T) {
 	}
 	for i := range list.Items {
 		c := list.Items[i]
-		if len(c.Spec.Inputs) == 0 || c.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		if c.Status.Phase == agentopsv1alpha1.ConversationClosed {
 			continue
 		}
 		_ = k8sClient.Delete(ctx, &c)
@@ -50,10 +62,20 @@ func clearCapacityPool(t *testing.T) {
 
 // makeIdleOnThread gives a conversation a thread on a channel and marks its inputs
 // processed — the state a finished conversation is in, and the only state from
-// which /exit acts.
+// which /exit acts. Also settles name's own head-of-queue "in.conversation"
+// bus input, mkChanConv's own submission, mirroring drainClearInputs
+// (drain_test.go) — Spec.Inputs/ProcessedInputIDs no longer drive the live
+// "needs a worker" signal (task 3.5), the bus does.
 func makeIdleOnThread(t *testing.T, name, channel, thread, contextID string) {
 	t.Helper()
 	ctx := context.Background()
+	if srv := lastServer; srv != nil && srv.Bus != nil {
+		if pending, err := convinput.Pending(ctx, srv.Bus, name); err != nil {
+			t.Fatal(err)
+		} else if pending {
+			drainHeadInput(t, srv, name)
+		}
+	}
 	var conv agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)

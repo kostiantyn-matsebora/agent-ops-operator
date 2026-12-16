@@ -22,6 +22,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
@@ -88,6 +89,10 @@ type SignalReconciler struct {
 	// straight from its source of truth, never a cache, so a requeued pass
 	// cannot act on a status it already advanced.
 	Signals state.Expiring[state.SignalRecord]
+	// Bus is the command bus a routed chat signal's input is submitted to
+	// (internal/signalroute.Deps.Bus, internal/convinput, design
+	// conversation-inputs-on-convoy-queues).
+	Bus commandbus.Bus
 	// CooldownWindows and Receipts hold one source's cooldown window and
 	// receipt counters respectively, read and written through
 	// internal/signalroute's own helpers over Mutate.
@@ -193,7 +198,7 @@ func (r *SignalReconciler) deps() signalroute.Deps {
 		Conversations: r.Conversations, Runs: r.Runs, Blobs: r.Blobs,
 		CooldownWindows: r.CooldownWindows, Receipts: r.Receipts,
 		Activity: r.Activity, Ops: r.Ops, Cooldowns: r.Cooldowns,
-		Runtime: r.Runtime, MaxQueued: r.MaxQueued,
+		Runtime: r.Runtime, MaxQueued: r.MaxQueued, Bus: r.Bus,
 	}
 }
 

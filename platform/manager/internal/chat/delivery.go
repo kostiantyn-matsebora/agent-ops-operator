@@ -7,6 +7,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -21,6 +22,12 @@ type Env struct {
 	// Nil settles none.
 	Conversations state.Collection[state.ConversationRecord]
 	Namespace     string
+	// Bus is read for orderedEntries' own relay candidates (design
+	// conversation-inputs-on-convoy-queues): an input appendInput submits
+	// there instead of conv.Inputs now, so FanOutThread's relay-to-every-
+	// other-bound-channel behavior reads it too, or a reply never reaches
+	// any surface but the one it arrived on. Nil reads as "nothing queued".
+	Bus commandbus.Bus
 }
 
 // deliveryPass is the state one FanOutThread call carries across inputs.

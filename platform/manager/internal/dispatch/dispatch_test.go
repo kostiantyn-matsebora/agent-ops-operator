@@ -151,7 +151,7 @@ func TestReplyWithoutSessionDegradesToTask(t *testing.T) {
 
 func TestInflightBlocksDispatch(t *testing.T) {
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
-	c.Inflight = &state.InflightRun{RunID: "r", InputIDs: []string{"other"}}
+	c.Inflight = &state.InflightRun{RunID: "r", TaskUID: "task-other"}
 	_, _, ok, err := dispatchNext(c, profile())
 	if ok || err != nil {
 		t.Fatal("inflight must block dispatch (strictly serial)")

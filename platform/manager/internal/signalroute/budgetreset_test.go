@@ -10,6 +10,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
@@ -51,7 +52,7 @@ func TestARecurrenceSignalResetsTheRootsBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deps := Deps{Reader: c, Conversations: store, Runs: runs, Blobs: kube.OpenBlobs(c, "ns"), Namespace: "ns"}
+	deps := Deps{Reader: c, Conversations: store, Runs: runs, Blobs: kube.OpenBlobs(c, "ns"), Namespace: "ns", Bus: memory.Open()}
 	sig := &state.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "tuya offline", SourceRef: "ha-logs"}
 	if err := appendInput(ctx, deps, claimant, &conv, sig, state.InputRecurrence); err != nil {
 		t.Fatal(err)

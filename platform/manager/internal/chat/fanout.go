@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -94,7 +95,7 @@ func FanOutThread(ctx context.Context, env Env, ops *OpQueue, conv *state.Conver
 		ops:  ops, conv: conv, owed: owed,
 		targets: boundTargets(ctx, env, conv),
 	}
-	for _, e := range orderedEntries(conv, runs) {
+	for _, e := range orderedEntries(ctx, env, conv, runs) {
 		f.deliver(ctx, e)
 	}
 	return owed
@@ -125,7 +126,7 @@ func boundTargets(ctx context.Context, env Env, conv *state.ConversationRecord) 
 // orderedEntries collects every entry the conversation may owe and sorts them
 // causally. The sort is stable, so entries equal in both time and kind keep
 // the order the record holds them in.
-func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEntry {
+func orderedEntries(ctx context.Context, env Env, conv *state.ConversationRecord, runs []state.Run) []threadEntry {
 	var entries []threadEntry
 	if conv.Reopens > 0 {
 		entries = append(entries, threadEntry{kind: entryReopenNotice})
@@ -133,6 +134,33 @@ func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEn
 	if conv.EscalatedAt != nil {
 		entries = append(entries, threadEntry{kind: entryEscalation, at: *conv.EscalatedAt})
 	}
+	entries = append(entries, runReplyEntries(runs)...)
+
+	seenInput := make(map[string]bool, len(conv.Inputs))
+	entries = append(entries, recordedInputEntries(conv, seenInput)...)
+	entries = append(entries, queuedInputEntries(ctx, env, conv, seenInput)...)
+	if e, ok := inflightInputEntry(ctx, env, conv, seenInput); ok {
+		entries = append(entries, e)
+	}
+
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		if a.undated != b.undated {
+			return b.undated
+		}
+		if !a.at.Equal(b.at) {
+			return a.at.Before(b.at)
+		}
+		return a.kind < b.kind
+	})
+	return entries
+}
+
+// runReplyEntries is orderedEntries' own first source: one entry per run
+// whose reply is tracked for delivery, dated by its finish (undated while
+// still running, sorted last by orderedEntries' own comparator).
+func runReplyEntries(runs []state.Run) []threadEntry {
+	entries := make([]threadEntry, 0, len(runs))
 	for i := range runs {
 		run := &runs[i]
 		if !run.DeliveryTracked {
@@ -146,24 +174,70 @@ func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEn
 		}
 		entries = append(entries, e)
 	}
+	return entries
+}
+
+// recordedInputEntries reads the legacy conv.Inputs record (predating this
+// migration's bus queue). It marks every entry it emits in seenInput, so
+// queuedInputEntries and inflightInputEntry never double-deliver one a
+// dual-write already recorded here.
+func recordedInputEntries(conv *state.ConversationRecord, seenInput map[string]bool) []threadEntry {
+	entries := make([]threadEntry, 0, len(conv.Inputs))
 	for i := range conv.Inputs {
 		item := &conv.Inputs[i]
 		if item.Origin == nil { // predates provenance: delivered nowhere
 			continue
 		}
+		seenInput[item.ID] = true
 		entries = append(entries, threadEntry{kind: entryInput, at: item.ReceivedAt, input: item})
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		if a.undated != b.undated {
-			return b.undated
-		}
-		if !a.at.Equal(b.at) {
-			return a.at.Before(b.at)
-		}
-		return a.kind < b.kind
-	})
 	return entries
+}
+
+// queuedInputEntries reads bus-queued inputs (design
+// conversation-inputs-on-convoy-queues): the one writer now submits here
+// instead of conv.Inputs, so relay delivery must read the queue too, or a
+// reply never reaches any OTHER bound channel. convinput.Waiting only ever
+// surfaces a key's still-unclaimed HEAD, which is exactly the one input a
+// fast-path call right after its own submit needs — a second input queued
+// behind it is relayed by ITS OWN submit's own fast-path call in turn.
+func queuedInputEntries(ctx context.Context, env Env, conv *state.ConversationRecord, seenInput map[string]bool) []threadEntry {
+	queued, _ := convinput.Waiting(ctx, env.Bus, conv.Name)
+	entries := make([]threadEntry, 0, len(queued))
+	for i := range queued {
+		item := &queued[i]
+		if item.Origin == nil || seenInput[item.ID] {
+			continue
+		}
+		entries = append(entries, threadEntry{kind: entryInput, at: item.ReceivedAt, input: item})
+	}
+	return entries
+}
+
+// inflightInputEntry resolves the currently-claimed input (design
+// conversation-inputs-on-convoy-queues D4's own Inflight.TaskUID) by its own
+// uid. It is Running, not Queued, so Waiting's Peek (above) never offers it —
+// a channel that binds its topic WHILE a run is already in flight would
+// otherwise never see the very input that opened the conversation. ok is
+// false when there is no claim, the claim's task cannot be read, or the input
+// was already seen through another path (seenInput).
+func inflightInputEntry(ctx context.Context, env Env, conv *state.ConversationRecord, seenInput map[string]bool) (threadEntry, bool) {
+	if env.Bus == nil || conv.Inflight == nil || conv.Inflight.TaskUID == "" {
+		return threadEntry{}, false
+	}
+	task, err := env.Bus.GetTask(ctx, conv.Inflight.TaskUID)
+	if err != nil {
+		return threadEntry{}, false
+	}
+	payload, err := convinput.Decode(task.Payload)
+	if err != nil {
+		return threadEntry{}, false
+	}
+	item := payload.Item
+	if item.Origin == nil || seenInput[item.ID] {
+		return threadEntry{}, false
+	}
+	return threadEntry{kind: entryInput, at: item.ReceivedAt, input: &item}, true
 }
 
 // fanOut is the state one FanOutThread call carries.

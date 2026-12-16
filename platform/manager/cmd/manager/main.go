@@ -310,7 +310,7 @@ func main() {
 	// bus feed to show it a channel.
 	// Wiring-only read: every Channel this answers from is a control-plane CR.
 	ops.ChannelsFor = channelsForAdapter(mgr.GetClient(), namespaces.Control)
-	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespaces, Ops: ops, Activity: acts}
+	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespaces, Ops: ops, Activity: acts, Bus: bus}
 	// CONTROL_URL keeps addressing the manager's own FQDN in the CONTROL
 	// namespace always — a runtime pod dials out of the conversations
 	// namespace to reach it, never the reverse.
@@ -600,6 +600,7 @@ func main() {
 		Runs:            stores.Runs,
 		Blobs:           stores.Blobs,
 		Signals:         stores.Signals,
+		Bus:             bus,
 		CooldownWindows: stores.Cooldowns,
 		Receipts:        stores.Receipts,
 		// SignalSource, the Lease and every claimant it resolves are all

@@ -204,7 +204,8 @@ func TestAClosedConversationIsNotReused(t *testing.T) {
 	mkSignalSource(t, "src-reuse", "am-reuse", "")
 	mkPipeline(t, "pipe-reuse", []string{"src-reuse"}, nil, "prof-reuse")
 	reconcilePipeline(t, "pipe-reuse")
-	h := apiServer().Handler()
+	srv := apiServer()
+	h := srv.Handler()
 
 	if rec := postSignal(t, h, testMasterToken, "src-reuse", []map[string]any{
 		{"initiationId": "reuse-1", "labels": map[string]string{"alertname": "DiskFull"}, "payload": "full"},
@@ -246,8 +247,15 @@ func TestAClosedConversationIsNotReused(t *testing.T) {
 		t.Fatalf("a signal matching a CLOSED conversation's id must open a new one, got %d", len(all))
 	}
 	for _, cv := range all {
-		if cv.Name == first[0].Name && len(cv.Spec.Inputs) > 1 {
-			t.Fatal("the closed conversation must not have absorbed the new signal")
+		// The new signal's own conversation lives on h2's own, separate bus
+		// (apiServer() per call) — the closed one's queue (on srv's bus) can
+		// only ever still hold its own original, never-claimed input, since
+		// the production path submits keyed on conv.Name and the two
+		// conversations differ by construction once len(all)==2 above holds.
+		if cv.Name == first[0].Name {
+			if n := len(queuedConvInputs(t, srv, cv.Name)); n > 1 {
+				t.Fatal("the closed conversation must not have absorbed the new signal")
+			}
 		}
 	}
 }

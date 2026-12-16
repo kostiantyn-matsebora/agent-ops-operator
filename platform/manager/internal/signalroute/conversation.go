@@ -10,6 +10,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namewords"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -293,14 +294,15 @@ func InputName(sigName string, ref state.SignalClaimant) string {
 	return sigName + "-" + kind + "-" + ref.Name
 }
 
-// inputDelivered reports whether the conversation already carries the named
-// input: queued in its inputs, or — once dispatch consumed it and pruned the
-// queue — cited by a run's recorded inputs. The blob itself is deleted with
-// its queue entry, so its absence proves nothing.
+// inputDelivered reports whether the conversation's run history already
+// cites the named blob — once dispatch consumed an input and settled its
+// run, the queue entry and its blob are gone, so a redelivered signal (at
+// least once, same as any bus message) must be recognized from the record
+// it left rather than from the queue, which the bus's own CommandID dedup
+// already covers for a submission still outstanding (design
+// conversation-inputs-on-convoy-queues, D9: "the signal path keeps
+// inputDelivered, which checks the recorded runs, as a second guard").
 func inputDelivered(ctx context.Context, runs state.Appended[state.ConversationRecord, state.Run], conv *state.ConversationRecord, blobKey string) (bool, error) {
-	if queuedInput(conv, blobKey) {
-		return true, nil
-	}
 	recorded, err := runs.List(ctx, state.Key(conv.Name))
 	if err != nil {
 		return false, err
@@ -315,20 +317,13 @@ func inputDelivered(ctx context.Context, runs state.Appended[state.ConversationR
 	return false, nil
 }
 
-// queuedInput reports whether the conversation's queue holds the named blob.
-func queuedInput(conv *state.ConversationRecord, blobKey string) bool {
-	for i := range conv.Inputs {
-		if conv.Inputs[i].PayloadRef == state.Key(blobKey) {
-			return true
-		}
-	}
-	return false
-}
-
 // appendInput records sig's message as a blob under its derived name and
-// queues it on the conversation, re-reading the record on a lost race
-// (state.Mutate). A delivery that already happened (an earlier pass of the
-// same Signal and claimant) is left alone.
+// submits it to the conversation's own "in.conversation" queue key, deduped
+// on the blob key itself — the input id here is random, so it cannot be the
+// idempotency key (design D9). A delivery that already happened (an earlier
+// pass of the same Signal and claimant that already ran) is left alone; a
+// pass still only queued is left to the bus's own CommandID dedup rather than
+// re-checked here.
 func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *state.ConversationRecord, sig *state.SignalRecord, inputType string) error {
 	sourceName := sig.SourceRef
 	ciName := InputName(sig.Name, claimantOf(claimant))
@@ -342,8 +337,10 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 	if err != nil || delivered {
 		return err
 	}
-	// Written only now that the queue is known not to carry it, and an
-	// existing blob under the name is the same delivery's earlier half.
+	// Written before the submit, and an existing blob under the name is the
+	// same delivery's earlier half — the same ordering appendInput always
+	// used, just without the queue-side re-check the bus's own dedup now
+	// makes redundant.
 	if err := deps.Blobs.Put(ctx, state.Key(ciName), state.Blob{
 		ConversationName: conv.Name,
 		Type:             inputType,
@@ -354,34 +351,31 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 		return err
 	}
 	inputID := "in-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	queued := false
-	if _, err := state.Mutate(ctx, deps.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
-		queued = false
-		if queuedInput(rec, ciName) {
-			return nil
-		}
-		rec.Inputs = append(rec.Inputs, state.InputItem{
-			ID:         inputID,
-			Type:       inputType,
-			PayloadRef: state.Key(ciName),
-			Origin: &state.InputOrigin{
-				Kind: state.OriginSignal, Name: sourceName,
-				SignalKind: orDefault(sig.Kind, kindAlert),
-			},
-			ReceivedAt: time.Now(),
-		})
-		queued = true
-		// The initial signal and every recurrence are root inputs: each opens a
-		// fresh budget window.
-		if rec.Budget != nil {
-			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
-		}
-		return nil
-	}); err != nil {
-		return fmt.Errorf("append input to %s: %w", conv.Name, err)
+	item := state.InputItem{
+		ID:         inputID,
+		Type:       inputType,
+		PayloadRef: state.Key(ciName),
+		Origin: &state.InputOrigin{
+			Kind: state.OriginSignal, Name: sourceName,
+			SignalKind: orDefault(sig.Kind, kindAlert),
+		},
+		ReceivedAt: time.Now(),
 	}
-	if !queued {
-		return nil
+	if _, err := convinput.Submit(ctx, deps.Bus, conv.Name, ciName, item); err != nil {
+		return fmt.Errorf("submit input to %s: %w", conv.Name, err)
+	}
+	// The budget reset stays a record write BESIDE the submit (design D9),
+	// unchanged in kind: the initial signal and every recurrence are root
+	// inputs, each opening a fresh budget window.
+	if fresh.Budget != nil {
+		if _, err := state.Mutate(ctx, deps.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
+			if rec.Budget != nil {
+				rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("reset budget for %s: %w", conv.Name, err)
+		}
 	}
 	deps.Activity.Emit(activity.Event{
 		Kind:     activity.KindInputQueued,

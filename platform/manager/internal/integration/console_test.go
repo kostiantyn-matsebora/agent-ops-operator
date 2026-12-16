@@ -208,9 +208,16 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	// the reply lands once the "in.signal" queue's own task
 	// (handleReplySignal) has run.
 	drainIngestTasks(t)
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console-conv"}, &after)
-	last := after.Spec.Inputs[len(after.Spec.Inputs)-1]
+	// console-conv's own first input was seeded straight onto Spec.Inputs
+	// above (a hand-built fixture, never submitted to the bus), so the
+	// reply — the one writer that submits through convinput now — is the
+	// bus's only, and so its visible head.
+	queued := queuedConvInputs(t, srv, "console-conv")
+	if len(queued) == 0 {
+		t.Fatalf("UI message did not enter the queue as a reply: nothing queued")
+	}
+	last := queued[len(queued)-1]
 	if last.Type != agentopsv1alpha1.InputReply || last.Payload != "also check the disks" {
-		t.Fatalf("UI message did not enter the queue as a reply: %+v", after.Spec.Inputs)
+		t.Fatalf("UI message did not enter the queue as a reply: %+v", queued)
 	}
 }

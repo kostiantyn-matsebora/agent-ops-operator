@@ -314,15 +314,21 @@ func jsonFence(payload string) string {
 }
 
 // PendingInputs returns spec inputs that are neither processed nor inflight.
+//
+// Deprecated: a legacy-record path only. A conversation's live, ordered
+// inputs now travel on the "in.conversation" command-bus queue
+// (internal/convinput, design conversation-inputs-on-convoy-queues) — a
+// writer migrated onto it no longer appends here at all, and Next/NeedsWorker
+// below only ever see an entry a record carried BEFORE that migration, kept
+// readable for task 4's own dual read. c.Inflight.InputIDs is gone (design
+// D4: the queue claim itself, not the record, is now the source of truth
+// for which input a run consumed), so there is nothing of THIS record's own
+// left to exclude for a run dispatched through the queue — the two paths
+// are already disjoint sources of work.
 func PendingInputs(c *state.ConversationRecord) []state.InputItem {
 	done := map[string]bool{}
 	for _, id := range c.ProcessedInputIDs {
 		done[id] = true
-	}
-	if c.Inflight != nil {
-		for _, id := range c.Inflight.InputIDs {
-			done[id] = true
-		}
 	}
 	var out []state.InputItem
 	for _, in := range c.Inputs {
@@ -534,6 +540,184 @@ func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		return unit, ids, true, nil
 	}
 	return WorkUnit{}, nil, false, fmt.Errorf("unknown input type %q", first.Type)
+}
+
+// ItemContext bundles NextForItem's per-conversation inputs that never vary
+// across a batch's items — c, profile, tools and contextID — the way
+// Next/next's own argument list still carries them loose, one by one
+// (legacy record-path shape, see those functions' own comments). A single
+// already-claimed input's caller has no batch to iterate, so packing them
+// keeps NextForItem's own argument count within this package's revive
+// limit without changing what each field means.
+type ItemContext struct {
+	Conv      *state.ConversationRecord
+	Profile   *agentopsv1alpha1.AgentProfile
+	Tools     Tooling
+	ContextID string
+}
+
+// NextForItem resolves ONE work unit from a single already-claimed input
+// (design conversation-inputs-on-convoy-queues, D7: "one input, one run" —
+// a convoy queue hands over one message at a time, so there is no second
+// claim left to batch a run's consecutive same-type followers against, the
+// way Next/batchSameType above still do for the legacy record path). The
+// caller already holds a claimed item, by construction, so unlike Next
+// there is no "nothing to dispatch" to report.
+func NextForItem(ic ItemContext, resolve PayloadResolver, now time.Time, item state.InputItem) (WorkUnit, error) {
+	unit, err := nextForItem(ic, resolve, now, item)
+	if err == nil && ic.ContextID != "" {
+		unit.RuntimeContextID = ic.ContextID
+		unit.ResumeSessionID = ic.ContextID
+	}
+	return unit, err
+}
+
+func nextForItem(ic ItemContext, resolve PayloadResolver, now time.Time, item state.InputItem) (WorkUnit, error) {
+	p := buildItemPrelude(ic, item)
+	cc := nextForItemCase{
+		unit: p.unit, agentName: p.agentName,
+		runID:   now.UTC().Format("2006-01-02T15-04-05-000Z"),
+		resolve: resolve, item: item, root: isRoot(ic.Conv), contextID: ic.ContextID,
+	}
+
+	switch item.Type {
+	case state.InputTask, state.InputJob:
+		return nextForTaskOrJob(p.taskPromptFile, cc)
+	case state.InputAlert:
+		return nextForAlert(p.taskPromptFile, cc)
+	case state.InputReply, state.InputRecurrence:
+		return nextForReplyOrRecurrence(p.replyPromptFile, cc)
+	}
+	return WorkUnit{}, fmt.Errorf("unknown input type %q", item.Type)
+}
+
+// nextForItemCase carries the one claimed item's resolved per-case inputs —
+// everything nextForItem's three template branches need beyond their own
+// prompt path — so each stays within this package's 5-argument limit.
+type nextForItemCase struct {
+	unit      WorkUnit
+	agentName string
+	runID     string
+	contextID string
+	resolve   PayloadResolver
+	item      state.InputItem
+	root      bool
+}
+
+// itemPrelude is buildItemPrelude's own result: the WorkUnit fields and the
+// two prompt paths every nextForItem case shares, before the switch on
+// item.Type picks a template.
+type itemPrelude struct {
+	unit                            WorkUnit
+	agentName                       string
+	taskPromptFile, replyPromptFile string
+}
+
+func buildItemPrelude(ic ItemContext, item state.InputItem) itemPrelude {
+	c, profile, tools := ic.Conv, ic.Profile, ic.Tools
+	unit := WorkUnit{
+		Convo:        c.ID,
+		ThreadID:     singleThread(c),
+		AllowedTools: tools.AllowedTools,
+		ToolsMode:    tools.Mode,
+		MaxTurns:     LowerLimit(profile.Spec.MaxTurns, c.TurnLimit),
+		TurnLimit:    c.TurnLimit,
+		SystemPrompt: profile.Spec.SystemPrompt,
+	}
+	// Sent only for "omit" (member-repo-context design D6) — "load" and
+	// absent both reach the runtime as an absent field, the way an unset
+	// ToolsMode reads merge.
+	if c.RepoContext == agentopsv1alpha1.RepoContextOmit {
+		unit.RepoContext = c.RepoContext
+	}
+	appendFormatSpec(&unit, profile)
+
+	agentName := profile.Spec.Agent
+	// DEPRECATED DUAL-READ, one release only — see Next's own comment on
+	// InputItem.Agent; a queued item submitted after that release carries
+	// none.
+	if item.Agent != "" {
+		agentName = item.Agent
+	}
+	unit.Agent = agentName
+	if c.AgentFile != nil {
+		unit.AgentFile = workspacePath(c.Repositories, c.AgentFile.Repo, c.AgentFile.Path)
+	}
+	return itemPrelude{
+		unit: unit, agentName: agentName,
+		taskPromptFile:  resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile),
+		replyPromptFile: resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile),
+	}
+}
+
+func nextForTaskOrJob(promptFile string, cc nextForItemCase) (WorkUnit, error) {
+	payload, err := cc.resolve(cc.item)
+	if err != nil {
+		return WorkUnit{}, err
+	}
+	unit := cc.unit
+	unit.RunID = cc.runID
+	framed{
+		promptFile: promptFile,
+		template:   taskTemplate,
+		vars:       map[string]string{"AGENT_NAME": cc.agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     []state.InputItem{cc.item},
+		inputBlock: quoteBlock(payload),
+	}.into(&unit, cc.root)
+	return unit, nil
+}
+
+func nextForAlert(promptFile string, cc nextForItemCase) (WorkUnit, error) {
+	payload, err := cc.resolve(cc.item)
+	if err != nil {
+		return WorkUnit{}, err
+	}
+	unit := cc.unit
+	unit.RunID = cc.runID
+	framed{
+		promptFile: promptFile,
+		template:   investigateTemplate,
+		vars:       map[string]string{"AGENT_NAME": cc.agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     []state.InputItem{cc.item},
+		inputBlock: jsonFence(payload),
+	}.into(&unit, cc.root)
+	return unit, nil
+}
+
+func nextForReplyOrRecurrence(promptFile string, cc nextForItemCase) (WorkUnit, error) {
+	payload, err := cc.resolve(cc.item)
+	if err != nil {
+		return WorkUnit{}, err
+	}
+	unit := cc.unit
+	if cc.contextID == "" {
+		// nothing to continue — degrade to a task around the text (v0.6
+		// behavior), exactly as Next does for the same case.
+		unit.RunID = cc.runID
+		framed{
+			template:   taskTemplate,
+			vars:       map[string]string{"AGENT_NAME": cc.agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
+			inputs:     []state.InputItem{cc.item},
+			inputBlock: quoteBlock(payload),
+		}.into(&unit, cc.root)
+		return unit, nil
+	}
+	joined := payload
+	if cc.item.Type == state.InputRecurrence {
+		joined = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n" +
+			joined + "\n```\nRe-assess with your previous context: has anything changed? Update the diagnosis or proposed fix if needed; keep it short if nothing changed."
+	}
+	unit.RunID = cc.runID + "-resume"
+	unit.RuntimeContextID = cc.contextID
+	unit.ResumeSessionID = cc.contextID
+	framed{
+		promptFile: promptFile,
+		template:   replyTemplate,
+		vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": cc.agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     []state.InputItem{cc.item},
+		inputBlock: quoteBlock(joined),
+	}.into(&unit, cc.root)
+	return unit, nil
 }
 
 // batchSameType collects the consecutive pending inputs sharing the first one's

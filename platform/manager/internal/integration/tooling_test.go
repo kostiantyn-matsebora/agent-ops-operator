@@ -132,7 +132,9 @@ func clearRuntimePods(t *testing.T) {
 }
 
 // mkConv creates a channel-less conversation with one task input, cleaned up
-// (pod included) so the shared MaxRuntimes pool stays predictable.
+// (pod included) so the shared MaxRuntimes pool stays predictable. The seed
+// is also submitted onto lastServer's bus (task 3.1/3.2) when one exists, so
+// a caller that goes on to dispatch via dispatchedAllowedTools finds it.
 func mkConv(t *testing.T, name, profile string, toolsets *agentopsv1alpha1.ToolsetBinding, mcpConfigs *agentopsv1alpha1.ToolingBinding) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	clearRuntimePods(t)
@@ -140,11 +142,15 @@ func mkConv(t *testing.T, name, profile string, toolsets *agentopsv1alpha1.Tools
 	conv.Name, conv.Namespace = name, ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: profile}
 	conv.Spec.Toolsets, conv.Spec.MCPConfigs = toolsets, mcpConfigs
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupConversation(t, name) })
+	if srv := lastServer; srv != nil && srv.Bus != nil {
+		submitItem(t, srv, name, seed)
+	}
 	return conv
 }
 
@@ -194,7 +200,10 @@ func mcpServerKeys(t *testing.T, cmName string) map[string]bool {
 // dispatchedAllowedTools runs one /work dispatch and returns its allowlist.
 func dispatchedAllowedTools(t *testing.T, convName string) string {
 	t.Helper()
-	rec := adapterReq(apiServer(), "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	// lastServer, never a fresh apiServer(): GET /work claims "in.conversation"
+	// (task 3.1/3.2), and the seed this dispatches was submitted onto
+	// lastServer's own bus (mkConv) — a fresh server's bus would be empty.
+	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch %s: %d %s", convName, rec.Code, rec.Body.String())
 	}
@@ -339,7 +348,11 @@ func matAssertMalformedOrUnknownSourceRejected(t *testing.T, srv *httpapi.Server
 // supplies the other half.
 func dispatchedTooling(t *testing.T, convName string) (tools, mode, agent string) {
 	t.Helper()
-	rec := adapterReq(apiServer(), "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	// lastServer, never a fresh apiServer(): a fresh call opens a brand-new,
+	// empty in-memory bus disconnected from whatever the caller's own
+	// mkConv/postSignal submitted its seed input onto (task 3.1/3.2's
+	// dispatch-by-claim, same fix as dispatchedAllowedTools below).
+	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch %s: %d %s", convName, rec.Code, rec.Body.String())
 	}
@@ -406,6 +419,7 @@ func TestToolsModeRoundTripsFromPipelineToWorkUnit(t *testing.T) {
 // before the field existed — must dispatch as merge. Reading it as overwrite
 // would silently strip whatever the agent declared for itself.
 func TestAbsentToolsModeDispatchesAsMerge(t *testing.T) {
+	apiServer() // pins lastServer for mkConv/dispatchedTooling's own threading (task 3.1/3.2)
 	mkIdentityProfile(t, "prof-nomode")
 	mkToolset(t, "nomode-ts", "Grep")
 	mkConv(t, "nomode-conv", "prof-nomode", bindTools("nomode-ts"), nil)
@@ -420,6 +434,7 @@ func TestAbsentToolsModeDispatchesAsMerge(t *testing.T) {
 // runtime always composes, and "no wiring tools, merge" is what lets an agent
 // definition's own declaration stand on its own.
 func TestNoBindingStillCarriesMergeMode(t *testing.T) {
+	apiServer() // pins lastServer for mkConv/dispatchedTooling's own threading (task 3.1/3.2)
 	mkIdentityProfile(t, "prof-nobind")
 	mkConv(t, "nobind-conv", "prof-nobind", nil, nil)
 

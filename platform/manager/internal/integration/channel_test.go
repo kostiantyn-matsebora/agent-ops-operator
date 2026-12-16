@@ -174,10 +174,11 @@ func TestInboundCreatesConversationAndAckOp(t *testing.T) {
 	if conv == nil {
 		t.Fatal("task conversation not created")
 	}
-	if conv.Spec.ProfileRef.Name != "prof-inb" || len(conv.Spec.Inputs) != 1 ||
-		conv.Spec.Inputs[0].Type != agentopsv1alpha1.InputTask ||
-		inputText(t, conv.Spec.Inputs[0]) != "check the nodes" {
-		t.Fatalf("conversation shape: %+v", conv.Spec)
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if conv.Spec.ProfileRef.Name != "prof-inb" || len(queued) != 1 ||
+		queued[0].Type != agentopsv1alpha1.InputTask ||
+		inputText(t, queued[0]) != "check the nodes" {
+		t.Fatalf("conversation shape: %+v, queued %+v", conv.Spec, queued)
 	}
 
 	// /agents listing comes back as a send op on the adapter queue
@@ -215,10 +216,13 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan-topic"}}
 	conv.Spec.Title = "needs a topic"
 	conv.Spec.CorrelationID = "corr-topic-1"
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
+	// GET /work claims "in.conversation" (task 3.1/3.2), never Spec.Inputs.
+	submitItem(t, srv, "topic-1", seed)
 
 	// pending topic gates dispatch (inputs stay queued)
 	rec := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, "")
@@ -323,7 +327,7 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	conv.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: "chan-reply", ThreadID: "4242"}}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "r1", InputIDs: []string{"x"}}
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "r1", TaskUID: "task-x"}
 	if err := k8sClient.Status().Patch(ctx, conv, patch); err != nil {
 		t.Fatal(err)
 	}
@@ -343,10 +347,9 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	// the append (the reply input, the busy ack) runs inside the
 	// "in.signal" queue's own consumer (handleReplySignal, replysignal.go).
 	drainIngestTasks(t)
-	var after agentopsv1alpha1.Conversation
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", after.Spec.Inputs)
+	queued := queuedConvInputs(t, srv, "reply-1")
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("reply input expected: %+v", queued)
 	}
 
 	// busy ack queued for the adapter, addressed to the thread

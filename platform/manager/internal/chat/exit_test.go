@@ -291,7 +291,7 @@ func TestIsExitCommand(t *testing.T) {
 // path and releases nothing.
 func TestExitWithTrailingTextReachesTheAgent(t *testing.T) {
 	conv := boundConv("conv-1", "c1")
-	r, _, c := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
 
 	thread := "thread-c1"
 	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread,
@@ -301,11 +301,8 @@ func TestExitWithTrailingTextReachesTheAgent(t *testing.T) {
 	if podGone(t, r, "conv-1") {
 		t.Fatal("trailing text is not the command — no pod may be released")
 	}
-	var got agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "conv-1"}, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("it must reach the agent as an ordinary reply: %+v", got.Spec.Inputs)
+	queued := queuedInputs(t, r.Bus, "conv-1")
+	if len(queued) != 1 || queued[0].Type != string(agentopsv1alpha1.InputReply) {
+		t.Fatalf("it must reach the agent as an ordinary reply: %+v", queued)
 	}
 }

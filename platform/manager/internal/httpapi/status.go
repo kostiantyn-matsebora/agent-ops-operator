@@ -37,6 +37,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -263,6 +264,13 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 	if err != nil {
 		return runtimeSlots{}, runtimeSlots{}, err
 	}
+	// One Peek across the whole queue, not one per conversation (design
+	// conversation-inputs-on-convoy-queues, D5) — PendingInputs' bus-based
+	// replacement, computed once up front.
+	pendingKeys, err := convinput.PendingKeys(ctx, s.Bus)
+	if err != nil {
+		return runtimeSlots{}, runtimeSlots{}, err
+	}
 	waiting := map[bool]int{}
 	for i := range convs {
 		c := &convs[i]
@@ -271,15 +279,15 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 		}
 		// A closed conversation is INERT (invariants.md: "no place in the FIFO
 		// waiting set") — it can carry unpruned spec.inputs forever (an input
-		// that arrived but was never processed before close), and PendingInputs
-		// has no phase awareness by design, so this is the one caller that must
-		// apply it. Left unchecked, every such conversation inflated this count
-		// and the console's Queues page with conversations that will never be
-		// dispatched again.
+		// that arrived but was never processed before close), and the queue
+		// check has no phase awareness by design, so this is the one caller
+		// that must apply it. Left unchecked, every such conversation inflated
+		// this count and the console's Queues page with conversations that
+		// will never be dispatched again.
 		if c.Phase == state.PhaseClosed {
 			continue
 		}
-		if len(dispatch.PendingInputs(c)) > 0 || c.Inflight != nil {
+		if pendingKeys[c.Name] || c.Inflight != nil {
 			waiting[c.CausedBy != nil]++
 		}
 	}

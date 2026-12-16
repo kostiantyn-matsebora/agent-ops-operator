@@ -35,6 +35,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -169,6 +170,18 @@ func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationRecon
 // scoping) need control over both ceilings at once, which reconcilerWithCap's
 // single parameter cannot express.
 func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
+	// Bus: lastServer's own bus (mirrors drainConvTasks/drainIngestTasks'
+	// own use of the package-level lastServer) — a submit onto
+	// "in.conversation" (task 3.1) now lives only on the bus, never on
+	// Spec.Inputs, so a reconciler built with no Bus would read every
+	// bus-only-pending conversation as NeedsWorker=false and never admit or
+	// dispatch it (conversation-inputs-on-convoy-queues task 3.5). A caller
+	// that genuinely wants no bus (there is none today) can still get one by
+	// calling this before any apiServer().
+	var bus commandbus.Bus
+	if lastServer != nil {
+		bus = lastServer.Bus
+	}
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns},
@@ -176,6 +189,7 @@ func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controll
 		MaxActiveConversations: convCap,
 		MaxActiveMembers:       memberCap,
 		Ops:                    ops,
+		Bus:                    bus,
 		Runtime: runtimepod.Config{
 			Image: "busybox:stub", ServiceAccount: "default",
 			// left at the manager's default so the pod-env assertion below
@@ -221,7 +235,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// The router carries the SAME runtime config, exactly as main.go wires
 		// it: /exit reports whether a released conversation keeps its context,
 		// and it must not answer that differently from dispatch.
-		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
+		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt, Bus: bus},
 		AdapterToken:           "test-adapter-token",
 		CommandToken:           testCommandToken,
 		Activity:               acts,
@@ -397,6 +411,72 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}
 }
 
+// convInputQueueDepth counts every Queued (or elapsed-backoff Retrying) task
+// still sitting on the "in.conversation" queue, across every key, via
+// Stats — unlike convinput.Waiting (Peek), Stats counts every matching
+// record regardless of blockedByKey, so it is the only way to see a SECOND
+// input queued behind another still-unsettled one of the same conversation
+// key (convinput.peekLimit's own comment on that gap). A test calling this
+// must be the only one submitting to srv's own bus for the duration, since
+// the count is queue-wide, never scoped to one conversation.
+// drainHeadInput claims and settles a conversation's current head-of-queue
+// input (never a run report or a real pod), so the entry queued BEHIND it —
+// otherwise invisible to Peek/convinput.Waiting while the head is unsettled —
+// becomes the new visible head. Test-only: production always settles a
+// claim through /work/done.
+func drainHeadInput(t *testing.T, srv *httpapi.Server, name string) {
+	t.Helper()
+	claimer, ok := srv.Bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", srv.Bus)
+	}
+	task, err := claimer.ClaimKey(context.Background(), convinput.Queue, commandbus.Key(name), "test-drain")
+	if err != nil {
+		t.Fatalf("claim the head input of %s: %v", name, err)
+	}
+	if err := srv.Bus.Settle(context.Background(), task.UID, task.Lease.Token); err != nil {
+		t.Fatalf("settle the head input of %s: %v", name, err)
+	}
+}
+
+// submitItem puts a CRD-shaped InputItem onto conv's own "in.conversation"
+// queue key on srv's bus, converting it the way a real caller would (its
+// own id as the command id, chat/router.go's and chat/coordinate.go's own
+// convention) — the test-fixture equivalent of a real submit, for a
+// fixture that hand-builds its input rather than driving it through a real
+// signal/chat/coordinate path.
+func submitItem(t *testing.T, srv *httpapi.Server, conv string, item agentopsv1alpha1.InputItem) {
+	t.Helper()
+	// Agent is deliberately omitted: state.InputItem.Agent is the deprecated,
+	// no-longer-written override (record.go) — "do not add a writer" applies
+	// here too, so this fixture never carries it onto the bus.
+	si := state.InputItem{ID: item.ID, Type: string(item.Type), Payload: item.Payload}
+	if item.PayloadRef != nil {
+		si.PayloadRef = state.Key(item.PayloadRef.Name)
+	}
+	if !item.ReceivedAt.IsZero() {
+		si.ReceivedAt = item.ReceivedAt.Time
+	}
+	if item.Origin != nil {
+		si.Origin = &state.InputOrigin{
+			Kind: string(item.Origin.Kind), Name: item.Origin.Name,
+			Entry: item.Origin.Entry, SignalKind: item.Origin.SignalKind, Sender: item.Origin.Sender,
+		}
+	}
+	if _, err := convinput.Submit(context.Background(), srv.Bus, conv, item.ID, si); err != nil {
+		t.Fatalf("submit %s onto %s's queue: %v", item.ID, conv, err)
+	}
+}
+
+func convInputQueueDepth(t *testing.T, srv *httpapi.Server) int {
+	t.Helper()
+	stats, err := srv.Bus.Stats(context.Background(), convinput.Queue, commandbus.KindDefault)
+	if err != nil {
+		t.Fatalf("stats %s: %v", convinput.Queue, err)
+	}
+	return stats.Pending
+}
+
 // acceptedTaskIDs decodes an accept handler's response body (acceptAndEnqueue's
 // own {"invocationId","taskIds",...} shape, async-command-bus design D-9) and
 // returns its taskIds — the handle a test needs to read one task's own
@@ -522,12 +602,15 @@ func TestConversationLifecycle(t *testing.T) {
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = "life-1", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-life"}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
 
-	// reconcile -> runtime pod created
+	// reconcile -> runtime pod created. dispatch.NeedsWorker still reads
+	// Spec.Inputs directly (deliberately unwidened), so pod admission needs
+	// no queue submit yet — only the GET /work claim below does (task 3.2).
 	reconcile(t, "life-1")
 	var pod corev1.Pod
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName("life-1")}, &pod); err != nil {
@@ -544,6 +627,8 @@ func TestConversationLifecycle(t *testing.T) {
 	// Conversation's UID), never its Name (conversation-identity Decision
 	// 1/7); a real pod never sends the Name here.
 	srv := apiServer()
+	// GET /work claims "in.conversation" (task 3.1/3.2), never Spec.Inputs.
+	submitItem(t, srv, "life-1", seed)
 	req := httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&pod="+pod.Name+"&wait=0", nil)
 	rec := httptest.NewRecorder()
 	srvStartMux(srv).ServeHTTP(rec, req)
@@ -584,11 +669,11 @@ func TestConversationLifecycle(t *testing.T) {
 		t.Fatalf("status after done: %+v", after.Status)
 	}
 
-	// reconcile prunes the processed input
-	reconcile(t, "life-1")
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-1"}, &after)
-	if len(after.Spec.Inputs) != 0 {
-		t.Fatalf("processed input not pruned: %+v", after.Spec.Inputs)
+	// The claim settled above (task 3.3) already cleared the queue entry —
+	// no reconcile needed to catch up, unlike the retired ProcessedInputIDs
+	// pruning this used to depend on.
+	if queued := queuedConvInputs(t, srv, "life-1"); len(queued) != 0 {
+		t.Fatalf("processed input not pruned: %+v", queued)
 	}
 }
 
@@ -607,10 +692,11 @@ func TestSignalBatchSharingOneInitiationIDCombines(t *testing.T) {
 	mkPipeline(t, "am-pipe", []string{"am"}, nil, "prof-alert")
 	reconcilePipeline(t, "am-pipe")
 
-	h := apiServer().Handler()
+	srv := apiServer()
+	h := srv.Handler()
 	labels := map[string]string{"alertgroup": "g", "alertname": "TestAlert", "namespace": "ha"}
 
-	conv := postBatchAndFindCombinedConversation(t, ctx, h, labels)
+	conv := postBatchAndFindCombinedConversation(ctx, t, srv, labels)
 	assertCooldownSuppressesDuplicateInitiationID(t, h, labels)
 	assertRepeatOutsideCooldownBecomesRecurrence(t, ctx, conv)
 }
@@ -618,9 +704,10 @@ func TestSignalBatchSharingOneInitiationIDCombines(t *testing.T) {
 // postBatchAndFindCombinedConversation posts two fresh signals sharing ONE
 // initiationId in a single batch, which must open one conversation adopting
 // that id, with one combined out-of-line input.
-func postBatchAndFindCombinedConversation(t *testing.T, ctx context.Context, h http.Handler, labels map[string]string) *agentopsv1alpha1.Conversation {
+func postBatchAndFindCombinedConversation(ctx context.Context, t *testing.T, srv *httpapi.Server, labels map[string]string) *agentopsv1alpha1.Conversation {
 	t.Helper()
-	rec := postSignal(t, h, testMasterToken, "am", []map[string]any{
+	//nolint:contextcheck // pre-existing test helper idiom, no request context of its own
+	rec := postSignal(t, srv.Handler(), testMasterToken, "am", []map[string]any{
 		{"initiationId": "batch-a", "labels": labels, "payload": "alert-a"},
 		{"initiationId": "batch-a", "labels": labels, "payload": "alert-a2"},
 	})
@@ -641,15 +728,18 @@ func postBatchAndFindCombinedConversation(t *testing.T, ctx context.Context, h h
 	}
 	// Each message is its own Signal now: the first opens the conversation, and
 	// the second — same source, same id, inside the one cooldown — is dropped
-	// rather than combined into it.
-	if len(conv.Spec.Inputs) != 1 || conv.Spec.Inputs[0].PayloadRef == nil {
-		t.Fatalf("one input with payloadRef expected: %+v", conv.Spec.Inputs)
+	// rather than combined into it. The combined input submits onto the bus
+	// (task 3.1), never conv.Spec.Inputs.
+	//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if len(queued) != 1 || queued[0].PayloadRef == nil {
+		t.Fatalf("one input with payloadRef expected: %+v", queued)
 	}
 	if n := droppedForCooldown(t, "batch-a"); n != 1 {
 		t.Fatalf("the second message of the batch must be cooldown-dropped, got %d", n)
 	}
 	var ci agentopsv1alpha1.ConversationInput
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Spec.Inputs[0].PayloadRef.Name}, &ci); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: queued[0].PayloadRef.Name}, &ci); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ci.Spec.Payload, "alert-a") {
@@ -685,8 +775,9 @@ func assertRepeatOutsideCooldownBecomesRecurrence(t *testing.T, ctx context.Cont
 	}
 	waitForRoutingCacheToObserve(t, conv, conv.ResourceVersion)
 	backdateCooldown(t, "am", "batch-a")
-	h2 := apiServer().Handler()
-	if rec := postSignal(t, h2, testMasterToken, "am", []map[string]any{{"initiationId": "batch-a"}}); rec.Code != 202 {
+	srv2 := apiServer()
+	//nolint:contextcheck // pre-existing test helper idiom, no request context of its own
+	if rec := postSignal(t, srv2.Handler(), testMasterToken, "am", []map[string]any{{"initiationId": "batch-a"}}); rec.Code != 202 {
 		t.Fatal("recurrence post")
 	}
 	drainIngestTasks(t)
@@ -702,9 +793,13 @@ func assertRepeatOutsideCooldownBecomesRecurrence(t *testing.T, ctx context.Cont
 	if count != 1 {
 		t.Fatalf("duplicate conversation created: %d for one correlationId", count)
 	}
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, conv)
-	if len(conv.Spec.Inputs) != 2 || conv.Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("recurrence input expected: %+v", conv.Spec.Inputs)
+	// The recurrence submits onto srv2's own bus (task 3.1), never
+	// conv.Spec.Inputs — the first input is on srv's bus, a different one,
+	// so srv2's own key for this conv carries only the recurrence.
+	//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+	queued := queuedConvInputs(t, srv2, conv.Name)
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputRecurrence {
+		t.Fatalf("recurrence input expected: %+v", queued)
 	}
 }
 

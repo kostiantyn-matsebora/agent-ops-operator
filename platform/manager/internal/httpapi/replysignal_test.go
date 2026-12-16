@@ -21,8 +21,42 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
+
+// queuedInputs reads what a reply/signal submitted onto name's own
+// "in.conversation" queue key — the bus, never conv.Inputs, now that the
+// append paths submit there instead (design
+// conversation-inputs-on-convoy-queues).
+func queuedInputs(t *testing.T, bus commandbus.Bus, name string) []state.InputItem {
+	t.Helper()
+	items, err := convinput.Waiting(context.Background(), bus, name)
+	if err != nil {
+		t.Fatalf("read queue of %s: %v", name, err)
+	}
+	return items
+}
+
+// drainHeadInput claims and settles the oldest queued input of name's own
+// "in.conversation" key, so a SECOND input behind it — otherwise blocked
+// from Peek by entrylog's own blockedByKey rule, an earlier unsettled task
+// of the same key hides every later one — becomes visible.
+func drainHeadInput(t *testing.T, bus commandbus.Bus, name string) {
+	t.Helper()
+	claimer, ok := bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", bus)
+	}
+	task, err := claimer.ClaimKey(context.Background(), convinput.Queue, commandbus.Key(name), "test")
+	if err != nil {
+		t.Fatalf("claim head input of %s: %v", name, err)
+	}
+	if err := bus.Settle(context.Background(), task.UID, task.Lease.Token); err != nil {
+		t.Fatalf("settle head input of %s: %v", name, err)
+	}
+}
 
 // ---- 3.1: the conversationId field's schema --------------------------------
 
@@ -354,9 +388,12 @@ func TestAddressedReplyIsExemptFromCooldown(t *testing.T) {
 		drainAllIngestTasks(t, s, len(acceptedIDs(t, rec)))
 	}
 
-	got := reloadConv(t, s, conv.Name)
-	if len(got.Inputs) != 2 {
-		t.Fatalf("both quick replies must land, want 2 inputs, got %d: %+v", len(got.Inputs), got.Inputs)
+	if n := len(queuedInputs(t, s.Bus, conv.Name)); n != 1 {
+		t.Fatalf("want the head of both quick replies queued, got %d", n)
+	}
+	drainHeadInput(t, s.Bus, conv.Name)
+	if n := len(queuedInputs(t, s.Bus, conv.Name)); n != 1 {
+		t.Fatalf("both quick replies must land, want one more behind the first, got %d", n)
 	}
 	sigs := listSignals(t, c)
 	if len(sigs) != 2 {
@@ -708,7 +745,7 @@ func TestAddressedReplyWithTrailingTextIsNotACommand(t *testing.T) {
 	if got.Phase == state.PhaseClosed {
 		t.Fatal("trailing text must disqualify /close — this is an ordinary reply")
 	}
-	if len(got.Inputs) != 1 {
-		t.Fatalf("want 1 ordinary reply input, got %d", len(got.Inputs))
+	if queued := queuedInputs(t, s.Bus, conv.Name); len(queued) != 1 {
+		t.Fatalf("want 1 ordinary reply input, got %d", len(queued))
 	}
 }

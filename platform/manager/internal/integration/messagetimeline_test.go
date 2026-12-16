@@ -20,18 +20,21 @@ import (
 // a thread. These tests pin the two halves of the fix: the record is written
 // with the run that consumed the input, and delivery is decided per DESTINATION.
 
-// mkQueuedConv creates a chat-less conversation holding one queued input, so a
-// work unit can be dispatched with no thread to bind first.
-func mkQueuedConv(t *testing.T, name, profile string, item agentopsv1alpha1.InputItem) *agentopsv1alpha1.Conversation {
+// mkQueuedConv creates a chat-less conversation and submits item to its own
+// "in.conversation" queue key on srv's bus (design conversation-inputs-on-
+// convoy-queues) — GET /work claims from the bus only now, never
+// conv.Spec.Inputs, so a work unit can be dispatched with no thread to bind
+// first only if the item actually reaches the queue.
+func mkQueuedConv(t *testing.T, srv *httpapi.Server, name, profile string, item agentopsv1alpha1.InputItem) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = name, ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: profile}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{item}
 	if err := k8sClient.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupConversation(t, name) })
+	submitItem(t, srv, name, item)
 	return conv
 }
 
@@ -63,7 +66,7 @@ func runOne(t *testing.T, srv *httpapi.Server, conv string, result string) {
 func TestConsumedInputSurvivesPruning(t *testing.T) {
 	mkProfile(t, "prof-record")
 	srv := apiServer()
-	mkQueuedConv(t, "record-conv", "prof-record", agentopsv1alpha1.InputItem{
+	mkQueuedConv(t, srv, "record-conv", "prof-record", agentopsv1alpha1.InputItem{
 		ID: "in-1", Type: agentopsv1alpha1.InputTask, Payload: "why is api down?",
 		Origin: &agentopsv1alpha1.InputOrigin{
 			Kind: agentopsv1alpha1.OriginChannel, Name: "console", Sender: "operator@example.com",
@@ -71,13 +74,14 @@ func TestConsumedInputSurvivesPruning(t *testing.T) {
 	})
 	runOne(t, srv, "record-conv", "it was OOMKilled")
 
-	// The record and the processed marker are ONE write: at this point nothing
-	// has reconciled, so a crash here is exactly the window the ordering
-	// guarantee covers — and the message is already durable.
+	// At this point nothing has reconciled, so a crash here is exactly the
+	// window the ordering guarantee covers — and the message is already
+	// durable. ProcessedInputIDs is no longer written (design
+	// conversation-inputs-on-convoy-queues D4/D9): settling the bus claim in
+	// /work/done is this run's own dedup now, never a bounded list on the
+	// record, so what used to double as "processed" bookkeeping here is
+	// this run actually existing, checked below.
 	conv := getConv(t, "record-conv")
-	if len(conv.Status.ProcessedInputIDs) != 1 || conv.Status.ProcessedInputIDs[0] != "in-1" {
-		t.Fatalf("the input must be marked processed: %+v", conv.Status.ProcessedInputIDs)
-	}
 	if len(conv.Status.Runs) != 1 || len(conv.Status.Runs[0].Inputs) != 1 {
 		t.Fatalf("the run must record what it consumed: %+v", conv.Status.Runs)
 	}
@@ -92,11 +96,15 @@ func TestConsumedInputSurvivesPruning(t *testing.T) {
 		t.Fatalf("an ordinary message is kept whole: %+v", rec)
 	}
 
-	// now prune, exactly as before — and read the message back afterwards
+	// now prune, exactly as before — and read the message back afterwards.
+	// Settling the claim already removed it from the bus entirely (design
+	// conversation-inputs-on-convoy-queues: a consumed task is "thereafter
+	// absent" from the log), so this now confirms nothing is left queued,
+	// the bus-backed equivalent of the old record-emptying check.
 	reconcileWithOps(t, srv, "record-conv")
 	conv = getConv(t, "record-conv")
-	if len(conv.Spec.Inputs) != 0 {
-		t.Fatalf("pruning must still empty the queue: %+v", conv.Spec.Inputs)
+	if n := len(queuedConvInputs(t, srv, "record-conv")); n != 0 {
+		t.Fatalf("pruning must still empty the queue: %d still queued", n)
 	}
 	if len(conv.Status.Runs[0].Inputs) != 1 ||
 		conv.Status.Runs[0].Inputs[0].Text != "why is api down?" {
@@ -123,7 +131,7 @@ func TestOversizedPayloadIsBoundedInTheRecord(t *testing.T) {
 	if err := k8sClient.Create(ctx, ci); err != nil {
 		t.Fatal(err)
 	}
-	mkQueuedConv(t, "bigrec-conv", "prof-bigrec", agentopsv1alpha1.InputItem{
+	mkQueuedConv(t, srv, "bigrec-conv", "prof-bigrec", agentopsv1alpha1.InputItem{
 		ID: "in-big", Type: agentopsv1alpha1.InputAlert,
 		PayloadRef: &agentopsv1alpha1.ObjectRef{Name: "bigrec-payload"},
 		Origin:     &agentopsv1alpha1.InputOrigin{Kind: agentopsv1alpha1.OriginSignal, Name: "src", SignalKind: "alert"},

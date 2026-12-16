@@ -18,6 +18,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namewords"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -246,11 +247,15 @@ func (r *Router) refuseCycleOrSpentBudget(ctx context.Context, caller *state.Con
 // retryable error, and nothing is closed.
 //
 // WORKING means a live direct member with a task pending or running
-// (dispatch.NeedsWorker, the one definition of busy). An idle member does not
-// count, so a coordinator that keeps finished members around is never starved
-// by them. Re-tasking a member that is ALREADY working adds no parallelism and
-// is never refused. target is that member, or nil for an invoke that will
-// create one.
+// (dispatch.NeedsWorker, the one definition of busy, OR a queued-but-not-yet-
+// claimed input on the member's own "in.conversation" bus key — design
+// conversation-inputs-on-convoy-queues: a member's first task is now a
+// submit to the bus, not a record append, so NeedsWorker alone would read a
+// freshly-invoked member as idle before anything ever claims it). An idle
+// member does not count, so a coordinator that keeps finished members around
+// is never starved by them. Re-tasking a member that is ALREADY working adds
+// no parallelism and is never refused. target is that member, or nil for an
+// invoke that will create one.
 //
 // The count and the append are not one atomic step. Two invokes landing in the
 // same instant can both pass and overshoot the cap by the width of that race.
@@ -261,8 +266,14 @@ func (r *Router) refuseSpentParallelism(ctx context.Context, caller, target *sta
 	if budget == nil || budget.MaxParallelMembers <= 0 {
 		return nil
 	}
-	if target != nil && dispatch.NeedsWorker(target) {
-		return nil
+	if target != nil {
+		working, err := r.memberIsWorking(ctx, target)
+		if err != nil {
+			return err
+		}
+		if working {
+			return nil
+		}
 	}
 	list, err := r.Conversations.List(ctx, state.ByCausedBy, caller.ID)
 	if err != nil {
@@ -274,7 +285,11 @@ func (r *Router) refuseSpentParallelism(ctx context.Context, caller, target *sta
 		if m.Phase == state.PhaseClosed || m.CausedBy == nil || m.CausedBy.Parent != caller.ID {
 			continue // the index is a hint; the field is the fact
 		}
-		if dispatch.NeedsWorker(m) {
+		busy, err := r.memberIsWorking(ctx, m)
+		if err != nil {
+			return err
+		}
+		if busy {
 			working++
 		}
 	}
@@ -282,6 +297,16 @@ func (r *Router) refuseSpentParallelism(ctx context.Context, caller, target *sta
 		return fmt.Errorf("%w (%d working, limit %d)", ErrMaxParallelMembers, working, budget.MaxParallelMembers)
 	}
 	return nil
+}
+
+// memberIsWorking is dispatch.NeedsWorker widened with the member's own
+// bus-queued-but-unclaimed input, for the same reason refuseSpentParallelism's
+// own doc comment gives.
+func (r *Router) memberIsWorking(ctx context.Context, m *state.ConversationRecord) (bool, error) {
+	if dispatch.NeedsWorker(m) {
+		return true, nil
+	}
+	return convinput.Pending(ctx, r.Bus, m.Name)
 }
 
 // CoordinatorAgents is the manager's half of the MCP `list_agents` tool
@@ -825,24 +850,26 @@ func (r *Router) appendInputIdempotentByID(ctx context.Context, parentID string,
 	return r.appendInputIdempotent(ctx, parent.Name, item)
 }
 
-// appendInputIdempotent appends one input to a NAMED conversation (not
-// necessarily the caller's own object), skipping conversations already
-// Closed (coordination-loop: "a closed parent receives nothing") and skipping
-// a repeat of an id already pending, with optimistic retry on conflict.
+// appendInputIdempotent submits one input onto a NAMED conversation's own
+// "in.conversation" queue key (not necessarily the caller's own object),
+// skipping conversations already Closed (coordination-loop: "a closed parent
+// receives nothing"). Idempotency is now the bus's own dedup window on
+// item.ID as the command id (design conversation-inputs-on-convoy-queues,
+// D9) rather than a record scan — a repeat of an id already queued or
+// already settled within the window collapses to the one message the first
+// call produced.
 func (r *Router) appendInputIdempotent(ctx context.Context, convName string, item state.InputItem) error {
-	_, err := state.Mutate(ctx, r.Conversations, state.Key(convName), func(rec *state.ConversationRecord) error {
-		if rec.Phase == state.PhaseClosed {
-			return nil
-		}
-		for i := range rec.Inputs {
-			if rec.Inputs[i].ID == item.ID {
-				return nil
-			}
-		}
-		rec.Inputs = append(rec.Inputs, item)
+	rec, _, err := r.Conversations.Get(ctx, state.Key(convName))
+	if err != nil {
+		return state.IgnoreNotFound(err)
+	}
+	if rec.Phase == state.PhaseClosed {
 		return nil
-	})
-	return state.IgnoreNotFound(err)
+	}
+	if _, err := convinput.Submit(ctx, r.Bus, convName, item.ID, item); err != nil {
+		return fmt.Errorf("submit input to %s: %w", convName, err)
+	}
+	return nil
 }
 
 // CloseCoordinated is the manager's half of the MCP `close(conversation,

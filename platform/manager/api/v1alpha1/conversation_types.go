@@ -758,13 +758,23 @@ func (r *RunStatus) DeliveredTo(channel string) bool {
 	return false
 }
 
-// InflightRun tracks the unit currently dispatched to the runtime pod.
+// InflightRun tracks the unit currently dispatched to the runtime pod
+// (design conversation-inputs-on-convoy-queues, D4). The queue claim itself
+// is now the source of truth for WHICH input is running, so this carries
+// only what a later /work/done report — possibly on another replica —
+// needs to settle that claim.
 type InflightRun struct {
 	RunID string `json:"runId"`
 	// +optional
-	InputIDs []string `json:"inputIds,omitempty"`
-	// +optional
 	DispatchedAt metav1.Time `json:"dispatchedAt,omitempty"`
+	// TaskUID is the commandbus task this run claimed from the
+	// "in.conversation" queue (internal/commandbus).
+	// +optional
+	TaskUID string `json:"taskUid,omitempty"`
+	// LeaseToken is that claim's own lease token (commandbus.Task.Lease.Token)
+	// — Settle and Fail check it exactly as the bus itself does.
+	// +optional
+	LeaseToken string `json:"leaseToken,omitempty"`
 	// Moved records that this run made a MOVE: the manager's own
 	// /coordinate/invoke, /escalate and /close handlers set it when the verb is
 	// ACCEPTED for a caller with an inflight run — an attached invoke counts, an

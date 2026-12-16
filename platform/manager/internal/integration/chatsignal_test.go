@@ -9,11 +9,13 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -135,6 +137,40 @@ func addressedReplyFromCtx(ctx context.Context, t *testing.T, srv *httpapi.Serve
 	})
 }
 
+// queuedConvInputs reads a conversation's own queued inputs through the bus
+// (convinput.Waiting) and converts them to the CRD shape these tests
+// already assert against, mirroring internal/httpapi/state.go's own
+// inputItemWire — never conv.Spec.Inputs, which the one writer
+// (chat.Router/internal/signalroute) no longer populates (design
+// conversation-inputs-on-convoy-queues).
+func queuedConvInputs(t *testing.T, srv *httpapi.Server, name string) []agentopsv1alpha1.InputItem {
+	t.Helper()
+	items, err := convinput.Waiting(context.Background(), srv.Bus, name)
+	if err != nil {
+		t.Fatalf("read queue of %s: %v", name, err)
+	}
+	out := make([]agentopsv1alpha1.InputItem, 0, len(items))
+	for _, in := range items {
+		item := agentopsv1alpha1.InputItem{
+			ID: in.ID, Type: agentopsv1alpha1.InputType(in.Type), Payload: in.Payload, Agent: in.Agent,
+		}
+		if in.PayloadRef != "" {
+			item.PayloadRef = &agentopsv1alpha1.ObjectRef{Name: string(in.PayloadRef)}
+		}
+		if !in.ReceivedAt.IsZero() {
+			item.ReceivedAt = metav1.NewTime(in.ReceivedAt)
+		}
+		if in.Origin != nil {
+			item.Origin = &agentopsv1alpha1.InputOrigin{
+				Kind: agentopsv1alpha1.OriginKind(in.Origin.Kind), Name: in.Origin.Name,
+				Entry: in.Origin.Entry, SignalKind: in.Origin.SignalKind, Sender: in.Origin.Sender,
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func convsBoundTo(t *testing.T, channel string) []agentopsv1alpha1.Conversation {
 	t.Helper()
 	var list agentopsv1alpha1.ConversationList
@@ -174,8 +210,9 @@ func TestChatSignalOriginatesWithClaimingPipeline(t *testing.T) {
 	if conv.Spec.ProfileRef.Name != "prof-chat" {
 		t.Fatalf("profile = %q, want the claiming pipeline's", conv.Spec.ProfileRef.Name)
 	}
-	if len(conv.Spec.Inputs) != 1 || conv.Spec.Inputs[0].Type != agentopsv1alpha1.InputTask {
-		t.Fatalf("chat must take the task lane: %+v", conv.Spec.Inputs)
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputTask {
+		t.Fatalf("chat must take the task lane: %+v", queued)
 	}
 
 	var src agentopsv1alpha1.SignalSource
@@ -290,14 +327,18 @@ func TestChatCommandsAnswerWithoutCreatingConversations(t *testing.T) {
 	if len(convs) != 1 {
 		t.Fatalf("want 1 conversation, got %d", len(convs))
 	}
-	if inputText(t, convs[0].Spec.Inputs[0]) != "check nodes" {
-		t.Fatalf("task payload: %+v", convs[0].Spec.Inputs[0])
+	queued := queuedConvInputs(t, srv, convs[0].Name)
+	if len(queued) != 1 {
+		t.Fatalf("want 1 queued input, got %+v", queued)
+	}
+	if inputText(t, queued[0]) != "check nodes" {
+		t.Fatalf("task payload: %+v", queued[0])
 	}
 	// An addressed command is a MESSAGE, and it is delivered to every surface
 	// that did not display it — so it must arrive there with a speaker. Losing
 	// the sender here made a person's own question anonymous on every other
 	// surface AND in the conversation's record.
-	if who := inputSender(t, convs[0].Spec.Inputs[0]); who != "somebody@example.com" {
+	if who := inputSender(t, queued[0]); who != "somebody@example.com" {
 		t.Fatalf("an addressed command must keep who typed it: %q", who)
 	}
 }

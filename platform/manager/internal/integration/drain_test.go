@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 )
 
 // mkNode creates a node and registers cleanup. Nodes are cluster-scoped, so
@@ -187,9 +188,21 @@ func taintNoSchedule(t *testing.T, name string) {
 }
 
 // drainClearInputs empties a conversation's pending inputs so it needs no
-// worker — the same state an answered conversation reaches.
+// worker — the same state an answered conversation reaches. Spec.Inputs is
+// legacy bookkeeping only now (task 4's territory); the live "needs a
+// worker" signal is the bus, so this also settles name's own head-of-queue
+// "in.conversation" input, the one mkChanConv submitted onto lastServer's
+// bus when it created the fixture — otherwise phase/capacity (task 3.5)
+// keeps reading it as owed work no matter what Spec.Inputs says.
 func drainClearInputs(t *testing.T, name string) {
 	t.Helper()
+	if srv := lastServer; srv != nil && srv.Bus != nil {
+		if pending, err := convinput.Pending(context.Background(), srv.Bus, name); err != nil {
+			t.Fatal(err)
+		} else if pending {
+			drainHeadInput(t, srv, name)
+		}
+	}
 	var conv agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(context.Background(),
 		types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {

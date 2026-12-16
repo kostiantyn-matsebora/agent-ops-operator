@@ -24,10 +24,17 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 )
 
 // mkChanConv creates a conversation with one task input, bound to the named
-// channels, and registers cleanup.
+// channels, and registers cleanup. The seed input is also submitted onto
+// lastServer's "in.conversation" bus queue (task 3.1/3.2) — GET /work now
+// dispatches by claiming the queue, never by reading Spec.Inputs, so a
+// fixture that only set the field would never be dispatchable. Spec.Inputs
+// itself is left set too: task 4's dual-read/removal sweep, not this one,
+// decides when callers stop needing it (e.g. exit_test.go's
+// clearCapacityPool still reads it).
 func mkChanConv(t *testing.T, name, profile string, channels ...string) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	conv := &agentopsv1alpha1.Conversation{}
@@ -37,11 +44,15 @@ func mkChanConv(t *testing.T, name, profile string, channels ...string) *agentop
 		conv.Spec.ChannelRefs = append(conv.Spec.ChannelRefs, agentopsv1alpha1.ObjectRef{Name: ch})
 	}
 	conv.Spec.Title = name
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "do things"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(context.Background(), conv); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupConversation(t, name) })
+	if srv := lastServer; srv != nil && srv.Bus != nil {
+		submitItem(t, srv, name, seed)
+	}
 	return conv
 }
 
@@ -317,24 +328,33 @@ func TestBacklogBoundLeavesAMachineSignalWaiting(t *testing.T) {
 
 	// but a repeat of "fp-b1" — the SAME initiationId the pending conversation
 	// already carries as its correlationId — still lands on it as an append,
-	// which the bound never gates. A fresh server stands in for "outside the
-	// source's cooldown" without waiting out its real window.
+	// which the bound never gates. backdateCooldown only rewinds the
+	// SignalSource CR's own Status.Cooldown (the durable record); admit()'s
+	// atomic check-and-spend reads srv.Cooldowns, the leader's in-memory book
+	// (ingest.CooldownBook), which the CR patch never touches — so a fresh one
+	// stands in for "outside the source's cooldown" without waiting out its
+	// real window, same as a new leader taking over. The repeat is still
+	// posted to the SAME server/bus as the first signal (design
+	// conversation-inputs-on-convoy-queues): the queued input now lives on
+	// the in-process bus, not conv.Spec.Inputs, and a fresh apiServer() here
+	// would be a fresh, empty memory bus — a faithful "restart" stand-in for
+	// the old record-backed queue, but not for this one; nats, the durable
+	// backend, keeps the queue across a real restart.
 	latest := getConv(t, first)
 	waitForRoutingCacheToObserve(t, latest, latest.ResourceVersion)
 	backdateCooldown(t, "src-backlog", "fp-b1")
-	h2 := apiServer().Handler()
-	if rec := postSignal(t, h2, testMasterToken, "src-backlog", []map[string]any{{
+	srv.Cooldowns = ingest.NewCooldownBook()
+	if rec := postSignal(t, srv.Handler(), testMasterToken, "src-backlog", []map[string]any{{
 		"initiationId": "fp-b1", "labels": map[string]string{"alertname": "One"}, "payload": "one again",
 	}}); rec.Code != 202 {
 		t.Fatalf("reuse signal: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	var conv agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: first}, &conv); err != nil {
-		t.Fatal(err)
-	}
-	if len(conv.Spec.Inputs) != 2 {
-		t.Fatalf("equality routing must keep appending to a pending conversation: %d inputs", len(conv.Spec.Inputs))
+	// Both inputs are still Queued (nothing admitted at cap 0), so the
+	// second is blocked-by-key behind the first and invisible to Peek —
+	// convInputQueueDepth (Stats) is what can still see it.
+	if n := convInputQueueDepth(t, srv); n != 2 {
+		t.Fatalf("equality routing must keep appending to a pending conversation: %d inputs", n)
 	}
 }
 

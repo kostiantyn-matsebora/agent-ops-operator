@@ -386,17 +386,23 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}
 	// the reply and its relay land once the "in.signal" queue's own task
-	// (handleReplySignal) has run.
+	// (handleReplySignal) has run. The opening input was already settled
+	// by /work/done above, so the reply's own submit (task 3.1) is the
+	// only thing left on "in.conversation" — Stats is what can still see
+	// it, unlike conv.Spec.Inputs, which the submit never touches. The
+	// relay assertions below are the stronger proof that it is in fact the
+	// reply: its own text reaches channel A.
 	drainIngestTasksCtx(ctx, t)
-	var bound agentopsv1alpha1.Conversation
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &bound)
-	n := len(bound.Spec.Inputs)
-	if n == 0 || bound.Spec.Inputs[n-1].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", bound.Spec.Inputs)
+	//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+	if n := convInputQueueDepth(t, srv); n != 1 {
+		t.Fatalf("reply input expected: %d queued", n)
 	}
 	// channel A: first the attributed relay, then the ack (FIFO). The ack is
-	// the busy variant — the processed task input is pruned only on reconcile,
-	// so the conversation still counts as busy.
+	// the NOT-busy variant now: /work/done above already settled the opening
+	// run's claim and cleared Inflight synchronously (task 3.3), and the
+	// queue-backed Pending check (task 3.1) sees the bus, not a record field
+	// only pruned on reconcile — so busyness is accurate the instant the run
+	// settles, with no reconcile pass needed to catch up.
 	//
 	// Attribution is STRUCTURED now: origin and sender are fields, not a "💬
 	// <b>…</b>: " prefix the manager composed. Each adapter decides how to mark
@@ -407,9 +413,11 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 		relay.Message.Origin != "mc-b" || relay.Message.Sender != "operator" {
 		t.Fatalf("relay attribution: %+v", relay.Message)
 	}
-	expectSend(t, srv, "mc-ta", "111", "Noted")
+	//nolint:contextcheck // pre-existing test helper idiom, no request context of its own
+	expectSend(t, srv, "mc-ta", "111", "On it")
 	// origin channel B: ack only, never a relay of its own message
-	ack := expectSend(t, srv, "mc-tb", "222", "Noted")
+	//nolint:contextcheck // pre-existing test helper idiom, no request context of its own
+	ack := expectSend(t, srv, "mc-tb", "222", "On it")
 	if ack.Message.Kind == chat.MsgRelay {
 		t.Fatalf("origin channel got a relay: %+v", ack.Message)
 	}
@@ -463,11 +471,15 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 	conv.Name, conv.Namespace = "bk-conv", ns
 	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-broken"}
 	conv.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "bk-good"}, {Name: "bk-missing"}}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "go"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "go"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
 	defer cleanupConversation(t, "bk-conv")
+	// GET /work dispatches by claiming "in.conversation" (task 3.1/3.2), never
+	// by reading Spec.Inputs, so the seed must also land on srv's bus.
+	submitItem(t, srv, "bk-conv", seed)
 
 	rc := reconcilerWithOps(srv.Ops)
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "bk-conv"}}); err != nil {

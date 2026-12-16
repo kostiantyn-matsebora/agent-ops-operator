@@ -22,13 +22,48 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
+
+// queuedInputs reads what the Signal consumer's appendInput submitted onto
+// name's own "in.conversation" queue key — the bus, never conv.Spec.Inputs,
+// now that signalroute's own append path submits there instead (design
+// conversation-inputs-on-convoy-queues).
+func queuedInputs(t *testing.T, bus commandbus.Bus, name string) []state.InputItem {
+	t.Helper()
+	items, err := convinput.Waiting(context.Background(), bus, name)
+	if err != nil {
+		t.Fatalf("read queue of %s: %v", name, err)
+	}
+	return items
+}
+
+// drainHeadInput claims and settles the oldest queued input of name's own
+// "in.conversation" key — what a real claim-and-settle run does — so a
+// SECOND input behind it, otherwise blocked (entrylog's own blockedByKey
+// rule: an earlier unsettled task of the same key hides every later one from
+// Peek), becomes visible.
+func drainHeadInput(t *testing.T, bus commandbus.Bus, name string) {
+	t.Helper()
+	claimer, ok := bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", bus)
+	}
+	task, err := claimer.ClaimKey(context.Background(), convinput.Queue, commandbus.Key(name), "test")
+	if err != nil {
+		t.Fatalf("claim head input of %s: %v", name, err)
+	}
+	if err := bus.Settle(context.Background(), task.UID, task.Lease.Token); err != nil {
+		t.Fatalf("settle head input of %s: %v", name, err)
+	}
+}
 
 // The Signal consumer and housekeeping (signal-persistence D-3..D-6, D-10,
 // D-11, D-13), driven through Reconcile against a fake client — the shape the
@@ -44,6 +79,7 @@ type sigEnv struct {
 	r    *SignalReconciler
 	acts *activity.Log
 	ops  *chat.OpQueue
+	bus  commandbus.Bus
 	now  time.Time
 }
 
@@ -64,13 +100,14 @@ func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Bus: memory.Open()}
-	e := &sigEnv{t: t, c: c, acts: acts, ops: ops, now: time.Now()}
+	bus := memory.Open()
+	ops := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Bus: bus}
+	e := &sigEnv{t: t, c: c, acts: acts, ops: ops, bus: bus, now: time.Now()}
 	e.r = &SignalReconciler{
 		Client: c, Reader: c, Namespace: sigNS, Activity: acts, Ops: ops, Cooldowns: ingest.NewCooldownBook(),
 		Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
 		Signals: backend.Stores.Signals, CooldownWindows: backend.Stores.Cooldowns, Receipts: backend.Stores.Receipts,
-		MaxQueued: 50, Identity: "replica-a", Now: func() time.Time { return e.now },
+		MaxQueued: 50, Identity: "replica-a", Now: func() time.Time { return e.now }, Bus: bus,
 	}
 	return e
 }
@@ -274,9 +311,9 @@ func assertRoutedConversation(t *testing.T, e *sigEnv, got *agentopsv1alpha1.Sig
 	if conv.Spec.Signal == nil || conv.Spec.Signal.Severity != agentopsv1alpha1.SeverityWarning {
 		t.Fatalf("severity must reach the provenance: %+v", conv.Spec.Signal)
 	}
-	if len(conv.Spec.Inputs) != 1 || conv.Spec.Inputs[0].PayloadRef == nil ||
-		conv.Spec.Inputs[0].PayloadRef.Name != signalroute.InputName("sig-1", state.SignalClaimant{Kind: state.ClaimantKindPipeline, Name: "ops"}) {
-		t.Fatalf("the input must be named for the Signal and claimant: %+v", conv.Spec.Inputs)
+	queued := queuedInputs(t, e.bus, conv.Name)
+	if len(queued) != 1 || string(queued[0].PayloadRef) != signalroute.InputName("sig-1", state.SignalClaimant{Kind: state.ClaimantKindPipeline, Name: "ops"}) {
+		t.Fatalf("the input must be named for the Signal and claimant: %+v", queued)
 	}
 	ins := e.inputs()
 	if len(ins) != 1 || ins[0].Spec.Severity != agentopsv1alpha1.SeverityWarning || ins[0].Spec.Payload != "payload of sig-1" {
@@ -322,8 +359,8 @@ func TestConsumerOneClaimantsConversationNeverAnswersForAnother(t *testing.T) {
 	}
 	for _, c := range convs {
 		if c.Name == "existing" {
-			if len(c.Spec.Inputs) != 1 {
-				t.Fatalf("one's conversation takes exactly one's append: %+v", c.Spec.Inputs)
+			if n := len(queuedInputs(t, e.bus, c.Name)); n != 1 {
+				t.Fatalf("one's conversation takes exactly one's append: %d", n)
 			}
 			continue
 		}
@@ -464,8 +501,12 @@ func TestConsumerChatIsNotSubjectToCooldown(t *testing.T) {
 		t.Fatalf("a person asking twice means it twice, got %s", got)
 	}
 	convs := e.conversations()
-	if len(convs) != 1 || len(convs[0].Spec.Inputs) != 2 {
+	if len(convs) != 1 {
 		t.Fatalf("the repeat is appended to the open conversation: %d convs", len(convs))
+	}
+	drainHeadInput(t, e.bus, convs[0].Name)
+	if n := len(queuedInputs(t, e.bus, convs[0].Name)); n != 1 {
+		t.Fatalf("the repeat is appended to the open conversation, found %d behind the first", n)
 	}
 }
 
@@ -552,8 +593,8 @@ func redoAfterLostStatus(t *testing.T, e *sigEnv, src *agentopsv1alpha1.SignalSo
 		t.Fatalf("keepSnapshot=%v: a repeated pass must create nothing twice (convs %d->%d, inputs %d->%d)",
 			keepSnapshot, convs, len(e.conversations()), ins, len(e.inputs()))
 	}
-	if conv := e.conversations()[0]; len(conv.Spec.Inputs) != 1 {
-		t.Fatalf("keepSnapshot=%v: the input is queued once, got %d", keepSnapshot, len(conv.Spec.Inputs))
+	if conv := e.conversations()[0]; len(queuedInputs(t, e.bus, conv.Name)) != 1 {
+		t.Fatalf("keepSnapshot=%v: the input is queued once, got %d", keepSnapshot, len(queuedInputs(t, e.bus, conv.Name)))
 	}
 }
 
@@ -562,19 +603,31 @@ func TestConsumerRedoDoesNotAppendAnInputAlreadyConsumed(t *testing.T) {
 	e := newSigEnv(t, src, fxPipeline("ops", "alerts"), fxSignal("sig-1", src, "x", time.Now()))
 	e.reconcile("sig-1")
 
-	// dispatch consumed the input: queue pruned, run history cites the payload
-	// ref, and the ConversationInput object went with the queue entry.
+	// dispatch consumed the input: claimed and settled off the bus (the way
+	// /work and /work/done do it for real), run history cites the payload
+	// ref, and the ConversationInput blob object went with it.
 	conv := e.conversations()[0]
-	name := conv.Spec.Inputs[0].PayloadRef.Name
-	conv.Status.Runs = []agentopsv1alpha1.RunStatus{{
-		RunID:  "run-1",
-		Inputs: []agentopsv1alpha1.RecordedInput{{ID: conv.Spec.Inputs[0].ID, PayloadRef: &agentopsv1alpha1.ObjectRef{Name: name}}},
-	}}
-	if err := e.c.Status().Update(context.Background(), &conv); err != nil {
+	queued := queuedInputs(t, e.bus, conv.Name)
+	if len(queued) != 1 {
+		t.Fatalf("want exactly one queued input before the redo, got %d", len(queued))
+	}
+	inputID, name := queued[0].ID, string(queued[0].PayloadRef)
+	claimer, ok := e.bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", e.bus)
+	}
+	task, err := claimer.ClaimKey(context.Background(), convinput.Queue, commandbus.Key(conv.Name), "test")
+	if err != nil {
 		t.Fatal(err)
 	}
-	conv.Spec.Inputs = nil
-	if err := e.c.Update(context.Background(), &conv); err != nil {
+	if err := e.bus.Settle(context.Background(), task.UID, task.Lease.Token); err != nil {
+		t.Fatal(err)
+	}
+	conv.Status.Runs = []agentopsv1alpha1.RunStatus{{
+		RunID:  "run-1",
+		Inputs: []agentopsv1alpha1.RecordedInput{{ID: inputID, PayloadRef: &agentopsv1alpha1.ObjectRef{Name: name}}},
+	}}
+	if err := e.c.Status().Update(context.Background(), &conv); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.c.Delete(context.Background(), &agentopsv1alpha1.ConversationInput{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: sigNS}}); err != nil {
@@ -588,8 +641,8 @@ func TestConsumerRedoDoesNotAppendAnInputAlreadyConsumed(t *testing.T) {
 	}
 	e.reconcile("sig-1")
 
-	if conv := e.conversations()[0]; len(conv.Spec.Inputs) != 0 {
-		t.Fatalf("an input the run history already cites is delivered: %+v", conv.Spec.Inputs)
+	if conv := e.conversations()[0]; len(queuedInputs(t, e.bus, conv.Name)) != 0 {
+		t.Fatal("an input the run history already cites is delivered")
 	}
 	if len(e.inputs()) != 0 {
 		t.Fatal("no ConversationInput is recreated for a delivered message")
@@ -615,11 +668,16 @@ func TestConsumerRepeatOfAnOpenConversationIsAppendedAsARecurrence(t *testing.T)
 	e.reconcile("sig-2")
 
 	convs := e.conversations()
-	if len(convs) != 1 || len(convs[0].Spec.Inputs) != 2 {
+	if len(convs) != 1 {
 		t.Fatalf("one conversation, two inputs: %d", len(convs))
 	}
-	if convs[0].Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("the repeat resumes with context: %+v", convs[0].Spec.Inputs[1])
+	drainHeadInput(t, e.bus, convs[0].Name)
+	second := queuedInputs(t, e.bus, convs[0].Name)
+	if len(second) != 1 {
+		t.Fatalf("one conversation, two inputs, found %d behind the first", len(second))
+	}
+	if second[0].Type != string(agentopsv1alpha1.InputRecurrence) {
+		t.Fatalf("the repeat resumes with context: %+v", second[0])
 	}
 	if got := e.signal("sig-2").Status.Claimants[0].ConversationRef.Name; got != convs[0].Name {
 		t.Fatalf("the second Signal records the same conversation, got %q", got)
@@ -748,15 +806,25 @@ func TestConsumerMessagesOfOneConversationGoInArrivalOrder(t *testing.T) {
 	e.reconcile("sig-b")
 
 	convs := e.conversations()
-	if len(convs) != 1 || len(convs[0].Spec.Inputs) != 2 {
+	if len(convs) != 1 {
 		t.Fatalf("exactly one conversation with both messages: %d", len(convs))
 	}
+	head := queuedInputs(t, e.bus, convs[0].Name)
+	if len(head) != 1 {
+		t.Fatalf("want the head queued, got %d", len(head))
+	}
+	firstRef := string(head[0].PayloadRef)
+	drainHeadInput(t, e.bus, convs[0].Name)
+	tail := queuedInputs(t, e.bus, convs[0].Name)
+	if len(tail) != 1 {
+		t.Fatalf("want one more behind the first, got %d", len(tail))
+	}
+	secondRef := string(tail[0].PayloadRef)
 	ins := map[string]string{}
 	for _, in := range e.inputs() {
 		ins[in.Name] = in.Spec.Payload
 	}
-	first := ins[convs[0].Spec.Inputs[0].PayloadRef.Name]
-	second := ins[convs[0].Spec.Inputs[1].PayloadRef.Name]
+	first, second := ins[firstRef], ins[secondRef]
 	if first != "first" || second != "second" {
 		t.Fatalf("appended out of order: %q then %q", first, second)
 	}

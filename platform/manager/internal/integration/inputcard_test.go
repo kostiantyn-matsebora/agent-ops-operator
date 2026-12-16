@@ -168,7 +168,11 @@ func TestChatSignalIsNotDeliveredToItsOwnSurface(t *testing.T) {
 		t.Fatal("conversation not created")
 	}
 	t.Cleanup(func() { cleanupConversation(t, conv.Name) })
-	if in := conv.Spec.Inputs[0]; in.Origin == nil || in.Origin.SignalKind != "chat" {
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if len(queued) == 0 {
+		t.Fatal("no input queued")
+	}
+	if in := queued[0]; in.Origin == nil || in.Origin.SignalKind != "chat" {
 		t.Fatalf("a chat input records its lane so it can be excluded: %+v", in.Origin)
 	}
 

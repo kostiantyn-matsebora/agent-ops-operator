@@ -232,13 +232,22 @@ func (r *ConversationRecord) EscalatedThisWindow() bool {
 	return !r.EscalatedAt.Before(*r.Budget.WindowStart)
 }
 
-// InflightRun tracks the unit currently dispatched to the runtime pod. See
+// InflightRun tracks the unit currently dispatched to the runtime pod (design
+// conversation-inputs-on-convoy-queues, D4). The queue claim is now the
+// source of truth for WHICH input is running — this carries only what a
+// later /work/done report, possibly on another replica, needs to settle
+// that claim: the task's own uid and its lease token. See
 // api/v1alpha1.InflightRun.
 type InflightRun struct {
 	RunID        string
-	InputIDs     []string
 	DispatchedAt time.Time
-	Moved        bool
+	// TaskUID is the commandbus task this run claimed from the
+	// "in.conversation" queue.
+	TaskUID string
+	// LeaseToken is that claim's own lease token — Settle and Fail check it
+	// exactly as the bus itself does.
+	LeaseToken string
+	Moved      bool
 }
 
 // ContextCheckpoint is one durable copy of a conversation's context. See

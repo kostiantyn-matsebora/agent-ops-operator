@@ -48,6 +48,8 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -78,6 +80,11 @@ type Router struct {
 	// holds — used ONLY to answer whether a released conversation keeps its
 	// context. The router builds no pods.
 	Runtime runtimepod.Config
+	// Bus is the command bus a queued input is submitted to (internal/convinput,
+	// design conversation-inputs-on-convoy-queues): the "in.conversation" queue,
+	// not a record append, is the durable home for a conversation's queued
+	// work.
+	Bus commandbus.Bus
 }
 
 // appendReplyInput queues text as an ordinary reply input on conv, attributed
@@ -88,7 +95,15 @@ type Router struct {
 // (channel-output-only design D-f retired HandleMessage, the bound-thread
 // counterpart this used to share with).
 func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
-	busy := conv.Inflight != nil || len(conv.Inputs) > 0
+	// Whether the agent is already busy now reads the queue, not the record
+	// (design conversation-inputs-on-convoy-queues, D1/D5): appendInput below
+	// no longer appends to conv.Inputs, so that field stops growing for a
+	// freshly submitted reply.
+	alreadyPending, err := convinput.Pending(ctx, r.Bus, conv.Name)
+	if err != nil {
+		return fmt.Errorf("check pending inputs for %s: %w", conv.Name, err)
+	}
+	busy := conv.Inflight != nil || alreadyPending
 	inputID := newInputID()
 	if err := r.appendInput(ctx, conv, state.InputItem{
 		ID: inputID, Type: state.InputReply, Payload: text, ReceivedAt: time.Now(),
@@ -728,20 +743,25 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	if origin != nil {
 		nameWords = origin.GetName()
 	}
+	// Built now, submitted to the queue AFTER AllocateName below succeeds
+	// (design conversation-inputs-on-convoy-queues, D1/D2): the conversation's
+	// own name is the queue's Key, so nothing can be queued before a name
+	// exists.
+	inputID := newInputID()
+	firstInput := state.InputItem{
+		ID: inputID, Type: state.InputTask,
+		Payload: task, ReceivedAt: time.Now(),
+		// A command is typed on a surface, so its origin is that CHANNEL —
+		// which is the one destination it is not delivered to, and the
+		// sender is who it is attributed to everywhere else.
+		Origin: &state.InputOrigin{
+			Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
+		},
+	}
 	conv := &state.ConversationRecord{
 		ChannelRefs: r.boundChannels(origin, ch),
 		ProfileRef:  profile,
 		Title:       title,
-		Inputs: []state.InputItem{{
-			ID: newInputID(), Type: state.InputTask,
-			Payload: task, ReceivedAt: time.Now(),
-			// A command is typed on a surface, so its origin is that CHANNEL —
-			// which is the one destination it is not delivered to, and the
-			// sender is who it is attributed to everywhere else.
-			Origin: &state.InputOrigin{
-				Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
-			},
-		}},
 	}
 	// The person who typed the addressing command has, by definition,
 	// already seen their own request — same rule the bare chat lane
@@ -796,6 +816,9 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	if _, err := namewords.AllocateName(ctx, r.Conversations, "task", namewords.Words(nameWords), conv); err != nil {
 		return conv, err
 	}
+	if _, err := convinput.Submit(ctx, r.Bus, conv.Name, inputID, firstInput); err != nil {
+		return conv, fmt.Errorf("submit first input to %s: %w", conv.Name, err)
+	}
 	originName, originKind := ch.Name, activity.NodeChannel
 	pipeline := ""
 	if origin != nil {
@@ -806,7 +829,7 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		From:         activity.Node(originKind, originName),
 		To:           activity.Node(activity.NodeConversation, conv.Name),
 		Conversation: conv.Name, Pipeline: pipeline,
-		InputID: conv.Inputs[0].ID, Detail: title,
+		InputID: inputID, Detail: title,
 	})
 	return conv, nil
 }
@@ -931,21 +954,30 @@ func (r *Router) conversation(ctx context.Context, name string) (*state.Conversa
 
 // env is what the delivery helpers read through.
 func (r *Router) env() Env {
-	return Env{Reader: r.Reader, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control}
+	return Env{Reader: r.Reader, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control, Bus: r.Bus}
 }
 
-// appendInput queues item on the conversation, re-reading the record on a lost
-// race (state.Mutate).
+// appendInput queues item on the "in.conversation" queue (design
+// conversation-inputs-on-convoy-queues, D1/D2/D9) — no longer a record
+// append. The command id is the input's own id: a reply is a fresh id every
+// time, so this dedupes only a genuine double-delivery within the bus's
+// dedup window, never two distinct replies.
 func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
-	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
-		rec.Inputs = append(rec.Inputs, item)
-		// A person's message is a root input: it opens a fresh budget window.
+	if _, err := convinput.Submit(ctx, r.Bus, conv.Name, item.ID, item); err != nil {
+		return fmt.Errorf("submit input to %s: %w", conv.Name, err)
+	}
+	// A person's message is a root input: it opens a fresh budget window.
+	// Kept as its own record write beside the submit (D9) — budget state
+	// stays on the record, the input itself does not.
+	if _, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
 		if rec.Budget != nil {
 			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
 		}
 		return nil
-	})
-	return err
+	}); err != nil {
+		return fmt.Errorf("reset budget for %s: %w", conv.Name, err)
+	}
+	return nil
 }
 
 func newInputID() string {

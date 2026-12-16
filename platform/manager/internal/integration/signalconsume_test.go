@@ -30,6 +30,11 @@ func testConsumer() *controller.SignalReconciler {
 		Signals: stores.Signals, CooldownWindows: stores.Cooldowns, Receipts: stores.Receipts,
 		Runtime: s.Runtime, MaxQueued: maxQueued, Identity: "integration-replica",
 		OrderRetry: time.Millisecond,
+		// Shares the exact same Bus as the Server/Ops this consumer is built
+		// over (design conversation-inputs-on-convoy-queues) — a route's own
+		// appendInput submits to "in.conversation" on it, and a different or
+		// nil Bus here is what used to panic with "no command bus configured".
+		Bus: s.Bus,
 	}
 }
 

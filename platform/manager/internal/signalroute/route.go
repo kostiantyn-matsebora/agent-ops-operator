@@ -23,6 +23,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -68,6 +69,11 @@ type Deps struct {
 	// MaxQueued bounds the pending-conversation backlog a NEW conversation
 	// may be created against.
 	MaxQueued int
+	// Bus is the command bus a routed message's input is submitted to
+	// (internal/convinput, design conversation-inputs-on-convoy-queues): the
+	// "in.conversation" queue, not this package's own record write, is now
+	// the durable home for a conversation's queued work.
+	Bus commandbus.Bus
 }
 
 // Result reports what a step did, for the caller to act on.

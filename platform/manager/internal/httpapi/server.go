@@ -90,6 +90,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
@@ -513,27 +514,37 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "missing convo"})
 		return
 	}
-	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	for {
-		unit, served, err := s.tryDispatch(r.Context(), convoID, podName)
-		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
-			return
-		}
-		if served {
-			writeJSON(w, 200, unit)
-			return
-		}
-		if time.Now().After(deadline) {
+	// The long poll is now the queue's own claim wait (design
+	// conversation-inputs-on-convoy-queues, D3): a new input reaches an idle
+	// pod as soon as it is published, rather than up to 2s later on the old
+	// record-poll loop, and a second poll while one run is inflight blocks on
+	// the claim itself — the convoy queue's one-message-per-key guarantee —
+	// instead of this handler re-checking Inflight every tick.
+	//
+	// The wait budget bounds ONLY the queue claim inside tryDispatch (built
+	// there, around ClaimKey alone) — never this ambient ctx. Wrapping it
+	// here too, even at wait=0, poisons every ordinary read tryDispatch does
+	// first (the conversation/profile/tooling/context lookups): an
+	// already-expired context.WithTimeout(ctx, 0) fails the very first
+	// context-aware Get with DeadlineExceeded, which this handler's own error
+	// branch below reads as "204, nothing to serve" even though a claimable
+	// input was sitting right there — every one of those lookups must run on
+	// the caller's real context, unbounded by wait, exactly as the old
+	// record-poll loop's single wait=0 pass did.
+	unit, served, err := s.tryDispatch(r.Context(), convoID, podName, wait)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			w.WriteHeader(204)
 			return
 		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-time.After(2 * time.Second):
-		}
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
 	}
+	if !served {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, 200, unit)
 }
 
 // effectiveTooling resolves the wiring's half of the conversation's tool
@@ -618,26 +629,12 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 	return false
 }
 
-func (s *Server) tryDispatch(ctx context.Context, convoID, podName string) (dispatch.WorkUnit, bool, error) {
+func (s *Server) tryDispatch(ctx context.Context, convoID, podName string, wait int) (dispatch.WorkUnit, bool, error) {
 	conv, rev, err := s.conversationByID(ctx, convoID)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
-	// A closed conversation is inert: it serves no work. A pod still polling
-	// after /close landed, with an input queued before it, would otherwise be
-	// handed that input, and the dispatch below writes Working over Closed.
-	// Closed is sticky until an explicit reopen, so the conversation never
-	// reads Closed again and its pod runs on until its idle timeout (the
-	// TestReplicasTwoDeliversEveryConsoleThread failure on manager-v0.65.0).
-	if conv.Phase == state.PhaseClosed {
-		return dispatch.WorkUnit{}, false, nil
-	}
-	// pending-topic gate: a channel-bound conversation waits until AT LEAST ONE
-	// thread binding exists before its first unit dispatches (waiting for all
-	// would deadlock on one broken channel; late topics catch up). Dangling
-	// channelRefs stay chat-less. Delivery itself needs no channel lookup — the
-	// operator routes every result to the bound channels after /work/done.
-	if len(conv.Threads) == 0 && s.anyChatChannel(ctx, conv.ChannelRefs) {
+	if s.dispatchBlocked(ctx, &conv) {
 		return dispatch.WorkUnit{}, false, nil
 	}
 	var profile agentopsv1alpha1.AgentProfile
@@ -648,55 +645,177 @@ func (s *Server) tryDispatch(ctx context.Context, convoID, podName string) (disp
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
-	// Continuity is PROMISED ONLY WHERE IT IS POSSIBLE. A runtime that keeps
-	// context on its context volume, in a deployment providing none, can never
-	// continue anything — the pod exits on its idle timeout and takes the context
-	// with it. Withholding the handle makes that conversation single-run by
-	// declaration: it answers each message fresh and says so, instead of failing
-	// every follow-up for a configuration the operator deliberately chose.
-	contextID := ""
-	resolved, err := runtimepod.ResolveFor(ctx, s.Reader, s.Conversations, s.Namespaces.Control, &conv, s.Runtime)
+	contextID, hold, err := s.contextForDispatch(ctx, &conv)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
+	}
+	if hold {
+		return dispatch.WorkUnit{}, false, nil
+	}
+	// The queue's own claim is the long poll (design D3): bounded by its own
+	// claimCtx, built from wait here rather than inherited from ctx above —
+	// every ordinary read before this point (conversationByID, the profile,
+	// tooling, ResolveFor) must run on the caller's real context, unbounded
+	// by the dispatch wait, or a wait=0 poll (an already-expired claimCtx)
+	// would fail the FIRST of those reads instead of reaching the claim at
+	// all. wait=0 cancels immediately: ClaimKey still tries once, non-
+	// blockingly, before its own select observes the cancellation (the old
+	// record-poll loop's single wait=0 pass, D3). A claim that finds nothing
+	// within claimCtx returns context.DeadlineExceeded/Canceled, which
+	// handleWork reads as "not served" rather than an error. While a run is
+	// already inflight for this key, the convoy queue's one-message-per-key
+	// guarantee alone blocks the claim — nothing here needs to recheck
+	// conv.Inflight.
+	claimer, ok := s.Bus.(commandbus.KeyClaimer)
+	if !ok {
+		return dispatch.WorkUnit{}, false, fmt.Errorf("work dispatch: command bus %T does not support a key-scoped claim", s.Bus)
+	}
+	claimCtx, claimCancel := context.WithTimeout(ctx, time.Duration(wait)*time.Second)
+	defer claimCancel()
+	task, err := claimer.ClaimKey(claimCtx, convinput.Queue, commandbus.Key(conv.Name), podName)
+	if err != nil {
+		return dispatch.WorkUnit{}, false, err
+	}
+	unit, ok, err := s.dispatchClaimedInput(ctx, claimDispatchParams{
+		conv: &conv, rev: rev, profile: &profile, tools: tools, contextID: contextID, podName: podName,
+	}, task)
+	if err != nil {
+		return dispatch.WorkUnit{}, false, s.failClaimOnDispatchError(ctx, task, err)
+	}
+	return unit, ok, nil
+}
+
+// claimDispatchParams bundles what dispatchClaimedInput needs to resolve and
+// record one claimed input, beyond the claim (task) itself — a parameter
+// object in place of a sixth-and-seventh positional argument (revive
+// argument-limit; go.md's "long parameter list" remedy).
+type claimDispatchParams struct {
+	conv      *state.ConversationRecord
+	rev       state.Revision
+	profile   *agentopsv1alpha1.AgentProfile
+	tools     dispatch.Tooling
+	contextID string
+	podName   string
+}
+
+// dispatchBlocked reports the two admission gates that make tryDispatch
+// serve nothing, without ever claiming:
+//
+//   - A closed conversation is inert: it serves no work. A pod still polling
+//     after /close landed, with an input queued before it, would otherwise
+//     be handed that input, and a dispatch would write Working over Closed.
+//     Closed is sticky until an explicit reopen, so the conversation never
+//     reads Closed again and its pod runs on until its idle timeout (the
+//     TestReplicasTwoDeliversEveryConsoleThread failure on manager-v0.65.0).
+//   - The pending-topic gate: a channel-bound conversation waits until AT
+//     LEAST ONE thread binding exists before its first unit dispatches
+//     (waiting for all would deadlock on one broken channel; late topics
+//     catch up). Dangling channelRefs stay chat-less. Delivery itself needs
+//     no channel lookup — the operator routes every result to the bound
+//     channels after /work/done.
+func (s *Server) dispatchBlocked(ctx context.Context, conv *state.ConversationRecord) bool {
+	if conv.Phase == state.PhaseClosed {
+		return true
+	}
+	return len(conv.Threads) == 0 && s.anyChatChannel(ctx, conv.ChannelRefs)
+}
+
+// contextForDispatch resolves the context handle a claimed input dispatches
+// with, and whether tryDispatch must hold instead of claiming at all.
+//
+// Continuity is PROMISED ONLY WHERE IT IS POSSIBLE. A runtime that keeps
+// context on its context volume, in a deployment providing none, can never
+// continue anything — the pod exits on its idle timeout and takes the context
+// with it. Withholding the handle makes that conversation single-run by
+// declaration: it answers each message fresh and says so, instead of failing
+// every follow-up for a configuration the operator deliberately chose.
+//
+// While contexts are unreachable across the install, dispatching a
+// continuation only reproduces the failure and spends the message. hold=true
+// means: hold WITHOUT claiming (design conversation-inputs-on-convoy-queues,
+// D5/D1) — the input stays on the queue, untouched, and goes out with its
+// context once the store answers again. A conversation with nothing to
+// continue is unaffected. The pod-crash-mid-run case (internal/controller)
+// is the one that claims first and then must call Bus.Fail with a delay —
+// here nothing has been claimed yet, so there is nothing to fail.
+func (s *Server) contextForDispatch(ctx context.Context, conv *state.ConversationRecord) (contextID string, hold bool, err error) {
+	resolved, err := runtimepod.ResolveFor(ctx, s.Reader, s.Conversations, s.Namespaces.Control, conv, s.Runtime)
+	if err != nil {
+		return "", false, err
 	}
 	if resolved.ContinuityPossible() {
 		contextID = conv.ContextID()
 	}
-	// While contexts are unreachable across the install, dispatching a
-	// continuation only reproduces the failure and spends the message. Hold it:
-	// the input stays pending and goes out with its context once the store
-	// answers again. A conversation with nothing to continue is unaffected.
 	if contextID != "" {
 		if open, _ := s.breaker().Open(); open {
-			return dispatch.WorkUnit{}, false, nil
+			return "", true, nil
 		}
 	}
-	unit, ids, ok, err := dispatch.Next(&conv, &profile, tools, s.resolvePayload(ctx), time.Now(), contextID)
-	if err != nil || !ok {
-		return dispatch.WorkUnit{}, false, err
+	return contextID, false, nil
+}
+
+// failClaimOnDispatchError fails task with a short-backoff retry (the
+// queue's own declared policy, Attempts: 0 so it never dead-letters) rather
+// than holding the claim for the whole 70-minute ack wait — a lost
+// optimistic-concurrency race is routine and retryable, never surfaced to
+// the pod as a 500. Returns nil when dispatchErr was a benign,
+// already-retried conflict, so the caller reports "not served" rather than
+// an error.
+func (s *Server) failClaimOnDispatchError(ctx context.Context, task commandbus.Task, dispatchErr error) error {
+	code := commandbus.CodeInternal
+	if errors.Is(dispatchErr, state.ErrConflict) {
+		code = commandbus.CodeConflict
+	}
+	failErr := s.Bus.Fail(ctx, task.UID, task.Lease.Token, code, dispatchErr.Error())
+	if code == commandbus.CodeConflict && failErr == nil {
+		return nil
+	}
+	if failErr != nil {
+		return fmt.Errorf("dispatch claimed input: %w (and fail the claim: %w)", dispatchErr, failErr)
+	}
+	return dispatchErr
+}
+
+// dispatchClaimedInput finishes a claim ClaimKey already returned: decode its
+// payload, resolve the single work unit (dispatch.NextForItem, design D7 —
+// "one input, one run", a convoy queue has no second claim left to batch
+// against), and record the new Inflight by the task's own uid and lease
+// token (design D4) with a compare-and-swap on rev. A lost race is failed
+// with a short backoff rather than left to the ack wait's full 70 minutes —
+// the claim already exists, the record write is what needs to catch up.
+func (s *Server) dispatchClaimedInput(ctx context.Context, p claimDispatchParams, task commandbus.Task) (dispatch.WorkUnit, bool, error) {
+	payload, err := convinput.Decode(task.Payload)
+	if err != nil {
+		return dispatch.WorkUnit{}, false, fmt.Errorf("decode claimed input %s: %w", task.UID, err)
+	}
+	ic := dispatch.ItemContext{Conv: p.conv, Profile: p.profile, Tools: p.tools, ContextID: p.contextID}
+	unit, err := dispatch.NextForItem(ic, s.resolvePayload(ctx), time.Now(), payload.Item)
+	if err != nil {
+		return dispatch.WorkUnit{}, false, fmt.Errorf("resolve work unit for claimed input %s: %w", task.UID, err)
 	}
 	now := time.Now().UTC()
-	conv.Inflight = &state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: now}
-	conv.Phase = state.PhaseWorking
-	conv.LastActivity = &now
-	if podName != "" {
-		conv.RuntimePod = podName
+	p.conv.Inflight = &state.InflightRun{
+		RunID: unit.RunID, DispatchedAt: now,
+		TaskUID: task.UID, LeaseToken: task.Lease.Token,
 	}
-	// Compare-and-swap on the revision read above: a racing update is not
-	// merged over, the caller retries next tick.
-	if _, err := s.Conversations.Update(ctx, state.Key(conv.Name), rev, conv); err != nil {
+	p.conv.Phase = state.PhaseWorking
+	p.conv.LastActivity = &now
+	if p.podName != "" {
+		p.conv.RuntimePod = p.podName
+	}
+	if _, err := s.Conversations.Update(ctx, state.Key(p.conv.Name), p.rev, *p.conv); err != nil {
 		if errors.Is(err, state.ErrConflict) {
-			return dispatch.WorkUnit{}, false, nil
+			return dispatch.WorkUnit{}, false, fmt.Errorf("record claimed input %s: %w", task.UID, err)
 		}
 		return dispatch.WorkUnit{}, false, err
 	}
-	pipeline := s.pipelineName(ctx, &conv)
+	pipeline := s.pipelineName(ctx, p.conv)
 	s.Activity.Emit(activity.Event{
 		Kind:     activity.KindRunDispatched,
-		From:     s.originNode(pipeline, conv.Name),
-		To:       activity.Node(activity.NodeRuntime, s.runtimeName(ctx, &conv)),
-		Pipeline: pipeline, Conversation: conv.Name, RunID: unit.RunID,
-		Detail: fmt.Sprintf("%d input(s) to %s", len(ids), profile.Name),
+		From:     s.originNode(pipeline, p.conv.Name),
+		To:       activity.Node(activity.NodeRuntime, s.runtimeName(ctx, p.conv)),
+		Pipeline: pipeline, Conversation: p.conv.Name, RunID: unit.RunID,
+		Detail: "1 input to " + p.profile.Name,
 	})
 	return unit, true, nil
 }
@@ -891,9 +1010,26 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		started := inf.DispatchedAt
 		startedAt = &started
 		if !hold {
-			recorded = s.recordInputs(ctx, &conv, inf.InputIDs)
+			recorded = s.recordInputsFromTask(ctx, inf.TaskUID)
 		}
 		turn = turnEvidence{Dispatched: !hold && d.Continuity != ContinuityUnavailable, Moved: inf.Moved}
+		// Settle (or, held, fail with a delay so the bus redelivers once the
+		// context recovers) the claim by its own task uid and lease token
+		// (design D4/D9) — the only two things a report arriving on another
+		// replica needs. ErrLeaseLost is a benign duplicate: a retried report
+		// finds Inflight already cleared below and never reaches here again,
+		// but a RACING duplicate can reach this same claim before that clear
+		// lands, and the bus itself is what tells the two apart.
+		var settleErr error
+		if hold {
+			settleErr = s.holdClaimForRedelivery(ctx, inf)
+		} else {
+			settleErr = s.settleClaim(ctx, inf)
+		}
+		if settleErr != nil {
+			writeJSON(w, 500, map[string]string{"error": settleErr.Error()})
+			return
+		}
 	}
 	result := d.Result
 	if len(result) > maxRecordedResult {
@@ -938,9 +1074,9 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		s.breaker().Continued()
 	}
 	updated, err := state.Mutate(ctx, s.Conversations, key, func(c *state.ConversationRecord) error {
-		if inf := c.Inflight; inf != nil && inf.RunID == d.RunID && !hold {
-			c.ProcessedInputIDs = bound(append(c.ProcessedInputIDs, inf.InputIDs...), 50)
-		}
+		// No more ProcessedInputIDs bookkeeping (design D4/D9): settle above
+		// is this run's dedup now, and the bus's own command id dedup is what
+		// a resubmit of the same input checks, never a bounded list here.
 		if c.Inflight != nil && c.Inflight.RunID == d.RunID {
 			c.Inflight = nil
 		}
@@ -955,8 +1091,15 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 			b.Turns++
 			maxTurnsExceeded = b.MaxTurns > 0 && b.Turns >= b.MaxTurns
 		}
+		// Phase now reads the queue, not conv.Inputs (design D5): Queued when
+		// anything still waits on the bus for this key, or a run was missed
+		// back onto it, else Idle.
+		pendingNow, perr := convinput.Pending(ctx, s.Bus, c.Name)
+		if perr != nil {
+			return fmt.Errorf("check pending inputs for %s: %w", c.Name, perr)
+		}
 		desiredPhase = state.PhaseIdle
-		if missed || len(dispatch.PendingInputs(c)) > 0 {
+		if missed || pendingNow {
 			desiredPhase = state.PhaseQueued
 		}
 		c.LastActivity = &now
@@ -1155,50 +1298,80 @@ func (s *Server) setPhaseUnlessClosed(ctx context.Context, name string, desired 
 	return nil
 }
 
-// recordInputs renders the queued inputs a run consumed as the record kept on
-// that run.
+// recordInputsFromTask renders the one input a run consumed as the record
+// kept on that run (design conversation-inputs-on-convoy-queues, D1/D4): the
+// claimed bus task IS the record of what was dispatched now, read back by its
+// own uid rather than scanned off conv.Inputs — which a submit no longer
+// appends to.
 //
 // Reads the out-of-line payload where there is one, so the record holds the
-// MESSAGE rather than a reference to an object that is about to be pruned with
-// the queue entry. The inline cap lives on the record type, applied once, in
-// InputItem.Record.
+// MESSAGE rather than a reference to an object that is about to be pruned.
+// The inline cap lives on the record type, applied once, in InputItem.Record.
 //
-// An id with no queue entry left is skipped rather than recorded empty: a
-// conversation reconciled between the dispatch and this report has already
-// pruned nothing, so this only happens when the input was never there — and an
-// entry with no text is a message nobody sent.
-func (s *Server) recordInputs(ctx context.Context, conv *state.ConversationRecord,
-	ids []string) []state.RecordedInput {
-
-	if len(ids) == 0 {
+// A task that no longer reads back (already settled, or the uid is empty —
+// an inflight entry from before this change) is skipped rather than recorded
+// empty: a run whose claim cannot be found this way leaves no questions
+// beside its answer, which is strictly less than today, never a crash.
+func (s *Server) recordInputsFromTask(ctx context.Context, taskUID string) []state.RecordedInput {
+	if taskUID == "" || s.Bus == nil {
 		return nil
 	}
-	want := map[string]bool{}
-	for _, id := range ids {
-		want[id] = true
+	task, err := s.Bus.GetTask(ctx, taskUID)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading claimed input for /work/done", "taskUid", taskUID)
+		return nil
 	}
-	var out []state.RecordedInput
-	for i := range conv.Inputs {
-		item := &conv.Inputs[i]
-		if !want[item.ID] {
-			continue
-		}
-		text, labels := item.Payload, map[string]string(nil)
-		if item.PayloadRef != "" {
-			if blob, err := s.Blobs.Get(ctx, item.PayloadRef); err == nil {
-				text, labels = blob.Payload, blob.Labels
-			}
-		}
-		out = append(out, item.Record(text, labels))
+	payload, err := convinput.Decode(task.Payload)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "decoding claimed input for /work/done", "taskUid", taskUID)
+		return nil
 	}
-	return out
+	item := payload.Item
+	text, labels := item.Payload, map[string]string(nil)
+	if item.PayloadRef != "" {
+		if blob, err := s.Blobs.Get(ctx, item.PayloadRef); err == nil {
+			text, labels = blob.Payload, blob.Labels
+		}
+	}
+	return []state.RecordedInput{item.Record(text, labels)}
 }
 
-func bound(s []string, n int) []string {
-	if len(s) > n {
-		return s[len(s)-n:]
+// settleClaim settles the bus claim inf carries, by its own task uid and
+// lease token (design D4/D6): the ack wait (70 minutes) already outlives a
+// run, so this is what actually frees the key for the NEXT input rather than
+// leaving a successful run's claim to lapse on its own. holdClaimForRedelivery
+// below is the other outcome, for a context-unavailable report.
+//
+// ErrLeaseLost means another report (a genuine at-least-once duplicate, or a
+// racing retry that reached this claim first) already settled or failed it —
+// judged exactly as a duplicate completion already is everywhere else in this
+// handler, never surfaced as an error.
+func (s *Server) settleClaim(ctx context.Context, inf *state.InflightRun) error {
+	if s.Bus == nil || inf == nil || inf.TaskUID == "" {
+		return nil
 	}
-	return s
+	err := s.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken)
+	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+		return fmt.Errorf("settle claim %s: %w", inf.TaskUID, err)
+	}
+	return nil
+}
+
+// holdClaimForRedelivery is settleClaim's other outcome, split out rather than
+// a bool parameter picking between them (go.md: no flag arguments, two
+// behaviours are two functions). Fails the claim with CodeUnavailable, the
+// queue's own declared backoff, so the input redelivers once the context
+// recovers rather than immediately.
+func (s *Server) holdClaimForRedelivery(ctx context.Context, inf *state.InflightRun) error {
+	if s.Bus == nil || inf == nil || inf.TaskUID == "" {
+		return nil
+	}
+	err := s.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable,
+		"context storage unreachable, holding for redelivery")
+	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+		return fmt.Errorf("hold claim %s: %w", inf.TaskUID, err)
+	}
+	return nil
 }
 
 // ---- channel adapter contract ----------------------------------------------

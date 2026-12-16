@@ -19,6 +19,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
 // testFloorServiceAccount stands in for the release's floor — the account the
@@ -95,11 +96,12 @@ func TestSignalInboundRouting(t *testing.T) {
 	// pipeline-only wiring: the source routes via its claiming pipeline
 	mkPipeline(t, "sig-pipe", []string{"sig-src"}, nil, "prof-signal")
 	reconcilePipeline(t, "sig-pipe")
-	h := apiServer().Handler()
+	srv := apiServer()
+	h := srv.Handler()
 
 	assertUnwiredSourceDropsSignal(t, h)
 	conv := postJobSignalAndFindConversation(t, ctx, h)
-	assertJobInputShape(t, ctx, conv)
+	assertJobInputShape(ctx, t, srv, conv)
 	assertDuplicateInitiationIDAbsorbedByCooldown(t, h)
 	assertRecurrenceIntoSameConversation(t, ctx, conv)
 	assertUnknownSourceAndMissingInitiationIDRejected(t, h)
@@ -154,12 +156,19 @@ func postJobSignalAndFindConversation(t *testing.T, ctx context.Context, h http.
 }
 
 // assertJobInputShape checks the job input's type, provenance and
-// out-of-line payload.
-func assertJobInputShape(t *testing.T, ctx context.Context, conv *agentopsv1alpha1.Conversation) {
+// out-of-line payload — read off srv's own "in.conversation" queue
+// (task 3.1/3.7), since submitting a job input no longer appends to
+// conv.Spec.Inputs.
+func assertJobInputShape(ctx context.Context, t *testing.T, srv *httpapi.Server, conv *agentopsv1alpha1.Conversation) {
 	t.Helper()
-	in := conv.Spec.Inputs[0]
-	if len(conv.Spec.Inputs) != 1 || in.Type != agentopsv1alpha1.InputJob || in.PayloadRef == nil {
-		t.Fatalf("job input wrong: %+v", conv.Spec.Inputs)
+	//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if len(queued) != 1 {
+		t.Fatalf("job input wrong: %+v", queued)
+	}
+	in := queued[0]
+	if in.Type != agentopsv1alpha1.InputJob || in.PayloadRef == nil {
+		t.Fatalf("job input wrong: %+v", queued)
 	}
 	// provenance replaces the job-only jobName: every input records its source
 	if in.Origin == nil || in.Origin.Kind != agentopsv1alpha1.OriginSignal ||
@@ -167,7 +176,7 @@ func assertJobInputShape(t *testing.T, ctx context.Context, conv *agentopsv1alph
 		t.Fatalf("job input origin: %+v", in.Origin)
 	}
 	var ci agentopsv1alpha1.ConversationInput
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Spec.Inputs[0].PayloadRef.Name}, &ci); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: in.PayloadRef.Name}, &ci); err != nil {
 		t.Fatal(err)
 	}
 	if ci.Spec.Payload != "run the nightly checks" {
@@ -193,7 +202,13 @@ func assertDuplicateInitiationIDAbsorbedByCooldown(t *testing.T, h http.Handler)
 // assertRecurrenceIntoSameConversation: the SAME initiationId, with a session
 // present, becomes a recurrence input on the open conversation it already
 // named — never a new one. A fresh server stands in for "outside the
-// source's cooldown" without waiting out its real window.
+// source's cooldown" without waiting out its real window: the in-memory
+// CooldownBook (httpapi.Server.Cooldowns) that gates re-ingest is per-
+// Server, unlike backdateCooldown's own target (the persisted SignalSource
+// status) — only a new apiServer() actually bypasses it. The recurrence's
+// own submit lands on srv2's bus, never srv's, so it is read back there
+// too (task 3.1/3.7) — the ORIGINAL job input stays exactly where
+// assertJobInputShape already found it, on srv's own queue, untouched.
 func assertRecurrenceIntoSameConversation(t *testing.T, ctx context.Context, conv *agentopsv1alpha1.Conversation) {
 	t.Helper()
 	patch := client.MergeFrom(conv.DeepCopy())
@@ -203,17 +218,19 @@ func assertRecurrenceIntoSameConversation(t *testing.T, ctx context.Context, con
 	}
 	waitForRoutingCacheToObserve(t, conv, conv.ResourceVersion)
 	backdateCooldown(t, "sig-src", "tick-1")
-	h2 := apiServer().Handler()
-	rec := postSignal(t, h2, testMasterToken, "sig-src", []map[string]any{{
+	srv2 := apiServer()
+	//nolint:contextcheck // pre-existing test helper idiom, no request context of its own
+	rec := postSignal(t, srv2.Handler(), testMasterToken, "sig-src", []map[string]any{{
 		"initiationId": "tick-1", "labels": map[string]string{"alertname": "nightly"}, "kind": "job",
 	}})
 	if !strings.Contains(rec.Body.String(), `"queued":1`) {
 		t.Fatalf("second tick: %s", rec.Body.String())
 	}
 	drainIngestTasks(t)
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, conv)
-	if len(conv.Spec.Inputs) != 2 || conv.Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("recurrence expected: %+v", conv.Spec.Inputs)
+	//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+	queued := queuedConvInputs(t, srv2, conv.Name)
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputRecurrence {
+		t.Fatalf("recurrence expected: %+v", queued)
 	}
 }
 

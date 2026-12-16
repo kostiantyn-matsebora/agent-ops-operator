@@ -245,7 +245,7 @@ func TestWorkIsNotServedToAClosedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unit, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a")
+	unit, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a", 0)
 	if err != nil || served {
 		t.Fatalf("a closed conversation serves no work, got served=%v err=%v unit=%+v", served, err, unit)
 	}
@@ -287,7 +287,7 @@ func TestWorkDoesNotResolveAStalePodsIDToAConversationThatReusedItsName(t *testi
 		t.Fatal(err)
 	}
 
-	if _, served, err := s.tryDispatch(t.Context(), staleID, "pod-a"); err == nil || served {
+	if _, served, err := s.tryDispatch(t.Context(), staleID, "pod-a", 0); err == nil || served {
 		t.Fatalf("a stale CONVO_ID must never resolve to a reborn conversation sharing its old name: served=%v err=%v", served, err)
 	}
 }
@@ -297,7 +297,7 @@ func TestWorkDoesNotResolveAStalePodsIDToAConversationThatReusedItsName(t *testi
 // named the first record List happened to see.
 func TestWorkRefusesAnUnknownConvoID(t *testing.T) {
 	s, _ := workReportServer(t)
-	if _, served, err := s.tryDispatch(t.Context(), "never-existed", "pod-a"); err == nil || served {
+	if _, served, err := s.tryDispatch(t.Context(), "never-existed", "pod-a", 0); err == nil || served {
 		t.Fatalf("an unknown convo id must be refused, got served=%v err=%v", served, err)
 	}
 }
@@ -309,7 +309,7 @@ func TestWorkRefusesAnUnknownConvoID(t *testing.T) {
 func TestTryDispatchPropagatesAListFailureResolvingTheConvoID(t *testing.T) {
 	s, _ := workReportServer(t)
 	s.Conversations = listFailsConversations{Collection: s.Conversations, okID: "\x00"}
-	if _, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a"); !errors.Is(err, errAncestryUnreadable) || served {
+	if _, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a", 0); !errors.Is(err, errAncestryUnreadable) || served {
 		t.Fatalf("a List failure resolving the convo id must propagate, got served=%v err=%v", served, err)
 	}
 }

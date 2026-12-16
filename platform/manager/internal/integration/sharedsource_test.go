@@ -109,7 +109,8 @@ func TestFannedOutConversationsNeverMerge(t *testing.T) {
 	mkPipeline(t, "merge-b", []string{"src-merge"}, nil, "prof-merge-b")
 	reconcilePipeline(t, "merge-a")
 	reconcilePipeline(t, "merge-b")
-	h := apiServer().Handler()
+	srv1 := apiServer()
+	h := srv1.Handler()
 
 	if rec := postSignal(t, h, testMasterToken, "src-merge", []map[string]any{
 		{"initiationId": "merge-1", "labels": map[string]string{"alertname": "Flapping"}, "payload": "first"},
@@ -145,26 +146,25 @@ func TestFannedOutConversationsNeverMerge(t *testing.T) {
 	// a fresh httpapi.Server stands in for "outside cooldown" without waiting
 	// out the real window — but its cooldown map recovers from the source's
 	// durable record on first use, so that record must itself look expired.
+	// The repeat's own recurrence input submits onto srv2's bus, never
+	// conv.Spec.Inputs (task 3.1) — read back there, not from srv1 or the
+	// record, each key's own first (and only) entry on srv2.
 	backdateCooldown(t, "src-merge", "merge-1")
-	h2 := apiServer().Handler()
+	srv2 := apiServer()
+	h2 := srv2.Handler()
 	if rec := postSignal(t, h2, testMasterToken, "src-merge", []map[string]any{
 		{"initiationId": "merge-1", "labels": map[string]string{"alertname": "Flapping"}, "payload": "second"},
 	}); rec.Code != 202 {
 		t.Fatalf("second delivery: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	var afterA, afterB agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: a[0].Name}, &afterA); err != nil {
-		t.Fatal(err)
+	queuedA := queuedConvInputs(t, srv2, a[0].Name)
+	if len(queuedA) != 1 || queuedA[0].Type != agentopsv1alpha1.InputRecurrence {
+		t.Fatalf("merge-a's own conversation must receive the repeat as a recurrence: %+v", queuedA)
 	}
-	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: b[0].Name}, &afterB); err != nil {
-		t.Fatal(err)
-	}
-	if len(afterA.Spec.Inputs) != 2 || afterA.Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("merge-a's own conversation must receive the repeat as a recurrence: %+v", afterA.Spec.Inputs)
-	}
-	if len(afterB.Spec.Inputs) != 2 || afterB.Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("merge-b's own conversation must receive the repeat as a recurrence: %+v", afterB.Spec.Inputs)
+	queuedB := queuedConvInputs(t, srv2, b[0].Name)
+	if len(queuedB) != 1 || queuedB[0].Type != agentopsv1alpha1.InputRecurrence {
+		t.Fatalf("merge-b's own conversation must receive the repeat as a recurrence: %+v", queuedB)
 	}
 	if n := len(convsFromPipeline(t, "merge-a")) + len(convsFromPipeline(t, "merge-b")); n != 2 {
 		t.Fatalf("neither pipeline's repeat may create or reach the other's conversation, got %d total", n)
@@ -210,19 +210,20 @@ func TestLegacyConversationIsNeverMatchedByEqualityRouting(t *testing.T) {
 	// map recovers straight from the source's durable record, so that record
 	// must itself look expired too.
 	backdateCooldown(t, "src-legacy", "leg-1")
-	h2 := apiServer().Handler()
+	srv2 := apiServer()
+	h2 := srv2.Handler()
 	if rec := postSignal(t, h2, testMasterToken, "src-legacy", []map[string]any{
 		{"initiationId": "leg-1", "labels": map[string]string{"alertname": "Legacy"}, "payload": "second"},
 	}); rec.Code != 202 {
 		t.Fatalf("second signal: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	var afterLegacy agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: legacy.Name}, &afterLegacy); err != nil {
-		t.Fatal(err)
-	}
-	if len(afterLegacy.Spec.Inputs) != 1 {
-		t.Fatalf("the legacy conversation must be left untouched: %d inputs", len(afterLegacy.Spec.Inputs))
+	// The repeat opens a NEW conversation (checked below) and submits its own
+	// input onto srv2's bus (task 3.1) — the legacy conversation's own key
+	// on srv2 must carry nothing at all, since this repeat is the first time
+	// srv2 has ever touched it.
+	if queued := queuedConvInputs(t, srv2, legacy.Name); len(queued) != 0 {
+		t.Fatalf("the legacy conversation must be left untouched: %+v", queued)
 	}
 	if n := len(convsFromPipeline(t, "legacy-a")); n != 2 {
 		t.Fatalf("a repeat of the id must adopt a NEW conversation beside the legacy one, got %d total", n)
@@ -427,11 +428,9 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 		t.Fatalf("threaded reply: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	var after agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "thread-conv"}, &after); err != nil {
-		t.Fatal(err)
-	}
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", after.Spec.Inputs)
+	// The reply submits onto the bus now (task 3.1), never conv.Spec.Inputs.
+	queued := queuedConvInputs(t, srv, "thread-conv")
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", queued)
 	}
 }

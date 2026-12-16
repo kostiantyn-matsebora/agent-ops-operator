@@ -15,7 +15,6 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
@@ -54,7 +53,6 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 		t.Fatal("the opened conversation must carry a correlationId to reply against")
 	}
 	t.Cleanup(func() { cleanupConversation(t, conv.Name) })
-	key := types.NamespacedName{Namespace: ns, Name: conv.Name}
 
 	// Two quick ADDRESSED replies both land — cooldown is never consulted
 	// for them (httpapi/replysignal.go bypasses signalroute entirely).
@@ -72,12 +70,13 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 		}
 	}
 	drainIngestTasks(t)
-	var reloaded agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(context.Background(), key, &reloaded); err != nil {
-		t.Fatal(err)
-	}
-	if len(reloaded.Spec.Inputs) != 3 { // 1 origination + 2 replies
-		t.Fatalf("both quick replies must land, want 3 inputs, got %d: %+v", len(reloaded.Spec.Inputs), reloaded.Spec.Inputs)
+	// Every input submits onto "in.conversation" now (task 3.1), never
+	// conv.Spec.Inputs — none of the three has been claimed (no /work GET
+	// in this test), so the 2nd and 3rd are blockedByKey behind the 1st and
+	// invisible to Peek/queuedConvInputs. Stats (convInputQueueDepth) counts
+	// regardless of blocking, so it is the only way to see all three queued.
+	if n := convInputQueueDepth(t, srv); n != 3 { // 1 origination + 2 replies
+		t.Fatalf("both quick replies must land, want 3 inputs queued, got %d", n)
 	}
 
 	// A further UNADDRESSED chat signal repeating the SAME initiationId
@@ -94,11 +93,8 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 		t.Fatalf("repeat origination: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	if err := k8sClient.Get(context.Background(), key, &reloaded); err != nil {
-		t.Fatal(err)
-	}
-	if len(reloaded.Spec.Inputs) != 3 {
-		t.Fatalf("a cooled-down repeat must append no input, want 3, got %d: %+v", len(reloaded.Spec.Inputs), reloaded.Spec.Inputs)
+	if n := convInputQueueDepth(t, srv); n != 3 {
+		t.Fatalf("a cooled-down repeat must append no input, want 3 queued, got %d", n)
 	}
 	if n := len(convsBoundTo(t, "chan-replycool")); n != 1 {
 		t.Fatalf("a cooled-down repeat must open no second conversation, got %d", n)

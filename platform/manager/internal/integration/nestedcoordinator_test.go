@@ -22,7 +22,9 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -51,27 +53,37 @@ func invokeChild(t *testing.T, srv *httpapi.Server, callerName, callerCoordinato
 }
 
 // markMemberDispatched simulates a runtime claiming a member's one pending
-// task as its current run, carrying the task's own input id as
-// Inflight.InputIDs so a later /work/done also consumes it. This must
-// happen BEFORE the member calls `invoke`: `/coordinate/invoke`'s own
-// stampMove (coordinate.go, design D-A) only marks a move on an EXISTING
-// inflight entry, and `/work/done`'s move-per-turn judge (moveperturn.go,
-// coordination-loop: "every root turn ends in a move") reads an un-moved
-// turn on a coordinatorRef-carrying conversation as a MISS — appending a
-// corrective input that would leave PendingInputs non-empty, so the member
-// would never go idle however its run is reported.
-func markMemberDispatched(t *testing.T, name, runID string) {
+// task as its current run, by actually claiming it off the "in.conversation"
+// queue (design conversation-inputs-on-convoy-queues, D1-D4): the member's
+// own input was submitted there, not appended to conv.Spec.Inputs any
+// more, so a real ClaimKey is what stands in for /work here, and the
+// resulting task's own uid and lease token are what Inflight now carries so
+// a later /work/done can settle it. This must happen BEFORE the member
+// calls `invoke`: `/coordinate/invoke`'s own stampMove (coordinate.go,
+// design D-A) only marks a move on an EXISTING inflight entry, and
+// `/work/done`'s move-per-turn judge (moveperturn.go, coordination-loop:
+// "every root turn ends in a move") reads an un-moved turn on a
+// coordinatorRef-carrying conversation as a MISS — appending a corrective
+// input that would leave the queue non-empty, so the member would never go
+// idle however its run is reported.
+func markMemberDispatched(t *testing.T, srv *httpapi.Server, name, runID string) {
 	t.Helper()
 	ctx := context.Background()
 	var conv agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]string, 0, len(conv.Spec.Inputs))
-	for _, in := range conv.Spec.Inputs {
-		ids = append(ids, in.ID)
+	claimer, ok := srv.Bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("command bus %T does not support ClaimKey", srv.Bus)
 	}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
+	task, err := claimer.ClaimKey(ctx, convinput.Queue, commandbus.Key(name), "test-consumer")
+	if err != nil {
+		t.Fatalf("claim pending input of %s: %v", name, err)
+	}
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{
+		RunID: runID, TaskUID: task.UID, LeaseToken: task.Lease.Token, DispatchedAt: metav1.Now(),
+	}
 	if err := k8sClient.Status().Update(ctx, &conv); err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +91,8 @@ func markMemberDispatched(t *testing.T, name, runID string) {
 
 // reportMemberRunDone is the other half of markMemberDispatched: the real
 // /work/done path, called once the member's own `invoke` of its child has
-// already stamped Moved — so the run is recorded as a move, the pending
-// task input is consumed (Inflight.InputIDs), and nothing is left queued.
+// already stamped Moved — so the run is recorded as a move, the claimed
+// task is settled, and nothing is left queued.
 // dispatch.NeedsWorker is false from here on: a pod the member still holds
 // is EVICTABLE (design D-7's "the parent's run ends").
 func reportMemberRunDone(t *testing.T, srv *httpapi.Server, name, runID string) {
@@ -159,7 +171,7 @@ func TestIdleMemberCoordinatorsSlotIsEvictedForItsOwnChild(t *testing.T) {
 	// The parent is BUSY (inflight) when it invokes its own child — the same
 	// order a real run follows: dispatched, call invoke, then report done.
 	// stampMove needs that inflight entry to mark the move.
-	markMemberDispatched(t, parent, "r-nd-parent")
+	markMemberDispatched(t, srv, parent, "r-nd-parent")
 	child := invokeChild(t, srv, parent, "co-nest-nd-b", "child", "do the leaf work")
 	reportMemberRunDone(t, srv, parent, "r-nd-parent") // the parent's own run ends: idle, evictable
 
@@ -205,7 +217,7 @@ func walkNestedChain(t *testing.T, srv *httpapi.Server, rc *controller.Conversat
 	for i := 1; i <= depth; i++ {
 		runID := fmt.Sprintf("r-chain-%d", i)
 		if i > 1 {
-			markMemberDispatched(t, callerName, runID)
+			markMemberDispatched(t, srv, callerName, runID)
 		}
 		member := invokeChild(t, srv, callerName, callerCoordinatorRef, "child", fmt.Sprintf("level %d", i))
 		if i > 1 {

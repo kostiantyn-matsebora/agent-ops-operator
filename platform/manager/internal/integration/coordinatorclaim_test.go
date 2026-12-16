@@ -267,7 +267,9 @@ func TestAddressedCoordinatorBindsItsOwnChannelsPlusTheOriginSurface(t *testing.
 	if conv.Status.Budget == nil || conv.Status.Budget.MaxAgents != 2 {
 		t.Fatalf("an addressed root still snapshots the Coordinator's limits: %+v", conv.Status.Budget)
 	}
-	if len(conv.Spec.Inputs) != 1 || inputText(t, conv.Spec.Inputs[0]) != "investigate api latency" {
-		t.Fatalf("the task text must be the first input: %+v", conv.Spec.Inputs)
+	// The task text submits onto the bus now (task 3.1), never conv.Spec.Inputs.
+	queued := queuedConvInputs(t, srv, conv.Name)
+	if len(queued) != 1 || inputText(t, queued[0]) != "investigate api latency" {
+		t.Fatalf("the task text must be the first input: %+v", queued)
 	}
 }

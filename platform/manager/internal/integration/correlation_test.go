@@ -25,7 +25,8 @@ func TestOpenConversationWithMatchingCorrelationIDGetsRecurrence(t *testing.T) {
 	mkPipeline(t, "corr-open-pipe", []string{"src-corr-open"}, nil, "prof-corr-open")
 	reconcilePipeline(t, "corr-open-pipe")
 
-	h1 := apiServer().Handler()
+	srv := apiServer()
+	h1 := srv.Handler()
 	if rec := postSignal(t, h1, testMasterToken, "src-corr-open", []map[string]any{
 		{"initiationId": "corr-open-1", "payload": "first"},
 	}); rec.Code != 202 {
@@ -47,13 +48,18 @@ func TestOpenConversationWithMatchingCorrelationIDGetsRecurrence(t *testing.T) {
 	}
 	waitForRoutingCacheToObserve(t, &conv, conv.ResourceVersion)
 
-	// a fresh server stands in for "outside the source's cooldown" without
-	// waiting out its real window — but its cooldown map RECOVERS from the
-	// source's durable record on first use, so that record must itself look
-	// expired, or the repeat is suppressed before routing ever runs.
+	// A fresh server stands in for "outside the source's cooldown" without
+	// waiting out its real window: the gating map (internal/signalroute's
+	// Deps.Cooldowns, an *ingest.CooldownBook) only RECOVERS a source's
+	// window from the persisted store on that BOOK's own first use for the
+	// source — reusing h1's book here would still hold the FIRST post's own
+	// in-memory entry, never re-reading backdateCooldown's edit. The
+	// recurrence's own queued input lands on srv2's bus, never srv's, so it
+	// is read back there too (task 3.1/3.7) — the original conv is the
+	// same durable record either way, looked up by name, not by server.
 	backdateCooldown(t, "src-corr-open", "corr-open-1")
-	h2 := apiServer().Handler()
-	if rec := postSignal(t, h2, testMasterToken, "src-corr-open", []map[string]any{
+	srv2 := apiServer()
+	if rec := postSignal(t, srv2.Handler(), testMasterToken, "src-corr-open", []map[string]any{
 		{"initiationId": "corr-open-1", "payload": "second"},
 	}); rec.Code != 202 {
 		t.Fatalf("repeat signal: %d %s", rec.Code, rec.Body.String())
@@ -64,8 +70,9 @@ func TestOpenConversationWithMatchingCorrelationIDGetsRecurrence(t *testing.T) {
 	if len(after) != 1 {
 		t.Fatalf("a matching id must recur into the open conversation, not open a second one, got %d", len(after))
 	}
-	if len(after[0].Spec.Inputs) != 2 || after[0].Spec.Inputs[1].Type != agentopsv1alpha1.InputRecurrence {
-		t.Fatalf("recurrence input expected: %+v", after[0].Spec.Inputs)
+	queued := queuedConvInputs(t, srv2, after[0].Name)
+	if len(queued) != 1 || queued[0].Type != agentopsv1alpha1.InputRecurrence {
+		t.Fatalf("recurrence input expected: %+v", queued)
 	}
 }
 
@@ -102,7 +109,8 @@ func TestDistinctInitiationIDsNeverMerge(t *testing.T) {
 	mkPipeline(t, "corr-distinct-pipe", []string{"src-corr-distinct"}, nil, "prof-corr-distinct")
 	reconcilePipeline(t, "corr-distinct-pipe")
 
-	h := apiServer().Handler()
+	srv := apiServer()
+	h := srv.Handler()
 	labels := map[string]string{"alertname": "SameAlert", "namespace": "same-ns"}
 	for _, id := range []string{"corr-distinct-a", "corr-distinct-b"} {
 		if rec := postSignal(t, h, testMasterToken, "src-corr-distinct", []map[string]any{
@@ -119,8 +127,10 @@ func TestDistinctInitiationIDsNeverMerge(t *testing.T) {
 	ids := map[string]bool{}
 	for _, c := range convs {
 		ids[c.Spec.CorrelationID] = true
-		if len(c.Spec.Inputs) != 1 {
-			t.Fatalf("%s: each conversation owns exactly its own input, got %+v", c.Name, c.Spec.Inputs)
+		// Different conversations are different keys, so Peek sees each in
+		// full — no blockedByKey interaction between them.
+		if n := len(queuedConvInputs(t, srv, c.Name)); n != 1 {
+			t.Fatalf("%s: each conversation owns exactly its own input, got %d queued", c.Name, n)
 		}
 	}
 	if !ids["corr-distinct-a"] || !ids["corr-distinct-b"] {
@@ -138,7 +148,8 @@ func TestClosedConversationExcludedFromEqualityRouting(t *testing.T) {
 	mkPipeline(t, "corr-closed-pipe", []string{"src-corr-closed"}, nil, "prof-corr-closed")
 	reconcilePipeline(t, "corr-closed-pipe")
 
-	h1 := apiServer().Handler()
+	srv1 := apiServer()
+	h1 := srv1.Handler()
 	if rec := postSignal(t, h1, testMasterToken, "src-corr-closed", []map[string]any{
 		{"initiationId": "corr-closed-1", "payload": "first"},
 	}); rec.Code != 202 {
@@ -171,8 +182,12 @@ func TestClosedConversationExcludedFromEqualityRouting(t *testing.T) {
 		t.Fatalf("a signal matching a CLOSED conversation's id must open a new one, got %d", len(all))
 	}
 	for _, cv := range all {
-		if cv.Name == first[0].Name && len(cv.Spec.Inputs) > 1 {
-			t.Fatal("the closed conversation must not have absorbed the repeat")
+		// srv1's own bus never saw the repeat (it went to h2's separate
+		// bus), so this can only still hold its own original input.
+		if cv.Name == first[0].Name {
+			if n := len(queuedConvInputs(t, srv1, cv.Name)); n > 1 {
+				t.Fatal("the closed conversation must not have absorbed the repeat")
+			}
 		}
 	}
 }

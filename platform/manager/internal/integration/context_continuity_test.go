@@ -193,10 +193,16 @@ func TestAMemberResultContinuesTheConversationsContextNotAFreshOne(t *testing.T)
 		if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, &c); err != nil {
 			t.Fatal(err)
 		}
-		c.Spec.Inputs = append(c.Spec.Inputs, agentopsv1alpha1.InputItem{ID: id, Type: typ, Payload: payload})
+		item := agentopsv1alpha1.InputItem{ID: id, Type: typ, Payload: payload}
+		c.Spec.Inputs = append(c.Spec.Inputs, item)
 		if err := k8sClient.Update(ctx, &c); err != nil {
 			t.Fatal(err)
 		}
+		// GET /work now dispatches by claiming "in.conversation" (task 3.1/3.2),
+		// never by reading Spec.Inputs — submitted alongside it so dispatch()
+		// below actually finds this input.
+		//nolint:contextcheck // test helper, no request context of its own — same idiom as postSignal/expectSend
+		submitItem(t, srv, conv.Name, item)
 	}
 
 	// The person's first message: nothing to continue yet.

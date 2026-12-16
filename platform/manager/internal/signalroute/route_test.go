@@ -57,6 +57,12 @@ func TestInputNameIsDerivedFromTheSignalAndClaimant(t *testing.T) {
 	}
 }
 
+// inputDelivered no longer reads conv.Inputs at all (design
+// conversation-inputs-on-convoy-queues, D9: "inputDelivered, which checks
+// the recorded runs, [stays] as a second guard" — a submission still
+// outstanding is the bus's own CommandID dedup's job, not this function's).
+// Whatever is still queued is invisible to it by design; only a run's own
+// recorded evidence counts.
 func TestInputDeliveredReadsTheQueueAndTheRunHistory(t *testing.T) {
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -79,19 +85,14 @@ func TestInputDeliveredReadsTheQueueAndTheRunHistory(t *testing.T) {
 	if delivered, err := inputDelivered(ctx, runs, conv, "in-a"); err != nil || delivered {
 		t.Fatalf("an empty conversation carries nothing: %v, %v", delivered, err)
 	}
-	conv.Inputs = []state.InputItem{{ID: "1", PayloadRef: "in-a"}}
-	if delivered, _ := inputDelivered(ctx, runs, conv, "in-a"); !delivered {
-		t.Fatal("queued input")
-	}
-	if delivered, _ := inputDelivered(ctx, runs, conv, "in-b"); delivered {
-		t.Fatal("queued input")
-	}
-	conv.Inputs = nil
 	if err := runs.Append(ctx, "conv", state.Run{RunID: "r1", Inputs: []state.RecordedInput{{PayloadRef: "in-b"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if delivered, err := inputDelivered(ctx, runs, conv, "in-b"); err != nil || !delivered {
-		t.Fatalf("an input cited by a run is delivered although the queue was pruned: %v, %v", delivered, err)
+		t.Fatalf("an input cited by a run is delivered: %v, %v", delivered, err)
+	}
+	if delivered, _ := inputDelivered(ctx, runs, conv, "in-a"); delivered {
+		t.Fatal("an input no run has ever cited is not delivered")
 	}
 }
 

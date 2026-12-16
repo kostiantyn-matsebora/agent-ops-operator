@@ -91,8 +91,9 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 	if st.Inflight != nil {
 		rec.Inflight = &state.InflightRun{
 			RunID:        st.Inflight.RunID,
-			InputIDs:     st.Inflight.InputIDs,
 			DispatchedAt: st.Inflight.DispatchedAt.Time.UTC(),
+			TaskUID:      st.Inflight.TaskUID,
+			LeaseToken:   st.Inflight.LeaseToken,
 			Moved:        st.Inflight.Moved,
 		}
 	}
@@ -217,8 +218,9 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 	if rec.Inflight != nil {
 		st.Inflight = &agentopsv1alpha1.InflightRun{
 			RunID:        rec.Inflight.RunID,
-			InputIDs:     rec.Inflight.InputIDs,
 			DispatchedAt: metav1.NewTime(rec.Inflight.DispatchedAt),
+			TaskUID:      rec.Inflight.TaskUID,
+			LeaseToken:   rec.Inflight.LeaseToken,
 			Moved:        rec.Inflight.Moved,
 		}
 	}

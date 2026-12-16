@@ -76,10 +76,12 @@ func TestTaskSignalsOpenOneConversationEach(t *testing.T) {
 			"— distinct initiationIds never merge", len(convs))
 	}
 	for _, c := range convs {
-		if len(c.Spec.Inputs) != 1 {
-			t.Fatalf("%s: want one input, got %+v", c.Name, c.Spec.Inputs)
+		// The input submits onto the bus now (task 3.1), never conv.Spec.Inputs.
+		queued := queuedConvInputs(t, srv, c.Name)
+		if len(queued) != 1 {
+			t.Fatalf("%s: want one input, got %+v", c.Name, queued)
 		}
-		in := c.Spec.Inputs[0]
+		in := queued[0]
 		if in.Type != agentopsv1alpha1.InputTask {
 			t.Fatalf("%s: task lane expected, got %q", c.Name, in.Type)
 		}
@@ -128,10 +130,15 @@ func TestTaskSignalNeedsNoChannelLabel(t *testing.T) {
 		if c.Name == conv.Name {
 			continue
 		}
-		// signal payloads are stored out of line
-		ref := c.Spec.Inputs[0].PayloadRef
+		// signal payloads are stored out of line, submitted onto the bus now
+		// (task 3.1), never conv.Spec.Inputs.
+		queued := queuedConvInputs(t, srv, c.Name)
+		if len(queued) != 1 {
+			t.Fatalf("%s: want one queued input, got %+v", c.Name, queued)
+		}
+		ref := queued[0].PayloadRef
 		if ref == nil {
-			t.Fatalf("%s: signal input must carry a payload ref: %+v", c.Name, c.Spec.Inputs[0])
+			t.Fatalf("%s: signal input must carry a payload ref: %+v", c.Name, queued[0])
 		}
 		var ci agentopsv1alpha1.ConversationInput
 		if err := k8sClient.Get(context.Background(),

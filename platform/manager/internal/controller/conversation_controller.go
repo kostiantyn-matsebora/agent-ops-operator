@@ -35,6 +35,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/mcpcompile"
@@ -334,7 +335,20 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	pending := dispatch.PendingInputs(&conv)
-	needsWorker := dispatch.NeedsWorker(&conv)
+	// The queue is the OTHER place work can be waiting now that a submit no
+	// longer appends to conv.Inputs (design conversation-inputs-on-convoy-
+	// queues, D1/D5 — "the conversation reconciler derives phase and capacity
+	// from the queue", proposal.md's own Impact table). OR'd in locally, at
+	// this ONE call site, rather than widening dispatch.NeedsWorker/
+	// PendingInputs' own signatures: those stay the legacy, record-only
+	// reading other callers (chat/router.go's ReleaseRuntime,
+	// chat/coordinate.go's refuseSpentParallelism) still use, unconverted
+	// until task 4's dual-read sweep reaches them — see the hand-back's note.
+	pendingOnBus, err := convinput.Pending(ctx, r.Bus, conv.Name)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("check queued inputs for %q: %w", conv.Name, err)
+	}
+	needsWorker := dispatch.NeedsWorker(&conv) || pendingOnBus
 
 	// runtime pod state. Reaping an exited pod comes FIRST: it is what stops
 	// the conversation counting against the cap.
@@ -365,6 +379,15 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		}
 		podExists = false
 		if conv.Inflight != nil || conv.RuntimePod != "" {
+			// The claim this run held is failed with a delay BEFORE it is
+			// cleared from the record (design conversation-inputs-on-convoy-
+			// queues, D6): the pod is gone, so nothing will ever settle it,
+			// and leaving it merely held would strand the input for the
+			// family's own 70-minute ack wait before the bus redelivers it on
+			// its own.
+			if failErr := r.failInflightClaim(ctx, conv.Inflight, "runtime pod exited mid-run"); failErr != nil {
+				return ctrl.Result{}, failErr
+			}
 			if err := state.Patch(ctx, r.Conversations, &conv, func(c *state.ConversationRecord) {
 				c.Inflight = nil
 				c.RuntimePod = ""
@@ -525,7 +548,7 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	phase := state.PhaseIdle
 	if conv.Inflight != nil {
 		phase = state.PhaseWorking
-	} else if len(pending) > 0 {
+	} else if len(pending) > 0 || pendingOnBus {
 		phase = state.PhaseQueued
 	}
 	if err := r.setPhase(ctx, &conv, phase); err != nil {
@@ -878,6 +901,13 @@ func (r *ConversationReconciler) reconcileClosed(ctx context.Context, conv *stat
 		return ctrl.Result{}, err
 	}
 	if conv.Inflight != nil || conv.RuntimePod != "" {
+		// Second site D4/3.4 names beyond the pod-crash path above: a run
+		// still inflight when /close landed (its report never arrived, or
+		// arrived after Closed already won't un-close) leaves a claim nothing
+		// will ever settle now that the workload is torn down.
+		if err := r.failInflightClaim(ctx, conv.Inflight, "conversation closed while a run was inflight"); err != nil {
+			return ctrl.Result{}, err
+		}
 		if err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
 			c.Inflight = nil
 			c.RuntimePod = ""
@@ -1039,8 +1069,23 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 	// The conversation is about to go. What it owns outside its record goes
 	// with it, by the manager's own act: nothing may depend on a garbage
 	// collector, which envtest does not run and a state store need not have.
+	//
+	// Blobs are released BEFORE the purge below (design
+	// conversation-inputs-on-convoy-queues, D10): Purge discards the queue
+	// entries themselves, and a Peek after that sees nothing — so reading
+	// what is still waiting has to happen while it is still there to read.
 	if err := r.releaseInputBlobs(ctx, conv); err != nil {
 		return ctrl.Result{}, err
+	}
+	// The conversation's own key on the input queue goes with it too (design
+	// D5): a conversation is one Key, so this discards only ITS waiting
+	// messages and removes its convoy queue machinery. Guarded on r.Bus for
+	// the same reason every other Bus call in this file is — a test wiring
+	// none still exercises the rest of delete.
+	if r.Bus != nil {
+		if err := r.Bus.Purge(ctx, convinput.Queue, commandbus.Key(conv.Name)); err != nil {
+			return ctrl.Result{}, fmt.Errorf("purge queued inputs of %q: %w", conv.Name, err)
+		}
 	}
 	err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
 		c.Finalizers = slices.DeleteFunc(c.Finalizers, func(f string) bool { return f == FinalizerCloseTopics })
@@ -1048,11 +1093,47 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 	return ctrl.Result{}, state.IgnoreNotFound(err)
 }
 
+// failInflightClaim fails, with a delay, the bus claim inf's run held
+// (design conversation-inputs-on-convoy-queues, D4/D6): called just before
+// inf is cleared from the record at both sites that discover its pod is
+// gone with nothing left to report the run's outcome — a crash mid-run, and
+// a run still inflight when the conversation closed. Left merely cleared,
+// the claim would sit Running until the family's own 70-minute ack wait
+// lapsed on its own before redelivering; failing it here uses the queue's
+// declared short backoff instead, same as a run that reports from /work/done
+// normally. detail is recorded on the task for a human reading
+// /state/tasks. ErrLeaseLost means the claim was already settled or failed
+// by something else — a race with a late, genuine completion report — and is
+// not an error here either, for the same reason it is not one in
+// httpapi's settleClaim.
+func (r *ConversationReconciler) failInflightClaim(ctx context.Context, inf *state.InflightRun, detail string) error {
+	if r.Bus == nil || inf == nil || inf.TaskUID == "" {
+		return nil
+	}
+	err := r.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable, detail)
+	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+		return fmt.Errorf("fail claim %s (%s): %w", inf.TaskUID, detail, err)
+	}
+	return nil
+}
+
 // releaseInputBlobs deletes the out-of-line body of every input still queued
-// on conv. An input already consumed had its blob removed when it was pruned
-// (pruneProcessed), so what the queue still names is exactly what a
-// deleted conversation would otherwise leave behind. Deleting a blob that is
-// already gone is not an error, so a retry after a partial pass is safe.
+// on conv — read through convinput.Waiting now (design
+// conversation-inputs-on-convoy-queues, D10), not conv.Inputs, since a
+// submit no longer appends there. An input already consumed had its blob
+// removed when it was pruned (pruneProcessed), so what the queue still names
+// is exactly what a deleted conversation would otherwise leave behind.
+// Deleting a blob that is already gone is not an error, so a retry after a
+// partial pass is safe.
+//
+// convinput.Waiting sees at most the HEAD of this conversation's own key —
+// a second input already queued behind an unsettled first one is invisible
+// to Peek until that one settles (its own doc comment). Purge itself still
+// discards every one of them regardless, so a blob whose input Peek could
+// not see here is released on a LATER pass instead, once the one ahead of
+// it settles and it becomes the new head — not on this one. A gap this
+// package reports, not solves (see also internal/httpapi/state.go's own
+// note on the same limitation for /state/conversations).
 func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *state.ConversationRecord) error {
 	for _, in := range conv.Inputs {
 		if in.PayloadRef == "" {
@@ -1060,6 +1141,18 @@ func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *st
 		}
 		if err := r.Blobs.Delete(ctx, in.PayloadRef); err != nil {
 			return fmt.Errorf("release the blob of input %q of %q: %w", in.ID, conv.Name, err)
+		}
+	}
+	waiting, err := convinput.Waiting(ctx, r.Bus, conv.Name)
+	if err != nil {
+		return fmt.Errorf("read queued inputs of %q: %w", conv.Name, err)
+	}
+	for _, in := range waiting {
+		if in.PayloadRef == "" {
+			continue
+		}
+		if err := r.Blobs.Delete(ctx, in.PayloadRef); err != nil {
+			return fmt.Errorf("release the queued blob of input %q of %q: %w", in.ID, conv.Name, err)
 		}
 	}
 	return nil
@@ -1399,7 +1492,11 @@ func (r *ConversationReconciler) inferredPipeline(ctx context.Context, conv *sta
 //     one migration hazard: without it, upgrading would re-post every recent
 //     answer to every bound thread.
 func (r *ConversationReconciler) fanOutThread(ctx context.Context, conv *state.ConversationRecord, runs []state.Run) {
-	owed := chat.FanOutThread(ctx, chat.Env{Reader: r.Client, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control}, r.Ops, conv, runs)
+	// Bus: without it, orderedEntries' own queue read (design conversation-
+	// inputs-on-convoy-queues) sees nothing, and a chat input still sitting
+	// on "in.conversation" — never dispatched yet — is never relayed to the
+	// conversation's other bound channels at all.
+	owed := chat.FanOutThread(ctx, chat.Env{Reader: r.Client, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control, Bus: r.Bus}, r.Ops, conv, runs)
 	if len(conv.ChannelRefs) == 0 || len(runs) == 0 {
 		return
 	}

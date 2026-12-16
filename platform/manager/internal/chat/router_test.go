@@ -93,8 +93,9 @@ func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, clien
 	// async-command-bus task 6: OpQueue is bus-backed now, even in a test
 	// that never touches the bus directly — a fresh, unshared memory bus per
 	// fixture, exactly like every other OpQueue test in this package.
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
+	bus := testBus()
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: bus}
+	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q, Bus: bus}, q, c
 }
 
 func nsChannel(name, adapter string) *agentopsv1alpha1.Channel {
@@ -291,8 +292,9 @@ func TestOrdinaryReplyStillReachesTheAgent(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "conv-1"}, &got); err != nil {
 		t.Fatalf("conversation must survive: %v", err)
 	}
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input: %+v", got.Spec.Inputs)
+	queued := queuedInputs(t, r.Bus, "conv-1")
+	if len(queued) != 1 || queued[0].Type != string(agentopsv1alpha1.InputReply) {
+		t.Fatalf("reply input: %+v", queued)
 	}
 }
 

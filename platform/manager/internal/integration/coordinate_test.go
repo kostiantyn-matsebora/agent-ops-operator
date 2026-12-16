@@ -40,7 +40,7 @@ func reconcileConversation(t *testing.T, srv *httpapi.Server, name string) {
 	rc := &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
-		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime,
+		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime, Bus: srv.Bus,
 	}
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
@@ -70,7 +70,10 @@ func decodeCoordinateInvokeResponse(t *testing.T, rec *httptest.ResponseRecorder
 // rootID is the root's own UID: CausedBy.Parent holds the parent's ID, not
 // its Name (conversation-identity Decision 6), and the mirrored label
 // (kube/mapping.go's applySpecAndMeta) carries exactly what the field does.
-func assertMemberCausedByInvoke(t *testing.T, member *agentopsv1alpha1.Conversation, rootID string) {
+// The invoked task itself is no longer on Spec.Inputs (task 3.1:
+// InvokeMember submits it to the "in.conversation" bus queue instead), so
+// its origin is checked off the queue, through srv's own bus.
+func assertMemberCausedByInvoke(t *testing.T, srv *httpapi.Server, member *agentopsv1alpha1.Conversation, rootID string) {
 	t.Helper()
 	if member.Spec.CausedBy == nil || member.Spec.CausedBy.Parent != rootID || member.Spec.CausedBy.Entry != "worker" {
 		t.Fatalf("causedBy must round-trip through the real schema: %+v", member.Spec.CausedBy)
@@ -78,9 +81,10 @@ func assertMemberCausedByInvoke(t *testing.T, member *agentopsv1alpha1.Conversat
 	if member.Labels[agentopsv1alpha1.LabelCausedBy] != rootID {
 		t.Fatalf("the caused-by label must be set for the close cascade to find it: %+v", member.Labels)
 	}
-	if len(member.Spec.Inputs) != 1 || member.Spec.Inputs[0].Origin == nil ||
-		member.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginMember {
-		t.Fatalf("the invoked task's origin must be the NEW `member` kind, admitted by the real schema: %+v", member.Spec.Inputs)
+	queued := queuedConvInputs(t, srv, member.Name)
+	if len(queued) != 1 || queued[0].Origin == nil ||
+		queued[0].Origin.Kind != agentopsv1alpha1.OriginMember {
+		t.Fatalf("the invoked task's origin must be the NEW `member` kind, admitted by the real schema: %+v", queued)
 	}
 }
 
@@ -113,7 +117,7 @@ func TestCoordinateInvokeCreatesAMemberAndRoutesItsResultBack(t *testing.T) {
 		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "look into the disk usage"})
 	out := decodeCoordinateInvokeResponse(t, rec)
 	member := getConv(t, out["member"])
-	assertMemberCausedByInvoke(t, member, string(root.UID))
+	assertMemberCausedByInvoke(t, srv, member, string(root.UID))
 
 	// Report the member's work done, and the fast path in /work/done must route
 	// the result to the parent as an input, admitted by the real CRD schema.
@@ -127,9 +131,11 @@ func TestCoordinateInvokeCreatesAMemberAndRoutesItsResultBack(t *testing.T) {
 	if rec2.Code != 200 {
 		t.Fatalf("work/done: %d %s", rec2.Code, rec2.Body.String())
 	}
-	gotRoot := getConv(t, root.Name)
-	if len(gotRoot.Spec.Inputs) != 1 || gotRoot.Spec.Inputs[0].Payload != "disk is at 40%, nothing to worry about" {
-		t.Fatalf("the member's result must land on the parent, got %+v", gotRoot.Spec.Inputs)
+	// AppendMemberResult submits to the parent's own "in.conversation" queue
+	// now (task 3.1), never Spec.Inputs — checked off the bus through srv.
+	rootQueued := queuedConvInputs(t, srv, root.Name)
+	if len(rootQueued) != 1 || rootQueued[0].Payload != "disk is at 40%, nothing to worry about" {
+		t.Fatalf("the member's result must land on the parent, got %+v", rootQueued)
 	}
 	gotMember := getConv(t, member.Name)
 	if len(gotMember.Status.Runs) != 1 || !gotMember.Status.Runs[0].RoutedToParent {
@@ -175,9 +181,11 @@ func TestCoordinateReconcileBackstopRoutesAMissedMemberResult(t *testing.T) {
 	srv := apiServer()
 	reconcileConversation(t, srv, member.Name)
 
-	gotRoot := getConv(t, root.Name)
-	if len(gotRoot.Spec.Inputs) != 1 || gotRoot.Spec.Inputs[0].Payload != "backstop delivered this" {
-		t.Fatalf("the backstop must append the missed result to the parent, got %+v", gotRoot.Spec.Inputs)
+	// deliverMemberResults submits to the parent's own "in.conversation"
+	// queue now (task 3.1), never Spec.Inputs — checked off the bus.
+	rootQueued := queuedConvInputs(t, srv, root.Name)
+	if len(rootQueued) != 1 || rootQueued[0].Payload != "backstop delivered this" {
+		t.Fatalf("the backstop must append the missed result to the parent, got %+v", rootQueued)
 	}
 	gotMember := getConv(t, member.Name)
 	if len(gotMember.Status.Runs) != 1 || !gotMember.Status.Runs[0].RoutedToParent {
@@ -185,11 +193,14 @@ func TestCoordinateReconcileBackstopRoutesAMissedMemberResult(t *testing.T) {
 	}
 
 	// A second reconcile must be a no-op: the run is already marked routed, so
-	// appendInputIdempotent's own id check must never fire again.
+	// appendInputIdempotent's own id check must never fire again. A second,
+	// still-unsettled append onto the SAME key would sit blocked-by-key,
+	// invisible to Peek (queuedConvInputs) — convInputQueueDepth (Stats) is
+	// what can still tell 1 from 2, exactly as convInputQueueDepth's own
+	// comment names this gap.
 	reconcileConversation(t, srv, member.Name)
-	gotRootAgain := getConv(t, root.Name)
-	if len(gotRootAgain.Spec.Inputs) != 1 {
-		t.Fatalf("a routed run must not be re-appended, got %+v", gotRootAgain.Spec.Inputs)
+	if n := convInputQueueDepth(t, srv); n != 1 {
+		t.Fatalf("a routed run must not be re-appended, got %d queued", n)
 	}
 }
 
@@ -369,7 +380,7 @@ func TestCoordinateFutureDeadlineCapsTheReconcileRequeue(t *testing.T) {
 	rc := &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
-		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime,
+		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime, Bus: srv.Bus,
 	}
 	res, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: root.Name}})
@@ -433,6 +444,21 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 		t.Fatalf("completing the digest send: %d %s", rec.Code, rec.Body.String())
 	}
 
+	// The root's own queue entry for the FIRST member result is still
+	// Queued — nothing ever claimed it, since the channel send above is a
+	// different queue ("out.<channel>") from the root's own
+	// "in.conversation" one AppendMemberResult submitted onto. A second
+	// result on the SAME key sits blocked-by-key, invisible to orderedEntries'
+	// own Peek, until the first is claimed and settled — exactly as the
+	// root's own runtime would, in production, dispatch and report on it
+	// (task 3.1/3.2: GET /work claims "in.conversation", never reads
+	// Spec.Inputs). drainHeadInput stands in for that cycle directly on the
+	// bus, never through a real /work + /work/done round trip: the real
+	// endpoint's runId has only second granularity (dispatch.go), which a
+	// fast back-to-back pair in this test can collide on and silently
+	// dedup the second reply away.
+	drainHeadInput(t, srv, root.Name)
+
 	// A second member run, AFTER escalation, reaches the thread exactly as
 	// the first one did — escalating changed nothing about delivery.
 	finishMemberRun(t, srv, member, "r2", "disk is at 90%, needs attention")
@@ -441,6 +467,11 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 	if !strings.Contains(resultOp.Message.Body, "disk is at 90%") {
 		t.Fatalf("the send op must carry the member's later result, got %+v", resultOp.Message)
 	}
+
+	// The root's queue is still blocked behind r2's own entry — settle it
+	// first (same reasoning as above), so the reply lands as the new,
+	// visible head rather than blocked-by-key behind an unclaimed one.
+	drainHeadInput(t, srv, root.Name)
 
 	// A person's reply on that thread is an ordinary root input — an
 	// ADDRESSED reply now (design D-i), migrated off the retired
@@ -451,7 +482,7 @@ func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalati
 		t.Fatalf("addressed reply: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
-	assertRootHasInput(t, root.Name, "who is handling this?")
+	assertRootHasInput(t, srv, root.Name, "who is handling this?")
 }
 
 // mkEsc3Root builds the coordinator, its one member capability and the root
@@ -539,16 +570,17 @@ func nextEsc3SendOp(t *testing.T, srv *httpapi.Server, want string) chat.Op {
 	return op
 }
 
-// assertRootHasInput requires a pending input on the conversation carrying payload.
-func assertRootHasInput(t *testing.T, name, payload string) {
+// assertRootHasInput requires a pending input on the conversation's own
+// "in.conversation" queue carrying payload — never Spec.Inputs (task 3.1).
+func assertRootHasInput(t *testing.T, srv *httpapi.Server, name, payload string) {
 	t.Helper()
-	got := getConv(t, name)
-	for _, in := range got.Spec.Inputs {
+	queued := queuedConvInputs(t, srv, name)
+	for _, in := range queued {
 		if in.Payload == payload {
 			return
 		}
 	}
-	t.Fatalf("the reply must land as a root input, got %+v", got.Spec.Inputs)
+	t.Fatalf("the reply must land as a root input, got %+v", queued)
 }
 
 func TestCoordinateInvokeRefusesAChannelReaderTokenThroughTheRealAPI(t *testing.T) {

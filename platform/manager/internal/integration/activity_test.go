@@ -565,11 +565,14 @@ func TestPipelineResolvedMatchesDispatch(t *testing.T) {
 	conv.Name, conv.Namespace = "resolved-conv", ns
 	conv.Spec.ProfileRef = *p.Spec.ProfileRef
 	conv.Spec.Toolsets = p.Spec.Toolsets.DeepCopy()
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "x"}}
+	seed := agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "x"}
+	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{seed}
 	if err := k8sClient.Create(ctx, conv); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cleanupConversation(t, "resolved-conv") })
+	// GET /work claims "in.conversation" (task 3.1/3.2), never Spec.Inputs.
+	submitItem(t, srv, "resolved-conv", seed)
 	rec = httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&wait=0", nil))
 	if rec.Code != 200 {

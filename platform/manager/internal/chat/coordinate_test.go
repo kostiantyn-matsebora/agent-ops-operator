@@ -16,8 +16,23 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
+
+// queuedInputs reads what InvokeMember/escalate/AppendMemberResult submitted
+// onto name's own "in.conversation" queue key — the bus, never
+// conv.Spec.Inputs, now that chat's append paths submit there instead
+// (design conversation-inputs-on-convoy-queues).
+func queuedInputs(t *testing.T, bus commandbus.Bus, name string) []state.InputItem {
+	t.Helper()
+	items, err := convinput.Waiting(context.Background(), bus, name)
+	if err != nil {
+		t.Fatalf("read queue of %s: %v", name, err)
+	}
+	return items
+}
 
 func coordFixture(t *testing.T, objs ...client.Object) (*Router, client.Client) {
 	t.Helper()
@@ -33,8 +48,9 @@ func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...cli
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
 		WithObjects(objs...).
 		WithInterceptorFuncs(withAutoUID(funcs)).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
+	bus := testBus()
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: bus}
+	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q, Bus: bus}, c
 }
 
 // statusPatchRecorder is a SubResourceUpdate interceptor that records the name
@@ -179,12 +195,13 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	if member.Spec.ProfileRef.Name != "profile-worker" {
 		t.Fatalf("capability not resolved: %+v", member.Spec.ProfileRef)
 	}
-	if len(member.Spec.Inputs) != 1 || member.Spec.Inputs[0].Payload != "look into it" {
-		t.Fatalf("task must be queued as the member's first input, got %+v", member.Spec.Inputs)
+	queued := queuedInputs(t, r.Bus, result.Member)
+	if len(queued) != 1 || queued[0].Payload != "look into it" {
+		t.Fatalf("task must be queued as the member's first input, got %+v", queued)
 	}
-	if member.Spec.Inputs[0].Origin == nil || member.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginMember ||
-		member.Spec.Inputs[0].Origin.Name != caller.Name || member.Spec.Inputs[0].Origin.Entry != "worker" {
-		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", member.Spec.Inputs[0].Origin)
+	if queued[0].Origin == nil || queued[0].Origin.Kind != string(agentopsv1alpha1.OriginMember) ||
+		queued[0].Origin.Name != caller.Name || queued[0].Origin.Entry != "worker" {
+		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", queued[0].Origin)
 	}
 }
 
@@ -274,7 +291,7 @@ func TestInvokeMemberAttachesToALiveMemberOfTheSameEntry(t *testing.T) {
 	}
 	co := testCoordinator("co-a", entry)
 	caller := coordinatorRoot("root-1", "co-a")
-	r, c := coordFixture(t, co, caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
+	r, _ := coordFixture(t, co, caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
 
 	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "first task")
 	if err != nil {
@@ -290,12 +307,24 @@ func TestInvokeMemberAttachesToALiveMemberOfTheSameEntry(t *testing.T) {
 	if second.Member != first.Member {
 		t.Fatalf("attach must name the SAME member: first=%s second=%s", first.Member, second.Member)
 	}
-	var member agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: first.Member}, &member); err != nil {
-		t.Fatal(err)
+	// A convoy queue blocks a key's second message while its first is
+	// unsettled, so Peek sees neither until the first is claimed AND
+	// settled (commandbus's own blockedByKey rule). Settling it off proves
+	// the SECOND submit landed rather than replacing the first: there is
+	// still one more behind it, now visible.
+	claimer, ok := r.Bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", r.Bus)
 	}
-	if len(member.Spec.Inputs) != 2 {
-		t.Fatalf("attach appends a second input rather than replacing, got %d", len(member.Spec.Inputs))
+	task, err := claimer.ClaimKey(context.Background(), convinput.Queue, commandbus.Key(first.Member), "test")
+	if err != nil {
+		t.Fatalf("claim the first queued input: %v", err)
+	}
+	if err := r.Bus.Settle(context.Background(), task.UID, task.Lease.Token); err != nil {
+		t.Fatalf("settle the first queued input: %v", err)
+	}
+	if n := len(queuedInputs(t, r.Bus, first.Member)); n != 1 {
+		t.Fatalf("attach appends a second input rather than replacing, got %d still queued behind the first", n)
 	}
 }
 
@@ -490,8 +519,8 @@ func TestInvokeMemberRefusesAtMaxAgentsAndBubblesWhenCallerIsNested(t *testing.T
 	if !strings.Contains(gotCaller.Status.CloseReason, "budget-exceeded") {
 		t.Fatalf("closeReason must say why, got %q", gotCaller.Status.CloseReason)
 	}
-	if len(gotRoot.Spec.Inputs) != 1 {
-		t.Fatalf("the bubble must land as an input on the parent, got %+v", gotRoot.Spec.Inputs)
+	if n := len(queuedInputs(t, r.Bus, root.Name)); n != 1 {
+		t.Fatalf("the bubble must land as an input on the parent, got %d", n)
 	}
 }
 
@@ -704,8 +733,9 @@ func TestEscalateMemberBubblesToItsParentInsteadOfOpeningAThread(t *testing.T) {
 	if len(gotMember.Spec.ChannelRefs) != 0 {
 		t.Fatal("a bubbled escalation must never bind a channel")
 	}
-	if len(gotRoot.Spec.Inputs) != 1 || gotRoot.Spec.Inputs[0].Payload != "stuck, need a human" {
-		t.Fatalf("the bubble must land as an input on the parent, got %+v", gotRoot.Spec.Inputs)
+	queued := queuedInputs(t, r.Bus, root.Name)
+	if len(queued) != 1 || queued[0].Payload != "stuck, need a human" {
+		t.Fatalf("the bubble must land as an input on the parent, got %+v", queued)
 	}
 	if gotRoot.Status.EscalatedAt != nil {
 		t.Fatal("a bubble must never open a thread on the parent")
@@ -722,7 +752,7 @@ func TestEscalateMemberBubblesToItsParentInsteadOfOpeningAThread(t *testing.T) {
 func TestEscalateMemberRedeliveryAppendsTheResultOnlyOnce(t *testing.T) {
 	root := coordinatorRoot("root-1", "co-a")
 	member := causedMember("member-1", root.Name, "worker")
-	r, c := coordFixture(t, testCoordinator("co-a"), root, member)
+	r, _ := coordFixture(t, testCoordinator("co-a"), root, member)
 
 	if err := r.Escalate(context.Background(), recOf(t, r.Conversations, member.Name), "stuck"); err != nil {
 		t.Fatal(err)
@@ -732,13 +762,8 @@ func TestEscalateMemberRedeliveryAppendsTheResultOnlyOnce(t *testing.T) {
 	if err := r.Escalate(context.Background(), recOf(t, r.Conversations, member.Name), "stuck"); err != nil {
 		t.Fatal(err)
 	}
-	var gotRoot agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot); err != nil {
-		t.Fatal(err)
-	}
-	if len(gotRoot.Spec.Inputs) != 1 {
-		t.Fatalf("a redelivered escalate must append its result once, got %d inputs: %+v",
-			len(gotRoot.Spec.Inputs), gotRoot.Spec.Inputs)
+	if n := len(queuedInputs(t, r.Bus, root.Name)); n != 1 {
+		t.Fatalf("a redelivered escalate must append its result once, got %d inputs", n)
 	}
 }
 
@@ -761,7 +786,7 @@ func TestAppendMemberResultSkipsAClosedParent(t *testing.T) {
 
 func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 	parent := coordinatorRoot("root-1", "co-a")
-	r, c := coordFixture(t, testCoordinator("co-a"), parent)
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
 
 	causedBy := &state.Provenance{Parent: "root-1", Entry: "worker"}
 	for i := 0; i < 2; i++ {
@@ -769,10 +794,8 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
-	if len(got.Spec.Inputs) != 1 {
-		t.Fatalf("the same dedup id must append once while pending, got %d inputs", len(got.Spec.Inputs))
+	if n := len(queuedInputs(t, r.Bus, "root-1")); n != 1 {
+		t.Fatalf("the same dedup id must append once while pending, got %d inputs", n)
 	}
 }
 
@@ -1609,18 +1632,23 @@ func TestInvokeMemberDoesNotCountAnIdleMemberAgainstTheParallelCap(t *testing.T)
 	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
 		t.Fatal(err)
 	}
-	// The member reported: its input is processed and nothing is inflight.
+	// The member reported: its queued input is claimed and settled, exactly
+	// as /work and /work/done would, so nothing of it is left pending or
+	// inflight on the bus (design conversation-inputs-on-convoy-queues).
 	idle := recOf(t, r.Conversations, caller.Name)
 	list, err := r.Conversations.List(ctx, state.ByCausedBy, idle.ID)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("want the one member, got %d, %v", len(list), err)
 	}
-	if _, err := state.Mutate(ctx, r.Conversations, state.Key(list[0].Name), func(m *state.ConversationRecord) error {
-		for _, in := range m.Inputs {
-			m.ProcessedInputIDs = append(m.ProcessedInputIDs, in.ID)
-		}
-		return nil
-	}); err != nil {
+	claimer, ok := r.Bus.(commandbus.KeyClaimer)
+	if !ok {
+		t.Fatalf("bus %T has no ClaimKey", r.Bus)
+	}
+	task, err := claimer.ClaimKey(ctx, convinput.Queue, commandbus.Key(list[0].Name), "test")
+	if err != nil {
+		t.Fatalf("claim the member's queued input: %v", err)
+	}
+	if err := r.Bus.Settle(ctx, task.UID, task.Lease.Token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second"); err != nil {

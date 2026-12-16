@@ -44,11 +44,12 @@ func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
 		"Your last turn ended without a move."); err != nil {
 		t.Fatalf("append manager input: %v", err)
 	}
-	got := getConv(t, root.Name)
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Origin == nil ||
-		got.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginManager ||
-		got.Spec.Inputs[0].Origin.Name != chat.MoveRuleName {
-		t.Fatalf("the manager-origin input must round-trip through the real schema, got %+v", got.Spec.Inputs)
+	// The append submits to the bus now (task 3.1), never conv.Spec.Inputs.
+	queued := queuedConvInputs(t, srv, root.Name)
+	if len(queued) != 1 || queued[0].Origin == nil ||
+		queued[0].Origin.Kind != agentopsv1alpha1.OriginManager ||
+		queued[0].Origin.Name != chat.MoveRuleName {
+		t.Fatalf("the manager-origin input must round-trip through the real schema, got %+v", queued)
 	}
 
 	reconcileWithOps(t, srv, root.Name)

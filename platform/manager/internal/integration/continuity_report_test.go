@@ -200,8 +200,13 @@ func markInflight(t *testing.T, name, inputID, runID string) {
 	}
 	c = loadConversation(t, name)
 	sp := client.MergeFrom(c.DeepCopy())
+	// No TaskUID: this harness writes conv.Spec.Inputs directly (the legacy
+	// path, task 4's own territory) rather than submitting through the bus,
+	// so there is no real claim behind this Inflight for settleClaim to
+	// touch — recordInputsFromTask/settleClaim both no-op on an empty
+	// TaskUID, same as before this change for a record with no Bus wired.
 	c.Status.Inflight = &agentopsv1alpha1.InflightRun{
-		RunID: runID, InputIDs: []string{inputID}, DispatchedAt: metav1.Now(),
+		RunID: runID, DispatchedAt: metav1.Now(),
 	}
 	if err := k8sClient.Status().Patch(ctx, c, sp); err != nil {
 		t.Fatal(err)

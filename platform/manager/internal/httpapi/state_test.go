@@ -120,7 +120,7 @@ func TestConversationSpecWireCarriesWorkspaceOwnerIDAndRepoContext(t *testing.T)
 			WorkspaceOwnerID: "owner-conv-uid-1",
 			RepoContext:      "omit",
 		}
-		spec := conversationSpecWire(rec)
+		spec := conversationSpecWire(context.Background(), nil, rec)
 		if spec.WorkspaceOwnerID != "owner-conv-uid-1" {
 			t.Fatalf("WorkspaceOwnerID = %q, want %q", spec.WorkspaceOwnerID, "owner-conv-uid-1")
 		}
@@ -131,7 +131,7 @@ func TestConversationSpecWireCarriesWorkspaceOwnerIDAndRepoContext(t *testing.T)
 
 	t.Run("unset reads as empty, not as its own id", func(t *testing.T) {
 		rec := &state.ConversationRecord{ProfileRef: "default"}
-		spec := conversationSpecWire(rec)
+		spec := conversationSpecWire(context.Background(), nil, rec)
 		if spec.WorkspaceOwnerID != "" {
 			t.Fatalf("WorkspaceOwnerID = %q, want empty", spec.WorkspaceOwnerID)
 		}

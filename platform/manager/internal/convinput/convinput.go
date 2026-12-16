@@ -1,0 +1,141 @@
+// Package convinput is the "in.conversation" queue's one wire vocabulary
+// (design conversation-inputs-on-convoy-queues, D1-D2): a producer
+// (internal/signalroute, internal/chat) builds a Payload and hands it to
+// commandbus.Bus.Submit as opaque bytes, keyed on the conversation's own
+// Name; the consumer (internal/httpapi's GET /work, via ClaimKey) decodes
+// the same shape back.
+//
+// Its own package, mirroring internal/convtask's shape for the "conv"
+// queue, so that internal/signalroute, internal/chat and internal/httpapi —
+// none of which import one another in every direction — share ONE encoding
+// rather than three.
+package convinput
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+)
+
+// Queue is the one commandbus.Queue every Payload here travels on. Declared
+// in commandbus.DefaultInventory (design D1-D2): no TTL, unbounded attempts
+// (never dead-lettered), an ack wait past the runtime's own run limit.
+const Queue = commandbus.Queue("in.conversation")
+
+// Payload is the queue's one wire shape: the queued input itself, exactly as
+// a runtime's work unit is built from it.
+type Payload struct {
+	Item state.InputItem `json:"item"`
+}
+
+// Encode marshals p for commandbus.SubmitRequest.Payload. Never fails — a
+// struct of strings, a pointer-or-nil origin and a time — so callers compose
+// it inline rather than carry an error only panic could ever reach.
+func (p Payload) Encode() []byte {
+	b, _ := json.Marshal(p)
+	return b
+}
+
+// Decode is Encode's inverse, the claiming side's own entry point.
+func Decode(raw []byte) (Payload, error) {
+	var p Payload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return Payload{}, fmt.Errorf("convinput: decode: %w", err)
+	}
+	return p, nil
+}
+
+// Submit durably queues item on conversation's own key, deduped on
+// commandID (design D9: the submit's idempotency key, a payload blob key
+// for a signal-originated input whose own id is random, the input's own id
+// everywhere else). A suppressed resubmit under the same commandID is not
+// an error — Bus.Submit itself returns the task already current for it.
+func Submit(ctx context.Context, bus commandbus.Bus, conversation, commandID string, item state.InputItem) (commandbus.Task, error) {
+	if bus == nil {
+		return commandbus.Task{}, fmt.Errorf("convinput: submit to %s: no command bus configured", conversation)
+	}
+	if conversation == "" || commandID == "" {
+		return commandbus.Task{}, errors.New("convinput: submit: conversation and commandID are both required")
+	}
+	return bus.Submit(ctx, commandbus.SubmitRequest{
+		Queue:     Queue,
+		CommandID: commandbus.CommandID(commandID),
+		Key:       commandbus.Key(conversation),
+		Payload:   Payload{Item: item}.Encode(),
+	})
+}
+
+// peekLimit bounds the single Peek call Waiting (and so Pending) issues: a
+// convoy queue offers at most ONE task per key at a time (commandbus.Bus's
+// own Peek doc comment — "no earlier task of its key is unsettled"), so this
+// is a cap on how many DISTINCT conversations' own head-of-queue input one
+// read can see across the whole install, never on how many inputs any one
+// conversation holds. A conversation whose own input is queued BEHIND an
+// earlier, still-unsettled one of its own key is invisible to Peek until
+// that one settles — a gap this package reports rather than papers over
+// (commandbus.Bus has no key-scoped list; Purge is the one place a backend
+// already must enumerate a key's own tasks, and nothing exposes that walk
+// to a caller). Reported in the hand-back, not solved here.
+const peekLimit = 2000
+
+// Waiting returns the queued inputs Peek can see for conversation's own
+// key — at most one, for the reason peekLimit's comment gives. A nil bus
+// (a test wiring none) answers none, never an error.
+func Waiting(ctx context.Context, bus commandbus.Bus, conversation string) ([]state.InputItem, error) {
+	if bus == nil {
+		return nil, nil
+	}
+	tasks, err := bus.Peek(ctx, Queue, peekLimit)
+	if err != nil {
+		return nil, fmt.Errorf("convinput: peek %s: %w", Queue, err)
+	}
+	key := commandbus.Key(conversation)
+	items := make([]state.InputItem, 0, len(tasks))
+	for i := range tasks {
+		t := &tasks[i]
+		if t.Key != key {
+			continue
+		}
+		p, err := Decode(t.Payload)
+		if err != nil {
+			return nil, fmt.Errorf("convinput: decode task %s: %w", t.UID, err)
+		}
+		items = append(items, p.Item)
+	}
+	return items, nil
+}
+
+// Pending reports whether conversation's own key currently offers a queued,
+// not-yet-claimed input — the boolean half of design D5's phase and
+// capacity derivation. A positive is exact; see Waiting's own comment for
+// why a negative proves nothing about a SECOND input stacked behind one
+// already running (the caller already holds that signal separately, as the
+// conversation record's own Inflight).
+func Pending(ctx context.Context, bus commandbus.Bus, conversation string) (bool, error) {
+	items, err := Waiting(ctx, bus, conversation)
+	return len(items) > 0, err
+}
+
+// PendingKeys is Pending, computed ONCE for every conversation with a
+// pending head-of-queue input, rather than one Peek call per conversation —
+// for a caller that must judge many conversations in one pass (httpapi's
+// runtimeSlots, the conversation reconciler's own admission/phase loop). A
+// nil bus answers an empty, non-nil map, never an error.
+func PendingKeys(ctx context.Context, bus commandbus.Bus) (map[string]bool, error) {
+	keys := map[string]bool{}
+	if bus == nil {
+		return keys, nil
+	}
+	tasks, err := bus.Peek(ctx, Queue, peekLimit)
+	if err != nil {
+		return nil, fmt.Errorf("convinput: peek %s: %w", Queue, err)
+	}
+	for i := range tasks {
+		keys[string(tasks[i].Key)] = true
+	}
+	return keys, nil
+}

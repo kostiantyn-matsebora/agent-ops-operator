@@ -11,7 +11,11 @@ import (
 )
 
 // clearInflight releases the current run and queues another input, so a test
-// can dispatch a second work unit from the same conversation.
+// can dispatch a second work unit from the same conversation. The previous
+// claim is settled on the bus (task 3.3), never just cleared off the
+// record — a convoy queue hands over one message per key at a time, so an
+// unsettled claim would leave the new input unclaimable regardless of
+// clearing conv.Status.Inflight.
 func clearInflight(t *testing.T, name string) {
 	t.Helper()
 	ctx := context.Background()
@@ -19,15 +23,23 @@ func clearInflight(t *testing.T, name string) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)
 	}
+	if inf := conv.Status.Inflight; inf != nil && inf.TaskUID != "" && lastServer != nil && lastServer.Bus != nil {
+		if err := lastServer.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken); err != nil {
+			t.Fatalf("settle previous claim for %s: %v", name, err)
+		}
+	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	conv.Status.Inflight = nil
 	if err := k8sClient.Status().Patch(ctx, &conv, patch); err != nil {
 		t.Fatal(err)
 	}
 	spec := client.MergeFrom(conv.DeepCopy())
-	conv.Spec.Inputs = append(conv.Spec.Inputs,
-		agentopsv1alpha1.InputItem{ID: "again-" + name, Type: agentopsv1alpha1.InputTask, Payload: "again"})
+	seed := agentopsv1alpha1.InputItem{ID: "again-" + name, Type: agentopsv1alpha1.InputTask, Payload: "again"}
+	conv.Spec.Inputs = append(conv.Spec.Inputs, seed)
 	if err := k8sClient.Patch(ctx, &conv, spec); err != nil {
 		t.Fatal(err)
+	}
+	if lastServer != nil && lastServer.Bus != nil {
+		submitItem(t, lastServer, name, seed)
 	}
 }

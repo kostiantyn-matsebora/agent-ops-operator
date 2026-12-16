@@ -78,6 +78,10 @@ func TestRawConfigNotExclusiveFailsVisibly(t *testing.T) {
 // conversations without a pod restart.
 func TestToolsetEditsReachRunningConversations(t *testing.T) {
 	ctx := context.Background()
+	// Explicit, so lastServer (mkConv's/dispatchedAllowedTools'/clearInflight's
+	// own submission target, task 3.1/3.2) is set and stays the SAME server
+	// for the whole test — nothing else here calls apiServer() to replace it.
+	apiServer()
 	mkIdentityProfile(t, "prof-edit")
 	mkToolset(t, "edit-ts", "Grep")
 	mkConv(t, "edit-conv", "prof-edit", bindTools("edit-ts"), nil)

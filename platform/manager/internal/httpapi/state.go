@@ -27,8 +27,11 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -44,11 +47,11 @@ type conversationWire struct {
 	Status              agentopsv1alpha1.ConversationStatus `json:"status"`
 }
 
-func newConversationWire(r *state.ConversationRecord, rev state.Revision, runs []state.Run) conversationWire {
+func newConversationWire(ctx context.Context, bus commandbus.Bus, r *state.ConversationRecord, rev state.Revision, runs []state.Run) conversationWire {
 	return conversationWire{
 		Name: r.Name, ID: r.ID, Revision: string(rev),
 		CreatedAt: r.CreatedAt, DeletionRequestedAt: r.DeletionRequestedAt,
-		Spec:   conversationSpecWire(r),
+		Spec:   conversationSpecWire(ctx, bus, r),
 		Status: conversationStatusWire(r, runs),
 	}
 }
@@ -84,7 +87,7 @@ func timeWire(t *time.Time) *metav1.Time {
 	return &mt
 }
 
-func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.ConversationSpec {
+func conversationSpecWire(ctx context.Context, bus commandbus.Bus, r *state.ConversationRecord) agentopsv1alpha1.ConversationSpec {
 	spec := agentopsv1alpha1.ConversationSpec{
 		EscalationChannelRefs: refs(r.EscalationChannelRefs),
 		TurnLimit:             r.TurnLimit,
@@ -122,6 +125,20 @@ func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.Conversa
 		spec.MCPConfigs = &agentopsv1alpha1.ToolingBinding{Refs: refs(r.MCPConfigs.Refs)}
 	}
 	for _, in := range r.Inputs {
+		spec.Inputs = append(spec.Inputs, inputItemWire(in))
+	}
+	// The queue is now the source of truth for a freshly submitted input
+	// (design conversation-inputs-on-convoy-queues, D1/D2/3.1): r.Inputs
+	// above still serves whatever a pre-migration record carries (task 4's
+	// own dual read). convinput.Waiting sees at most the HEAD of this
+	// conversation's own key — a second input already queued behind an
+	// unsettled first one is invisible to Peek until that one settles (its
+	// own doc comment; a reported gap, not solved here).
+	waiting, err := convinput.Waiting(ctx, bus, r.Name)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading queued inputs for /state/conversations", "conversation", r.Name)
+	}
+	for _, in := range waiting {
 		spec.Inputs = append(spec.Inputs, inputItemWire(in))
 	}
 	return spec
@@ -163,7 +180,7 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 	}
 	if r.Inflight != nil {
 		st.Inflight = &agentopsv1alpha1.InflightRun{
-			RunID: r.Inflight.RunID, InputIDs: r.Inflight.InputIDs,
+			RunID: r.Inflight.RunID, TaskUID: r.Inflight.TaskUID, LeaseToken: r.Inflight.LeaseToken,
 			DispatchedAt: metav1.NewTime(r.Inflight.DispatchedAt), Moved: r.Inflight.Moved,
 		}
 	}
@@ -360,7 +377,7 @@ func (s *Server) handleStateConversationsList(w http.ResponseWriter, r *http.Req
 	out := conversationsListResponse{Items: make([]conversationWire, 0, len(listed))}
 	for i := range listed {
 		rec := listed[i].Record
-		out.Items = append(out.Items, newConversationWire(&rec, listed[i].Revision, listed[i].Items))
+		out.Items = append(out.Items, newConversationWire(r.Context(), s.Bus, &rec, listed[i].Revision, listed[i].Items))
 		if out.Revision == "" {
 			out.Revision = string(listed[i].Revision)
 		}
@@ -381,7 +398,7 @@ func (s *Server) handleStateConversationGet(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, code, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 200, newConversationWire(&rec, rev, runs))
+	writeJSON(w, 200, newConversationWire(r.Context(), s.Bus, &rec, rev, runs))
 }
 
 // ---- signals: list --------------------------------------------------------
@@ -436,7 +453,8 @@ func (s *Server) handleStateConversationsStream(w http.ResponseWriter, r *http.R
 		if err != nil {
 			return nil, err
 		}
-		return translateConversationFeed(feed), nil
+		//nolint:contextcheck // deliberate: translateConversationFeed's own goroutine outlives this request, see its comment
+		return translateConversationFeed(feed, s.Bus), nil
 	})
 }
 
@@ -459,7 +477,7 @@ type sseFrame struct {
 	data  []byte
 }
 
-func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.ConversationRecord, state.Run]]) <-chan sseFrame {
+func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.ConversationRecord, state.Run]], bus commandbus.Bus) <-chan sseFrame {
 	out := make(chan sseFrame)
 	go func() {
 		defer close(out)
@@ -467,7 +485,11 @@ func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.Con
 			switch ev.Type {
 			case state.EventPut:
 				rec := ev.Record.Record
-				data, _ := json.Marshal(newConversationWire(&rec, ev.Record.Revision, ev.Record.Items))
+				// No per-event request context: this goroutine outlives any
+				// one HTTP request. context.Background() bounds the Peek call
+				// to the bus's own timeout, same as every other background
+				// reader in this package.
+				data, _ := json.Marshal(newConversationWire(context.Background(), bus, &rec, ev.Record.Revision, ev.Record.Items))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
 				data, _ := json.Marshal(map[string]string{"name": string(ev.Key)})

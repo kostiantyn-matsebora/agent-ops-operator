@@ -19,6 +19,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -85,6 +86,14 @@ func startReplica(t *testing.T, nsName string, mod func(*controller.SignalReconc
 		Runtime:   runtimepod.Config{ContextPVC: "test-context"},
 		MaxQueued: 50, Identity: "integration-replica",
 		OrderRetry: time.Millisecond, RetryInterval: 100 * time.Millisecond,
+		// A fresh, in-memory command bus per replica (task 3.1): routing a
+		// claimant now submits to "in.conversation" through it
+		// (signalroute.Deps.Bus), and a nil Bus panics mid-route, never
+		// marking the claimant Routed. One per replica mirrors apiServer()'s
+		// own "a restart gets a fresh, empty bus" model elsewhere in this
+		// suite — what this test asserts across a leader change (conversation
+		// and blob counts) is durable on the real API server regardless.
+		Bus: memory.Open(),
 	}
 	if mod != nil {
 		mod(r)
