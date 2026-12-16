@@ -108,7 +108,7 @@ rather than leaving the process idle.
 
 `ChannelAdapter` SHALL support `spec.port` with the same semantics
 `SignalAdapter` already has: when set, the reconciler owns the Service and
-injects the listen address into the workload. A channel adapter serves it for the router's offset calls and for nothing that carries a person's input.
+injects the listen address into the workload. A channel adapter serves it for the router's `/offset` calls only. No person's message travels to it.
 
 #### Scenario: Reconciler owns the channel adapter Service
 
@@ -260,9 +260,8 @@ once at install. An unset `TELEGRAM_CALL_TOKEN` SHALL exit the process at
 startup, naming it, the same as the forwarding targets and the bot
 token.
 
-The channel adapter's existing inbound endpoint (`POST /updates` in
-`channels/telegram/main.go`, the router's push target, unchanged by this
-change) can only inject a fabricated inbound message, which the adapter
+The signal adapter's inbound endpoint (`POST /updates` in
+`signals/telegram/`, the router's only push target) can only inject a fabricated inbound message, which the adapter
 still filters before acting on it — network-level trust is enough there.
 
 This endpoint can SEND, with the live bot credential, any Bot API method

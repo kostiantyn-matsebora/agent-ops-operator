@@ -629,6 +629,18 @@ The Telegram channel adapter SHALL consume `/channel/ops`, acknowledge and repor
 
 The router's `getUpdates` offset SHALL stay persisted by the channel adapter. The router reports each confirmed offset to the adapter's `/offset` endpoint, and the adapter writes it to its own cursor state. That is the router's call and it is no update, so the adapter still receives none.
 
+`GET /offset` SHALL answer `200` with `{"value": "<offset>"}`. `PUT /offset` SHALL take `{"value": "<offset>"}` and answer `204`, or `400` for a body that is not that shape. Both SHALL answer `503` while the adapter serves no channel yet, and `502` when the manager's state API fails.
+
+#### Scenario: The router reports and reads its offset
+
+- **WHEN** the router sends `PUT /offset` with `{"value": "4812"}` and later `GET /offset` after a restart
+- **THEN** the first answers `204`, the second answers `200` with `{"value": "4812"}`, and the adapter has received no update
+
+#### Scenario: An offset call before any channel is served
+
+- **WHEN** the router calls `GET /offset` before the adapter serves a channel
+- **THEN** it answers `503` and the router retries, so no offset is invented
+
 #### Scenario: A topic message makes the channel adapter do nothing
 
 - **WHEN** a person writes in a topic

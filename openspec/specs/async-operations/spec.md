@@ -58,13 +58,12 @@ Every asynchronous command SHALL map to one queue and one ordering key:
 | `reset-context` | `conv` | the root conversation of the target |
 | `escalate` | `conv` | the root conversation of the target |
 | `ensure-topic`, `send`, `close-topic`, `delete-conversation` | `out.<channel>` | the conversation |
-| `ingest-signal`, a reply | `in.signal` | the root of the conversation the reply addresses |
-| `ingest-signal`, any other signal | `in.signal` | the source and the signal's `initiationId` |
+| `ingest-signal`, any signal, a reply included | `in.signal` | the source and the signal's `initiationId`, which for a reply is the conversation's `correlationId` |
 
 What the commands cover:
 
 - `ingest-signal` covers an admitted inbound signal. A person's reply is one, a console send included. `POST /signal/inbound`'s accept step enqueues one per admitted signal, after authentication, body shape, the unknown-source refusal, the "signal received" receipt and the source's `attributeFilters`, never before them. The process step answers an in-place chat command, performs a typed `/close` or `/exit`, appends a reply, or creates the signal's `Signal`, per `async-signal-ingest`.
-- A reply is a chat signal carrying the `conversationId` field. The accept step SHALL resolve the addressed conversation by a cheap read and key the task on its root, so a typed `/close` and the replies around it run in submission order.
+- A reply is a chat signal carrying the `conversationId` field. Its task is keyed on the source and the conversation's `correlationId`, which the reply carries as its `initiationId`, so a typed `/close` and the replies around it from one source run in submission order. The accept step reads nothing to build the key.
 - The typed commands `/close` and `/exit` arrive as a reply signal, and the processor turns them into the tasks above.
 - `send` covers an input card, a run reply, a notice, a farewell, a reopen notice and an escalation message.
 

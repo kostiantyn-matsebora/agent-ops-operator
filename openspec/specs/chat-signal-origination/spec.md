@@ -53,7 +53,7 @@ The lane is told apart by the signal's kind, which the `Signal` carries. No
 An addressed message SHALL be routed by the name it carries, however many
 Pipelines list the source.
 
-A message arriving inside a thread SHALL be a reply, as the requirement "A chat signal is a new request or a reply" states. It continues the addressed Conversation as `signal-adapter-contract` states.
+A message arriving inside a thread SHALL be a reply, as the requirement `A chat signal is a new request or a reply` states. It continues the addressed Conversation as `signal-adapter-contract` states.
 
 It SHALL need no pipeline address, SHALL spend no cooldown, and SHALL NOT require its source to be claimed.
 

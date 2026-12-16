@@ -11,10 +11,10 @@ queue, and how that queue's consumer answers chat commands and stores the
 
 `POST /signal/inbound` SHALL enqueue each admitted signal as one `ingest-signal` task on the `in.signal` queue.
 
-The ordering key SHALL be the source name and the signal's `initiationId`, with one exception. A chat signal carrying the `conversationId` field is a reply, and its key SHALL be the root of the conversation that field addresses, found by a cheap read at accept.
+The ordering key SHALL be the source name and the signal's `initiationId`. A reply carries its conversation's `correlationId` as its `initiationId`, so replies from one source to one conversation share a key. The accept step SHALL NOT read the conversation to build the key.
 
 - Two signals of one source sharing an `initiationId` SHALL run one after the other, in the order they were accepted.
-- Two replies for one conversation SHALL run one after the other, whatever source posted them.
+- Two replies from one source to one conversation SHALL run one after the other, because they share the conversation's `correlationId`.
 - Signals with different keys MAY run in parallel.
 - A batch of N admitted signals SHALL yield N tasks, even when several share an `initiationId`.
 
@@ -28,9 +28,9 @@ The request carries the signal to the task unchanged, `reader` included. The tas
 - **WHEN** two sources each post a signal with the same `initiationId` and the signals match no conversation
 - **THEN** the two tasks carry different ordering keys and may run in parallel
 
-#### Scenario: Replies from two surfaces share their conversation's key
-- **WHEN** a person replies on Telegram and another on the console to one conversation
-- **THEN** both tasks carry the conversation root's key and run in acceptance order
+#### Scenario: Two replies from one source share a key
+- **WHEN** a person posts two replies in one Telegram thread
+- **THEN** both tasks carry the source and the thread's `correlationId` as their key and run in acceptance order
 
 ### Requirement: The accept step decides admission and enqueues
 
@@ -41,8 +41,7 @@ Before replying, `POST /signal/inbound` SHALL, in this order:
 3. refuse an unknown source with `404`
 4. record the "signal received" activity receipt for every signal, including one the filters drop next (the receipt is the hop the adapter made, as today)
 5. apply the source's `attributeFilters`
-6. for a chat signal carrying `conversationId`, read the root of the conversation it addresses, which becomes the task's ordering key
-7. durably enqueue one task per admitted signal
+6. durably enqueue one task per admitted signal
 
 The accept step SHALL NOT answer a chat command, create a `Signal` or make any routing decision.
 
