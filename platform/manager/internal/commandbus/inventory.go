@@ -204,3 +204,20 @@ func Resolve(inv []Declaration, queue Queue, kind Kind) (Declaration, bool) {
 	}
 	return Declaration{}, false
 }
+
+// IsHandoverQueue reports whether queue is a hand-over queue (DeliveryTTL >
+// 0) under any Kind inv declares for its family — a queue whose own claim is
+// Acknowledge, by a command id, never a plain Claim or a KeyClaimer's
+// ClaimKey scoped to a key with no id in hand. Checked by family, like
+// Resolve, because the "out" family's kinds share one family name and a
+// caller holding only a Queue (ClaimKey's own signature) cannot say which
+// kind a not-yet-submitted key's next message will carry.
+func IsHandoverQueue(inv []Declaration, queue Queue) bool {
+	family := familyOf(queue)
+	for _, d := range inv {
+		if d.Queue == family && d.Policy.DeliveryTTL > 0 {
+			return true
+		}
+	}
+	return false
+}

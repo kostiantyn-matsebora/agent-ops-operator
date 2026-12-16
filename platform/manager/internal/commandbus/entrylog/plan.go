@@ -162,6 +162,56 @@ func (l *Log) PlanAcknowledge(queue commandbus.Queue, id commandbus.CommandID, h
 	return Claim{}, nil, fmt.Errorf("%w: %q on %q is %s", commandbus.ErrNotOffered, id, queue, t.State)
 }
 
+// PlanClaimKey offers the oldest eligible task of one key of queue, never a
+// task of another key: the convoy queue consumer controller already attaches
+// to one key at a time (design D3 of
+// openspec/changes/conversation-inputs-on-convoy-queues/), so a key-scoped
+// claim is PlanClaim's own eligibility narrowed to that key's one record.
+func (l *Log) PlanClaimKey(queue commandbus.Queue, key commandbus.Key, holder string, now time.Time, lease time.Duration) (Claim, bool) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	recs := l.byKey[keyRef{queue, key}]
+	if len(recs) == 0 {
+		return Claim{}, false
+	}
+	rec := recs[0] // byKey's own append order + finishLocked's removal of terminal records means the head is the only one that can ever be eligible for this key.
+	t := l.fold(rec, now)
+	if !claimable(t, now) {
+		return Claim{}, false
+	}
+	running := map[string]int{}
+	for _, r := range l.live[queue] {
+		if r == rec {
+			continue
+		}
+		if rt := l.fold(r, now); rt.State == commandbus.StateRunning && rt.InvocationID != "" {
+			running[rt.InvocationID]++
+		}
+	}
+	if l.atCap(t, running) {
+		return Claim{}, false
+	}
+	return l.planClaim(rec, t, holder, now, lease), true
+}
+
+// PlanPurgeKey offers one purge entry for the oldest record still live on
+// key of queue, or false once none is left. Bus.Purge loops this — plan,
+// append, Apply, replan — until it returns false, because each purge must
+// see the one before it leave the key before deciding the next: PlanPurgeKey
+// mirrors PlanSettle's and PlanFail's single-append shape for exactly that
+// reason, never PlanClaim's batch of independent keys.
+func (l *Log) PlanPurgeKey(queue commandbus.Queue, key commandbus.Key, now time.Time) (Append, bool) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	recs := l.byKey[keyRef{queue, key}]
+	if len(recs) == 0 {
+		return Append{}, false
+	}
+	rec := recs[0]
+	e := l.descriptor(rec, TypePurged, now)
+	return Append{Entry: e, ExpectLast: tail(l.lastEv[keyRef{e.Queue, e.Key}])}, true
+}
+
 func claimable(t commandbus.Task, now time.Time) bool {
 	switch t.State {
 	case commandbus.StateQueued:

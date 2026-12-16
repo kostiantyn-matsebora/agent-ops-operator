@@ -89,6 +89,20 @@ func (c *convoyController) Ensure(ctx context.Context, q commandbus.Queue, k com
 	return c.get(ctx, rk)
 }
 
+// Find reads the convoy queue of (queue, key), without creating one: the
+// second result is false when it has no registry entry. Purge calls this
+// instead of Ensure — discarding an already-empty key must create nothing.
+func (c *convoyController) Find(ctx context.Context, q commandbus.Queue, k commandbus.Key) (Convoy, bool, error) {
+	cv, err := c.get(ctx, registryKey(q, k))
+	if err != nil {
+		if errors.Is(err, jetstream.ErrKeyNotFound) {
+			return Convoy{}, false, nil
+		}
+		return Convoy{}, false, err
+	}
+	return cv, true, nil
+}
+
 func (c *convoyController) get(ctx context.Context, rk string) (Convoy, error) {
 	e, err := c.kv.Get(ctx, rk)
 	if err != nil {

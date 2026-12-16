@@ -165,6 +165,18 @@ type Bus interface {
 	// Resolve matches against DefaultInventory. kind is KindDefault for a
 	// queue with no distinct kinds.
 	Stats(ctx context.Context, queue Queue, kind Kind) (QueueStats, error)
+
+	// Purge discards every still-live (queued, retrying, running, or dead but
+	// not yet removed by the queue's own retention) task of key on queue, and
+	// removes key's convoy queue machinery. It never touches another key.
+	// Purge is how deleting a conversation discards its waiting inputs
+	// (design conversation-inputs-on-convoy-queues, D5): a conversation is one
+	// Key, and only delete calls this — closing one leaves its queue alone.
+	// A purged task records no success: unlike Settle, Purge writes nothing a
+	// later Submit under the same CommandID would read as suppressing, so a
+	// resubmit after a purge always gets a fresh task. Purging a key with
+	// nothing on it is a no-op, not an error.
+	Purge(ctx context.Context, queue Queue, key Key) error
 }
 
 // Renewer is implemented by a Bus whose leases a long-running handler must
@@ -175,4 +187,18 @@ type Renewer interface {
 	// Renew extends the live lease of a held task. A lease that lapsed or was
 	// taken is ErrLeaseLost.
 	Renew(ctx context.Context, taskUID string, leaseToken string) error
+}
+
+// KeyClaimer is implemented by a Bus that can claim scoped to one key of a
+// queue, never any other key's task (design
+// conversation-inputs-on-convoy-queues, D3): `GET /work?convo=X` needs X's
+// own message, and a plain Claim, which takes any key's next task, would run
+// another conversation's input in the wrong pod. ClaimKey blocks exactly as
+// Claim does, until a claimable task of key appears or ctx is done, and
+// gives the same per-key exclusivity Claim already gives within one queue:
+// while a key's task is Running, ClaimKey returns nothing for that key until
+// it settles or fails. A backend with no narrower attachment to offer need
+// not implement it.
+type KeyClaimer interface {
+	ClaimKey(ctx context.Context, queue Queue, key Key, consumerID string) (Task, error)
 }

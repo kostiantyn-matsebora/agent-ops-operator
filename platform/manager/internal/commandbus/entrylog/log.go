@@ -129,6 +129,8 @@ func (l *Log) Apply(seq uint64, e Entry) {
 		l.consumeLocked(rec, e.At)
 	case e.Type == TypeFailed && e.Dead:
 		l.finishLocked(rec)
+	case e.Type == TypePurged:
+		l.purgeLocked(rec, e.At)
 	}
 }
 
@@ -144,6 +146,22 @@ func (l *Log) consumeLocked(rec *record, at time.Time) {
 		delete(l.byCmd, c)
 	}
 	l.settled[settledRef{rec.msg.Queue, rec.msg.Kind, rec.msg.CommandID}] = t
+	l.consumed = append(l.consumed, consumedTask{key: keyRef{rec.msg.Queue, rec.msg.Key}, seqs: rec.seqs, at: at})
+}
+
+// purgeLocked takes a purged task out of the read model exactly as
+// consumeLocked takes out a succeeded one, EXCEPT it writes no dedup mark:
+// Bus.Purge discards a task, it never records a success for it, so a fresh
+// Submit under the same CommandID right after a purge must find nothing
+// suppressing it.
+func (l *Log) purgeLocked(rec *record, at time.Time) {
+	l.finishLocked(rec)
+	delete(l.records, rec.msg.UID)
+	c := cmdRef{rec.msg.Queue, rec.msg.CommandID}
+	l.byCmd[c] = without(l.byCmd[c], rec)
+	if len(l.byCmd[c]) == 0 {
+		delete(l.byCmd, c)
+	}
 	l.consumed = append(l.consumed, consumedTask{key: keyRef{rec.msg.Queue, rec.msg.Key}, seqs: rec.seqs, at: at})
 }
 
@@ -196,7 +214,8 @@ func (l *Log) SetLast(e Entry, seq uint64) {
 
 // TakeConsumed returns, and forgets, the sequences of every task consumed at
 // least grace before now: the entries a backend removes from its log. Removal
-// is the only thing the bus ever deletes, and only of a task that succeeded.
+// is the only thing the bus ever deletes, of a task that succeeded or one a
+// Purge discarded.
 func (l *Log) TakeConsumed(now time.Time, grace time.Duration) []uint64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -98,6 +98,12 @@ func WithConsumerConcurrency(n int) Option { return func(c *busConfig) { c.concu
 // WithConvoyIdle sets how long a convoy queue sits empty before it is removed.
 func WithConvoyIdle(d time.Duration) Option { return func(c *busConfig) { c.convoyIdle = d } }
 
+var (
+	_ commandbus.Bus        = (*Bus)(nil)
+	_ commandbus.KeyClaimer = (*Bus)(nil)
+	_ commandbus.Renewer    = (*Bus)(nil)
+)
+
 // Bus implements commandbus.Bus over NATS.
 type Bus struct {
 	// Retired names the streams of the earlier log-based bus this Open deleted.
@@ -230,12 +236,7 @@ func (b *Bus) route(topic string) Mode {
 
 // handover reports whether a queue is a hand-over queue (design D-17).
 func (b *Bus) handover(q commandbus.Queue) bool {
-	for _, d := range b.cfg.inventory {
-		if d.Queue == familyOf(q) && d.Policy.DeliveryTTL > 0 {
-			return true
-		}
-	}
-	return false
+	return commandbus.IsHandoverQueue(b.cfg.inventory, q)
 }
 
 func familyOf(q commandbus.Queue) commandbus.Queue {

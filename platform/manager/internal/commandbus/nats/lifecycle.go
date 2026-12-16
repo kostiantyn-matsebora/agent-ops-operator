@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ThreeDotsLabs/watermill/message"
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nuid"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
@@ -139,6 +141,127 @@ func (b *Bus) feedFor(queue commandbus.Queue) (<-chan *message.Message, error) {
 	b.subs = append(b.subs, sub)
 	b.feeds[queue] = ch
 	return ch, nil
+}
+
+// claimKeyFetchWait bounds one pull Fetch inside ClaimKey. Fetch itself takes
+// no context, so this is the only knob keeping a canceled ctx from waiting
+// out a long poll with nothing delivered — short enough that ClaimKey's own
+// loop notices ctx.Done() promptly, long enough not to hammer the broker with
+// empty pulls while a key sits idle.
+const claimKeyFetchWait = 5 * time.Second
+
+// ClaimKey blocks until a task of key on queue is claimable, or ctx is done,
+// attaching ONLY that key's convoy queue (design
+// conversation-inputs-on-convoy-queues, D3) — never Claim's feedFor, which
+// subscribes to every key of the queue and keeps that subscription for the
+// life of the process. feedFor is right for a whole-queue Claim and wrong
+// here: a long-lived per-key consumer for every key a convoy queue was EVER
+// given to is exactly the "deleted conversations leak" cost design D3
+// rejected naming a convoy queue by a Queue of its own for (Option B). So
+// each call attaches transiently instead: one bounded pull Fetch against the
+// key's own durable consumer (the same one attachConvoy would build for a
+// push subscription), and the attachment goes away when the call returns.
+// `GET /work`'s long poll calls this repeatedly; it must never leak a
+// goroutine or a consumer per call.
+func (b *Bus) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
+	if b.handover(queue) {
+		return commandbus.Task{}, fmt.Errorf("%w: queue %q is a hand-over queue, claimed only through Acknowledge", commandbus.ErrInvalidRequest, queue)
+	}
+	decl, err := b.decl(queue, commandbus.KindDefault)
+	if err != nil {
+		return commandbus.Task{}, err
+	}
+	for {
+		cons, err := b.attachKeyConsumer(ctx, queue, key, decl)
+		if err != nil {
+			return commandbus.Task{}, err
+		}
+		t, ok, err := b.fetchOne(ctx, cons, consumerID)
+		if err != nil {
+			return commandbus.Task{}, err
+		}
+		if ok {
+			return t, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return commandbus.Task{}, fmt.Errorf("commandbus/nats: claim on %q key %q canceled: %w", queue, key, err)
+		}
+	}
+}
+
+// attachKeyConsumer ensures key's convoy queue exists and attaches the same
+// durable, one-in-flight consumer config attachConvoy builds for a push
+// subscription — the one difference is that ClaimKey never keeps the
+// attachment past one call.
+func (b *Bus) attachKeyConsumer(ctx context.Context, queue commandbus.Queue, key commandbus.Key, decl commandbus.Declaration) (jetstream.Consumer, error) {
+	cv, err := b.convoys.Ensure(ctx, queue, key, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	cons, err := b.js.CreateOrUpdateConsumer(ctx, b.stream, jetstream.ConsumerConfig{
+		Durable: cv.Consumer, FilterSubject: cv.Subject, AckPolicy: jetstream.AckExplicitPolicy,
+		AckWait: b.cfg.leaseDuration, MaxDeliver: max(decl.Policy.Attempts, 1),
+		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
+	})
+	if err != nil {
+		return nil, fmt.Errorf("commandbus/nats: attach key %q of %q: %w", key, queue, err)
+	}
+	return cons, nil
+}
+
+// fetchOne pulls at most one message and turns it into a claim through take,
+// the same conversion a push-consumed message goes through. ok is false, with
+// no error, on an empty pull (nothing published, or MaxAckPending=1 already
+// held): the caller's loop tries again until ctx ends.
+func (b *Bus) fetchOne(ctx context.Context, cons jetstream.Consumer, holder string) (commandbus.Task, bool, error) {
+	batch, err := cons.Fetch(1, jetstream.FetchMaxWait(claimKeyFetchWait))
+	if err != nil {
+		return commandbus.Task{}, false, fmt.Errorf("commandbus/nats: fetch: %w", err)
+	}
+	select {
+	case m, ok := <-batch.Messages():
+		if !ok {
+			if err := batch.Error(); err != nil {
+				return commandbus.Task{}, false, fmt.Errorf("commandbus/nats: fetch: %w", err)
+			}
+			return commandbus.Task{}, false, nil
+		}
+		return b.takeFetched(ctx, m, holder)
+	case <-ctx.Done():
+		return commandbus.Task{}, false, nil
+	}
+}
+
+// takeFetched turns one pull-fetched jetstream.Msg into the same
+// *message.Message shape consume's push callback builds, so it can go through
+// the one shared take helper rather than a second copy of its doc/retry/dead
+// checks. take only ever Acks, Nacks or holds a *watermill* message — it never
+// talks to the broker directly — so a settle goroutine (the same one
+// consume's callback spawns for a push subscription) is started first to
+// forward whichever of those take decides onto the real jetstream.Msg.
+func (b *Bus) takeFetched(ctx context.Context, js jetstream.Msg, holder string) (commandbus.Task, bool, error) {
+	m := message.NewMessage(js.Headers().Get(msgIDHeader), js.Data())
+	for k, v := range js.Headers() {
+		if len(k) > len(metaPrefix) && k[:len(metaPrefix)] == metaPrefix && len(v) > 0 {
+			m.Metadata.Set(k[len(metaPrefix):], v[0])
+		}
+	}
+	m.Metadata.Set(metaReply, js.Reply())
+	if md, err := js.Metadata(); err == nil {
+		m.Metadata.Set(metaAttempt, strconv.FormatUint(md.NumDelivered, 10))
+	}
+	m.SetContext(ctx)
+
+	sub := newSubscriber(b.pubsubConfig(), 1)
+	sub.ackWait, sub.renew = b.cfg.leaseDuration, false
+	// The forwarder runs on the bus's own context, never ctx: a successful
+	// claim's eventual Settle or Fail can arrive long after this one
+	// ClaimKey call returns, exactly like consume's own long-lived
+	// subscription context for a push subscription.
+	//nolint:contextcheck // deliberately not ctx — see the comment above
+	go sub.settle(b.ctx, js, m)
+
+	return b.take(ctx, m, holder)
 }
 
 // take turns one delivered message into a claim, or answers the broker so it
@@ -385,12 +508,11 @@ func (b *Bus) holdHandover(ctx context.Context, c mirrored, holder string) (comm
 	return t, nil
 }
 
-// Peek lists the tasks of a hand-over queue an adapter may be handed next,
-// oldest first, changing nothing.
+// Peek lists the tasks of queue a consumer may be handed next, oldest first,
+// changing nothing: a hand-over queue's own claim mechanism (Acknowledge), or
+// a lease-and-retry queue's (Claim, ClaimKey). eligible carries no hand-over
+// logic of its own, so this reads any queue the same way.
 func (b *Bus) Peek(ctx context.Context, queue commandbus.Queue, limit int) ([]commandbus.Task, error) {
-	if !b.handover(queue) {
-		return nil, fmt.Errorf("%w: queue %q is not a hand-over queue", commandbus.ErrInvalidRequest, queue)
-	}
 	if limit <= 0 {
 		limit = 1 << 30
 	}
@@ -460,6 +582,44 @@ func (b *Bus) Acknowledge(ctx context.Context, queue commandbus.Queue, id comman
 		return held, err
 	}
 	return commandbus.Task{}, fmt.Errorf("%w: %q on %q kept changing", commandbus.ErrNotOffered, id, queue)
+}
+
+// Purge discards every not-yet-settled-succeeded task record of key on
+// queue, wipes every message still waiting under the key's own convoy
+// subject, and tears down the convoy queue itself (design
+// conversation-inputs-on-convoy-queues, D5) — deleting a conversation is one
+// Key, and this is the only path that may ever remove its queue. A succeeded
+// record is left alone: Purge discards work, it never writes a success, so
+// touching one would do the opposite of what a resubmit after a purge needs
+// — the record's own dedup mark is exactly what must keep working undisturbed
+// until the regular sweep retires it on schedule. Purging a key with
+// nothing on it is a no-op: Find reports no registry entry, mirror.queueDocs
+// finds no record of key, and the subject purge removes zero messages.
+func (b *Bus) Purge(ctx context.Context, queue commandbus.Queue, key commandbus.Key) error {
+	s, err := b.js.Stream(ctx, b.stream)
+	if err != nil {
+		return fmt.Errorf("commandbus/nats: purge %q key %q: %w", queue, key, err)
+	}
+	subject := b.convoys.subjectFor(queue, key)
+	if err := s.Purge(ctx, jetstream.WithPurgeSubject(subject)); err != nil {
+		return fmt.Errorf("commandbus/nats: purge %q key %q: %w", queue, key, err)
+	}
+	b.fresh(ctx)
+	now := time.Now()
+	docs := b.mirror.queueDocs(queue)
+	for i := range docs {
+		if docs[i].doc.Task.Key != key {
+			continue
+		}
+		if t := b.viewOf(docs[i].doc.Task, now); t.State == commandbus.StateSucceeded {
+			continue
+		}
+		b.drop(ctx, docs[i])
+	}
+	if cv, ok, err := b.convoys.Find(ctx, queue, key); err == nil && ok {
+		b.removeConvoyQueue(ctx, s, cv)
+	}
+	return nil
 }
 
 // Renew extends a held task's lease by one lease duration, for a handler that

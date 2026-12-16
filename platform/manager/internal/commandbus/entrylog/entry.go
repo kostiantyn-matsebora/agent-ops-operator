@@ -35,6 +35,17 @@ const (
 	TypeFailed Type = "failed"
 	// TypeSucceeded ends the task.
 	TypeSucceeded Type = "succeeded"
+	// TypePurged ends the task the way Bus.Purge does: terminal, like
+	// TypeFailed{Dead:true}, but never a success. It must never go through
+	// consumeLocked's settled[...] write — that write is what lets a
+	// succeeded command id keep suppressing a resubmit for the queue's dedup
+	// window, and a purge is explicitly not a success (a deleted
+	// conversation's resubmit under the same command id must get a fresh
+	// task, never find itself suppressed by the one just discarded). Its
+	// State() reads back as StateDead: the task is gone and non-retryable,
+	// the closest of the six design D-4 states to what a purge leaves behind,
+	// and GetTask before the removing entry is applied sees exactly that.
+	TypePurged Type = "purged"
 )
 
 // Entry is one immutable record of the log. Every entry names its task and
@@ -84,6 +95,8 @@ func (e Entry) State() commandbus.TaskState {
 			return commandbus.StateDead
 		}
 		return commandbus.StateRetrying
+	case TypePurged:
+		return commandbus.StateDead
 	default:
 		return commandbus.StateQueued
 	}

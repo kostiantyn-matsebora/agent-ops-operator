@@ -265,6 +265,36 @@ func testHandoverRacingAck(t *testing.T, open func() Backing, d commandbus.Decla
 	}
 }
 
+// testPeekWorksOnAnyQueue pins Peek's generalization past the hand-over-only
+// gate it once had: a lease-and-retry queue's (a convoy queue like
+// "in.conversation" among them) own waiting tasks are listed exactly as a
+// hand-over queue's always were — a read, changing nothing, no claim, no
+// lease. The hand-over case itself stays handoverScenarios' own
+// "reading changes nothing" coverage.
+func testPeekWorksOnAnyQueue(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	if d.Policy.DeliveryTTL > 0 {
+		t.Skip("a hand-over queue's own Peek scenarios already cover this")
+	}
+	ctx, cancel := withTimeout()
+	defer cancel()
+	bus := open().Bus()
+
+	task, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-peek-any-queue", "key-peek-any-queue"))
+	mustNoErr(t, err, "Submit")
+
+	got := peekAll(t, ctx, bus, queue)
+	if len(got) != 1 || got[0].UID != task.UID || got[0].Lease != nil || got[0].State != commandbus.StateQueued {
+		t.Fatalf("Peek on a non-hand-over queue = %+v, want the one waiting task, unclaimed", got)
+	}
+	// A read changes nothing: the task is still there to claim afterward.
+	claimed, err := bus.Claim(ctx, queue, "c1")
+	mustNoErr(t, err, "Claim after Peek")
+	if claimed.UID != task.UID {
+		t.Fatalf("claimed %s after Peek, want %s", claimed.UID, task.UID)
+	}
+}
+
 func testAcknowledgeNeedsHandover(t *testing.T, open func() Backing) {
 	ctx, cancel := withTimeout()
 	defer cancel()

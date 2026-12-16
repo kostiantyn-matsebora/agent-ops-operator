@@ -149,4 +149,12 @@ var declarationScenarios = []declarationScenario{
 	{name: "a submit is one write under a racing consumer", run: testSubmitIsOneWriteUnderARacingConsumer},
 	{name: "state folds from the entries", retryOnly: true, run: testStateFoldsFromEntries},
 	{name: "a lapsed lease redelivers with no write", retryOnly: true, run: testLapsedLeaseRedeliversWithNoWrite},
+	{name: "a key-scoped claim ignores other keys", run: testKeyClaimIgnoresOtherKeys},
+	{name: "a key-scoped claim allows one task in flight per key", run: testKeyClaimOneInFlightPerKey},
+	{name: "ClaimKey is refused on a hand-over queue", run: testClaimKeyNeedsNonHandover},
+	{name: "a purge discards the key's waiting tasks", run: testPurgeDiscardsWaitingTasks},
+	{name: "a purge leaves other keys untouched", run: testPurgeLeavesOtherKeysAlone},
+	{name: "a purge records no success, a resubmit is fresh", run: testPurgeRecordsNoSuccess},
+	{name: "a purge of an empty key is a no-op", run: testPurgeOfAnEmptyKeyIsANoOp},
+	{name: "Peek works on any queue, not only a hand-over one", run: testPeekWorksOnAnyQueue},
 }

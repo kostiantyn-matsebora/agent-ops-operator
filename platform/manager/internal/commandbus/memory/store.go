@@ -57,16 +57,16 @@ func (s *store) appendLocked(ap entrylog.Append) {
 	s.log.Apply(s.seq, ap.Entry)
 	s.entries = append(s.entries, ap.Entry)
 	s.events = append(s.events, ap.Entry.Event(s.seq))
-	if ap.Entry.Type == entrylog.TypeSucceeded {
+	if ap.Entry.Type == entrylog.TypeSucceeded || ap.Entry.Type == entrylog.TypePurged {
 		s.removeConsumedLocked(ap.Entry.UID)
 	}
 	s.notifyLocked()
 }
 
-// removeConsumedLocked drops every entry of a task that succeeded: a consumed
-// message leaves the log, like a regular queue's. It is the only removal the
-// store ever makes, and it only ever removes the entries of a settled task. The
-// Feed's history is a separate record of transitions and is not touched.
+// removeConsumedLocked drops every entry of a task that succeeded, or that a
+// Purge discarded: a consumed message leaves the log, like a regular queue's.
+// It is the only removal the store ever makes. The Feed's history is a
+// separate record of transitions and is not touched.
 func (s *store) removeConsumedLocked(uid string) {
 	s.log.TakeConsumed(s.now(), 0)
 	kept := s.entries[:0]
@@ -114,6 +114,55 @@ func (s *store) claim(ctx context.Context, queue commandbus.Queue, consumerID st
 			timer.Stop()
 		case <-timer.C:
 		}
+	}
+}
+
+// claimKey blocks until a claimable task of key on queue appears or ctx is
+// done, the same wait claim runs, narrowed to PlanClaimKey's one-key plan. A
+// hand-over queue is refused outright, matching commandbus/nats: its own
+// claim is Acknowledge, by command id, and blocking here would wait forever
+// on a queue ClaimKey was never meant to serve.
+func (s *store) claimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
+	if commandbus.IsHandoverQueue(s.inventory, queue) {
+		return commandbus.Task{}, fmt.Errorf("%w: queue %q is a hand-over queue, claimed only through Acknowledge", commandbus.ErrInvalidRequest, queue)
+	}
+	for {
+		s.mu.Lock()
+		now := s.now()
+		if plan, ok := s.log.PlanClaimKey(queue, key, consumerID, now, s.leaseDuration); ok {
+			s.appendLocked(plan.Append)
+			s.mu.Unlock()
+			return plan.Task, nil
+		}
+		wait := s.log.NextWake(queue, now, defaultPollInterval)
+		waitCh := s.wake
+		s.mu.Unlock()
+
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return commandbus.Task{}, fmt.Errorf("commandbus: claim on %q key %q canceled: %w", queue, key, ctx.Err())
+		case <-waitCh:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+// purgeKey discards every entry PlanPurgeKey still finds live on key, one
+// append at a time: each purge must see the previous one leave the key
+// before the next is planned, so this never blocks — it only ever loops
+// until the key is empty.
+func (s *store) purgeKey(queue commandbus.Queue, key commandbus.Key) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for {
+		ap, ok := s.log.PlanPurgeKey(queue, key, s.now())
+		if !ok {
+			return
+		}
+		s.appendLocked(ap)
 	}
 }
 

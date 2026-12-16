@@ -119,8 +119,19 @@ func (b *Bus) sweepConvoys(ctx context.Context, now time.Time) {
 		if now.Sub(last) < b.cfg.convoyIdle {
 			continue
 		}
-		if err := b.convoys.Remove(ctx, cv); err == nil {
-			_ = s.DeleteConsumer(ctx, cv.Consumer)
-		}
+		b.removeConvoyQueue(ctx, s, cv)
+	}
+}
+
+// removeConvoyQueue tears down one convoy queue entirely: the registry entry
+// first, by revision, so an entry made again meanwhile (a message of the key
+// published between the caller's read and this call) survives, then the
+// durable consumer. The idle sweep and Purge both end a convoy queue's life
+// this same way — the idle sweep when nothing has used it in a while, Purge
+// when its conversation is deleted outright — so this is their one shared
+// teardown rather than each keeping its own copy.
+func (b *Bus) removeConvoyQueue(ctx context.Context, s jetstream.Stream, cv Convoy) {
+	if err := b.convoys.Remove(ctx, cv); err == nil {
+		_ = s.DeleteConsumer(ctx, cv.Consumer)
 	}
 }

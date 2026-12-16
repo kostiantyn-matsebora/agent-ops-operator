@@ -49,3 +49,12 @@ func (h *handle) Peek(_ context.Context, queue commandbus.Queue, limit int) ([]c
 func (h *handle) Acknowledge(_ context.Context, queue commandbus.Queue, id commandbus.CommandID, holder string) (commandbus.Task, error) {
 	return h.s.acknowledge(queue, id, holder)
 }
+
+func (h *handle) Purge(_ context.Context, queue commandbus.Queue, key commandbus.Key) error {
+	h.s.purgeKey(queue, key)
+	return nil
+}
+
+func (h *handle) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
+	return h.s.claimKey(ctx, queue, key, consumerID)
+}
