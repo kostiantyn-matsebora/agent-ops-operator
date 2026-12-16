@@ -21,6 +21,7 @@ paths:
 | `exhaustive`, `forcetypeassert`, `nilnil` | closed enums, no unchecked assertion, no `nil, nil` |
 | `gochecknoglobals`, `gochecknoinits` | no hidden global state |
 | `depguard` | layer boundaries |
+| `thelper`, `tparallel` | `t.Helper()` in a helper, `t.Parallel()` used consistently |
 
 **The limits are the evidence.** `.github/tests/go-quality/canary.sh` feeds the linter a known piece of spaghetti and a forbidden import. Loosening a limit until it passes fails that test.
 
