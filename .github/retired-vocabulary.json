@@ -1695,6 +1695,21 @@
         "cleared",
         "now-empty"
       ]
+    },
+    {
+      "id": "ingest-chat-command",
+      "pattern": "`ingest-chat`|\\bingest-chat\\b",
+      "says": "a reply is an addressed chat signal on the ingest-signal queue, keyed by its conversation root (channel-output-only design D-f)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "retires",
+        "replacement",
+        "gone"
+      ]
     }
   ]
 }

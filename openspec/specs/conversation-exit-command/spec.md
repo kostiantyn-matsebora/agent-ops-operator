@@ -5,7 +5,9 @@ Releasing a conversation's runtime on demand: what `/exit` frees, what it
 must leave standing, when it refuses, and what it reports about the
 conversation's memory. The counterpart to automatic eviction, for the case
 eviction cannot serve — nothing waiting, so nothing evicts.
+
 ## Requirements
+
 ### Requirement: /exit releases the runtime and keeps the conversation
 
 `/exit`, sent in a conversation's own thread, SHALL delete that conversation's
@@ -236,8 +238,7 @@ exactly the pair a person must not have to guess between.
 
 ### Requirement: /exit is a task and the reply means accepted
 
-A `/exit` typed in a conversation's thread SHALL arrive as an inbound chat
-message. The manager SHALL accept it and enqueue one `exit` task on the
+A `/exit` typed in a conversation's thread SHALL arrive as a reply signal, a chat signal carrying the conversation's `correlationId` and `conversationId`. The manager SHALL accept it and enqueue one `exit` task on the
 conversation's root key, the ordering key of the conversation's root as
 `async-operations` defines it. The pod SHALL be deleted when the task runs.
 
@@ -252,7 +253,7 @@ with no pod SHALL report that there was nothing to release and succeed.
 #### Scenario: An exit is accepted before it is done
 
 - **WHEN** `/exit` is sent in an idle conversation's thread
-- **THEN** the inbound message is accepted
+- **THEN** the reply signal is accepted
 - **AND** an `exit` task is enqueued
 - **AND** the pod is deleted when the task runs
 
