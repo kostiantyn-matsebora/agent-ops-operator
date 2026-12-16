@@ -80,8 +80,8 @@ What the commands cover:
 - **THEN** their `ingest-signal` tasks carry different keys and may run in parallel
 
 #### Scenario: A typed close and a reply are ordered
-- **WHEN** a reply and a typed `/close` for one conversation are accepted in that order, from two different sources
-- **THEN** both tasks carry the root's key and run in that order, so the reply is appended before the close
+- **WHEN** a reply and a typed `/close` for one conversation are accepted in that order, from one source
+- **THEN** both are `ingest-signal` tasks carrying the source and the conversation's `correlationId` as their key, so they run in that order and the reply is appended before the close
 
 ### Requirement: A task is atomic and a batch is only a shared invocation
 A task SHALL carry one verb and one target. A request that acts on several
