@@ -15,6 +15,7 @@
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 CONFIG="$ROOT/.golangci.yml"
 SAMPLE="$ROOT/.github/tests/go-quality/spaghetti_sample.go.txt"
+IDIOMS="$ROOT/.github/tests/go-quality/idioms_sample.go.txt"
 MODULE=github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager
 
 command -v golangci-lint >/dev/null || { echo "golangci-lint is not on PATH" >&2; exit 1; }
@@ -33,7 +34,21 @@ for linter in cyclop gocognit nestif revive errcheck forcetypeassert gochecknogl
   assert_contains "$out" "($linter)"
 done
 
+# Alone, so a finding the first sample also raises cannot stand in for this one.
 rm -rf "$work/sample"
+mkdir -p "$work/idioms"
+cp "$IDIOMS" "$work/idioms/idioms.go"
+out=$(lint)
+for linter in perfsprint prealloc usestdlibvars; do
+  it "the idioms sample is flagged by $linter"
+  assert_contains "$out" "($linter)"
+done
+it "the idioms sample is flagged for its flag parameter"
+assert_contains "$out" "flag-parameter"
+it "the idioms sample is flagged for its bare return"
+assert_contains "$out" "bare-return"
+
+rm -rf "$work/idioms"
 mkdir -p "$work/stub" "$work/internal/chat" "$work/internal/commandbus/nats" "$work/internal/state/nats"
 printf 'module github.com/nats-io/nats.go\n\ngo 1.22\n' > "$work/stub/go.mod"
 printf 'package nats\n\nconst Version = "stub"\n' > "$work/stub/nats.go"

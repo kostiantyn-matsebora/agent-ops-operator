@@ -32,6 +32,12 @@ linters:
     - revive
     - gocritic
     - nolintlint
+    - perfsprint
+    - prealloc
+    - usestdlibvars
+    - copyloopvar
+    - unconvert
+    - misspell
     # complexity
     - cyclop
     - gocognit
@@ -52,7 +58,7 @@ linters:
     cyclop:
       max-complexity: 10
     gocognit:
-      min-complexity: 15
+      min-complexity: 12
     funlen:
       lines: 60
       statements: 40
@@ -70,6 +76,9 @@ linters:
           arguments: [5]
         - name: function-result-limit
           arguments: [3]
+        - name: flag-parameter
+        - name: bare-return
+        - name: early-return
         - name: exported
         - name: package-comments
           disabled: true

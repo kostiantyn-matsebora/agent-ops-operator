@@ -13,13 +13,15 @@ paths:
 | Tool | Enforces |
 |---|---|
 | `gofmt`, `goimports` | formatting and import grouping |
-| `govet`, `staticcheck`, `revive`, `gocritic` | correctness, idioms, 5 arguments, 3 results |
-| `cyclop`, `gocognit`, `funlen`, `nestif` | complexity 10, cognitive 15, 60 lines, 40 statements, nesting 4 |
+| `govet`, `staticcheck`, `revive`, `gocritic` | correctness, idioms, 5 arguments, 3 results, no flag parameter, no bare return, early return |
+| `perfsprint`, `prealloc`, `usestdlibvars`, `copyloopvar`, `unconvert`, `misspell` | the plain form: `errors.New`, preallocated slices, `http.MethodGet`, no needless conversion |
+| `cyclop`, `gocognit`, `funlen`, `nestif` | complexity 10, cognitive 12, 60 lines, 40 statements, nesting 4 |
 | `errcheck`, `errorlint`, `wrapcheck` | errors checked, wrapped with `%w`, compared with `errors.Is`/`As` |
 | `gosec`, `bodyclose`, `noctx`, `contextcheck` | security, closed bodies, context on every request |
 | `exhaustive`, `forcetypeassert`, `nilnil` | closed enums, no unchecked assertion, no `nil, nil` |
 | `gochecknoglobals`, `gochecknoinits` | no hidden global state |
 | `depguard` | layer boundaries |
+| `thelper`, `tparallel` | `t.Helper()` in a helper, `t.Parallel()` used consistently |
 
 **The limits are the evidence.** `.github/tests/go-quality/canary.sh` feeds the linter a known piece of spaghetti and a forbidden import. Loosening a limit until it passes fails that test.
 
