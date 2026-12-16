@@ -1,7 +1,7 @@
 ## 1. Measure and spike before any code
 
 - [ ] 1.1 Measure the share of runs carrying more than one input, from `runs[].inputs` in the run history of the live install, and record the verdict in `design.md` D7. Verify: the number is written and D7 is either confirmed or reopened with the user.
-- [ ] 1.2 Spike on a real NATS server: can the input family keep records with no age limit, and can a claim attach only one key's convoy queue. Verify: a throwaway test passes, and the answers are written in `design.md` D1 and D3.
+- [ ] 1.2 Spike on a real NATS server: can the input family keep records with no age limit, and can a claim attach only one key's convoy queue. Also check whether a chat signal's stored `Signal` outlives its `in.signal` message. Verify: a throwaway test passes, and the answers are written in `design.md` D1 and D3.
 - [ ] 1.3 Spike a runtime pod consuming its own queue. Verify: the evidence for refusing it is written in `design.md` D8.
 - [ ] 1.4 Check that `Peek` can read a convoy queue's waiting messages. Verify: a test proves it, or `design.md` lists the console read as its own task.
 
@@ -14,7 +14,7 @@
 
 ## 3. The manager on the queue
 
-- [ ] 3.1 Submit every input through the queue, with the input id as the command id, in `chat/router.go`, `chat/coordinate.go` and `signalroute/conversation.go`. Verify: a unit test per caller finds one waiting input and no entry on the record.
+- [ ] 3.1 Submit every input through the queue in `signalroute/conversation.go` (the chat signal path, command id the payload blob key), `chat/router.go` and `chat/coordinate.go` (command id the input id). Keep the budget reset beside the submit. Verify: a unit test per caller finds one waiting input and no entry on the record, and the same signal delivered twice leaves one input.
 - [ ] 3.2 Make `GET /work` claim the conversation's own key and drop the 2 second record poll. Verify: an envtest shows an idle pod receives a new input within one poll, and a second claim returns nothing while one is inflight.
 - [ ] 3.3 Keep `Inflight` as the current run with the task uid and the claim's token, and settle in `POST /work/done`. Verify: a retried report settles once and records one run.
 - [ ] 3.4 Fail with a delay on an unavailable context and when the pod is gone. Verify: an envtest holds an input through a context outage and runs it after.
@@ -26,7 +26,7 @@
 
 - [ ] 4.1 Read a legacy input from a record and move it to the queue by a leader sweep on a timer, idempotent by input id, then clear it. Verify: a test moves two legacy inputs once each, and an input appended after the first sweep is moved by the next.
 - [ ] 4.2 Mark `Inputs` and `ProcessedInputIDs` deprecated in the Go record, the CRD and the `kube` mapping. Verify: CRD regeneration is clean and the `kube` mapping tests pass.
-- [ ] 4.3 Remove the input-list reads from the 13 files that had them. Verify: a grep for the fields finds only the migration code and the deprecated field.
+- [ ] 4.3 Remove the input-list reads from the 13 files that had them, including the busy-ack in `chat/router.go`, `chat/fanout.go` and `httpapi/server.go`. Verify: a grep for the fields finds only the migration code and the deprecated field.
 
 ## 5. Unit tests
 
