@@ -167,6 +167,14 @@ func TestCommandActorWithControlCharacterIsRefused400(t *testing.T) {
 	}
 }
 
+// actorRecordingCase names one single-conversation verb exercised by
+// TestCommandActorIsRecordedOnTheTaskNeverOnTheConversation.
+type actorRecordingCase struct {
+	name string
+	path string
+	prep func(*agentopsv1alpha1.Conversation)
+}
+
 // TestCommandActorIsRecordedOnTheTaskNeverOnTheConversation covers 2.2 for
 // each single-conversation verb: the task's own payload carries the actor
 // the caller named, and the Conversation object itself — read back through
@@ -174,64 +182,65 @@ func TestCommandActorWithControlCharacterIsRefused400(t *testing.T) {
 // carries that string NOWHERE.
 func TestCommandActorIsRecordedOnTheTaskNeverOnTheConversation(t *testing.T) {
 	const actor = "operator-99"
-	cases := []struct {
-		name string
-		path string
-		prep func(*agentopsv1alpha1.Conversation)
-	}{
+	cases := []actorRecordingCase{
 		{"close", "close", func(c *agentopsv1alpha1.Conversation) {}},
 		{"reopen", "reopen", func(c *agentopsv1alpha1.Conversation) { c.Status.Phase = agentopsv1alpha1.ConversationClosed }},
 		{"delete", "delete", func(c *agentopsv1alpha1.Conversation) { c.Status.Phase = agentopsv1alpha1.ConversationClosed }},
 		{"reset-context", "reset-context", func(c *agentopsv1alpha1.Conversation) { c.Status.RuntimeContextID = "ctx-1" }},
 	}
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			conv := convTestBoundConv("conv-1", "c1", "t1")
-			tc.prep(conv)
-			s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
+		t.Run(tc.name, func(t *testing.T) { testCommandActorRecording(t, tc, actor) })
+	}
+}
 
-			rec := cmdReq(s, "POST", "/command/conversations/conv-1/"+tc.path, map[string]any{"actor": actor})
-			if rec.Code != 202 {
-				t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
-			}
-			ids := acceptedIDs(t, rec)
-			if len(ids) == 0 {
-				t.Fatal("want at least one taskId")
-			}
-			task, err := bus.GetTask(context.Background(), ids[len(ids)-1])
-			if err != nil {
-				t.Fatal(err)
-			}
-			p, err := convtask.Decode(task.Payload)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p.Actor != actor {
-				t.Fatalf("task payload actor = %q, want %q", p.Actor, actor)
-			}
+// testCommandActorRecording runs one actorRecordingCase: the request's actor
+// must reach the task payload and never the Conversation object.
+func testCommandActorRecording(t *testing.T, tc actorRecordingCase, actor string) {
+	t.Helper()
+	conv := convTestBoundConv("conv-1", "c1", "t1")
+	tc.prep(conv)
+	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-			drainAllConvTasks(t, s, bus, ids)
-			var got agentopsv1alpha1.Conversation
-			err = c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
-			if tc.name == "delete" {
-				// Deleted outright: there is no Conversation object left to
-				// carry the actor, trivially satisfying the rule.
-				if err == nil {
-					t.Fatal("want conv-1 gone once the delete is processed")
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			raw, err := json.Marshal(got)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if strings.Contains(string(raw), actor) {
-				t.Fatalf("the Conversation record must never carry the actor, found %q in: %s", actor, raw)
-			}
-		})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/"+tc.path, map[string]any{"actor": actor})
+	if rec.Code != 202 {
+		t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
+	}
+	ids := acceptedIDs(t, rec)
+	if len(ids) == 0 {
+		t.Fatal("want at least one taskId")
+	}
+	task, err := bus.GetTask(context.Background(), ids[len(ids)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := convtask.Decode(task.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Actor != actor {
+		t.Fatalf("task payload actor = %q, want %q", p.Actor, actor)
+	}
+
+	drainAllConvTasks(t, s, bus, ids)
+	var got agentopsv1alpha1.Conversation
+	err = c.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}, &got)
+	if tc.name == "delete" {
+		// Deleted outright: there is no Conversation object left to
+		// carry the actor, trivially satisfying the rule.
+		if err == nil {
+			t.Fatal("want conv-1 gone once the delete is processed")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), actor) {
+		t.Fatalf("the Conversation record must never carry the actor, found %q in: %s", actor, raw)
 	}
 }
 
