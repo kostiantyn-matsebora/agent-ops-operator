@@ -63,6 +63,7 @@ const (
 	KindSignalReceived      = "signal.received"      // signal-adapter  -> signal-source
 	KindSignalClaimed       = "signal.claimed"       // signal-source   -> pipeline
 	KindSignalDropped       = "signal.dropped"       // signal-source   -> nothing
+	KindSignalReplied       = "signal.replied"       // signal-source   -> conversation (an addressed reply, no claim)
 	KindConversationCreated = "conversation.created" // pipeline        -> conversation
 	KindInputQueued         = "input.queued"         // *               -> conversation
 	KindRunDispatched       = "run.dispatched"       // pipeline        -> runtime

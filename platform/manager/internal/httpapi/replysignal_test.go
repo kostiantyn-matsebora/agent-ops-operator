@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -365,6 +366,40 @@ func TestAddressedReplyIsExemptFromCooldown(t *testing.T) {
 		if sg.Status.Phase != agentopsv1alpha1.SignalRouted {
 			t.Fatalf("a landed reply must record Routed, got %+v", sg.Status)
 		}
+	}
+}
+
+// TestAddressedReplyDrawsTheSourceToConversationHop: a reply bypasses the
+// claim, so no signal.claimed ever lights the signal source. It must emit
+// signal.replied, source -> conversation, or a source carrying every reply
+// reads as idle in the topology.
+func TestAddressedReplyDrawsTheSourceToConversationHop(t *testing.T) {
+	source := sigTestSource("reply-hop-src", "ad")
+	s, c := sigServer(t, source, chatChannelObj("reply-hop-chan", "tg"))
+	conv := mkReplyConv(t, s, c, replyConvSpec{
+		Name: "reply-hop-conv", CorrelationID: "hop-correlation", Phase: state.PhaseIdle,
+		Channels: []string{"reply-hop-chan"}, Threads: map[string]string{"reply-hop-chan": "t1"},
+	})
+	rec := replyPost(s, replySpec{Source: source.Name, ConversationID: conv.ID, InitiationID: "hop-correlation", Channel: "reply-hop-chan", Payload: "hello"})
+	if rec.Code != 202 {
+		t.Fatalf("accept: %d %s", rec.Code, rec.Body.String())
+	}
+	drainAllIngestTasks(t, s, len(acceptedIDs(t, rec)))
+
+	events, _ := s.Activity.Since("", 0)
+	n := 0
+	for _, e := range events {
+		if e.Kind != activity.KindSignalReplied {
+			continue
+		}
+		n++
+		if e.From == nil || e.From.Kind != activity.NodeSignalSource || e.From.Name != source.Name ||
+			e.To == nil || e.To.Kind != activity.NodeConversation || e.To.Name != conv.Name {
+			t.Fatalf("signal.replied must run source -> conversation, got %+v -> %+v", e.From, e.To)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want exactly one signal.replied, got %d", n)
 	}
 }
 

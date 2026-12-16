@@ -18,6 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -58,6 +59,17 @@ func (s *Server) handleReplySignal(ctx context.Context, source *agentopsv1alpha1
 	if err != nil {
 		return err
 	}
+	// The reply entered through THIS source and bypassed the claim, so no
+	// signal.claimed ever draws its hop: record the one it took, source ->
+	// conversation, or the source reads as idle while it carries every reply.
+	s.Activity.Emit(activity.Event{
+		Kind:         activity.KindSignalReplied,
+		From:         activity.Node(activity.NodeSignalSource, source.Name),
+		To:           activity.Node(activity.NodeConversation, conv.Name),
+		Conversation: conv.Name,
+		Code:         orDefault(sig.Kind, KindChat),
+		Detail:       sig.InitiationID,
+	})
 	if outcome == chat.ReplyCommandPerformed {
 		// Mirrors answerCommands' own in-place-answered commands: a typed
 		// /close or /exit opens and continues nothing, so it is not a

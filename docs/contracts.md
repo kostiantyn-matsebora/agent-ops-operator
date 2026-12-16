@@ -369,6 +369,7 @@ an image nobody ran is not.
 |---|---|---|
 | `signal.received` | signal-adapter → signal-source | `POST /signal/inbound` accepted |
 | `signal.claimed` | signal-source → pipeline | a Ready Pipeline claims the source |
+| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended; it bypasses the claim, so no `signal.claimed` |
 | `signal.dropped` | signal-source → ∅ | unclaimed source, or the pending backlog is full |
 | `conversation.created` | pipeline → conversation | Conversation CR created |
 | `input.queued` | source/channel → conversation | an input was appended |
