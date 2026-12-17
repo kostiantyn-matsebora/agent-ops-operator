@@ -18,12 +18,12 @@ type fakeKVEntry struct {
 	rev uint64
 }
 
-func (e fakeKVEntry) Bucket() string                { return "" }
-func (e fakeKVEntry) Key() string                   { return e.key }
-func (e fakeKVEntry) Value() []byte                 { return nil }
-func (e fakeKVEntry) Revision() uint64              { return e.rev }
-func (e fakeKVEntry) Created() time.Time            { return time.Time{} }
-func (e fakeKVEntry) Delta() uint64                 { return 0 }
+func (e fakeKVEntry) Bucket() string                  { return "" }
+func (e fakeKVEntry) Key() string                     { return e.key }
+func (e fakeKVEntry) Value() []byte                   { return nil }
+func (e fakeKVEntry) Revision() uint64                { return e.rev }
+func (e fakeKVEntry) Created() time.Time              { return time.Time{} }
+func (e fakeKVEntry) Delta() uint64                   { return 0 }
 func (e fakeKVEntry) Operation() jetstream.KeyValueOp { return jetstream.KeyValueDelete }
 
 // TestApplyUpdateAdvancesAppliedUnderRacingWriters covers applyUpdate's own

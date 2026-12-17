@@ -219,4 +219,3 @@ func TestRecordInputsFromTaskReturnsNilOnAnUndecodablePayload(t *testing.T) {
 		t.Fatalf("recordInputsFromTask = %+v, want nil on an undecodable payload", got)
 	}
 }
-
