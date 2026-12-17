@@ -272,6 +272,7 @@ func (m *taskMirror) applyUpdate(e jetstream.KeyValueEntry, applied *atomic.Uint
 		}
 	}
 	for cur := applied.Load(); e.Revision() > cur && !applied.CompareAndSwap(cur, e.Revision()); cur = applied.Load() {
+		// retry: another watch update raced this CAS, loop to re-read cur
 	}
 }
 
