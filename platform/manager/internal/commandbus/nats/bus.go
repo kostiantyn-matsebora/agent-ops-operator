@@ -118,9 +118,18 @@ type Bus struct {
 
 	tasks       jetstream.KeyValue
 	tasksStream string
-	convoys     *convoyController
-	pub         *Publisher
-	mirror      *taskMirror
+	// durable is the second task-records bucket, opened with no TTL at all
+	// (design conversation-inputs-on-convoy-queues, task 2.2): the family a
+	// Declaration promises will never end a task in the dead-letter drop
+	// (Policy.Attempts <= 0) must not have that promise undone by a
+	// bucket-wide TTL meant for everything else. durableTokens names which
+	// records live here instead of tasks — see bucketFor.
+	durable       jetstream.KeyValue
+	durableStream string
+	durableTokens map[string]bool
+	convoys       *convoyController
+	pub           *Publisher
+	mirror        *taskMirror
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -157,6 +166,11 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Bus, 
 	if err != nil {
 		return nil, err
 	}
+	durableBucket := bucketName(scope, "cbtasks_durable")
+	durable, err := openBucket(ctx, conn.js, jetstream.KeyValueConfig{Bucket: durableBucket, History: 8, Replicas: replicas})
+	if err != nil {
+		return nil, err
+	}
 	registry, err := openBucket(ctx, conn.js, jetstream.KeyValueConfig{Bucket: bucketName(scope, "cbconvoys"), History: 1, Replicas: replicas})
 	if err != nil {
 		return nil, err
@@ -165,18 +179,44 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Bus, 
 	b := &Bus{
 		js: conn.js, nc: conn.nc, subj: subj, stream: stream, cfg: cfg,
 		tasks: tasks, tasksStream: "KV_" + tasksBucket,
+		durable: durable, durableStream: "KV_" + durableBucket, durableTokens: durableFamilyTokens(cfg.inventory),
 		convoys: newConvoyController(registry, subj), ctx: bctx, cancel: cancel,
 		feeds: map[commandbus.Queue]<-chan *message.Message{}, held: map[string]*message.Message{},
 	}
 	b.Retired = retireLegacyStreams(ctx, conn.js, scope)
 	b.pub = newPublisher(b.pubsubConfig())
-	b.mirror = newTaskMirror()
-	go b.mirror.run(bctx, tasks)
+	b.mirror = newTaskMirror(2)
+	// bctx is the bus's own long-lived background context, canceled by
+	// Close — not a request context these goroutines should have inherited
+	// instead, which is what contextcheck otherwise assumes of a context
+	// captured from an enclosing scope.
+	//nolint:contextcheck // bctx is the bus's own background context, see above
+	go b.mirror.run(bctx, tasks, &b.mirror.appliedTasks)
+	//nolint:contextcheck // bctx is the bus's own background context, see above
+	go b.mirror.run(bctx, durable, &b.mirror.appliedDurable)
 	if err := b.mirror.waitReady(ctx); err != nil {
 		cancel()
 		return nil, fmt.Errorf("commandbus/nats: open: %w", err)
 	}
 	return b, nil
+}
+
+// durableFamilyTokens names, by its escaped record-key token (see taskKey
+// and bucketFor), every queue whose own Declaration promises a task never
+// ends in the dead-letter drop (Policy.Attempts <= 0 and no DeliveryTTL —
+// design conversation-inputs-on-convoy-queues D1 names "in.conversation"
+// today). That promise is undone if the record itself can still vanish on
+// its own, so this is the one thing that decides which bucket a record
+// lives in — no hardcoded queue name, so a future queue declared the same
+// way needs no change here.
+func durableFamilyTokens(inv []commandbus.Declaration) map[string]bool {
+	tokens := map[string]bool{}
+	for _, d := range inv {
+		if d.Policy.Attempts <= 0 && d.Policy.DeliveryTTL <= 0 {
+			tokens[escapeToken(string(d.Queue))] = true
+		}
+	}
+	return tokens
 }
 
 // legacyStreams are the streams the log-based bus created. No code reads them

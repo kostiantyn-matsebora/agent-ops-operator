@@ -253,7 +253,7 @@ func TestAClosedConversationIsNotReused(t *testing.T) {
 		// the production path submits keyed on conv.Name and the two
 		// conversations differ by construction once len(all)==2 above holds.
 		if cv.Name == first[0].Name {
-			if n := len(queuedConvInputs(t, srv, cv.Name)); n > 1 {
+			if len(queuedConvInputs(t, srv, cv.Name)) > 1 {
 				t.Fatal("the closed conversation must not have absorbed the new signal")
 			}
 		}

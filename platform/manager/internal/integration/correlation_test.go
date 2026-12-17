@@ -185,7 +185,7 @@ func TestClosedConversationExcludedFromEqualityRouting(t *testing.T) {
 		// srv1's own bus never saw the repeat (it went to h2's separate
 		// bus), so this can only still hold its own original input.
 		if cv.Name == first[0].Name {
-			if n := len(queuedConvInputs(t, srv1, cv.Name)); n > 1 {
+			if len(queuedConvInputs(t, srv1, cv.Name)) > 1 {
 				t.Fatal("the closed conversation must not have absorbed the repeat")
 			}
 		}

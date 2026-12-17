@@ -38,7 +38,7 @@ spec:
   correlationId: <correlationId>            # the adopted initiationId of the signal that opened this conversation — …
   escalationChannelRefs:                    # the SNAPSHOT of the originating Coordinator's own `channelRefs`, taken …
   - name: <name>
-  inputs:                                   # the serial work queue — one inflight unit at a time, each entry pruned …
+  inputs:                                   # DEPRECATED and no longer written
   - id: <id>
     type: task   # task | alert | reply | recurrence | job
   mcpConfigs:                               # toolingBinding binds MCP configs to a wiring: an ordered set of refs
@@ -95,7 +95,7 @@ spec:
 | `correlationId` | `string` |  | The adopted initiationId of the signal that opened this conversation — the sender-minted correlation identity equality routing matches on. |
 | `escalationChannelRefs` | `[]object` |  | The SNAPSHOT of the originating Coordinator's own `channelRefs`, taken at creation — set only alongside CoordinatorRef, and only for an UNCAUSED root (a member never binds it). |
 | `escalationChannelRefs[].name` | `string` | **yes** | Name of the referenced object. |
-| `inputs` | `[]object` |  | The serial work queue — one inflight unit at a time, each entry pruned once status.runs[].inputs[] records it. |
+| `inputs` | `[]object` |  | DEPRECATED and no longer written. |
 | `inputs[].id` | `string` | **yes** | ID identifies this input within the conversation — the id status.runs[].inputIds echoes once the input is worked. |
 | `inputs[].type` | `string` | **yes** | InputType classifies a work unit. One of `task`, `alert`, `reply`, `recurrence`, `job`. |
 | `inputs[].agent` | `string` |  | DEPRECATED and no longer written. |

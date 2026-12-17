@@ -49,8 +49,24 @@ func keyOfUID(uid string) (string, bool) {
 
 var errConflict = errors.New("commandbus/nats: the record changed under this write")
 
+// bucketFor picks the bucket backing rk's record: durable (design
+// conversation-inputs-on-convoy-queues, task 2.2) for the family
+// durableFamilyTokens names, the shared tasks bucket (bounded by
+// DefaultDeadLetterMaxAge*2) for everything else. rk's own first segment is
+// always its queue's escaped token — taskKey's own shape, and escapeToken
+// never emits a raw "." for anything but the separator between tokens, so
+// the first "." is unambiguous. archiveKey wraps that same shape behind a
+// "dead." prefix, stripped first.
+func (b *Bus) bucketFor(rk string) jetstream.KeyValue {
+	body := strings.TrimPrefix(rk, "dead.")
+	if i := strings.IndexByte(body, '.'); i >= 0 && b.durableTokens[body[:i]] {
+		return b.durable
+	}
+	return b.tasks
+}
+
 func (b *Bus) getDoc(ctx context.Context, rk string) (*taskDoc, uint64, error) {
-	e, err := b.tasks.Get(ctx, rk)
+	e, err := b.bucketFor(rk).Get(ctx, rk)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrKeyNotFound) {
 			return nil, 0, nil
@@ -71,11 +87,12 @@ func (b *Bus) putDoc(ctx context.Context, rk string, d taskDoc, rev uint64) (uin
 	if err != nil {
 		return 0, err
 	}
+	kv := b.bucketFor(rk)
 	var next uint64
 	if rev == 0 {
-		next, err = b.tasks.Create(ctx, rk, body)
+		next, err = kv.Create(ctx, rk, body)
 	} else {
-		next, err = b.tasks.Update(ctx, rk, body, rev)
+		next, err = kv.Update(ctx, rk, body, rev)
 	}
 	if err != nil {
 		var api *jetstream.APIError
@@ -141,13 +158,25 @@ type taskMirror struct {
 	ready chan struct{}
 	once  sync.Once
 	wake  chan struct{}
-	// applied is the highest stream sequence the watch has delivered, which is
-	// how a listing knows the cache has caught up with a given write.
-	applied atomic.Uint64
+	// readyCount counts how many of the watches this mirror runs have
+	// delivered their own first "caught up" signal; ready closes once every
+	// one of them has (wantReady), not just the first.
+	readyCount atomic.Int64
+	wantReady  int64
+	// appliedTasks and appliedDurable are each one watch's own highest stream
+	// sequence delivered so far, which is how a listing knows the cache has
+	// caught up with a given write to THAT bucket — two independent streams
+	// (design conversation-inputs-on-convoy-queues, task 2.2) have two
+	// independent sequence spaces, so fresh (bus.go) checks each on its own
+	// rather than merging them into one meaningless maximum.
+	appliedTasks, appliedDurable atomic.Uint64
 }
 
-func newTaskMirror() *taskMirror {
-	return &taskMirror{docs: map[string]mirrored{}, ready: make(chan struct{}), wake: make(chan struct{})}
+func newTaskMirror(watches int) *taskMirror {
+	return &taskMirror{
+		docs: map[string]mirrored{}, ready: make(chan struct{}), wake: make(chan struct{}),
+		wantReady: int64(watches),
+	}
 }
 
 func (m *taskMirror) apply(key string, d taskDoc, rev uint64) {
@@ -185,12 +214,15 @@ func (m *taskMirror) waitReady(ctx context.Context) error {
 	}
 }
 
-// run keeps the cache fed until ctx ends, restarting a watch that ends.
-func (m *taskMirror) run(ctx context.Context, kv jetstream.KeyValue) {
+// run keeps the cache fed from kv until ctx ends, restarting a watch that
+// ends. applied is THIS watch's own progress marker (appliedTasks or
+// appliedDurable) — the caller picks it, so one taskMirror can run several
+// watches, each over its own bucket, into the same docs map.
+func (m *taskMirror) run(ctx context.Context, kv jetstream.KeyValue, applied *atomic.Uint64) {
 	for ctx.Err() == nil {
 		w, err := kv.WatchAll(ctx)
 		if err == nil {
-			m.feed(ctx, w)
+			m.feed(ctx, w, applied)
 			_ = w.Stop()
 		}
 		select {
@@ -201,7 +233,7 @@ func (m *taskMirror) run(ctx context.Context, kv jetstream.KeyValue) {
 	}
 }
 
-func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher) {
+func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher, applied *atomic.Uint64) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -211,20 +243,36 @@ func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher) {
 				return
 			}
 			if e == nil {
-				m.once.Do(func() { close(m.ready) })
+				m.markOneReady()
 				continue
 			}
-			if e.Operation() != jetstream.KeyValuePut {
-				m.remove(e.Key(), e.Revision())
-			} else {
-				var d taskDoc
-				if json.Unmarshal(e.Value(), &d) == nil {
-					m.apply(e.Key(), d, e.Revision())
-				}
-			}
-			for cur := m.applied.Load(); e.Revision() > cur && !m.applied.CompareAndSwap(cur, e.Revision()); cur = m.applied.Load() {
-			}
+			m.applyUpdate(e, applied)
 		}
+	}
+}
+
+// markOneReady counts this watch's own first "caught up" signal (WatchAll's
+// nil entry) and closes ready once every watch this mirror runs has
+// delivered one (wantReady) — not just the first.
+func (m *taskMirror) markOneReady() {
+	if m.readyCount.Add(1) >= m.wantReady {
+		m.once.Do(func() { close(m.ready) })
+	}
+}
+
+// applyUpdate folds one watch entry into the cache and advances applied,
+// THIS watch's own progress marker, past its revision.
+func (m *taskMirror) applyUpdate(e jetstream.KeyValueEntry, applied *atomic.Uint64) {
+	if e.Operation() != jetstream.KeyValuePut {
+		m.remove(e.Key(), e.Revision())
+	} else {
+		var d taskDoc
+		if json.Unmarshal(e.Value(), &d) == nil {
+			m.apply(e.Key(), d, e.Revision())
+		}
+	}
+	for cur := applied.Load(); e.Revision() > cur && !applied.CompareAndSwap(cur, e.Revision()); cur = applied.Load() {
+		// retry: another watch update raced this CAS, loop to re-read cur
 	}
 }
 
@@ -277,13 +325,21 @@ func (b *Bus) eligible(queue commandbus.Queue, now time.Time, limit int) []mirro
 	return out
 }
 
-// fresh waits, a bounded time, until the cache has seen every write the stream
-// held when this was called, so a listing includes what other replicas wrote a
-// moment ago. It never holds up Submit, Claim, Settle or Fail, which read the
-// record itself, and it gives up quietly: a listing may be a little stale, and
-// is never refused.
+// fresh waits, a bounded time, until the cache has seen every write BOTH
+// task-records streams held when this was called, so a listing includes
+// what other replicas wrote a moment ago, whichever bucket it landed in
+// (design conversation-inputs-on-convoy-queues, task 2.2). It never holds up
+// Submit, Claim, Settle or Fail, which read the record itself, and it gives
+// up quietly: a listing may be a little stale, and is never refused.
 func (b *Bus) fresh(ctx context.Context) {
-	s, err := b.js.Stream(ctx, b.tasksStream)
+	b.freshStream(ctx, b.tasksStream, &b.mirror.appliedTasks)
+	b.freshStream(ctx, b.durableStream, &b.mirror.appliedDurable)
+}
+
+// freshStream is fresh's own wait for one stream: up to 2 seconds, giving up
+// quietly past it or past ctx, exactly like fresh's own doc comment.
+func (b *Bus) freshStream(ctx context.Context, stream string, applied *atomic.Uint64) {
+	s, err := b.js.Stream(ctx, stream)
 	if err != nil {
 		return
 	}
@@ -293,7 +349,7 @@ func (b *Bus) fresh(ctx context.Context) {
 	}
 	target := info.State.LastSeq
 	deadline := time.Now().Add(2 * time.Second)
-	for b.mirror.applied.Load() < target && time.Now().Before(deadline) {
+	for applied.Load() < target && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return
