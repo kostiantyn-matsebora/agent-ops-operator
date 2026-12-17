@@ -37,8 +37,8 @@ func (f fixedBusBacking) Bus() commandbus.Bus { return f.bus }
 // Bus() is wrapped by broken.
 func brokenBacking(d commandbus.Declaration, broken func(commandbus.Bus) commandbus.Bus) func() Backing {
 	return func() Backing {
-		real := memory.New(memory.WithInventory([]commandbus.Declaration{d}))
-		return fixedBusBacking{Backing: real, bus: broken(real.Bus())}
+		got := memory.New(memory.WithInventory([]commandbus.Declaration{d}))
+		return fixedBusBacking{Backing: got, bus: broken(got.Bus())}
 	}
 }
 
@@ -65,7 +65,7 @@ func isolatedRun(fn func(t *testing.T)) *testing.T {
 // broken bus commits.
 func assertScenarioCatches(t *testing.T, name string, scenario func(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue), d commandbus.Declaration, open func() Backing) {
 	t.Helper()
-	bare := isolatedRun(func(bt *testing.T) { scenario(bt, open, d, d.Queue) })
+	bare := isolatedRun(func(t *testing.T) { t.Helper(); scenario(t, open, d, d.Queue) })
 	if !bare.Failed() {
 		t.Fatalf("%s: want the scenario to fail against a non-compliant bus, it passed", name)
 	}
@@ -87,8 +87,8 @@ func handoverDecl() commandbus.Declaration {
 type plainBus struct{ commandbus.Bus }
 
 func TestClaimKeyerSkipsOnABackendWithNoKeyClaimer(t *testing.T) {
-	real := memory.New()
-	bus := plainBus{real.Bus()}
+	got := memory.New()
+	bus := plainBus{got.Bus()}
 
 	var inner *testing.T
 	t.Run("probe", func(it *testing.T) {
@@ -102,8 +102,8 @@ func TestClaimKeyerSkipsOnABackendWithNoKeyClaimer(t *testing.T) {
 }
 
 func TestKeyListerSkipsOnABackendWithNoKeyLister(t *testing.T) {
-	real := memory.New()
-	bus := plainBus{real.Bus()}
+	got := memory.New()
+	bus := plainBus{got.Bus()}
 
 	var inner *testing.T
 	t.Run("probe", func(it *testing.T) {
@@ -121,7 +121,7 @@ func TestKeyListerSkipsOnABackendWithNoKeyLister(t *testing.T) {
 type wrongKeyClaimBus struct{ commandbus.Bus }
 
 func (b wrongKeyClaimBus) ClaimKey(ctx context.Context, queue commandbus.Queue, _ commandbus.Key, consumerID string) (commandbus.Task, error) {
-	return b.Bus.Claim(ctx, queue, consumerID)
+	return b.Claim(ctx, queue, consumerID)
 }
 
 func TestKeyClaimIgnoresOtherKeysCatchesAClaimKeyThatIgnoresTheKey(t *testing.T) {
@@ -136,9 +136,9 @@ func TestKeyClaimIgnoresOtherKeysCatchesAClaimKeyThatIgnoresTheKey(t *testing.T)
 type sideEffectClaimKeyBus struct{ commandbus.Bus }
 
 func (b sideEffectClaimKeyBus) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
-	task, err := b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID) //nolint:forcetypeassert // test-only wrapper over the real memory bus, which always implements it
+	task, err := b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID)
 	if err == nil {
-		_, _ = b.Bus.Claim(ctx, queue, "spy")
+		_, _ = b.Claim(ctx, queue, "spy")
 	}
 	return task, err
 }
@@ -172,7 +172,7 @@ type succeedsFromSecondCallBus struct {
 func (b succeedsFromSecondCallBus) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
 	*b.calls++
 	if *b.calls == 1 {
-		return b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID) //nolint:forcetypeassert // test-only wrapper
+		return b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID)
 	}
 	return commandbus.Task{UID: "fabricated-racing-claim"}, nil
 }
@@ -193,7 +193,7 @@ type wrongUIDOnThirdCallBus struct {
 
 func (b wrongUIDOnThirdCallBus) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
 	*b.calls++
-	task, err := b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID) //nolint:forcetypeassert // test-only wrapper
+	task, err := b.Bus.(commandbus.KeyClaimer).ClaimKey(ctx, queue, key, consumerID)
 	if *b.calls == 3 && err == nil {
 		task.UID = "wrong-uid-after-settle"
 	}
@@ -239,7 +239,7 @@ func (b purgeLeavesPendingStatsBus) Purge(ctx context.Context, queue commandbus.
 	if err := b.Bus.Purge(ctx, queue, key); err != nil {
 		return err
 	}
-	_, err := b.Bus.Submit(ctx, commandbus.SubmitRequest{
+	_, err := b.Submit(ctx, commandbus.SubmitRequest{
 		Queue: queue, Kind: commandbus.KindDefault,
 		CommandID: "cmd-purge-stats-decoy", Key: "key-purge-stats-decoy", Payload: []byte("payload"),
 	})
@@ -313,7 +313,7 @@ func (wrongClaimBus) Claim(context.Context, commandbus.Queue, string) (commandbu
 // below (ListKeySeesEveryTaskBehindAnUnsettledHead needs KeyLister) would
 // skip instead of reaching the Claim-mismatch Fatalf this test is about.
 func (b wrongClaimBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	return b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
+	return b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
 }
 
 func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesAWrongClaim(t *testing.T) {
@@ -336,7 +336,7 @@ func (b leakyPeekBus) Peek(ctx context.Context, queue commandbus.Queue, limit in
 }
 
 func (b leakyPeekBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	return b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
+	return b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
 }
 
 func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesALeakyPeek(t *testing.T) {
@@ -350,11 +350,11 @@ func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesALeakyPeek(t *testing.T
 type droppingListKeyBus struct{ commandbus.Bus }
 
 func (b droppingListKeyBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	real, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
-	if err != nil || len(real) == 0 {
-		return real, err
+	got, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
+	if err != nil || len(got) == 0 {
+		return got, err
 	}
-	return real[:1], nil
+	return got[:1], nil
 }
 
 func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesADroppedTask(t *testing.T) {
@@ -367,11 +367,11 @@ func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesADroppedTask(t *testing
 type reorderedListKeyBus struct{ commandbus.Bus }
 
 func (b reorderedListKeyBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	real, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
-	if err != nil || len(real) != 2 {
-		return real, err
+	got, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
+	if err != nil || len(got) != 2 {
+		return got, err
 	}
-	return []commandbus.Task{real[1], real[0]}, nil
+	return []commandbus.Task{got[1], got[0]}, nil
 }
 
 func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesWrongOrder(t *testing.T) {
@@ -385,12 +385,12 @@ func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesWrongOrder(t *testing.T
 type wrongStateListKeyBus struct{ commandbus.Bus }
 
 func (b wrongStateListKeyBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	real, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
-	if err != nil || len(real) == 0 {
-		return real, err
+	got, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
+	if err != nil || len(got) == 0 {
+		return got, err
 	}
-	real[0].State = commandbus.StateQueued
-	return real, nil
+	got[0].State = commandbus.StateQueued
+	return got, nil
 }
 
 func TestListKeySeesEveryTaskBehindAnUnsettledHeadCatchesWrongHeadState(t *testing.T) {
@@ -416,14 +416,14 @@ func (b includesSucceededListKeyBus) Submit(ctx context.Context, req commandbus.
 }
 
 func (b includesSucceededListKeyBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	real, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
+	got, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
 	if err != nil {
-		return real, err
+		return got, err
 	}
 	if *b.lastUID != "" {
-		real = append(real, commandbus.Task{UID: *b.lastUID, State: commandbus.StateSucceeded})
+		got = append(got, commandbus.Task{UID: *b.lastUID, State: commandbus.StateSucceeded})
 	}
-	return real, nil
+	return got, nil
 }
 
 func TestListKeyExcludesASucceededTaskCatchesALeakedSucceededTask(t *testing.T) {
@@ -438,11 +438,11 @@ func TestListKeyExcludesASucceededTaskCatchesALeakedSucceededTask(t *testing.T) 
 type leaksOtherKeyListKeyBus struct{ commandbus.Bus }
 
 func (b leaksOtherKeyListKeyBus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
-	real, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key) //nolint:forcetypeassert // test-only wrapper
+	got, err := b.Bus.(commandbus.KeyLister).ListKey(ctx, queue, key)
 	if err != nil {
-		return real, err
+		return got, err
 	}
-	return append(real, commandbus.Task{UID: "leaked-other-key-task"}), nil
+	return append(got, commandbus.Task{UID: "leaked-other-key-task"}), nil
 }
 
 func TestListKeyIgnoresOtherKeysCatchesALeak(t *testing.T) {

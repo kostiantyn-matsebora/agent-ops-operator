@@ -152,8 +152,8 @@ func TestConversationSpecWireCarriesWorkspaceOwnerIDAndRepoContext(t *testing.T)
 func TestConversationSpecWireLogsAndSkipsAQueueReadFailure(t *testing.T) {
 	rec := &state.ConversationRecord{Name: "conv-1", ProfileRef: "default"}
 	spec := conversationSpecWire(context.Background(), failingPeekWorkBus{memory.Open()}, rec)
-	if len(spec.Inputs) != 0 {
-		t.Fatalf("a failed queue read must render no queued inputs, got %+v", spec.Inputs)
+	if len(spec.Inputs) != 0 { //nolint:staticcheck // asserting the dual-read wire render, not writing the legacy field
+		t.Fatalf("a failed queue read must render no queued inputs, got %+v", spec.Inputs) //nolint:staticcheck // same dual-read render
 	}
 }
 
@@ -173,8 +173,8 @@ func TestConversationSpecWireAppendsAQueuedInputAlongsideTheLegacyOnes(t *testin
 		Inputs: []state.InputItem{{ID: "legacy-1", Type: state.InputTask, Payload: "legacy"}}, //nolint:staticcheck // the fixture deliberately seeds the legacy field this dual read also renders
 	}
 	spec := conversationSpecWire(context.Background(), bus, rec)
-	if len(spec.Inputs) != 2 || spec.Inputs[0].ID != "legacy-1" || spec.Inputs[1].ID != "q1" {
-		t.Fatalf("want the legacy input followed by the queued one, got %+v", spec.Inputs)
+	if len(spec.Inputs) != 2 || spec.Inputs[0].ID != "legacy-1" || spec.Inputs[1].ID != "q1" { //nolint:staticcheck // asserting the dual-read wire render, not writing the legacy field
+		t.Fatalf("want the legacy input followed by the queued one, got %+v", spec.Inputs) //nolint:staticcheck // same dual-read render
 	}
 }
 

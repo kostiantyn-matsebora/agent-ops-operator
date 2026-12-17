@@ -89,7 +89,7 @@ func TestTryDispatchClaimsAndDispatchesAQueuedInput(t *testing.T) {
 func TestTryDispatchReportsNothingToServeOnAnEmptyQueue(t *testing.T) {
 	s, _ := dispatchFixture(t, "")
 	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
-	if served || !(errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)) {
+	if served || !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 		t.Fatalf("an empty queue must answer context.DeadlineExceeded/Canceled, never served: served=%v err=%v", served, err)
 	}
 }

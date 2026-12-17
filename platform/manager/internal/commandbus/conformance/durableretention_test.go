@@ -20,7 +20,7 @@ func TestDurableQueueOfFailsOnAnInventoryWithNoDurableQueue(t *testing.T) {
 	inv := []commandbus.Declaration{
 		{Queue: "bounded", Kind: commandbus.KindDefault, Policy: commandbus.Policy{Attempts: 3}},
 	}
-	bare := isolatedRun(func(bt *testing.T) { durableQueueOf(bt, inv) })
+	bare := isolatedRun(func(t *testing.T) { t.Helper(); durableQueueOf(t, inv) })
 	if !bare.Failed() {
 		t.Fatal("want durableQueueOf to fail when no declaration is durable")
 	}
@@ -42,7 +42,7 @@ func (b wrongRetentionStateBus) GetTask(ctx context.Context, uid string) (comman
 func TestConversationInputOutlivesDeadLetterRetentionCatchesAWrongState(t *testing.T) {
 	inv := []commandbus.Declaration{leaseAndRetryDecl()}
 	open := brokenBacking(leaseAndRetryDecl(), func(b commandbus.Bus) commandbus.Bus { return wrongRetentionStateBus{b} })
-	bare := isolatedRun(func(bt *testing.T) { testConversationInputOutlivesDeadLetterRetention(bt, open, inv) })
+	bare := isolatedRun(func(t *testing.T) { t.Helper(); testConversationInputOutlivesDeadLetterRetention(t, open, inv) })
 	if !bare.Failed() {
 		t.Fatal("want the scenario to fail when GetTask reports Dead past the retention window")
 	}
@@ -51,7 +51,7 @@ func TestConversationInputOutlivesDeadLetterRetentionCatchesAWrongState(t *testi
 func TestConversationInputOutlivesDeadLetterRetentionCatchesAWrongClaim(t *testing.T) {
 	inv := []commandbus.Declaration{leaseAndRetryDecl()}
 	open := brokenBacking(leaseAndRetryDecl(), func(b commandbus.Bus) commandbus.Bus { return wrongClaimBus{b} })
-	bare := isolatedRun(func(bt *testing.T) { testConversationInputOutlivesDeadLetterRetention(bt, open, inv) })
+	bare := isolatedRun(func(t *testing.T) { t.Helper(); testConversationInputOutlivesDeadLetterRetention(t, open, inv) })
 	if !bare.Failed() {
 		t.Fatal("want the scenario to fail when Claim returns the wrong task past the retention window")
 	}
