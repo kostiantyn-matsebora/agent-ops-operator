@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -295,6 +297,101 @@ func TestOrdinaryReplyStillReachesTheAgent(t *testing.T) {
 	queued := queuedInputs(t, r.Bus, "conv-1")
 	if len(queued) != 1 || queued[0].Type != string(agentopsv1alpha1.InputReply) {
 		t.Fatalf("reply input: %+v", queued)
+	}
+}
+
+// routerPeekFailingBus fails every Peek — the call convinput.Pending makes
+// checking whether the conversation already has a queued-but-unclaimed
+// input (design conversation-inputs-on-convoy-queues) — forwarding
+// everything else to the real bus it wraps.
+type routerPeekFailingBus struct{ commandbus.Bus }
+
+var errRouterPeekBoom = errors.New("peek boom")
+
+func (routerPeekFailingBus) Peek(context.Context, commandbus.Queue, int) ([]commandbus.Task, error) {
+	return nil, errRouterPeekBoom
+}
+
+// TestAppendReplyInputPropagatesAPendingCheckFailure covers
+// appendReplyInput's own convinput.Pending error wrap: a bus outage
+// checking whether the agent is already busy must fail the reply, not be
+// read as idle.
+func TestAppendReplyInputPropagatesAPendingCheckFailure(t *testing.T) {
+	conv := boundConv("conv-1", "c1")
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"), conv)
+	r.Bus = routerPeekFailingBus{r.Bus}
+
+	err := handleReply(context.Background(), r, nsChannel("c1", "slack"), "thread-c1", "an ordinary reply")
+	if !errors.Is(err, errRouterPeekBoom) {
+		t.Fatalf("err = %v, want it wrapping the bus's own Peek failure", err)
+	}
+}
+
+// routerSubmitFailingBus fails every Submit, forwarding everything else.
+type routerSubmitFailingBus struct{ commandbus.Bus }
+
+var errRouterSubmitBoom = errors.New("submit boom")
+
+func (routerSubmitFailingBus) Submit(context.Context, commandbus.SubmitRequest) (commandbus.Task, error) {
+	return commandbus.Task{}, errRouterSubmitBoom
+}
+
+// TestCreateTaskConversationPropagatesASubmitFailure covers
+// CreateTaskConversation's own convinput.Submit error wrap, for the first
+// input it queues after the new conversation's name is allocated (design
+// conversation-inputs-on-convoy-queues): a bus outage there must fail the
+// whole call, leaving no conversation that can never be worked.
+func TestCreateTaskConversationPropagatesASubmitFailure(t *testing.T) {
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"))
+	r.Bus = routerSubmitFailingBus{r.Bus}
+
+	_, err := r.CreateTaskConversation(context.Background(), nsChannel("c1", "slack"), "do the thing", "pat", "",
+		nil, agentopsv1alpha1.AgentCapabilitySpec{})
+	if !errors.Is(err, errRouterSubmitBoom) {
+		t.Fatalf("err = %v, want it wrapping the Submit failure", err)
+	}
+}
+
+// TestAppendInputPropagatesASubmitFailure covers appendInput's own
+// convinput.Submit error wrap directly: a bus outage queuing a person's
+// reply must fail the whole call rather than silently drop the input.
+func TestAppendInputPropagatesASubmitFailure(t *testing.T) {
+	conv := boundConv("conv-1", "c1")
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"), conv)
+	ctx := context.Background()
+	rec, err := r.conversation(ctx, "conv-1")
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	r.Bus = routerSubmitFailingBus{r.Bus}
+
+	err = r.appendInput(ctx, rec, state.InputItem{ID: "in-1", Type: string(agentopsv1alpha1.InputReply)})
+	if !errors.Is(err, errRouterSubmitBoom) {
+		t.Fatalf("err = %v, want it wrapping the Submit failure", err)
+	}
+}
+
+// TestAppendInputPropagatesAResetBudgetFailure covers appendInput's own
+// state.Mutate error wrap, reached once the submit itself has already
+// succeeded: the input is queued but the record's own LastActivity/budget
+// touch fails and must be reported, not swallowed.
+func TestAppendInputPropagatesAResetBudgetFailure(t *testing.T) {
+	conv := boundConv("conv-1", "c1")
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"), conv)
+	ctx := context.Background()
+	rec, err := r.conversation(ctx, "conv-1")
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	r.Conversations = updateFailingConversations{r.Conversations}
+
+	err = r.appendInput(ctx, rec, state.InputItem{ID: "in-1", Type: string(agentopsv1alpha1.InputReply)})
+	if !errors.Is(err, errCoordAppendInputUpdateBoom) {
+		t.Fatalf("err = %v, want it wrapping the Update failure", err)
+	}
+	queued := queuedInputs(t, r.Bus, "conv-1")
+	if len(queued) != 1 {
+		t.Fatalf("queued = %+v, want the submit to have gone through before the budget reset failed", queued)
 	}
 }
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"testing"
@@ -12,9 +13,29 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
+
+// TestRuntimeSlotsPropagatesAPendingKeysFailure covers runtimeSlots' own
+// error-wrap reading the queue's own pending keys (convinput.PendingKeys,
+// design conversation-inputs-on-convoy-queues D5's one-Peek-for-everyone
+// replacement for the old per-conversation PendingInputs check): a
+// transient bus failure here must fail the whole /status computation, never
+// silently report every conversation idle.
+func TestRuntimeSlotsPropagatesAPendingKeysFailure(t *testing.T) {
+	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
+	s := &Server{
+		Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c,
+		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Bus:        failingPeekWorkBus{memory.Open()},
+	}
+
+	if _, _, err := s.runtimeSlots(context.Background()); !errors.Is(err, errWorkDoneQueueBoom) {
+		t.Fatalf("runtimeSlots = %v, want it wrapping the pending-keys failure", err)
+	}
+}
 
 // handleStatus counts capacity the SAME way admission does -- from the live
 // pod list, not from any status field -- so this pins that a pod without a

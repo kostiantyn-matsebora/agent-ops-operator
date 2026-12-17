@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
@@ -110,5 +111,70 @@ func TestReleaseInputBlobsFallsBackToTheHeadOnlyViewWithoutKeyLister(t *testing.
 	}
 	if !blobExists(t, blobs, "blob-2") {
 		t.Fatal("the blob stacked behind the unsettled head was released without a KeyLister — the fallback no longer matches its own doc comment")
+	}
+}
+
+// failingPeekAndListBus fails both Peek and ListKey, so convinput.All's own
+// read (through Waiting's fallback or KeyLister) always errors — standing
+// in for a bus outage while releasing a deleted conversation's blobs.
+type failingPeekAndListBus struct{ commandbus.Bus }
+
+var errReleaseInputBlobsBusBoom = errors.New("bus outage")
+
+func (failingPeekAndListBus) Peek(context.Context, commandbus.Queue, int) ([]commandbus.Task, error) {
+	return nil, errReleaseInputBlobsBusBoom
+}
+
+func (failingPeekAndListBus) ListKey(context.Context, commandbus.Queue, commandbus.Key) ([]commandbus.Task, error) {
+	return nil, errReleaseInputBlobsBusBoom
+}
+
+// TestReleaseInputBlobsPropagatesAQueueReadFailure: a bus outage while
+// reading what is still queued must stop the pass rather than be read as
+// "nothing waiting" — leaving those blobs un-released and then leaked once
+// Purge discards the key right after, in the same finalizer pass.
+func TestReleaseInputBlobsPropagatesAQueueReadFailure(t *testing.T) {
+	c := fakeClaimClient(t, claimTestConv("conv-1")).Build()
+	r := &ConversationReconciler{Blobs: kube.OpenBlobs(c, claimTestNS), Bus: failingPeekAndListBus{memory.Open()}}
+	conv := claimRec(t, claimStore(c), "conv-1")
+
+	err := r.releaseInputBlobs(context.Background(), conv)
+	if err == nil {
+		t.Fatal("want the queue read failure to propagate")
+	}
+	if !strings.Contains(err.Error(), "read queued inputs") {
+		t.Fatalf("err = %v, want it naming the queued-inputs read", err)
+	}
+}
+
+// failingDeleteBlobs fails every Delete, forwarding Put/Get to the real
+// state.Blobs it wraps.
+type failingDeleteBlobs struct{ state.Blobs }
+
+var errReleaseInputBlobsDeleteBoom = errors.New("delete boom")
+
+func (failingDeleteBlobs) Delete(context.Context, state.Key) error {
+	return errReleaseInputBlobsDeleteBoom
+}
+
+// TestReleaseInputBlobsPropagatesADeleteFailureOnAQueuedBlob covers the
+// queued-input loop's own Delete failure (as opposed to the legacy-record
+// loop just above it): a blob store outage must stop the pass, naming the
+// input and the conversation it belongs to.
+func TestReleaseInputBlobsPropagatesADeleteFailureOnAQueuedBlob(t *testing.T) {
+	c := fakeClaimClient(t, claimTestConv("conv-1")).Build()
+	bus := memory.Open()
+	if _, err := convinput.Submit(context.Background(), bus, "conv-1", "cmd-i1", state.InputItem{ID: "i1", PayloadRef: "blob-1"}); err != nil {
+		t.Fatalf("submit i1: %v", err)
+	}
+	r := &ConversationReconciler{Blobs: failingDeleteBlobs{kube.OpenBlobs(c, claimTestNS)}, Bus: bus}
+	conv := claimRec(t, claimStore(c), "conv-1")
+
+	err := r.releaseInputBlobs(context.Background(), conv)
+	if err == nil {
+		t.Fatal("want the blob delete failure to propagate")
+	}
+	if !strings.Contains(err.Error(), "release the queued blob") {
+		t.Fatalf("err = %v, want it naming the queued-blob release", err)
 	}
 }

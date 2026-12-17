@@ -13,6 +13,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
@@ -139,6 +141,41 @@ func TestConversationSpecWireCarriesWorkspaceOwnerIDAndRepoContext(t *testing.T)
 			t.Fatalf("RepoContext = %q, want empty", spec.RepoContext)
 		}
 	})
+}
+
+// TestConversationSpecWireLogsAndSkipsAQueueReadFailure covers
+// conversationSpecWire's own error branch reading the queue's own head
+// (convinput.Waiting): a transient bus failure must be logged and skipped,
+// never propagated — this wire render has no error return to carry it, and
+// the legacy Spec.Inputs dual read (task 4) is still a true answer on its
+// own.
+func TestConversationSpecWireLogsAndSkipsAQueueReadFailure(t *testing.T) {
+	rec := &state.ConversationRecord{Name: "conv-1", ProfileRef: "default"}
+	spec := conversationSpecWire(context.Background(), failingPeekWorkBus{memory.Open()}, rec)
+	if len(spec.Inputs) != 0 {
+		t.Fatalf("a failed queue read must render no queued inputs, got %+v", spec.Inputs)
+	}
+}
+
+// TestConversationSpecWireAppendsAQueuedInputAlongsideTheLegacyOnes covers
+// conversationSpecWire's own success path appending the queue's own head
+// (convinput.Waiting) to spec.Inputs — task 4's dual read, rendering a
+// freshly submitted input (never on the legacy record at all) on the same
+// wire shape a pre-migration record's own Spec.Inputs already used.
+func TestConversationSpecWireAppendsAQueuedInputAlongsideTheLegacyOnes(t *testing.T) {
+	bus := memory.Open()
+	if _, err := convinput.Submit(context.Background(), bus, "conv-1", "q1",
+		state.InputItem{ID: "q1", Type: state.InputTask, Payload: "queued"}); err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	rec := &state.ConversationRecord{
+		Name: "conv-1", ProfileRef: "default",
+		Inputs: []state.InputItem{{ID: "legacy-1", Type: state.InputTask, Payload: "legacy"}}, //nolint:staticcheck // the fixture deliberately seeds the legacy field this dual read also renders
+	}
+	spec := conversationSpecWire(context.Background(), bus, rec)
+	if len(spec.Inputs) != 2 || spec.Inputs[0].ID != "legacy-1" || spec.Inputs[1].ID != "q1" {
+		t.Fatalf("want the legacy input followed by the queued one, got %+v", spec.Inputs)
+	}
 }
 
 // A feed the backend ends on its own (a watch that errored on a stale resume

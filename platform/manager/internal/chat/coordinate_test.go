@@ -824,6 +824,86 @@ func TestAppendMemberResultTouchesTheParentsLastActivity(t *testing.T) {
 	}
 }
 
+// getFailingConversations fails every Get, forwarding everything else — a
+// read failure distinct from ErrNotFound (which appendInputIdempotent
+// treats as a no-op).
+type getFailingConversations struct {
+	state.Collection[state.ConversationRecord]
+}
+
+var errCoordAppendInputGetBoom = errors.New("get boom")
+
+func (getFailingConversations) Get(context.Context, state.Key) (state.ConversationRecord, state.Revision, error) {
+	return state.ConversationRecord{}, "", errCoordAppendInputGetBoom
+}
+
+// updateFailingConversations fails every Update with a non-ErrConflict
+// error, so state.Mutate returns at once instead of retrying.
+type updateFailingConversations struct {
+	state.Collection[state.ConversationRecord]
+}
+
+var errCoordAppendInputUpdateBoom = errors.New("update boom")
+
+func (updateFailingConversations) Update(context.Context, state.Key, state.Revision, state.ConversationRecord) (state.Revision, error) {
+	return "", errCoordAppendInputUpdateBoom
+}
+
+// submitFailingBus fails every Submit, forwarding everything else.
+type submitFailingBus struct{ commandbus.Bus }
+
+var errCoordAppendInputSubmitBoom = errors.New("submit boom")
+
+func (submitFailingBus) Submit(context.Context, commandbus.SubmitRequest) (commandbus.Task, error) {
+	return commandbus.Task{}, errCoordAppendInputSubmitBoom
+}
+
+// TestAppendInputIdempotentPropagatesAGetFailureOtherThanNotFound covers
+// appendInputIdempotent's own read-failure branch: a genuine read error
+// (distinct from ErrNotFound, a no-op) must stop the call, never be
+// swallowed as though the conversation did not exist.
+func TestAppendInputIdempotentPropagatesAGetFailureOtherThanNotFound(t *testing.T) {
+	parent := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
+	r.Conversations = getFailingConversations{r.Conversations}
+
+	err := r.appendInputIdempotent(context.Background(), "root-1", state.InputItem{ID: "i1"})
+	if !errors.Is(err, errCoordAppendInputGetBoom) {
+		t.Fatalf("err = %v, want it wrapping the Get failure", err)
+	}
+}
+
+// TestAppendInputIdempotentPropagatesASubmitFailure covers the bus Submit
+// error branch.
+func TestAppendInputIdempotentPropagatesASubmitFailure(t *testing.T) {
+	parent := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
+	r.Bus = submitFailingBus{r.Bus}
+
+	err := r.appendInputIdempotent(context.Background(), "root-1", state.InputItem{ID: "i1"})
+	if !errors.Is(err, errCoordAppendInputSubmitBoom) {
+		t.Fatalf("err = %v, want it wrapping the Submit failure", err)
+	}
+}
+
+// TestAppendInputIdempotentPropagatesATouchActivityFailure covers the
+// state.Mutate (LastActivity touch) error branch, AFTER a successful
+// submit — the submit is not retried or undone, exactly as the design's
+// own idempotent-by-commandID submit makes a later resubmit safe.
+func TestAppendInputIdempotentPropagatesATouchActivityFailure(t *testing.T) {
+	parent := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
+	r.Conversations = updateFailingConversations{r.Conversations}
+
+	err := r.appendInputIdempotent(context.Background(), "root-1", state.InputItem{ID: "i1"})
+	if !errors.Is(err, errCoordAppendInputUpdateBoom) {
+		t.Fatalf("err = %v, want it wrapping the touch-activity failure", err)
+	}
+	if n := len(queuedInputs(t, r.Bus, "root-1")); n != 1 {
+		t.Fatalf("the submit itself must still have gone through, got %d queued inputs", n)
+	}
+}
+
 func TestInvokeMemberFailsWhenTheCallersOwnCoordinatorIsMissing(t *testing.T) {
 	caller := coordinatorRoot("root-1", "co-missing")
 	r, _ := coordFixture(t, caller) // no Coordinator object exists for "co-missing"
@@ -1678,6 +1758,79 @@ func TestInvokeMemberDoesNotCountAnIdleMemberAgainstTheParallelCap(t *testing.T)
 	}
 	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second"); err != nil {
 		t.Fatalf("a member that has reported is not working, got %v", err)
+	}
+}
+
+// coordParallelismPeekFailingBus fails every Peek — the call
+// convinput.Pending makes checking whether a member has a queued-but-
+// unclaimed input (design conversation-inputs-on-convoy-queues) — forwarding
+// everything else to the real bus it wraps.
+type coordParallelismPeekFailingBus struct{ commandbus.Bus }
+
+var errCoordParallelismPeekBoom = errors.New("peek boom")
+
+func (coordParallelismPeekFailingBus) Peek(context.Context, commandbus.Queue, int) ([]commandbus.Task, error) {
+	return nil, errCoordParallelismPeekBoom
+}
+
+// TestInvokeMemberPropagatesAQueueCheckFailureRetaskingAWorkingMember covers
+// refuseSpentParallelism's own target-is-known branch (re-tasking an
+// already-invoked entry): a bus outage checking whether that member has a
+// queued-but-unclaimed input must fail the invoke, not be read as idle.
+func TestInvokeMemberPropagatesAQueueCheckFailureRetaskingAWorkingMember(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 1}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatalf("the first invoke must succeed: %v", err)
+	}
+	r.Bus = coordParallelismPeekFailingBus{r.Bus}
+
+	_, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "retask")
+	if !errors.Is(err, errCoordParallelismPeekBoom) {
+		t.Fatalf("err = %v, want it wrapping the bus's own Peek failure", err)
+	}
+}
+
+// TestInvokeMemberPropagatesAQueueCheckFailureWalkingTheCallersOtherMembers
+// covers refuseSpentParallelism's OTHER branch: invoking a fresh entry with
+// no reusable member of its own still has to walk every OTHER member of the
+// caller to count how many are working, and a bus outage there must fail
+// the invoke too.
+func TestInvokeMemberPropagatesAQueueCheckFailureWalkingTheCallersOtherMembers(t *testing.T) {
+	co, extra := twoEntryCoordinator()
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxParallelMembers: 2}
+	r, _ := coordFixture(t, append([]client.Object{co, caller}, extra...)...)
+	ctx := context.Background()
+
+	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "worker", "first"); err != nil {
+		t.Fatalf("the first invoke must succeed: %v", err)
+	}
+	r.Bus = coordParallelismPeekFailingBus{r.Bus}
+
+	_, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second")
+	if !errors.Is(err, errCoordParallelismPeekBoom) {
+		t.Fatalf("err = %v, want it wrapping the bus's own Peek failure", err)
+	}
+}
+
+// TestMemberIsWorkingTreatsAnInflightRecordAsWorking covers memberIsWorking's
+// own dispatch.NeedsWorker branch directly: a member with a run inflight is
+// working whether or not the bus is ever consulted.
+func TestMemberIsWorkingTreatsAnInflightRecordAsWorking(t *testing.T) {
+	r := &Router{}
+	m := &state.ConversationRecord{Name: "member-1", Inflight: &state.InflightRun{RunID: "run-1"}}
+
+	working, err := r.memberIsWorking(context.Background(), m)
+	if err != nil {
+		t.Fatalf("memberIsWorking: %v", err)
+	}
+	if !working {
+		t.Fatal("a member with a run inflight must count as working")
 	}
 }
 

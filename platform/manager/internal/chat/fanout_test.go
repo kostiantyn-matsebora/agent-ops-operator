@@ -8,6 +8,8 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -162,5 +164,57 @@ func TestFanOutThreadWithNothingBoundDeliversNothing(t *testing.T) {
 	}
 	if owed := FanOutThread(ctx, env, nil, rec, nil); len(owed) != 0 {
 		t.Fatalf("a nil queue must deliver nothing, owed = %v", owed)
+	}
+}
+
+// TestInflightInputEntryFoldsADecodeFailureIntoNotFound covers
+// inflightInputEntry's own Decode error branch: a claimed task whose
+// payload is not this queue's wire shape (corruption, or a version
+// mismatch) must read as "no entry", never panic or propagate.
+func TestInflightInputEntryFoldsADecodeFailureIntoNotFound(t *testing.T) {
+	bus := testBus()
+	task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+		Queue: convinput.Queue, CommandID: "cmd-1", Key: "conv-1", Payload: []byte("not json"),
+	})
+	if err != nil {
+		t.Fatalf("seed a malformed task: %v", err)
+	}
+	env := Env{Bus: bus}
+	conv := &state.ConversationRecord{Name: "conv-1", Inflight: &state.InflightRun{TaskUID: task.UID}}
+
+	_, ok := inflightInputEntry(context.Background(), env, conv, map[string]bool{})
+	if ok {
+		t.Fatal("a malformed payload must never be offered as an entry")
+	}
+}
+
+// TestInflightInputEntrySkipsWithNoOriginOrAlreadySeen covers
+// inflightInputEntry's own origin/seen guard, both ways it can be true.
+func TestInflightInputEntrySkipsWithNoOriginOrAlreadySeen(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		item      state.InputItem
+		seenInput map[string]bool
+	}{
+		{"no origin", state.InputItem{ID: "i1", Payload: "p"}, map[string]bool{}},
+		{"already seen", state.InputItem{ID: "i1", Payload: "p", Origin: &state.InputOrigin{Kind: state.OriginManager, Name: "m"}}, map[string]bool{"i1": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bus := testBus()
+			task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+				Queue: convinput.Queue, CommandID: commandbus.CommandID("cmd-" + tc.name), Key: "conv-1",
+				Payload: convinput.Payload{Item: tc.item}.Encode(),
+			})
+			if err != nil {
+				t.Fatalf("seed the task: %v", err)
+			}
+			env := Env{Bus: bus}
+			conv := &state.ConversationRecord{Name: "conv-1", Inflight: &state.InflightRun{TaskUID: task.UID}}
+
+			_, ok := inflightInputEntry(context.Background(), env, conv, tc.seenInput)
+			if ok {
+				t.Fatal("want no entry offered")
+			}
+		})
 	}
 }

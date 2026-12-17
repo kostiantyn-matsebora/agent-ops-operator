@@ -2,6 +2,7 @@ package entrylog
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -335,6 +336,51 @@ func TestPlanSubmitRefusesWhatTheContractRefuses(t *testing.T) {
 	}
 	if _, err := l.PlanSubmit(commandbus.SubmitRequest{Queue: "nope", CommandID: "c", Key: "k"}, t0); !errors.Is(err, commandbus.ErrUnknownQueue) {
 		t.Errorf("unknown queue: %v, want ErrUnknownQueue", err)
+	}
+}
+
+// TestPlanClaimKeyRespectsThePerInvocationInFlightCap covers PlanClaimKey's
+// own cap accounting (design conversation-inputs-on-convoy-queues, D3): a
+// key-scoped claim must count every OTHER key's running task of the same
+// InvocationID toward "conv"'s declared cap of 5 (DefaultInventory), and
+// refuse once it is reached — exactly as the un-scoped PlanClaim already
+// does, now duplicated for the key-scoped path.
+func TestPlanClaimKeyRespectsThePerInvocationInFlightCap(t *testing.T) {
+	h := newHarness(t)
+	const invocation = "invocation-cap"
+	const invCap = 5 // "conv"'s own InFlightCapPerInvocation (DefaultInventory)
+
+	for i := 0; i < invCap; i++ {
+		key := commandbus.Key(fmt.Sprintf("key-%d", i))
+		sub, err := h.log.PlanSubmit(commandbus.SubmitRequest{
+			Queue: "conv", CommandID: commandbus.CommandID(fmt.Sprintf("cmd-%d", i)), Key: key, InvocationID: invocation,
+		}, h.now)
+		if err != nil {
+			t.Fatalf("PlanSubmit %d: %v", i, err)
+		}
+		h.apply(sub.Append)
+
+		claim, ok := h.log.PlanClaimKey("conv", key, "holder", h.now, 5*time.Minute)
+		if !ok {
+			t.Fatalf("PlanClaimKey %d: want it to succeed under the cap", i)
+		}
+		h.apply(claim.Append)
+	}
+
+	// One more key, same invocation, still queued: every slot of the cap is
+	// already running under OTHER keys, so this key's own claim must be
+	// refused even though its own task has never been claimed before.
+	overKey := commandbus.Key("key-over-cap")
+	sub, err := h.log.PlanSubmit(commandbus.SubmitRequest{
+		Queue: "conv", CommandID: "cmd-over-cap", Key: overKey, InvocationID: invocation,
+	}, h.now)
+	if err != nil {
+		t.Fatalf("PlanSubmit over-cap: %v", err)
+	}
+	h.apply(sub.Append)
+
+	if _, ok := h.log.PlanClaimKey("conv", overKey, "holder", h.now, 5*time.Minute); ok {
+		t.Fatal("want PlanClaimKey to refuse a key whose invocation is already at its in-flight cap")
 	}
 }
 

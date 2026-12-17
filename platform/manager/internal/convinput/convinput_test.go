@@ -1,0 +1,170 @@
+package convinput
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+)
+
+// errConvinputBoom is the deliberate failure every fake Bus wrapper below
+// reports, standing in for a bus outage.
+var errConvinputBoom = errors.New("boom")
+
+// peekFailingBus fails every Peek, forwarding everything else to the real
+// bus it wraps.
+type peekFailingBus struct{ commandbus.Bus }
+
+func (peekFailingBus) Peek(context.Context, commandbus.Queue, int) ([]commandbus.Task, error) {
+	return nil, errConvinputBoom
+}
+
+// listKeyFailingBus fails every ListKey, forwarding everything else.
+type listKeyFailingBus struct{ commandbus.Bus }
+
+func (listKeyFailingBus) ListKey(context.Context, commandbus.Queue, commandbus.Key) ([]commandbus.Task, error) {
+	return nil, errConvinputBoom
+}
+
+// TestDecodeRejectsMalformedJSON covers Decode's own error path: the wire
+// format is opaque JSON, and a corrupt payload must be reported, never
+// panic or silently decode to a zero value.
+func TestDecodeRejectsMalformedJSON(t *testing.T) {
+	if _, err := Decode([]byte("not json")); err == nil {
+		t.Fatal("want an error decoding malformed JSON")
+	}
+}
+
+// TestEncodeDecodeRoundTrips pins Encode/Decode as inverses for a normal
+// payload.
+func TestEncodeDecodeRoundTrips(t *testing.T) {
+	p := Payload{Item: state.InputItem{ID: "i1", Type: state.InputTask, Payload: "hi"}}
+	got, err := Decode(p.Encode())
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if got.Item.ID != "i1" || got.Item.Payload != "hi" {
+		t.Fatalf("got %+v, want the original item back", got.Item)
+	}
+}
+
+// TestSubmitRefusesANilBus covers Submit's own "no command bus configured"
+// guard — a caller wired with no bus (a test fixture, or a misconfigured
+// install) must get a named error, not a nil-pointer panic.
+func TestSubmitRefusesANilBus(t *testing.T) {
+	_, err := Submit(context.Background(), nil, "conv-1", "cmd-1", state.InputItem{ID: "i1"})
+	if err == nil {
+		t.Fatal("want an error submitting with no bus configured")
+	}
+}
+
+// TestSubmitRequiresConversationAndCommandID covers Submit's own validation
+// of its two required keys.
+func TestSubmitRequiresConversationAndCommandID(t *testing.T) {
+	for _, tc := range []struct {
+		name, conversation, commandID string
+	}{
+		{"empty conversation", "", "cmd-1"},
+		{"empty commandID", "conv-1", ""},
+		{"both empty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Submit(context.Background(), memory.Open(), tc.conversation, tc.commandID, state.InputItem{ID: "i1"})
+			if err == nil {
+				t.Fatal("want an error when conversation or commandID is empty")
+			}
+		})
+	}
+}
+
+// TestWaitingPropagatesAPeekFailure covers Waiting's own error wrap — a bus
+// outage reading the queue must be reported, not read as "nothing waiting".
+func TestWaitingPropagatesAPeekFailure(t *testing.T) {
+	_, err := Waiting(context.Background(), peekFailingBus{memory.Open()}, "conv-1")
+	if !errors.Is(err, errConvinputBoom) {
+		t.Fatalf("err = %v, want it wrapping the Peek failure", err)
+	}
+}
+
+// TestAllWithANilBusAnswersNoneNotAnError covers All's own nil-bus guard,
+// same convention Waiting documents for a test wiring none.
+func TestAllWithANilBusAnswersNoneNotAnError(t *testing.T) {
+	got, err := All(context.Background(), nil, "conv-1")
+	if err != nil {
+		t.Fatalf("want no error with a nil bus, got %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("want none, got %v", got)
+	}
+}
+
+// TestAllPropagatesAListKeyFailure covers All's own KeyLister error wrap —
+// distinct from falling back to Waiting, since listKeyFailingBus DOES
+// implement commandbus.KeyLister, just one that fails.
+func TestAllPropagatesAListKeyFailure(t *testing.T) {
+	_, err := All(context.Background(), listKeyFailingBus{memory.Open()}, "conv-1")
+	if !errors.Is(err, errConvinputBoom) {
+		t.Fatalf("err = %v, want it wrapping the ListKey failure", err)
+	}
+}
+
+// TestAllPropagatesADecodeFailureFromAMalformedTask covers decodeItems' own
+// error path, reached through All's KeyLister branch: a task whose payload
+// is not valid JSON (corruption, or a producer on an incompatible wire
+// version) must be reported, not silently skipped.
+func TestAllPropagatesADecodeFailureFromAMalformedTask(t *testing.T) {
+	bus := memory.Open()
+	if _, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+		Queue: Queue, CommandID: "cmd-1", Key: "conv-1", Payload: []byte("not json"),
+	}); err != nil {
+		t.Fatalf("seed a malformed task: %v", err)
+	}
+	if _, err := All(context.Background(), bus, "conv-1"); err == nil {
+		t.Fatal("want the malformed payload's decode failure to propagate")
+	}
+}
+
+// TestPendingKeysWithANilBusAnswersAnEmptyNonNilMap covers PendingKeys' own
+// nil-bus guard.
+func TestPendingKeysWithANilBusAnswersAnEmptyNonNilMap(t *testing.T) {
+	got, err := PendingKeys(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("want no error with a nil bus, got %v", err)
+	}
+	if got == nil || len(got) != 0 {
+		t.Fatalf("want an empty, non-nil map, got %v", got)
+	}
+}
+
+// TestPendingKeysPropagatesAPeekFailure covers PendingKeys' own error wrap.
+func TestPendingKeysPropagatesAPeekFailure(t *testing.T) {
+	_, err := PendingKeys(context.Background(), peekFailingBus{memory.Open()})
+	if !errors.Is(err, errConvinputBoom) {
+		t.Fatalf("err = %v, want it wrapping the Peek failure", err)
+	}
+}
+
+// TestPendingKeysCollectsEveryDistinctKeyOffered covers the loop building
+// the key set from more than one conversation's own head-of-queue input,
+// each counted once.
+func TestPendingKeysCollectsEveryDistinctKeyOffered(t *testing.T) {
+	bus := memory.Open()
+	ctx := context.Background()
+	if _, err := Submit(ctx, bus, "conv-a", "cmd-a", state.InputItem{ID: "i1"}); err != nil {
+		t.Fatalf("submit conv-a: %v", err)
+	}
+	if _, err := Submit(ctx, bus, "conv-b", "cmd-b", state.InputItem{ID: "i2"}); err != nil {
+		t.Fatalf("submit conv-b: %v", err)
+	}
+
+	got, err := PendingKeys(ctx, bus)
+	if err != nil {
+		t.Fatalf("PendingKeys: %v", err)
+	}
+	if !got["conv-a"] || !got["conv-b"] || len(got) != 2 {
+		t.Fatalf("got %v, want exactly conv-a and conv-b", got)
+	}
+}

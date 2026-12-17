@@ -125,4 +125,22 @@ func TestRemoveWithAStaleRevisionKeepsARecreatedEntry(t *testing.T) {
 	}
 }
 
+// TestFindPropagatesAReadFailureOtherThanKeyNotFound covers Find's own
+// error branch, distinct from "no registry entry" (ErrKeyNotFound, a
+// legitimate not-created-yet key): a genuine read failure must be
+// reported, never folded into "not found".
+func TestFindPropagatesAReadFailureOtherThanKeyNotFound(t *testing.T) {
+	c, ctx := newTestController(t)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+
+	_, found, err := c.Find(canceled, "conv", "k")
+	if err == nil {
+		t.Fatal("want Find to propagate a read failure on an already-canceled context")
+	}
+	if found {
+		t.Fatal("want found=false alongside the propagated error")
+	}
+}
+
 var _ = commandbus.KindDefault

@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -658,5 +659,56 @@ func TestAConversationWithNoContextYetStartsFresh(t *testing.T) {
 		if u.RuntimeContextID != "" || u.ResumeSessionID != "" {
 			t.Fatalf("%s: a conversation with no context yet must start fresh: %+v", typ, u)
 		}
+	}
+}
+
+// TestNextForItemRefusesAnUnknownInputType covers nextForItem's own closed
+// switch default: a type none of the three template branches claims must
+// fail the call instead of silently falling through to one of them.
+func TestNextForItemRefusesAnUnknownInputType(t *testing.T) {
+	c := conv()
+	ic := ItemContext{Conv: c, Profile: profile(), Tools: Tooling{AllowedTools: "Read", Mode: agentopsv1alpha1.ToolsModeMerge}}
+	item := state.InputItem{ID: "i1", Type: "no-such-type", Payload: "x"}
+
+	_, err := NextForItem(ic, inlineResolver, now, item)
+	if err == nil {
+		t.Fatal("want an error for an unknown input type, got nil")
+	}
+	if !strings.Contains(err.Error(), "unknown input type") {
+		t.Fatalf("err = %v, want it naming the unknown input type", err)
+	}
+}
+
+var errDispatchResolveBoom = errors.New("resolve boom")
+
+func failingResolver(state.InputItem) (string, error) { return "", errDispatchResolveBoom }
+
+// TestNextForItemPropagatesAResolverFailure covers each of the three
+// template branches' own payload-resolution error wrap (nextForTaskOrJob,
+// nextForAlert, nextForReplyOrRecurrence): a PayloadResolver failure (e.g.
+// a PayloadRef blob the bus can no longer read) must fail the unit, never
+// render a template around an empty payload.
+func TestNextForItemPropagatesAResolverFailure(t *testing.T) {
+	cases := []struct {
+		name string
+		typ  string
+	}{
+		{"task", state.InputTask},
+		{"job", state.InputJob},
+		{"alert", state.InputAlert},
+		{"reply", state.InputReply},
+		{"recurrence", state.InputRecurrence},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := conv()
+			ic := ItemContext{Conv: c, Profile: profile(), Tools: Tooling{AllowedTools: "Read", Mode: agentopsv1alpha1.ToolsModeMerge}}
+			item := state.InputItem{ID: "i1", Type: tc.typ, Payload: "x"}
+
+			_, err := NextForItem(ic, failingResolver, now, item)
+			if !errors.Is(err, errDispatchResolveBoom) {
+				t.Fatalf("%s: err = %v, want it wrapping the resolver failure", tc.name, err)
+			}
+		})
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
@@ -206,5 +207,115 @@ func TestLegacySweeperDefaultInterval(t *testing.T) {
 	s := &LegacyInputSweeper{}
 	if s.Interval != 0 {
 		t.Fatalf("zero value must be the default sentinel, got %v", s.Interval)
+	}
+}
+
+// TestLegacySweepPropagatesAListFailure: a transient read error listing
+// conversations must stop the pass with an error, never be read as "nothing
+// to sweep" — reusing orphansweep_test.go's own unreadableConversations
+// fake, same pattern this package already uses for a store that is not
+// ready yet.
+func TestLegacySweepPropagatesAListFailure(t *testing.T) {
+	c := fakeClaimClient(t, claimTestConv("conv-1")).Build()
+	s := &LegacyInputSweeper{Conversations: unreadableConversations{claimStore(c)}, Bus: memory.Open()}
+
+	if _, err := s.Sweep(context.Background()); !errors.Is(err, errOrphanSweepUnreadable) {
+		t.Fatalf("Sweep = %v, want it wrapping the list failure", err)
+	}
+}
+
+// errLegacySweepClearBoom is the deliberate failure updateFailingLegacyConversations
+// reports from Update, standing in for a store outage that strikes AFTER
+// the legacy inputs already reached the bus.
+var errLegacySweepClearBoom = errors.New("clear boom")
+
+// updateFailingLegacyConversations is a Conversations store whose Update
+// always fails, every other call forwarded to the real store it wraps — so
+// Get (which state.Mutate itself relies on to re-read before writing) still
+// works, only the write back fails.
+type updateFailingLegacyConversations struct {
+	state.Collection[state.ConversationRecord]
+}
+
+func (updateFailingLegacyConversations) Update(context.Context, state.Key, state.Revision, state.ConversationRecord) (state.Revision, error) {
+	return "", errLegacySweepClearBoom
+}
+
+// TestLegacySweepPropagatesAClearFailureButLeavesTheSubmitDone proves
+// sweepOne's own error-wrap when clearing the legacy record fails after its
+// submit already succeeded: the input has already reached the queue by
+// then, so the failure must be reported (and the conversation left for the
+// next tick, per Sweep's own log-and-skip contract — see
+// TestLegacySweepLeavesTheRecordUntouchedOnASubmitFailure for the SUBMIT
+// side of that same contract), never swallowed.
+func TestLegacySweepPropagatesAClearFailureButLeavesTheSubmitDone(t *testing.T) {
+	conv := legacyConv("conv-1", agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "first"})
+	c := fakeClaimClient(t, conv).Build()
+	bus := memory.Open()
+	s := &LegacyInputSweeper{
+		Conversations: updateFailingLegacyConversations{claimStore(c)},
+		Bus:           bus,
+	}
+
+	if _, err := s.sweepOne(context.Background(), &state.ConversationRecord{
+		Name:   "conv-1",
+		Inputs: []state.InputItem{{ID: "i1", Type: state.InputTask, Payload: "first"}}, //nolint:staticcheck // the fixture deliberately seeds the legacy field this sweeper migrates
+	}); !errors.Is(err, errLegacySweepClearBoom) {
+		t.Fatalf("sweepOne = %v, want it wrapping the clear failure", err)
+	}
+
+	// The submit must have gone through before the clear ever ran.
+	got := queuedInputs(t, bus, "conv-1")
+	if len(got) != 1 || got[0].ID != "i1" {
+		t.Fatalf("i1 never reached the queue despite the clear failure: %+v", got)
+	}
+
+	// Sweep itself must log-and-skip this conversation rather than fail the
+	// whole pass, same contract the submit-failure case proves.
+	n, err := s.Sweep(context.Background())
+	if err != nil {
+		t.Fatalf("Sweep must log and skip, not fail the whole pass: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("moved %d inputs, want 0 (the only conversation's clear failed)", n)
+	}
+}
+
+// TestLegacySweeperStartRunsOnATimerAndStopsWithItsContext is task 4.1's
+// own Start test: the sweeper must actually run Sweep on its own ticker —
+// never only when called directly — and must stop cleanly once ctx ends,
+// the same Runnable contract OrphanSweeper's own Start honours.
+func TestLegacySweeperStartRunsOnATimerAndStopsWithItsContext(t *testing.T) {
+	conv := legacyConv("conv-1", agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "first"})
+	c := fakeClaimClient(t, conv).Build()
+	bus := memory.Open()
+	s := &LegacyInputSweeper{Conversations: claimStore(c), Bus: bus, Interval: time.Millisecond}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Start(ctx) }()
+
+	// Wait on the CONDITION the ticker is driving toward — the legacy input
+	// reaching the queue — rather than a fixed sleep, with a deadline so a
+	// stuck ticker fails the test instead of hanging it.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if got := queuedInputs(t, bus, "conv-1"); len(got) == 1 && got[0].ID == "i1" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Start never moved the legacy input onto the queue")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Start returned %v, want nil once its context ends", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not stop within 5s of its context ending")
 	}
 }

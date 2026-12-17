@@ -2,6 +2,7 @@ package signalroute
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -9,6 +10,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -138,5 +140,65 @@ func TestAppendInputDedupsOnThePayloadBlobKey(t *testing.T) {
 	}
 	if len(queued) != 1 {
 		t.Fatalf("the same signal delivered twice must leave exactly one queued input, got %d: %+v", len(queued), queued)
+	}
+}
+
+// signalRouteSubmitFailingBus fails every Submit, forwarding everything
+// else to the bus it wraps.
+type signalRouteSubmitFailingBus struct{ commandbus.Bus }
+
+var errSignalRouteSubmitBoom = errors.New("submit boom")
+
+func (signalRouteSubmitFailingBus) Submit(context.Context, commandbus.SubmitRequest) (commandbus.Task, error) {
+	return commandbus.Task{}, errSignalRouteSubmitBoom
+}
+
+// signalRouteUpdateFailingConversations fails every Update with a
+// non-conflict error, so state.Mutate returns at once instead of retrying.
+type signalRouteUpdateFailingConversations struct {
+	state.Collection[state.ConversationRecord]
+}
+
+var errSignalRouteUpdateBoom = errors.New("update boom")
+
+func (signalRouteUpdateFailingConversations) Update(context.Context, state.Key, state.Revision, state.ConversationRecord) (state.Revision, error) {
+	return "", errSignalRouteUpdateBoom
+}
+
+// TestAppendInputPropagatesASubmitFailure covers appendInput's own
+// convinput.Submit error wrap: a bus outage queuing a signal-originated
+// input must fail the whole call, never be swallowed.
+func TestAppendInputPropagatesASubmitFailure(t *testing.T) {
+	ctx := context.Background()
+	deps, claimant, conv := appendInputFixture(t)
+	deps.Bus = signalRouteSubmitFailingBus{deps.Bus}
+	sig := &state.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "disk full", SourceRef: "src-a"}
+
+	err := appendInput(ctx, deps, claimant, &conv, sig, state.InputJob)
+	if !errors.Is(err, errSignalRouteSubmitBoom) {
+		t.Fatalf("err = %v, want it wrapping the Submit failure", err)
+	}
+}
+
+// TestAppendInputPropagatesAResetBudgetFailure covers appendInput's own
+// state.Mutate error wrap, reached after a successful submit: the input is
+// already queued, but the record's own LastActivity/budget touch fails and
+// must be reported.
+func TestAppendInputPropagatesAResetBudgetFailure(t *testing.T) {
+	ctx := context.Background()
+	deps, claimant, conv := appendInputFixture(t)
+	deps.Conversations = signalRouteUpdateFailingConversations{deps.Conversations}
+	sig := &state.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "disk full", SourceRef: "src-a"}
+
+	err := appendInput(ctx, deps, claimant, &conv, sig, state.InputJob)
+	if !errors.Is(err, errSignalRouteUpdateBoom) {
+		t.Fatalf("err = %v, want it wrapping the Update failure", err)
+	}
+	queued, waitErr := convinput.Waiting(ctx, deps.Bus, "root")
+	if waitErr != nil {
+		t.Fatal(waitErr)
+	}
+	if len(queued) != 1 {
+		t.Fatalf("queued = %+v, want the submit to have gone through before the budget reset failed", queued)
 	}
 }
