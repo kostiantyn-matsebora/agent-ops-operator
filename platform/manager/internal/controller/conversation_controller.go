@@ -723,7 +723,7 @@ func lastActivity(conv *state.ConversationRecord, runs []state.Run) time.Time {
 	// ProcessedInputIDs bound approximated.
 	for i := range runs {
 		for j := range runs[i].Inputs {
-			if t := runs[i].Inputs[j].ReceivedAt; t != nil {
+			if t := runs[i].Inputs[j].ReceivedAt; t != nil { //nolint:gosec // G602 false positive: j ranges over this same slice, always in bounds
 				note(*t)
 			}
 		}
