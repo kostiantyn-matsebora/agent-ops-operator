@@ -194,7 +194,11 @@ The `ProcessedInputIDs` list was bounded to 50 and could forget. The command id 
 
 ### D10. Large payloads
 
-A message carries the input's `PayloadRef` and not the body. The blob is deleted after the settle, as it is today after pruning. `releaseInputBlobs` already deletes the blobs of a deleted conversation's queued inputs. It reads the queue through `Peek` instead of the record.
+A message carries the input's `PayloadRef` and not the body. The blob is deleted after the settle, as it is today after pruning. `releaseInputBlobs` already deletes the blobs of a deleted conversation's queued inputs, reading the queue instead of the record.
+
+It reads through `convinput.All`, not `Waiting`. `All` uses `commandbus.KeyLister` when the bus implements it, which both shipped backends do.
+
+A blob stacked behind an unsettled head is then seen and released before `Purge` discards the whole key in the same pass. See Open Questions below for how this was found.
 
 ### D11. Migration: dual read for one release
 
@@ -247,3 +251,25 @@ During N's rollout an old replica still appends to the record. The sweep runs on
     own write. This is additional confirmation for Option A, not a reason to
     revisit it.
 - The exact family name. `in.conversation` is a working name until the inventory is changed.
+- ~~`Peek` shows at most ONE waiting input per conversation, never the full
+  list.~~ **Partially resolved.** `Bus.Peek`'s own contract offers a task
+  only when "no earlier task of its key is unsettled," so a second input
+  queued behind an unsettled first one is never offered — by the bus's own
+  design (#532), not by anything this change built. `internal/convinput`'s
+  `Waiting`/`Pending`/`PendingKeys` inherit the same ceiling and say so in
+  their own doc comments. `Pending`'s boolean stays correct either way — the
+  head alone answers "is anything waiting."
+  - **The correctness-critical half is closed.** `releaseInputBlobs` could
+    not see a blob stacked behind an unsettled head, yet `Purge` discarded
+    it along with everything else in the same finalizer pass — a permanent
+    leak, not a cosmetic gap (found reviewing task 3/4, fixed in task 6's
+    commit). Closed by a new optional `commandbus.KeyLister` interface,
+    following `KeyClaimer`'s own precedent, implemented by both shipped
+    backends over the key-scoped walk each one's `Purge` already performed
+    internally. `convinput.All` uses it when the bus offers it, falling
+    back to `Waiting`'s head-only view otherwise.
+  - **The read-only half stays open.** `GET /state/conversations`'
+    `spec.inputs[]`, and any console queue view built on it, still
+    under-counts a conversation with two or more inputs stacked behind an
+    unsettled one — only the head renders. `KeyLister` could close this
+    too, but no caller does yet. Left for a console follow-up.

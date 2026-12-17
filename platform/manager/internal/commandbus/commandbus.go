@@ -202,3 +202,17 @@ type Renewer interface {
 type KeyClaimer interface {
 	ClaimKey(ctx context.Context, queue Queue, key Key, consumerID string) (Task, error)
 }
+
+// KeyLister is implemented by a Bus that can list every still-live task of
+// one key on a queue, in line order — the same set Purge is about to
+// discard. Peek's own contract offers at most one task per key (no earlier
+// task of its key unsettled), so a caller that must act on everything a key
+// holds before it is gone — releaseInputBlobs releasing a queued input's
+// out-of-line payload ahead of a conversation's delete (design
+// conversation-inputs-on-convoy-queues, D10) — cannot rely on Peek/Waiting
+// for that. A backend with no narrower listing to offer need not implement
+// it; a caller checks before assuming Peek's head-only view is the whole of
+// a key, the same way KeyClaimer is checked.
+type KeyLister interface {
+	ListKey(ctx context.Context, queue Queue, key Key) ([]Task, error)
+}

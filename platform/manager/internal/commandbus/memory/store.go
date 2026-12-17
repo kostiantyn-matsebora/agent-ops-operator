@@ -156,6 +156,14 @@ func (s *store) claimKey(ctx context.Context, queue commandbus.Queue, key comman
 // append at a time: each purge must see the previous one leave the key
 // before the next is planned, so this never blocks — it only ever loops
 // until the key is empty.
+// listKey lists every still-live task of key on queue, in line order — the
+// same set purgeKey is about to discard (commandbus.KeyLister).
+func (s *store) listKey(queue commandbus.Queue, key commandbus.Key) []commandbus.Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.log.KeyTasks(queue, key, s.now())
+}
+
 func (s *store) purgeKey(queue commandbus.Queue, key commandbus.Key) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

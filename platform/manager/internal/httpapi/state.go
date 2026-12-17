@@ -133,7 +133,9 @@ func conversationSpecWire(ctx context.Context, bus commandbus.Bus, r *state.Conv
 	// own dual read). convinput.Waiting sees at most the HEAD of this
 	// conversation's own key — a second input already queued behind an
 	// unsettled first one is invisible to Peek until that one settles (its
-	// own doc comment; a reported gap, not solved here).
+	// own doc comment; a reported gap, not solved here — convinput.All
+	// closes the same gap for releaseInputBlobs, which cannot accept it,
+	// but no caller here needs that yet).
 	waiting, err := convinput.Waiting(ctx, bus, r.Name)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "reading queued inputs for /state/conversations", "conversation", r.Name)

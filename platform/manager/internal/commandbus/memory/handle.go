@@ -58,3 +58,7 @@ func (h *handle) Purge(_ context.Context, queue commandbus.Queue, key commandbus
 func (h *handle) ClaimKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key, consumerID string) (commandbus.Task, error) {
 	return h.s.claimKey(ctx, queue, key, consumerID)
 }
+
+func (h *handle) ListKey(_ context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
+	return h.s.listKey(queue, key), nil
+}

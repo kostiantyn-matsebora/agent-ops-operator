@@ -1131,7 +1131,7 @@ func (r *ConversationReconciler) failInflightClaim(ctx context.Context, inf *sta
 }
 
 // releaseInputBlobs deletes the out-of-line body of every input still queued
-// on conv — read through convinput.Waiting now (design
+// on conv — read through convinput.All now (design
 // conversation-inputs-on-convoy-queues, D10), not conv.Inputs, since a
 // submit no longer appends there. An input already consumed had its blob
 // removed when it was pruned (pruneProcessed), so what the queue still names
@@ -1139,14 +1139,15 @@ func (r *ConversationReconciler) failInflightClaim(ctx context.Context, inf *sta
 // Deleting a blob that is already gone is not an error, so a retry after a
 // partial pass is safe.
 //
-// convinput.Waiting sees at most the HEAD of this conversation's own key —
-// a second input already queued behind an unsettled first one is invisible
-// to Peek until that one settles (its own doc comment). Purge itself still
-// discards every one of them regardless, so a blob whose input Peek could
-// not see here is released on a LATER pass instead, once the one ahead of
-// it settles and it becomes the new head — not on this one. A gap this
-// package reports, not solves (see also internal/httpapi/state.go's own
-// note on the same limitation for /state/conversations).
+// convinput.All sees every live task of this key, not only the head Waiting
+// (and Peek) can see, through commandbus.KeyLister — this is the one caller
+// that cannot settle for the head-only view: Purge, called right after this
+// returns, discards the WHOLE key in the same pass, and once the
+// conversation is gone there is no later pass left to catch a blob behind
+// an unsettled head. A bus with no KeyLister to offer falls back to the
+// head-only view, same gap as before on that backend (see also
+// internal/httpapi/state.go's own note on the same limitation for
+// /state/conversations, which only ever reads, never deletes).
 func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *state.ConversationRecord) error {
 	for _, in := range conv.Inputs {
 		if in.PayloadRef == "" {
@@ -1156,7 +1157,7 @@ func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *st
 			return fmt.Errorf("release the blob of input %q of %q: %w", in.ID, conv.Name, err)
 		}
 	}
-	waiting, err := convinput.Waiting(ctx, r.Bus, conv.Name)
+	waiting, err := convinput.All(ctx, r.Bus, conv.Name)
 	if err != nil {
 		return fmt.Errorf("read queued inputs of %q: %w", conv.Name, err)
 	}

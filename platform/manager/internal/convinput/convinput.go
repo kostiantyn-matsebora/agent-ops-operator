@@ -69,17 +69,18 @@ func Submit(ctx context.Context, bus commandbus.Bus, conversation, commandID str
 	})
 }
 
-// peekLimit bounds the single Peek call Waiting (and so Pending) issues: a
-// convoy queue offers at most ONE task per key at a time (commandbus.Bus's
-// own Peek doc comment — "no earlier task of its key is unsettled"), so this
-// is a cap on how many DISTINCT conversations' own head-of-queue input one
-// read can see across the whole install, never on how many inputs any one
-// conversation holds. A conversation whose own input is queued BEHIND an
-// earlier, still-unsettled one of its own key is invisible to Peek until
-// that one settles — a gap this package reports rather than papers over
-// (commandbus.Bus has no key-scoped list; Purge is the one place a backend
-// already must enumerate a key's own tasks, and nothing exposes that walk
-// to a caller). Reported in the hand-back, not solved here.
+// peekLimit bounds the single Peek call Waiting (and so Pending and
+// PendingKeys) issues: a convoy queue offers at most ONE task per key at a
+// time (commandbus.Bus's own Peek doc comment — "no earlier task of its key
+// is unsettled"), so this is a cap on how many DISTINCT conversations' own
+// head-of-queue input one read can see across the whole install, never on
+// how many inputs any one conversation holds. A conversation whose own
+// input is queued BEHIND an earlier, still-unsettled one of its own key
+// stays invisible to Peek, Waiting, Pending and PendingKeys until that one
+// settles — intentional for those four, which only ever need to know
+// whether a conversation has MORE work waiting, not every item of it. All
+// is the one function that closes this for the caller that cannot accept
+// it (commandbus.KeyLister, where a backend offers it).
 const peekLimit = 2000
 
 // Waiting returns the queued inputs Peek can see for conversation's own
@@ -93,7 +94,36 @@ func Waiting(ctx context.Context, bus commandbus.Bus, conversation string) ([]st
 	if err != nil {
 		return nil, fmt.Errorf("convinput: peek %s: %w", Queue, err)
 	}
+	return decodeItems(tasks, commandbus.Key(conversation))
+}
+
+// All returns every still-live queued input of conversation's own key, not
+// only the head Waiting can see — through commandbus.KeyLister when bus
+// implements it, falling back to Waiting's own head-only view otherwise
+// (a backend with no narrower listing to offer, per KeyLister's own
+// contract). releaseInputBlobs is why this exists: a blob behind an
+// unsettled head must be seen before Purge discards the whole key, not on
+// some later pass that a conversation about to be deleted will never get
+// (design conversation-inputs-on-convoy-queues, D10). A nil bus (a test
+// wiring none) answers none, never an error.
+func All(ctx context.Context, bus commandbus.Bus, conversation string) ([]state.InputItem, error) {
+	if bus == nil {
+		return nil, nil
+	}
+	lister, ok := bus.(commandbus.KeyLister)
+	if !ok {
+		return Waiting(ctx, bus, conversation)
+	}
 	key := commandbus.Key(conversation)
+	tasks, err := lister.ListKey(ctx, Queue, key)
+	if err != nil {
+		return nil, fmt.Errorf("convinput: list key %s on %s: %w", conversation, Queue, err)
+	}
+	return decodeItems(tasks, key)
+}
+
+// decodeItems decodes the payload of every task of key, in the order given.
+func decodeItems(tasks []commandbus.Task, key commandbus.Key) ([]state.InputItem, error) {
 	items := make([]state.InputItem, 0, len(tasks))
 	for i := range tasks {
 		t := &tasks[i]

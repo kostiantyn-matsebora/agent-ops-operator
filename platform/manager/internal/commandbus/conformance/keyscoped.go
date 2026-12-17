@@ -186,3 +186,110 @@ func testPurgeOfAnEmptyKeyIsANoOp(t *testing.T, open func() Backing, d commandbu
 	mustNoErr(t, bus.Purge(ctx, queue, "key-never-submitted"), "Purge of a key that was never submitted")
 	mustNoErr(t, bus.Purge(ctx, queue, "key-never-submitted"), "a second Purge of the same empty key")
 }
+
+// keyLister skips the test on a backend that does not implement
+// commandbus.KeyLister — "a backend with no narrower listing to offer need
+// not implement it" (KeyLister's own doc comment).
+func keyLister(t *testing.T, bus commandbus.Bus) commandbus.KeyLister {
+	t.Helper()
+	kl, ok := bus.(commandbus.KeyLister)
+	if !ok {
+		t.Skip("this backend does not implement KeyLister")
+	}
+	return kl
+}
+
+// testListKeySeesEveryTaskBehindAnUnsettledHead is ListKey's whole reason to
+// exist: a second task of a key, queued behind a first one still running,
+// is invisible to Peek (and so to convinput.Waiting) but must not be
+// invisible to ListKey, or releaseInputBlobs would still miss exactly the
+// blob Purge is about to discard with it.
+func testListKeySeesEveryTaskBehindAnUnsettledHead(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	if d.Policy.DeliveryTTL > 0 {
+		t.Skip("a hand-over queue has no unclaimed head to stack behind")
+	}
+	ctx, cancel := withTimeout()
+	defer cancel()
+	bus := open().Bus()
+	kl := keyLister(t, bus)
+
+	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-first", "key-listkey-stacked"))
+	mustNoErr(t, err, msgSubmit1)
+	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-second", "key-listkey-stacked"))
+	mustNoErr(t, err, msgSubmit2)
+
+	claimed, err := bus.Claim(ctx, queue, "c1")
+	mustNoErr(t, err, "Claim the head")
+	if claimed.UID != first.UID {
+		t.Fatalf("Claim returned %s, want the head %s", claimed.UID, first.UID)
+	}
+	peeked, err := bus.Peek(ctx, queue, 10)
+	mustNoErr(t, err, "Peek")
+	for i := range peeked {
+		if peeked[i].Key == "key-listkey-stacked" {
+			t.Fatalf("Peek saw %s of a key whose head is still running, want none", peeked[i].UID)
+		}
+	}
+
+	listed, err := kl.ListKey(ctx, queue, "key-listkey-stacked")
+	mustNoErr(t, err, "ListKey")
+	if len(listed) != 2 {
+		t.Fatalf("ListKey returned %d tasks, want 2 (the running head and the one stacked behind it)", len(listed))
+	}
+	if listed[0].UID != first.UID || listed[1].UID != second.UID {
+		t.Fatalf("ListKey returned %s, %s, want %s, %s in line order", listed[0].UID, listed[1].UID, first.UID, second.UID)
+	}
+	if listed[0].State != commandbus.StateRunning {
+		t.Fatalf("ListKey's first task state = %v, want Running", listed[0].State)
+	}
+}
+
+// testListKeyExcludesASucceededTask mirrors Purge's own guarantee: a
+// succeeded task is not live, and must not be handed to a caller about to
+// treat everything ListKey returns as still waiting to be discarded.
+func testListKeyExcludesASucceededTask(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	if d.Policy.DeliveryTTL > 0 {
+		t.Skip("a hand-over queue settles through Acknowledge/DONE, covered by the handover scenarios")
+	}
+	ctx, cancel := withTimeout()
+	defer cancel()
+	bus := open().Bus()
+	kl := keyLister(t, bus)
+
+	task, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-succeeded", "key-listkey-succeeded"))
+	mustNoErr(t, err, "Submit")
+	claimed, err := bus.Claim(ctx, queue, "c1")
+	mustNoErr(t, err, "Claim")
+	mustNoErr(t, bus.Settle(ctx, claimed.UID, claimed.Lease.Token), "Settle")
+
+	listed, err := kl.ListKey(ctx, queue, "key-listkey-succeeded")
+	mustNoErr(t, err, "ListKey")
+	for i := range listed {
+		if listed[i].UID == task.UID {
+			t.Fatalf("ListKey returned a succeeded task %s, want it excluded", listed[i].UID)
+		}
+	}
+}
+
+// testListKeyIgnoresOtherKeys is ListKey's own key-scoping guarantee,
+// mirroring testKeyClaimIgnoresOtherKeys and testPurgeLeavesOtherKeysAlone.
+func testListKeyIgnoresOtherKeys(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	ctx, cancel := withTimeout()
+	defer cancel()
+	bus := open().Bus()
+	kl := keyLister(t, bus)
+
+	_, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-other", "key-listkey-other"))
+	mustNoErr(t, err, "Submit other key")
+	mine, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-mine", "key-listkey-mine"))
+	mustNoErr(t, err, "Submit this key")
+
+	listed, err := kl.ListKey(ctx, queue, "key-listkey-mine")
+	mustNoErr(t, err, "ListKey")
+	if len(listed) != 1 || listed[0].UID != mine.UID {
+		t.Fatalf("ListKey of key-listkey-mine = %+v, want only %s", listed, mine.UID)
+	}
+}

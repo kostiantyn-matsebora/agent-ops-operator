@@ -627,21 +627,46 @@ func (b *Bus) Purge(ctx context.Context, queue commandbus.Queue, key commandbus.
 		return fmt.Errorf("commandbus/nats: purge %q key %q: %w", queue, key, err)
 	}
 	b.fresh(ctx)
-	now := time.Now()
-	docs := b.mirror.queueDocs(queue)
-	for i := range docs {
-		if docs[i].doc.Task.Key != key {
-			continue
-		}
-		if t := b.viewOf(docs[i].doc.Task, now); t.State == commandbus.StateSucceeded {
-			continue
-		}
-		b.drop(ctx, docs[i])
+	live := b.liveKeyDocs(queue, key, time.Now())
+	for i := range live {
+		b.drop(ctx, live[i])
 	}
 	if cv, ok, err := b.convoys.Find(ctx, queue, key); err == nil && ok {
 		b.removeConvoyQueue(ctx, s, cv)
 	}
 	return nil
+}
+
+// liveKeyDocs lists the still-live (not succeeded) records of key on queue,
+// in line order, each already updated to its state as of now by viewOf.
+// Purge and ListKey share this walk: Purge is about to discard everything it
+// finds, ListKey is how a caller sees it first (commandbus.KeyLister).
+func (b *Bus) liveKeyDocs(queue commandbus.Queue, key commandbus.Key, now time.Time) []mirrored {
+	docs := b.mirror.queueDocs(queue)
+	out := make([]mirrored, 0, len(docs))
+	for i := range docs {
+		if docs[i].doc.Task.Key != key {
+			continue
+		}
+		docs[i].doc.Task = b.viewOf(docs[i].doc.Task, now)
+		if docs[i].doc.Task.State == commandbus.StateSucceeded {
+			continue
+		}
+		out = append(out, docs[i])
+	}
+	return out
+}
+
+// ListKey lists every still-live task of key on queue, in line order, the
+// same set Purge is about to discard (commandbus.KeyLister).
+func (b *Bus) ListKey(ctx context.Context, queue commandbus.Queue, key commandbus.Key) ([]commandbus.Task, error) {
+	b.fresh(ctx)
+	live := b.liveKeyDocs(queue, key, time.Now())
+	out := make([]commandbus.Task, 0, len(live))
+	for i := range live {
+		out = append(out, live[i].doc.Task)
+	}
+	return out, nil
 }
 
 // Renew extends a held task's lease by one lease duration, for a handler that

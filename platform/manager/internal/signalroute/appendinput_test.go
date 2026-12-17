@@ -82,6 +82,36 @@ func TestAppendInputSubmitsToTheQueueNotTheRecord(t *testing.T) {
 	}
 }
 
+// TestAppendInputTouchesLastActivityOnAnOrdinaryConversation guards the
+// pod-recreation regression fixed in 9ed80bef (#537): appendInput used to
+// write the record only when resetting Budget, which is nil for an
+// ordinary (non-Coordinator-root) conversation — state.Mutate then saw a
+// byte-identical record and skipped its own write, so the conversation
+// reconciler's record-watch feed (internal/controller/feed.go) never fired
+// and a pod-less conversation never got a replacement pod. LastActivity is
+// now touched on every call regardless of Budget, which both forces the
+// write and is the reconciler's own idle-window origin.
+func TestAppendInputTouchesLastActivityOnAnOrdinaryConversation(t *testing.T) {
+	ctx := context.Background()
+	deps, claimant, conv := appendInputFixture(t)
+	if conv.Budget != nil {
+		t.Fatal("an ordinary conversation must start with no budget, or this test proves nothing")
+	}
+	sig := &state.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "disk full", SourceRef: "src-a"}
+
+	if err := appendInput(ctx, deps, claimant, &conv, sig, state.InputJob); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _, err := deps.Conversations.Get(ctx, state.Key("root"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.LastActivity == nil {
+		t.Fatal("appendInput must touch LastActivity even with a nil Budget, or the record write is a no-op and the reconciler's feed never fires")
+	}
+}
+
 // TestAppendInputDedupsOnThePayloadBlobKey is design D9: the input's own id
 // is random for a signal-originated input, so the derived blob key
 // (InputName(sig.Name, claimant)) is the idempotency key the bus dedups on,

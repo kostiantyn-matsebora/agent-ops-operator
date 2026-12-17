@@ -133,6 +133,22 @@ func (l *Log) Offered(queue commandbus.Queue, limit int, now time.Time) []comman
 	return out
 }
 
+// KeyTasks lists every still-live task of key on queue, in line order, as
+// they read now: a read, never an entry. byKey already holds exactly this
+// set — a succeeded, purged or dead-lettered record leaves it the instant
+// finishLocked runs, so nothing further needs excluding here, unlike the
+// nats backend's own walk of a mirrored, eventually-consistent view.
+func (l *Log) KeyTasks(queue commandbus.Queue, key commandbus.Key, now time.Time) []commandbus.Task {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	recs := l.byKey[keyRef{queue, key}]
+	out := make([]commandbus.Task, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, l.fold(rec, now))
+	}
+	return out
+}
+
 // PlanAcknowledge decides the hand-over of the message of command id on queue
 // to holder. Exactly one of the results is meaningful: Existing when the message
 // is already acknowledged and its lease holds (idempotent), a Claim to append

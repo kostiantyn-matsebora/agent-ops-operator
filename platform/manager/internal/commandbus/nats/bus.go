@@ -101,6 +101,7 @@ func WithConvoyIdle(d time.Duration) Option { return func(c *busConfig) { c.conv
 var (
 	_ commandbus.Bus        = (*Bus)(nil)
 	_ commandbus.KeyClaimer = (*Bus)(nil)
+	_ commandbus.KeyLister  = (*Bus)(nil)
 	_ commandbus.Renewer    = (*Bus)(nil)
 )
 

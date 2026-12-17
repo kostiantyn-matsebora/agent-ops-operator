@@ -117,6 +117,7 @@ type handle struct{ s *store }
 var (
 	_ commandbus.Bus        = (*handle)(nil)
 	_ commandbus.KeyClaimer = (*handle)(nil)
+	_ commandbus.KeyLister  = (*handle)(nil)
 )
 
 // EnforcesInvocationCap marks this backend as one that enforces a queue's

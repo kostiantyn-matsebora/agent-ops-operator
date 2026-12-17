@@ -158,4 +158,7 @@ var declarationScenarios = []declarationScenario{
 	{name: "a purge records no success, a resubmit is fresh", run: testPurgeRecordsNoSuccess},
 	{name: "a purge of an empty key is a no-op", run: testPurgeOfAnEmptyKeyIsANoOp},
 	{name: "Peek works on any queue, not only a hand-over one", run: testPeekWorksOnAnyQueue},
+	{name: "ListKey sees every task behind an unsettled head", run: testListKeySeesEveryTaskBehindAnUnsettledHead},
+	{name: "ListKey excludes a succeeded task", run: testListKeyExcludesASucceededTask},
+	{name: "ListKey ignores other keys", run: testListKeyIgnoresOtherKeys},
 }

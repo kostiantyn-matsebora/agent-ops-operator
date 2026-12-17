@@ -799,6 +799,31 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 	}
 }
 
+// TestAppendMemberResultTouchesTheParentsLastActivity guards the
+// pod-recreation regression fixed in 9ed80bef (#537): appendInputIdempotent
+// used to submit to the bus and write NOTHING to the record at all — not
+// even conditionally — so state.Mutate's own write was never reached and
+// the conversation reconciler's record-watch feed (internal/controller/
+// feed.go) never fired to notice a parent with no pod running. LastActivity
+// is now touched on every call, which both forces the write and is the
+// reconciler's own idle-window origin.
+func TestAppendMemberResultTouchesTheParentsLastActivity(t *testing.T) {
+	parent := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
+	if recOf(t, r.Conversations, parent.Name).Budget != nil {
+		t.Fatal("this fixture must start with no budget, or this test proves nothing")
+	}
+
+	causedBy := &state.Provenance{Parent: "root-1", Entry: "worker"}
+	if err := r.AppendMemberResult(context.Background(), causedBy, "member-1", "member-1", "member:member-1:r1", "the result"); err != nil {
+		t.Fatal(err)
+	}
+
+	if recOf(t, r.Conversations, "root-1").LastActivity == nil {
+		t.Fatal("AppendMemberResult must touch the parent's LastActivity, or the record write is skipped and the reconciler's feed never fires")
+	}
+}
+
 func TestInvokeMemberFailsWhenTheCallersOwnCoordinatorIsMissing(t *testing.T) {
 	caller := coordinatorRoot("root-1", "co-missing")
 	r, _ := coordFixture(t, caller) // no Coordinator object exists for "co-missing"
