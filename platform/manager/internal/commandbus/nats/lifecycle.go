@@ -38,16 +38,6 @@ func maxDeliverOf(attempts int) int {
 	return attempts
 }
 
-// leaseOf is decl's own Policy.AckWait when it declares a positive one,
-// otherwise fallback — the bus-wide lease duration every queue used before
-// AckWait existed.
-func leaseOf(decl commandbus.Declaration, fallback time.Duration) time.Duration {
-	if decl.Policy.AckWait > 0 {
-		return decl.Policy.AckWait
-	}
-	return fallback
-}
-
 // Submit durably accepts a request: the message is stored in the stream, then
 // the task's record is written, and the call returns. It reads nothing from any
 // consumer, so no consumer's view can hold it up. A command id that is already
@@ -152,7 +142,7 @@ func (b *Bus) feedFor(queue commandbus.Queue) (<-chan *message.Message, error) {
 		return nil, err
 	}
 	sub := newSubscriber(b.pubsubConfig(), b.cfg.concurrency)
-	sub.ackWait = leaseOf(decl, b.cfg.leaseDuration)
+	sub.ackWait = b.cfg.leaseDuration
 	sub.maxDeliver = maxDeliverOf(decl.Policy.Attempts)
 	sub.renew = false
 	ch, err := sub.Subscribe(b.ctx, string(queue))
@@ -221,7 +211,7 @@ func (b *Bus) attachKeyConsumer(ctx context.Context, queue commandbus.Queue, key
 	}
 	cons, err := b.js.CreateOrUpdateConsumer(ctx, b.stream, jetstream.ConsumerConfig{
 		Durable: cv.Consumer, FilterSubject: cv.Subject, AckPolicy: jetstream.AckExplicitPolicy,
-		AckWait: leaseOf(decl, b.cfg.leaseDuration), MaxDeliver: maxDeliverOf(decl.Policy.Attempts),
+		AckWait: b.cfg.leaseDuration, MaxDeliver: maxDeliverOf(decl.Policy.Attempts),
 		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
 	})
 	if err != nil {
@@ -247,10 +237,45 @@ func (b *Bus) fetchOne(ctx context.Context, cons jetstream.Consumer, holder stri
 			}
 			return commandbus.Task{}, false, nil
 		}
-		return b.takeFetched(ctx, m, holder)
+		t, claimed, err := b.takeFetched(ctx, m, holder)
+		if claimed && ctx.Err() != nil {
+			// The caller left between the broker handing the message over and
+			// this claim completing. Nobody will ever settle it, so it goes
+			// straight back instead of waiting out a lease.
+			b.releaseAbandoned(t)
+			return commandbus.Task{}, false, nil
+		}
+		return t, claimed, err
 	case <-ctx.Done():
+		// The caller left, but its pull is still open on the broker for up to
+		// claimKeyFetchWait. A message that lands on it now has no reader, and
+		// with one message in flight per key it would block the key for the
+		// whole lease. Give back whatever arrives until the pull closes.
+		go drainAbandoned(batch)
 		return commandbus.Task{}, false, nil
 	}
+}
+
+// drainAbandoned returns to the broker every message an abandoned pull
+// receives before it closes, so the next pull of the key can take it at once.
+func drainAbandoned(batch jetstream.MessageBatch) {
+	for m := range batch.Messages() {
+		_ = m.Nak()
+	}
+}
+
+// releaseAbandoned returns a claim whose caller left before it could use it.
+// The task goes back to waiting with no delay and keeps its attempt number, so
+// an abandoned pull is not counted against the family's attempt ceiling beyond
+// the delivery the broker already counted.
+func (b *Bus) releaseAbandoned(t commandbus.Task) {
+	if t.Lease == nil {
+		return
+	}
+	_ = b.answer(b.ctx, t.UID, t.Lease.Token, func(t commandbus.Task, _ commandbus.Declaration, now time.Time) (commandbus.Task, reply) {
+		t.State, t.NotBefore, t.Lease, t.UpdatedAt = commandbus.StateRetrying, now, nil, now
+		return t, reply{}
+	})
 }
 
 // takeFetched turns one pull-fetched jetstream.Msg into the same
@@ -349,8 +374,7 @@ func (b *Bus) take(ctx context.Context, m *message.Message, holder string) (comm
 	token := m.Metadata.Get(metaReply)
 	t.State, t.NotBefore, t.UpdatedAt = commandbus.StateRunning, time.Time{}, now
 	t.Attempt = attemptOf(m, doc.Task.Attempt)
-	decl, _ := commandbus.Resolve(b.cfg.inventory, t.Queue, t.Kind)
-	t.Lease = &commandbus.Lease{Token: token, Holder: holder, Until: now.Add(leaseOf(decl, b.cfg.leaseDuration))}
+	t.Lease = &commandbus.Lease{Token: token, Holder: holder, Until: now.Add(b.cfg.leaseDuration)}
 	doc.Task = t
 	if _, err := b.putDoc(ctx, rk, *doc, rev); err != nil {
 		if errors.Is(err, errConflict) {
@@ -704,7 +728,7 @@ func (b *Bus) renewOnce(ctx context.Context, rk, taskUID, leaseToken string) err
 		return commandbus.ErrLeaseLost
 	}
 	decl, _ := commandbus.Resolve(b.cfg.inventory, t.Queue, t.Kind)
-	lease := leaseOf(decl, b.cfg.leaseDuration)
+	lease := b.cfg.leaseDuration
 	if decl.Policy.DeliveryTTL > 0 {
 		lease = decl.Policy.DeliveryTTL
 	}

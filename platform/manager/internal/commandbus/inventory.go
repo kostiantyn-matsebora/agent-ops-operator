@@ -51,17 +51,13 @@ type Policy struct {
 	// backoff, because the consumer retries against its own surface until the
 	// TTL. Zero keeps the lease-and-retry queue the other declarations are.
 	DeliveryTTL time.Duration
-	// AckWait overrides the bus-wide lease duration (WithLeaseDuration) for a
-	// lease-and-retry queue's own Claim and ClaimKey: how long a claimed
-	// task may go unanswered before the broker redelivers it. Zero defers to
-	// the bus-wide value, which every queue used before this field existed.
-	// Meaningless on a hand-over queue (DeliveryTTL > 0), whose own
-	// redelivery timer is DeliveryTTL instead — a claim there is never a
-	// Claim or ClaimKey, see Acknowledge. The conversation input family sets
-	// this above the runtime's own run limit, so the broker never redelivers
-	// a message whose run is still genuinely in progress (design
-	// conversation-inputs-on-convoy-queues, D6).
-	AckWait time.Duration
+	// Durable promises that a task of this queue never ages out, whatever state
+	// it is in: it keeps no time to live, and a dead-lettered one is kept as
+	// well, so the owner can still read why it ended. The queue's records are
+	// kept in a bucket with no age limit, apart from the shared one. A person's
+	// message is durable because nothing else can derive it again (design
+	// conversation-inputs-on-convoy-queues, D1).
+	Durable bool
 }
 
 // Declaration is one row of the closed queue inventory (design D-5): a
@@ -80,13 +76,6 @@ type Declaration struct {
 const OutFamily Queue = "out"
 
 const outFamilyPrefix = "out."
-
-// inConversationAckWait is the conversation input family's own redelivery
-// timer (design conversation-inputs-on-convoy-queues, D6): the runtime's
-// own RUN_TIMEOUT_MS default (3600s, runtimes/pi and runtimes/copilot) plus
-// a margin, so a run still genuinely in progress never loses its claim to
-// the broker's own redelivery.
-const inConversationAckWait = 70 * time.Minute
 
 // familyOf maps a concrete runtime Queue to the Queue its Declaration is
 // filed under: every "out.<channel>" queue shares the "out" family's
@@ -159,20 +148,20 @@ func DefaultInventory() []Declaration {
 		{
 			// Key: the conversation name (design
 			// conversation-inputs-on-convoy-queues, D1-D6). A person's message,
-			// never re-derivable: no TTL, never parked, retried without end
-			// (Attempts 0, this package's own "unbounded" convention). AckWait
-			// clears the runtime's own RUN_TIMEOUT_MS default (3600s) with a
-			// margin, so the broker's redelivery timer never fires while a run
-			// genuinely still holds the claim.
+			// never re-derivable: no TTL. It declares the same attempt ceiling
+			// and backoff as the other input queues and no lease of its own: a
+			// live holder renews the bus-wide lease and a vanished one loses it
+			// (D6). The last failed attempt dead-letters the input and the
+			// conversation reports it, so it is never dropped silently.
 			Queue: "in.conversation",
 			Kind:  KindDefault,
 			Policy: Policy{
-				Attempts:    0,
+				Attempts:    5,
 				Backoff:     Backoff{Min: time.Second, Max: 30 * time.Second, Jitter: true},
 				TTL:         0,
 				DedupWindow: time.Minute,
 				ParkCoolOff: 0,
-				AckWait:     inConversationAckWait,
+				Durable:     true,
 			},
 		},
 		{
@@ -262,20 +251,4 @@ func IsHandoverQueue(inv []Declaration, queue Queue) bool {
 		}
 	}
 	return false
-}
-
-// LeaseFor returns the lease duration a Claim or ClaimKey of queue should run
-// under: the family's own Policy.AckWait when it declares a positive one,
-// otherwise busDefault. Checked by family, like Resolve and IsHandoverQueue,
-// because every queue this governs — every lease-and-retry queue — declares
-// one KindDefault Policy; a hand-over queue's own redelivery timer is its
-// DeliveryTTL instead, never reached through this path at all.
-func LeaseFor(inv []Declaration, queue Queue, busDefault time.Duration) time.Duration {
-	family := familyOf(queue)
-	for _, d := range inv {
-		if d.Queue == family && d.Policy.AckWait > 0 {
-			return d.Policy.AckWait
-		}
-	}
-	return busDefault
 }

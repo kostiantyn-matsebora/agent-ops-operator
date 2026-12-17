@@ -121,7 +121,7 @@ type Bus struct {
 	// durable is the second task-records bucket, opened with no TTL at all
 	// (design conversation-inputs-on-convoy-queues, task 2.2): the family a
 	// Declaration promises will never end a task in the dead-letter drop
-	// (Policy.Attempts <= 0) must not have that promise undone by a
+	// (Policy.Durable) must not have that promise undone by a
 	// bucket-wide TTL meant for everything else. durableTokens names which
 	// records live here instead of tasks — see bucketFor.
 	durable       jetstream.KeyValue
@@ -202,17 +202,15 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Bus, 
 }
 
 // durableFamilyTokens names, by its escaped record-key token (see taskKey
-// and bucketFor), every queue whose own Declaration promises a task never
-// ends in the dead-letter drop (Policy.Attempts <= 0 and no DeliveryTTL —
-// design conversation-inputs-on-convoy-queues D1 names "in.conversation"
-// today). That promise is undone if the record itself can still vanish on
+// and bucketFor), every queue whose own Declaration is Durable (design
+// conversation-inputs-on-convoy-queues D1 names "in.conversation" today). That promise is undone if the record itself can still vanish on
 // its own, so this is the one thing that decides which bucket a record
 // lives in — no hardcoded queue name, so a future queue declared the same
 // way needs no change here.
 func durableFamilyTokens(inv []commandbus.Declaration) map[string]bool {
 	tokens := map[string]bool{}
 	for _, d := range inv {
-		if d.Policy.Attempts <= 0 && d.Policy.DeliveryTTL <= 0 {
+		if d.Policy.Durable && d.Policy.DeliveryTTL <= 0 {
 			tokens[escapeToken(string(d.Queue))] = true
 		}
 	}

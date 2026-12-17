@@ -30,7 +30,7 @@ type shortRetentionBacking interface {
 	OpenShortRetention(maxAge time.Duration) commandbus.Bus
 }
 
-// durableQueueOf names the Queue inv declares with unbounded attempts today
+// durableQueueOf names the Queue inv declares Durable today
 // ("in.conversation", design D1) — found by the Policy this scenario is
 // actually about, rather than the literal name, so a future queue declared
 // the same way is covered with no change here. inv is RunInventory's own
@@ -40,11 +40,11 @@ type shortRetentionBacking interface {
 func durableQueueOf(t *testing.T, inv []commandbus.Declaration) (commandbus.Queue, commandbus.Kind) {
 	t.Helper()
 	for _, d := range inv {
-		if d.Policy.Attempts <= 0 && d.Policy.DeliveryTTL <= 0 {
+		if d.Policy.Durable && d.Policy.DeliveryTTL <= 0 {
 			return d.Queue, d.Kind
 		}
 	}
-	t.Fatal("conformance: no queue in the inventory declares unbounded attempts (Policy.Attempts <= 0) — durable-retention scenario has nothing to drive")
+	t.Fatal("conformance: no queue in the inventory declares Policy.Durable — durable-retention scenario has nothing to drive")
 	return "", ""
 }
 

@@ -93,7 +93,7 @@ func (s *store) submit(req commandbus.SubmitRequest) (commandbus.Task, error) {
 }
 
 func (s *store) claim(ctx context.Context, queue commandbus.Queue, consumerID string) (commandbus.Task, error) {
-	lease := commandbus.LeaseFor(s.inventory, queue, s.leaseDuration)
+	lease := s.leaseDuration
 	for {
 		s.mu.Lock()
 		now := s.now()
@@ -127,7 +127,7 @@ func (s *store) claimKey(ctx context.Context, queue commandbus.Queue, key comman
 	if commandbus.IsHandoverQueue(s.inventory, queue) {
 		return commandbus.Task{}, fmt.Errorf("%w: queue %q is a hand-over queue, claimed only through Acknowledge", commandbus.ErrInvalidRequest, queue)
 	}
-	lease := commandbus.LeaseFor(s.inventory, queue, s.leaseDuration)
+	lease := s.leaseDuration
 	for {
 		s.mu.Lock()
 		now := s.now()

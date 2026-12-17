@@ -8,17 +8,10 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 )
 
-// conformanceInventory is DefaultInventory with every AckWait cleared: the
-// generic declaration scenarios drive every queue through Backing's own
-// bus-wide lease, read back through LeaseDuration, and a per-declaration
-// override under that unchanged value would desync the two. A dedicated
-// test proves the override itself (TestAckWaitOverridesTheBusLease).
+// conformanceInventory is the shipped inventory the generic declaration
+// scenarios run against.
 func conformanceInventory() []commandbus.Declaration {
-	inv := commandbus.DefaultInventory()
-	for i := range inv {
-		inv[i].Policy.AckWait = 0
-	}
-	return inv
+	return commandbus.DefaultInventory()
 }
 
 // openBacking adapts memory.New to conformance.Backing: *memory.Backing
