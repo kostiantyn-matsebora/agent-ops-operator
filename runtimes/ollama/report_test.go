@@ -85,14 +85,16 @@ func TestSilentRunReportsNothing(t *testing.T) {
 	}
 }
 
-func TestReportIsTrimmedToTheManagersBounds(t *testing.T) {
+// The bounds are the host's to apply, once. The log hands every call over.
+func TestCallLogLeavesTheBoundsToTheHost(t *testing.T) {
 	l := &callLog{}
-	for i := 0; i < maxReportedTurns+3; i++ {
-		l.turn(&Usage{Model: strings.Repeat("m", maxReportedField+9)})
+	const calls = 250
+	for i := 0; i < calls; i++ {
+		l.turn(&Usage{Model: strings.Repeat("m", 300)})
 		l.tool("Read", 0, 1)
 	}
 	turns, tools := l.report()
-	if len(turns) != maxReportedTurns || len(tools) != maxReportedToolCalls || len(turns[0].Model) != maxReportedField {
+	if len(turns) != calls || len(tools) != calls || len(turns[0].Model) != 300 {
 		t.Fatalf("turns=%d tools=%d model=%d", len(turns), len(tools), len(turns[0].Model))
 	}
 }

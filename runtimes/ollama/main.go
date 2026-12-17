@@ -1,12 +1,12 @@
-// agentops ollama agent runtime — implements the AgentRuntime /work contract
-// with the RUNTIME as the harness: the agent loop, tool dispatch, the
+// agentops ollama agent runtime — a harness on the shared runtime-host
+// library, with the RUNTIME as the agent: the agent loop, tool dispatch, the
 // transcript and the context handle are all this process's. Ollama is called
 // only to produce the next message.
 //
-//  1. long-poll  GET  $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25
-//  2. run the loop against the already-populated workspace, streaming to STDOUT
-//  3. report     POST $CONTROL_URL/work/done
-//  4. exit 0 after RUNTIME_IDLE_TTL_M minutes without work
+// The library serves the run API on RUN_API_ADDR (default 127.0.0.1:8090)
+// and calls Execute once per work unit. The input-consumer container owns
+// the queue protocol: claiming, renewing, the run timeout, the idle exit and
+// reporting. This process never polls, heartbeats or talks to the manager.
 //
 // multi-repo-workspace moved cloning into the `workspace-sync` init
 // container, ahead of this process ever starting — this runtime holds no
@@ -19,11 +19,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/ollama/internal/runtimehost"
 )
 
 const version = "0.1.0"
@@ -56,93 +62,112 @@ func runUnit(ctx context.Context, builtins Builtins, mcpc *MCPClient, agent *Age
 	return agent.Run(ctx, unit)
 }
 
-func main() {
-	controlURL := os.Getenv("CONTROL_URL")
-	convo := os.Getenv("CONVO_ID")
+// harness is this runtime's runtimehost.Harness: it runs one unit at a time
+// through the agent loop and keeps the model client, the MCP connections and
+// the context store across units.
+type harness struct {
+	ollama   *Ollama
+	builtins Builtins
+	mcpc     *MCPClient
+	agent    *Agent
+}
+
+// Ready is nil at once: the context store is a directory the agent reads per
+// unit, and an unreachable one is a continuity failure the run reports.
+func (h *harness) Ready(context.Context) error { return nil }
+
+// Execute runs one work unit. A unit that does not decode is an error, an
+// agent that ran and failed is a Report with status failed.
+func (h *harness) Execute(ctx context.Context, raw json.RawMessage) (runtimehost.Report, error) {
+	var unit WorkUnit
+	if err := json.Unmarshal(raw, &unit); err != nil {
+		return runtimehost.Report{}, fmt.Errorf("decode work unit: %w", err)
+	}
+	if info, err := h.ollama.Check(ctx); err == nil {
+		h.agent.ModelCanCallTools = info.Tools || !info.Present
+		h.agent.Model = h.ollama.Model
+	}
+	res := runUnit(ctx, h.builtins, h.mcpc, h.agent, unit, logf)
+	fmt.Fprintf(os.Stdout, "\n=== RESULT (%s) ===\n%s\n", res.Status, res.Result)
+	return res, nil
+}
+
+// logStartupCheck says what the first look at the Ollama endpoint found.
+func logStartupCheck(o *Ollama, info ModelInfo, err error, configured string) {
+	switch {
+	case err != nil:
+		logf("[runtime] startup check: endpoint=%s FAILED: %v — runs will fail until it answers", o.URL, err)
+	case o.Model == "":
+		logf("[runtime] startup check: endpoint=%s ok, NO MODEL CONFIGURED and the server lists %d — set OLLAMA_MODEL (ollama.model) to one of: %v", o.URL, len(info.Models), info.Models)
+	case !info.Present:
+		logf("[runtime] startup check: endpoint=%s ok, model=%s NOT PRESENT — pull it on the server; runs will fail naming it", o.URL, configured)
+	default:
+		logf("[runtime] startup check: endpoint=%s ok, model=%s present, tools=%v%s", o.URL, o.Model, info.Tools,
+			map[bool]string{true: " (the server's only model, chosen because OLLAMA_MODEL is unset)", false: ""}[configured == ""])
+	}
+}
+
+// newHarness builds the harness from the environment. The caller closes the
+// MCP client it holds, through the returned func.
+func newHarness(ctx context.Context) (*harness, func(), error) {
 	ollamaURL := os.Getenv("OLLAMA_URL")
+	if ollamaURL == "" {
+		return nil, nil, errors.New("required environment missing: OLLAMA_URL")
+	}
 	model := os.Getenv("OLLAMA_MODEL")
-	var missing []string
-	for _, kv := range [][2]string{{"CONTROL_URL", controlURL}, {"CONVO_ID", convo}, {"OLLAMA_URL", ollamaURL}} {
-		if kv[1] == "" {
-			missing = append(missing, kv[0])
-		}
-	}
-	if len(missing) > 0 {
-		fmt.Fprintf(os.Stderr, "[runtime] required environment missing: %v\n", missing)
-		os.Exit(1)
-	}
-	pod := os.Getenv("POD_NAME")
 	workspace := env("WORKSPACE", "/workspace")
 	// startDir is only ever set by the manager when the conversation's
 	// workingDir resolves — absent means start in workspace itself.
 	startDir := os.Getenv("START_DIR")
 	home := env("HOME", "/data/context")
-	ttl := time.Duration(envInt("RUNTIME_IDLE_TTL_M", 10)) * time.Minute
 	numCtx := envInt("OLLAMA_NUM_CTX", 8192)
 	chatTimeout := time.Duration(envInt("OLLAMA_TIMEOUT_S", 600)) * time.Second
 
-	ctx := context.Background()
 	ollama := &Ollama{URL: ollamaURL, Model: model, NumCtx: numCtx, NumPredict: envInt("OLLAMA_NUM_PREDICT", 0), KeepAlive: os.Getenv("OLLAMA_KEEP_ALIVE"), HTTP: newHTTPClient(chatTimeout)}
 
 	startDisplay := startDir
 	if startDisplay == "" {
 		startDisplay = workspace
 	}
-	logf("[runtime] ollama runtime %s — convo=%s pod=%s ttl=%s workspace=%s start=%s model=%s endpoint=%s num_ctx=%d",
-		version, convo, pod, ttl, workspace, startDisplay, model, ollamaURL, numCtx)
+	logf("[runtime] ollama runtime %s — convo=%s pod=%s workspace=%s start=%s model=%s endpoint=%s num_ctx=%d",
+		version, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), workspace, startDisplay, model, ollamaURL, numCtx)
 	info, err := ollama.Check(ctx)
-	switch {
-	case err != nil:
-		logf("[runtime] startup check: endpoint=%s FAILED: %v — runs will fail until it answers", ollamaURL, err)
-	case ollama.Model == "":
-		logf("[runtime] startup check: endpoint=%s ok, NO MODEL CONFIGURED and the server lists %d — set OLLAMA_MODEL (ollama.model) to one of: %v", ollamaURL, len(info.Models), info.Models)
-	case !info.Present:
-		logf("[runtime] startup check: endpoint=%s ok, model=%s NOT PRESENT — pull it on the server; runs will fail naming it", ollamaURL, model)
-	default:
-		logf("[runtime] startup check: endpoint=%s ok, model=%s present, tools=%v%s", ollamaURL, ollama.Model, info.Tools,
-			map[bool]string{true: " (the server's only model, chosen because OLLAMA_MODEL is unset)", false: ""}[model == ""])
-	}
+	logStartupCheck(ollama, info, err, model)
 
 	builtins := Builtins{Workspace: workspace, StartDir: startDir, OutputMax: envInt("TOOL_OUTPUT_MAX", 64*1024),
 		BashTimeout: time.Duration(envInt("BASH_TIMEOUT_S", 120)) * time.Second}
-	cfg, err := readMCPConfig(env("MCP_CONFIG", "/etc/agentops/mcp.json"))
-	if err != nil {
-		logf("[mcp] config: %v — no MCP tools this pod", err)
+	cfg, cfgErr := readMCPConfig(env("MCP_CONFIG", "/etc/agentops/mcp.json"))
+	if cfgErr != nil {
+		logf("[mcp] config: %v — no MCP tools this pod", cfgErr)
 	}
 	mcpc := &MCPClient{CallTimeout: 2 * time.Minute}
 	mcpc.Connect(ctx, cfg, logf)
-	defer mcpc.Close()
 
 	agent := &Agent{Chat: ollama, Workspace: workspace, NumCtx: numCtx, Model: ollama.Model,
 		ModelCanCallTools: info.Tools || err != nil || !info.Present, // unknown is not "cannot"
 		Store:             &ContextStore{Dir: filepath.Join(home, ".agentops", "contexts"), Sleep: time.Sleep},
 		Out:               os.Stdout, Logf: logf}
-	control := &Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
+	return &harness{ollama: ollama, builtins: builtins, mcpc: mcpc, agent: agent}, mcpc.Close, nil
+}
 
-	lastWork := time.Now()
-	for {
-		if time.Since(lastWork) > ttl {
-			logf("[runtime] idle TTL reached — exiting")
-			return
-		}
-		unit, err := control.Poll(ctx)
-		if err != nil {
-			time.Sleep(5 * time.Second)
-			continue
-		}
-		if unit == nil {
-			continue
-		}
-		lastWork = time.Now()
-		if info, err := ollama.Check(ctx); err == nil {
-			agent.ModelCanCallTools = info.Tools || !info.Present
-			agent.Model = ollama.Model
-		}
-		res := runUnit(ctx, builtins, mcpc, agent, *unit, logf)
-		lastWork = time.Now()
-		fmt.Fprintf(os.Stdout, "\n=== RESULT (%s) ===\n%s\n", res.Status, res.Result)
-		if err := control.Report(ctx, unit.RunID, res, time.Sleep); err != nil {
-			logf("[runtime] report: %v", err)
-		}
+func main() { os.Exit(serve()) }
+
+// serve runs the harness behind the run API until a signal and returns the
+// process's exit code, so its defers run before the exit.
+func serve() int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	h, closeMCP, err := newHarness(ctx)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "[runtime] %v\n", err)
+		return 1
 	}
+	defer closeMCP()
+	addr := runtimehost.AddrFromEnv()
+	logf("[runtime] run api on %s", addr)
+	if err := runtimehost.New(h).ListenAndServe(ctx, addr); err != nil {
+		fmt.Fprintf(os.Stderr, "[runtime] %v\n", err)
+		return 1
+	}
+	return 0
 }

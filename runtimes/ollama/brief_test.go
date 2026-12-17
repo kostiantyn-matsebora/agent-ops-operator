@@ -45,10 +45,12 @@ func TestExtractBriefIgnoresAMentionThatIsNotAStandaloneTag(t *testing.T) {
 	}
 }
 
-func TestExtractBriefBoundsTheReportedBriefToMaxBrief(t *testing.T) {
+// The bound on a brief belongs to the runtime-host library, which trims the
+// whole report once. Extraction hands the brief over whole.
+func TestExtractBriefLeavesTheBoundToTheHost(t *testing.T) {
 	long := strings.Repeat("x", 600)
 	_, brief := extractBrief("<brief>\n" + long + "\n</brief>")
-	if len(brief) != MaxBrief {
+	if len(brief) != 600 {
 		t.Fatalf("brief length: %d", len(brief))
 	}
 }

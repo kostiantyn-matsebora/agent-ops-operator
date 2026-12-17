@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/ollama/internal/runtimehost"
 )
 
 // env, envInt and logf were entirely untested (0%) -- main() wires the whole
@@ -119,62 +121,20 @@ func fakeOllamaHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// main(), driven end to end through one real work unit against fake
-// CONTROL_URL/OLLAMA_URL servers: this is the only way to credit main()'s
-// own env-defaulting (WORKSPACE/START_DIR), its startup log line and the
-// runUnit call site inside the loop, none of which any other test reaches
-// -- main() runs forever (an idle TTL of ten minutes), so it is launched in
-// a background goroutine the test never waits on; the goroutine is safely
-// orphaned once the test binary itself exits.
-func TestMainDrivesOneWorkUnitThroughAFakeControlAndOllama(t *testing.T) {
-	var polls int32
-	var mu sync.Mutex
-	var reportedResult string
-	done := make(chan struct{})
-
-	control := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/work" && r.Method == http.MethodGet:
-			mu.Lock()
-			polls++
-			first := polls == 1
-			mu.Unlock()
-			if !first {
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
-			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(WorkUnit{RunID: "run-1", Convo: "convo-main-direct", PromptText: "say hello"})
-		case r.URL.Path == "/work/done" && r.Method == http.MethodPost:
-			var report struct {
-				RunResult
-			}
-			json.NewDecoder(r.Body).Decode(&report)
-			mu.Lock()
-			reportedResult = report.Result
-			mu.Unlock()
-			w.WriteHeader(http.StatusOK)
-			close(done)
-		default:
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}))
-	defer control.Close()
-
+// The harness, driven end to end through the run API it serves: one work
+// unit against a fake Ollama, the report read from GET /run/{id}. This
+// credits newHarness's env-defaulting (WORKSPACE/START_DIR), its startup log
+// line and Execute, none of which any other test reaches.
+func TestHarnessRunsOneUnitThroughTheRunAPIAndAFakeOllama(t *testing.T) {
 	ollama := httptest.NewServer(http.HandlerFunc(fakeOllamaHandler))
 	defer ollama.Close()
 
 	workspace := t.TempDir()
-	homeDir := t.TempDir()
-	t.Setenv("CONTROL_URL", control.URL)
-	t.Setenv("CONVO_ID", "convo-main-direct")
 	t.Setenv("OLLAMA_URL", ollama.URL)
 	t.Setenv("OLLAMA_MODEL", "test-model")
-	t.Setenv("POD_NAME", "pod-main-direct")
 	t.Setenv("WORKSPACE", workspace)
 	t.Setenv("START_DIR", "")
-	t.Setenv("HOME", homeDir)
-	t.Setenv("RUNTIME_IDLE_TTL_M", "10")
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MCP_CONFIG", filepath.Join(workspace, "no-such-mcp.json"))
 
 	var out safeStringBuilder
@@ -184,7 +144,9 @@ func TestMainDrivesOneWorkUnitThroughAFakeControlAndOllama(t *testing.T) {
 		t.Fatal(err)
 	}
 	os.Stdout = w
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		buf := make([]byte, 4096)
 		for {
 			n, err := r.Read(buf)
@@ -196,29 +158,69 @@ func TestMainDrivesOneWorkUnitThroughAFakeControlAndOllama(t *testing.T) {
 			}
 		}
 	}()
-
-	go main()
-
-	select {
-	case <-done:
-	case <-time.After(20 * time.Second):
+	h, closeMCP, err := newHarness(context.Background())
+	if err != nil {
 		os.Stdout = oldStdout
-		w.Close()
-		t.Fatalf("timed out waiting for the work unit to be reported; captured stdout so far: %q", out.String())
+		t.Fatal(err)
 	}
-	// give the stdout-draining goroutine a moment to pick up the final writes
-	time.Sleep(50 * time.Millisecond)
+	defer closeMCP()
+	srv := httptest.NewServer(runtimehost.New(h, runtimehost.WithRetryAfter(time.Second)).Handler())
+	defer srv.Close()
+
+	unit, _ := json.Marshal(WorkUnit{RunID: "run-1", Convo: "convo-main-direct", PromptText: "say hello"})
+	reqBody := `{"runId":"run-1","unit":` + string(unit) + `}`
+	post, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, srv.URL+"/run", strings.NewReader(reqBody))
+	resp, err := srv.Client().Do(post)
+	if err != nil {
+		os.Stdout = oldStdout
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	var status struct {
+		State  string
+		Report RunResult
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for status.State != runtimehost.StateCompleted && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		poll, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/run/run-1", http.NoBody)
+		got, err := srv.Client().Do(poll)
+		if err != nil {
+			os.Stdout = oldStdout
+			t.Fatal(err)
+		}
+		_ = json.NewDecoder(got.Body).Decode(&status)
+		got.Body.Close()
+	}
 	os.Stdout = oldStdout
 	w.Close()
+	<-drained
 
-	mu.Lock()
-	result := reportedResult
-	mu.Unlock()
-	if !strings.Contains(result, "hello there") {
-		t.Fatalf("got reported result %q, want it to carry the model's answer", result)
+	if status.State != runtimehost.StateCompleted || !strings.Contains(status.Report.Result, "hello there") || status.Report.Status != "succeeded" {
+		t.Fatalf("state=%q report=%+v", status.State, status.Report)
 	}
 	if !strings.Contains(out.String(), "ollama runtime") || !strings.Contains(out.String(), "workspace="+workspace) {
 		t.Fatalf("expected the startup log line naming the workspace, got %q", out.String())
+	}
+}
+
+func TestNewHarnessNamesAMissingOllamaURL(t *testing.T) {
+	t.Setenv("OLLAMA_URL", "")
+	if _, _, err := newHarness(context.Background()); err == nil || !strings.Contains(err.Error(), "OLLAMA_URL") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestExecuteRefusesAUnitThatIsNotAWorkUnit(t *testing.T) {
+	h := &harness{}
+	if _, err := h.Execute(context.Background(), json.RawMessage(`[1]`)); err == nil || !strings.Contains(err.Error(), "decode work unit") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestReadyIsImmediate(t *testing.T) {
+	if err := (&harness{}).Ready(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 }
 
