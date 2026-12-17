@@ -317,6 +317,21 @@ func inputDelivered(ctx context.Context, runs state.Appended[state.ConversationR
 	return false, nil
 }
 
+// appendInputWriteBudget bounds each durable write appendInput makes
+// (Blobs.Put, convinput.Submit, the budget-reset Mutate) well under the
+// command bus consumer pool's own handler timeout (5 minutes by default,
+// internal/commandbus/consumer.DefaultHandlerTimeout — this package cannot
+// import that constant, see its own doc comment on layering). Submitted
+// from inside the "in.signal" handler itself (this function's own doc
+// comment), these writes are a NEW dependency a rolling bus-server restart
+// can stall: every call here is idempotent (CommandID dedup, the same blob
+// key, state.Mutate's own compare-and-swap), so failing fast and leaving it
+// to the queue's own short retry/backoff (inventory.go's "in.signal"
+// declaration: 5 attempts, up to 30s backoff) recovers well inside a
+// caller's patience, where silently spending the whole handler timeout on
+// one stalled write would not.
+const appendInputWriteBudget = 30 * time.Second
+
 // appendInput records sig's message as a blob under its derived name and
 // submits it to the conversation's own "in.conversation" queue key, deduped
 // on the blob key itself — the input id here is random, so it cannot be the
@@ -337,6 +352,8 @@ func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *s
 	if err != nil || delivered {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, appendInputWriteBudget)
+	defer cancel()
 	// Written before the submit, and an existing blob under the name is the
 	// same delivery's earlier half — the same ordering appendInput always
 	// used, just without the queue-side re-check the bus's own dedup now
