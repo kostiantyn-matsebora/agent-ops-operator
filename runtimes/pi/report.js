@@ -34,17 +34,15 @@
 
 const { BUILTIN, parseMcpPattern } = require('./vocabulary');
 
-/** The manager's bounds (docs/contracts/runtime.md#bounds). Over them it refuses the whole report. */
-const MAX_TURNS = 200;
-const MAX_TOOL_CALLS = 200;
-const MAX_FIELD = 200;
+// The published bounds (docs/contracts/runtime.md#bounds) are applied once, by
+// the runtime-host library (runtimes/host/node/trim.js), to every report this
+// harness returns. This recorder reports every fact it saw.
 
 /** Pi's own built-in names, back in the agent-ops vocabulary. */
 const FROM_BUILTIN = Object.freeze(Object.fromEntries(Object.entries(BUILTIN).map(([ours, theirs]) => [theirs, ours])));
 
 function field(s) {
-  if (typeof s !== 'string' || !s) return undefined;
-  return Buffer.byteLength(s) <= MAX_FIELD ? s : Buffer.from(s).subarray(0, MAX_FIELD).toString().replace(/�+$/, '');
+  return typeof s === 'string' && s ? s : undefined;
 }
 
 function count(n) {
@@ -160,11 +158,11 @@ function newCallRecorder() {
     /** report returns the fields to merge into the work result. */
     report() {
       const out = {};
-      if (turns.length) out.turns = turns.slice(0, MAX_TURNS).map((t) => drop({ ...t }));
-      if (calls.length) out.toolCalls = calls.slice(0, MAX_TOOL_CALLS).map((c) => drop({ ...c }));
+      if (turns.length) out.turns = turns.map((t) => drop({ ...t }));
+      if (calls.length) out.toolCalls = calls.map((c) => drop({ ...c }));
       return out;
     },
   };
 }
 
-module.exports = { newCallRecorder, totalIn, resultBytes, toolIdentity, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD };
+module.exports = { newCallRecorder, totalIn, resultBytes, toolIdentity };

@@ -6,7 +6,7 @@
 // way runtime-claude/runtime-claude-cli/runtime-copilot's own noclone tests
 // prove it: a fake `git` placed first on PATH that fails loudly if ever
 // invoked, and a sentinel file already in the workspace that must survive
-// untouched, driven through a real subprocess of the compiled entrypoint
+// untouched, driven through a real subprocess of the entrypoint
 // rather than a mock.
 'use strict';
 
@@ -15,13 +15,11 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawnRuntime } = require('./test/spawn-runtime');
 
 function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
-
-const RUNTIME = path.join(__dirname, 'runtime.js');
 
 // A fake `git` that records it ran and fails loudly — this runtime's own
 // startup must never reach it.
@@ -47,30 +45,20 @@ test('the runtime clones nothing on startup — a fake git on PATH is never invo
   const sentinel = path.join(workspace, 'already-here.txt');
   fs.writeFileSync(sentinel, 'workspace-sync put this here');
 
-  // CONTROL_URL points at a closed port, so the poll loop never reaches
-  // real work — RUNTIME_IDLE_TTL_M=0 drives it straight to its idle exit,
-  // the same shape the other three runtimes' own noclone test accepts: a
-  // real exit event, no fixed-duration kill.
-  const child = spawn(process.execPath, [RUNTIME], {
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      CONTROL_URL: 'http://127.0.0.1:1',
-      CONVO_ID: 'conv-noclone',
-      PI_API_KEY: 'test-key',
-      PI_MODEL: 'fake-model',
-      HOME: tmp('agentops-pi-noclone-home-'),
-      WORKSPACE: workspace,
-      RUNTIME_IDLE_TTL_M: '0',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  // The runtime serves its run API; asking it to shut down ends the process
+  // with a real exit event, no fixed-duration kill.
+  const { out, exited, listening } = spawnRuntime({
+    PATH: `${bin}:${process.env.PATH}`,
+    PI_API_KEY: 'test-key',
+    PI_MODEL: 'fake-model',
+    HOME: tmp('agentops-pi-noclone-home-'),
+    WORKSPACE: workspace,
   });
-  let stdout = '';
-  child.stdout.on('data', (c) => { stdout += c; });
-  const code = await new Promise((resolve) => child.once('exit', resolve));
+  const port = await listening;
+  assert.strictEqual((await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST' })).status, 200);
+  const code = await exited;
 
-  assert.strictEqual(code, 0);
-  assert.match(stdout, /idle TTL reached/);
+  assert.strictEqual(code, 0, out.stderr);
   assert.strictEqual(fs.existsSync(gitMarker), false, 'the runtime invoked git on startup');
   assert.strictEqual(fs.readFileSync(sentinel, 'utf8'), 'workspace-sync put this here');
 });

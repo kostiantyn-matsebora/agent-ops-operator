@@ -1,10 +1,15 @@
-// agentops pi agent runtime — implements the AgentRuntime /work contract:
-//   1. long-poll  GET  $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25
-//   2. run the pi coding agent (through its SDK, in-process) against the
-//      already-populated workspace at WORKSPACE, streaming a formatted
-//      transcript to STDOUT
-//   3. report     POST $CONTROL_URL/work/done
-//   4. exit 0 after RUNTIME_IDLE_TTL_M minutes without work
+// agentops pi agent runtime — a HARNESS behind the shared runtime-host
+// library (runtimes/host/node), which serves the run API on RUN_API_ADDR:
+//   1. the host calls ready(), then execute(unit, { signal }) once per unit
+//   2. execute() runs the pi coding agent (through its SDK, in-process)
+//      against the already-populated workspace at WORKSPACE, streaming a
+//      formatted transcript to STDOUT, and returns the completion report
+//   3. the host trims the report to the published bounds and serves it
+//
+// This process never polls the manager, never heartbeats, times nothing out
+// and decides no idle exit: the input-consumer container claims the work,
+// renews it, bounds a run, reports it and shuts this process down. A cancel
+// arrives as the signal's abort and stops the session.
 //
 // multi-repo-workspace moved cloning into the `workspace-sync` init
 // container, ahead of this process ever starting — this runtime holds no
@@ -52,10 +57,6 @@ const { registerMcpTools } = require('./mcp');
 const { newCallRecorder } = require('./report');
 const { loaderOptions: piCodeLoaderOptions, piCodeEnabled } = require('./picode');
 
-const CONTROL_URL = process.env.CONTROL_URL || '';
-const CONVO_ID = process.env.CONVO_ID || '';
-const POD_NAME = process.env.POD_NAME || '';
-const TTL_MS = (Number.parseInt(process.env.RUNTIME_IDLE_TTL_M || '10', 10)) * 60 * 1000;
 const WORKSPACE = process.env.WORKSPACE || '/workspace';
 // START_DIR is only ever set by the manager when the conversation's
 // `workingDir` resolves — absent means start in WORKSPACE itself.
@@ -111,24 +112,14 @@ function lengthStopMessage(info) {
   const inTok = (u.input || 0) + (u.cacheRead || 0) + (u.cacheWrite || 0);
   return `The model stopped at its token limit before answering (stop reason length; ${inTok} input tokens, ${u.output || 0} output tokens) — set the runtime's contextWindow and maxOutputTokens to the model's real limits, or shorten what the agent reads.`;
 }
-// One run's wall-clock ceiling. pi's `session.prompt()` takes no timeout of
-// its own (confirmed against PromptOptions) — unlike copilot's
-// sendAndWait(prompt, timeoutMs), so this is enforced with a race rather than
-// a parameter.
-const RUN_TIMEOUT_MS = (Number.parseInt(process.env.PI_RUN_TIMEOUT_S || '3600', 10)) * 1000;
-
 // Guarded on require.main so this file can be `require()`d by its own test
 // suite -- coverage's only way to reach the functions below -- without also
 // exiting the test process, installing real signal handlers on it, or
 // starting the network loop at the bottom.
 if (require.main === module) {
-if (!CONTROL_URL || !CONVO_ID) {
-  console.error('[runtime] CONTROL_URL and CONVO_ID are required');
-  process.exit(1);
-}
 if (!PI_API_KEY) {
   // Fail at START, not on the first run: a missing credential is a wiring
-  // fact, and a pod that polls for work it can never do looks healthy.
+  // fact, and a pod that is ready for work it can never do looks healthy.
   console.error('[runtime] PI_API_KEY is required (the bundle projects it from its credential Secret)');
   process.exit(1);
 }
@@ -136,27 +127,6 @@ if (!PI_MODEL) {
   console.error('[runtime] PI_MODEL is required (no model, nothing to resolve a session against)');
   process.exit(1);
 }
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// withTimeout races `promise` against a bound, clearing the timer in EVERY
-// case — won, lost, or thrown. `Promise.race` alone leaves the loser's timer
-// armed: a `setTimeout(ms)` that is never cleared keeps the event loop (and
-// so the process) non-idle for the FULL `ms`, even after the race is
-// decided. Harmless under a bare `node` invocation ending in
-// `process.exit()`, but it stalls anything that waits for the event loop to
-// drain on its own — `node --test` among them, measured live against a real
-// session (an hour-long dangling timer from the default RUN_TIMEOUT_MS,
-// silently eaten by `Promise.race`).
-async function withTimeout(promise, ms, message) {
-  let timer;
-  const bound = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(message)), ms); });
-  try {
-    return await Promise.race([promise, bound]);
-  } finally {
-    clearTimeout(timer);
-  }
 }
 
 // startDirectory is where the agent starts (D7): START_DIR when the
@@ -221,11 +191,6 @@ function logInventoryGaps(session, builtinNames) {
 
 // ---- transcript ---------------------------------------------------------------
 
-// MAX_BRIEF mirrors ConversationStatus.Brief's MaxLength — bounding here
-// means a value this runtime reports never gets silently truncated by the
-// manager mid-sentence.
-const MAX_BRIEF = 512;
-
 // extractBrief pulls a standalone `<brief>...</brief>` block (format.md) out
 // of the agent's final text, mirroring the block grammar's own recognition
 // rule — the tag alone on its own line — closely enough for this one tag.
@@ -237,7 +202,8 @@ const MAX_BRIEF = 512;
 function extractBrief(text) {
   const m = /^<brief>[ \t]*\r?\n([\s\S]*?)\r?\n^<\/brief>[ \t]*(?:\r?\n)*/m.exec(text);
   if (!m) return { text, brief: '' };
-  const brief = m[1].trim().replace(/\s+/g, ' ').slice(0, MAX_BRIEF);
+  // The runtime-host library bounds it (512 bytes) with every other field.
+  const brief = m[1].trim().replace(/\s+/g, ' ');
   return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim(), brief };
 }
 
@@ -465,7 +431,7 @@ async function closeMcpClients(handle) {
   await Promise.all(handle.clients.map((c) => c.close().catch(() => {})));
 }
 
-async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denials = []) {
+async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denials = [], signal = undefined) {
   const state = {
     lastText: '', toolCalls: 0, turns: 0, errors: [], calls: newCallRecorder(),
     turnLimit: positiveInt(unit.turnLimit), limitHit: false, abort: null,
@@ -492,16 +458,25 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
   }
   const { session, id } = opened;
   state.abort = () => session.abort();
+  // A cancel from the host is an abort of the signal: stop the session, and the
+  // pending prompt() settles, exactly as the turn limit's own stop does.
+  const onCancel = () => { Promise.resolve().then(() => state.abort()).catch(() => {}); };
+  if (signal) {
+    if (signal.aborted) onCancel();
+    else signal.addEventListener('abort', onCancel, { once: true });
+  }
   const off = session.subscribe((ev) => onEvent(ev, state));
   logInventoryGaps(session, grant.builtinNames);
   const started = Date.now();
   let status = 'succeeded', result = '', brief = '';
   try {
-    await withTimeout(session.prompt(prompt), RUN_TIMEOUT_MS, `run exceeded ${RUN_TIMEOUT_MS / 1000}s`);
+    if (signal?.aborted) throw new Error('cancelled');
+    await session.prompt(prompt);
+    if (signal?.aborted) throw new Error('cancelled');
     if (state.limitHit) throw new Error(turnLimitResult(state));
     const raw = state.lastText || '';
-    // Extracted BEFORE the 2000-char cap below: a brief written late in a
-    // long answer must not be sliced away with the rest.
+    // Extracted BEFORE the host's byte cap on `result`: a brief written late
+    // in a long answer must not be sliced away with the rest.
     const extracted = extractBrief(raw);
     result = extracted.text;
     brief = extracted.brief;
@@ -522,6 +497,7 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
     result = state.limitHit ? turnLimitResult(state) : state.lastText || `run: ${String(e.message || e)}`;
   } finally {
     off();
+    if (signal) signal.removeEventListener('abort', onCancel);
     try { session.dispose(); } catch {}
     // dispose() invalidates the extension context but — confirmed live —
     // never emits 'session_shutdown'; only a session-REPLACEMENT flow does
@@ -534,12 +510,12 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
   }
   process.stdout.write(`\n=== RESULT (${status}, ${state.turns} turns, ${state.toolCalls} tool calls, ${Math.round((Date.now() - started) / 1000)}s) ===\n${result}\n`);
   return {
-    status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result: result.slice(0, 2000),
+    status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result,
     ...(brief ? { brief } : {}), ...state.calls.report(),
   };
 }
 
-async function runPi(unit) {
+async function runPi(unit, signal = undefined) {
   const p = resolvePrompt(unit);
   // No `exitCode`: the prompt could not even be assembled, so nothing ran.
   if (p.error) return { status: 'failed', result: p.error };
@@ -562,7 +538,7 @@ async function runPi(unit) {
   if (grant.mcpPatterns.length) console.log(`[runtime] ${grant.mcpPatterns.length} mcp__ pattern(s) granted to the MCP extension: ${sanitizeLog(grant.mcpPatterns.join(','))}`);
   console.log(`[init] model=${PI_MODEL} provider=${PI_PROVIDER} tools=${grant.builtinNames.length}`);
   if (unit.systemPrompt) console.log(`[runtime] appending unit systemPrompt (${unit.systemPrompt.length} chars)`);
-  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
+  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime)`);
   if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} — enforced, the run stops there`);
 
   let s, ctx;
@@ -575,9 +551,9 @@ async function runPi(unit) {
   }
 
   const denials = [];
-  const first = await attempt(s, ctx, unit, grant, definition.body, p.prompt, denials);
+  const first = await attempt(s, ctx, unit, grant, definition.body, p.prompt, denials, signal);
   if (!id) return finish(first, 'new');
-  return resolveContinuity(id, first, () => attempt(s, ctx, unit, grant, definition.body, p.prompt, denials));
+  return resolveContinuity(id, first, () => attempt(s, ctx, unit, grant, definition.body, p.prompt, denials, signal));
 }
 
 // resolveContinuity decides what a RESUME's outcome reports, given the first
@@ -626,11 +602,59 @@ function finish(out, continuity) {
   return { ...rest, continuity };
 }
 
-// ---- the loop ------------------------------------------------------------------
+// ---- the harness -----------------------------------------------------------------
 
-// module.exports precedes the main loop so a test can `require()` this file
-// for its pure/subprocess-driving pieces without the IIFE below ever running
-// — that only happens when this file is the process entry point.
+// toReport turns runPi's outcome into the completion report: the context
+// handle goes out under its contract name, and nothing else is renamed. The
+// host adds `runId`, trims the report to the published bounds and serves it.
+function toReport(out) {
+  const { sessionId, ...rest } = out;
+  return { ...rest, ...(sessionId ? { runtimeContextId: sessionId } : {}) };
+}
+
+// runUnit: a unit that throws (a bug, an SDK error) FAILS THAT RUN with a
+// reason rather than take the whole pod process down — the next unit must
+// still run. The workspace itself is no longer this process's concern:
+// workspace-sync populates it before this pod ever starts.
+async function runUnit(unit, signal) {
+  try {
+    return await runPi(unit, signal);
+  } catch (e) {
+    console.error(`[runtime] run ${sanitizeLog(unit.runId)}: ${e.message}`);
+    return { status: 'failed', result: `run failed: ${e.message}` };
+  }
+}
+
+// createHarness is the whole vendor surface the runtime-host library sees.
+// There is no session to keep between units: each unit opens (or resumes) its
+// own pi session, from the context volume, as before.
+//
+// ready() answers once the state directory exists, so a unit can be resumed
+// or minted. The durable context's own restore belongs to the context-sync
+// sidecar, not to this process.
+function createHarness() {
+  return {
+    async ready() {
+      fs.mkdirSync(SESSIONS_ROOT, { recursive: true });
+    },
+    async execute(unit, { signal } = {}) {
+      return toReport(await runUnit(unit, signal));
+    },
+  };
+}
+
+// loadHost resolves the shared library: installed beside this file's
+// node_modules in the image (see the Dockerfile), or the repository copy in a
+// checkout.
+function loadHost() {
+  try {
+    return require('agentops-runtime-host');
+  } catch (e) {
+    if (e.code !== 'MODULE_NOT_FOUND') throw e;
+    return require('../host/node');
+  }
+}
+
 module.exports = {
   modelEntry,
   enforceTurnLimit, turnLimitResult,
@@ -639,114 +663,9 @@ module.exports = {
   onEvent, resolvePrompt, contextIdOf,
   buildResourceLoader, openSession, attempt, runPi, finish, resolveContinuity,
   extractBrief, logInventoryGaps, getSdk, getModelContext, closeMcpClients,
+  createHarness, toReport, runUnit, loadHost,
   SESSIONS_ROOT, WORKSPACE, START_DIR, startDirectory, PI_AGENT_DIR,
 };
-
-// Extracted to a NAMED top-level function rather than left as an inline
-// IIFE body: SonarCloud's javascript:S3776 (cognitive complexity) charges a
-// nested function literal's control flow to the ENCLOSING function, so
-// wrapping it in a closure (or `t.Run`-style callback) does not reset the
-// score. A plain call is not a nesting-increasing construct, matching the
-// same NOSONAR reasoning runtimes/copilot/runtime.js already carries.
-// A `fetch` that cannot reach $CONTROL_URL, or a long-poll that came back
-// empty, is ordinary — the caller just polls again. `undefined` means
-// "nothing to do this iteration", never an error.
-async function pollNextUnit() {
-  let res;
-  try {
-    res = await fetch(`${CONTROL_URL}/work?convo=${encodeURIComponent(CONVO_ID)}&pod=${encodeURIComponent(POD_NAME)}&wait=25`);
-  } catch { await sleep(5000); return undefined; }
-  if (res.status === 204) return undefined;
-  if (!res.ok) { await sleep(5000); return undefined; }
-  try { return await res.json(); } catch { return undefined; }
-}
-
-// 408 (timeout) and 429 (rate limit) are themselves transient, not a verdict
-// on the report's content, so they keep the bounded retry below rather than
-// being treated as the definitive rejection every OTHER 4xx is (API-10).
-const TRANSIENT_4XX = new Set([408, 429]);
-
-// Retries for up to ten minutes (60 * 10s) rather than failing the run: the
-// manager's own outage must not discard a result pi already produced. A
-// DEFINITIVE 4xx is different — resending the same bytes cannot change the
-// manager's verdict, so retrying would only block the poll loop. Every
-// undelivered report leaves a log line carrying the status and body (or the
-// transport error), so nothing is dropped silently (API-11/API-12).
-async function reportDone(unit, out) {
-  const { sessionId, ...rest } = out;
-  const done = {
-    convo: CONVO_ID,
-    runId: unit.runId,
-    ...rest,
-    ...(sessionId ? { runtimeContextId: sessionId } : {}),
-  };
-  const body = JSON.stringify(done);
-  let lastFailure = 'no attempt reached a response';
-  for (let i = 0; i < 60; i++) {
-    let r;
-    try {
-      r = await fetch(`${CONTROL_URL}/work/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    } catch (e) {
-      lastFailure = `transport error: ${e.message}`;
-      await sleep(10000);
-      continue;
-    }
-    if (r.ok) return;
-    if (r.status >= 400 && r.status < 500 && !TRANSIENT_4XX.has(r.status)) {
-      // The body is the control plane's text, not ours: strip control
-      // characters so it cannot forge a log line.
-      const text = (await r.text().catch(() => '')).replace(/[\x00-\x1f\x7f]+/g, ' ');
-      console.error(`[runtime] work/done refused permanently (${r.status}): ${text} — not retrying, resuming polling`);
-      return;
-    }
-    lastFailure = `status ${r.status}`;
-    await sleep(10000);
-  }
-  console.error(`[runtime] work/done still undelivered after the retry budget — ${lastFailure}, resuming polling`);
-}
-
-// Exported alongside the module.exports object above rather than folded
-// into it: both are declared below that object (function hoisting makes
-// either position work), and a second, small assignment here keeps them
-// visually beside the loop code they test.
-module.exports.pollNextUnit = pollNextUnit;
-module.exports.reportDone = reportDone;
-
-// A unit that throws (a bug, an SDK error) must FAIL THAT RUN with a reason
-// rather than take the whole pod process down — the next poll must still
-// happen. The workspace itself is no longer this process's concern:
-// workspace-sync populates it before this pod ever starts.
-async function runUnit(unit) {
-  try {
-    return await runPi(unit);
-  } catch (e) {
-    console.error(`[runtime] run ${sanitizeLog(unit.runId)}: ${e.message}`);
-    return { status: 'failed', result: `run failed: ${e.message}` };
-  }
-}
-
-async function runLoop() {
-  console.log(`[runtime] pi runtime — convo=${CONVO_ID} pod=${POD_NAME} ttl=${TTL_MS / 60000}m workspace=${WORKSPACE} start=${startDirectory()} state=${SESSIONS_ROOT}`);
-
-  let lastWork = Date.now();
-  let idle = false;
-  while (!idle) {
-    if (Date.now() - lastWork > TTL_MS) {
-      console.log('[runtime] idle TTL reached — exiting');
-      idle = true;
-      continue;
-    }
-    const unit = await pollNextUnit();
-    if (!unit) continue;
-    lastWork = Date.now();
-    // Strictly serial per conversation: one inflight unit, so the await in
-    // the loop is the invariant, not an oversight.
-    const out = await runUnit(unit); // NOSONAR
-    lastWork = Date.now();
-    await reportDone(unit, out); // NOSONAR
-  }
-  process.exit(0);
-}
 
 if (require.main === module) {
   // PID 1 GETS NO DEFAULT SIGNAL HANDLING. `node` is the container's
@@ -763,10 +682,16 @@ if (require.main === module) {
     });
   }
 
+  const host = loadHost().createHost({ harness: createHarness(), addr: process.env.RUN_API_ADDR });
   // javascript:S7785 wants top-level `await` here instead. Real top-level
   // await is an ESM feature and is a SyntaxError in a CommonJS module
   // (declared `"type": "commonjs"` in package.json) -- converting this file
   // and everything it requires to ESM is a far larger change than this line
   // justifies. NOSONAR rather than a real fix, same as every other runtime.
-  void runLoop(); // NOSONAR
+  host.listen().then(({ host: h, port }) => { // NOSONAR
+    console.log(`[runtime] pi runtime — run API on ${h}:${port} workspace=${WORKSPACE} start=${startDirectory()} state=${SESSIONS_ROOT}`);
+  }).catch((e) => {
+    console.error(`[runtime] could not serve the run API: ${e.message}`);
+    process.exit(1);
+  });
 }

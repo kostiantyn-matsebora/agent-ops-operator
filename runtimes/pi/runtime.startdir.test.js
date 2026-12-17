@@ -15,8 +15,6 @@ const path = require('path');
 
 const WORKSPACE = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-pi-startdir-ws-'));
 const START_DIR = path.join(WORKSPACE, 'services', 'api');
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-startdir';
 process.env.PI_API_KEY = 'test-key';
 process.env.PI_MODEL = 'fake-model';
 process.env.WORKSPACE = WORKSPACE;

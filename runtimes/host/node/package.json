@@ -1,0 +1,15 @@
+{
+  "name": "agentops-runtime-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The run API every agent-ops runtime container serves on loopback, for a vendor harness to sit behind. Local to this repository: never published as a package or an image.",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test host.test.js trim.test.js"
+  }
+}

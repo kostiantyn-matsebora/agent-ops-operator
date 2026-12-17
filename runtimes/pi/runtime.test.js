@@ -1,8 +1,7 @@
 // cd runtimes/pi && node --test
 //
-// runtime.js self-executes its long-poll loop as a bottom-of-file IIFE,
-// installs real process signal handlers, and exits the process when
-// CONTROL_URL/CONVO_ID (or the credential/model) are unset — all guarded on
+// runtime.js starts its run API server, installs real process signal handlers,
+// and exits the process when the credential/model are unset — all guarded on
 // `require.main === module` (see runtime.js, and runtime.mainentry.test.js)
 // so this suite can `require()` the module for its pure, SDK-free pieces.
 // `getSdk()`/`getModelContext()`/`runPi()` load the real pi SDK lazily and
@@ -20,8 +19,6 @@ function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-test';
 process.env.PI_API_KEY = 'test-key';
 process.env.PI_MODEL = 'fake-model';
 const HOME = tmp('agentops-pi-home-');
@@ -31,16 +28,8 @@ process.env.WORKSPACE = tmp('agentops-pi-workspace-');
 const {
   onEvent, resolvePrompt, enforceTurnLimit, turnLimitResult,
   contextIdOf, finish, resolveContinuity, extractBrief, WORKSPACE, SESSIONS_ROOT,
-  pollNextUnit, reportDone, modelEntry, lengthStopMessage, positiveInt,
+  createHarness, toReport, runUnit, loadHost, modelEntry, lengthStopMessage, positiveInt,
 } = require('./runtime');
-
-// Stubs the built-in global `fetch` for the duration of one test and
-// restores it after, even on failure -- the same shape `t.mock` would give.
-function withFetch(t, impl) {
-  const real = global.fetch;
-  global.fetch = impl;
-  t.after(() => { global.fetch = real; });
-}
 
 // ---- onEvent: every transcript branch -----------------------------------------
 
@@ -220,128 +209,66 @@ test('a confirmed absence reports unavailable with no exitCode (no process ever 
   assert.match(out.continuityReason, /could not be reached/);
 });
 
-// ---- pollNextUnit --------------------------------------------------------------
+// ---- the harness behind the runtime-host library -------------------------------
+// The poll loop, the idle TTL, the run timeout and the /work/done posting
+// (pollNextUnit, reportDone, runLoop) moved to the input-consumer container,
+// so their tests went with them. What stays here is what this runtime still owns.
 
-test('pollNextUnit returns the parsed work unit on a 200 with a JSON body', async (t) => {
-  withFetch(t, async (url) => {
-    assert.ok(String(url).startsWith('http://127.0.0.1:1/work?convo=conv-test'));
-    return { status: 200, ok: true, json: async () => ({ runId: 'r1', prompt: 'hi' }) };
-  });
-  assert.deepStrictEqual(await pollNextUnit(), { runId: 'r1', prompt: 'hi' });
+test('toReport names the context handle runtimeContextId and renames nothing else', () => {
+  assert.deepStrictEqual(
+    toReport({ status: 'succeeded', exitCode: 0, sessionId: 'sid-1', result: 'ok', continuity: 'new' }),
+    { status: 'succeeded', exitCode: 0, result: 'ok', continuity: 'new', runtimeContextId: 'sid-1' },
+  );
 });
 
-test('pollNextUnit returns undefined on a 204 (long-poll came back with nothing)', async (t) => {
-  withFetch(t, async () => ({ status: 204, ok: true, json: async () => { throw new Error('must not be read'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('toReport omits runtimeContextId when the run reported no handle', () => {
+  assert.deepStrictEqual(toReport({ status: 'failed', result: 'x' }), { status: 'failed', result: 'x' });
+  assert.ok(!('runtimeContextId' in toReport({ status: 'failed', sessionId: null })));
 });
 
-test('pollNextUnit returns undefined and does not throw on an unparsable body', async (t) => {
-  withFetch(t, async () => ({ status: 200, ok: true, json: async () => { throw new Error('bad json'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('the harness is ready once its state directory exists', async () => {
+  await createHarness().ready();
+  assert.ok(fs.statSync(SESSIONS_ROOT).isDirectory());
 });
 
-test('pollNextUnit returns undefined on a non-ok status, after the retry wait', async (t) => {
-  withFetch(t, async () => ({ status: 500, ok: false, json: async () => { throw new Error('must not be read'); } }));
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000, 'a non-ok status is treated as transient and waits before the caller polls again');
+test('execute returns a failed report for an unusable unit, with no SDK involved', async () => {
+  const report = await createHarness().execute({ runId: 'r-empty' }, { signal: new AbortController().signal });
+  assert.strictEqual(report.status, 'failed');
+  assert.match(report.result, /empty prompt/);
 });
 
-test('pollNextUnit returns undefined and waits out a network error', async (t) => {
-  withFetch(t, async () => { throw new Error('ECONNREFUSED'); });
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000);
+test('runUnit fails the run with a reason when the unit throws, instead of rejecting', async () => {
+  const out = await runUnit({ runId: 'r-throw', promptText: 'hi', get agentFile() { throw new Error('boom'); } });
+  assert.strictEqual(out.status, 'failed');
+  assert.match(out.result, /run failed: boom/);
 });
 
-// ---- reportDone -----------------------------------------------------------------
-
-test('reportDone posts the result and returns on the first ok response', async (t) => {
-  let calls = 0;
-  let body;
-  withFetch(t, async (url, init) => {
-    calls += 1;
-    body = JSON.parse(init.body);
-    assert.strictEqual(String(url), 'http://127.0.0.1:1/work/done');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r1' }, { result: 'ok', sessionId: 'sid-1' });
-  assert.strictEqual(calls, 1, 'a first-try ok response must not retry');
-  assert.strictEqual(body.convo, 'conv-test');
-  assert.strictEqual(body.runId, 'r1');
-  assert.strictEqual(body.result, 'ok');
-  assert.strictEqual(body.runtimeContextId, 'sid-1');
-  assert.strictEqual('sessionId' in body, false, 'the internal field name is replaced by the wire name, not duplicated');
-});
-
-test('reportDone omits runtimeContextId when the run reported no handle', async (t) => {
-  let body;
-  withFetch(t, async (_url, init) => { body = JSON.parse(init.body); return { ok: true }; });
-  await reportDone({ runId: 'r2' }, { result: 'ok' });
-  assert.strictEqual('runtimeContextId' in body, false);
-});
-
-test('reportDone retries on a non-ok response until one succeeds', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2 };
-  });
-  const start = Date.now();
-  await reportDone({ runId: 'r3' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
-  assert.ok(Date.now() - start >= 10000, 'one retry spends the full 10s wait before trying again');
-});
-
-test('reportDone retries past a thrown network error, not just a non-ok response', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    if (calls === 1) throw new Error('ECONNRESET');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r4' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
-});
-
-// ---- reportDone: a definitive 4xx is not retried (API-10) --------------------
-
-test('reportDone does not retry a definitive 400 — one call, logged, then returns', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: false, status: 400, text: async () => 'result exceeds the bound' };
-  });
-  const origError = console.error;
-  const logged = [];
-  console.error = (...args) => logged.push(args.join(' '));
+test('the harness serves through the library: a unit runs, its report is trimmed once, and shutdown exits 0', async () => {
+  const { createHost } = loadHost();
+  const exits = [];
+  const host = createHost({ harness: createHarness(), addr: '127.0.0.1:0', exit: (c) => exits.push(c), log: () => {} });
+  const { port } = await host.listen();
+  const call = async (method, p, body) => {
+    const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
   try {
-    await reportDone({ runId: 'r5' }, { result: 'ok' });
+    await host.ready;
+    assert.strictEqual((await call('GET', '/ready')).status, 200);
+    assert.strictEqual((await call('POST', '/run', { runId: 'r-lib', unit: { runId: 'r-lib' } })).status, 202);
+    let s;
+    for (let i = 0; i < 200 && (s = await call('GET', '/run/r-lib')).body.state === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.strictEqual(s.body.state, 'completed');
+    assert.strictEqual(s.body.report.runId, 'r-lib');
+    assert.strictEqual(s.body.report.status, 'failed');
+    assert.strictEqual((await call('POST', '/shutdown')).status, 200);
+    for (let i = 0; i < 200 && !exits.length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepStrictEqual(exits, [0]);
   } finally {
-    console.error = origError;
+    await host.close();
   }
-  assert.strictEqual(calls, 1, 'a definitive rejection must not be retried');
-  assert.ok(logged.some((l) => l.includes('400') && l.includes('result exceeds the bound')), 'the status and body are logged (API-12)');
-});
-
-test('reportDone retries a 429, which is transient despite being a 4xx', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: calls >= 2 ? 200 : 429, text: async () => 'rate limited' };
-  });
-  await reportDone({ runId: 'r6' }, { result: 'ok' });
-  assert.strictEqual(calls, 2, '429 keeps the bounded retry rather than being treated as definitive');
-});
-
-test('reportDone retries a 5xx rather than treating it as a definitive rejection', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: calls >= 2 ? 200 : 503, text: async () => 'unavailable' };
-  });
-  await reportDone({ runId: 'r7' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
 });
 
 // ---- the manager's turn limit ----------------------------------------------------

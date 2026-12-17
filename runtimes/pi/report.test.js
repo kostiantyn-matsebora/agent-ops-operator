@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const { newCallRecorder, toolIdentity, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD, totalIn, resultBytes } = require('./report');
+const { newCallRecorder, toolIdentity, totalIn, resultBytes } = require('./report');
 
 const FIXTURE = path.join(__dirname, '..', '..', 'test', 'fixtures', 'pi-session-events.jsonl');
 
@@ -55,16 +55,16 @@ test('an event type this runtime does not expect is ignored, not recorded', () =
 
 // ---- bounds (API-4) ---------------------------------------------------------
 
-test('the report is trimmed to the manager bounds', () => {
+test('the recorder reports every fact and leaves the bounds to the runtime-host library', () => {
   const events = [];
-  for (let i = 0; i < MAX_TURNS + 4; i++) {
-    events.push({ type: 'turn_end', message: { model: 'm'.repeat(MAX_FIELD + 3), stopReason: 'stop' } });
+  for (let i = 0; i < 204; i++) {
+    events.push({ type: 'turn_end', message: { model: 'm'.repeat(203), stopReason: 'stop' } });
     events.push({ type: 'tool_execution_start', toolCallId: `c${i}`, toolName: 'read' });
   }
   const r = replay(events);
-  assert.strictEqual(r.turns.length, MAX_TURNS);
-  assert.strictEqual(r.toolCalls.length, MAX_TOOL_CALLS);
-  assert.ok(Buffer.byteLength(r.turns[0].model) <= MAX_FIELD);
+  assert.strictEqual(r.turns.length, 204);
+  assert.strictEqual(r.toolCalls.length, 204);
+  assert.strictEqual(r.turns[0].model.length, 203);
   assert.deepStrictEqual(r.toolCalls[0], { tool: 'Read' }, 'an unfinished call reports no duration (absent, per tool_execution_end\'s own doc comment)');
 });
 

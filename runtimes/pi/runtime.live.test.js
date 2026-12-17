@@ -27,13 +27,10 @@ function tmp(prefix) {
 // test's provider from leaking into another's model/provider wiring.
 function freshRuntime(env) {
   delete require.cache[require.resolve('./runtime')];
-  process.env.CONTROL_URL = 'http://127.0.0.1:1';
-  process.env.CONVO_ID = 'conv-live';
   process.env.PI_API_KEY = 'test-key';
   process.env.PI_PROVIDER = 'fake';
   process.env.PI_PROVIDER_API = 'openai-completions';
   process.env.PI_BASE_URL = '';
-  process.env.RUNTIME_IDLE_TTL_M = '10';
   delete process.env.PI_CODE_ENABLED; // on by default; a test that wants it off says so
   for (const [k, v] of Object.entries(env)) process.env[k] = v;
   return require('./runtime');
@@ -430,5 +427,32 @@ test('a run still calling tools at its turnLimit stops there and reports failed'
     assert.match(out.result, /Stopped at the limit of 3 turns for one task/);
     // The abort settles asynchronously, so one more request may already be in flight.
     assert.ok(requests.length <= 4, `the model must not be asked past the limit, was asked ${requests.length} times`);
+  });
+});
+
+// ---- a cancel from the runtime-host library, against a real session ---------------
+
+test('an aborted signal stops a run that would otherwise loop, and the harness returns promptly', async () => {
+  // Every request is a tool call, so nothing but the cancel can end the run.
+  await withProvider({ reply: 'never reached', toolCall: { name: 'read', args: { path: 'x.txt' } } }, async ({ port, requests }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    fs.mkdirSync(ws, { recursive: true });
+    fs.writeFileSync(path.join(ws, 'x.txt'), 'content');
+    const rt = freshRuntime({ HOME: home, WORKSPACE: ws, PI_MODEL: 'fake-model', PI_BASE_URL: `http://127.0.0.1:${port}/v1` });
+
+    const controller = new AbortController();
+    const running = rt.createHarness().execute(
+      { runId: 'r-cancel', promptText: 'keep reading', allowedTools: 'Read', toolsMode: 'merge' },
+      { signal: controller.signal },
+    );
+    for (let i = 0; i < 500 && requests.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(requests.length >= 2, 'the run never got going');
+    controller.abort();
+    const report = await running;
+    assert.strictEqual(report.status, 'failed');
+    const seen = requests.length;
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(requests.length <= seen + 1, 'no further turn is made after the cancel');
   });
 });
