@@ -590,13 +590,10 @@ func main() {
 	// conversation record's own backend — that gate is about where the
 	// RECORD lives, irrelevant here, since this sweep runs whenever a
 	// command bus exists, which is always.
-	if sweepErr := mgr.Add(&controller.LegacyInputSweeper{
+	exitOnSetupError("legacy input sweeper", mgr.Add(&controller.LegacyInputSweeper{
 		Conversations: stores.Conversations,
 		Bus:           bus,
-	}); sweepErr != nil {
-		setupLog.Error(sweepErr, "legacy input sweeper")
-		os.Exit(1)
-	}
+	}))
 
 	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11): one
 	// controller, so both go through ONE work queue, and — like every

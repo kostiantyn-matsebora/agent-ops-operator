@@ -142,6 +142,14 @@ func (b *Bus) Stats(ctx context.Context, queue commandbus.Queue, kind commandbus
 // Feed streams every change of a task, in order and without a gap. Zero starts
 // at the next change; a sequence resumes after it. Every write of a record is
 // one entry of the bucket's own stream, which is what this reads.
+//
+// Known gap (design conversation-inputs-on-convoy-queues, task 2.2): this
+// reads only the shared tasks bucket's own stream (b.tasksStream), so a
+// durable-family record (bucketFor, durableFamilyTokens — "in.conversation"
+// today) never appears here. Merging a second, independently-sequenced
+// stream into one gap-free, resumable Sequence needs its own design (a
+// composite resume token, at minimum) and is deliberately left for a
+// dedicated pass rather than folded into the bucket split itself.
 func (b *Bus) Feed(ctx context.Context, resume commandbus.Sequence) (<-chan commandbus.TaskEvent, error) {
 	s, err := b.js.Stream(ctx, b.tasksStream)
 	if err != nil {

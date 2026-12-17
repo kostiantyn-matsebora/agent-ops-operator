@@ -60,6 +60,25 @@ func (n natsBacking) Bus() commandbus.Bus {
 func (natsBacking) Advance(d time.Duration)      { time.Sleep(min(max(d, 0), 1100*time.Millisecond)) }
 func (natsBacking) LeaseDuration() time.Duration { return testLease }
 
+// OpenShortRetention implements conformance's shortRetentionBacking: an
+// independent Bus (its own scope, never the one n.Bus() would share with
+// every other scenario in this file's TestConformance run) with the
+// dead-letter/bucket retention set to maxAge instead of the suite-wide
+// default — lowering THAT shared value would let a real bucket TTL delete
+// any key still mid-scenario, dead or not, so the durable-retention
+// scenario needs this bus to itself.
+func (n natsBacking) OpenShortRetention(maxAge time.Duration) commandbus.Bus {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	bus, err := Open(ctx, testConn, newScope(n.t), WithInventory(fastInventory()), WithLeaseDuration(testLease),
+		WithSweepInterval(time.Hour), WithDeadLetterRetention(maxAge, DefaultDeadLetterMaxCount))
+	if err != nil {
+		n.t.Fatalf("Open: %v", err)
+	}
+	n.t.Cleanup(bus.Close)
+	return bus
+}
+
 func TestConformance(t *testing.T) {
 	conformance.RunInventory(t, func() conformance.Backing {
 		return natsBacking{t: t, scope: newScope(t)}

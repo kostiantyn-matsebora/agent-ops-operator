@@ -60,17 +60,18 @@ func testKeyClaimOneInFlightPerKey(t *testing.T, open func() Backing, d commandb
 	if d.Policy.DeliveryTTL > 0 {
 		t.Skip("a hand-over queue is claimed through Acknowledge, never ClaimKey")
 	}
+	const key = commandbus.Key("key-serial-scoped")
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Bus()
 	kc := claimKeyer(t, bus)
 
-	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-key-first", "key-serial-scoped"))
+	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-key-first", key))
 	mustNoErr(t, err, msgSubmit1)
-	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-key-second", "key-serial-scoped"))
+	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-key-second", key))
 	mustNoErr(t, err, msgSubmit2)
 
-	claimed, err := kc.ClaimKey(ctx, queue, "key-serial-scoped", "c1")
+	claimed, err := kc.ClaimKey(ctx, queue, key, "c1")
 	mustNoErr(t, err, "ClaimKey first")
 	if claimed.UID != first.UID {
 		t.Fatalf("claimed %s, want %s", claimed.UID, first.UID)
@@ -80,12 +81,12 @@ func testKeyClaimOneInFlightPerKey(t *testing.T, open func() Backing, d commandb
 	// key must not hand out the second task while it waits.
 	raceCtx, raceCancel := context.WithTimeout(ctx, 150*time.Millisecond)
 	defer raceCancel()
-	if raced, raceErr := kc.ClaimKey(raceCtx, queue, "key-serial-scoped", "c2"); raceErr == nil {
+	if raced, raceErr := kc.ClaimKey(raceCtx, queue, key, "c2"); raceErr == nil {
 		t.Fatalf("a second ClaimKey on a key still running returned %+v", raced)
 	}
 
 	mustNoErr(t, bus.Settle(ctx, claimed.UID, claimed.Lease.Token), "Settle first")
-	freed, err := kc.ClaimKey(ctx, queue, "key-serial-scoped", "c1")
+	freed, err := kc.ClaimKey(ctx, queue, key, "c1")
 	mustNoErr(t, err, "ClaimKey after settling the first")
 	if freed.UID != second.UID {
 		t.Fatalf("claimed %s after settling the first, want %s", freed.UID, second.UID)
@@ -209,14 +210,15 @@ func testListKeySeesEveryTaskBehindAnUnsettledHead(t *testing.T, open func() Bac
 	if d.Policy.DeliveryTTL > 0 {
 		t.Skip("a hand-over queue has no unclaimed head to stack behind")
 	}
+	const key = commandbus.Key("key-listkey-stacked")
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Bus()
 	kl := keyLister(t, bus)
 
-	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-first", "key-listkey-stacked"))
+	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-first", key))
 	mustNoErr(t, err, msgSubmit1)
-	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-second", "key-listkey-stacked"))
+	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-listkey-second", key))
 	mustNoErr(t, err, msgSubmit2)
 
 	claimed, err := bus.Claim(ctx, queue, "c1")
@@ -227,12 +229,12 @@ func testListKeySeesEveryTaskBehindAnUnsettledHead(t *testing.T, open func() Bac
 	peeked, err := bus.Peek(ctx, queue, 10)
 	mustNoErr(t, err, "Peek")
 	for i := range peeked {
-		if peeked[i].Key == "key-listkey-stacked" {
+		if peeked[i].Key == key {
 			t.Fatalf("Peek saw %s of a key whose head is still running, want none", peeked[i].UID)
 		}
 	}
 
-	listed, err := kl.ListKey(ctx, queue, "key-listkey-stacked")
+	listed, err := kl.ListKey(ctx, queue, key)
 	mustNoErr(t, err, "ListKey")
 	if len(listed) != 2 {
 		t.Fatalf("ListKey returned %d tasks, want 2 (the running head and the one stacked behind it)", len(listed))

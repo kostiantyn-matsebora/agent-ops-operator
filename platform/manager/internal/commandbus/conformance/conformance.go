@@ -78,6 +78,9 @@ func RunInventory(t *testing.T, open func() Backing, inv []commandbus.Declaratio
 	}
 	t.Run("acknowledge needs a hand-over queue", func(t *testing.T) { testAcknowledgeNeedsHandover(t, open) })
 	t.Run("gap-free resumable feed", func(t *testing.T) { testGapFreeResumableFeed(t, open) })
+	t.Run("conversation input outlives the dead-letter retention window", func(t *testing.T) {
+		testConversationInputOutlivesDeadLetterRetention(t, open, inv)
+	})
 }
 
 // runDeclaration drives every scenario that applies to one declared queue.

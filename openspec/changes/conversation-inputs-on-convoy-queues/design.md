@@ -57,7 +57,7 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 What option A needs:
 
 1. The input family declares no time to live. A task of this family leaves the queue only by settle, or when its conversation is deleted.
-2. Its records live in a bucket with no age limit. **Confirmed needed**: `nats/bus.go`'s `Open` creates one shared `cbtasks` bucket for every queue, with `TTL: cfg.deadLetterMaxAge * 2` (14 days by default) — the family's own records would still age out of it, so a second bucket with no TTL is the answer, not a per-key override. Not yet built: task 2.2 still owes the second bucket, the `taskMirror` watching both, and `getDoc`/`putDoc`/`drop` routing by family.
+2. Its records live in a bucket with no age limit. **Done** (task 2.2): `nats/bus.go`'s `Open` now also creates `cbtasks_durable`, with no `TTL`, for every queue `durableFamilyTokens` finds declared with unbounded attempts and no hand-over TTL — today just `in.conversation`. `getDoc`/`putDoc`/`drop` route by `bucketFor`, and `taskMirror` watches both streams. One residual, documented gap: `Feed` (`/state/tasks/stream`) still reads only the shared bucket's own stream, so this family's transitions do not appear on it — merging two independently-sequenced streams needs its own composite resume token, left for a dedicated pass. `/state/tasks/{id}`, `/state/tasks`'s counts and `/state/conversations` (what the console actually reads) are all unaffected, and `docs/contracts.md` states the gap.
 3. A failure parks and retries. It never ends in the dead-letter drop.
 4. The `memory` bus loses inputs on a restart. That is declared, not hidden. It stays for tests and a single replica.
 
@@ -273,3 +273,14 @@ During N's rollout an old replica still appends to the record. The sweep runs on
     under-counts a conversation with two or more inputs stacked behind an
     unsettled one — only the head renders. `KeyLister` could close this
     too, but no caller does yet. Left for a console follow-up.
+- Task 2.2's own bucket split (above) opened one new, narrower gap: `Feed`
+  (`/state/tasks/stream`) reads only the shared bucket's own JetStream
+  stream, so `in.conversation`'s transitions never reach it.
+  - **Not correctness-critical.** `/state/tasks/{id}` and `/state/tasks`'s
+    counts read through the mirror, which watches both buckets, so neither
+    is affected. The console never reads this route for a conversation's
+    own inputs — it reads `/state/conversations` instead.
+  - **Left open deliberately.** Merging two independently-sequenced streams
+    into one gap-free, resumable feed needs a composite resume token, its
+    own design decision, not one to fold into this change. `docs/contracts.md`
+    states the gap, and `nats/queries.go`'s `Feed` carries the same note.

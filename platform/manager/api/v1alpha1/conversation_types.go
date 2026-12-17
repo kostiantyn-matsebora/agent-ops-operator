@@ -565,8 +565,9 @@ type ConversationSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	WorkingDir string `json:"workingDir,omitempty"`
-	// Inputs is the serial work queue — one inflight unit at a time, each
-	// entry pruned once status.runs[].inputs[] records it.
+	// Inputs is DEPRECATED and no longer written. It was the serial work
+	// queue — one inflight unit at a time, each entry pruned once
+	// status.runs[].inputs[] recorded it.
 	//
 	// Deprecated: a conversation's live, ordered inputs travel on the
 	// "in.conversation" command-bus queue now (internal/convinput, design
@@ -1108,7 +1109,8 @@ type ConversationStatus struct {
 	// Last runs, newest last (bounded).
 	// +optional
 	Runs []RunStatus `json:"runs,omitempty"`
-	// IDs of processed inputs (bounded; used to prune spec.inputs).
+	// ProcessedInputIDs is DEPRECATED and no longer written. It held the IDs
+	// of processed inputs (bounded; used to prune spec.inputs).
 	//
 	// Deprecated: settle-by-task-uid and the "in.conversation" queue's own
 	// commandID dedup (internal/convinput, design

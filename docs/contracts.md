@@ -497,6 +497,16 @@ by UID, watch the feed forward, or list dead letters.
 forward. A task accepted before the caller started watching is visible only
 through the `invocationId`/`taskIds` its own accept reply already returned.
 
+**`/state/tasks/stream` does not carry the `in.conversation` family's own
+transitions**, under the `nats` backend. That family's records live in a
+separate, never-expiring bucket with its own sequence space (design
+conversation-inputs-on-convoy-queues, task 2.2).
+
+The stream has not yet been given a composite resume token to merge the
+two. `/state/tasks/{id}` and `/state/tasks`'s counts are unaffected. A
+conversation's own queued inputs stay visible through
+[`/state/conversations`](#the-state-read-surface) instead.
+
 **A task carries no order field.** Its place in the queue is the log's own,
 and the only position on the wire is the stream frame's `id:`. One task, as
 `GET /state/tasks/{id}` returns it:

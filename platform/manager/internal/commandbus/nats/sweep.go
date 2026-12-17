@@ -79,7 +79,7 @@ func (b *Bus) settleImplied(ctx context.Context, d mirrored, t commandbus.Task) 
 }
 
 func (b *Bus) drop(ctx context.Context, d mirrored) {
-	if err := b.tasks.Delete(ctx, d.key, jetstream.LastRevision(d.rev)); err == nil {
+	if err := b.bucketFor(d.key).Delete(ctx, d.key, jetstream.LastRevision(d.rev)); err == nil {
 		b.mirror.remove(d.key, d.rev+1)
 		if b.handover(d.doc.Task.Queue) {
 			_ = b.deleteMessage(d.doc.Seq)
