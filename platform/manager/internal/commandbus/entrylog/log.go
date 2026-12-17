@@ -343,6 +343,10 @@ func foldEntry(t *commandbus.Task, e Entry) {
 		}
 		t.State, t.Attempt, t.NotBefore, t.UpdatedAt = commandbus.StateRunning, e.Attempt, time.Time{}, e.At
 		t.Lease = &commandbus.Lease{Token: e.Token, Holder: e.Holder, Until: e.Until}
+	case TypeRenewed:
+		if t.Lease != nil {
+			t.Lease = &commandbus.Lease{Token: t.Lease.Token, Holder: t.Lease.Holder, Until: e.Until}
+		}
 	case TypeFailed:
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = e.Code, e.Detail, nil, e.At
 		if e.Dead {

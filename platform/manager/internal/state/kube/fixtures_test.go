@@ -90,7 +90,7 @@ func fixtureRecord(name string) state.ConversationRecord {
 		RuntimeContextID:  "runtime-context-1",
 		SessionID:         "session-legacy-1",
 		RuntimePod:        "pod-1",
-		Inflight:          &state.InflightRun{RunID: "run-1", TaskUID: "task-1", LeaseToken: "lease-1", DispatchedAt: *tick(3), Moved: true},
+		Inflight:          &state.InflightRun{RunID: "run-1", TaskUID: "task-1", LeaseToken: "lease-1", Consumer: "pod-1", DispatchedAt: *tick(3), Moved: true},
 		ProcessedInputIDs: []string{"input-0"},
 		LastActivity:      tick(4),
 		ClosedAt:          tick(5),

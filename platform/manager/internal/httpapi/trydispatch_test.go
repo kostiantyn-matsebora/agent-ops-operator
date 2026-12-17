@@ -63,7 +63,7 @@ func dispatchFixture(t *testing.T, queueInput string) (*Server, commandbus.Bus) 
 // and lease token (design conversation-inputs-on-convoy-queues D4).
 func TestTryDispatchClaimsAndDispatchesAQueuedInput(t *testing.T) {
 	s, _ := dispatchFixture(t, "i1")
-	unit, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	unit, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err != nil || !served {
 		t.Fatalf("tryDispatch: served=%v err=%v", served, err)
 	}
@@ -88,7 +88,7 @@ func TestTryDispatchClaimsAndDispatchesAQueuedInput(t *testing.T) {
 // specific error as "204, nothing to serve" rather than a genuine failure.
 func TestTryDispatchReportsNothingToServeOnAnEmptyQueue(t *testing.T) {
 	s, _ := dispatchFixture(t, "")
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if served || !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 		t.Fatalf("an empty queue must answer context.DeadlineExceeded/Canceled, never served: served=%v err=%v", served, err)
 	}
@@ -109,7 +109,7 @@ func TestTryDispatchPropagatesAContextResolutionFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err == nil || served {
 		t.Fatalf("an explicitly named, missing runtime must fail the dispatch: served=%v err=%v", served, err)
 	}
@@ -141,7 +141,7 @@ func TestTryDispatchHoldsWithoutClaimingWhileTheStorageBreakerIsOpen(t *testing.
 		s.breaker().Report()
 	}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err != nil || served {
 		t.Fatalf("a hold must never claim: served=%v err=%v", served, err)
 	}
@@ -164,7 +164,7 @@ func TestTryDispatchRefusesABusWithNoKeyClaimer(t *testing.T) {
 	s, bus := dispatchFixture(t, "i1")
 	s.Bus = noKeyClaimBus{bus}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err == nil || served {
 		t.Fatalf("a bus with no key-scoped claim must refuse, never serve: served=%v err=%v", served, err)
 	}
@@ -185,7 +185,7 @@ func TestTryDispatchFailsTheClaimWithShortBackoffOnADecodeFailure(t *testing.T) 
 		t.Fatalf("submit: %v", err)
 	}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err == nil || served {
 		t.Fatalf("an undecodable claim must fail, never serve: served=%v err=%v", served, err)
 	}
@@ -201,7 +201,7 @@ func TestTryDispatchSwallowsAConflictOnceTheClaimIsFailed(t *testing.T) {
 	s, bus := dispatchFixture(t, "i1")
 	s.Conversations = conflictOnUpdateConversations{s.Conversations}
 
-	unit, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	unit, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err != nil || served {
 		t.Fatalf("a swallowed conflict must read as 'not served', no error: served=%v err=%v unit=%+v", served, err, unit)
 	}
@@ -246,7 +246,7 @@ func TestTryDispatchFailsTheClaimAndWrapsBothErrorsWhenTheBusCannotFailIt(t *tes
 	}
 	s.Bus = failingFailWorkBus{bus}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err == nil || served {
 		t.Fatalf("served=%v err=%v, want an error naming both failures", served, err)
 	}
@@ -266,7 +266,7 @@ func TestTryDispatchFailsTheClaimOnAResolverFailure(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 
-	_, served, err := s.tryDispatch(context.Background(), "conv-1", "pod-a", 0)
+	_, served, err := s.tryDispatch(context.Background(), workAsk{convo: "conv-1", pod: "pod-a", consumer: "pod-a", wait: 0})
 	if err == nil || served {
 		t.Fatalf("an input type NextForItem refuses must fail the claim, never serve: served=%v err=%v", served, err)
 	}

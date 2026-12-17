@@ -164,4 +164,7 @@ var declarationScenarios = []declarationScenario{
 	{name: "ListKey sees every task behind an unsettled head", run: testListKeySeesEveryTaskBehindAnUnsettledHead},
 	{name: "ListKey excludes a succeeded task", run: testListKeyExcludesASucceededTask},
 	{name: "ListKey ignores other keys", run: testListKeyIgnoresOtherKeys},
+	{name: "a release makes the task claimable at once", retryOnly: true, run: testReleaseMakesTheTaskClaimableAtOnce},
+	{name: "releasing the last attempt dead-letters", retryOnly: true, run: testReleaseOfTheLastAttemptGoesDead},
+	{name: "renewals keep a lease beyond one lease", retryOnly: true, run: testRenewKeepsTheLeaseBeyondOneLease},
 }

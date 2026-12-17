@@ -163,7 +163,7 @@ func actDispatchAndComplete(t *testing.T, h http.Handler, convName string) {
 	t.Helper()
 	id := convoID(t, convName)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/work?convo="+id+"&wait=0", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/work?convo="+id+"&consumer=it-consumer&wait=0", http.NoBody))
 	if rec.Code != 200 {
 		t.Fatalf("work: %d %s", rec.Code, rec.Body.String())
 	}
@@ -256,7 +256,7 @@ func TestActivityRecordsFailure(t *testing.T) {
 	h := srv.Handler()
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&wait=0", nil))
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/work?convo="+string(conv.UID)+"&consumer=it-consumer&wait=0", http.NoBody))
 	var unit struct {
 		RunID string `json:"runId"`
 	}
@@ -574,7 +574,7 @@ func TestPipelineResolvedMatchesDispatch(t *testing.T) {
 	// GET /work claims "in.conversation" (task 3.1/3.2), never Spec.Inputs.
 	submitItem(t, srv, "resolved-conv", seed)
 	rec = httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&wait=0", nil))
+	srv.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/work?convo="+string(conv.UID)+"&consumer=it-consumer&wait=0", http.NoBody))
 	if rec.Code != 200 {
 		t.Fatalf("work: %d %s", rec.Code, rec.Body.String())
 	}

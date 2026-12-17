@@ -417,11 +417,27 @@ func (b *Bus) Settle(ctx context.Context, taskUID, leaseToken string) error {
 // retryable one with attempts left waits out its backoff and is delivered
 // again, anything else, or attempts spent, ends the task dead.
 func (b *Bus) Fail(ctx context.Context, taskUID, leaseToken string, code commandbus.ErrorCode, detail string) error {
-	code = commandbus.ParseErrorCode(string(code))
+	return b.fail(ctx, taskUID, leaseToken, entrylog.Failing{Code: commandbus.ParseErrorCode(string(code)), Detail: detail, Wait: entrylog.Backoff})
+}
+
+// Release is Fail for a holder known to be gone: the task is claimable again at
+// once, with the attempt it made still counted.
+func (b *Bus) Release(ctx context.Context, taskUID, leaseToken, detail string) error {
+	return b.fail(ctx, taskUID, leaseToken, entrylog.Failing{Code: commandbus.CodeUnavailable, Detail: detail, Wait: noBackoff})
+}
+
+// LeaseDuration reports how long a claim's lease runs before it lapses unrenewed.
+func (b *Bus) LeaseDuration() time.Duration { return b.cfg.leaseDuration }
+
+// noBackoff waits for nothing, for a failure that needs no room to recover.
+func noBackoff(commandbus.Backoff, int) time.Duration { return 0 }
+
+func (b *Bus) fail(ctx context.Context, taskUID, leaseToken string, f entrylog.Failing) error {
+	code, detail, wait := f.Code, f.Detail, f.Wait
 	return b.answer(ctx, taskUID, leaseToken, func(t commandbus.Task, decl commandbus.Declaration, now time.Time) (commandbus.Task, reply) {
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = code, detail, nil, now
 		if code.Retryable() && decl.Policy.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
-			delay := entrylog.Backoff(decl.Policy.Backoff, t.Attempt)
+			delay := wait(decl.Policy.Backoff, t.Attempt)
 			t.State, t.NotBefore = commandbus.StateRetrying, now.Add(delay)
 			return t, reply{delay: delay}
 		}

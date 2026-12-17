@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 )
@@ -21,6 +22,16 @@ func (h *handle) Settle(_ context.Context, taskUID, leaseToken string) error {
 func (h *handle) Fail(_ context.Context, taskUID, leaseToken string, code commandbus.ErrorCode, detail string) error {
 	return h.s.fail(taskUID, leaseToken, code, detail)
 }
+
+func (h *handle) Release(_ context.Context, taskUID, leaseToken, detail string) error {
+	return h.s.release(taskUID, leaseToken, detail)
+}
+
+func (h *handle) Renew(_ context.Context, taskUID, leaseToken string) error {
+	return h.s.renew(taskUID, leaseToken)
+}
+
+func (h *handle) LeaseDuration() time.Duration { return h.s.leaseDur() }
 
 func (h *handle) GetTask(_ context.Context, taskUID string) (commandbus.Task, error) {
 	return h.s.getTask(taskUID)

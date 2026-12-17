@@ -310,15 +310,55 @@ func (l *Log) PlanFail(uid, token string, code commandbus.ErrorCode, detail stri
 	if err != nil {
 		return Failure{}, err
 	}
-	return l.failure(rec, t, commandbus.ParseErrorCode(string(code)), detail, now), nil
+	return l.failure(rec, t, Failing{Code: commandbus.ParseErrorCode(string(code)), Detail: detail, Wait: Backoff}, now), nil
 }
 
-func (l *Log) failure(rec *record, t commandbus.Task, code commandbus.ErrorCode, detail string, now time.Time) Failure {
+// PlanRelease is PlanFail for a holder known to be gone: code unavailable, and
+// the retry it earns waits for nothing. The attempt still counts and the last
+// one still ends the task dead.
+func (l *Log) PlanRelease(uid, token, detail string, now time.Time) (Failure, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	rec, t, err := l.leased(uid, token, now)
+	if err != nil {
+		return Failure{}, err
+	}
+	return l.failure(rec, t, Failing{Code: commandbus.CodeUnavailable, Detail: detail, Wait: noBackoff}, now), nil
+}
+
+// noBackoff waits for nothing, for a failure that needs no room to recover.
+func noBackoff(commandbus.Backoff, int) time.Duration { return 0 }
+
+// PlanRenew decides the extension of a held claim's lease to now+lease. A
+// token that is not the task's live lease is ErrLeaseLost, as for PlanSettle.
+func (l *Log) PlanRenew(uid, token string, now time.Time, lease time.Duration) (Append, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	rec, t, err := l.leased(uid, token, now)
+	if err != nil {
+		return Append{}, err
+	}
+	e := l.descriptor(rec, TypeRenewed, now)
+	e.Attempt, e.Until = t.Attempt, now.Add(lease)
+	return Append{Entry: e, ExpectLast: tail(l.lastEv[keyRef{e.Queue, e.Key}])}, nil
+}
+
+// Failing is what one failed attempt records: its code and detail, and how long
+// the retry it earns waits (Backoff, or none).
+type Failing struct {
+	Code   commandbus.ErrorCode
+	Detail string
+	Wait   func(commandbus.Backoff, int) time.Duration
+}
+
+func (l *Log) failure(rec *record, t commandbus.Task, f Failing, now time.Time) Failure {
+	code, detail, wait := f.Code, f.Detail, f.Wait
+
 	decl, _ := commandbus.Resolve(l.inventory, t.Queue, t.Kind)
 	e := l.descriptor(rec, TypeFailed, now)
 	e.Attempt, e.Code, e.Detail = t.Attempt, code, detail
 	if code.Retryable() && decl.Policy.DeliveryTTL <= 0 && (t.MaxAttempts <= 0 || t.Attempt < t.MaxAttempts) {
-		e.NotBefore = now.Add(Backoff(decl.Policy.Backoff, t.Attempt))
+		e.NotBefore = now.Add(wait(decl.Policy.Backoff, t.Attempt))
 	} else {
 		e.Dead, e.ParkedUntil = true, now.Add(decl.Policy.ParkCoolOff)
 	}
@@ -358,7 +398,7 @@ func (l *Log) PlanLapsedDeaths(now time.Time) []Failure {
 		// fold marked it dead from a lapse, not from an entry, so the running
 		// state it lapsed from is what the failure is planned against.
 		running := l.foldEntries(rec)
-		out = append(out, l.failure(rec, running, commandbus.CodeUnavailable, leaseLapsed, now))
+		out = append(out, l.failure(rec, running, Failing{Code: commandbus.CodeUnavailable, Detail: leaseLapsed, Wait: Backoff}, now))
 	}
 	return out
 }

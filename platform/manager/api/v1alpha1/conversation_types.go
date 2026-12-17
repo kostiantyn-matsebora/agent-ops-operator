@@ -782,6 +782,13 @@ type InflightRun struct {
 	// — Settle and Fail check it exactly as the bus itself does.
 	// +optional
 	LeaseToken string `json:"leaseToken,omitempty"`
+	// Consumer is the runtime pod's own name (the `consumer` its
+	// input-consumer sent on GET /work): the identity that holds the claim.
+	// A restarted input-consumer asks again under the same name and is handed
+	// its own held unit back with no second claim, and /work/renew and
+	// /work/failed refuse a caller that is not it.
+	// +optional
+	Consumer string `json:"consumer,omitempty"`
 	// Moved records that this run made a MOVE: the manager's own
 	// /coordinate/invoke, /escalate and /close handlers set it when the verb is
 	// ACCEPTED for a caller with an inflight run — an attached invoke counts, an

@@ -94,6 +94,7 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 			DispatchedAt: st.Inflight.DispatchedAt.Time.UTC(),
 			TaskUID:      st.Inflight.TaskUID,
 			LeaseToken:   st.Inflight.LeaseToken,
+			Consumer:     st.Inflight.Consumer,
 			Moved:        st.Inflight.Moved,
 		}
 	}
@@ -221,6 +222,7 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 			DispatchedAt: metav1.NewTime(rec.Inflight.DispatchedAt),
 			TaskUID:      rec.Inflight.TaskUID,
 			LeaseToken:   rec.Inflight.LeaseToken,
+			Consumer:     rec.Inflight.Consumer,
 			Moved:        rec.Inflight.Moved,
 		}
 	}

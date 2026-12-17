@@ -203,7 +203,7 @@ func dispatchedAllowedTools(t *testing.T, convName string) string {
 	// lastServer, never a fresh apiServer(): GET /work claims "in.conversation"
 	// (task 3.1/3.2), and the seed this dispatches was submitted onto
 	// lastServer's own bus (mkConv) — a fresh server's bus would be empty.
-	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch %s: %d %s", convName, rec.Code, rec.Body.String())
 	}
@@ -352,7 +352,7 @@ func dispatchedTooling(t *testing.T, convName string) (tools, mode, agent string
 	// empty in-memory bus disconnected from whatever the caller's own
 	// mkConv/postSignal submitted its seed input onto (task 3.1/3.2's
 	// dispatch-by-claim, same fix as dispatchedAllowedTools below).
-	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	rec := adapterReq(lastServer, "GET", "/work?convo="+convoID(t, convName)+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch %s: %d %s", convName, rec.Code, rec.Body.String())
 	}

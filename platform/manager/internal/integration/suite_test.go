@@ -629,7 +629,7 @@ func TestConversationLifecycle(t *testing.T) {
 	srv := apiServer()
 	// GET /work claims "in.conversation" (task 3.1/3.2), never Spec.Inputs.
 	submitItem(t, srv, "life-1", seed)
-	req := httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&pod="+pod.Name+"&wait=0", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/work?convo="+string(conv.UID)+"&pod="+pod.Name+"&consumer=it-consumer&wait=0", http.NoBody)
 	rec := httptest.NewRecorder()
 	srvStartMux(srv).ServeHTTP(rec, req)
 	if rec.Code != 200 {
@@ -644,9 +644,9 @@ func TestConversationLifecycle(t *testing.T) {
 		t.Fatalf("unit: %s", rec.Body.String())
 	}
 
-	// second /work while inflight -> 204 (strictly serial)
+	// a second consumer asking while inflight -> 204 (strictly serial)
 	rec2 := httptest.NewRecorder()
-	srvStartMux(srv).ServeHTTP(rec2, httptest.NewRequest("GET", "/work?convo="+string(conv.UID)+"&wait=0", nil))
+	srvStartMux(srv).ServeHTTP(rec2, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/work?convo="+string(conv.UID)+"&consumer=other-consumer&wait=0", http.NoBody))
 	if rec2.Code != 204 {
 		t.Fatalf("expected 204 while inflight, got %d", rec2.Code)
 	}

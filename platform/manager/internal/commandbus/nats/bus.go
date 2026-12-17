@@ -103,6 +103,9 @@ var (
 	_ commandbus.KeyClaimer = (*Bus)(nil)
 	_ commandbus.KeyLister  = (*Bus)(nil)
 	_ commandbus.Renewer    = (*Bus)(nil)
+
+	_ commandbus.LeaseReporter = (*Bus)(nil)
+	_ commandbus.Releaser      = (*Bus)(nil)
 )
 
 // Bus implements commandbus.Bus over NATS.

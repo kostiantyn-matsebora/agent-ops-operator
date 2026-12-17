@@ -29,6 +29,9 @@ const (
 	TypeMsg Type = "msg"
 	// TypeClaimed starts one attempt under a lease.
 	TypeClaimed Type = "claimed"
+	// TypeRenewed extends the lease of the attempt in flight: the holder is
+	// alive and still working. It changes the lease's end and nothing else.
+	TypeRenewed Type = "renewed"
 	// TypeFailed ends an attempt without success. It records the outcome the
 	// writer decided (retry with a backoff, or dead), so a reader never
 	// re-derives a jittered backoff.
@@ -69,7 +72,7 @@ type Entry struct {
 	// begin.
 	Attempt int `json:"attempt,omitempty"`
 
-	// TypeClaimed.
+	// TypeClaimed, and TypeRenewed (the lease's new end).
 	Token  string    `json:"token,omitempty"`
 	Holder string    `json:"holder,omitempty"`
 	Until  time.Time `json:"until,omitzero"`
@@ -86,7 +89,7 @@ type Entry struct {
 // reports it.
 func (e Entry) State() commandbus.TaskState {
 	switch e.Type {
-	case TypeClaimed:
+	case TypeClaimed, TypeRenewed:
 		return commandbus.StateRunning
 	case TypeSucceeded:
 		return commandbus.StateSucceeded

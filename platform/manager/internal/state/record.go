@@ -247,7 +247,11 @@ type InflightRun struct {
 	// LeaseToken is that claim's own lease token — Settle and Fail check it
 	// exactly as the bus itself does.
 	LeaseToken string
-	Moved      bool
+	// Consumer is the pod name that holds the claim: what lets a restarted
+	// input-consumer get its own unit back and what /work/renew and
+	// /work/failed check the caller against.
+	Consumer string
+	Moved    bool
 }
 
 // ContextCheckpoint is one durable copy of a conversation's context. See

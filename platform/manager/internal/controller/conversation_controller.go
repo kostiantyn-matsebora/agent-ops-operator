@@ -379,13 +379,12 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		}
 		podExists = false
 		if conv.Inflight != nil || conv.RuntimePod != "" {
-			// The claim this run held is failed with a delay BEFORE it is
-			// cleared from the record (design conversation-inputs-on-convoy-
-			// queues, D6): the pod is gone, so nothing will ever settle it,
-			// and leaving it merely held would strand the input for the
-			// family's own 70-minute ack wait before the bus redelivers it on
-			// its own.
-			if failErr := r.failInflightClaim(ctx, conv.Inflight, "runtime pod exited mid-run"); failErr != nil {
+			// The claim this run held is failed AT ONCE, with no delay, BEFORE
+			// it is cleared from the record (design conversation-inputs-on-
+			// convoy-queues, D6): the pod is gone, so nothing will ever settle
+			// or renew it, and leaving it merely held would strand the input
+			// for a whole lease before the bus redelivers it on its own.
+			if failErr := r.failVanishedRun(ctx, &conv); failErr != nil {
 				return ctrl.Result{}, failErr
 			}
 			if err := state.Patch(ctx, r.Conversations, &conv, func(c *state.ConversationRecord) {
@@ -1106,24 +1105,51 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 	return ctrl.Result{}, state.IgnoreNotFound(err)
 }
 
-// failInflightClaim fails, with a delay, the bus claim inf's run held
-// (design conversation-inputs-on-convoy-queues, D4/D6): called just before
-// inf is cleared from the record at both sites that discover its pod is
-// gone with nothing left to report the run's outcome — a crash mid-run, and
-// a run still inflight when the conversation closed. Left merely cleared,
-// the claim would sit Running until the family's own 70-minute ack wait
-// lapsed on its own before redelivering; failing it here uses the queue's
-// declared short backoff instead, same as a run that reports from /work/done
-// normally. detail is recorded on the task for a human reading
-// /state/tasks. ErrLeaseLost means the claim was already settled or failed
-// by something else — a race with a late, genuine completion report — and is
-// not an error here either, for the same reason it is not one in
-// httpapi's settleClaim.
+// failVanishedRun ends the run whose pod is gone: the attempt is recorded on
+// the conversation as a failed run with its attempt number, and the claim goes
+// back to the queue at once — a dead pod needs no backoff to recover. The last
+// attempt dead-letters the input and tells the person (chat.Router
+// FailInputAttempt). A reconciler wired with no Router only releases the claim.
+// A claim that is no longer the live one is nothing to do: a late report or
+// the lease itself already ended it.
+func (r *ConversationReconciler) failVanishedRun(ctx context.Context, conv *state.ConversationRecord) error {
+	inf := conv.Inflight
+	if r.Router == nil || inf == nil {
+		return r.failInflightClaim(ctx, inf, detailPodGone)
+	}
+	err := r.Router.FailInputAttempt(ctx, conv, inf, chat.AttemptFailure{
+		Reason: chat.ReasonPodGone, Detail: detailPodGone, Timing: chat.Immediate,
+	})
+	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+		return fmt.Errorf("fail the run of a vanished pod on %q: %w", conv.Name, err)
+	}
+	return nil
+}
+
+const detailPodGone = "runtime pod exited mid-run"
+
+// failInflightClaim hands back, at once and with no backoff, the bus claim
+// inf's run held (design conversation-inputs-on-convoy-queues, D4/D6): called
+// just before inf is cleared from the record at both sites that discover its
+// pod is gone with nothing left to report the run's outcome — a crash mid-run,
+// and a run still inflight when the conversation closed. Left merely cleared,
+// the claim would sit Running until the lease lapsed on its own; a holder
+// known to be gone has nobody a delay would give room to recover. A bus with
+// no Release falls back to Fail, whose backoff is the queue's own. detail is
+// recorded on the task for a human reading /state/tasks. ErrLeaseLost means
+// the claim was already settled or failed by something else — a race with a
+// late, genuine completion report — and is not an error here either, for the
+// same reason it is not one in httpapi's settleClaim.
 func (r *ConversationReconciler) failInflightClaim(ctx context.Context, inf *state.InflightRun, detail string) error {
 	if r.Bus == nil || inf == nil || inf.TaskUID == "" {
 		return nil
 	}
-	err := r.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable, detail)
+	var err error
+	if releaser, ok := r.Bus.(commandbus.Releaser); ok {
+		err = releaser.Release(ctx, inf.TaskUID, inf.LeaseToken, detail)
+	} else {
+		err = r.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable, detail)
+	}
 	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
 		return fmt.Errorf("fail claim %s (%s): %w", inf.TaskUID, detail, err)
 	}

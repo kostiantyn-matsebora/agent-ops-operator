@@ -198,6 +198,28 @@ func (s *store) fail(taskUID, leaseToken string, code commandbus.ErrorCode, deta
 	return nil
 }
 
+func (s *store) release(taskUID, leaseToken, detail string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.log.PlanRelease(taskUID, leaseToken, detail, s.now())
+	if err != nil {
+		return err
+	}
+	s.appendLocked(f.Append)
+	return nil
+}
+
+func (s *store) renew(taskUID, leaseToken string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ap, err := s.log.PlanRenew(taskUID, leaseToken, s.now(), s.leaseDuration)
+	if err != nil {
+		return err
+	}
+	s.appendLocked(ap)
+	return nil
+}
+
 func (s *store) getTask(uid string) (commandbus.Task, error) {
 	t, ok := s.log.Task(uid, s.now())
 	if !ok {

@@ -225,7 +225,7 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	submitItem(t, srv, "topic-1", seed)
 
 	// pending topic gates dispatch (inputs stay queued)
-	rec := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, "")
+	rec := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 204 {
 		t.Fatalf("dispatch must wait for the thread id: %d %s", rec.Code, rec.Body.String())
 	}
@@ -267,7 +267,7 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	assertDuplicateDoneKeepsThread(t, srv, op.ID)
 
 	// gate lifted — the unit dispatches with the string thread id
-	rec = adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, "")
+	rec = adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch after topic: %d %s", rec.Code, rec.Body.String())
 	}

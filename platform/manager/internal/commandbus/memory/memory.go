@@ -118,6 +118,10 @@ var (
 	_ commandbus.Bus        = (*handle)(nil)
 	_ commandbus.KeyClaimer = (*handle)(nil)
 	_ commandbus.KeyLister  = (*handle)(nil)
+	_ commandbus.Renewer    = (*handle)(nil)
+
+	_ commandbus.LeaseReporter = (*handle)(nil)
+	_ commandbus.Releaser      = (*handle)(nil)
 )
 
 // EnforcesInvocationCap marks this backend as one that enforces a queue's

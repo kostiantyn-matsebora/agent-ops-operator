@@ -24,7 +24,10 @@
 // a static test alongside internal/state's own.
 package commandbus
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // Queue names one FIFO lane. "conv" and "in.signal" are used literally;
 // "out.<channel>" is a family — DefaultInventory declares its policy
@@ -215,4 +218,25 @@ type KeyClaimer interface {
 // a key, the same way KeyClaimer is checked.
 type KeyLister interface {
 	ListKey(ctx context.Context, queue Queue, key Key) ([]Task, error)
+}
+
+// LeaseReporter is implemented by a Bus that can say how long a claim's lease
+// runs before it lapses unrenewed, the bus-wide figure every queue without a
+// delivery TTL shares. `GET /work` returns it to the input-consumer, which
+// derives its renewal cadence from it (design
+// conversation-inputs-on-convoy-queues, D6).
+type LeaseReporter interface {
+	LeaseDuration() time.Duration
+}
+
+// Releaser is implemented by a Bus that can fail a claim with no backoff. It
+// is Fail for a holder that is known to be gone: nothing is gained by making
+// the next claim wait out a delay chosen to give a failing consumer room to
+// recover, so the task is claimable again at once. The attempt the claim
+// already made still counts, and the last attempt still dead-letters, exactly
+// as Fail does.
+type Releaser interface {
+	// Release fails taskUID with CodeUnavailable and detail, leaseToken checked
+	// as Fail checks it, and makes the task claimable at once.
+	Release(ctx context.Context, taskUID string, leaseToken string, detail string) error
 }

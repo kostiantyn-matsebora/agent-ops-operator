@@ -170,7 +170,7 @@ func TestAMemberResultContinuesTheConversationsContextNotAFreshOne(t *testing.T)
 
 	dispatch := func() (handle, runID string) {
 		t.Helper()
-		rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, conv.Name)+"&wait=0", nil, "")
+		rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, conv.Name)+"&consumer=it-consumer&wait=0", nil, "")
 		if rec.Code != 200 {
 			t.Fatalf("dispatch: %d %s", rec.Code, rec.Body.String())
 		}

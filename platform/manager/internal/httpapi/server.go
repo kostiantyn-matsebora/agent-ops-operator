@@ -1,8 +1,10 @@
 // Package httpapi is the manager's HTTP surface:
 //
 //	GET  /healthz
-//	GET  /work?convo=&wait=&pod=   runtime long-poll dispatch
+//	GET  /work?convo=&wait=&pod=&consumer=   input-consumer long-poll dispatch
 //	POST /work/done                runtime completion report
+//	POST /work/renew               input-consumer lease renewal
+//	POST /work/failed              input-consumer failed-attempt report
 //	POST /work/context             context-sync sidecar operation report
 //
 // The manager hosts NO signal transports — alert/webhook ingestion lives in
@@ -255,6 +257,8 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /work", s.handleWork)
 	mux.HandleFunc("POST /work/done", s.handleWorkDone)
+	mux.HandleFunc("POST /work/renew", s.handleWorkRenew)
+	mux.HandleFunc("POST /work/failed", s.handleWorkFailed)
 	mux.HandleFunc("POST /work/context", s.handleContextReport)
 	mux.HandleFunc("GET /channel/ops", s.adapterAuth(s.handleChannelOps))
 	mux.HandleFunc("GET /channel/ops/stream", s.adapterAuth(s.handleChannelOpsStream))
@@ -503,15 +507,51 @@ func (s *Server) resolvePayload(ctx context.Context) dispatch.PayloadResolver {
 	}
 }
 
+// workAsk is one GET /work request, parsed.
+type workAsk struct {
+	convo string
+	// pod is the runtime pod's name, recorded as the conversation's RuntimePod.
+	pod string
+	// consumer is the identity that holds the claim this ask makes. The
+	// input-consumer sends its pod's name, so a restarted one is the same
+	// consumer and is handed its own held unit back.
+	consumer string
+	wait     int
+}
+
+// workResponse is GET /work's 200 body: the unit, plus the bus-wide lease the
+// caller derives its renewal cadence from. The embedded unit's fields stay at
+// the top level, exactly where a runtime has always read them.
+type workResponse struct {
+	dispatch.WorkUnit
+	LeaseMs int64 `json:"leaseMs"`
+}
+
 func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	convoID := r.URL.Query().Get("convo")
-	podName := r.URL.Query().Get("pod")
-	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
-	if wait > 30 {
-		wait = 30
+	q := r.URL.Query()
+	ask := workAsk{convo: q.Get("convo"), pod: q.Get("pod"), consumer: q.Get("consumer")}
+	ask.wait, _ = strconv.Atoi(q.Get("wait"))
+	if ask.wait > 30 {
+		ask.wait = 30
 	}
-	if convoID == "" {
+	if ask.convo == "" {
 		writeJSON(w, 400, map[string]string{"error": "missing convo"})
+		return
+	}
+	// A runtime that still polls for itself sends no consumer. It is refused by
+	// name before anything is claimed, so it can never run an input a second
+	// input-consumer in the same pod also runs (design D12).
+	if ask.consumer == "" {
+		writeJSON(w, 400, map[string]string{"error": errConsumerRequired})
+		return
+	}
+	if len(ask.consumer) > maxConsumerLen {
+		writeJSON(w, 400, map[string]string{"error": "consumer too long"})
+		return
+	}
+	lease, ok := s.leaseDuration()
+	if !ok {
+		writeJSON(w, 500, map[string]string{"error": fmt.Sprintf("command bus %T does not report its lease", s.Bus)})
 		return
 	}
 	// The long poll is now the queue's own claim wait (design
@@ -531,7 +571,7 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 	// input was sitting right there — every one of those lookups must run on
 	// the caller's real context, unbounded by wait, exactly as the old
 	// record-poll loop's single wait=0 pass did.
-	unit, served, err := s.tryDispatch(r.Context(), convoID, podName, wait)
+	unit, served, err := s.tryDispatch(r.Context(), ask)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			w.WriteHeader(204)
@@ -544,7 +584,7 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	writeJSON(w, 200, unit)
+	writeJSON(w, 200, workResponse{WorkUnit: unit, LeaseMs: lease.Milliseconds()})
 }
 
 // effectiveTooling resolves the wiring's half of the conversation's tool
@@ -629,29 +669,61 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 	return false
 }
 
-func (s *Server) tryDispatch(ctx context.Context, convoID, podName string, wait int) (dispatch.WorkUnit, bool, error) {
-	conv, rev, err := s.conversationByID(ctx, convoID)
+func (s *Server) tryDispatch(ctx context.Context, ask workAsk) (dispatch.WorkUnit, bool, error) {
+	conv, rev, err := s.conversationByID(ctx, ask.convo)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
 	if s.dispatchBlocked(ctx, &conv) {
 		return dispatch.WorkUnit{}, false, nil
 	}
-	var profile agentopsv1alpha1.AgentProfile
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: conv.ProfileRef}, &profile); err != nil {
-		return dispatch.WorkUnit{}, false, err
-	}
-	tools, err := s.effectiveTooling(ctx, &conv)
+	in, err := s.dispatchInputs(ctx, &conv)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
-	contextID, hold, err := s.contextForDispatch(ctx, &conv)
-	if err != nil {
-		return dispatch.WorkUnit{}, false, err
+	// A consumer asking again while its own claim is held and live is handed
+	// that same unit, never a second claim (design D6/D12): its process
+	// restarted, or its answer was lost on the way. Judged before the hold
+	// below, since the unit was claimed before any hold began.
+	ic := dispatch.ItemContext{Conv: &conv, Profile: &in.profile, Tools: in.tools, ContextID: in.contextID}
+	if unit, held, heldErr := s.heldUnit(ctx, ic, ask.consumer); heldErr != nil || held {
+		return unit, held, heldErr
 	}
-	if hold {
+	if in.hold {
 		return dispatch.WorkUnit{}, false, nil
 	}
+	return s.claimAndDispatch(ctx, ask, claimDispatchParams{
+		conv: &conv, rev: rev, profile: &in.profile, tools: in.tools, contextID: in.contextID,
+		podName: ask.pod, consumer: ask.consumer,
+	})
+}
+
+// dispatchInputs is what a dispatch reads before it may claim: the profile,
+// the tooling the wiring grants, and the context handle, or the instruction to
+// hold without claiming.
+type dispatchInputs struct {
+	profile   agentopsv1alpha1.AgentProfile
+	tools     dispatch.Tooling
+	contextID string
+	hold      bool
+}
+
+func (s *Server) dispatchInputs(ctx context.Context, conv *state.ConversationRecord) (dispatchInputs, error) {
+	var in dispatchInputs
+	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: conv.ProfileRef}, &in.profile); err != nil {
+		return dispatchInputs{}, fmt.Errorf("read profile %q of %q: %w", conv.ProfileRef, conv.Name, err)
+	}
+	var err error
+	if in.tools, err = s.effectiveTooling(ctx, conv); err != nil {
+		return dispatchInputs{}, err
+	}
+	in.contextID, in.hold, err = s.contextForDispatch(ctx, conv)
+	return in, err
+}
+
+// claimAndDispatch claims the conversation's next input and records it as the
+// run now inflight.
+func (s *Server) claimAndDispatch(ctx context.Context, ask workAsk, p claimDispatchParams) (dispatch.WorkUnit, bool, error) {
 	// The queue's own claim is the long poll (design D3): bounded by its own
 	// claimCtx, built from wait here rather than inherited from ctx above —
 	// every ordinary read before this point (conversationByID, the profile,
@@ -670,15 +742,13 @@ func (s *Server) tryDispatch(ctx context.Context, convoID, podName string, wait 
 	if !ok {
 		return dispatch.WorkUnit{}, false, fmt.Errorf("work dispatch: command bus %T does not support a key-scoped claim", s.Bus)
 	}
-	claimCtx, claimCancel := context.WithTimeout(ctx, time.Duration(wait)*time.Second)
+	claimCtx, claimCancel := context.WithTimeout(ctx, time.Duration(ask.wait)*time.Second)
 	defer claimCancel()
-	task, err := claimer.ClaimKey(claimCtx, convinput.Queue, commandbus.Key(conv.Name), podName)
+	task, err := claimer.ClaimKey(claimCtx, convinput.Queue, commandbus.Key(p.conv.Name), ask.consumer)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
-	unit, ok, err := s.dispatchClaimedInput(ctx, claimDispatchParams{
-		conv: &conv, rev: rev, profile: &profile, tools: tools, contextID: contextID, podName: podName,
-	}, task)
+	unit, ok, err := s.dispatchClaimedInput(ctx, p, task)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, s.failClaimOnDispatchError(ctx, task, err)
 	}
@@ -696,6 +766,7 @@ type claimDispatchParams struct {
 	tools     dispatch.Tooling
 	contextID string
 	podName   string
+	consumer  string
 }
 
 // dispatchBlocked reports the two admission gates that make tryDispatch
@@ -796,7 +867,7 @@ func (s *Server) dispatchClaimedInput(ctx context.Context, p claimDispatchParams
 	now := time.Now().UTC()
 	p.conv.Inflight = &state.InflightRun{
 		RunID: unit.RunID, DispatchedAt: now,
-		TaskUID: task.UID, LeaseToken: task.Lease.Token,
+		TaskUID: task.UID, LeaseToken: task.Lease.Token, Consumer: p.consumer,
 	}
 	p.conv.Phase = state.PhaseWorking
 	p.conv.LastActivity = &now

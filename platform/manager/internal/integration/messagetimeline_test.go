@@ -43,7 +43,7 @@ func mkQueuedConv(t *testing.T, srv *httpapi.Server, name, profile string, item 
 func runOne(t *testing.T, srv *httpapi.Server, conv string, result string) {
 	t.Helper()
 	id := convoID(t, conv)
-	rec := adapterReq(srv, "GET", "/work?convo="+id+"&wait=0", nil, "")
+	rec := adapterReq(srv, "GET", "/work?convo="+id+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch: %d %s", rec.Code, rec.Body.String())
 	}

@@ -1003,6 +1003,14 @@ spec:
                   only what a later /work/done report — possibly on another replica —
                   needs to settle that claim.
                 properties:
+                  consumer:
+                    description: |-
+                      Consumer is the runtime pod's own name (the `consumer` its
+                      input-consumer sent on GET /work): the identity that holds the claim.
+                      A restarted input-consumer asks again under the same name and is handed
+                      its own held unit back with no second claim, and /work/renew and
+                      /work/failed refuse a caller that is not it.
+                    type: string
                   dispatchedAt:
                     format: date-time
                     type: string

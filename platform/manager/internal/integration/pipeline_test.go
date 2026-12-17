@@ -225,8 +225,8 @@ func TestMultiChannelConversationMirroring(t *testing.T) {
 	defer cleanupConversation(t, conv.Name)
 
 	// gate: no bindings yet → no dispatch
-	if rec := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&wait=0", nil, ""); rec.Code != 204 {
-		t.Fatalf("gate before any binding: %d", rec.Code)
+	if idle := adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&consumer=it-consumer&wait=0", nil, ""); idle.Code != 204 {
+		t.Fatalf("gate before any binding: %d", idle.Code)
 	}
 
 	// reconcile enqueues one ensure-topic per channel
@@ -318,7 +318,7 @@ func mirroringAssertDispatchAfterFirstBinding(t *testing.T, srv *httpapi.Server,
 	PromptText string  `json:"promptText"`
 } {
 	t.Helper()
-	rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, convName)+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch after first binding: %d %s", rec.Code, rec.Body.String())
 	}
@@ -497,7 +497,7 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 	}
 	// one binding is enough — the dangling channel never blocks dispatch
 	bkID := convoID(t, "bk-conv")
-	rec = adapterReq(srv, "GET", "/work?convo="+bkID+"&wait=0", nil, "")
+	rec = adapterReq(srv, "GET", "/work?convo="+bkID+"&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch with one broken channel: %d %s", rec.Code, rec.Body.String())
 	}
@@ -559,7 +559,7 @@ func TestSingleChannelResultIsDeliveredByTheOperator(t *testing.T) {
 		t.Fatalf("topic done: %d", rec.Code)
 	}
 
-	rec = adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&pod=p-sc&wait=0", nil, "")
+	rec = adapterReq(srv, "GET", "/work?convo="+string(conv.UID)+"&pod=p-sc&consumer=it-consumer&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch: %d %s", rec.Code, rec.Body.String())
 	}
