@@ -18,12 +18,14 @@ A convoy queue per conversation already gives one message in flight, order, rede
 
 - **Inputs use the bus's convoy queue.** One in flight, order, dedup by command id and delayed redelivery are the Bus's, and #532 already builds them. This change adds only what is specific to conversations:
   - a declared input family, durable and never dropped
-  - a redelivery wait longer than a run
+  - a held input kept by renewal, so a holder that vanishes returns it within one bus-wide lease, with a numbered attempt ceiling
   - a purge when a conversation is deleted
   - two additions to the bus: `Purge(queue, key)` on `Bus` itself, and `ClaimKey`, a new optional interface beside it that claims one key's next message. A conversation is one key of the input queue, so deleting it purges that key and never the whole queue (design D3, D5)
   - the manager and record side: claim from the queue in `/work`, settle in `/work/done`, and the migration
 - **`GET /work` claims from the conversation's convoy queue.** It no longer re-reads the record every 2 seconds. `POST /work/done` settles the claim.
-- **The runtime contract does not change.** Runtimes still long-poll `/work` and report to `/work/done`. No runtime changes.
+- **The queue protocol moves out of every runtime.** A new `input-consumer` container, the same for every runtime, claims from `/work`, renews while a run goes on, enforces the run timeout, reports, and decides the pod's idle exit. The runtime container becomes a shared `runtime-host` plus a vendor harness and serves one run API. A runtime author writes only a harness.
+- **The pod's runtime container is renamed `harness`**, from the retired name `worker`.
+- **The manager gains `/work/renew` and `/work/failed`.** `GET /work` requires a `consumer` and returns the lease length.
 - **The hand-built protocol is retired.** `Conversation.Inputs` and `ProcessedInputIDs` leave the record. The compare-and-swap dispatch and the "nothing inflight" check go with them.
 - **What the record keeps.** The run history, with the inputs recorded on each run, stays the permanent record. A small "current run" stays for what reads it today (see the design).
 - **Phase and pending count come from the queue.** `Queued` and `Idle` are derived from it.
@@ -34,7 +36,11 @@ A convoy queue per conversation already gives one message in flight, order, rede
 
 This is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by `Purge` and adds the optional `ClaimKey` interface beside it, and adds no other abstraction.
 
-**BREAKING:** the conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
+**BREAKING:**
+
+- The conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
+- The runtime contract's major version is raised. A runtime that polls `/work` is refused by name. A third-party runtime must serve the run API.
+- The runtime container is named `harness`. `kubectl logs -c worker` breaks.
 
 ## Open questions
 
@@ -44,7 +50,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 - **Batching.** Today same-type pending inputs go out as one unit. A convoy queue hands over one message at a time.
 - **Pending count and peek.** The console and the phase need the number and the text of the waiting inputs.
 - **Migration during a rolling update.** Old replicas still write inputs to the record while new ones read the queue.
-- **Direct consumption by the pod.** Whether a runtime pod could consume its queue itself. This is a spike, not a commitment.
+- **Direct consumption by the pod.** Rejected (design D8). The `input-consumer` speaks HTTP to the manager and holds no bus credential.
 - **Redelivery against the runtime's retry.** A redelivered input and a retried report must not run or record twice.
 - **Large payloads.** An input's body can be a blob (`PayloadRef`).
 
@@ -52,11 +58,13 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 
 ### New Capabilities
 
-None.
+- `input-consumer`: the container that claims, renews, times out, reports and decides the idle exit, and the manager endpoints it uses.
+- `runtime-host`: the run API served by a shared in-repository library, one implementation per language and never published, the harness interface, and the `harness` container name.
 
 ### Modified Capabilities
 
-- `command-bus`: the conversation input family is durable and never dropped, its redelivery wait outlives a run, and deleting a conversation purges its queue.
+- `command-bus`: the conversation input family is durable and never dropped silently, a held input is kept by renewal and a vanished holder returns it, an abandoned pull holds nothing, and deleting a conversation purges its queue.
+- `runtime-contract`: the runtime serves a run API instead of polling, and the major version is raised.
 - `state-store`: the conversation record holds no queue of inputs, and a settled input releases its payload.
 
 `conversation-capacity` and `console-application` do not change. "Nothing inflight and nothing queued" and the work queue view keep their behaviour. Only how they are derived changes, which is design and not spec.
@@ -65,7 +73,13 @@ None.
 
 | Area | Change |
 |---|---|
-| `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus |
+| `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus. `/work/renew` and `/work/failed` are added, and `/work` takes a `consumer` |
+| `platform/manager/internal/commandbus/` | `ClaimKey` fails back a claim landing on an abandoned pull. `Policy.AckWait` is removed. `in.conversation` declares the other input queues' attempt ceiling |
+| `platform/input-consumer/` | a new component and image |
+| the `runtime-host` library, in Node and Go | a local library copied into each runtime image through a named build context. Never published. `.github/components.sh` and the CI build recipe pass the context |
+| `runtimes/*` | each runtime drops its poll loop and becomes a harness behind `runtime-host` |
+| `platform/manager/internal/runtimepod/`, `chart/` | the pod builder adds `input-consumer`, renames `worker` to `harness`, and the chart wires the images |
+| `platform/manager/test/stubruntime`, `test/conformance` | the stub becomes a harness, and the runtime conformance suite targets the run API |
 | `platform/manager/internal/dispatch/` | `Next` stops reading `Inputs` and `Inflight` |
 | `platform/manager/internal/state/`, `state/kube/`, `state/nats/` | `ConversationRecord` loses `Inputs` and `ProcessedInputIDs`. The `kube` mapping carries 19 uses of them |
 | `platform/manager/internal/signalroute/`, `internal/chat/` | each of the three places that append an input today submits to the queue instead. A person's message is a chat signal, so `signalroute/conversation.go` is the main one. `chat/router.go` and `chat/coordinate.go` append today for commands, `invoke` and member results, and convert the same way. `chat/router.go` also reads the list, as do `chat/fanout.go` and `httpapi/server.go` |

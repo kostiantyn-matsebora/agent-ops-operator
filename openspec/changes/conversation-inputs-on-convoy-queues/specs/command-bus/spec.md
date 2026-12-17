@@ -4,8 +4,10 @@
 An input is a person's message and SHALL NOT be derivable from anything else.
 The bus SHALL keep an input until it is settled or its conversation is deleted.
 
-An input SHALL NOT expire. A failed delivery SHALL be retried after a delay and
-SHALL NOT end in the dead-letter drop.
+An input SHALL NOT expire. A failed delivery SHALL be retried after a delay, up
+to the attempt ceiling the family declares. The last failed attempt SHALL
+dead-letter the input and SHALL be reported to the conversation. An input SHALL
+NOT be dropped silently.
 
 A backend that does not keep messages across a restart SHALL declare that, and
 SHALL NOT be offered for an install that serves more than one replica.
@@ -18,22 +20,53 @@ SHALL NOT be offered for an install that serves more than one replica.
 - **WHEN** an input stays unclaimed for longer than the retention of every other queue
 - **THEN** it is still waiting and is delivered once the conversation can run it
 
-#### Scenario: A failed delivery is retried and never dropped
-- **WHEN** a claimed input is failed more times than any other queue allows
-- **THEN** it is still waiting, redelivered after a delay
+#### Scenario: A failed delivery is retried up to a ceiling
+- **WHEN** a claimed input is failed
+- **THEN** it is waiting again after a delay, and its attempt number grows by one
 
-### Requirement: An input is not redelivered while its run may still be running
-A claimed input SHALL NOT be delivered a second time while its run is still
-allowed to be running. The wait before the bus redelivers a conversation's input
-SHALL be longer than the longest run the runtime permits.
+#### Scenario: The last attempt dead-letters loudly
+- **WHEN** an input has failed as many times as the family's attempt ceiling
+- **THEN** it is dead-lettered, not dropped
+- **AND** the conversation records a failed run and the person is told
 
-#### Scenario: A long run is not redelivered
-- **WHEN** a run lasts longer than the ack wait of any other queue
-- **THEN** its input is not delivered again before the run reports
+### Requirement: A held input stays held only while its holder renews
+A claimed conversation input SHALL stay claimed while its holder renews the claim. A holder that stops renewing SHALL lose the claim when the bus-wide lease lapses, and the input SHALL then be Ready again.
 
-#### Scenario: A pod that dies releases its input
+The family SHALL declare no lease of its own and no ack wait of its own.
+
+A pull request abandoned by its caller SHALL NOT hold a message. A claim that
+lands on one SHALL be failed back at once, with no delay.
+
+The family SHALL declare the same attempt ceiling and backoff as the other
+input queues.
+
+#### Scenario: A long run is held by renewal
+- **WHEN** a run lasts longer than the lease and its holder renews throughout
+- **THEN** its input is not delivered a second time before the run reports
+
+#### Scenario: An abandoned claim returns
+- **WHEN** a claim is held and nobody renews or settles it
+- **THEN** the input is Ready again once the lease lapses
+
+#### Scenario: A dropped connection returns the input
+- **WHEN** the holder's connection is lost mid-run
+- **THEN** the input is Ready again once the lease lapses
+
+#### Scenario: A restarted consumer gets its unit back
+- **WHEN** a consumer restarts within the lease and asks with its identity
+- **THEN** it receives the unit it already held, and no second claim is made
+
+#### Scenario: A claim landing on an abandoned pull returns at once
+- **WHEN** a pull request is cancelled or times out and the bus then answers it with a message
+- **THEN** that message is failed back immediately and the next pull can claim it
+
+#### Scenario: A pod that exits after an input arrived gets a new pod
+- **WHEN** a pod exits just after an input was submitted for its conversation
+- **THEN** the input is Ready and the conversation gets a new pod to run it
+
+#### Scenario: A pod that dies releases its input at once
 - **WHEN** the pod running an input is gone
-- **THEN** the input is failed with a delay and delivered again, without waiting for the redelivery wait
+- **THEN** the claim is failed immediately and the input is delivered again, without waiting for the lease
 
 ### Requirement: A claim can be scoped to one key
 A backend SHALL offer a claim scoped to one key of a queue. It SHALL return

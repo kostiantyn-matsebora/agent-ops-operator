@@ -1,0 +1,88 @@
+## ADDED Requirements
+
+### Requirement: A runtime container serves the run API
+The runtime container SHALL serve, on loopback only, `POST /run`, `GET /run/{runId}`, `POST /run/{runId}/cancel`, `GET /ready` and `POST /shutdown`. A shared `runtime-host` library SHALL implement them, one implementation per language, and a vendor harness SHALL NOT implement them.
+
+The library SHALL NOT be published as a package or an image, and both implementations SHALL pass the same conformance suite.
+
+`POST /run` takes a run id and a work unit and answers `202` with a `Location`
+naming `GET /run/{runId}` and a `Retry-After`. `GET /run/{runId}` answers
+`running`, `completed` or `failed` and carries the completion report once
+terminal. An unknown run id answers `404`.
+
+#### Scenario: A run is started and read
+- **WHEN** `POST /run` carries a new run id
+- **THEN** it answers `202` with a `Location` and a `Retry-After`
+- **AND** `GET /run/{runId}` answers `running` until the unit ends
+
+#### Scenario: The same run id reattaches
+- **WHEN** `POST /run` repeats a run id the host already holds
+- **THEN** it answers `202` with the same `Location` and starts no second run
+
+#### Scenario: A second concurrent run is refused
+- **WHEN** a run is `running` and `POST /run` carries a different run id
+- **THEN** it answers `409` and the body names the running run id
+
+#### Scenario: Terminal state is kept
+- **WHEN** a run is `completed` or `failed`
+- **THEN** `GET /run/{runId}` keeps answering the same until the next `POST /run`
+
+#### Scenario: The report is trimmed once
+- **WHEN** a harness returns a report over the published bounds
+- **THEN** the host trims it to the bounds and the status carries the trimmed report
+
+### Requirement: A cancel ends the run, and a harness that ignores it ends the process
+`POST /run/{runId}/cancel` SHALL stop a running run and answer `202`. The
+status SHALL then read `failed` with the reason `cancelled`. A cancel of a
+finished or unknown run SHALL change nothing.
+
+When the harness has not stopped on a cancel, the library SHALL answer the cancel and then exit the process, and the run SHALL read `failed` with the reason `cancelled`.
+
+The library SHALL NOT wait for a grace period of its own. The manager then sees the pod gone and releases the claim at once.
+
+#### Scenario: A cancel ends the run
+- **WHEN** a running run is cancelled
+- **THEN** its status reads `failed` with the reason `cancelled` and no further turn is made
+
+#### Scenario: A harness that ignores cancel ends the process
+- **WHEN** a harness does not stop on a cancel
+- **THEN** the process exits and the claim is released at once by the pod-gone path
+- **AND** the next pod resumes from the durable context
+
+#### Scenario: A cancel after completion changes nothing
+- **WHEN** a completed run is cancelled
+- **THEN** its status stays `completed`
+
+### Requirement: The host answers readiness and shutdown
+`GET /ready` SHALL answer `200` once the harness reports its context usable.
+`POST /shutdown` SHALL stop the harness and SHALL exit the process with `0`.
+
+#### Scenario: Readiness waits for the context
+- **WHEN** a continuation's durable context is still being restored
+- **THEN** `GET /ready` does not answer `200`
+
+### Requirement: A harness executes one unit behind a small in-process interface
+The library SHALL call the harness in its own process. It calls
+`execute(unit, signal)`, where the signal carries a cancel, and the harness
+answers with exactly one `result`, `failed` or `cancelled` for each call. The
+harness reports readiness once its context is usable.
+
+A harness SHALL implement no heartbeat, no run timeout, no polling and no
+manager protocol. Its tool vocabulary, its permission posture and how it keeps
+context stay in the harness.
+
+#### Scenario: A harness keeps its vendor session across units
+- **WHEN** two units run one after the other in one pod
+- **THEN** the harness is not restarted between them
+
+#### Scenario: A harness that crashes mid-run
+- **WHEN** the harness process dies while a run is `running`
+- **THEN** the container exits and the manager releases the claim through the pod-gone path
+
+### Requirement: The runtime container is named harness
+The pod builder SHALL name the runtime container `harness`. The name `worker`
+SHALL NOT appear as a container name or as a `ROLE` value.
+
+#### Scenario: The pod carries a harness container
+- **WHEN** a conversation's pod is built
+- **THEN** its containers include `harness` and `input-consumer`, and none is named `worker`

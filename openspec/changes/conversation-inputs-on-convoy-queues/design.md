@@ -25,10 +25,12 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 - One place owns "one input at a time, in order" for conversations: the convoy queue.
 - No input is lost, by a restart, by the bus's retention or by a backend that forgets.
 - A rolling update loses nothing and needs no downtime.
+- A holder that vanishes never strands an input. A dropped connection, a restarted consumer and an abandoned claim all return the input to the queue within one bus-wide lease (D6).
+- The queue protocol lives in one place, a container the same for every runtime (D12). A runtime author writes only a harness.
 
 **Non-Goals:**
 
-- No change to the runtime contract. `/work` and `/work/done` keep their shape and their status codes.
+- `/work` and `/work/done` keep their meaning. Their caller changes: the `input-consumer` container calls them, and the runtime no longer polls. The runtime contract changes at its other edge, a run API (D12). That is one breaking release.
 - No change to how channels, signals or the `conv` queue deliver.
 - No new abstraction. The two additions, `ClaimKey` in D3 and `Purge` in D5, are called out and can be refused.
 
@@ -50,7 +52,7 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 
 | Option | Verdict |
 |---|---|
-| **A. A durable input family.** No time to live, no expiry, no dead-letter drop. Its own records bucket, because the shared one has a bucket-wide time to live. | **Chosen** |
+| **A. A durable input family.** No time to live and no expiry. A failure retries up to a ceiling, then dead-letters loudly (D6). Its own records bucket, because the shared one has a bucket-wide time to live. | **Chosen** |
 | B. Keep inputs on the record and use the queue only as a doorbell | Rejected. It keeps the hand-built protocol |
 | C. Write the record and the queue both | Rejected. Two sources of truth that drift |
 
@@ -58,7 +60,7 @@ What option A needs:
 
 1. The input family declares no time to live. A task of this family leaves the queue only by settle, or when its conversation is deleted.
 2. Its records live in a bucket with no age limit. **Done** (task 2.2): `nats/bus.go`'s `Open` now also creates `cbtasks_durable`, with no `TTL`, for every queue `durableFamilyTokens` finds declared with unbounded attempts and no hand-over TTL — today just `in.conversation`. `getDoc`/`putDoc`/`drop` route by `bucketFor`, and `taskMirror` watches both streams. One residual, documented gap: `Feed` (`/state/tasks/stream`) still reads only the shared bucket's own stream, so this family's transitions do not appear on it — merging two independently-sequenced streams needs its own composite resume token, left for a dedicated pass. `/state/tasks/{id}`, `/state/tasks`'s counts and `/state/conversations` (what the console actually reads) are all unaffected, and `docs/contracts.md` states the gap.
-3. A failure parks and retries. It never ends in the dead-letter drop.
+3. A failure retries up to the family's attempt ceiling. The last failure dead-letters the input, and the conversation records a failed run and tells the person (D6). An input is never dropped silently.
 4. The `memory` bus loses inputs on a restart. That is declared, not hidden. It stays for tests and a single replica.
 
 ### D2. One family, the conversation is the key
@@ -81,9 +83,15 @@ The optional interface is `ClaimKey(ctx, queue, key, consumerID)`. The convoy qu
 
 The long poll waits on that claim and not on a record re-read every 2 seconds. A new input reaches an idle pod as soon as it is published.
 
+A pull whose caller is gone is abandoned. The bus can still answer it after the caller left, and the message it carries is then held for a holder that does not exist.
+
+`ClaimKey` checks the caller's context after the claim and before it returns. If the caller left, it fails the claim back at once with no delay, so the message is Ready for the next claim.
+
+The same rule applies when the record write that follows the claim loses its compare-and-swap. This was found live: an abandoned pull held an input for the whole ack wait.
+
 ### D4. The record keeps a small current run
 
-`Inflight` stays, smaller. It holds the run id, the dispatch time, the task uid and the claim's token. It drops `InputIDs`.
+`Inflight` stays, smaller. It holds the run id, the dispatch time, the task uid, the claim's token and the consumer, which is the pod's name. It drops `InputIDs`. The consumer is what lets a restarted `input-consumer` get its own held unit back (D12).
 
 Two reasons:
 
@@ -107,20 +115,46 @@ Two reasons:
 - A closed conversation keeps its waiting inputs, as it keeps everything else today.
 - Only delete removes them.
 
-### D6. The redelivery timer outlives a run
+### D6. A held input is kept by renewal, and a vanished holder returns it
 
-Exclusivity does not come from a lease. The server allows one message in flight per convoy queue, and every replica attaches to it. No replica holds the queue.
+Exclusivity does not come from a lease. The server allows one message in flight per convoy queue, and every replica attaches to it.
 
-The broker still redelivers a message nobody acknowledges. That timer is the ack wait. It is not exclusivity. It is the safety net for a message whose holder is gone.
+The lease is the safety net for a holder that is gone.
 
-A run can last 3600 seconds, the runtime's `RUN_TIMEOUT_MS` default. If the timer is shorter, the broker delivers the input again while the run goes on.
+It works as an unacknowledged message does in RabbitMQ: a consumer that keeps heartbeating holds the message, and one that stops loses it and the message is Ready again. The family declares **no lease of its own**.
+
+It uses the bus-wide default, as every other queue does, and a live holder renews it.
+
+The first version of this decision set the family's ack wait above the longest run, 70 minutes, and rejected heartbeats. That was wrong.
+
+A holder that vanished stranded its input for 70 minutes: an abandoned pull, a dropped connection and a restarted consumer all did it. It was found on a live install, where a coordinator's parent never processed a member's result.
 
 | Option | Verdict |
 |---|---|
-| **A. Set the ack wait of the input family above the run limit, plus a margin** | **Chosen** |
-| B. A replica sends in-progress signals while the run is inflight | Rejected. It needs a holder that survives, a heartbeat and renewal logic, which is the leasing we dropped |
+| Set the ack wait above the run limit (the first D6) | Rejected. A vanished holder strands the input for the whole wait |
+| Each runtime heartbeats | Rejected. Five vendor implementations of the same protocol, and one for every runtime a third party builds |
+| The manager renews while the pod is `Running` | Rejected. A running pod proves nothing about its run. A wedged runtime stays `Running` and is renewed forever |
+| **A per-pod `input-consumer` claims, supervises and renews** | **Chosen**, with the pod layout of D12 |
 
-A pod that dies mid-run does not wait for the timer. The conversation reconciler already clears `Inflight` when the pod is gone. It will now fail the task with a delay, so the input redelivers.
+How a held input behaves:
+
+| Case | Result |
+|---|---|
+| The run is going | The `input-consumer` renews on every status poll, at a cadence derived from the lease the manager returns |
+| The pod is gone | The conversation reconciler fails the claim at once, with no delay in the request. The lease is only the net |
+| The consumer restarted | It asks again with the same consumer identity and gets its own held unit back, so no second claim is made |
+| The consumer's connection dropped, or nobody renews | The lease lapses and the input is Ready again |
+| An abandoned pull | `ClaimKey` fails the claim back at once (D3) |
+
+**Attempts.** A run that exceeds `RUN_TIMEOUT_MS` is cancelled and reported with `POST /work/failed` and the reason `timeout`. The input is delivered again after a delay. It does not loop forever.
+
+- `in.conversation` declares the same attempt ceiling and backoff as the other input queues, `conv` and `in.signal`: 5 attempts, 1 to 30 seconds, jittered. It declares no number of its own.
+- Each failed attempt is recorded on the conversation as a failed run, with its attempt number, so the console shows "timed out, attempt 2 of 5".
+- A harness failure (`harness-exited`) counts against the same ceiling.
+- After the last attempt the input dead-letters. The conversation records a final failed run and the person is told. The conversation stays open, so a reply can run again. The input is never dropped silently.
+- `/work/failed` is also how infrastructure loss reports. `POST /work/done` is only for a run that finished, with a result or an error of its own.
+
+`Policy.AckWait` has no user once the family stops overriding it, so the field is removed.
 
 ### D7. Batching is dropped unless measured
 
@@ -149,26 +183,15 @@ this repository's own clone.
   measurement nobody present can take, and one input one run is the simpler
   shape to build, and to revert from if the share turns out high.
 
-### D8. Direct consumption by the pod is not done
+### D8. Direct consumption of the bus by a pod is not done
 
-A runtime pod could consume its queue itself. That needs a bus credential in the pod. The invariants say the manager reads no secrets and runtime pods talk only to the manager. The `/work` contract is also the one every runtime already implements.
+A runtime pod could consume its queue from the bus itself. That needs a bus credential in the pod. The invariants say the manager reads no secrets and runtime pods talk only to the manager.
 
-**Answered by architecture, not a live spike.** This is a settled invariant,
-not an empirical unknown — no NATS server needed to confirm it:
+- `invariants.md`'s "Adapters get NO Kubernetes permissions from the operator" and the bus spec's "Nothing except the manager SHALL talk to the bus server" already forbid a pod holding a bus credential.
+- Giving a pod `ClaimKey` access would mean minting and rotating a per-conversation bus credential inside the pod.
+- The egress-proxy wall exists because a runtime is not trusted to hold credentials for anything it reaches.
 
-- `invariants.md`'s "Adapters get NO Kubernetes permissions from the
-  operator" and the bus spec's "Nothing except the manager SHALL talk to the
-  bus server" both already forbid a runtime pod holding a bus credential.
-- Giving a pod `ClaimKey` access would mean minting and rotating a
-  per-conversation bus credential, scoped to one key, inside every runtime
-  image (`claude`, `claude-cli`, `ollama`, `copilot`, `pi`) — five vendor
-  surfaces instead of one `/work` contract.
-- The egress-proxy wall (`platform/egress-proxy/`) exists specifically
-  because a runtime is not trusted to hold its own credentials for anything
-  it reaches.
-
-**Rejected.** The pod keeps long-polling `/work`. The manager alone claims
-from the bus.
+**Rejected.** The manager alone claims from the bus. The `input-consumer` container speaks HTTP to the manager (D12), with no bus credential in the pod.
 
 ### D9. Redelivery and a retried report
 
@@ -211,10 +234,81 @@ This repository already has the pattern, for example the deprecated agent field 
 
 During N's rollout an old replica still appends to the record. The sweep runs on a timer, not once, so it catches those too.
 
+### D12. The pod is an input-consumer and a harness, built on a shared runtime-host library
+
+The queue protocol moves out of every runtime and into one container.
+
+```
+runtime pod
+├─ input-consumer   one image for every runtime. Claims, renews, times out, reports
+├─ harness          one vendor harness on the runtime-host library. Serves the run API
+├─ context-sync     existing
+└─ egress-proxy     existing
+```
+
+| Option | Verdict |
+|---|---|
+| Each vendor implements the run API itself | Rejected. Five implementations of idempotency, reattach, `409` and retained state |
+| One container holding the consumer and the harness | Rejected. A restart of the consumer then kills the run, and it forces one language per build |
+| A separate `runtime-host` process and image, with the harness as its child | Rejected. A second binary to build and publish, a stdio protocol, and child supervision, for a few hundred lines |
+| **Shared `input-consumer`, plus a runtime container whose harness links a shared `runtime-host` library** | **Chosen** |
+
+**`platform/input-consumer`** (image `agentops-input-consumer`) is the queue consumer for the pod's one conversation. It long-polls `GET /work`, starts the run, supervises it, and reports:
+
+| Step | Call |
+|---|---|
+| Claim | `GET /work` on the manager, with its consumer identity |
+| Start | `POST /run` on the runtime container, idempotent on the run id |
+| Supervise | wait `Retry-After`, `GET /run/{runId}`, then `POST /work/renew` |
+| Finished | `POST /work/done` |
+| `RUN_TIMEOUT_MS` passed, or the run failed | `POST /run/{runId}/cancel`, then `POST /work/failed` |
+
+It owns heartbeat, the run timeout, cancel, and the pod's idle exit. It exits only while it holds no claim, and it abandons its pending pull first. That closes the race where an input arrives as the pod goes idle.
+
+To end the pod it calls `POST /shutdown` on the runtime container, whose process then exits 0. A pod ends only when every container exits.
+
+**`runtime-host`** is a library inside this repository, never published as a package or an image. It implements the run API once per language, one for Node and one for Go, so each runtime links the same API:
+
+| Call | Answer |
+|---|---|
+| `POST /run` | `202` with `Location` and `Retry-After`. The run id is the idempotency key. A different run id while one runs is `409` and names the running id |
+| `GET /run/{runId}` | `running`, `completed` or `failed`, with the completion report once terminal. An unknown run id is `404` |
+| `POST /run/{runId}/cancel` | The run ends as `failed` with the reason `cancelled`. Cancelling a finished run changes nothing |
+| `GET /ready` | `200` once the harness reports its context usable |
+| `POST /shutdown` | Stop the harness and exit 0 |
+
+A runtime's image build copies the library from the repository through a named build context, so no registry is involved. Both implementations pass the same conformance suite.
+
+It keeps the latest run's state, replaced by the next `POST /run`, since runs are serial. It trims the report to the published bounds once. It binds loopback only.
+
+**A harness** is one per runtime (`pi`, `claude`, `claude-cli`, `ollama`, `copilot`). It executes one unit and can cancel it, behind a small in-process interface to the library: `execute(unit, signal)`, where the signal carries the cancel.
+
+The library runs in the harness's own process and never restarts it between units, so `claude` and `pi` keep their vendor session open across units. A harness implements no heartbeat, timeout, polling or manager protocol.
+
+Tool vocabulary, permission posture and how context is kept stay in the harness and stay out of the contract.
+
+- **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel and the library then exits the process. The container dies, the manager sees the pod gone and releases the claim at once, and the next pod resumes from the durable context. No grace period, so no invented number.
+- **A harness that crashes mid-run:** the container dies and the same pod-gone path releases the claim.
+
+The manager gains endpoints for the `input-consumer`. `GET /work` requires a `consumer` and returns `leaseMs`. `POST /work/renew` takes the conversation, the run id and the consumer. `POST /work/failed` takes the same and a reason.
+
+The lease token stays server-side, resolved from `Inflight`. A `/work` call without `consumer` is refused with `400` naming the contract version, so an old polling runtime fails loudly and never runs an input twice.
+
+Third-party runtimes can implement the run API themselves. The library is not published, so a third party reads the contract and the conformance checklist.
+
+### D13. The runtime container is named `harness`
+
+The container that runs the vendor code is `worker` today, in the pod builder, the reconciler's start check and the console. "Worker" is a retired term, so it becomes `harness`. The `ROLE=worker` environment value goes with it. A person running `kubectl logs -c worker` breaks, and the changelog says so.
+
 ## Risks / Trade-offs
 
 - **[A message is lost]** → D1, and a system test that restarts the whole bus and the manager with inputs waiting.
-- **[A redelivery timer shorter than a run]** → D6, and a test with a run longer than the ack wait of the other queues.
+- **[A vanished holder strands an input]** → D6, and real-NATS tests of an abandoned pull, a dropped connection and a restarted consumer.
+- **[A lost heartbeat redelivers a live run]** → a renewing consumer holds its claim. A renew refused as lease-lost makes the `input-consumer` cancel its run first. A test holds a run longer than the bus-wide lease and finds one delivery.
+- **[A run that always times out]** → five attempts, then a dead letter and a notice (D6).
+- **[Version skew]** → one breaking release. An old runtime that still polls is refused by name (D12).
+- **[A harness that ignores cancel]** → the process exits and the pod-gone path releases the claim (D12).
+- **[Loopback is reachable from a tool the agent runs]** → recorded in `docs/security.md`. The run API listens on loopback only.
 - **[Two sources of truth during N]** → the sweep is idempotent by input id and runs on a timer. The system test rolls the manager under load.
 - **[Dropping batching costs more runs]** → D7 measures first.
 - **[The `kube` state backend has no bus]** → a `kube` installation now needs a durable bus. The `memory` bus stays valid only for tests and one replica, and the docs say so.
@@ -225,6 +319,12 @@ During N's rollout an old replica still appends to the record. The sweep runs on
 1. Release N with the dual read and the sweep, behind no flag. A rollback to N-1 finds inputs on the queue that N-1 does not read. So the sweep also writes nothing back, and N-1 is not a supported rollback target after the first sweep. The release notes say so.
 2. Wait one release. Confirm no record carries a legacy input.
 3. Release N+1 removes the fields.
+
+The runtime change of D12 ships in one breaking release, with the contract's major version raised. The chart pins every runtime image to the release, so the pods the new manager provisions already carry the `input-consumer`.
+
+A pod that started before the rollout keeps its old image until it exits. The manager keeps answering its direct `/work` for that time, and the `consumer` requirement applies to the new pods only.
+
+The changelog carries the upgrade steps, including the container rename (D13).
 
 ## Open Questions
 
@@ -284,3 +384,9 @@ During N's rollout an old replica still appends to the record. The sweep runs on
     into one gap-free, resumable feed needs a composite resume token, its
     own design decision, not one to fold into this change. `docs/contracts.md`
     states the gap, and `nats/queries.go`'s `Feed` carries the same note.
+- **Renew cadence.** The `input-consumer` renews at one third of the `leaseMs` the manager returns, and polls the run at the smaller of `Retry-After` and that, so a long `Retry-After` never starves a renewal. Recommended, to confirm.
+- **Readiness.** The `input-consumer` does not call `GET /work` before `GET /ready` answers `200`. Where the context-restore gate lives today (`API-3`) is to verify in tasks 8.1 and 8.2.
+- **Ending the pod.** The `input-consumer` ends the pod through `POST /shutdown`. What `context-sync` and `egress-proxy` do when the harness exits 0 today is to verify, because the same path must run.
+- **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Both are decided in task 8.1.
+- **The spec that owns `/work`.** Which main spec holds the manager's `/work` endpoints is to find, because their modified requirements belong there.
+- **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is to read in task 7.1.
