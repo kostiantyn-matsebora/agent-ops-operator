@@ -152,7 +152,7 @@ func queuedConvInputs(t *testing.T, srv *httpapi.Server, name string) []agentops
 	out := make([]agentopsv1alpha1.InputItem, 0, len(items))
 	for _, in := range items {
 		item := agentopsv1alpha1.InputItem{
-			ID: in.ID, Type: agentopsv1alpha1.InputType(in.Type), Payload: in.Payload, Agent: in.Agent,
+			ID: in.ID, Type: agentopsv1alpha1.InputType(in.Type), Payload: in.Payload,
 		}
 		if in.PayloadRef != "" {
 			item.PayloadRef = &agentopsv1alpha1.ObjectRef{Name: string(in.PayloadRef)}
