@@ -35,6 +35,11 @@ test('a field this host does not know is dropped, even sent by a harness', () =>
   assert.deepStrictEqual(out.turns[0], { model: 'm' });
 });
 
+test('a non-object entry is dropped, never passed through untrimmed', () => {
+  const out = trimReport({ turns: [{ model: 'm' }, 'x'.repeat(10000), 42, ['nested'], null] });
+  assert.deepStrictEqual(out.turns, [{ model: 'm' }]);
+});
+
 test('cacheReadTokens and cacheCreationTokens are kept, published fields', () => {
   const out = trimReport({ turns: [{ cacheReadTokens: 5, cacheCreationTokens: 3 }] });
   assert.deepStrictEqual(out.turns[0], { cacheReadTokens: 5, cacheCreationTokens: 3 });

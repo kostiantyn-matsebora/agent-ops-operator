@@ -42,9 +42,9 @@ function truncateBytes(s, max) {
   return buf.subarray(0, end).toString('utf8');
 }
 
-/** trimEntry rebuilds one turn or tool call from only its own known fields. */
+/** trimEntry rebuilds one turn or tool call from only its own known fields, or drops it if it is not one. */
 function trimEntry(entry, fields) {
-  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry;
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return undefined;
   const out = {};
   for (const [k, kind] of Object.entries(fields)) {
     const v = entry[k];
@@ -58,7 +58,9 @@ function trimReport(report) {
   if (report === null || typeof report !== 'object' || Array.isArray(report)) return report;
   const out = { ...report };
   for (const [name, fields] of Object.entries(ARRAY_FIELDS)) {
-    if (Array.isArray(out[name])) out[name] = out[name].slice(0, MAX_ENTRIES).map((e) => trimEntry(e, fields));
+    if (Array.isArray(out[name])) {
+      out[name] = out[name].slice(0, MAX_ENTRIES).map((e) => trimEntry(e, fields)).filter((e) => e !== undefined);
+    }
   }
   out.result = truncateBytes(out.result, MAX_RESULT);
   out.brief = truncateBytes(out.brief, MAX_BRIEF);
