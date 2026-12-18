@@ -5,7 +5,7 @@ container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |
 |---|---|---|
-| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `input-consumer` `workspace-sync` | product components |
+| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `mcp-pulse` `input-consumer` `workspace-sync` | product components |
 | `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished. The Node copy reaches its runtimes through a named build context. The Go copy is a local module (its own `go.mod`), reached by `replace` and by that same named context for the Docker build. NOT components: excluded from discovery by path |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
@@ -99,6 +99,7 @@ is on beside it. The other three are optional bundles under `chart/charts/<name>
 | `platform/context-sync/` | context sidecar, atomic generations + `current` symlink |
 | `platform/input-consumer/` | the per-pod queue consumer: `GET /work`, `POST /run`, renew, timeout, `/work/done` or `/work/failed`, idle exit. One image for every runtime |
 | `platform/mcp-aops/` | thin MCP client forwarding `AOPS_MCP_TOKEN` — decides nothing, the MANAGER enforces every verb |
+| `platform/mcp-pulse/` | thin MCP server fronting Pulse's REST API, forwarding the caller's own bearer token unchanged — decides no scope of its own, Pulse's own response or refusal relayed verbatim |
 | `platform/workspace-sync/` | init container populating `/workspace` before the runtime starts. Holds the only git credential a run ever touches — neither the runtime nor the manager clones or reads one |
 
 ### `platform/console/`
