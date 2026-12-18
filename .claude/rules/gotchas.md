@@ -119,4 +119,4 @@
 |---|---|
 | The conversation reconciler is woken by record writes and pod events, never by the bus, so an input held by a vanished claim or a failed attempt's delay was never looked at again | `convinput.ReadyIn` says when the head input becomes claimable, and a pod-less conversation requeues itself for that moment |
 | `restartPolicy: OnFailure` keeps a crash-looping pod in phase Running | the reconciler reaps a pod whose harness or input-consumer reached `crashLoopRestarts` restarts |
-| A late `/work/done` after a lapsed lease recorded the run while the redelivered input ran again | the consumer treats a full lease of failed renewals as a lost claim, and the manager answers `409` to a report for a claim not held |
+| A late `/work/done` after a lapsed lease recorded the run while the redelivered input ran again | a renew answering `409` makes the consumer cancel and report nothing, a full lease of renewals that cannot reach the manager counts the same, and `/work/done` answers `409` for a claim not held |
