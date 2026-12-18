@@ -15,6 +15,15 @@ The `consumer` identity every call above carries SHALL be the container's own
 - **WHEN** two runtimes of different vendors are provisioned
 - **THEN** both pods carry the same `input-consumer` image
 
+### Requirement: The input-consumer makes no claim before the harness is ready
+The `input-consumer` SHALL poll `GET /ready` on the runtime container and
+SHALL make no `GET /work` call until it answers. Context restoration, where
+the deployment checkpoints it, happens behind that same answer.
+
+#### Scenario: The harness takes several polls to become ready
+- **WHEN** `GET /ready` fails more than once before it succeeds
+- **THEN** the consumer polls it each time and claims nothing until it succeeds
+
 ### Requirement: A held input is renewed while its run goes on
 While a run reads `running`, the `input-consumer` SHALL call `POST /work/renew`
 after every status poll. It SHALL poll at the smaller of the runtime's
