@@ -8,9 +8,21 @@ start it on the runtime container with `POST /run`, and report with
 
 A runtime SHALL NOT poll the manager.
 
+The `consumer` identity every call above carries SHALL be the container's own
+`POD_NAME`, the value a restart reclaims its held claim by.
+
 #### Scenario: The same container serves every runtime
 - **WHEN** two runtimes of different vendors are provisioned
 - **THEN** both pods carry the same `input-consumer` image
+
+### Requirement: The input-consumer makes no claim before the harness is ready
+The `input-consumer` SHALL poll `GET /ready` on the runtime container and
+SHALL make no `GET /work` call until it answers. Context restoration, where
+the deployment checkpoints it, happens behind that same answer.
+
+#### Scenario: The harness takes several polls to become ready
+- **WHEN** `GET /ready` fails more than once before it succeeds
+- **THEN** the consumer polls it each time and claims nothing until it succeeds
 
 ### Requirement: A held input is renewed while its run goes on
 While a run reads `running`, the `input-consumer` SHALL call `POST /work/renew`
@@ -105,8 +117,12 @@ SHALL NOT be sent to the pod.
 | Status | Meaning |
 |---|---|
 | `200` | The lease is extended, and `leaseMs` is returned |
+| `400` | The conversation, run id or consumer is missing |
 | `404` | The conversation does not exist |
 | `409` | The claim is lost, or the run id or consumer is not the inflight run's. The body names the reason |
+
+The `409` body carries a `reason` of `lease-lost` (the claim lapsed or was taken,
+or nothing is inflight), `wrong-run` or `wrong-consumer`.
 
 `POST /work/failed` takes the conversation, the run id, the consumer and a
 reason. It SHALL fail the claim, with a delay the manager chooses, and clear the
@@ -115,13 +131,21 @@ inflight run. The request SHALL carry no delay.
 | Status | Meaning |
 |---|---|
 | `200` | The claim is failed, and the attempt is recorded |
+| `400` | A field is missing, or the reason is not a lower-case word with dashes |
 | `404` | The conversation does not exist |
 | `409` | The claim is lost, or the run id or consumer is not the inflight run's. The body names the reason |
 
 `POST /work/done` gains the same `consumer` check. A report naming one that
 does not hold the claim answers `409` with the reason, same as `renew` and
-`failed`. A report with no `consumer` is checked against the run id alone,
-unchanged from before this change.
+`failed`. A report with no `consumer` is accepted and checked against the run id alone,
+unchanged from before this change, for compatibility.
+
+The refusal of an old runtime is on `GET /work` only. A runtime that polls for
+itself never gets a claim, so it holds no run to report on `done`.
+
+The one caller that still lacks a `consumer` is a pod whose claim on `/work`
+predates the rollout. `/work` already refuses it a fresh claim or a renewal.
+Its one already-claimed run is still let to report once.
 
 #### Scenario: A renewal on another replica
 - **WHEN** the claim was made on replica A and the renewal lands on replica B

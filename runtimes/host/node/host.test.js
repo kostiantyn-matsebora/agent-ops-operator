@@ -190,17 +190,22 @@ test('POST /run answers 400 for malformed JSON, a missing run id and a non-objec
 
 test('POST /run answers 413 for a body over the limit', async (t) => {
   const { port } = await start(t);
-  let status;
-  try {
-    status = (await call(port, 'POST', '/run', { runId: 'r1', unit: { p: 'x'.repeat(9 * 1024 * 1024) } })).status;
-  } catch (err) {
-    // The server may drop the connection once it has answered, before the
-    // client finishes writing the oversized body — the client then sees
-    // ECONNRESET or EPIPE, never a thrown error naming 413 itself.
-    assert.ok(['ECONNRESET', 'EPIPE'].includes(err.code), `unexpected error: ${err.code} ${err.message}`);
-    status = 413;
-  }
-  assert.strictEqual(status, 413);
+  const net = require('node:net');
+  const answer = await new Promise((resolve, reject) => {
+    const size = 9 * 1024 * 1024;
+    const sock = net.connect(port, '127.0.0.1');
+    let head = '';
+    sock.on('data', (c) => { head += c.toString('latin1'); });
+    // The server closes once it has answered, so a write after that may fail.
+    sock.on('error', () => {});
+    sock.on('close', () => resolve(head));
+    setTimeout(() => { sock.destroy(); reject(new Error('no answer')); }, 5000).unref();
+    sock.write(`POST /run HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${size}\r\n\r\n`);
+    const chunk = Buffer.alloc(64 * 1024, 'x');
+    for (let sent = 0; sent < size && !sock.destroyed; sent += chunk.length) sock.write(chunk);
+  });
+  assert.match(answer, /^HTTP\/1\.1 413 /, answer.slice(0, 80));
+  assert.match(answer, /request body over/);
 });
 
 test('POST /run answers 503 before the harness is ready and starts nothing', async (t) => {
@@ -263,6 +268,23 @@ test('a harness that ignores a cancel: the cancel is answered, then the process 
   await until(() => exits.length === 1, 'the exit');
   assert.deepStrictEqual(exits, [1]);
   assert.strictEqual((await call(port, 'GET', '/run/r1')).body.reason, 'cancelled');
+});
+
+test('a cancel still costs the process even when the response write never completes', async (t) => {
+  const originalEnd = http.ServerResponse.prototype.end;
+  http.ServerResponse.prototype.end = function (...args) {
+    // Drop any completion callback, as a write a disconnected client never finishes would.
+    if (typeof args[args.length - 1] === 'function') args.pop();
+    return originalEnd.apply(this, args);
+  };
+  t.after(() => { http.ServerResponse.prototype.end = originalEnd; });
+
+  const h = holdOpen({ honourAbort: false });
+  const { port, exits } = await start(t, { execute: h.execute });
+  await call(port, 'POST', '/run', { runId: 'r1', unit: UNIT });
+  await call(port, 'POST', '/run/r1/cancel');
+  await until(() => exits.length === 1, 'the exit despite a response callback that never fires');
+  assert.deepStrictEqual(exits, [1]);
 });
 
 test('while a cancelled harness has not stopped, a new run is refused as busy', async (t) => {
@@ -331,6 +353,21 @@ test('POST /shutdown works for a harness with no shutdown, and aborts a running 
   await until(() => exits.length === 1, 'the exit');
   assert.strictEqual(h.started[0].signal.aborted, true);
   assert.deepStrictEqual(exits, [0]);
+});
+
+test('a shutdown still stops the harness and exits even when the response write never completes', async (t) => {
+  const originalEnd = http.ServerResponse.prototype.end;
+  http.ServerResponse.prototype.end = function (...args) {
+    if (typeof args[args.length - 1] === 'function') args.pop();
+    return originalEnd.apply(this, args);
+  };
+  t.after(() => { http.ServerResponse.prototype.end = originalEnd; });
+
+  const { port, exits, calls } = await start(t);
+  await call(port, 'POST', '/shutdown');
+  await until(() => exits.length === 1, 'the exit despite a response callback that never fires');
+  assert.deepStrictEqual(exits, [0]);
+  assert.strictEqual(calls.shutdown, 1);
 });
 
 test('a harness shutdown that throws still exits 0', async (t) => {

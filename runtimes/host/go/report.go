@@ -5,8 +5,8 @@ import (
 )
 
 // The published bounds of docs/contracts/runtime.md. The manager refuses a
-// report over the first three and truncates the last two, so the host trims
-// to all of them, once, whatever a harness returned.
+// report over the first three, so the host trims entries to them. Result and
+// brief carry no refusal, only this host-side clip.
 const (
 	MaxTurns     = 200
 	MaxToolCalls = 200
@@ -35,10 +35,12 @@ type Report struct {
 
 // TurnReport is one model call. A count the server did not send is omitted.
 type TurnReport struct {
-	Model      string `json:"model,omitempty"`
-	TokensIn   *int64 `json:"tokensIn,omitempty"`
-	TokensOut  *int64 `json:"tokensOut,omitempty"`
-	StopReason string `json:"stopReason,omitempty"`
+	Model               string `json:"model,omitempty"`
+	TokensIn            *int64 `json:"tokensIn,omitempty"`
+	TokensOut           *int64 `json:"tokensOut,omitempty"`
+	CacheReadTokens     *int64 `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens *int64 `json:"cacheCreationTokens,omitempty"`
+	StopReason          string `json:"stopReason,omitempty"`
 }
 
 // ToolCallReport is one tool call. Server is empty for a built-in tool.
@@ -50,6 +52,9 @@ type ToolCallReport struct {
 }
 
 // Trim returns r within the published bounds. It never mutates r's slices.
+// Status, RuntimeContextID, Continuity and ContinuityReason carry no bound of
+// their own in the specification, so only Result, Brief and the two entry
+// lists are clipped.
 func (r Report) Trim() Report {
 	r.Result = ClipBytes(r.Result, MaxResult)
 	r.Brief = ClipBytes(r.Brief, MaxBrief)
@@ -66,10 +71,12 @@ func trimTurns(in []TurnReport) []TurnReport {
 	out := make([]TurnReport, len(in))
 	for i, t := range in {
 		out[i] = TurnReport{
-			Model:      ClipBytes(t.Model, MaxField),
-			TokensIn:   nonNegative(t.TokensIn),
-			TokensOut:  nonNegative(t.TokensOut),
-			StopReason: ClipBytes(t.StopReason, MaxField),
+			Model:               ClipBytes(t.Model, MaxField),
+			TokensIn:            nonNegative(t.TokensIn),
+			TokensOut:           nonNegative(t.TokensOut),
+			CacheReadTokens:     nonNegative(t.CacheReadTokens),
+			CacheCreationTokens: nonNegative(t.CacheCreationTokens),
+			StopReason:          ClipBytes(t.StopReason, MaxField),
 		}
 	}
 	return out

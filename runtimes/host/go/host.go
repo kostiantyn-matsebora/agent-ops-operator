@@ -177,7 +177,7 @@ func (h *Host) Serve(ctx context.Context, lis net.Listener) error {
 	case err := <-errc:
 		return fmt.Errorf("run api: %w", err)
 	case <-ctx.Done():
-		h.cancelCurrent()
+		h.awaitSettle(h.cancelCurrent())
 		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownDrainTimeout)
 		defer stop()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -386,13 +386,21 @@ func (h *Host) handleShutdown(w http.ResponseWriter, _ *http.Request) {
 // has had cancelSettle to return, or at once when r is nil. Unlike
 // exitUnlessStopped, it always exits: a shutdown is not an error either way.
 func (h *Host) exitAfterSettle(r *run) {
-	if r != nil {
-		select {
-		case <-r.done:
-		case <-time.After(h.cancelSettle):
-		}
-	}
+	h.awaitSettle(r)
 	h.exit(0)
+}
+
+// awaitSettle waits for r, already cancelled by the caller, to return or for
+// cancelSettle to pass, or returns at once when r is nil. The execute
+// goroutine it waits on holds no lock, so this never deadlocks against it.
+func (h *Host) awaitSettle(r *run) {
+	if r == nil {
+		return
+	}
+	select {
+	case <-r.done:
+	case <-time.After(h.cancelSettle):
+	}
 }
 
 // cancelCurrent cancels whatever is executing and returns it, or nil.

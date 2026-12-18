@@ -1,7 +1,7 @@
 // TEST STUB RUNTIME. NOT A RUNTIME. It runs no agent.
 //
-// A harness on the runtime-host library (runtimes/host/go, vendored under
-// internal/runtimehost): it serves the run API and executes one unit at a time,
+// A harness on the runtime-host library (runtimes/host/go, a local module reached by
+// `replace`): it serves the run API and executes one unit at a time,
 // and the input-consumer container does the manager protocol (claim, renew,
 // time out, report, idle exit). Its behaviour is SCRIPTED by the text of the
 // input it is handed. It exists for the mechanisms an agent
@@ -130,6 +130,8 @@ type unit struct {
 
 // scriptedCalls is what the `calls` directive reports: fixed, so identical
 // input still gives an identical report.
+//
+//nolint:gochecknoglobals // immutable lookup table, read-only after init
 var scriptedCalls = struct {
 	turns []runtimehost.TurnReport
 	tools []runtimehost.ToolCallReport
@@ -182,13 +184,17 @@ func directive(text string) (string, string) {
 // isDirective reports whether word is part of the vocabulary: a directive that
 // reports, or one of the four that end the run without a report.
 func isDirective(word string) bool {
-	_, reports := scripts()[word]
+	_, reports := scriptTable[word]
 	return reports || endsWithoutReport(word)
 }
 
-// endsWithoutReport is true for the directives whose behaviour is to report
-// NOTHING, whatever handle came with the unit: the directive is the script,
-// and a lost-context report would be a report.
+// endsWithoutReport is true for the directives that end the run with no
+// completion Report (no telemetry, no result), whatever handle came with the
+// unit: the directive is the script, and a lost-context report would be a
+// report. "die" and "ignore-cancel" leave the manager with nothing at all
+// until a crash-restart or a cancel settle. "harness-error" differs: the
+// library still tells the manager promptly, over /work/failed with reason
+// harness-error, just with no Report object to carry.
 func endsWithoutReport(d string) bool {
 	switch d {
 	case "die", "stall", "harness-error", "ignore-cancel":
@@ -249,9 +255,9 @@ func perform(u unit) (runtimehost.Report, bool) {
 	if handle != "" && !contextExists(handle) && d != "storage-outage" {
 		return lostContext(handle), true
 	}
-	script, ok := scripts()[d]
+	script, ok := scriptTable[d]
 	if !ok { // echo of the whole task
-		script = scripts()["echo"]
+		script = scriptTable["echo"]
 	}
 	return script(call{u: u, rest: rest, handle: handle}), true
 }
@@ -286,44 +292,45 @@ func lostContext(handle string) runtimehost.Report {
 	})
 }
 
-// scripts maps every directive that reports to the report it gives.
-func scripts() map[string]func(call) runtimehost.Report {
-	return map[string]func(call) runtimehost.Report{
-		"echo": func(c call) runtimehost.Report { return c.kept(c.rest) },
-		"fail": func(c call) runtimehost.Report { return failedWith(c.kept("failed on request")) },
-		"stale-context": func(c call) runtimehost.Report {
-			return runtimehost.Report{
-				Status: "succeeded", Result: resultPrefix + "returned a handle that names nothing",
-				RuntimeContextID: "stub-stale-" + c.u.Convo, Continuity: continuity(c.handle),
-			}
-		},
-		"no-context": func(call) runtimehost.Report {
-			return runtimehost.Report{Status: "succeeded", Result: resultPrefix + "no handle reported", Continuity: "new"}
-		},
-		"storage-outage": func(call) runtimehost.Report {
-			return failedWith(runtimehost.Report{
-				Continuity: "unavailable", ContinuityReason: "context storage unreachable (stub storage-outage)",
-				Result: resultPrefix + "context storage unreachable",
-			})
-		},
-		"calls": func(c call) runtimehost.Report {
-			r := c.kept("made two model calls and one tool call")
-			r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
-			return r
-		},
-		"big-report": func(c call) runtimehost.Report {
-			r := c.kept(strings.Repeat("x", runtimehost.MaxResult*2))
-			r.Turns = make([]runtimehost.TurnReport, runtimehost.MaxTurns+50)
-			return r
-		},
-		"hold": func(c call) runtimehost.Report { return c.kept("held for " + holdFor(c.rest).String()) },
-		"wiring": func(c call) runtimehost.Report {
-			logScopedShellNarrowing(c.u.AllowedTools)
-			return c.kept(wiringReport(c.u))
-		},
-		"write": writeScript,
-		"read":  func(c call) runtimehost.Report { return c.kept(readWorkspaceFile(strings.TrimSpace(c.rest))) },
-	}
+// scriptTable maps every directive that reports to the report it gives,
+// built once rather than on every lookup.
+//
+//nolint:gochecknoglobals // immutable lookup table, read-only after init, same pattern as scriptedCalls above
+var scriptTable = map[string]func(call) runtimehost.Report{
+	"echo": func(c call) runtimehost.Report { return c.kept(c.rest) },
+	"fail": func(c call) runtimehost.Report { return failedWith(c.kept("failed on request")) },
+	"stale-context": func(c call) runtimehost.Report {
+		return runtimehost.Report{
+			Status: "succeeded", Result: resultPrefix + "returned a handle that names nothing",
+			RuntimeContextID: "stub-stale-" + c.u.Convo, Continuity: continuity(c.handle),
+		}
+	},
+	"no-context": func(call) runtimehost.Report {
+		return runtimehost.Report{Status: "succeeded", Result: resultPrefix + "no handle reported", Continuity: "new"}
+	},
+	"storage-outage": func(call) runtimehost.Report {
+		return failedWith(runtimehost.Report{
+			Continuity: "unavailable", ContinuityReason: "context storage unreachable (stub storage-outage)",
+			Result: resultPrefix + "context storage unreachable",
+		})
+	},
+	"calls": func(c call) runtimehost.Report {
+		r := c.kept("made two model calls and one tool call")
+		r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
+		return r
+	},
+	"big-report": func(c call) runtimehost.Report {
+		r := c.kept(strings.Repeat("x", runtimehost.MaxResult*2))
+		r.Turns = make([]runtimehost.TurnReport, runtimehost.MaxTurns+50)
+		return r
+	},
+	"hold": func(c call) runtimehost.Report { return c.kept("held for " + holdFor(c.rest).String()) },
+	"wiring": func(c call) runtimehost.Report {
+		logScopedShellNarrowing(c.u.AllowedTools)
+		return c.kept(wiringReport(c.u))
+	},
+	"write": writeScript,
+	"read":  func(c call) runtimehost.Report { return c.kept(readWorkspaceFile(strings.TrimSpace(c.rest))) },
 }
 
 func writeScript(c call) runtimehost.Report {
@@ -489,7 +496,7 @@ func serve() error {
 		return err
 	}
 	h := &harness{exit: os.Exit}
-	delay, err := envDuration(os.Getenv, envReadyDelay)
+	delay, _, err := envDuration(os.Getenv, envReadyDelay)
 	if err != nil {
 		return err
 	}
@@ -506,26 +513,27 @@ const (
 	harnessErrorText = "scripted harness error"
 )
 
-// envDuration reads a Go duration from name, zero when unset.
-func envDuration(getenv func(string) string, name string) (time.Duration, error) {
+// envDuration reads a Go duration from name. ok is false when unset, telling
+// an explicit zero apart from no value at all.
+func envDuration(getenv func(string) string, name string) (d time.Duration, ok bool, err error) {
 	raw := getenv(name)
 	if raw == "" {
-		return 0, nil
+		return 0, false, nil
 	}
-	d, err := time.ParseDuration(raw)
+	d, err = time.ParseDuration(raw)
 	if err != nil || d < 0 {
-		return 0, fmt.Errorf("%s %q is not a non-negative duration", name, raw)
+		return 0, false, fmt.Errorf("%s %q is not a non-negative duration", name, raw)
 	}
-	return d, nil
+	return d, true, nil
 }
 
 // hostOptions are the library options the environment asks for.
 func hostOptions(getenv func(string) string) ([]runtimehost.Option, error) {
-	settle, err := envDuration(getenv, envCancelSettle)
+	settle, ok, err := envDuration(getenv, envCancelSettle)
 	if err != nil {
 		return nil, err
 	}
-	if settle == 0 {
+	if !ok {
 		return nil, nil
 	}
 	return []runtimehost.Option{runtimehost.WithCancelSettle(settle)}, nil
@@ -571,7 +579,19 @@ func (h *harness) Execute(ctx context.Context, raw json.RawMessage) (runtimehost
 		log.Printf("[stub] holding the unit and ignoring any cancel, as scripted")
 		select {} // never returns: only the library's exit ends it
 	}
-	r, _ := perform(u)
+	return performAndHold(ctx, u, d, rest)
+}
+
+// performAndHold runs perform and, for the "hold" directive, keeps the run
+// open past a succeeded report for as long as scripted or until cancelled.
+func performAndHold(ctx context.Context, u unit, d, rest string) (runtimehost.Report, error) {
+	r, ok := perform(u)
+	if !ok {
+		// endsWithoutReport named a directive Execute's switch does not also
+		// end, which perform() has already decided reports nothing — a
+		// fixture bug, never a scripted outcome a test meant to see.
+		panic(fmt.Sprintf("stub: directive %q reports nothing but Execute does not end it", d))
+	}
 	if d == "hold" && r.Status == "succeeded" {
 		select {
 		case <-time.After(holdFor(rest)):

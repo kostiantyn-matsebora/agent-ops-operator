@@ -32,7 +32,8 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 
 - `/work` and `/work/done` keep their meaning. Their caller changes: the `input-consumer` container calls them, and the runtime no longer polls. The runtime contract changes at its other edge, a run API (D12). That is one breaking release.
 - No change to how channels, signals or the `conv` queue deliver.
-- No new abstraction. The two additions, `ClaimKey` in D3 and `Purge` in D5, are called out and can be refused.
+- No new abstraction. The three additions, `ClaimKey` in D3, `Purge` in D5
+  and `KeyLister` in D10, are called out and can be refused.
 
 ## Decisions
 
@@ -77,7 +78,7 @@ What option A needs:
 
 ### D2. One family, the conversation is the key
 
-The family's working name is `in.conversation`. It is not final until the inventory is changed, see Open Questions. A message's key is the conversation name.
+The family's name is `in.conversation`, `internal/commandbus/inventory.go`'s own declared queue. A message's key is the conversation name.
 
 Routing in the bus is a function from the queue name to a mode, and the default is convoy. So the family needs no routing entry. One convoy queue per key, one message in flight, order and parallelism across keys are the bus's own (#532).
 
@@ -154,13 +155,14 @@ How a held input behaves:
 |---|---|
 | The run is going | The `input-consumer` renews on every status poll, at a cadence derived from the lease the manager returns |
 | The pod is gone | The conversation reconciler fails the claim at once, with no delay in the request. The lease is only the net |
+| The pod sits `Running` but crash-loops | `restartPolicy: OnFailure` keeps the phase `Running` through the whole loop, so phase alone no longer says the pod is dead. Past `crashLoopRestarts` (3) restarts of the harness or `input-consumer` container in `CrashLoopBackOff`, the reconciler treats it the same as gone: delete the pod, fail the claim at once |
 | The consumer restarted | It asks again with the same consumer identity and gets its own held unit back, so no second claim is made |
 | The consumer's connection dropped, or nobody renews | The lease lapses and the input is Ready again |
 | An abandoned pull | `ClaimKey` fails the claim back at once (D3) |
 
 **Attempts.** A run that exceeds `RUN_TIMEOUT_MS` is cancelled and reported with `POST /work/failed` and the reason `timeout`. The input is delivered again after a delay. It does not loop forever.
 
-- `in.conversation` declares the same attempt ceiling and backoff as the other input queues, `conv` and `in.signal`: 5 attempts, 1 to 30 seconds, jittered. It declares no number of its own.
+- `in.conversation` declares the same attempt ceiling and backoff as the other input queues, `conv` and `in.signal`: 5 attempts, 1 to 30 seconds, jittered. It declares no number of its own. The delta spec's own SHALL states only the relative rule, so the three queues stay equal if the numbers ever move — these figures are today's values, recorded here for the console's "attempt N of 5" wording, not a bound the spec repeats.
 - Each failed attempt is recorded on the conversation as a failed run, with its attempt number, so the console shows "timed out, attempt 2 of 5".
 - A harness failure (`harness-exited`) counts against the same ceiling.
 - After the last attempt the input dead-letters. The conversation records a final failed run and the person is told. The conversation stays open, so a reply can run again. The input is never dropped silently.
@@ -322,6 +324,7 @@ The container that runs the vendor code is `worker` today, in the pod builder, t
 - **[A run that always times out]** → five attempts, then a dead letter and a notice (D6).
 - **[Version skew]** → one breaking release. An old runtime that still polls is refused by name (D12).
 - **[A harness that ignores cancel]** → the process exits, the container restarts in place, and the lapsed lease releases the claim (D12).
+- **[A crash-looping pod holds its slot forever]** → `restartPolicy: OnFailure` keeps it `Running` through the loop, so a fixed restart threshold (`crashLoopRestarts`, 3) reaps the pod once the kubelet itself gives up with `CrashLoopBackOff`. A single restart is the designed recovery and is never reaped.
 - **[Loopback is reachable from a tool the agent runs]** → recorded in `docs/security.md`. The run API listens on loopback only.
 - **[Two sources of truth during N]** → the sweep is idempotent by input id and runs on a timer. The system test rolls the manager under load.
 - **[Dropping batching costs more runs]** → D7 measures first.
@@ -336,7 +339,15 @@ The container that runs the vendor code is `worker` today, in the pod builder, t
 
 The runtime change of D12 ships in one breaking release, with the contract's major version raised. The chart pins every runtime image to the release, so the pods the new manager provisions already carry the `input-consumer`.
 
-A pod already running the old image when the manager rolls over is refused at once. `/work` requires `consumer` unconditionally, with no grace window for a pod that predates the rollout, and its current run is lost — the cost `[Version skew]` already prices in.
+A pod already running the old image when the manager rolls over is refused at once. `/work` requires `consumer` unconditionally, with no grace window for a pod that predates the rollout, so it can never claim or renew again.
+
+A run that pod already claimed before the rollover is not lost outright.
+Its `/work/done` report carries no `consumer`, as the old image never did.
+It still lands, through that endpoint's own unchanged, looser reading
+(specs/input-consumer/spec.md).
+
+The cost `[Version skew]` prices in is the pod's NEXT run — the one it can
+no longer claim or renew.
 
 The changelog carries the upgrade steps, including the container rename (D13).
 
@@ -364,7 +375,8 @@ The changelog carries the upgrade steps, including the container rename (D13).
     is the only durable copy between the `in.signal` claim and `appendInput`'s
     own write. This is additional confirmation for Option A, not a reason to
     revisit it.
-- The exact family name. `in.conversation` is a working name until the inventory is changed.
+- ~~The exact family name.~~ **Resolved.** `in.conversation`, as declared in
+  `internal/commandbus/inventory.go`.
 - ~~`Peek` shows at most ONE waiting input per conversation, never the full
   list.~~ **Partially resolved.** `Bus.Peek`'s own contract offers a task
   only when "no earlier task of its key is unsettled," so a second input
@@ -405,9 +417,9 @@ The changelog carries the upgrade steps, including the container rename (D13).
   "context restoration" provision guarantees durable context is restored
   before `GET /ready` answers, and that the `input-consumer` makes no
   `GET /work` before then.
-- **Ending the pod.** The `input-consumer` ends the pod through `POST /shutdown`. What `context-sync` and `egress-proxy` do when the harness exits 0 today is to verify, because the same path must run.
-- **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Both are decided in task 8.1.
+- **Ending the pod.** Resolved: `specs/input-consumer/spec.md`'s "The input-consumer decides the pod's idle exit" requirement has the `input-consumer` call `POST /shutdown` on the runtime container, then exit. The sidecars' behaviour on an exit `0` is the same path as before and is verified by the system lane of task 10.7.
+- **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Resolved in task 8.1: the library is `runtimes/host/node` and `runtimes/host/go`, neither a component, reached by a named build context and, for Go, a `replace` in the consumer's `go.mod`.
 - **The spec that owns `/work`.** Resolved: `specs/input-consumer/spec.md`'s
   "The manager serves the input-consumer" requirement is where `/work`'s
   renew, failed and done endpoints' modified requirements now live.
-- **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is to read in task 7.1.
+- **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is the existing one.

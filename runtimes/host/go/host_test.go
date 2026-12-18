@@ -95,18 +95,24 @@ func call(t *testing.T, srv *httptest.Server, method, path, body string) (reply,
 
 func startBody(id string) string { return `{"runId":"` + id + `","unit":{"promptText":"hi"}}` }
 
+// awaitState waits on the status read for want, re-reading on a ticker until
+// the deadline.
 func awaitState(t *testing.T, srv *httptest.Server, id, want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(waitFor)
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.NewTimer(waitFor)
+	defer deadline.Stop()
 	for {
 		_, body := call(t, srv, http.MethodGet, "/run/"+id, "")
 		if body["state"] == want {
 			return body
 		}
-		if time.Now().After(deadline) {
+		select {
+		case <-tick.C:
+		case <-deadline.C:
 			t.Fatalf("run %s never reached %s, last %v", id, want, body)
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 
@@ -485,6 +491,41 @@ func TestServeStopsAndCancelsTheRunWhenItsContextEnds(t *testing.T) {
 	case <-time.After(waitFor):
 		t.Fatal("the run must be cancelled")
 	}
+}
+
+func TestServeWaitsForAnUnresponsiveRunBeforeReturning(t *testing.T) {
+	f := newFake()
+	f.honourCancel = false
+	host := New(f, WithCancelSettle(50*time.Millisecond))
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var serveErr error
+	go func() { defer wg.Done(); serveErr = host.Serve(ctx, lis) }()
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+lis.Addr().String()+"/run", strings.NewReader(startBody("r1")))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	awaitStarted(t, f)
+
+	before := time.Now()
+	stop()
+	wg.Wait()
+	if elapsed := time.Since(before); elapsed < 50*time.Millisecond {
+		t.Fatalf("Serve returned after %v, before an unresponsive run's cancelSettle elapsed", elapsed)
+	}
+	if serveErr != nil {
+		t.Fatalf("a clean stop is not an error: %v", serveErr)
+	}
+	f.release <- struct{}{}
 }
 
 func TestListenAndServeNamesAnAddressItCannotBind(t *testing.T) {

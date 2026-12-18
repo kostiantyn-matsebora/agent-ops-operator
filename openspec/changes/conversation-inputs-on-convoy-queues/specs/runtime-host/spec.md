@@ -7,13 +7,15 @@ The library SHALL NOT be published as a package or an image, and both implementa
 
 `POST /run` takes a run id and a work unit and answers `202` with a `Location`
 naming `GET /run/{runId}` and a `Retry-After`. `GET /run/{runId}` answers
-`running`, `completed` or `failed` and carries the completion report once
-terminal. An unknown run id answers `404`.
+`running`, `completed` or `failed`, carries a `Retry-After` while `running`,
+and carries the completion report once terminal. An unknown run id answers
+`404`.
 
 #### Scenario: A run is started and read
 - **WHEN** `POST /run` carries a new run id
 - **THEN** it answers `202` with a `Location` and a `Retry-After`
-- **AND** `GET /run/{runId}` answers `running` until the unit ends
+- **AND** `GET /run/{runId}` answers `running` with its own `Retry-After`
+  until the unit ends
 
 #### Scenario: The same run id reattaches
 - **WHEN** `POST /run` repeats a run id the host already holds
@@ -34,7 +36,8 @@ terminal. An unknown run id answers `404`.
 ### Requirement: A cancel ends the run, and a harness that ignores it ends the process
 `POST /run/{runId}/cancel` SHALL stop a running run and answer `202`. The
 status SHALL then read `failed` with the reason `cancelled`. A cancel of a
-finished or unknown run SHALL change nothing.
+finished run SHALL change nothing and answer `200` with its unchanged
+status. A cancel of an unknown run id SHALL answer `404`.
 
 The library SHALL answer the cancel, then give the harness one shared settle
 window to return on its own.
@@ -67,7 +70,11 @@ claiming.
 
 #### Scenario: A cancel after completion changes nothing
 - **WHEN** a completed run is cancelled
-- **THEN** its status stays `completed`
+- **THEN** it answers `200` and its status stays `completed`
+
+#### Scenario: A cancel of an unknown run answers 404
+- **WHEN** `POST /run/{runId}/cancel` names a run id the host does not hold
+- **THEN** it answers `404` and starts no run
 
 ### Requirement: The host answers readiness and shutdown
 `GET /ready` SHALL answer `200` once the harness reports its context usable.
@@ -93,10 +100,10 @@ context stay in the harness.
 
 #### Scenario: A harness that crashes mid-run
 - **WHEN** the harness process dies while a run is `running`
-- **THEN** the container restarts in place, and the claim is released once the lapsed lease returns the input to Ready
+- **THEN** the input-consumer fails the claim with the reason `harness-exited`, then exits non-zero so the kubelet restarts the harness container in place
 
 ### Requirement: The runtime container is named harness
-The pod builder SHALL name the runtime container `harness`. The name `worker`
+The pod builder SHALL name the runtime container `harness`. The retired name `worker`
 SHALL NOT appear as a container name or as a `ROLE` value.
 
 #### Scenario: The pod carries a harness container

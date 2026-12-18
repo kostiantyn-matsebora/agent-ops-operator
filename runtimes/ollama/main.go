@@ -150,12 +150,16 @@ func newHarness(ctx context.Context) (*harness, func(), error) {
 	return &harness{ollama: ollama, builtins: builtins, mcpc: mcpc, agent: agent}, mcpc.Close, nil
 }
 
-func main() { os.Exit(serve()) }
-
-// serve runs the harness behind the run API until a signal and returns the
-// process's exit code, so its defers run before the exit.
-func serve() int {
+func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	os.Exit(serve(ctx, stop))
+}
+
+// serve runs the harness behind the run API until ctx ends and returns the
+// process's exit code, so its defers run before the exit. ctx and stop are
+// separated from the signal wiring that builds them so a test can drive this
+// with an ordinary cancellable context instead of a real OS signal.
+func serve(ctx context.Context, stop context.CancelFunc) int {
 	defer stop()
 	h, closeMCP, err := newHarness(ctx)
 	if err != nil {

@@ -26,8 +26,18 @@ test('a string field of an entry is cut to 200 bytes on a character boundary', (
 });
 
 test('a negative or non-finite number is omitted, zero is kept', () => {
-  const out = trimReport({ turns: [{ tokensIn: -1, tokensOut: 0, cacheReadTokens: Infinity, x: NaN, ok: 5 }] });
-  assert.deepStrictEqual(out.turns[0], { tokensOut: 0, ok: 5 });
+  const out = trimReport({ turns: [{ tokensIn: -1, tokensOut: 0 }] });
+  assert.deepStrictEqual(out.turns[0], { tokensOut: 0 });
+});
+
+test('a field this host does not know is dropped, even sent by a harness', () => {
+  const out = trimReport({ turns: [{ model: 'm', ok: true }] });
+  assert.deepStrictEqual(out.turns[0], { model: 'm' });
+});
+
+test('cacheReadTokens and cacheCreationTokens are kept, published fields', () => {
+  const out = trimReport({ turns: [{ cacheReadTokens: 5, cacheCreationTokens: 3 }] });
+  assert.deepStrictEqual(out.turns[0], { cacheReadTokens: 5, cacheCreationTokens: 3 });
 });
 
 test('result is cut to 2000 bytes and brief to 512, never refused', () => {
@@ -61,4 +71,10 @@ test('truncateBytes leaves a short or non-string value alone', () => {
   assert.strictEqual(truncateBytes('abc', 10), 'abc');
   assert.strictEqual(truncateBytes(undefined, 10), undefined);
   assert.strictEqual(truncateBytes('日本語', 4), '日');
+});
+
+test('the report’s own top-level string fields carry no bound and pass through', () => {
+  const long = 'x'.repeat(209);
+  const out = trimReport({ status: long, runtimeContextId: long, continuity: long, continuityReason: long });
+  for (const k of ['status', 'runtimeContextId', 'continuity', 'continuityReason']) assert.strictEqual(out[k].length, 209, k);
 });

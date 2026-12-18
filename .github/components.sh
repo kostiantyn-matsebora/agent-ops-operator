@@ -11,13 +11,14 @@
 # Discovery rules:
 #   images  — every directory that ships one: it has a Dockerfile of its OWN, or
 #             it is a Go module and is built by the SHARED recipe at
-#             .github/docker/go-module.Dockerfile. Nine components were served by
-#             byte-identical copies of that file, which is nine places for a
-#             base-image bump to be applied in eight of.
+#             .github/docker/go-module.Dockerfile. Thirteen components were served
+#             by byte-identical copies of that file, which is thirteen places for a
+#             base-image bump to be applied in twelve of.
 #
 #             An own Dockerfile always wins, so a component needing something
 #             different declares it by putting one in its directory — manager,
-#             console, egress-proxy and runtime-claude are the four today.
+#             console, egress-proxy, workspace-sync and the five `runtimes/*`
+#             are the nine today.
 #
 #             The component is derived from its PATH: <group>/<leaf>, where a
 #             PLURAL group names a kind of component and contributes its singular
@@ -134,7 +135,8 @@ images() {
     context="$dir"
     dockerfile="$dir/Dockerfile"
     [ -f "$dockerfile" ] || dockerfile="$SHARED_DOCKERFILE"
-    # Command substitution drops the trailing newline, leaving the lines joined.
+    # Command substitution strips only the trailing newline; internal
+    # newlines between contexts remain.
     bctx="$(build_contexts_for "$dockerfile")"
     out+=("$(jq -nc --arg c "$component" --arg ctx "$context" --arg df "$dockerfile" \
       --arg p "$(platforms_for "$component")" --arg bc "$bctx" \

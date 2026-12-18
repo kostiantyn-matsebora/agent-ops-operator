@@ -20,6 +20,7 @@ signals/*/[!.]*[!.]
 channels/*/[!.]*[!.]
 gateways/*/[!.]*[!.]
 runtimes/*/[!.]*[!.]
+test/*/[!.]*[!.]
 !*/*/*.*
 !*/*/Dockerfile
 !*/*/Makefile

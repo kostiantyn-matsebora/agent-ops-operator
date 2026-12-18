@@ -41,6 +41,7 @@ The queue wiring above is an implementation change behind the `Bus` interface, p
 - The conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
 - The runtime contract's major version is raised. A runtime that polls `/work` is refused by name. A third-party runtime must serve the run API.
 - The runtime container is named `harness`. `kubectl logs -c worker` breaks.
+- `CONVO_ID` carries the conversation's `ID`, not its `Name`. A runtime or tool that parsed it as the display name breaks.
 
 ## Open questions
 
@@ -64,7 +65,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 ### Modified Capabilities
 
 - `command-bus`: the conversation input family is durable and never dropped silently, a held input is kept by renewal and a vanished holder returns it, an abandoned pull holds nothing, and deleting a conversation purges its queue.
-- `runtime-contract`: the runtime serves a run API instead of polling, and the major version is raised.
+- `runtime-contract`: the runtime serves a run API instead of polling, and the major version is raised. A harness or `input-consumer` container stuck in `CrashLoopBackOff` is reaped, since `restartPolicy: OnFailure` no longer lets the pod phase alone say it is dead.
 - `state-store`: the conversation record holds no queue of inputs, and a settled input releases its payload.
 
 `conversation-capacity` and `console-application` do not change. "Nothing inflight and nothing queued" and the work queue view keep their behaviour. Only how they are derived changes, which is design and not spec.
@@ -74,9 +75,9 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 | Area | Change |
 |---|---|
 | `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus. `/work/renew` and `/work/failed` are added, and `/work` takes a `consumer` |
-| `platform/manager/internal/commandbus/` | `ClaimKey` fails back a claim landing on an abandoned pull. `Policy.AckWait` is removed. `in.conversation` declares the other input queues' attempt ceiling |
+| `platform/manager/internal/commandbus/` | `ClaimKey` fails back a claim landing on an abandoned pull. `Policy.AckWait` is removed. `in.conversation` declares the same attempt ceiling and backoff as the other input queues |
 | `platform/input-consumer/` | a new component and image |
-| the `runtime-host` library, in Node and Go | a local library copied into each runtime image through a named build context. Never published. `.github/components.sh` and the CI build recipe pass the context |
+| the `runtime-host` library, in Node and Go | a local library, never published. The Node copy reaches its runtimes through a named build context. The Go copy is a local module reached by `replace` in each consumer's `go.mod`, and by that same named context only for the Docker image build. `.github/components.sh` and the CI build recipe pass the context |
 | `runtimes/*` | each runtime drops its poll loop and becomes a harness behind `runtime-host` |
 | `platform/manager/internal/runtimepod/`, `chart/` | the pod builder adds `input-consumer`, renames `worker` to `harness`, and the chart wires the images |
 | `.github/retired-vocabulary.json` | the existing `worker` entry's message names the harness rename, in this same change |

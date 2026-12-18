@@ -2145,7 +2145,7 @@ there once a run consumes it.
 - **`spec.inputs[]` is deprecated.** Nothing writes it. A leader sweep moves
   whatever an upgrade finds there onto the queue, then clears it.
 - **`status.processedInputIds[]` is deprecated the same way.** Settling by
-  the queue's own task identity replaces it.
+  the queue's own command id replaces it.
 
 Text is inlined up to a cap and marked as a fragment beyond it, so a large
 payload is not copied into the conversation object.

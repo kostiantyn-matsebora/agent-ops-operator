@@ -5,14 +5,18 @@ container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |
 |---|---|---|
-| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `input-consumer` `workspace-sync` | product components |
-| `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished, copied into each runtime's build. NOT components: no Dockerfile, no `go.mod` |
+| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `mcp-pulse` `input-consumer` `workspace-sync` | product components |
+| `runtimes/host/` | `node` `go` | the `runtime-host` library, NOT components: excluded from discovery by path |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
 | `gateways/` | `telegram` | no agent-ops contract |
 | `test/` | `stubruntime` `fakebotapi` `fixtures` | NOT components — excluded by `components.sh`, asserted by test |
 
+- **`runtimes/host/`'s two copies are reached, never copied.** The Node copy
+  reaches its runtimes through a named build context. The Go copy is a local
+  module (its own `go.mod`), reached by `replace` and by that same named
+  context for the Docker build.
 - **PATH = PUBLISHED IDENTITY.** Plural group → singular prefix, singular
   group → nothing: `signals/cron`→`agentops-signal-cron`,
   `platform/console`→`agentops-console`. `.github/components.sh` derives
@@ -30,9 +34,10 @@ container, one directory, grouped by runtime role.
     own init container, populating `/workspace` before the runtime starts.
   - Every other `platform/` component stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
-  lets 9 components share one Dockerfile while building only from their own
-  dir. An own Dockerfile (`manager`, `console`, `egress-proxy`,
-  `runtime-claude`) always wins. Shared binary path is `/app`, forced.
+  lets 13 components share one Dockerfile while building only from their own
+  dir. An own Dockerfile always wins — `manager`, `console`, `egress-proxy`,
+  `workspace-sync` and all five `runtimes/*` are the nine today. Shared
+  binary path is `/app`, forced.
 - **Self-contained modules** — stdlib only, nothing outside
   `platform/manager/` imports its `api/`/`internal/`.
 - **`test/` is excluded from discovery** (`-not -path`) — its two images
@@ -98,6 +103,7 @@ is on beside it. The other three are optional bundles under `chart/charts/<name>
 | `platform/context-sync/` | context sidecar, atomic generations + `current` symlink |
 | `platform/input-consumer/` | the per-pod queue consumer: `GET /work`, `POST /run`, renew, timeout, `/work/done` or `/work/failed`, idle exit. One image for every runtime |
 | `platform/mcp-aops/` | thin MCP client forwarding `AOPS_MCP_TOKEN` — decides nothing, the MANAGER enforces every verb |
+| `platform/mcp-pulse/` | thin MCP server fronting Pulse's REST API, forwarding the caller's own bearer token unchanged — decides no scope of its own, Pulse's own response or refusal relayed verbatim |
 | `platform/workspace-sync/` | init container populating `/workspace` before the runtime starts. Holds the only git credential a run ever touches — neither the runtime nor the manager clones or reads one |
 
 ### `platform/console/`

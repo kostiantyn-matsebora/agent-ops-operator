@@ -61,10 +61,13 @@ jobs:
             echo "context=$(jq -r .context <<<"$entry")"       >> "$GITHUB_OUTPUT"
             echo "dockerfile=$(jq -r .dockerfile <<<"$entry")" >> "$GITHUB_OUTPUT"
             # Newline-separated `name=path` lines, so a multi-line output.
+            # A random delimiter, never a fixed word a value could contain
+            # and so terminate the heredoc early.
+            delim="BUILD_CONTEXTS_$(uuidgen)"
             {
-              echo "build_contexts<<BUILD_CONTEXTS_EOF"
+              echo "build_contexts<<$delim"
               jq -r '.buildContexts // ""' <<<"$entry"
-              echo "BUILD_CONTEXTS_EOF"
+              echo "$delim"
             } >> "$GITHUB_OUTPUT"
           else
             usage

@@ -307,7 +307,7 @@ func TestWorkFailedIsAWorkBoundaryToo(t *testing.T) {
 	if inflightAtCheckpoint || p.Inflight() {
 		t.Fatal("a failed unit must clear inflight, before the checkpoint")
 	}
-	if last := up.paths[len(up.paths)-1]; last != "POST /work/failed/" {
+	if up.paths[len(up.paths)-1] != "POST /work/failed/" {
 		t.Fatalf("the failure must still reach the manager, got %v", up.paths)
 	}
 }

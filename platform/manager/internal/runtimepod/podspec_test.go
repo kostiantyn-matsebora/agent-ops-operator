@@ -165,9 +165,9 @@ func TestRecreatedNameGetsADistinctWorkspaceAndLabel(t *testing.T) {
 // A runtime OVERLAY leaves both claims exactly as the conversation resolved
 // them. This is the whole of the move: an AgentRuntime declares neither volume,
 // so there is nothing of a runtime's for FromRuntime to apply.
-// CONVO_ID carries the conversation's ID, not its Name — the runtime passes
-// it back as `convo=` on its long poll, and /work must resolve it strictly by
-// ID (conversation-identity, Decision 1).
+// CONVO_ID carries the conversation's ID, not its Name — the input-consumer
+// passes it back as `convo=` on its long poll, and /work must resolve it
+// strictly by ID (conversation-identity, Decision 1).
 func TestConvoIDEnvCarriesTheConversationID(t *testing.T) {
 	pod := build("conv-a", Config{Image: "img"})
 
