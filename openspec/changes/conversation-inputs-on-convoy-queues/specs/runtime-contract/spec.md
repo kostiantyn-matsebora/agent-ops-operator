@@ -102,8 +102,11 @@ whatever still arrives over bound.
 The environment table SHALL be split by container, then into always-present and
 conditional variables, each conditional one naming its condition. The runtime
 container SHALL NOT need `RUNTIME_IDLE_TTL_M` or `RUN_TIMEOUT_MS`, which only the
-`input-consumer` reads. The runtime SHALL NOT read `CONVO_ID` to poll, having no
-party to `GET /work`.
+`input-consumer` reads.
+
+The runtime SHALL NOT read `CONVO_ID` to poll, having no party to `GET /work`.
+It stays on every container for `kubectl describe pod` parity, and carries no
+privilege of its own — a plain identifier, not a credential.
 
 `CONTROL_URL` is on the same footing. It still carries the manager's address
 on the runtime container, for `kubectl describe pod` parity with every other
