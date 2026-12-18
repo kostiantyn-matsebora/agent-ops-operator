@@ -6,13 +6,17 @@ container, one directory, grouped by runtime role.
 | Group | Holds | Type |
 |---|---|---|
 | `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `mcp-pulse` `input-consumer` `workspace-sync` | product components |
-| `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished. The Node copy reaches its runtimes through a named build context. The Go copy is a local module (its own `go.mod`), reached by `replace` and by that same named context for the Docker build. NOT components: excluded from discovery by path |
+| `runtimes/host/` | `node` `go` | the `runtime-host` library, NOT components: excluded from discovery by path |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
 | `gateways/` | `telegram` | no agent-ops contract |
 | `test/` | `stubruntime` `fakebotapi` `fixtures` | NOT components — excluded by `components.sh`, asserted by test |
 
+- **`runtimes/host/`'s two copies are reached, never copied.** The Node copy
+  reaches its runtimes through a named build context. The Go copy is a local
+  module (its own `go.mod`), reached by `replace` and by that same named
+  context for the Docker build.
 - **PATH = PUBLISHED IDENTITY.** Plural group → singular prefix, singular
   group → nothing: `signals/cron`→`agentops-signal-cron`,
   `platform/console`→`agentops-console`. `.github/components.sh` derives

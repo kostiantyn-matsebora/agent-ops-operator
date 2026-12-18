@@ -26,6 +26,11 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   run on the conversation, and the person is notified after the last one.
 - **`runtime-host`, a local library for harness authors.** Node and Go. It
   serves the run API so a runtime implements only `execute(unit, signal)`.
+- **A pod whose harness or `input-consumer` container crash-loops is reaped.**
+  `restartPolicy: OnFailure` keeps such a pod `Running` through the whole
+  loop, so the manager now treats 3 restarts still in `CrashLoopBackOff` as
+  an exited pod: the pod is deleted and the claim its run held fails at once.
+  One restart is left alone — that is the designed recovery, not a loop.
 
 - **A dedicated command surface, `/command/conversations/*`.** Five routes —
   `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a

@@ -882,6 +882,11 @@ This pattern applies to whatever resident lands here next.
 holder returns the same unit. `renew`, `done` and `failed` answer `409` for a
 claim the caller does not hold, the body naming the reason.
 
+`done` alone accepts a report with no `consumer`, checked against the run id
+instead — the one caller still exempt is a pod whose claim on `/work`
+predates this rollout, reporting its one already-claimed run for the last
+time.
+
 **No request or response on any surface above carries a namespace.** A
 release may resolve a control namespace and a conversations namespace (see
 [Concepts](concepts.md#where-things-run-the-control-and-conversations-namespaces)).
