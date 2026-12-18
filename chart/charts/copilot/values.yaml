@@ -64,8 +64,8 @@ model: ""               # e.g. gpt-5
 # Without it a run is bounded by RUN_TIMEOUT_MS, which the input-consumer reads.
 maxAiCredits: ""        # e.g. 50
 
-# Further knobs the runtime reads, as ordinary env entries — laid OVER the ones
-# the keys above produce.
+# Further knobs the runtime or the input-consumer reads, as ordinary env
+# entries — laid OVER the ones the keys above produce.
 #
 #   RUN_TIMEOUT_MS          one run's wall-clock ceiling in milliseconds,
 #                           default 3600000, retired from COPILOT_RUN_TIMEOUT_S.
