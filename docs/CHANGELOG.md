@@ -57,6 +57,10 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   naming 6.0.0.
 - **BREAKING: `GET /work` requires `consumer`** and returns `leaseMs`.
   `POST /work/done` answers `409` for a claim the caller no longer holds.
+- **BREAKING: `Conversation.status.inflight` drops `inputIds[]`** and gains
+  `taskUid`, `leaseToken` and `consumer`. The `in.conversation` queue claim is
+  now the source of truth for which input is running, so `inflight` carries
+  only what a later `/work/done` report needs to settle that claim.
 - **BREAKING: the runtime container is named `harness`, not `worker`.** A
   `kubectl logs -c worker` becomes `-c harness`. `ROLE=worker` becomes
   `ROLE=harness`.

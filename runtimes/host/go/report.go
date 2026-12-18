@@ -35,10 +35,12 @@ type Report struct {
 
 // TurnReport is one model call. A count the server did not send is omitted.
 type TurnReport struct {
-	Model      string `json:"model,omitempty"`
-	TokensIn   *int64 `json:"tokensIn,omitempty"`
-	TokensOut  *int64 `json:"tokensOut,omitempty"`
-	StopReason string `json:"stopReason,omitempty"`
+	Model               string `json:"model,omitempty"`
+	TokensIn            *int64 `json:"tokensIn,omitempty"`
+	TokensOut           *int64 `json:"tokensOut,omitempty"`
+	CacheReadTokens     *int64 `json:"cacheReadTokens,omitempty"`
+	CacheCreationTokens *int64 `json:"cacheCreationTokens,omitempty"`
+	StopReason          string `json:"stopReason,omitempty"`
 }
 
 // ToolCallReport is one tool call. Server is empty for a built-in tool.
@@ -70,10 +72,12 @@ func trimTurns(in []TurnReport) []TurnReport {
 	out := make([]TurnReport, len(in))
 	for i, t := range in {
 		out[i] = TurnReport{
-			Model:      ClipBytes(t.Model, MaxField),
-			TokensIn:   nonNegative(t.TokensIn),
-			TokensOut:  nonNegative(t.TokensOut),
-			StopReason: ClipBytes(t.StopReason, MaxField),
+			Model:               ClipBytes(t.Model, MaxField),
+			TokensIn:            nonNegative(t.TokensIn),
+			TokensOut:           nonNegative(t.TokensOut),
+			CacheReadTokens:     nonNegative(t.CacheReadTokens),
+			CacheCreationTokens: nonNegative(t.CacheCreationTokens),
+			StopReason:          ClipBytes(t.StopReason, MaxField),
 		}
 	}
 	return out

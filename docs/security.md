@@ -51,6 +51,13 @@ Pod execution is the boundary, and it is off by default.
 invoked agents (`agents[]`, `maxAgents`, `maxTurns`, `deadline`, no cycles), and
 each member runs under its own identity, never the caller's.
 
+**The run API adds no new crossing either.** It binds loopback only, inside
+the already-untrusted runtime pod, so a tool the agent runs can reach it the
+same way row 6 already assumes for the agent's own output.
+
+A tool that calls it can only cancel or query its own run, never another
+conversation's.
+
 Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/adr/0001-bound-component-reach.md).
 
 ## What the platform guarantees

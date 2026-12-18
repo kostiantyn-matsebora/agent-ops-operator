@@ -22,7 +22,10 @@ const MAX_BRIEF = 512;
 // adds is dropped here, the same as the Go host's typed TurnReport and
 // ToolCallReport drop it by never having a field for it.
 const ARRAY_FIELDS = {
-  turns: { model: 'string', tokensIn: 'number', tokensOut: 'number', stopReason: 'string' },
+  turns: {
+    model: 'string', tokensIn: 'number', tokensOut: 'number',
+    cacheReadTokens: 'number', cacheCreationTokens: 'number', stopReason: 'string',
+  },
   toolCalls: { tool: 'string', server: 'string', durationMs: 'number', resultBytes: 'number' },
 };
 

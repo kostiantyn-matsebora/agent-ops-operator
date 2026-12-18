@@ -31,8 +31,13 @@ test('a negative or non-finite number is omitted, zero is kept', () => {
 });
 
 test('a field this host does not know is dropped, even sent by a harness', () => {
-  const out = trimReport({ turns: [{ model: 'm', cacheReadTokens: 5, ok: true }] });
+  const out = trimReport({ turns: [{ model: 'm', ok: true }] });
   assert.deepStrictEqual(out.turns[0], { model: 'm' });
+});
+
+test('cacheReadTokens and cacheCreationTokens are kept, published fields', () => {
+  const out = trimReport({ turns: [{ cacheReadTokens: 5, cacheCreationTokens: 3 }] });
+  assert.deepStrictEqual(out.turns[0], { cacheReadTokens: 5, cacheCreationTokens: 3 });
 });
 
 test('result is cut to 2000 bytes and brief to 512, never refused', () => {

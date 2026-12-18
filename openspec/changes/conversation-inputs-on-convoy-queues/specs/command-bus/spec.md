@@ -40,15 +40,15 @@ lands on one SHALL be failed back at once, with no delay.
 That claim is a delivery the broker counted, so it counts against the attempt
 ceiling like any other. The return itself adds nothing further.
 
-The bus SHALL offer a release operation naming a claimed task's own id and
-lease token. It SHALL fail the claim back at once, with no wait for the
-lease to lapse.
+The bus SHALL offer a release operation naming a claimed message's own id
+and lease token. The release SHALL fail the claim back at once, with no
+wait for the lease to lapse.
 
-The bus's unit is a task. A run is what a holder does with one.
+The bus's unit is a message. A run is what a holder does with one.
 
-The manager SHALL call it the moment its reconciler observes the holding pod
-is gone. A dead pod's input then returns well inside the lease window, not
-at its end.
+The manager SHALL call the release operation the moment its reconciler
+observes the holding pod is gone. A dead pod's input then returns well
+inside the lease window, not at its end.
 
 The family SHALL declare the same attempt ceiling and backoff as the other
 input queues.
