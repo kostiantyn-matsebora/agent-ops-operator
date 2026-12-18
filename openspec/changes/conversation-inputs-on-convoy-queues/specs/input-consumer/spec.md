@@ -67,14 +67,25 @@ A dead harness container SHALL fail the claim with the reason
 - **AND** the conversation records each failed attempt with its number and the person is told after the last
 
 ### Requirement: RUN_TIMEOUT_MS resolves profile, then runtime, then default
-The manager SHALL set `RUN_TIMEOUT_MS` on the `input-consumer` container from
-the release-wide default. A `RUN_TIMEOUT_MS` entry in the chosen
-`AgentRuntime`'s own env SHALL override that default, and one in the
-`AgentProfile`'s own env SHALL override the runtime's.
+The manager SHALL set `RUN_TIMEOUT_MS` on the `input-consumer` container
+whenever a value resolves. The release-wide default resolves unless a
+`RUN_TIMEOUT_MS` entry in the chosen `AgentRuntime`'s own env overrides it.
+A `RUN_TIMEOUT_MS` entry in the `AgentProfile`'s own env overrides the
+runtime's in turn.
+
+With no release-wide default configured and no override, the manager SHALL
+set none. The `input-consumer` SHALL then fall back to its own built-in
+ceiling.
 
 #### Scenario: Nothing overrides the default
 - **WHEN** neither the runtime nor the profile carries a `RUN_TIMEOUT_MS` entry
 - **THEN** the input-consumer container carries the release-wide default
+
+#### Scenario: No value resolves at all
+- **WHEN** the release-wide default is unset and neither the runtime nor the
+  profile carries a `RUN_TIMEOUT_MS` entry
+- **THEN** the manager sets no `RUN_TIMEOUT_MS` on the container
+- **AND** the input-consumer uses its own built-in ceiling instead
 
 #### Scenario: A profile raises the limit for one route
 - **WHEN** a profile's own env names `RUN_TIMEOUT_MS`
@@ -140,6 +151,16 @@ inflight run. The request SHALL carry no delay.
 does not hold the claim answers `409` with the reason, same as `renew` and
 `failed`. A report with no `consumer` is accepted and checked against the run id alone,
 unchanged from before this change, for compatibility.
+
+| Status | Meaning |
+|---|---|
+| `200` | The report is recorded, or was already recorded by an earlier retry |
+| `400` | The body is invalid, or a reported field is missing or over its bound |
+| `404` | The conversation does not exist |
+| `409` | The claim is lost, or the run id or consumer is not the inflight run's. The body names the reason |
+
+The `409` body carries the same `reason` vocabulary as `renew` and `failed`:
+`lease-lost`, `wrong-run` or `wrong-consumer`.
 
 The refusal of an old runtime is on `GET /work` only. A runtime that polls for
 itself never gets a claim, so it holds no run to report on `done`.
