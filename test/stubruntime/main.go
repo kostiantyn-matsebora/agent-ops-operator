@@ -466,15 +466,20 @@ func main() {
 	}
 }
 
-// serve runs the run API until the process is told to stop.
-func serve() error {
-	// workspace/start echo WORKSPACE/START_DIR exactly as a real runtime's own
-	// startup log does (runtimes/ollama, runtimes/pi) -- this stub never
-	// resolves either itself; workspace-sync's init container populates
-	// WORKSPACE and the manager sets START_DIR only when workingDir resolved
-	// one (multi-repo-workspace), absent meaning "start in WORKSPACE".
+// logStartupBanner echoes WORKSPACE/START_DIR exactly as a real runtime's own
+// startup log does (runtimes/ollama, runtimes/pi) -- this stub never resolves
+// either itself; workspace-sync's init container populates WORKSPACE and the
+// manager sets START_DIR only when workingDir resolved one
+// (multi-repo-workspace), absent meaning "start in WORKSPACE".
+func logStartupBanner() {
+	//nolint:gosec // G706: the values are the pod builder's own environment, never a client's input
 	log.Printf("[stub] %s (convo=%s pod=%s workspace=%s start=%s)",
 		banner, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
+}
+
+// serve runs the run API until the process is told to stop.
+func serve() error {
+	logStartupBanner()
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 	opts, err := hostOptions(os.Getenv)

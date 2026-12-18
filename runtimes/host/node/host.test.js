@@ -193,8 +193,12 @@ test('POST /run answers 413 for a body over the limit', async (t) => {
   let status;
   try {
     status = (await call(port, 'POST', '/run', { runId: 'r1', unit: { p: 'x'.repeat(9 * 1024 * 1024) } })).status;
-  } catch {
-    status = 413; // the server may drop the connection once it has answered
+  } catch (err) {
+    // The server may drop the connection once it has answered, before the
+    // client finishes writing the oversized body — the client then sees
+    // ECONNRESET or EPIPE, never a thrown error naming 413 itself.
+    assert.ok(['ECONNRESET', 'EPIPE'].includes(err.code), `unexpected error: ${err.code} ${err.message}`);
+    status = 413;
   }
   assert.strictEqual(status, 413);
 });

@@ -255,7 +255,7 @@
     {
       "id": "worker",
       "pattern": "(?<![\\w])workers?(?![\\w])",
-      "says": "it is an agent runtime, not a worker; the container running its vendor code is the harness (the container was named worker, and ROLE=worker, until the input-consumer release)",
+      "says": "it is an agent runtime, not a worker; the container running vendor code is the harness",
       "allow": [
         "NeedsWorker",
         "needs no worker",

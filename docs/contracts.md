@@ -865,7 +865,7 @@ This pattern applies to whatever resident lands here next.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /work`, `POST /work/renew`, `POST /work/done`, `POST /work/failed` | the input-consumer's dispatch surface (see contract). `GET /work` requires `consumer` and returns `leaseMs`. A repeat ask by the holder returns the same unit. `renew`, `done` and `failed` answer `409` with `lease-lost`, `wrong-run` or `wrong-consumer` for a claim the caller does not hold |
+| `GET /work`, `POST /work/renew`, `POST /work/done`, `POST /work/failed` | the input-consumer's dispatch surface (see contract) |
 | `POST /work/context` | context-sync sidecar reports one restore or checkpoint |
 | `GET/POST /channel/*` | adapter-facing channel contract (bearer token, see adapter contract) |
 | `GET/POST/PUT /signal/*` | adapter-facing signal contract (bearer token, see signal adapter contract) |
@@ -877,6 +877,11 @@ This pattern applies to whatever resident lands here next.
 | `GET /status`, `GET /pipelines/{name}/resolved` | manager introspection (bearer token) |
 | `GET /healthz` | liveness |
 | `:9090/metrics` | controller-runtime metrics + the `agentops_*` set above |
+
+`GET /work` requires `consumer` and returns `leaseMs`. A repeat ask by the
+holder returns the same unit. `renew`, `done` and `failed` answer `409` with
+`lease-lost`, `wrong-run` or `wrong-consumer` for a claim the caller does
+not hold.
 
 **No request or response on any surface above carries a namespace.** A
 release may resolve a control namespace and a conversations namespace (see

@@ -386,9 +386,16 @@ The changelog carries the upgrade steps, including the container rename (D13).
     into one gap-free, resumable feed needs a composite resume token, its
     own design decision, not one to fold into this change. `docs/contracts.md`
     states the gap, and `nats/queries.go`'s `Feed` carries the same note.
-- **Renew cadence.** The `input-consumer` renews at one third of the `leaseMs` the manager returns, and polls the run at the smaller of `Retry-After` and that, so a long `Retry-After` never starves a renewal. Recommended, to confirm.
-- **Readiness.** The `input-consumer` does not call `GET /work` before `GET /ready` answers `200`. Where the context-restore gate lives today (`API-3`) is to verify in tasks 8.1 and 8.2.
+- **Renew cadence.** Resolved: `specs/input-consumer/spec.md`'s "A held input
+  is renewed while its run goes on" requirement commits to exactly this
+  cadence as a SHALL, not a recommendation.
+- **Readiness.** Resolved: `specs/runtime-contract/spec.md`'s MODIFIED
+  "context restoration" provision guarantees durable context is restored
+  before `GET /ready` answers, and that the `input-consumer` makes no
+  `GET /work` before then.
 - **Ending the pod.** The `input-consumer` ends the pod through `POST /shutdown`. What `context-sync` and `egress-proxy` do when the harness exits 0 today is to verify, because the same path must run.
 - **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Both are decided in task 8.1.
-- **The spec that owns `/work`.** Which main spec holds the manager's `/work` endpoints is to find, because their modified requirements belong there.
+- **The spec that owns `/work`.** Resolved: `specs/input-consumer/spec.md`'s
+  "The manager serves the input-consumer" requirement is where `/work`'s
+  renew, failed and done endpoints' modified requirements now live.
 - **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is to read in task 7.1.

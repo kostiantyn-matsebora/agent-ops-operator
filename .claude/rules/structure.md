@@ -24,6 +24,8 @@ container, one directory, grouped by runtime role.
     claims it mounts.
   - `platform/context-sync/` and `platform/egress-proxy/` run in
     CONVERSATIONS, sidecars inside the runtime pod.
+  - `platform/input-consumer/` runs in CONVERSATIONS too, the runtime pod's
+    own queue-consuming container, beside the harness it starts.
   - Every other `platform/` component stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
   lets 9 components share one Dockerfile while building only from their own

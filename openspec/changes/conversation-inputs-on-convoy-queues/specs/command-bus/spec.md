@@ -1,6 +1,6 @@
 ## ADDED Requirements
 
-### Requirement: The conversation input family is durable and never dropped
+### Requirement: The conversation input family is durable and never dropped silently
 An input is a person's message and SHALL NOT be derivable from anything else.
 The bus SHALL keep an input until it is settled or its conversation is deleted.
 
