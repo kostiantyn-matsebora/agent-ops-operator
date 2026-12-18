@@ -414,7 +414,10 @@ func (l *Log) foldEntries(rec *record) commandbus.Task {
 }
 
 // Backoff is the wait before attempt's retry: Min doubling to Max, jittered
-// when the policy says so.
+// between Min and that attempt's target when the policy says so. Jitter never
+// goes below Min — a retry claimable before the delay it was meant to buy
+// defeats the backoff entirely, and let NotBefore land in the past before a
+// caller could ever read the task as Scheduled rather than Pending.
 func Backoff(b commandbus.Backoff, attempt int) time.Duration {
 	if attempt < 1 {
 		attempt = 1
@@ -424,8 +427,8 @@ func Backoff(b commandbus.Backoff, attempt int) time.Duration {
 		d *= 2
 	}
 	d = max(min(d, b.Max), b.Min)
-	if b.Jitter && d > 0 {
-		return time.Duration(mathrand.Int63n(int64(d))) + 1
+	if b.Jitter && d > b.Min {
+		return b.Min + time.Duration(mathrand.Int63n(int64(d-b.Min))) //nolint:gosec // retry timing, not a credential
 	}
 	return d
 }
