@@ -38,7 +38,7 @@ family's ceiling.
 
 The family SHALL declare no lease of its own and no ack wait of its own.
 
-A pull request abandoned by its caller SHALL NOT hold a message. A claim that
+A poll abandoned by its caller SHALL NOT hold a message. A claim that
 lands on one SHALL be failed back at once, with no delay.
 
 That claim is a delivery the bus counted, so it counts against the attempt
@@ -79,7 +79,7 @@ input queues.
 - **THEN** it receives the unit it already held, and no second claim is made
 
 #### Scenario: A claim landing on an abandoned pull returns at once
-- **WHEN** a pull request is cancelled or times out and the bus then answers it with a message
+- **WHEN** a poll is cancelled or times out and the bus then answers it with a message
 - **THEN** that message is failed back immediately and the next pull can claim it
 
 #### Scenario: A pod that exits after an input arrived gets a new pod

@@ -32,6 +32,13 @@ and carries the completion report once terminal. An unknown run id answers
 - **WHEN** a run is `completed` or `failed`
 - **THEN** `GET /run/{runId}` keeps answering the same until the next `POST /run`
 
+#### Scenario: POST /run repeats a terminal run id
+- **WHEN** `POST /run` carries the run id of the held run already `completed`
+  or `failed`
+- **THEN** it answers `202` with the same `Location` and the held terminal
+  state, the same reattach as a still-`running` run — it starts no new run
+  and the report already recorded is unchanged
+
 #### Scenario: The report is trimmed once
 - **WHEN** a harness returns a report over the published bounds
 - **THEN** the host trims it to the bounds and the status carries the trimmed report
