@@ -29,19 +29,25 @@ const (
 
 // Failure reasons a run that produced no report carries.
 const (
-	ReasonCancelled     = "cancelled"
-	ReasonHarnessFailed = "harness-failed"
+	ReasonCancelled    = "cancelled"
+	ReasonHarnessError = "harness-error"
 )
 
 // DefaultAddr is where the run API listens when RUN_API_ADDR is unset.
 const DefaultAddr = "127.0.0.1:8090"
 
+// DefaultCancelSettle is how long a cancel lets the harness return before the
+// process exits. One value for every implementation of the library: the
+// conformance suite (platform/manager/test/conformance/runapi_test.go) holds
+// the Node and Go hosts to it. It is a mechanical constant, not a grace period
+// for the harness's work, and WithCancelSettle overrides it.
+const DefaultCancelSettle = 5 * time.Second
+
 const (
-	addrEnv             = "RUN_API_ADDR"
-	maxRunBody          = 8 << 20
-	defaultRetryAfter   = 2 * time.Second
-	defaultCancelSettle = 250 * time.Millisecond
-	readHeaderTimeout   = 10 * time.Second
+	addrEnv           = "RUN_API_ADDR"
+	maxRunBody        = 8 << 20
+	defaultRetryAfter = 2 * time.Second
+	readHeaderTimeout = 10 * time.Second
 )
 
 // Harness is one vendor's execution of work units.
@@ -96,7 +102,7 @@ type run struct {
 
 // New returns a Host over h.
 func New(h Harness, opts ...Option) *Host {
-	host := &Host{harness: h, retryAfter: defaultRetryAfter, cancelSettle: defaultCancelSettle, exit: os.Exit}
+	host := &Host{harness: h, retryAfter: defaultRetryAfter, cancelSettle: DefaultCancelSettle, exit: os.Exit}
 	for _, o := range opts {
 		o(host)
 	}
@@ -125,12 +131,33 @@ func (h *Host) Handler() http.Handler {
 // ListenAndServe serves the run API on addr until ctx ends or the listener
 // fails. Ending it cancels a running unit.
 func (h *Host) ListenAndServe(ctx context.Context, addr string) error {
+	loopback, err := loopbackAddr(addr)
+	if err != nil {
+		return err
+	}
 	var lc net.ListenConfig
-	lis, err := lc.Listen(ctx, "tcp", addr)
+	lis, err := lc.Listen(ctx, "tcp", loopback)
 	if err != nil {
 		return fmt.Errorf("run api listen %s: %w", addr, err)
 	}
 	return h.Serve(ctx, lis)
+}
+
+// loopbackAddr returns addr with an empty host read as 127.0.0.1, and refuses
+// any host that is not loopback: the run API has no authentication, so it is
+// served on loopback only, as the Node host does.
+func loopbackAddr(addr string) (string, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("run api address %q is not host:port: %w", addr, err)
+	}
+	if host == "" {
+		host = "127.0.0.1"
+	}
+	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
+		return "", fmt.Errorf("run api address %q is not loopback: the run API is served on loopback only", addr)
+	}
+	return net.JoinHostPort(host, port), nil
 }
 
 // Serve serves the run API on lis. See ListenAndServe.
@@ -180,8 +207,13 @@ func (h *Host) handleStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unit must be a JSON object")
 		return
 	}
-	held, ctx, verdict := h.admit(req.RunID)
+	// Readiness gates only a new run: a run id already held reattaches, and a
+	// busy host says so, whatever the harness's context is doing now.
+	readyErr := h.harness.Ready(r.Context())
+	held, ctx, verdict := h.admit(req.RunID, readyErr)
 	switch verdict {
+	case admitNotReady:
+		writeError(w, http.StatusServiceUnavailable, "not ready: "+readyErr.Error())
 	case admitReattach:
 		h.writeAccepted(w, held)
 	case admitBusy:
@@ -203,11 +235,14 @@ const (
 	admitReattach
 	// admitBusy found a different run still executing.
 	admitBusy
+	// admitNotReady would have started a new run, but the harness is not ready.
+	admitNotReady
 )
 
 // admit decides a POST /run under one lock. For admitReattach and admitBusy
-// the run returned is the one held, and the context is nil.
-func (h *Host) admit(id string) (*run, context.Context, admitVerdict) {
+// the run returned is the one held, and the context is nil. readyErr is the
+// harness's answer, which only a new run waits on.
+func (h *Host) admit(id string, readyErr error) (*run, context.Context, admitVerdict) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if cur := h.cur; cur != nil {
@@ -217,6 +252,9 @@ func (h *Host) admit(id string) (*run, context.Context, admitVerdict) {
 		if !isFinished(cur.done) {
 			return cur, nil, admitBusy
 		}
+	}
+	if readyErr != nil {
+		return nil, nil, admitNotReady
 	}
 	// context.Background: the run outlives the request that started it.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -240,7 +278,7 @@ func (h *Host) execute(ctx context.Context, r *run, unit json.RawMessage) {
 	case ctx.Err() != nil:
 		r.state, r.reason = StateFailed, ReasonCancelled
 	case err != nil:
-		r.state, r.reason, r.detail = StateFailed, ReasonHarnessFailed, err.Error()
+		r.state, r.reason, r.detail = StateFailed, ReasonHarnessError, err.Error()
 	default:
 		trimmed := report.Trim()
 		r.state, r.report = StateCompleted, &trimmed
@@ -281,7 +319,9 @@ func (h *Host) handleCancel(w http.ResponseWriter, r *http.Request) {
 	cur.cancel()
 	writeJSON(w, http.StatusAccepted, body)
 	flush(w)
-	h.exitUnlessStopped(cur)
+	// Off the handler: the answer is complete only when the handler returns,
+	// and a cancel answered once the process is already gone is no answer.
+	go h.exitUnlessStopped(cur)
 }
 
 // exitUnlessStopped ends the process when the harness is still executing after
@@ -366,10 +406,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	payload, err := json.Marshal(body)
+	if err != nil {
+		payload, status = []byte(`{"error":"internal error"}`), http.StatusInternalServerError
+	}
+	// A Content-Length makes the answer complete once written, so a process
+	// that exits right after flushing (a shutdown, an ignored cancel) never
+	// leaves the caller reading a chunked body that was cut off.
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(payload)+1))
 	w.WriteHeader(status)
 	// The status line is out. A write failure is the peer going away.
-	_ = json.NewEncoder(w).Encode(body)
+	_, _ = w.Write(append(payload, '\n'))
 }
 
 func flush(w http.ResponseWriter) {

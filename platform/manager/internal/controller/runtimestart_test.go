@@ -244,17 +244,17 @@ func TestWorkerEverRan(t *testing.T) {
 		{"no container statuses at all: the init container failed first", &corev1.Pod{}, false},
 		{"worker waiting: not yet created", &corev1.Pod{Status: corev1.PodStatus{
 			ContainerStatuses: []corev1.ContainerStatus{{
-				Name: "worker", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{}},
+				Name: "harness", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{}},
 			}},
 		}}, false},
 		{"worker running", &corev1.Pod{Status: corev1.PodStatus{
 			ContainerStatuses: []corev1.ContainerStatus{{
-				Name: "worker", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+				Name: "harness", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
 			}},
 		}}, true},
 		{"worker terminated: it ran and then exited", &corev1.Pod{Status: corev1.PodStatus{
 			ContainerStatuses: []corev1.ContainerStatus{{
-				Name: "worker", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+				Name: "harness", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
 			}},
 		}}, true},
 		// A sidecar listed before the worker (egress-proxy, context-sync) must
@@ -263,7 +263,7 @@ func TestWorkerEverRan(t *testing.T) {
 		{"a sidecar before the worker is skipped, the worker after it is running", &corev1.Pod{Status: corev1.PodStatus{
 			ContainerStatuses: []corev1.ContainerStatus{
 				{Name: "egress-proxy", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
-				{Name: "worker", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+				{Name: "harness", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
 			},
 		}}, true},
 		// The same skip, but the worker never actually ran -- the sidecar
@@ -271,14 +271,14 @@ func TestWorkerEverRan(t *testing.T) {
 		{"only a sidecar ran, the worker is still waiting", &corev1.Pod{Status: corev1.PodStatus{
 			ContainerStatuses: []corev1.ContainerStatus{
 				{Name: "context-sync", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
-				{Name: "worker", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{}}},
+				{Name: "harness", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{}}},
 			},
 		}}, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := workerEverRan(tc.pod); got != tc.want {
-				t.Fatalf("workerEverRan = %v, want %v", got, tc.want)
+			if got := harnessEverRan(tc.pod); got != tc.want {
+				t.Fatalf("harnessEverRan = %v, want %v", got, tc.want)
 			}
 		})
 	}

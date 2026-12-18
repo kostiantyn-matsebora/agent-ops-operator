@@ -169,3 +169,25 @@ func PendingKeys(ctx context.Context, bus commandbus.Bus) (map[string]bool, erro
 	}
 	return keys, nil
 }
+
+// Dead lists the inputs of conversation that dead-lettered, oldest first: the
+// tasks the bus gave up on after the family's last attempt, whether a consumer
+// reported each one or its lease simply lapsed. It reads the queue's dead
+// letters and keeps the conversation's own key, so a nil bus answers none.
+func Dead(ctx context.Context, bus commandbus.Bus, conversation string) ([]commandbus.Task, error) {
+	if bus == nil {
+		return nil, nil
+	}
+	all, err := bus.DeadLetters(ctx, Queue)
+	if err != nil {
+		return nil, fmt.Errorf("convinput: dead letters of %s: %w", Queue, err)
+	}
+	key := commandbus.Key(conversation)
+	var dead []commandbus.Task
+	for i := range all {
+		if all[i].Key == key {
+			dead = append(dead, all[i])
+		}
+	}
+	return dead, nil
+}

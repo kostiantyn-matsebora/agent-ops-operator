@@ -69,7 +69,7 @@ func TestNoContextSyncBuildsTodaysPod(t *testing.T) {
 	if volume(pod, "context-store") != nil {
 		t.Fatal("no separate context volume in the unconfigured shape")
 	}
-	w := container(pod, "worker")
+	w := container(pod, "harness")
 	if got := envOf(w, "CONTROL_URL"); got != "http://manager:8080" {
 		t.Fatalf("CONTROL_URL = %q, want the manager directly", got)
 	}
@@ -107,7 +107,7 @@ func assertLiveAndDurableContextVolumesExist(t *testing.T, pod *corev1.Pod) {
 // assertAgentContainerNeverMountsDurableVolume: THE isolation property.
 func assertAgentContainerNeverMountsDurableVolume(t *testing.T, pod *corev1.Pod) {
 	t.Helper()
-	w := container(pod, "worker")
+	w := container(pod, "harness")
 	for _, m := range w.VolumeMounts {
 		if m.Name == "context-store" {
 			t.Fatal("the agent container must NOT mount the durable volume")
@@ -125,7 +125,7 @@ func assertAgentAndSidecarAgreeOnLiveContextPath(t *testing.T, pod *corev1.Pod) 
 		t.Fatalf("agent live context mount = %+v, want /data/context", m)
 	}
 	agentHome := ""
-	for _, e := range container(pod, "worker").Env {
+	for _, e := range container(pod, "harness").Env {
 		if e.Name == "HOME" {
 			agentHome = e.Value
 		}
@@ -164,7 +164,7 @@ func assertSidecarMountsDurableVolumePerConversation(t *testing.T, pod *corev1.P
 func TestContextSyncRedirectsTheWorkContract(t *testing.T) {
 	pod := buildResolved("c1", Resolved{Config: syncCfg(), ContextSync: syncSpec()})
 
-	w := container(pod, "worker")
+	w := container(pod, "harness")
 	if got := envOf(w, "CONTROL_URL"); !strings.HasPrefix(got, "http://127.0.0.1:") {
 		t.Fatalf("agent CONTROL_URL = %q, want the local sidecar", got)
 	}
@@ -238,7 +238,7 @@ func assertUnsynchronisedPod(t *testing.T, pod *corev1.Pod, controlURL string) {
 	}
 	// The agent talks to the manager itself. Pointing it at 127.0.0.1 with no
 	// sidecar listening there is a pod that starts and then answers nothing.
-	if got := envOf(container(pod, "worker"), "CONTROL_URL"); got != controlURL {
+	if got := envOf(container(pod, "harness"), "CONTROL_URL"); got != controlURL {
 		t.Fatalf("CONTROL_URL = %q, want the manager at %q", got, controlURL)
 	}
 	if m := mount(pod, "context"); m == nil || m.MountPath != "/data/context" {
@@ -306,7 +306,7 @@ func TestClearingContextSyncRestoresTheDirectMount(t *testing.T) {
 	if volume(off, "context-store") != nil {
 		t.Fatal("rollback must remove the separate context volume")
 	}
-	w := container(off, "worker")
+	w := container(off, "harness")
 	if envOf(w, "CONTROL_URL") != cfg.ControlURL {
 		t.Fatal("rollback must point the agent back at the manager directly")
 	}

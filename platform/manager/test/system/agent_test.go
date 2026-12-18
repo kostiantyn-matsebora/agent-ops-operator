@@ -210,7 +210,7 @@ func TestRealRuntimeStorageOutageReportsUnavailable(t *testing.T) {
 	// pod-local live tree is broken, exactly the shape an unreadable share
 	// (a stale mount, a permission error, a share manager mid-restart) takes
 	// from inside one pod.
-	if out, err := e.Cluster.Kubectl(ctx, "-n", ConversationsNamespace, "exec", "-c", "worker", pod, "--",
+	if out, err := e.Cluster.Kubectl(ctx, "-n", ConversationsNamespace, "exec", "-c", "harness", pod, "--",
 		"chmod", "000", "/data/context/.claude/projects"); err != nil {
 		t.Fatalf("corrupting the pod's live context store: %v\n%s", err, out)
 	}

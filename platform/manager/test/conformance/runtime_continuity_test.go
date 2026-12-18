@@ -33,8 +33,7 @@ func TestRuntimeOllamaContinuesItsContextOnEveryUnit(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	ollama := NewFakeOllama(t)
 	const convo = "rt-ollama-continuity"
-	bin := build(t, "runtimes/ollama")
-	start(t, "runtime-ollama", bin, []string{
+	startOllamaPod(t, []string{
 		"CONTROL_URL=" + mgr.URL(), "CONVO_ID=" + convo, "OLLAMA_URL=" + ollama.URL(),
 		"POD_NAME=test-pod", "WORKSPACE=" + t.TempDir(), "HOME=" + t.TempDir(),
 		"RUNTIME_IDLE_TTL_M=10",

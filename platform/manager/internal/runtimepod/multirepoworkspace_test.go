@@ -19,12 +19,12 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// envVar finds the worker container's env var by name, "" when absent.
+// envVar finds the harness container's env var by name, "" when absent.
 func envVar(pod *corev1.Pod, name string) string {
 	return envOf(&pod.Spec.Containers[0], name)
 }
 
-// envVarSet reports whether the worker container carries an env var by this
+// envVarSet reports whether the harness container carries an env var by this
 // name at all — distinct from envVar's "" for an empty-valued one.
 func envVarSet(pod *corev1.Pod, name string) bool {
 	for _, e := range pod.Spec.Containers[0].Env {
@@ -75,8 +75,8 @@ func TestAgentContainerCarriesNoRepositoryVariable(t *testing.T) {
 			}
 		}
 	}
-	if worker.Name != "worker" {
-		t.Fatalf("worker container name = %q", worker.Name)
+	if worker.Name != "harness" {
+		t.Fatalf("harness container name = %q", worker.Name)
 	}
 }
 

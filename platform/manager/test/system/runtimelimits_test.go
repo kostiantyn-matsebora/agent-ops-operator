@@ -4,7 +4,7 @@ package system
 
 // The model's declared limits (`contextWindow`, `maxOutputTokens`) travel from
 // chart values to a RUNNING runtime pod: the chart renders them as env on the
-// AgentRuntime, the manager copies that env onto the worker container, and the
+// AgentRuntime, the manager copies that env onto the harness container, and the
 // kubelet starts the pod with it. The render and the runtime's own use of the
 // values are pinned at the chart and conformance tiers; this lane proves the
 // path only a real cluster can — that the stored AgentRuntime keeps the env and
@@ -27,10 +27,10 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
 
-func workerEnv(pod corev1.Pod) map[string]string {
+func harnessEnv(pod corev1.Pod) map[string]string {
 	out := map[string]string{}
 	for _, c := range pod.Spec.Containers {
-		if c.Name != piWorkerContainer {
+		if c.Name != piHarnessContainer {
 			continue
 		}
 		for _, ev := range c.Env {
@@ -95,12 +95,12 @@ func TestRuntimeModelLimitsReachTheRuntimePod(t *testing.T) {
 	if err != nil || len(pods) == 0 {
 		t.Fatalf("runtime pod: %v %d", err, len(pods))
 	}
-	env := workerEnv(pods[0])
+	env := harnessEnv(pods[0])
 	if env["PI_CONTEXT_WINDOW"] != "500000" || env["PI_MAX_TOKENS"] != "64000" {
 		var got []string
 		for k, v := range env {
 			got = append(got, k+"="+v)
 		}
-		t.Fatalf("the worker container must carry the limits: %s", strings.Join(got, " "))
+		t.Fatalf("the harness container must carry the limits: %s", strings.Join(got, " "))
 	}
 }

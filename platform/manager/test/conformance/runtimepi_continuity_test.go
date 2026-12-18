@@ -36,7 +36,7 @@ func TestRuntimePiContinuesItsContextOnEveryUnit(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	provider := NewFakePiProvider(t)
 	const convo = "rt-pi-continuity"
-	startPiRuntime(t, []string{
+	startPiPod(t, []string{
 		"CONTROL_URL=" + mgr.URL(), "CONVO_ID=" + convo, "POD_NAME=test-pod",
 		"WORKSPACE=" + t.TempDir(), "HOME=" + t.TempDir(), "RUNTIME_IDLE_TTL_M=10",
 		"PI_API_KEY=test-key", "PI_PROVIDER=fake", "PI_PROVIDER_API=openai-completions",

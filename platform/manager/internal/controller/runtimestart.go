@@ -7,6 +7,8 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // A runtime pod that never STARTS used to be immortal.
@@ -67,19 +69,14 @@ const (
 	ReasonStarted = "Started"
 )
 
-// workerContainerName is the agent container's stable name in the built pod
-// spec (runtimepod.Build) — checked here to tell "the agent never got to
-// run" apart from "the agent ran and then exited".
-const workerContainerName = "worker"
-
-// workerEverRan reports whether the pod's agent container reached Running
+// harnessEverRan reports whether the pod's harness container reached Running
 // at least once. A pod can fail (phase Failed, RestartPolicy: Never) before
 // the agent container is ever created — an init container failing first,
 // the workspace-sync clone among them — and that is a START failure, not a
-// worker crash, however the pod's overall phase reads.
-func workerEverRan(pod *corev1.Pod) bool {
+// harness crash, however the pod's overall phase reads.
+func harnessEverRan(pod *corev1.Pod) bool {
 	for _, cs := range pod.Status.ContainerStatuses {
-		if cs.Name != workerContainerName {
+		if cs.Name != runtimepod.HarnessContainer {
 			continue
 		}
 		return cs.State.Running != nil || cs.State.Terminated != nil

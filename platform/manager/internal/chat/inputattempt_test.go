@@ -221,3 +221,108 @@ func TestAttemptTextOmitsTheCeilingWhenThereIsNone(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// lapseEveryAttempt claims the input and lets the lease lapse unreported, once
+// per attempt of the queue: the holder's connection dropped and nobody renewed.
+func (f *attemptFixture) lapseEveryAttempt(t *testing.T, attempts int) string {
+	t.Helper()
+	var uid string
+	for n := 1; n <= attempts; n++ {
+		uid = f.claim(t).TaskUID
+		f.backing.Advance(f.backing.LeaseDuration() + time.Second)
+	}
+	return uid
+}
+
+func TestNoticeDeadInputRecordsTheFinalRunAndTellsThePersonOnce(t *testing.T) {
+	f := newAttemptFixture(t)
+	uid := f.lapseEveryAttempt(t, 5)
+	task, err := f.r.Bus.GetTask(context.Background(), uid)
+	if err != nil || task.State != commandbus.StateDead {
+		t.Fatalf("task = %+v err=%v, want Dead after five lapsed leases", task, err)
+	}
+
+	for pass := 1; pass <= 3; pass++ {
+		announced, err := f.r.NoticeDeadInput(context.Background(), &f.conv, task)
+		if err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+		if announced != (pass == 1) {
+			t.Fatalf("pass %d announced = %v, want only the first to announce", pass, announced)
+		}
+	}
+	runs := f.runs(t)
+	if len(runs) != 1 {
+		t.Fatalf("want exactly one final run however many passes, got %+v", runs)
+	}
+	final := runs[0]
+	if final.Status != "failed" || final.RoutedToParent || final.Result != "not run: run lost on every one of 5 attempts" ||
+		len(final.Inputs) != 1 || final.Inputs[0].Text != "check the vacuum" {
+		t.Fatalf("final run = %+v, want a failed run naming the lost run and keeping the input", final)
+	}
+	ops := drain(f.q, "slack")
+	if len(ops) != 1 || ops[0].Message == nil || ops[0].Message.Level != NoticeWarn ||
+		!strings.Contains(opBody(ops[0]), "could not be processed") || !strings.Contains(opBody(ops[0]), "5 attempts") ||
+		!strings.Contains(opBody(ops[0]), "still open") {
+		t.Fatalf("want one warning to the bound thread, got %d ops: %+v", len(ops), ops)
+	}
+}
+
+func TestNoticeDeadInputIgnoresATaskThatIsNotDead(t *testing.T) {
+	f := newAttemptFixture(t)
+	f.lapseEveryAttempt(t, 2)
+	task, err := f.r.Bus.Peek(context.Background(), convinput.Queue, 1)
+	if err != nil || len(task) != 1 {
+		t.Fatalf("peek = %+v err=%v, want the retrying input", task, err)
+	}
+	announced, err := f.r.NoticeDeadInput(context.Background(), &f.conv, task[0])
+	if err != nil || announced {
+		t.Fatalf("announced = %v err=%v, want nothing said about an input still being retried", announced, err)
+	}
+	if runs := f.runs(t); len(runs) != 0 {
+		t.Fatalf("runs = %+v, want none", runs)
+	}
+}
+
+func TestNoticeDeadInputSaysNothingMoreAfterAReportedLastAttempt(t *testing.T) {
+	f := newAttemptFixture(t)
+	var uid string
+	for n := 1; n <= 5; n++ {
+		inf := f.claim(t)
+		uid = inf.TaskUID
+		if err := f.r.FailInputAttempt(context.Background(), &f.conv, inf, AttemptFailure{Reason: "timeout"}); err != nil {
+			t.Fatalf("attempt %d: %v", n, err)
+		}
+		f.backing.Advance(time.Minute)
+	}
+	drain(f.q, "slack")
+	task, err := f.r.Bus.GetTask(context.Background(), uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.runs(t))
+	announced, err := f.r.NoticeDeadInput(context.Background(), &f.conv, task)
+	if err != nil || announced {
+		t.Fatalf("announced = %v err=%v, want the reported failure's own notice to be the only one", announced, err)
+	}
+	if after := len(f.runs(t)); after != before {
+		t.Fatalf("runs went from %d to %d, want no second final run", before, after)
+	}
+	if ops := drain(f.q, "slack"); len(ops) != 0 {
+		t.Fatalf("a second notice was sent: %+v", ops)
+	}
+}
+
+func TestDeadPhraseShowsAnOtherwiseUnreportedFailureBounded(t *testing.T) {
+	long := strings.Repeat("é", maxPhraseDetail+50)
+	got := deadPhrase(commandbus.Task{Detail: long})
+	if want := "failed (" + strings.Repeat("é", maxPhraseDetail) + "…)"; got != want {
+		t.Fatalf("deadPhrase = %q, want the detail cut at %d characters", got, maxPhraseDetail)
+	}
+	if got := deadPhrase(commandbus.Task{}); got != "run lost" {
+		t.Fatalf("deadPhrase with no detail = %q, want %q", got, "run lost")
+	}
+	if got := finalText("failed (x)", commandbus.Task{Attempt: 1, MaxAttempts: 5}); got != "not run: failed (x), attempt 1 of 5" {
+		t.Fatalf("finalText before the last attempt = %q", got)
+	}
+}

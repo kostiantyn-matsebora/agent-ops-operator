@@ -65,7 +65,7 @@ func emptyDirWithLimit(limit string) *corev1.EmptyDirVolumeSource {
 // A NATIVE sidecar — an init container with restartPolicy: Always — rather than
 // an ordinary container. Two properties come from that and both matter: it
 // starts BEFORE the agent, so the restore cannot race the first work request;
-// and it TERMINATES when the agent exits, so a pod whose worker has finished
+// and it TERMINATES when the agent exits, so a pod whose harness has finished
 // still reaches Succeeded instead of hanging on a sidecar that never returns.
 func contextSyncContainer(conv *state.ConversationRecord, cfg Config,
 	sync *agentopsv1alpha1.ContextSync, mounts []corev1.VolumeMount) corev1.Container {

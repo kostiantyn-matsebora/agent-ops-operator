@@ -38,7 +38,7 @@ func volume(pod *corev1.Pod, name string) *corev1.Volume {
 	return nil
 }
 
-// mount finds the worker container's mount by volume name.
+// mount finds the harness container's mount by volume name.
 func mount(pod *corev1.Pod, name string) *corev1.VolumeMount {
 	for i := range pod.Spec.Containers[0].VolumeMounts {
 		if pod.Spec.Containers[0].VolumeMounts[i].Name == name {

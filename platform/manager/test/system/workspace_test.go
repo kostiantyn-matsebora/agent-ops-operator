@@ -301,7 +301,7 @@ func TestWorkspaceTwoRepositoriesLandAtNamedSubdirectories(t *testing.T) {
 // the system tier and on the real running pod's own Kubernetes API object,
 // what platform/workspace-sync's own suite proves at the unit tier (task
 // 3.6): a credentialed repository's REPO_CRED_<n> (design D5) reaches the
-// workspace-sync init container alone — the worker (agent) container, in
+// workspace-sync init container alone — the harness (agent) container, in
 // the SAME pod, carries neither the env var nor any volume mount exposing
 // the Secret it names.
 func TestWorkspaceAgentContainerNeverHoldsARepositoryCredential(t *testing.T) {
@@ -343,23 +343,23 @@ func TestWorkspaceAgentContainerNeverHoldsARepositoryCredential(t *testing.T) {
 		t.Fatalf("the init container must read beta's credential as REPO_CRED_1 from %s: %+v", secretName, init.Env)
 	}
 
-	worker, ok := findPodContainer(pod, piWorkerContainer)
+	harness, ok := findPodContainer(pod, piHarnessContainer)
 	if !ok {
-		t.Fatalf("the pod must carry a %s container: %+v", piWorkerContainer, pod.Spec.Containers)
+		t.Fatalf("the pod must carry a %s container: %+v", piHarnessContainer, pod.Spec.Containers)
 	}
-	assertContainerHoldsNoCredential(t, pod, worker, secretName)
+	assertContainerHoldsNoCredential(t, pod, harness, secretName)
 }
 
 // assertContainerHoldsNoCredential fails when the container carries a
 // REPO_CRED env var, bulk-imports the Secret, or mounts a volume of it.
-func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, worker corev1.Container, secretName string) {
+func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, harness corev1.Container, secretName string) {
 	t.Helper()
-	for _, ev := range worker.Env {
+	for _, ev := range harness.Env {
 		if strings.HasPrefix(ev.Name, "REPO_CRED") {
 			t.Fatalf("the agent container must never hold a repository credential, found %s", ev.Name)
 		}
 	}
-	for _, ef := range worker.EnvFrom {
+	for _, ef := range harness.EnvFrom {
 		if ef.SecretRef != nil && ef.SecretRef.Name == secretName {
 			t.Fatalf("the agent container must never bulk-import the credential Secret %s via envFrom", secretName)
 		}
@@ -370,7 +370,7 @@ func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, worker core
 			credVolumes[v.Name] = true
 		}
 	}
-	for _, m := range worker.VolumeMounts {
+	for _, m := range harness.VolumeMounts {
 		if credVolumes[m.Name] {
 			t.Fatalf("the agent container must never mount the credential Secret %s (volume %s)", secretName, m.Name)
 		}
@@ -380,7 +380,7 @@ func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, worker core
 // workspaceSyncInitContainerName mirrors
 // internal/runtimepod/workspacesync.go's own unexported
 // workspaceSyncContainerName — duplicated rather than imported, the same
-// reason piWorkerContainer (runtimepi_test.go) duplicates "worker" rather
+// reason piHarnessContainer (runtimepi_test.go) duplicates "harness" rather
 // than importing an unexported controller constant.
 const workspaceSyncInitContainerName = "workspace-sync"
 

@@ -192,6 +192,7 @@ func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controll
 		Bus:                    bus,
 		Runtime: runtimepod.Config{
 			Image: "busybox:stub", ServiceAccount: "default",
+			InputConsumerImage: "input-consumer:stub",
 			// left at the manager's default so the pod-env assertion below
 			// pins the shipped value rather than a test-only one
 			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
@@ -846,13 +847,19 @@ func TestAgentRuntimeSelection(t *testing.T) {
 	if c.Image != "example/custom-agent:1.0" || len(c.Command) != 1 || c.Command[0] != "/agent-loop" {
 		t.Fatalf("runtime not applied: image=%s command=%v", c.Image, c.Command)
 	}
+	// The idle exit belongs to the input-consumer now, not the harness.
 	ttlSeen := false
-	for _, e := range c.Env {
-		if e.Name == "RUNTIME_IDLE_TTL_M" && e.Value == "42" {
-			ttlSeen = true
+	for _, ic := range pod.Spec.Containers {
+		if ic.Name != "input-consumer" {
+			continue
+		}
+		for _, e := range ic.Env {
+			if e.Name == "RUNTIME_IDLE_TTL_M" && e.Value == "42" {
+				ttlSeen = true
+			}
 		}
 	}
 	if !ttlSeen {
-		t.Fatalf("runtime TTL not applied: %+v", c.Env)
+		t.Fatalf("runtime TTL not applied to the input-consumer: %+v", pod.Spec.Containers)
 	}
 }

@@ -98,6 +98,12 @@ type Task struct {
 	ParkedUntil time.Time
 }
 
+// DetailLeaseLapsed is the Detail a task carries when its last failed attempt
+// was a lease that lapsed unrenewed: nobody reported the attempt, the bus read
+// it as lost. A reader of a dead task tells that ending from a reported one by
+// it.
+const DetailLeaseLapsed = "lease lapsed"
+
 // Parked reports whether t is a dead task still within its cool-off, as of
 // now.
 func (t Task) Parked(now time.Time) bool {

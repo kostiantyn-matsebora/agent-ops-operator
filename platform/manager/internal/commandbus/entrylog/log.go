@@ -359,7 +359,7 @@ func foldEntry(t *commandbus.Task, e Entry) {
 	}
 }
 
-const leaseLapsed = "lease lapsed"
+const leaseLapsed = commandbus.DetailLeaseLapsed
 
 // lapse reads a running task whose lease has passed as a failed attempt with
 // code unavailable. It is claimable at once: the lease was already the wait.

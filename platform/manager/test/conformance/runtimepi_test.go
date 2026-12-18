@@ -4,7 +4,6 @@ package conformance
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -188,7 +187,8 @@ func TestRuntimePiConformance(t *testing.T) {
 		"PI_BASE_URL=" + provider.URL() + "/v1",
 		"PI_MODEL=fake-model",
 	}
-	p := startPiRuntime(t, env)
+	pod := startPiPod(t, env)
+	p := pod.Harness
 
 	runtimePiAssertStartDirReachedTheProcess(t, p, startDir)
 	runtimePiAssertAPI5AndAPI9(t, mgr, convo)
@@ -199,30 +199,10 @@ func TestRuntimePiConformance(t *testing.T) {
 	runtimePiAssertAPI1AndLC1(t, mgr, provider, convo)
 	runtimePiAssertAPI2PromptFile(t, mgr, workspace, convo)
 
-	if p.Exited() {
-		t.Fatalf("the runtime must still be alive and polling after every scenario:\n%s", p.Output())
+	if pod.Harness.Exited() || pod.Consumer.Exited() {
+		t.Fatalf("the pod must still be alive and polling after every scenario:\n%s", pod.Output())
 	}
-	assertRuntimePiLongPolled(t, mgr)
-}
-
-// assertRuntimePiLongPolled pins API-1's long-poll half, same shape as
-// assertRuntimeOllamaLongPolled.
-func assertRuntimePiLongPolled(t *testing.T, mgr *FakeManager) {
-	t.Helper()
-	var fromRuntime []WorkRequest
-	for _, r := range mgr.WorkRequests() {
-		if r.Pod != "probe" {
-			fromRuntime = append(fromRuntime, r)
-		}
-	}
-	if len(fromRuntime) == 0 {
-		t.Fatalf("the runtime never polled GET /work")
-	}
-	for _, r := range fromRuntime {
-		if r.Wait <= 0 {
-			t.Fatalf("every poll the runtime itself issues must long-poll (wait>0), got %+v", r)
-		}
-	}
+	assertConsumerLongPolled(t, mgr, "test-pod")
 }
 
 // multi-repo-workspace: START_DIR, when the manager resolves one, reaches
@@ -424,7 +404,7 @@ func runtimePiAssertAPI1AndLC1(t *testing.T, mgr *FakeManager, provider *FakePiP
 	mgr.QueueWork(runtimePiUnit("lc1-slow", convo, "slow now", map[string]any{"allowedTools": "", "toolsMode": "overwrite"}))
 	time.Sleep(500 * time.Millisecond) // let the unit be dispatched and the chat call begin
 
-	resp, err := http.Get(mgr.URL() + "/work?convo=" + convo + "&pod=probe&wait=0")
+	resp, err := httpGet(t, mgr.URL()+"/work?convo="+convo+"&pod=probe&consumer=probe&wait=0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,17 +445,14 @@ func runtimePiAssertAPI2PromptFile(t *testing.T, mgr *FakeManager, workspace, co
 	}
 }
 
-// TestRuntimePiIdleExit pins LC-2: no work for RUNTIME_IDLE_TTL_M minutes
-// ends the process with exit 0, no crash.
+// TestRuntimePiIdleExit pins LC-2 on pi, as TestRuntimeOllamaIdleExit does.
 func TestRuntimePiIdleExit(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
 	provider := NewFakePiProvider(t)
-	env := []string{
-		// A closed port, like the other three runtimes' identical test: the
-		// loop's first fetch fails and sleeps out its 5s retry before the
-		// idle check gets a second, successful look, rather than this test
-		// paying FakeManager's own 25s long-poll block per cycle.
-		"CONTROL_URL=http://127.0.0.1:1",
+	pod := startPiPod(t, []string{
+		"CONTROL_URL=" + mgr.URL(),
 		"CONVO_ID=idle-convo-pi",
+		"POD_NAME=idle-pod",
 		"WORKSPACE=" + t.TempDir(),
 		"HOME=" + t.TempDir(),
 		"RUNTIME_IDLE_TTL_M=1",
@@ -484,14 +461,8 @@ func TestRuntimePiIdleExit(t *testing.T) {
 		"PI_PROVIDER_API=openai-completions",
 		"PI_BASE_URL=" + provider.URL() + "/v1",
 		"PI_MODEL=fake-model",
-	}
-	p := startPiRuntime(t, env)
-	waitFor(t, "the idle runtime to exit 0 after its TTL, with no work ever queued", 90*time.Second, func() bool {
-		return p.Exited()
 	})
-	if !strings.Contains(p.Output(), "idle TTL reached") {
-		t.Fatalf("the exit must be the documented idle-TTL lifecycle exit, not a crash: %s", p.Output())
-	}
+	assertIdlePodExitsZero(t, pod)
 }
 
 // The model's declared limits reach pi's own `models.json` entry, and a turn
@@ -502,7 +473,7 @@ func TestRuntimePiModelLimits(t *testing.T) {
 	provider := NewFakePiProvider(t)
 	home := t.TempDir()
 	const convo = "rt-pi-limits"
-	startPiRuntime(t, []string{
+	startPiPod(t, []string{
 		"CONTROL_URL=" + mgr.URL(),
 		"CONVO_ID=" + convo,
 		"POD_NAME=test-pod",
@@ -560,7 +531,7 @@ func TestRuntimePiUnsetLimitsKeepABareModelEntry(t *testing.T) {
 	provider := NewFakePiProvider(t)
 	home := t.TempDir()
 	const convo = "rt-pi-bare"
-	startPiRuntime(t, []string{
+	startPiPod(t, []string{
 		"CONTROL_URL=" + mgr.URL(), "CONVO_ID=" + convo, "POD_NAME=test-pod",
 		"WORKSPACE=" + t.TempDir(), "HOME=" + home, "RUNTIME_IDLE_TTL_M=10",
 		"PI_API_KEY=test-key", "PI_PROVIDER=fake", "PI_PROVIDER_API=openai-completions",

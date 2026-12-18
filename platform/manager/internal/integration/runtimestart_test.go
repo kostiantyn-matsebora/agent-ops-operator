@@ -301,7 +301,7 @@ func TestAWorkerThatRanAndExitedIsNotMisreportedAsAnInitFailure(t *testing.T) {
 	patch := client.MergeFrom(pod.DeepCopy())
 	pod.Status.Phase = corev1.PodFailed
 	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
-		Name:  "worker",
+		Name:  "harness",
 		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
 	}}
 	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {

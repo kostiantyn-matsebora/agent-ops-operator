@@ -30,18 +30,24 @@ func TestFakeManagerServesAQueuedWorkUnitOnceThenNothing(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	mgr.QueueWork(map[string]any{"runId": "r1", "convo": "c1", "promptText": "hi"})
 
-	code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&wait=0")
+	code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0")
 	if code != 200 || !strings.Contains(body, `"runId":"r1"`) || !strings.Contains(body, `"convo":"c1"`) {
 		t.Fatalf("first poll: %d %s", code, body)
 	}
 
-	code, _ = fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&wait=0")
+	// The same consumer asking again while its claim is held gets the same
+	// unit, with its lease, and makes no second claim.
+	code, again := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0")
+	if code != 200 || !strings.Contains(again, `"runId":"r1"`) || !strings.Contains(again, `"leaseMs":30000`) {
+		t.Fatalf("a repeat ask by the holder must return its held unit with leaseMs: %d %s", code, again)
+	}
+	code, _ = fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p2&consumer=p2&wait=0")
 	if code != 204 {
-		t.Fatalf("a second poll with nothing queued must be 204, got %d", code)
+		t.Fatalf("another consumer while the claim is held must get 204, got %d", code)
 	}
 
 	reqs := mgr.WorkRequests()
-	if len(reqs) != 2 || reqs[0].Convo != "c1" || reqs[0].Pod != "p1" {
+	if len(reqs) != 3 || reqs[0].Convo != "c1" || reqs[0].Pod != "p1" || reqs[0].Consumer != "p1" {
 		t.Fatalf("every GET /work must be recorded: %+v", reqs)
 	}
 }
@@ -54,13 +60,25 @@ func TestFakeManagerWorkPollWithoutConvoIsRefused(t *testing.T) {
 	}
 }
 
+func TestFakeManagerWorkPollWithoutConsumerIsRefusedNamingTheContract(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	mgr.QueueWork(map[string]any{"runId": "r1", "convo": "c1"})
+	code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&wait=0")
+	if code != 400 || !strings.Contains(body, "consumer required; this manager speaks runtime contract 6.0.0 (run API)") {
+		t.Fatalf("a poll with no consumer must be refused by name: %d %s", code, body)
+	}
+	if code, _ := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0"); code != 200 {
+		t.Fatalf("the refused poll must dispatch nothing: the unit is still queued, got %d", code)
+	}
+}
+
 func TestFakeManagerWorkPollLongPollsUntilAUnitArrives(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	start := time.Now()
 	done := make(chan struct{})
 	var code int
 	go func() {
-		code, _ = fakeManagerGet(t, mgr.URL()+"/work?convo=c1&wait=5")
+		code, _ = fakeManagerGet(t, mgr.URL()+"/work?convo=c1&consumer=p1&wait=5")
 		close(done)
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -112,5 +130,84 @@ func TestFakeManagerWorkStateLeavesOmittedFieldsUntouched(t *testing.T) {
 	ctxID, brief := mgr.WorkState("c1")
 	if ctxID != "ctx-1" || brief != "first brief" {
 		t.Fatalf("omitted fields on a later report must not clear the earlier ones: ctx=%q brief=%q", ctxID, brief)
+	}
+}
+
+// claimed queues one unit and has consumer p1 claim it.
+func claimed(t *testing.T, mgr *FakeManager) {
+	t.Helper()
+	mgr.QueueWork(map[string]any{"runId": "r1", "convo": "c1"})
+	if code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0"); code != 200 {
+		t.Fatalf("claim: %d %s", code, body)
+	}
+}
+
+func TestFakeManagerWorkRenewExtendsTheHeldClaimAndRefusesTheRest(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	mgr.SetWorkLeaseMs(900)
+	claimed(t, mgr)
+	renew := func(body string) (int, string) { return postJSON(t, mgr.URL()+"/work/renew", []byte(body), nil) }
+
+	if code, body := renew(`{"convo":"c1","runId":"r1","consumer":"p1"}`); code != 200 || !strings.Contains(body, `"leaseMs":900`) {
+		t.Fatalf("a renewal by the holder: %d %s", code, body)
+	}
+	if n := len(mgr.WorkRenewals()); n != 1 {
+		t.Fatalf("the renewal must be recorded, got %d", n)
+	}
+	for _, tc := range []struct {
+		name, body, reason string
+		code               int
+	}{
+		{"wrong run", `{"convo":"c1","runId":"other","consumer":"p1"}`, "wrong-run", 409},
+		{"wrong consumer", `{"convo":"c1","runId":"r1","consumer":"p2"}`, "wrong-consumer", 409},
+		{"unknown conversation", `{"convo":"nope","runId":"r1","consumer":"p1"}`, "", 404},
+		{"missing field", `{"convo":"c1","consumer":"p1"}`, "", 400},
+	} {
+		code, body := renew(tc.body)
+		if code != tc.code || (tc.reason != "" && !strings.Contains(body, `"reason":"`+tc.reason+`"`)) {
+			t.Fatalf("%s: %d %s, want %d %s", tc.name, code, body, tc.code, tc.reason)
+		}
+	}
+	mgr.LoseClaim("c1")
+	if code, body := renew(`{"convo":"c1","runId":"r1","consumer":"p1"}`); code != 409 || !strings.Contains(body, `"reason":"lease-lost"`) {
+		t.Fatalf("a renewal after the claim was lost: %d %s", code, body)
+	}
+	if code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0"); code != 200 || !strings.Contains(body, `"runId":"r1-again"`) {
+		t.Fatalf("a lost claim's unit must be delivered again: %d %s", code, body)
+	}
+}
+
+func TestFakeManagerWorkFailedRecordsTheReasonAndDeliversTheUnitAgain(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	claimed(t, mgr)
+	if code, _ := postJSON(t, mgr.URL()+"/work/failed", []byte(`{"convo":"c1","runId":"r1","consumer":"p1","reason":"Not A Word"}`), nil); code != 400 {
+		t.Fatalf("a reason that is not a lower-case word must be refused, got %d", code)
+	}
+	if code, body := postJSON(t, mgr.URL()+"/work/failed", []byte(`{"convo":"c1","runId":"r1","consumer":"p2","reason":"timeout"}`), nil); code != 409 || !strings.Contains(body, "wrong-consumer") {
+		t.Fatalf("a failure by another consumer: %d %s", code, body)
+	}
+	if code, body := postJSON(t, mgr.URL()+"/work/failed", []byte(`{"convo":"c1","runId":"r1","consumer":"p1","reason":"timeout","detail":"ran 2s"}`), nil); code != 200 || body == "" {
+		t.Fatalf("a failure by the holder: %d %s", code, body)
+	}
+	fs := mgr.WorkFailures()
+	if len(fs) != 1 || fs[0].Reason != "timeout" || fs[0].Detail != "ran 2s" || fs[0].RunID != "r1" {
+		t.Fatalf("the failure must be recorded: %+v", fs)
+	}
+	if code, body := postJSON(t, mgr.URL()+"/work/failed", []byte(`{"convo":"c1","runId":"r1","consumer":"p1","reason":"timeout"}`), nil); code != 409 || !strings.Contains(body, "lease-lost") {
+		t.Fatalf("the claim is gone once failed: %d %s", code, body)
+	}
+	if code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0"); code != 200 || !strings.Contains(body, `"runId":"r1-again"`) {
+		t.Fatalf("a failed attempt's unit must be delivered again: %d %s", code, body)
+	}
+	mgr.ClearWork()
+}
+
+func TestFakeManagerWorkDoneReleasesTheClaim(t *testing.T) {
+	mgr := NewFakeManager(t, "unused")
+	claimed(t, mgr)
+	postJSON(t, mgr.URL()+"/work/done", []byte(`{"convo":"c1","runId":"r1","status":"succeeded"}`), nil)
+	mgr.QueueWork(map[string]any{"runId": "r2", "convo": "c1"})
+	if code, body := fakeManagerGet(t, mgr.URL()+"/work?convo=c1&pod=p1&consumer=p1&wait=0"); code != 200 || !strings.Contains(body, `"runId":"r2"`) {
+		t.Fatalf("after /work/done the next unit must be claimable: %d %s", code, body)
 	}
 }

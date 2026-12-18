@@ -290,6 +290,17 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return r.reconcileClosed(ctx, &conv)
 	}
 
+	// AN INPUT THE BUS GAVE UP ON IS NEVER DROPPED SILENTLY (design
+	// conversation-inputs-on-convoy-queues, D6). A holder that vanished without
+	// reporting — its connection dropped, nobody renewed — lets the lease lapse
+	// on every attempt, and the bus dead-letters the input with no report and no
+	// pod-gone event for anything to hear. This pass is the one that does.
+	if conv.Inflight != nil {
+		if deadErr := r.noticeDeadInputs(ctx, &conv); deadErr != nil {
+			return ctrl.Result{}, deadErr
+		}
+	}
+
 	// A MEMBER NEVER OUTLIVES ITS PARENT. A member whose parent record is
 	// gone (rolled back by a storage disturbance, or removed by a path that
 	// missed it) has no root to report to and nothing to be reached from, so
@@ -365,7 +376,7 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	// branch below: the agent container never ran, so this is a START
 	// failure whose cause is the kubelet's own termination message, not an
 	// ordinary crash with nothing more to say.
-	if podExists && pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
+	if podExists && pod.Status.Phase == corev1.PodFailed && !harnessEverRan(&pod) {
 		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -561,8 +572,20 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return capRequeue(ctrl.Result{RequeueAfter: 60 * time.Second}, deadlineRequeue), nil
 	}
 	result, err := r.autoClose(ctx, &conv, runs, podExists)
+	if conv.Inflight != nil {
+		// Nothing else wakes this pass when a held input dies of lapsed
+		// leases: no event is written for it. Look again while one is held.
+		result = capRequeue(result, deadInputCheckEvery)
+	}
 	return capRequeue(result, deadlineRequeue), err
 }
+
+// deadInputCheckEvery is how often a conversation holding an input looks for
+// the bus having dead-lettered it. A lapsed lease writes no event the
+// reconciler hears, so the check is a timer; the bus-wide lease and the
+// family's backoff put five lapsed attempts several minutes apart, so a
+// minute is prompt and cheap.
+const deadInputCheckEvery = time.Minute
 
 // capRequeue bounds a reconcile result's requeue to at most `extra`, when
 // `extra` is set — the mechanism a Coordinator-rooted conversation's own
@@ -1127,6 +1150,35 @@ func (r *ConversationReconciler) failVanishedRun(ctx context.Context, conv *stat
 }
 
 const detailPodGone = "runtime pod exited mid-run"
+
+// noticeDeadInputs records the final failed run and tells the person, once, for
+// each of conv's inputs the bus dead-lettered (chat.Router.NoticeDeadInput is
+// idempotent, so a repeat pass says nothing). When the dead input is the one
+// conv.Inflight still names, that run is over — its claim is gone — so it is
+// cleared and the conversation is free to run what comes next; the pod's own
+// consumer finds its renewal refused and cancels. The conversation stays open.
+func (r *ConversationReconciler) noticeDeadInputs(ctx context.Context, conv *state.ConversationRecord) error {
+	if r.Router == nil || r.Bus == nil {
+		return nil
+	}
+	dead, err := convinput.Dead(ctx, r.Bus, conv.Name)
+	if err != nil {
+		return fmt.Errorf("look for dead inputs of %q: %w", conv.Name, err)
+	}
+	inflightDead := false
+	for i := range dead {
+		if _, err := r.Router.NoticeDeadInput(ctx, conv, dead[i]); err != nil {
+			return fmt.Errorf("record dead input %s of %q: %w", dead[i].UID, conv.Name, err)
+		}
+		inflightDead = inflightDead || (conv.Inflight != nil && conv.Inflight.TaskUID == dead[i].UID)
+	}
+	if !inflightDead {
+		return nil
+	}
+	return state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
+		c.Inflight = nil
+	})
+}
 
 // failInflightClaim hands back, at once and with no backoff, the bus claim
 // inf's run held (design conversation-inputs-on-convoy-queues, D4/D6): called

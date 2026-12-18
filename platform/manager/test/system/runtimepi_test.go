@@ -72,7 +72,7 @@ import (
 // per handle under $HOME/.agentops-stub/contexts/.
 const piStubContextSyncPath = ".agentops-stub/contexts/**"
 
-// piContextLiveMount, piWorkerContainer and the three init-container names
+// piContextLiveMount, piHarnessContainer and the three init-container names
 // are pinned literally rather than imported: they are unexported constants
 // of internal/runtimepod (contextLiveMount, "context-sync", egressInitContainer,
 // egressProxyContainer in contextsync.go/egress.go), and every existing test
@@ -81,7 +81,7 @@ const piStubContextSyncPath = ".agentops-stub/contexts/**"
 // reaching into an internal package for an unexported name.
 const (
 	piContextLiveMount     = "/data/context"
-	piWorkerContainer      = "worker"
+	piHarnessContainer     = "harness"
 	piContextSyncContainer = "context-sync"
 	piEgressInitContainer  = "egress-init"
 	piEgressProxyContainer = "egress-proxy"
@@ -432,12 +432,12 @@ func piWiringResult(t *testing.T, ctx context.Context, e *Env, stamp, rtName, ro
 	if conv.Status.RuntimePod == "" {
 		t.Fatalf("no runtime pod recorded on %s", conv.Name)
 	}
-	// The worker may still be starting when the run is reported, so the read is
+	// The harness may still be starting when the run is reported, so the read is
 	// retried, and kubectl's own output is part of the failure.
 	var logs string
 	var err error
 	for i := 0; i < 15; i++ {
-		logs, err = e.Cluster.Kubectl(ctx, "-n", ConversationsNamespace, "logs", conv.Status.RuntimePod, "-c", piWorkerContainer)
+		logs, err = e.Cluster.Kubectl(ctx, "-n", ConversationsNamespace, "logs", conv.Status.RuntimePod, "-c", piHarnessContainer)
 		if err == nil {
 			break
 		}

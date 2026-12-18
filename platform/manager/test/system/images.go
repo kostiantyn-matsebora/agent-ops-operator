@@ -26,6 +26,9 @@ type Image struct {
 	Context    string
 	Dockerfile string
 	Tag        string // <ref>:e2e
+	// BuildContexts are the named build contexts (`name=path`, the path from
+	// the repository root) the Dockerfile reads, as components.sh derives them.
+	BuildContexts []string
 }
 
 // testImages are the two doubles under test/, which components.sh deliberately
@@ -43,6 +46,9 @@ func neededImages(tier string) map[string]bool {
 		"manager": true, "console": true, "context-sync": true, "egress-proxy": true,
 		"channel-telegram": true, "gateway-telegram": true, "signal-telegram": true,
 		"signal-alertmanager": true, "signal-k8s-events": true, "signal-cron": true,
+		// conversation-inputs-on-convoy-queues D12: every runtime pod carries
+		// this container, so no tier runs a conversation without it.
+		"input-consumer": true,
 		// workspace-sync (multi-repo-workspace, task 8): the init container a
 		// conversation with any resolved repository gets, gating tier
 		// included — workspace_test.go's layout/credential/reap/restart lane
@@ -70,6 +76,8 @@ func discover() ([]Image, error) {
 		Component  string `json:"component"`
 		Context    string `json:"context"`
 		Dockerfile string `json:"dockerfile"`
+		// Newline-joined `name=path` lines, empty when the image takes none.
+		BuildContexts string `json:"buildContexts"`
 	}
 	if err := json.Unmarshal(out, &items); err != nil {
 		return nil, err
@@ -77,7 +85,7 @@ func discover() ([]Image, error) {
 	var images []Image
 	for _, it := range items {
 		images = append(images, Image{Component: it.Component, Context: it.Context, Dockerfile: it.Dockerfile,
-			Tag: "agentops-" + it.Component + ":e2e"})
+			Tag: "agentops-" + it.Component + ":e2e", BuildContexts: strings.Fields(it.BuildContexts)})
 	}
 	return images, nil
 }
@@ -125,6 +133,13 @@ func dockerBuild(ctx context.Context, img Image) error {
 	// THE COVERAGE RUN's manager is built with `go build -cover` (cover.go).
 	if coverEnabled() && img.Component == "manager" {
 		args = append(args, "--build-arg", "GOCOVER=1")
+	}
+	for _, bc := range img.BuildContexts {
+		name, path, ok := strings.Cut(bc, "=")
+		if !ok {
+			return fmt.Errorf("building %s: malformed build context %q", img.Tag, bc)
+		}
+		args = append(args, "--build-context", name+"="+filepath.Join(root, path))
 	}
 	args = append(args, filepath.Join(root, img.Context))
 	cmd := exec.CommandContext(ctx, lookPath("docker"), args...)

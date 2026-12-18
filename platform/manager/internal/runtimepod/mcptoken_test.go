@@ -15,7 +15,7 @@ func TestBuildInjectsAOPSMCPTokenWhenCoordinatorRootBindsTheAopsServer(t *testin
 		mcpcompile.Result{Endpoints: map[string]string{"aops": "http://agentops-mcp-aops:8080/mcp"}},
 		"mcp-cm", Resolved{}, "master-key")
 
-	got := envOf(container(pod, "worker"), "AOPS_MCP_TOKEN")
+	got := envOf(container(pod, "harness"), "AOPS_MCP_TOKEN")
 	if got == "" {
 		t.Fatal("want AOPS_MCP_TOKEN set")
 	}
@@ -31,7 +31,7 @@ func TestBuildOmitsAOPSMCPTokenWhenNotCoordinatorRooted(t *testing.T) {
 		mcpcompile.Result{Endpoints: map[string]string{"aops": "http://agentops-mcp-aops:8080/mcp"}},
 		"mcp-cm", Resolved{}, "master-key")
 
-	if envOf(container(pod, "worker"), "AOPS_MCP_TOKEN") != "" {
+	if envOf(container(pod, "harness"), "AOPS_MCP_TOKEN") != "" {
 		t.Fatal("an ordinary Pipeline-rooted conversation must never get AOPS_MCP_TOKEN")
 	}
 }
@@ -41,7 +41,7 @@ func TestBuildOmitsAOPSMCPTokenWhenTheWiringNeverBoundTheAopsServer(t *testing.T
 	conv.CoordinatorRef = "co-a"
 	pod := Build(conv, &agentopsv1alpha1.AgentProfile{}, mcpcompile.Result{}, "mcp-cm", Resolved{}, "master-key")
 
-	if envOf(container(pod, "worker"), "AOPS_MCP_TOKEN") != "" {
+	if envOf(container(pod, "harness"), "AOPS_MCP_TOKEN") != "" {
 		t.Fatal("a Coordinator root whose capability never lists the aops toolset must get no token")
 	}
 }
@@ -58,7 +58,7 @@ func TestBuildInjectsAOPSMCPTokenForAMemberViaTheResolvedActingCoordinator(t *te
 		mcpcompile.Result{Endpoints: map[string]string{"aops": "http://agentops-mcp-aops:8080/mcp"}},
 		"mcp-cm", Resolved{ActingCoordinator: "co-a"}, "master-key")
 
-	got := envOf(container(pod, "worker"), "AOPS_MCP_TOKEN")
+	got := envOf(container(pod, "harness"), "AOPS_MCP_TOKEN")
 	want := DeriveCoordinatorToken("master-key", "co-a", "member-1")
 	if got != want {
 		t.Fatalf("got %q, want the derived token %q", got, want)
@@ -75,7 +75,7 @@ func TestBuildOmitsAOPSMCPTokenForAMemberWithNoResolvedCoordinator(t *testing.T)
 		mcpcompile.Result{Endpoints: map[string]string{"aops": "http://agentops-mcp-aops:8080/mcp"}},
 		"mcp-cm", Resolved{}, "master-key")
 
-	if envOf(container(pod, "worker"), "AOPS_MCP_TOKEN") != "" {
+	if envOf(container(pod, "harness"), "AOPS_MCP_TOKEN") != "" {
 		t.Fatal("a member with no resolved acting Coordinator must get no token")
 	}
 }
@@ -89,7 +89,7 @@ func TestBuildPrefersTheConversationsOwnCoordinatorRefOverTheResolvedOne(t *test
 		mcpcompile.Result{Endpoints: map[string]string{"aops": "http://agentops-mcp-aops:8080/mcp"}},
 		"mcp-cm", Resolved{ActingCoordinator: "co-wrong"}, "master-key")
 
-	got := envOf(container(pod, "worker"), "AOPS_MCP_TOKEN")
+	got := envOf(container(pod, "harness"), "AOPS_MCP_TOKEN")
 	want := DeriveCoordinatorToken("master-key", "co-a", "root-1")
 	if got != want {
 		t.Fatalf("got %q, want the token derived from the conversation's own coordinatorRef %q", got, want)

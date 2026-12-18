@@ -1,8 +1,10 @@
 // TEST STUB RUNTIME. NOT A RUNTIME. It runs no agent.
 //
-// A conforming client of the work contract — long-poll GET /work, report
-// POST /work/done, exit 0 after the idle TTL — whose behaviour is SCRIPTED by
-// the text of the input it is handed. It exists for the mechanisms an agent
+// A harness on the runtime-host library (runtimes/host/go, vendored under
+// internal/runtimehost): it serves the run API and executes one unit at a time,
+// and the input-consumer container does the manager protocol (claim, renew,
+// time out, report, idle exit). Its behaviour is SCRIPTED by the text of the
+// input it is handed. It exists for the mechanisms an agent
 // cannot be asked to exhibit on cue: a stale context handle, a crash that
 // reports nothing, a stall past the idle TTL, a storage outage. Everything an
 // agent CAN be asked to demonstrate is tested against the real runtime.
@@ -18,8 +20,8 @@
 //	fail            report a failed run
 //	stale-context   succeed, returning a handle that names NOTHING
 //	no-context      succeed, returning no handle at all
-//	die             exit without reporting
-//	stall           hold the unit past the idle TTL (never report)
+//	die             exit the process without reporting
+//	stall           hold the unit until it is cancelled (never report)
 //	storage-outage  report the context as unreachable — the breaker's input
 //	calls           report two model turns and one MCP tool call, with a fixed result
 //	hold <seconds>  keep the unit inflight that long (default 30), then report success saying
@@ -45,6 +47,12 @@
 //	                system-pack lane uses this to plant an UNCOMMITTED edit in a
 //	                real clone, since this image holds no shell to do it any
 //	                other way (distroless, gcr.io/distroless/static).
+//	harness-error   the harness itself fails: Execute returns an error, so the
+//	                run reads failed with the reason harness-error and no report
+//	ignore-cancel   hold the unit and ignore a cancel, so the library ends the
+//	                process after its cancel settle
+//	big-report      succeed with a report over the published bounds, which the
+//	                library trims once
 //	read <path>     succeed; result names path and either its content (unchanged,
 //	                never trimmed) or that it is missing — the same lane's way of
 //	                proving a clone's LAYOUT (which path a repository landed at)
@@ -54,6 +62,11 @@
 // Anything else is `echo`. Identical input, identical report: no clock, no
 // randomness and no pod name reaches a result.
 //
+// Two test-only knobs shape the run API for the run API conformance suite
+// (platform/manager/test/conformance/runapi_test.go), unset in every pod:
+// STUB_READY_DELAY (a Go duration) holds GET /ready at 503 for that long, and
+// STUB_CANCEL_SETTLE (a Go duration) replaces the library's cancel settle.
+//
 // Context is a FILE per handle under $HOME/.agentops-stub/contexts/, which is
 // what makes the handle mean something: a handle whose file is absent is a
 // LOST context, and the run is failed rather than continued — exactly the
@@ -61,18 +74,21 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"log"
-	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/test/stubruntime/internal/runtimehost"
 )
 
 const banner = "TEST STUB RUNTIME — not an agent runtime; its presence in a real deployment is a misconfiguration"
@@ -111,48 +127,20 @@ type unit struct {
 	RepoContext string `json:"repoContext,omitempty"`
 }
 
-type report struct {
-	Convo            string     `json:"convo"`
-	RunID            string     `json:"runId"`
-	Status           string     `json:"status"`
-	ExitCode         *int32     `json:"exitCode,omitempty"`
-	RuntimeContextID string     `json:"runtimeContextId,omitempty"`
-	Continuity       string     `json:"continuity,omitempty"`
-	ContinuityReason string     `json:"continuityReason,omitempty"`
-	Result           string     `json:"result,omitempty"`
-	Turns            []turn     `json:"turns,omitempty"`
-	ToolCalls        []toolCall `json:"toolCalls,omitempty"`
-}
-
-type turn struct {
-	Model           string `json:"model"`
-	TokensIn        int64  `json:"tokensIn"`
-	TokensOut       int64  `json:"tokensOut"`
-	CacheReadTokens int64  `json:"cacheReadTokens"`
-	StopReason      string `json:"stopReason"`
-}
-
-type toolCall struct {
-	Tool        string `json:"tool"`
-	Server      string `json:"server,omitempty"`
-	DurationMs  int64  `json:"durationMs"`
-	ResultBytes int64  `json:"resultBytes"`
-}
-
 // scriptedCalls is what the `calls` directive reports: fixed, so identical
 // input still gives an identical report.
 var scriptedCalls = struct {
-	turns []turn
-	tools []toolCall
+	turns []runtimehost.TurnReport
+	tools []runtimehost.ToolCallReport
 }{
-	turns: []turn{
-		{Model: "stub-model", TokensIn: 120, TokensOut: 12, CacheReadTokens: 0, StopReason: "tool_use"},
-		{Model: "stub-model", TokensIn: 180, TokensOut: 30, CacheReadTokens: 110, StopReason: "end_turn"},
+	turns: []runtimehost.TurnReport{
+		{Model: "stub-model", TokensIn: ptr(120), TokensOut: ptr(12), StopReason: "tool_use"},
+		{Model: "stub-model", TokensIn: ptr(180), TokensOut: ptr(30), StopReason: "end_turn"},
 	},
-	tools: []toolCall{{Tool: "mcp__stub__lookup", Server: "stub", DurationMs: 5, ResultBytes: 64}},
+	tools: []runtimehost.ToolCallReport{{Tool: "mcp__stub__lookup", Server: "stub", DurationMs: ptr(5), ResultBytes: ptr(64)}},
 }
 
-var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring", "write", "read"}
+func ptr(n int64) *int64 { return &n }
 
 // input extracts the task text a unit carries: USER_TASK when the manager
 // left rendering to the runtime; else the task the manager's own template
@@ -183,13 +171,29 @@ func directive(text string) (string, string) {
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
 		word, rest, _ := strings.Cut(line, " ")
-		for _, d := range directives {
-			if word == d {
-				return d, strings.TrimSpace(rest)
-			}
+		if isDirective(word) {
+			return word, strings.TrimSpace(rest)
 		}
 	}
 	return "echo", text
+}
+
+// isDirective reports whether word is part of the vocabulary: a directive that
+// reports, or one of the four that end the run without a report.
+func isDirective(word string) bool {
+	_, reports := scripts()[word]
+	return reports || endsWithoutReport(word)
+}
+
+// endsWithoutReport is true for the directives whose behaviour is to report
+// NOTHING, whatever handle came with the unit: the directive is the script,
+// and a lost-context report would be a report.
+func endsWithoutReport(d string) bool {
+	switch d {
+	case "die", "stall", "harness-error", "ignore-cancel":
+		return true
+	}
+	return false
 }
 
 // handleFor is the deterministic context handle for a conversation.
@@ -226,87 +230,107 @@ func touchContext(handle string) error {
 }
 
 // perform decides the report for one unit. It returns (report, ok) where ok
-// is false when the behaviour is to report NOTHING (die, stall); the caller
-// acts on those. Pure apart from the context files, so identical input gives
-// an identical report.
-func perform(u unit) (report, bool) {
-	text := input(u)
-	d, rest := directive(text)
+// is false when the behaviour is to report NOTHING (die, stall and the
+// directives that end the run another way); the caller acts on those. Pure
+// apart from the context files, so identical input gives an identical report.
+func perform(u unit) (runtimehost.Report, bool) {
+	d, rest := directive(input(u))
+	if endsWithoutReport(d) {
+		return runtimehost.Report{}, false
+	}
 	handle := u.RuntimeContextID
 	if handle == "" {
 		handle = u.ResumeSessionID
-	}
-	r := report{Convo: u.Convo, RunID: u.RunID, Status: "succeeded"}
-	// die and stall report NOTHING, whatever handle came with the unit: the
-	// directive is the script, and a lost-context report would be a report.
-	if d == "die" || d == "stall" {
-		return report{}, false
 	}
 	// A handle we were asked to continue that names nothing is a LOST context:
 	// promised-and-lost fails the run. The stale-context directive is how a
 	// test plants such a handle; the failure is on the NEXT unit.
 	if handle != "" && !contextExists(handle) && d != "storage-outage" {
-		code := int32(1)
-		r.Status, r.ExitCode = "failed", &code
-		r.Continuity, r.ContinuityReason = "unavailable", "the handle "+handle+" names no context in "+contextsDir()
-		r.Result = resultPrefix + "context " + handle + " is gone; refusing to continue without it"
-		return r, true
+		return lostContext(handle), true
 	}
-	switch d {
-	case "fail":
-		code := int32(1)
-		r.Status, r.ExitCode = "failed", &code
-		r.Result = resultPrefix + "failed on request"
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-	case "stale-context":
-		r.Result = resultPrefix + "returned a handle that names nothing"
-		r.RuntimeContextID = "stub-stale-" + u.Convo
-		r.Continuity = continuity(handle)
-	case "no-context":
-		r.Result = resultPrefix + "no handle reported"
-		r.Continuity = "new"
-	case "storage-outage":
-		code := int32(1)
-		r.Status, r.ExitCode = "failed", &code
-		r.Continuity, r.ContinuityReason = "unavailable", "context storage unreachable (stub storage-outage)"
-		r.Result = resultPrefix + "context storage unreachable"
-	case "calls":
-		r.Result = resultPrefix + "made two model calls and one tool call"
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-		r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
-	case "hold":
-		r.Result = resultPrefix + "held for " + holdFor(rest).String()
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-	case "wiring":
-		logScopedShellNarrowing(u.AllowedTools)
-		r.Result = resultPrefix + wiringReport(u)
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-	case "write":
-		path, content := splitWriteArgs(rest)
-		if err := writeWorkspaceFile(path, content); err != nil {
-			code := int32(1)
-			r.Status, r.ExitCode = "failed", &code
-			r.Result = resultPrefix + "write " + path + " failed: " + err.Error()
-		} else {
-			r.Result = resultPrefix + "wrote " + path
-		}
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-	case "read":
-		path := strings.TrimSpace(rest)
-		r.Result = resultPrefix + readWorkspaceFile(path)
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
-	default: // echo
-		r.Result = resultPrefix + rest
-		r.Continuity = continuity(handle)
-		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
+	script, ok := scripts()[d]
+	if !ok { // echo of the whole task
+		script = scripts()["echo"]
 	}
-	return r, true
+	return script(call{u: u, rest: rest, handle: handle}), true
+}
+
+// call is one unit being scripted: the unit, what followed the directive, and
+// the context handle the unit carried.
+type call struct {
+	u            unit
+	rest, handle string
+}
+
+// kept is the ordinary success: the result with the stub prefix, the context
+// continued or minted.
+func (c call) kept(result string) runtimehost.Report {
+	return runtimehost.Report{
+		Status: "succeeded", Result: resultPrefix + result,
+		Continuity: continuity(c.handle), RuntimeContextID: keep(c.u.Convo, c.u.RunID, c.handle),
+	}
+}
+
+// failedWith turns r into a failed run with exit code 1.
+func failedWith(r runtimehost.Report) runtimehost.Report {
+	code := int32(1)
+	r.Status, r.ExitCode = "failed", &code
+	return r
+}
+
+func lostContext(handle string) runtimehost.Report {
+	return failedWith(runtimehost.Report{
+		Continuity: "unavailable", ContinuityReason: "the handle " + handle + " names no context in " + contextsDir(),
+		Result: resultPrefix + "context " + handle + " is gone; refusing to continue without it",
+	})
+}
+
+// scripts maps every directive that reports to the report it gives.
+func scripts() map[string]func(call) runtimehost.Report {
+	return map[string]func(call) runtimehost.Report{
+		"echo": func(c call) runtimehost.Report { return c.kept(c.rest) },
+		"fail": func(c call) runtimehost.Report { return failedWith(c.kept("failed on request")) },
+		"stale-context": func(c call) runtimehost.Report {
+			return runtimehost.Report{
+				Status: "succeeded", Result: resultPrefix + "returned a handle that names nothing",
+				RuntimeContextID: "stub-stale-" + c.u.Convo, Continuity: continuity(c.handle),
+			}
+		},
+		"no-context": func(call) runtimehost.Report {
+			return runtimehost.Report{Status: "succeeded", Result: resultPrefix + "no handle reported", Continuity: "new"}
+		},
+		"storage-outage": func(call) runtimehost.Report {
+			return failedWith(runtimehost.Report{
+				Continuity: "unavailable", ContinuityReason: "context storage unreachable (stub storage-outage)",
+				Result: resultPrefix + "context storage unreachable",
+			})
+		},
+		"calls": func(c call) runtimehost.Report {
+			r := c.kept("made two model calls and one tool call")
+			r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
+			return r
+		},
+		"big-report": func(c call) runtimehost.Report {
+			r := c.kept(strings.Repeat("x", runtimehost.MaxResult*2))
+			r.Turns = make([]runtimehost.TurnReport, runtimehost.MaxTurns+50)
+			return r
+		},
+		"hold": func(c call) runtimehost.Report { return c.kept("held for " + holdFor(c.rest).String()) },
+		"wiring": func(c call) runtimehost.Report {
+			logScopedShellNarrowing(c.u.AllowedTools)
+			return c.kept(wiringReport(c.u))
+		},
+		"write": writeScript,
+		"read":  func(c call) runtimehost.Report { return c.kept(readWorkspaceFile(strings.TrimSpace(c.rest))) },
+	}
+}
+
+func writeScript(c call) runtimehost.Report {
+	path, content := splitWriteArgs(c.rest)
+	if err := writeWorkspaceFile(path, content); err != nil {
+		return failedWith(c.kept("write " + path + " failed: " + err.Error()))
+	}
+	return c.kept("wrote " + path)
 }
 
 // holdFor reads the seconds a `hold` directive was given, 30 when none or not
@@ -436,105 +460,117 @@ func logScopedShellNarrowing(allowedTools string) {
 }
 
 func main() {
-	control := strings.TrimSuffix(os.Getenv("CONTROL_URL"), "/")
-	convo := os.Getenv("CONVO_ID")
-	pod := os.Getenv("POD_NAME")
-	ttlMin, _ := strconv.Atoi(os.Getenv("RUNTIME_IDLE_TTL_M"))
-	if ttlMin <= 0 {
-		ttlMin = 10
+	if err := serve(); err != nil {
+		log.Fatalf("[stub] %v", err)
 	}
-	if control == "" || convo == "" {
-		log.Fatal("[stub] CONTROL_URL and CONVO_ID are required")
-	}
+}
+
+// serve runs the run API until the process is told to stop.
+func serve() error {
 	// workspace/start echo WORKSPACE/START_DIR exactly as a real runtime's own
 	// startup log does (runtimes/ollama, runtimes/pi) -- this stub never
 	// resolves either itself; workspace-sync's init container populates
 	// WORKSPACE and the manager sets START_DIR only when workingDir resolved
 	// one (multi-repo-workspace), absent meaning "start in WORKSPACE".
-	log.Printf("[stub] %s (convo=%s pod=%s ttl=%dm workspace=%s start=%s)",
-		banner, convo, pod, ttlMin, os.Getenv("WORKSPACE"), startDirectory())
-	if err := run(control, convo, pod, time.Duration(ttlMin)*time.Minute, os.Exit); err != nil {
-		log.Fatalf("[stub] %v", err)
+	//nolint:gosec // G706: the values are the pod builder's own environment, never a client's input
+	log.Printf("[stub] %s (convo=%s pod=%s workspace=%s start=%s)",
+		banner, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	opts, err := hostOptions(os.Getenv)
+	if err != nil {
+		return err
 	}
+	h := &harness{exit: os.Exit}
+	delay, err := envDuration(os.Getenv, envReadyDelay)
+	if err != nil {
+		return err
+	}
+	if delay > 0 {
+		h.readyAt = time.Now().Add(delay)
+	}
+	return runtimehost.New(h, opts...).ListenAndServe(ctx, runtimehost.AddrFromEnv())
 }
 
-// run is the contract loop. exit is injected so a test can observe `die`.
-func run(control, convo, pod string, ttl time.Duration, exit func(int)) error {
-	client := &http.Client{Timeout: 40 * time.Second}
-	idleSince := time.Now()
-	for {
-		if time.Since(idleSince) > ttl {
-			log.Printf("[stub] idle for %s, exiting 0", ttl)
-			exit(0)
-			return nil
-		}
-		resp, err := client.Get(fmt.Sprintf("%s/work?convo=%s&pod=%s&wait=25", control, convo, pod))
-		if err != nil {
-			log.Printf("[stub] poll: %v", err)
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		if resp.StatusCode == http.StatusNoContent {
-			resp.Body.Close()
-			continue
-		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			log.Printf("[stub] poll: %d %s", resp.StatusCode, body)
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		var u unit
-		if err := json.Unmarshal(body, &u); err != nil {
-			log.Printf("[stub] unit: %v", err)
-			continue
-		}
-		idleSince = time.Now()
-		d, _ := directive(input(u))
-		log.Printf("[stub] run %s directive=%s context=%q", u.RunID, d, u.RuntimeContextID)
-		r, ok := perform(u)
-		if !ok {
-			switch d {
-			case "die":
-				log.Printf("[stub] dying without reporting, as scripted")
-				exit(3)
-				return nil
-			case "stall":
-				log.Printf("[stub] stalling past the idle TTL, as scripted")
-				time.Sleep(ttl + time.Minute)
-				exit(0)
-				return nil
-			}
-		}
-		if ok && d == "hold" && r.Status == "succeeded" {
-			_, rest := directive(input(u))
-			time.Sleep(holdFor(rest))
-		}
-		if err := post(client, control+"/work/done", r); err != nil {
-			return fmt.Errorf("report %s: %w", u.RunID, err)
-		}
-		// The idle clock measures time WAITING for work, so it restarts when
-		// the report lands. A `hold` longer than the TTL would otherwise end
-		// the pod the moment it reported.
-		idleSince = time.Now()
+// The test-only knobs of the run API conformance suite.
+const (
+	envReadyDelay    = "STUB_READY_DELAY"
+	envCancelSettle  = "STUB_CANCEL_SETTLE"
+	harnessErrorText = "scripted harness error"
+)
+
+// envDuration reads a Go duration from name, zero when unset.
+func envDuration(getenv func(string) string, name string) (time.Duration, error) {
+	raw := getenv(name)
+	if raw == "" {
+		return 0, nil
 	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("%s %q is not a non-negative duration", name, raw)
+	}
+	return d, nil
 }
 
-func post(client *http.Client, url string, v any) error {
-	b, _ := json.Marshal(v)
-	for attempt := 0; attempt < 5; attempt++ {
-		resp, err := client.Post(url, "application/json", bytes.NewReader(b))
-		if err == nil {
-			io.Copy(io.Discard, resp.Body)
-			resp.Body.Close()
-			if resp.StatusCode < 300 {
-				return nil
-			}
-			err = fmt.Errorf("status %d", resp.StatusCode)
-		}
-		log.Printf("[stub] report attempt %d: %v", attempt+1, err)
-		time.Sleep(time.Second)
+// hostOptions are the library options the environment asks for.
+func hostOptions(getenv func(string) string) ([]runtimehost.Option, error) {
+	settle, err := envDuration(getenv, envCancelSettle)
+	if err != nil {
+		return nil, err
 	}
-	return fmt.Errorf("giving up")
+	if settle == 0 {
+		return nil, nil
+	}
+	return []runtimehost.Option{runtimehost.WithCancelSettle(settle)}, nil
+}
+
+// harness is the stub's runtimehost.Harness. exit is injected so a test can
+// observe `die`.
+type harness struct {
+	readyAt time.Time
+	exit    func(int)
+}
+
+var errNotReadyYet = errors.New("the stub's scripted ready delay has not passed")
+
+// Ready is nil once the scripted ready delay (none by default) has passed.
+func (h *harness) Ready(context.Context) error {
+	if time.Now().Before(h.readyAt) {
+		return errNotReadyYet
+	}
+	return nil
+}
+
+// Execute plays one unit. A cancel is honoured everywhere except `ignore-cancel`.
+func (h *harness) Execute(ctx context.Context, raw json.RawMessage) (runtimehost.Report, error) {
+	var u unit
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return runtimehost.Report{}, fmt.Errorf("decode work unit: %w", err)
+	}
+	d, rest := directive(input(u))
+	log.Printf("[stub] run %s directive=%s context=%q", u.RunID, d, u.RuntimeContextID)
+	switch d {
+	case "die":
+		log.Printf("[stub] dying without reporting, as scripted")
+		h.exit(3)
+		return runtimehost.Report{}, errors.New("the stub died as scripted")
+	case "stall":
+		log.Printf("[stub] stalling until cancelled, as scripted")
+		<-ctx.Done()
+		return runtimehost.Report{}, fmt.Errorf("stalled run ended: %w", ctx.Err())
+	case "harness-error":
+		return runtimehost.Report{}, errors.New(harnessErrorText)
+	case "ignore-cancel":
+		log.Printf("[stub] holding the unit and ignoring any cancel, as scripted")
+		select {} // never returns: only the library's exit ends it
+	}
+	r, _ := perform(u)
+	if d == "hold" && r.Status == "succeeded" {
+		select {
+		case <-time.After(holdFor(rest)):
+		case <-ctx.Done():
+			return runtimehost.Report{}, fmt.Errorf("held run ended: %w", ctx.Err())
+		}
+	}
+	return r, nil
 }

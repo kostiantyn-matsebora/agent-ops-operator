@@ -45,7 +45,7 @@ const (
 	LabelConversationID = "agentops.dev/conversation-id"
 )
 
-// Config is the resolved worker configuration (from a AgentRuntime CR merged
+// Config is the resolved runtime-pod configuration (from a AgentRuntime CR merged
 // over the manager's bootstrap defaults).
 type Config struct {
 	Image          string
@@ -61,7 +61,7 @@ type Config struct {
 	// two are enabled independently — context by default, checkouts on request.
 	WorkspacePVC string
 	NodeSelector map[string]string
-	// Command/Args override the image entrypoint (e.g. a stub worker script).
+	// Command/Args override the image entrypoint (e.g. a stub harness script).
 	Command []string
 	Args    []string
 	// Env: runtime-level extra environment.
@@ -92,6 +92,17 @@ type Config struct {
 	// pod, with no init container, rather than one the API server refuses
 	// for an empty container image.
 	WorkspaceSyncImage string
+	// InputConsumerImage is the input-consumer container every runtime pod
+	// carries beside its harness (conversation-inputs-on-convoy-queues D12): the
+	// one container that claims, supervises, renews and reports a conversation's
+	// inputs, the same image for every runtime. Release-wide like the other
+	// sidecar images. Empty builds a pod without it, which no shipped install
+	// does: main refuses to start without one.
+	InputConsumerImage string
+	// RunTimeoutMS is the input-consumer's per-run wall-clock limit, the
+	// release-wide default. 0 leaves it to the consumer's own default. A
+	// RUN_TIMEOUT_MS entry in the runtime's or the profile's env overrides it.
+	RunTimeoutMS int
 	// ContextLiveSizeLimit bounds the pod-local live context.
 	//
 	// In sidecar mode the WHOLE context tree is ephemeral — caches and tool state
@@ -371,14 +382,17 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	// with no repositories still gets WORKSPACE, pointing at an empty
 	// directory, exactly as "no checkout" already did.
 	env := []corev1.EnvVar{
-		{Name: "ROLE", Value: "worker"},
+		{Name: "ROLE", Value: "harness"},
 		{Name: "CONVO_ID", Value: conv.ID},
+		// The run API's loopback address. The input-consumer in the same pod
+		// dials it, and nothing outside the pod can: the harness binds loopback
+		// only and no Service or container port names it.
+		{Name: "RUN_API_ADDR", Value: RunAPIAddr},
 		{Name: "CONTROL_URL", Value: agentControlURL},
 		// ALWAYS set, including the zero-repository case, so a runtime's
 		// bootstrap code never has to branch on whether it is present
 		// (design D7).
 		{Name: "WORKSPACE", Value: workspaceMountPath},
-		{Name: "RUNTIME_IDLE_TTL_M", Value: itoa(cfg.IdleTTLMinutes)},
 		{Name: "HOME", Value: contextLiveMount},
 		{Name: "MCP_CONFIG", Value: "/etc/agentops/mcp.json"},
 		{Name: "POD_NAME", ValueFrom: &corev1.EnvVarSource{
@@ -559,7 +573,7 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 				RunAsUser: &uid, RunAsGroup: &uid, FSGroup: &uid,
 			},
 			Containers: []corev1.Container{{
-				Name:         "worker",
+				Name:         HarnessContainer,
 				Image:        cfg.Image,
 				Command:      cfg.Command,
 				Args:         cfg.Args,
@@ -570,8 +584,14 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 			Volumes: volumes,
 		},
 	}
+	if cfg.InputConsumerImage != "" {
+		pod.Spec.Containers = append(pod.Spec.Containers,
+			inputConsumerContainer(conv, cfg, agentControlURL, profile))
+	}
 	if mediated {
-		hardenAgentContainer(&pod.Spec.Containers[0])
+		for i := range pod.Spec.Containers {
+			hardenAgentContainer(&pod.Spec.Containers[i])
+		}
 	}
 	return pod
 }
@@ -596,7 +616,7 @@ func appendAopsToken(env []corev1.EnvVar, conv *state.ConversationRecord, mcp mc
 	})
 }
 
-// podResources is the worker's resources: the built-in default, overridden by
+// podResources is the harness's resources: the built-in default, overridden by
 // the runtime's, overridden by the profile's.
 func podResources(cfg Config, profile *agentopsv1alpha1.AgentProfile) corev1.ResourceRequirements {
 	res := corev1.ResourceRequirements{

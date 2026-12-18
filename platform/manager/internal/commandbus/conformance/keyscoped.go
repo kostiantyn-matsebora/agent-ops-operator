@@ -295,3 +295,61 @@ func testListKeyIgnoresOtherKeys(t *testing.T, open func() Backing, d commandbus
 		t.Fatalf("ListKey of key-listkey-mine = %+v, want only %s", listed, mine.UID)
 	}
 }
+
+// testDeadLettersNameTheKeyAndTheLapse is what lets a conversation notice an
+// input whose holder vanished on every attempt: nobody called Fail, the leases
+// lapsed, and the task is dead with no report from any consumer. DeadLetters is
+// the read that finds it, by its Key, and its Detail says it was lost rather
+// than reported.
+func testDeadLettersNameTheKeyAndTheLapse(t *testing.T, open func() Backing, d commandbus.Declaration, queue commandbus.Queue) {
+	t.Helper()
+	if d.Policy.Attempts <= 0 || d.Policy.DeliveryTTL > 0 {
+		t.Skip("needs a queue that retries a bounded number of times and redelivers a lapsed lease")
+	}
+	const key = commandbus.Key("key-dead-lapsed")
+	ctx, cancel := withTimeout()
+	defer cancel()
+	b := open()
+	bus := b.Bus()
+
+	task, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-dead-lapsed", key))
+	mustNoErr(t, err, "Submit")
+	for attempt := 1; attempt <= d.Policy.Attempts; attempt++ {
+		_, claimErr := bus.Claim(ctx, queue, "c1")
+		mustNoErr(t, claimErr, "Claim a lapsing attempt")
+		b.Advance(b.LeaseDuration() + time.Second)
+	}
+
+	dead, err := bus.DeadLetters(ctx, queue)
+	mustNoErr(t, err, "DeadLetters")
+	got := deadByUID(dead, task.UID)
+	if got == nil {
+		t.Fatalf("DeadLetters did not list %s after %d lapsed leases: %+v", task.UID, d.Policy.Attempts, dead)
+	}
+	assertLapsedDeath(t, *got, key, d.Policy.Attempts)
+}
+
+func deadByUID(dead []commandbus.Task, uid string) *commandbus.Task {
+	for i := range dead {
+		if dead[i].UID == uid {
+			return &dead[i]
+		}
+	}
+	return nil
+}
+
+// assertLapsedDeath holds a dead task to what a conversation needs to report
+// it: its key, how many attempts it had, that the last lapsed, and what it carried.
+func assertLapsedDeath(t *testing.T, got commandbus.Task, key commandbus.Key, attempts int) {
+	t.Helper()
+	if got.Key != key || got.Attempt != attempts || got.MaxAttempts != attempts {
+		t.Fatalf("dead task = key %q attempt %d of %d, want %q on attempt %d of %d",
+			got.Key, got.Attempt, got.MaxAttempts, key, attempts, attempts)
+	}
+	if got.Detail != commandbus.DetailLeaseLapsed {
+		t.Fatalf("Detail = %q, want %q", got.Detail, commandbus.DetailLeaseLapsed)
+	}
+	if len(got.Payload) == 0 {
+		t.Fatal("a dead task lost its payload, so the input it carried cannot be shown")
+	}
+}

@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('node:http');
-const { createHost, parseAddr, DEFAULT_ADDR } = require('./index');
+const { createHost, parseAddr, DEFAULT_ADDR, DEFAULT_CANCEL_SETTLE_MS } = require('./index');
 
 function call(port, method, path, body) {
   return new Promise((resolve, reject) => {
@@ -281,13 +281,12 @@ test('a cancel after completion changes nothing', async (t) => {
   assert.strictEqual((await call(port, 'GET', '/run/r1')).body.state, 'completed');
 });
 
-test('a cancel of an unknown run changes nothing and answers 200', async (t) => {
+test('a cancel of an unknown run changes nothing and answers 404', async (t) => {
   const h = holdOpen({ honourAbort: true });
   const { port, exits } = await start(t, { execute: h.execute });
   await call(port, 'POST', '/run', { runId: 'r1', unit: UNIT });
   const c = await call(port, 'POST', '/run/other/cancel');
-  assert.strictEqual(c.status, 200);
-  assert.strictEqual(c.body.state, 'unknown');
+  assert.strictEqual(c.status, 404);
   assert.strictEqual((await call(port, 'GET', '/run/r1')).body.state, 'running');
   assert.strictEqual(h.started[0].signal.aborted, false);
   assert.deepStrictEqual(exits, []);
@@ -383,4 +382,8 @@ test('RUN_API_ADDR is read when no address is given', async (t) => {
   const { host: h } = await host.listen();
   t.after(() => host.close());
   assert.strictEqual(h, '127.0.0.1');
+});
+
+test('the cancel settle default is the one shared 5000 ms', () => {
+  assert.strictEqual(DEFAULT_CANCEL_SETTLE_MS, 5000);
 });

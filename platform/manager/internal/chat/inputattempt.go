@@ -39,6 +39,10 @@ type AttemptFailure struct {
 // whose pod vanished: nothing reported it.
 const ReasonPodGone = "pod-gone"
 
+// ReasonRunLost is the reason for an input whose holder vanished without
+// reporting: the lease lapsed on its attempts. The consumer may also report it.
+const ReasonRunLost = "run-lost"
+
 const finalRunSuffix = "-final"
 
 // FailInputAttempt ends the held attempt of a conversation's input as failed
@@ -64,22 +68,18 @@ func (r *Router) FailInputAttempt(ctx context.Context, conv *state.ConversationR
 	}
 	final := task.MaxAttempts > 0 && task.Attempt >= task.MaxAttempts
 	phrase := reasonPhrase(f.Reason)
-	if err := r.recordFailedRun(ctx, conv.Name, state.Run{
+	if _, err := r.recordFailedRun(ctx, conv.Name, state.Run{
 		RunID: fmt.Sprintf("%s-attempt-%d", inf.RunID, task.Attempt), Status: "failed",
 		Result: attemptText(phrase, task),
 		// The attempt is retried, so a Coordinator's parent must not be handed
 		// "timed out, attempt 2 of 5" as the member's result: this marks the
 		// run as owing the parent nothing. Only the final run (below) does.
 		RoutedToParent: true,
-	}, inf); err != nil {
+	}, inf.DispatchedAt); err != nil {
 		return err
 	}
 	if final {
-		if err := r.recordFailedRun(ctx, conv.Name, state.Run{
-			RunID: inf.RunID + finalRunSuffix, Status: "failed",
-			Result: fmt.Sprintf("not run: %s on every one of %d attempts", phrase, task.MaxAttempts),
-			Inputs: r.inputsOf(ctx, task),
-		}, inf); err != nil {
+		if _, err := r.recordFinalRun(ctx, conv.Name, phrase, task, inf.DispatchedAt); err != nil {
 			return err
 		}
 	}
@@ -87,11 +87,89 @@ func (r *Router) FailInputAttempt(ctx context.Context, conv *state.ConversationR
 		return err
 	}
 	if final {
-		r.FanOutSend(ctx, conv, Warn(fmt.Sprintf(
-			"⚠️ This message could not be processed: the run %s on each of %d attempts, so it was not run. "+
-				"The conversation is still open — reply to try again.", phrase, task.MaxAttempts)))
+		r.FanOutSend(ctx, conv, Warn(deadNotice(phrase, task)))
 	}
 	return nil
+}
+
+// NoticeDeadInput closes the one gap FailInputAttempt cannot: an input that
+// dead-lettered with nobody reporting it — the holder's connection dropped and
+// its lease lapsed on every attempt, with no pod gone to notice. The bus read
+// it as dead on its own, so no consumer and no event ever reached
+// FailInputAttempt, and the person would never hear (design
+// conversation-inputs-on-convoy-queues, D6: an input is never dropped silently).
+//
+// It records the final failed run and tells the person on every bound thread,
+// once: the final run's id is fixed by the task, so a repeat finds it recorded
+// and sends nothing — whether the repeat is another reconcile or
+// FailInputAttempt, which records the same run for a reported last attempt. It
+// returns whether it announced anything. The conversation stays open.
+func (r *Router) NoticeDeadInput(ctx context.Context, conv *state.ConversationRecord, task commandbus.Task) (bool, error) {
+	if task.State != commandbus.StateDead {
+		return false, nil
+	}
+	recorded, err := r.recordFinalRun(ctx, conv.Name, deadPhrase(task), task, task.SubmittedAt)
+	if err != nil || !recorded {
+		return false, err
+	}
+	r.FanOutSend(ctx, conv, Warn(deadNotice(deadPhrase(task), task)))
+	return true, nil
+}
+
+// deadPhrase is how a dead task's last failure reads: a lapsed lease is a run
+// that was lost, anything else is the failure the bus kept.
+func deadPhrase(task commandbus.Task) string {
+	if task.Detail == "" || task.Detail == commandbus.DetailLeaseLapsed {
+		return reasonPhrase(ReasonRunLost)
+	}
+	return "failed (" + truncateRunes(task.Detail, maxPhraseDetail) + ")"
+}
+
+// maxPhraseDetail bounds a bus failure's detail where it is shown to a person.
+const maxPhraseDetail = 200
+
+func truncateRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
+}
+
+// recordFinalRun records the failed run that stands for an input the bus gave
+// up on, under an id fixed by the task, and reports whether it was new. The
+// run carries what the person said, so it survives the task.
+func (r *Router) recordFinalRun(ctx context.Context, name, phrase string, task commandbus.Task, started time.Time) (bool, error) {
+	return r.recordFailedRun(ctx, name, state.Run{
+		RunID: task.UID + finalRunSuffix, Status: "failed",
+		Result: finalText(phrase, task),
+		Inputs: r.inputsOf(ctx, task),
+	}, started)
+}
+
+// finalText is the status text of the run standing for a dead input.
+func finalText(phrase string, task commandbus.Task) string {
+	if task.MaxAttempts > 0 && task.Attempt >= task.MaxAttempts {
+		return fmt.Sprintf("not run: %s on every one of %d attempts", phrase, task.MaxAttempts)
+	}
+	return fmt.Sprintf("not run: %s, %s", phrase, attemptCount(task))
+}
+
+// deadNotice is what the person is told when an input is given up on.
+func deadNotice(phrase string, task commandbus.Task) string {
+	const reply = "The conversation is still open — reply to try again."
+	if task.MaxAttempts > 0 && task.Attempt >= task.MaxAttempts {
+		return fmt.Sprintf("⚠️ This message could not be processed: the run %s on each of %d attempts, so it was not run. %s",
+			phrase, task.MaxAttempts, reply)
+	}
+	return fmt.Sprintf("⚠️ This message could not be processed: the run %s (%s), so it was not run. %s",
+		phrase, attemptCount(task), reply)
+}
+
+func attemptCount(task commandbus.Task) string {
+	if task.MaxAttempts <= 0 {
+		return fmt.Sprintf("attempt %d", task.Attempt)
+	}
+	return fmt.Sprintf("attempt %d of %d", task.Attempt, task.MaxAttempts)
 }
 
 // heldTask reads inf's claim and returns it only while it is the live one.
@@ -129,26 +207,27 @@ func (r *Router) failClaim(ctx context.Context, inf *state.InflightRun, f Attemp
 	return nil
 }
 
-// recordFailedRun appends run, finished now and started when inf dispatched,
-// unless the history already holds its id. Delivery is not tracked: the failure
-// reaches the person as the one notice, not as an answer per attempt.
-func (r *Router) recordFailedRun(ctx context.Context, name string, run state.Run, inf *state.InflightRun) error {
+// recordFailedRun appends run, finished now and started at started, unless the
+// history already holds its id, and reports whether it appended. Delivery is
+// not tracked: the failure reaches the person as the one notice, not as an
+// answer per attempt.
+func (r *Router) recordFailedRun(ctx context.Context, name string, run state.Run, started time.Time) (bool, error) {
 	key := state.Key(name)
 	runs, err := r.Runs.List(ctx, key)
 	if err != nil {
-		return fmt.Errorf("read runs of %s: %w", name, err)
+		return false, fmt.Errorf("read runs of %s: %w", name, err)
 	}
 	for i := range runs {
 		if runs[i].RunID == run.RunID {
-			return nil
+			return false, nil
 		}
 	}
-	started, finished := inf.DispatchedAt, time.Now().UTC()
+	finished := time.Now().UTC()
 	run.StartedAt, run.FinishedAt = &started, &finished
 	if err := r.Runs.Append(ctx, key, run); err != nil {
-		return fmt.Errorf("record failed run %s of %s: %w", run.RunID, name, err)
+		return false, fmt.Errorf("record failed run %s of %s: %w", run.RunID, name, err)
 	}
-	return nil
+	return true, nil
 }
 
 // inputsOf renders the input the dead-lettered task carried as the record kept

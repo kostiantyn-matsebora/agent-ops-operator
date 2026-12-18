@@ -26,8 +26,11 @@ const DEFAULT_ADDR = '127.0.0.1:8090';
 const DEFAULT_RETRY_AFTER_S = 2;
 // How long a harness gets to settle the call it was already told to stop
 // before the process exits. Not a drain period: the run already reads
-// `cancelled`, and nothing waits on this but the exit decision.
-const DEFAULT_CANCEL_SETTLE_MS = 1000;
+// `cancelled`, and nothing waits on this but the exit decision. One value for
+// every implementation of the library: the conformance suite
+// (platform/manager/test/conformance/runapi_test.go) holds the Node and Go
+// hosts to it, and `cancelSettleMs` overrides it.
+const DEFAULT_CANCEL_SETTLE_MS = 5000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
@@ -177,7 +180,7 @@ function createHost(opts) {
   }
 
   function cancelRun(res, runId) {
-    if (!current || current.runId !== runId) return send(res, 200, { runId, state: 'unknown' });
+    if (!current || current.runId !== runId) return send(res, 404, { error: 'unknown run', runId });
     const run = current;
     if (run.state !== STATE.running) return send(res, 200, statusOf(run));
     run.state = STATE.failed;
@@ -273,4 +276,4 @@ function createHost(opts) {
   };
 }
 
-module.exports = { createHost, parseAddr, DEFAULT_ADDR, STATE, REASON };
+module.exports = { createHost, parseAddr, DEFAULT_ADDR, DEFAULT_CANCEL_SETTLE_MS, STATE, REASON };

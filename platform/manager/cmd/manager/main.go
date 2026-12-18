@@ -500,6 +500,13 @@ func main() {
 			ServiceAccount: env("RUNTIME_SA", "agentops-runtime"),
 			ControlURL:     controlURL,
 			IdleTTLMinutes: envInt("RUNTIME_IDLE_TTL_M", 1),
+			// The input-consumer container every runtime pod carries beside its
+			// harness. Release-wide, and REQUIRED: this manager refuses a
+			// runtime that polls for itself, so a pod without the consumer
+			// would never claim an input. Checked below, once the config is
+			// built, and the manager fails to start without it.
+			InputConsumerImage: env("INPUT_CONSUMER_IMAGE", ""),
+			RunTimeoutMS:       envInt("RUN_TIMEOUT_MS", 0),
 			// THE RELEASE-WIDE CLAIMS, and the only place they enter the
 			// manager. They are the bottom of the persistence chain — what a
 			// route binding nothing resolves to — and they arrive here rather
@@ -544,6 +551,10 @@ func main() {
 			// release, so an unset value means an install that has not upgraded.
 			WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
 		},
+	}
+	if reconciler.Runtime.InputConsumerImage == "" {
+		setupLog.Error(nil, "INPUT_CONSUMER_IMAGE is required: every runtime pod carries an input-consumer container, and this manager refuses a runtime that polls for itself")
+		os.Exit(1)
 	}
 	// Assigned rather than passed at construction: the router is built before the
 	// reconciler that owns this value, and copying the literal into both would be

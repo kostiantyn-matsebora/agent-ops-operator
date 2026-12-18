@@ -17,7 +17,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
-// A runtime pod that failed OUTRIGHT before the worker container ever ran
+// A runtime pod that failed OUTRIGHT before the harness container ever ran
 // (the workspace-sync init container among the causes, design D9) is routed
 // through reapUnstartedPod. If the pod's own deletion fails for a reason
 // OTHER than already-gone, Reconcile must propagate that error rather than
@@ -45,7 +45,7 @@ func TestReconcilePropagatesAReapDeleteFailureOnAnOutrightFailedPod(t *testing.T
 					ExitCode: 1, Message: `repository "infra": clone failed`,
 				}},
 			}},
-			// No "worker" entry at all: the agent container never ran.
+			// No "harness" entry at all: the agent container never ran.
 		},
 	}
 	assignUIDs([]runtime.Object{conv, pod})

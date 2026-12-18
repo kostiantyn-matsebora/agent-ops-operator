@@ -24,7 +24,16 @@ import (
 // inflight on a real bus claim, and no Router wired.
 func vanishedRunFixture(t *testing.T) (*ConversationReconciler, commandbus.Bus, commandbus.Task) {
 	t.Helper()
-	bus := memory.Open()
+	r, _, task := heldRunFixture(t, corev1.PodSucceeded)
+	return r, r.Bus, task
+}
+
+// heldRunFixture is vanishedRunFixture with the pod in the phase given and the
+// bus's clock exposed, so a test can let the claim's leases lapse.
+func heldRunFixture(t *testing.T, podPhase corev1.PodPhase) (*ConversationReconciler, *memory.Backing, commandbus.Task) {
+	t.Helper()
+	backing := memory.New()
+	bus := backing.Bus()
 	item := state.InputItem{ID: "i1", Type: state.InputTask, Payload: "check vacuum"}
 	if _, err := convinput.Submit(context.Background(), bus, "conv-1", "i1", item); err != nil {
 		t.Fatal(err)
@@ -44,14 +53,14 @@ func vanishedRunFixture(t *testing.T) (*ConversationReconciler, commandbus.Bus, 
 	conv.Status.RuntimePod = runtimepod.PodName("conv-1")
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: runtimepod.PodName("conv-1"), Namespace: claimTestNS},
-		Status:     corev1.PodStatus{Phase: corev1.PodSucceeded},
+		Status:     corev1.PodStatus{Phase: podPhase},
 	}
 	c := fakeClaimClientWithCore(t, conv, pod)
 	ns := namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS}
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: ns, Bus: bus,
 	}
-	return r, bus, task
+	return r, backing, task
 }
 
 // withRouter wires the attempt record into r, as main does.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 )
 
 // A conversation input is held by whoever claimed it. These tests are the
@@ -155,5 +156,49 @@ func TestARenewingHolderKeepsItsInputPastTheLease(t *testing.T) {
 	claimNothing(t, b, "conv-renew", "pod-b", lease/2)
 	if err := b.Settle(context.Background(), held.UID, held.Lease.Token); err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
 		t.Fatalf("settle: %v", err)
+	}
+}
+
+// A holder whose connection dropped on every attempt never reports one: the
+// leases lapse and the bus dead-letters the input by itself. The conversation
+// finds it through convinput.Dead, by its key and its lapse, which is what lets
+// it record the failed run and tell the person (design
+// conversation-inputs-on-convoy-queues, D6: never dropped silently).
+func TestAnInputWhoseLeaseLapsedOnEveryAttemptIsDeadForItsConversation(t *testing.T) {
+	const lease = 500 * time.Millisecond
+	b := openShipped(t, newScope(t), lease)
+
+	submitInput(t, b, "i1", "conv-dead")
+	submitInput(t, b, "i2", "conv-other")
+	var last commandbus.Task
+	for attempt := 1; attempt <= 5; attempt++ {
+		last = claimWithin(t, b, "conv-dead", "pod-a", 5*time.Second)
+		if last.Attempt != attempt {
+			t.Fatalf("claim %d came back as attempt %d", attempt, last.Attempt)
+		}
+		// pod-a never renews and never reports: the connection dropped.
+	}
+
+	deadline := time.Now().Add(5 * lease * 4)
+	for {
+		dead, err := convinput.Dead(context.Background(), b, "conv-dead")
+		if err != nil {
+			t.Fatalf("Dead: %v", err)
+		}
+		if len(dead) == 1 {
+			got := dead[0]
+			if got.UID != last.UID || got.State != commandbus.StateDead || got.Attempt != 5 || got.MaxAttempts != 5 ||
+				got.Detail != commandbus.DetailLeaseLapsed {
+				t.Fatalf("dead input = %+v, want %s dead on attempt 5 of 5 by a lapsed lease", got, last.UID)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the input of conv-dead never read as dead letters, got %+v", dead)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if other, err := convinput.Dead(context.Background(), b, "conv-other"); err != nil || len(other) != 0 {
+		t.Fatalf("another conversation's Dead = %+v err=%v, want none", other, err)
 	}
 }

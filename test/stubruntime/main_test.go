@@ -2,17 +2,18 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"log"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/test/stubruntime/internal/runtimehost"
 )
 
 func withHome(t *testing.T) {
@@ -52,7 +53,7 @@ func TestSameInputSameReport(t *testing.T) {
 // Each directive guards a named mechanism, so its report shape is pinned.
 func TestDirectives(t *testing.T) {
 	withHome(t)
-	first := func(text string) report {
+	first := func(text string) runtimehost.Report {
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": text}})
 		if !ok {
 			t.Fatalf("%q must report", text)
@@ -71,7 +72,7 @@ func TestDirectives(t *testing.T) {
 	if r := first("plain words with no directive"); r.Result != "[stub] plain words with no directive" {
 		t.Fatalf("default is echo: %+v", r)
 	}
-	for _, d := range []string{"die", "stall"} {
+	for _, d := range []string{"die", "stall", "harness-error", "ignore-cancel"} {
 		if _, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": d}}); ok {
 			t.Fatalf("%s must not report", d)
 		}
@@ -101,54 +102,93 @@ func TestStaleHandleFailsTheNextRun(t *testing.T) {
 	}
 }
 
-// The loop is a conforming client: poll with convo/pod/wait, report the run,
-// and `die` exits WITHOUT reporting.
-func TestContractLoopAndDie(t *testing.T) {
+// Execute plays a unit the way the library calls it: a report for an ordinary
+// directive, and for `die` the process exits without one.
+func TestExecuteReportsARunAndDieExitsWithoutReporting(t *testing.T) {
 	withHome(t)
-	var mu sync.Mutex
-	var polls, reports []string
-	units := []string{"echo hi", "die"}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch r.URL.Path {
-		case "/work":
-			polls = append(polls, r.URL.RawQuery)
-			if len(units) == 0 {
-				w.WriteHeader(204)
-				return
-			}
-			u := unit{RunID: "r" + string(rune('0'+len(polls))), Convo: "c", PromptVars: map[string]string{"USER_TASK": units[0]}}
-			units = units[1:]
-			_ = json.NewEncoder(w).Encode(u)
-		case "/work/done":
-			var rep report
-			_ = json.NewDecoder(r.Body).Decode(&rep)
-			reports = append(reports, rep.Result)
-			w.WriteHeader(204)
-		}
-	}))
-	defer srv.Close()
 	exited := make(chan int, 1)
-	go func() {
-		// exit only records: run returns right after calling it.
-		_ = run(srv.URL, "c", "pod-1", time.Minute, func(code int) { exited <- code })
-	}()
-	select {
-	case code := <-exited:
-		if code != 3 {
-			t.Fatalf("die must exit 3, got %d", code)
+	h := &harness{exit: func(code int) { exited <- code }}
+	rep, err := h.Execute(context.Background(), unitJSON(t, "echo hi"))
+	if err != nil || rep.Status != "succeeded" || rep.Result != "[stub] hi" {
+		t.Fatalf("echo = %+v err=%v", rep, err)
+	}
+	if _, err := h.Execute(context.Background(), unitJSON(t, "die")); err == nil {
+		t.Fatal("die must not return a report")
+	}
+	if code := <-exited; code != 3 {
+		t.Fatalf("die must exit 3, got %d", code)
+	}
+}
+
+func unitJSON(t *testing.T, task string) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": task}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// A cancel ends `stall` and `hold`, and a harness error is an error, not a report.
+func TestExecuteHonoursACancelAndReportsAHarnessError(t *testing.T) {
+	withHome(t)
+	h := &harness{exit: func(int) {}}
+	for _, task := range []string{"stall", "hold 30"} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { _, err := h.Execute(ctx, unitJSON(t, task)); done <- err }()
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s: err = %v, want the cancel", task, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not stop on a cancel", task)
 		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the loop never reached die")
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if len(reports) != 1 || reports[0] != "[stub] hi" {
-		t.Fatalf("exactly the echo run is reported, die reports nothing: %v", reports)
+	if _, err := h.Execute(context.Background(), unitJSON(t, "harness-error")); err == nil || err.Error() != harnessErrorText {
+		t.Fatalf("harness-error: err = %v", err)
 	}
-	if polls[0] != "convo=c&pod=pod-1&wait=25" {
-		t.Fatalf("poll query: %q", polls[0])
+	if _, err := h.Execute(context.Background(), json.RawMessage(`[]`)); err == nil {
+		t.Fatal("a unit that does not decode must be an error")
+	}
+}
+
+func TestBigReportIsOverTheBoundsForTheLibraryToTrim(t *testing.T) {
+	withHome(t)
+	r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "big-report"}})
+	if !ok || len(r.Result) <= runtimehost.MaxResult || len(r.Turns) <= runtimehost.MaxTurns {
+		t.Fatalf("big-report must exceed the bounds: result=%d turns=%d", len(r.Result), len(r.Turns))
+	}
+	if trimmed := r.Trim(); len(trimmed.Result) > runtimehost.MaxResult || len(trimmed.Turns) > runtimehost.MaxTurns {
+		t.Fatalf("the library must trim it: result=%d turns=%d", len(trimmed.Result), len(trimmed.Turns))
+	}
+}
+
+func TestReadyWaitsForTheScriptedDelay(t *testing.T) {
+	h := &harness{readyAt: time.Now().Add(time.Hour)}
+	if err := h.Ready(context.Background()); !errors.Is(err, errNotReadyYet) {
+		t.Fatalf("Ready before the delay = %v", err)
+	}
+	h.readyAt = time.Now().Add(-time.Second)
+	if err := h.Ready(context.Background()); err != nil {
+		t.Fatalf("Ready after the delay = %v", err)
+	}
+}
+
+func TestHostOptionsAndDurations(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if opts, err := hostOptions(env(nil)); err != nil || len(opts) != 0 {
+		t.Fatalf("no knob must add no option: %v %v", opts, err)
+	}
+	if opts, err := hostOptions(env(map[string]string{envCancelSettle: "50ms"})); err != nil || len(opts) != 1 {
+		t.Fatalf("a settle knob must add one option: %v %v", opts, err)
+	}
+	for _, bad := range []string{"soon", "-1s"} {
+		if _, err := hostOptions(env(map[string]string{envCancelSettle: bad})); err == nil {
+			t.Fatalf("%q must be refused", bad)
+		}
 	}
 }
 
@@ -372,108 +412,6 @@ func TestExistingDirectivesIgnoreTheNewWiringFields(t *testing.T) {
 	if !ok || r.Result != "[stub] hi there" || r.Status != "succeeded" {
 		t.Fatalf("echo must be unaffected by AllowedTools/ToolsMode: %+v", r)
 	}
-}
-
-// The idle clock measures time spent WAITING for work, so it restarts when a
-// report lands. A hold longer than the TTL must not end the pod the moment it
-// reports: the loop keeps polling for about one more TTL.
-func TestIdleClockRestartsWhenAHeldRunReports(t *testing.T) {
-	withHome(t)
-	var mu sync.Mutex
-	served := false
-	var reportedAt time.Time
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch r.URL.Path {
-		case "/work":
-			if served {
-				w.WriteHeader(204)
-				return
-			}
-			served = true
-			_ = json.NewEncoder(w).Encode(unit{RunID: "r1", Convo: "c", PromptVars: map[string]string{"USER_TASK": "hold 1"}})
-		case "/work/done":
-			reportedAt = time.Now()
-			w.WriteHeader(204)
-		}
-	}))
-	defer srv.Close()
-
-	ttl := 700 * time.Millisecond // shorter than the one-second hold
-	exited := make(chan time.Time, 1)
-	go func() { _ = run(srv.URL, "c", "pod-1", ttl, func(int) { exited <- time.Now() }) }()
-	select {
-	case at := <-exited:
-		mu.Lock()
-		defer mu.Unlock()
-		if reportedAt.IsZero() {
-			t.Fatal("the held run never reported")
-		}
-		if waited := at.Sub(reportedAt); waited < ttl-100*time.Millisecond {
-			t.Fatalf("the pod exited %s after reporting, it must wait about one TTL (%s) first", waited, ttl)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatal("the loop never exited on idle")
-	}
-}
-
-// main() itself -- as opposed to run(), which every other test above calls
-// directly with an injected exit -- echoes WORKSPACE/START_DIR in its own
-// startup banner exactly as a real runtime does. main() passes the REAL
-// os.Exit to run(), so it is launched in a background goroutine and never
-// waited on: a long idle TTL and a CONTROL server that only ever answers
-// 204 keep it polling harmlessly for the rest of the test binary's life,
-// never reaching an exit path.
-func TestMainLogsItsOwnStartupBanner(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer srv.Close()
-
-	workspace := t.TempDir()
-	t.Setenv("CONTROL_URL", srv.URL)
-	t.Setenv("CONVO_ID", "convo-banner")
-	t.Setenv("POD_NAME", "pod-banner")
-	t.Setenv("RUNTIME_IDLE_TTL_M", "10")
-	t.Setenv("WORKSPACE", workspace)
-	t.Setenv("START_DIR", "")
-
-	var buf safeBuffer
-	log.SetOutput(&buf)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-
-	go main()
-
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if strings.Contains(buf.String(), "workspace="+workspace) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	got := buf.String()
-	if !strings.Contains(got, "workspace="+workspace) || !strings.Contains(got, "start="+workspace) {
-		t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it), got %q", got)
-	}
-}
-
-// safeBuffer is a bytes.Buffer safe for one goroutine to write to (main(),
-// via the log package) while the test goroutine reads it.
-type safeBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (s *safeBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.Write(p)
-}
-func (s *safeBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.buf.String()
 }
 
 // A unit sent WITHOUT the handle starts a context of its own, and says so. The

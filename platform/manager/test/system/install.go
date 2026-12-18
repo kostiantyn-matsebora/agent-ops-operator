@@ -107,6 +107,10 @@ global:
       # never the chart's ghcr default, which nothing here builds or imports.
       workspaceSync:
         image: agentops-workspace-sync:e2e
+      # conversation-inputs-on-convoy-queues D12: the container every runtime
+      # pod carries beside its harness, built from this working tree.
+      inputConsumer:
+        image: agentops-input-consumer:e2e
 claude:
   enabled: %[2]s
   image: agentops-runtime-claude:e2e

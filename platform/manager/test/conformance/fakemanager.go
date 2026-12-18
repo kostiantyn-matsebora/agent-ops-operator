@@ -76,9 +76,10 @@ type Completion struct {
 
 // WorkRequest is one GET /work as the fake saw it.
 type WorkRequest struct {
-	Convo string
-	Pod   string
-	Wait  int
+	Convo    string
+	Pod      string
+	Consumer string
+	Wait     int
 }
 
 // WorkCompletion is one POST /work/done. Raw carries the decoded body
@@ -137,9 +138,10 @@ type FakeManager struct {
 	stateWatch []chan []byte
 	channels   []ChannelInfo
 	sources    []SourceInfo
-	queue      []json.RawMessage // ops offered and not yet acknowledged, in order
-	acks       []string          // the id of every op acknowledged, in order
-	workQueue  []json.RawMessage // work units to serve, in order — see QueueWork
+	queue      []json.RawMessage    // ops offered and not yet acknowledged, in order
+	acks       []string             // the id of every op acknowledged, in order
+	workQueue  []json.RawMessage    // work units to serve, in order — see QueueWork
+	workHeld   map[string]*heldWork // the claim each conversation holds — see fakemanager_work.go
 
 	opsRequests   []OpsRequest
 	completions   []Completion
@@ -159,6 +161,12 @@ type FakeManager struct {
 	workState map[string]workLatest
 
 	rejectWorkDone int // HTTP status to answer POST /work/done with; 0 = accept
+
+	// The input-consumer's other endpoints (fakemanager_work.go).
+	workRenewals []WorkRenewal
+	workFailures []WorkFailure
+	workLeaseMs  int
+	workConvos   map[string]bool
 
 	rejectSignals int // HTTP status to answer /signal/inbound with; 0 = accept
 	// deliveryTTLSeconds is what every acknowledgement answers, as the real
@@ -285,18 +293,20 @@ func (f *FakeManager) RejectOpsAsNonLeader(n int) {
 func NewFakeManager(t *testing.T, token string) *FakeManager {
 	t.Helper()
 	f := &FakeManager{Token: token, ContractVersion: "3", state: map[string]string{}, listed: map[string]int{}, deliveryTTLSeconds: 600, receiptAdapters: map[string]bool{"console": true},
-		workState: map[string]workLatest{}, retiredHits: map[string]int{}, threads: map[string]threadEntry{},
+		workState: map[string]workLatest{}, workHeld: map[string]*heldWork{}, workConvos: map[string]bool{}, workLeaseMs: defaultWorkLeaseMs, retiredHits: map[string]int{}, threads: map[string]threadEntry{},
 		convsByID: map[string]string{}, convInputs: map[string][]string{}, relayed: map[string][]string{},
 		cooldownBlocking: map[string]bool{}, cooldownDrops: map[string]int{}}
 	t.Cleanup(func() { f.Close() })
 	f.cond = sync.NewCond(&f.mu)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
-	// GET /work and POST /work/done carry no bearer requirement in the real
-	// contract (docs/contracts/runtime.md) — a runtime's Control.Poll/Report
-	// send no Authorization header at all — so these two, alone among every
-	// route below, are registered unauthenticated.
+	// GET /work and the three POST /work/* carry no bearer requirement in the
+	// real contract (docs/contracts/runtime.md) — the input-consumer sends no
+	// Authorization header at all — so these, alone among every route below,
+	// are registered unauthenticated.
 	mux.HandleFunc("GET /work", f.handleWork)
+	mux.HandleFunc("POST /work/renew", f.handleWorkRenew)
+	mux.HandleFunc("POST /work/failed", f.handleWorkFailed)
 	mux.HandleFunc("POST /work/done", f.handleWorkDone)
 	auth := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -458,16 +468,6 @@ func (f *FakeManager) QueueOp(op map[string]any) {
 	raw, _ := json.Marshal(op)
 	f.mu.Lock()
 	f.queue = append(f.queue, raw)
-	f.cond.Broadcast()
-	f.mu.Unlock()
-}
-
-// QueueWork queues one work unit, as raw JSON, to be served on the next
-// GET /work long-poll. Mirrors QueueOp.
-func (f *FakeManager) QueueWork(unit map[string]any) {
-	raw, _ := json.Marshal(unit)
-	f.mu.Lock()
-	f.workQueue = append(f.workQueue, raw)
 	f.cond.Broadcast()
 	f.mu.Unlock()
 }
@@ -717,53 +717,6 @@ func (f *FakeManager) handleDone(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(204)
 }
 
-// handleWork mirrors handleOps: a long-poll that dequeues one work unit, or
-// answers 204 once wait (clamped to 30s, same as the real contract) elapses
-// with nothing queued.
-func (f *FakeManager) handleWork(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	req := WorkRequest{Convo: q.Get("convo"), Pod: q.Get("pod")}
-	fmt.Sscanf(q.Get("wait"), "%d", &req.Wait)
-	f.mu.Lock()
-	f.workRequests = append(f.workRequests, req)
-	f.mu.Unlock()
-	if req.Convo == "" {
-		writeJSON(w, 400, map[string]string{"error": "missing convo"})
-		return
-	}
-	wait := req.Wait
-	if wait > 30 {
-		wait = 30
-	}
-	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(time.Until(deadline)):
-		}
-		f.mu.Lock()
-		f.cond.Broadcast()
-		f.mu.Unlock()
-		close(done)
-	}()
-	f.mu.Lock()
-	for len(f.workQueue) == 0 && time.Now().Before(deadline) && r.Context().Err() == nil {
-		f.cond.Wait()
-	}
-	if len(f.workQueue) == 0 {
-		f.mu.Unlock()
-		w.WriteHeader(204)
-		return
-	}
-	raw := f.workQueue[0]
-	f.workQueue = f.workQueue[1:]
-	f.mu.Unlock()
-	w.Header().Set(headerContentType, mimeJSON)
-	w.WriteHeader(200)
-	_, _ = w.Write(raw)
-}
-
 // handleWorkDone mirrors handleDone, recording the whole decoded body (so a
 // test can assert on exact field PRESENCE — API-5/API-7/API-9) and updating
 // the one derived, stateful fact this endpoint keeps about its own body: the
@@ -786,6 +739,7 @@ func (f *FakeManager) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 			st.Brief = v
 		}
 		f.workState[convo] = st
+		f.releaseClaimLocked(convo, runID)
 	}
 	f.mu.Unlock()
 	if reject != 0 {

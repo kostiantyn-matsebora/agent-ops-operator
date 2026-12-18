@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
@@ -166,5 +167,52 @@ func TestPendingKeysCollectsEveryDistinctKeyOffered(t *testing.T) {
 	}
 	if !got["conv-a"] || !got["conv-b"] || len(got) != 2 {
 		t.Fatalf("got %v, want exactly conv-a and conv-b", got)
+	}
+}
+
+func TestDeadWithANilBusAnswersNone(t *testing.T) {
+	dead, err := Dead(context.Background(), nil, "conv-1")
+	if err != nil || dead != nil {
+		t.Fatalf("Dead(nil bus) = %+v err=%v, want none", dead, err)
+	}
+}
+
+func TestDeadKeepsOnlyTheConversationsOwnDeadInputs(t *testing.T) {
+	backing := memory.New()
+	bus := backing.Bus()
+	ctx := context.Background()
+	for _, conv := range []string{"conv-1", "conv-2"} {
+		if _, err := Submit(ctx, bus, conv, "i-"+conv, state.InputItem{ID: "i-" + conv, Type: state.InputTask, Payload: "x"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for n := 0; n < 5; n++ { // conv-1's input dies of lapsed leases, conv-2's is untouched
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		_, err := bus.(commandbus.KeyClaimer).ClaimKey(cctx, Queue, "conv-1", "pod-a")
+		cancel()
+		if err != nil {
+			t.Fatalf("claim %d: %v", n+1, err)
+		}
+		backing.Advance(backing.LeaseDuration() + time.Second)
+	}
+	one, err := Dead(ctx, bus, "conv-1")
+	if err != nil || len(one) != 1 || one[0].Key != "conv-1" {
+		t.Fatalf("Dead(conv-1) = %+v err=%v, want its one dead input", one, err)
+	}
+	if two, err := Dead(ctx, bus, "conv-2"); err != nil || len(two) != 0 {
+		t.Fatalf("Dead(conv-2) = %+v err=%v, want none", two, err)
+	}
+}
+
+type deadLettersFailingBus struct{ commandbus.Bus }
+
+func (deadLettersFailingBus) DeadLetters(context.Context, commandbus.Queue) ([]commandbus.Task, error) {
+	return nil, errConvinputBoom
+}
+
+func TestDeadPropagatesADeadLettersFailure(t *testing.T) {
+	_, err := Dead(context.Background(), deadLettersFailingBus{memory.Open()}, "conv-1")
+	if !errors.Is(err, errConvinputBoom) {
+		t.Fatalf("Dead error = %v, want the bus failure wrapped", err)
 	}
 }

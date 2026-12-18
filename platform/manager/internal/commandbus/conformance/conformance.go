@@ -163,6 +163,7 @@ var declarationScenarios = []declarationScenario{
 	{name: "Peek works on any queue, not only a hand-over one", run: testPeekWorksOnAnyQueue},
 	{name: "ListKey sees every task behind an unsettled head", run: testListKeySeesEveryTaskBehindAnUnsettledHead},
 	{name: "ListKey excludes a succeeded task", run: testListKeyExcludesASucceededTask},
+	{name: "dead letters name the key and a lapsed lease", retryOnly: true, run: testDeadLettersNameTheKeyAndTheLapse},
 	{name: "ListKey ignores other keys", run: testListKeyIgnoresOtherKeys},
 	{name: "a release makes the task claimable at once", retryOnly: true, run: testReleaseMakesTheTaskClaimableAtOnce},
 	{name: "releasing the last attempt dead-letters", retryOnly: true, run: testReleaseOfTheLastAttemptGoesDead},

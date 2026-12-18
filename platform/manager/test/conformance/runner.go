@@ -176,6 +176,14 @@ func (p *Process) Exited() bool {
 	}
 }
 
+// ExitCode is the code the process ended with, or -1 while it still runs.
+func (p *Process) ExitCode() int {
+	if !p.Exited() {
+		return -1
+	}
+	return p.cmd.ProcessState.ExitCode()
+}
+
 // Output is what the process wrote so far.
 func (p *Process) Output() string { return p.out.String() }
 

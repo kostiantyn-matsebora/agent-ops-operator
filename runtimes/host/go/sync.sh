@@ -8,7 +8,7 @@
 set -euo pipefail
 
 src="$(cd "$(dirname "$0")" && pwd)"
-for dest in "$src/../../ollama/internal/runtimehost"; do
+for dest in "$src/../../ollama/internal/runtimehost" "$src/../../../test/stubruntime/internal/runtimehost"; do
   rm -rf "$dest"
   mkdir -p "$dest"
   for f in "$src"/*.go; do

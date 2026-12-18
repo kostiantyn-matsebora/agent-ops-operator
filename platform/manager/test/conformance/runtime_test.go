@@ -4,7 +4,6 @@ package conformance
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,7 +135,6 @@ func TestRuntimeOllamaConformance(t *testing.T) {
 	}
 	const convo = "rt-convo"
 
-	bin := build(t, "runtimes/ollama")
 	env := []string{
 		"CONTROL_URL=" + mgr.URL(),
 		"CONVO_ID=" + convo,
@@ -147,7 +145,8 @@ func TestRuntimeOllamaConformance(t *testing.T) {
 		"HOME=" + t.TempDir(), // the context mount -- overrides start()'s own default HOME, see runner.go.
 		"RUNTIME_IDLE_TTL_M=10",
 	}
-	p := start(t, "runtime-ollama", bin, env)
+	pod := startOllamaPod(t, env)
+	p := pod.Harness
 
 	runtimeOllamaAssertStartDirReachedTheProcess(t, p, startDir)
 	runtimeOllamaAssertAPI5AndAPI9(t, mgr, convo)
@@ -158,32 +157,39 @@ func TestRuntimeOllamaConformance(t *testing.T) {
 	runtimeOllamaAssertAPI1AndLC1(t, mgr, ollama, convo)
 	runtimeOllamaAssertAPI2PromptFile(t, mgr, workspace, convo)
 
-	if p.Exited() {
-		t.Fatalf("the runtime must still be alive and polling after every scenario:\n%s", p.Output())
+	if pod.Harness.Exited() || pod.Consumer.Exited() {
+		t.Fatalf("the pod must still be alive and polling after every scenario:\n%s", pod.Output())
 	}
-	assertRuntimeOllamaLongPolled(t, mgr)
+	assertRuntimeOllamaLongPolled(t, mgr, "test-pod")
 }
 
 // assertRuntimeOllamaLongPolled pins API-1's long-poll half: every GET /work
-// this runtime issued waited (runtimes/ollama/work.go's Control.Poll always
-// sends wait=25), and a 204 never shows up anywhere as an error in its own
-// output.
-func assertRuntimeOllamaLongPolled(t *testing.T, mgr *FakeManager) {
+// the pod's input-consumer issued waited (platform/input-consumer always sends
+// wait=25) and named its consumer (the contract's required identity, the pod
+// name), and a 204 never shows up anywhere as an error in its own output.
+func assertRuntimeOllamaLongPolled(t *testing.T, mgr *FakeManager, consumer string) {
 	t.Helper()
-	var fromRuntime []WorkRequest
+	assertConsumerLongPolled(t, mgr, consumer)
+}
+
+// assertConsumerLongPolled holds every GET /work but the suite's own probe to
+// the long-poll shape with the consumer identity the pod carries.
+func assertConsumerLongPolled(t *testing.T, mgr *FakeManager, consumer string) {
+	t.Helper()
+	var fromPod []WorkRequest
 	for _, r := range mgr.WorkRequests() {
 		// "probe" is this suite's OWN direct HTTP poll (LC-1's probe), never
-		// the runtime's — excluded, since it deliberately asks wait=0.
+		// the pod's — excluded, since it deliberately asks wait=0.
 		if r.Pod != "probe" {
-			fromRuntime = append(fromRuntime, r)
+			fromPod = append(fromPod, r)
 		}
 	}
-	if len(fromRuntime) == 0 {
-		t.Fatalf("the runtime never polled GET /work")
+	if len(fromPod) == 0 {
+		t.Fatalf("the pod never polled GET /work")
 	}
-	for _, r := range fromRuntime {
-		if r.Wait <= 0 {
-			t.Fatalf("every poll the runtime itself issues must long-poll (wait>0), got %+v", r)
+	for _, r := range fromPod {
+		if r.Wait <= 0 || r.Consumer != consumer {
+			t.Fatalf("every poll the pod itself issues must long-poll (wait>0) as consumer %q, got %+v", consumer, r)
 		}
 	}
 }
@@ -400,7 +406,7 @@ func runtimeOllamaAssertAPI1AndLC1(t *testing.T, mgr *FakeManager, ollama *FakeO
 	mgr.QueueWork(runtimeOllamaUnit("lc1-slow", convo, "slow now", map[string]any{"allowedTools": "", "toolsMode": "overwrite"}))
 	time.Sleep(500 * time.Millisecond) // let the unit be dispatched and the chat call begin
 
-	resp, err := http.Get(mgr.URL() + "/work?convo=" + convo + "&pod=probe&wait=0")
+	resp, err := httpGet(t, mgr.URL()+"/work?convo="+convo+"&pod=probe&consumer=probe&wait=0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,26 +449,35 @@ func runtimeOllamaAssertAPI2PromptFile(t *testing.T, mgr *FakeManager, workspace
 }
 
 // TestRuntimeOllamaIdleExit pins LC-2: no work for RUNTIME_IDLE_TTL_M
-// minutes ends the process with exit 0, no crash. A whole minute is the
-// finest grain the documented env var allows (it is read in MINUTES), so
-// this is set to "1" and simply waited out.
+// minutes ends the pod with exit 0, no crash. The input-consumer decides it:
+// it abandons its pending pull, shuts the harness down over the run API and
+// exits, so BOTH containers end 0. A whole minute is the finest grain the
+// documented env var allows (it is read in MINUTES), so this is set to "1" and
+// simply waited out.
 func TestRuntimeOllamaIdleExit(t *testing.T) {
 	mgr := NewFakeManager(t, "unused")
 	ollama := NewFakeOllama(t)
-	bin := build(t, "runtimes/ollama")
-	env := []string{
+	pod := startOllamaPod(t, []string{
 		"CONTROL_URL=" + mgr.URL(),
 		"CONVO_ID=idle-convo",
+		"POD_NAME=idle-pod",
 		"OLLAMA_URL=" + ollama.URL(),
 		"WORKSPACE=" + t.TempDir(),
 		"HOME=" + t.TempDir(),
 		"RUNTIME_IDLE_TTL_M=1",
-	}
-	p := start(t, "runtime-ollama-idle", bin, env)
-	waitFor(t, "the idle runtime to exit 0 after its TTL, with no work ever queued", 90*time.Second, func() bool {
-		return p.Exited()
 	})
-	if !strings.Contains(p.Output(), "idle TTL reached") {
-		t.Fatalf("the exit must be the documented idle-TTL lifecycle exit, not a crash: %s", p.Output())
+	assertIdlePodExitsZero(t, pod)
+}
+
+// assertIdlePodExitsZero waits out the idle TTL and checks the documented
+// lifecycle exit: the consumer shut the harness down and both exited 0.
+func assertIdlePodExitsZero(t *testing.T, pod *Pod) {
+	t.Helper()
+	waitFor(t, "the idle pod to exit after its TTL, with no work ever queued", 90*time.Second, pod.Exited)
+	if !strings.Contains(pod.Consumer.Output(), "shutting the harness down") {
+		t.Fatalf("the exit must be the documented idle lifecycle exit, not a crash:\n%s", pod.Output())
+	}
+	if pod.Consumer.ExitCode() != 0 || pod.Harness.ExitCode() != 0 {
+		t.Fatalf("both containers must exit 0 (consumer %d, harness %d):\n%s", pod.Consumer.ExitCode(), pod.Harness.ExitCode(), pod.Output())
 	}
 }

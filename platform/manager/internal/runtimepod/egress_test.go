@@ -43,11 +43,11 @@ func TestNoMediationBuildsTodaysPod(t *testing.T) {
 	if len(pod.Spec.InitContainers) != 0 {
 		t.Fatalf("no containers may be added without the stanza; got %d", len(pod.Spec.InitContainers))
 	}
-	if len(pod.Spec.Containers) != 1 || pod.Spec.Containers[0].Name != "worker" {
-		t.Fatal("the pod must hold the worker alone")
+	if len(pod.Spec.Containers) != 1 || pod.Spec.Containers[0].Name != "harness" {
+		t.Fatal("the pod must hold the harness alone")
 	}
 	if pod.Spec.Containers[0].SecurityContext != nil {
-		t.Fatal("the worker's security context must stay at the pod default when nothing asked for mediation")
+		t.Fatal("the harness's security context must stay at the pod default when nothing asked for mediation")
 	}
 	if got := envOf(&pod.Spec.Containers[0], "CONTROL_URL"); got != "http://manager:8080" {
 		t.Fatalf("CONTROL_URL = %q, want the manager directly", got)
@@ -89,7 +89,7 @@ func TestInterceptionPrivilegeIsConfinedToStartup(t *testing.T) {
 		t.Fatal("the installer needs NET_ADMIN to write the rules")
 	}
 
-	worker := container(pod, "worker")
+	worker := container(pod, "harness")
 	if worker.SecurityContext == nil || worker.SecurityContext.Capabilities == nil {
 		t.Fatal("the agent container must state its capabilities under mediation")
 	}
@@ -128,7 +128,7 @@ func TestRedirectIsInstalledBeforeAnythingRuns(t *testing.T) {
 func TestAgentCannotAssumeTheProxyIdentity(t *testing.T) {
 	pod := buildMediated(t, medCfg(), &agentopsv1alpha1.EgressMediation{}, nil)
 
-	worker := container(pod, "worker")
+	worker := container(pod, "harness")
 	sc := worker.SecurityContext
 	if sc == nil || sc.RunAsUser == nil || *sc.RunAsUser != runtimeUID {
 		t.Fatal("the agent must run as its own fixed uid")

@@ -495,15 +495,21 @@ func TestDefaultIdleTTLReachesThePod(t *testing.T) {
 		types.NamespacedName{Namespace: ns, Name: "agentops-conv-ttl-1"}, &pod); err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range pod.Spec.Containers[0].Env {
-		if e.Name == "RUNTIME_IDLE_TTL_M" {
+	for _, c := range pod.Spec.Containers {
+		if c.Name != "input-consumer" {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name != "RUNTIME_IDLE_TTL_M" {
+				continue
+			}
 			if e.Value != "1" {
 				t.Fatalf("default RUNTIME_IDLE_TTL_M = %q, want \"1\"", e.Value)
 			}
 			return
 		}
 	}
-	t.Fatal("RUNTIME_IDLE_TTL_M not set on the runtime pod")
+	t.Fatal("RUNTIME_IDLE_TTL_M not set on the runtime pod's input-consumer")
 }
 
 // findOp drains an adapter's queue until it sees the op it is looking for, so
