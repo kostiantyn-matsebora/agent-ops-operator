@@ -16,7 +16,7 @@ The manager's provisions SHALL include at least:
 | checkpoint ordering | the context is checkpointed before the host reports a run `completed`, so a recorded handle always names persisted context |
 | start-deadline reaping | a pod that never starts is reaped at a deadline, freeing its admission slot |
 | crash-loop reaping | a pod whose harness or `input-consumer` container keeps crashing is reaped once `CrashLoopBackOff` persists past a restart threshold, freeing its admission slot the same way |
-| populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the harness container |
+| populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the runtime container |
 | start directory and agent file | the directory the agent starts in, and the absolute path of the resolved agent file when one is declared |
 | environment | every variable in the environment table |
 

@@ -52,7 +52,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 - **Pending count and peek.** The console and the phase need the number and the text of the waiting inputs.
 - **Migration during a rolling update.** Old replicas still write inputs to the record while new ones read the queue.
 - **Direct consumption by the pod.** Rejected (design D8). The `input-consumer` speaks HTTP to the manager and holds no bus credential.
-- **Redelivery against the runtime's retry.** A redelivered input and a retried report must not run or record twice.
+- **Redelivery against the input-consumer's retry.** A redelivered input and a retried report must not run or record twice.
 - **Large payloads.** An input's body can be a blob (`PayloadRef`).
 
 ## Capabilities
