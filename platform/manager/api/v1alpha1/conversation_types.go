@@ -662,13 +662,19 @@ type RunStatus struct {
 	// answer — so a conversation records the questions as well as the answers
 	// and its whole timeline reads off status in order.
 	//
-	// The queue is a QUEUE: spec.inputs[] is pruned once dispatch has consumed
-	// an entry, which is what stops answered work running twice, and it took
-	// the only copy of what a person said with it. This is the copy that stays.
+	// A conversation's own queue is the command bus, not the record
+	// (conversation-inputs-on-convoy-queues): the in.conversation convoy
+	// queue entry this run claimed is gone once /work/done settles it, and
+	// it took the only copy of what a person said with it. This is the
+	// copy that stays. (spec.inputs[]/status.processedInputIds[], the
+	// predecessor this field was added to survive, worked the same way —
+	// pruned by the reconciler once dispatch consumed an entry — and are
+	// now retired, kept only transiently by LegacyInputSweeper during a
+	// rolling upgrade.)
 	//
 	// Written in the SAME status write that marks the inputs processed, and
-	// therefore strictly before the reconciler prunes them: a record written
-	// afterwards would be lost by a crash in between, permanently.
+	// therefore strictly before the queue entry is settled: a record
+	// written afterwards would be lost by a crash in between, permanently.
 	//
 	// Absent on runs written before this existed. A viewer renders what it has
 	// and invents nothing.
