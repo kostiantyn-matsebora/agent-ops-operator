@@ -91,10 +91,10 @@ function readJson(req) {
   });
 }
 
-function send(res, status, body, headers = {}, onDone) {
+function send(res, status, body, headers = {}) {
   const payload = JSON.stringify(body);
   res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload), ...headers });
-  res.end(payload, onDone);
+  res.end(payload);
 }
 
 /**
