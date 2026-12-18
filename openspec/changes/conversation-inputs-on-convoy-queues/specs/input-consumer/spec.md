@@ -35,10 +35,18 @@ The `input-consumer` SHALL give each run `RUN_TIMEOUT_MS`. Past it, or on a
 `running`, and call `POST /work/failed` with the reason. It SHALL NOT call
 `POST /work/failed` while the run may still be running.
 
+A dead harness container SHALL fail the claim with the reason
+`harness-exited`, counted against the same attempt ceiling as a timeout.
+
 #### Scenario: A timeout cancels before it fails
 - **WHEN** a run is still `running` at `RUN_TIMEOUT_MS`
 - **THEN** the consumer cancels it, sees it stop, and then reports `timeout`
 - **AND** the input is delivered again after a delay
+
+#### Scenario: A dead harness fails the claim
+- **WHEN** the harness container exits while the consumer holds a claim for it
+- **THEN** the consumer reports `harness-exited` and exits non-zero itself
+- **AND** the kubelet restarts the pod's containers, and the input is delivered again after a delay
 
 #### Scenario: Attempts are bounded
 - **WHEN** a run times out on every attempt
@@ -88,8 +96,13 @@ SHALL NOT be sent to the pod.
 
 `POST /work/failed` takes the conversation, the run id, the consumer and a
 reason. It SHALL fail the claim, with a delay the manager chooses, and clear the
-inflight run. The request SHALL carry no delay. It answers `409` for a claim
-that is lost.
+inflight run. The request SHALL carry no delay.
+
+| Status | Meaning |
+|---|---|
+| `200` | The claim is failed, and the attempt is recorded |
+| `404` | The conversation does not exist |
+| `409` | The claim is lost, or the run id or consumer is not the inflight run's. The body names the reason |
 
 `POST /work/done` gains the same `consumer` check. A report naming one that
 does not hold the claim answers `409` with the reason, same as `renew` and
