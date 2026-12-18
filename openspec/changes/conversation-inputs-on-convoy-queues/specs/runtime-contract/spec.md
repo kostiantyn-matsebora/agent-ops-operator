@@ -66,6 +66,11 @@ Every report field SHALL be stated: `convo`, `runId`, `status`, `exitCode`,
 `runtimeContextId`), `continuity`,
 `continuityReason`, `result`, `brief`, `turns[]` and `toolCalls[]`.
 
+`resumeSessionId` and `sessionId` name the same retired concept on two
+different messages, the work unit and the report. They differ because
+each was retired where it already lived, on its own wire name, not
+renamed to match the other.
+
 Every entry field of the telemetry lists SHALL be stated: `model`,
 `tokensIn`, `tokensOut`, `cacheReadTokens`, `cacheCreationTokens` and
 `stopReason` on a turn, and `tool`, `server`, `durationMs` and

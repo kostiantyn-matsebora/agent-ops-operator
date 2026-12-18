@@ -35,7 +35,7 @@ it "a change to the Node runtime-host library rebuilds every image that takes it
 out=$(run runtimes/host/node/index.js)
 for r in runtime-claude runtime-claude-cli runtime-copilot runtime-pi; do
   it "...names $r among the four Node runtimes"
-  assert_contains "$out" "$r"
+  assert_contains "$out" "\"component\":\"$r\""
 done
 it "...and not the Go runtime, which vendors its own copy"
 assert_not_contains "$out" "runtime-ollama"

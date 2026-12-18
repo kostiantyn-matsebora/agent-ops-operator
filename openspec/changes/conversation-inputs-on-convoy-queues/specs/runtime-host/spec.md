@@ -20,6 +20,9 @@ and carries the completion report once terminal. An unknown run id answers
 #### Scenario: The same run id reattaches
 - **WHEN** `POST /run` repeats a run id the host already holds
 - **THEN** it answers `202` with the same `Location` and starts no second run
+- **AND** a `unit` that differs from the one already running is ignored,
+  never compared and never refused — the held run keeps the unit it
+  started with
 
 #### Scenario: A second concurrent run is refused
 - **WHEN** a run is `running` and `POST /run` carries a different run id
