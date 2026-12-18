@@ -36,9 +36,16 @@ terminal. An unknown run id answers `404`.
 status SHALL then read `failed` with the reason `cancelled`. A cancel of a
 finished or unknown run SHALL change nothing.
 
-When the harness has not stopped on a cancel, the library SHALL answer the cancel and then exit the process, and the run SHALL read `failed` with the reason `cancelled`.
+The library SHALL answer the cancel, then give the harness one shared settle
+window to return on its own.
 
-The library SHALL NOT wait for a grace period of its own. The manager then sees the pod gone and releases the claim at once.
+When the harness has not stopped by the end of that window, the library
+SHALL exit the process. The run SHALL read `failed` with the reason
+`cancelled` either way.
+
+The settle window SHALL be the same bounded duration in every language
+implementation, never a per-harness or per-call value. The manager then
+sees the pod gone and releases the claim at once.
 
 #### Scenario: A cancel ends the run
 - **WHEN** a running run is cancelled

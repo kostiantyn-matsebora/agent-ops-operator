@@ -91,7 +91,10 @@ reason. It SHALL fail the claim, with a delay the manager chooses, and clear the
 inflight run. The request SHALL carry no delay. It answers `409` for a claim
 that is lost.
 
-`POST /work/done` is unchanged.
+`POST /work/done` gains the same `consumer` check. A report naming one that
+does not hold the claim answers `409` with the reason, same as `renew` and
+`failed`. A report with no `consumer` is checked against the run id alone,
+unchanged from before this change.
 
 #### Scenario: A renewal on another replica
 - **WHEN** the claim was made on replica A and the renewal lands on replica B

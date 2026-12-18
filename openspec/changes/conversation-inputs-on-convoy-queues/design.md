@@ -287,7 +287,7 @@ The library runs in the harness's own process and never restarts it between unit
 
 Tool vocabulary, permission posture and how context is kept stay in the harness and stay out of the contract.
 
-- **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel and the library then exits the process. The container dies, the manager sees the pod gone and releases the claim at once, and the next pod resumes from the durable context. No grace period, so no invented number.
+- **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel, gives the harness one shared settle window to return on its own, and exits the process if it has not. The container dies, the manager sees the pod gone and releases the claim at once, and the next pod resumes from the durable context. One number, shared by both languages, never invented per harness or per call.
 - **A harness that crashes mid-run:** the container dies and the same pod-gone path releases the claim.
 
 The manager gains endpoints for the `input-consumer`. `GET /work` requires a `consumer` and returns `leaseMs`. `POST /work/renew` takes the conversation, the run id and the consumer. `POST /work/failed` takes the same and a reason.

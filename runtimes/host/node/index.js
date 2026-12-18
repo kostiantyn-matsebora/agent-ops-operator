@@ -132,7 +132,7 @@ function createHost(opts) {
     const { ok, value, error } = outcome;
     if (ok && value !== null && typeof value === 'object' && !Array.isArray(value)) {
       run.state = STATE.completed;
-      run.report = trimReport({ runId: run.runId, ...value });
+      run.report = trimReport({ ...value, runId: run.runId });
       return;
     }
     run.state = STATE.failed;
