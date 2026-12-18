@@ -490,3 +490,139 @@ func TestAShutdownTheHarnessRefusesIsAnError(t *testing.T) {
 		})
 	}
 }
+
+// The harness container died: nothing listens on loopback. The claim is failed
+// at once with harness-exited, the process exits non-zero so the kubelet
+// restarts it, and the run is never polled for as if it were still going.
+func TestARefusedConnectionFailsTheClaimAsHarnessExitedAndEndsTheProcess(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000))}
+	r.hx.before = []RunStatus{running(0), gone()}
+	r.start()
+
+	err := r.result()
+	if !errors.Is(err, ErrHarnessExited) || !errors.Is(err, ErrHarnessGone) {
+		t.Fatalf("Run = %v, want ErrHarnessExited", err)
+	}
+	ev := r.rec.all()
+	assertOrder(t, ev, "start:run-1", "status:running", "renew", "status:gone", "failed:harness-exited")
+	assertAbsent(t, ev, "cancel")
+	assertAbsent(t, ev, "done")
+	assertAbsent(t, ev, "shutdown")
+	if got := r.rec.count("status:gone"); got != 1 {
+		t.Fatalf("a refused connection was read %d times, want it believed at once", got)
+	}
+}
+
+func TestARefusedConnectionAtStartFailsTheClaimAsHarnessExited(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000))}
+	r.hx.startErr = []error{ErrHarnessGone}
+	r.start()
+	if err := r.result(); !errors.Is(err, ErrHarnessExited) {
+		t.Fatalf("Run = %v, want ErrHarnessExited", err)
+	}
+	assertOrder(t, r.rec.all(), "start:run-1", "failed:harness-exited")
+}
+
+// cancelAndWait must not wait out its whole window on a process that is gone.
+func TestACancelAgainstAGoneHarnessReturnsAtOnceWithoutWaiting(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.c.set.RunTimeout = 5 * time.Second
+	r.c.set.CancelWait = time.Hour // a wait that would show in the virtual clock
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000))}
+	r.hx.before = []RunStatus{running(0)}
+	r.hx.after = []RunStatus{gone()}
+	r.start()
+
+	if err := r.result(); !errors.Is(err, ErrHarnessExited) {
+		t.Fatalf("Run = %v, want ErrHarnessExited", err)
+	}
+	if got := r.rec.count("status:gone"); got != 1 {
+		t.Fatalf("the cancel wait read the gone harness %d times, want once", got)
+	}
+	if after := r.clk.Now().Sub(time.Unix(1_700_000_000, 0)); after > time.Minute {
+		t.Fatalf("virtual time advanced %s: the cancel wait was not cut short", after)
+	}
+	assertOrder(t, r.rec.all(), "cancel:run-1", "status:gone", "failed:harness-exited")
+}
+
+// A status that merely times out stays "assume running", and its bound is the
+// run limit: the run is cancelled at RUN_TIMEOUT_MS and a harness that cannot
+// answer even then ends the process.
+func TestAStatusThatKeepsTimingOutIsBoundedByTheRunLimit(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.c.set.RunTimeout = 20 * time.Second
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000))}
+	r.hx.before = []RunStatus{unreachable()}
+	r.hx.after = []RunStatus{unreachable()}
+	r.start()
+
+	if err := r.result(); !errors.Is(err, ErrCancelIgnored) {
+		t.Fatalf("Run = %v, want ErrCancelIgnored", err)
+	}
+	assertAbsent(t, r.rec.all(), "failed")
+	if r.rec.count("status:unreachable") < 3 {
+		t.Fatalf("a timed-out read must be polled again: %v", r.rec.all())
+	}
+}
+
+// The scenario: the manager is unreachable for longer than a lease, every
+// renewal fails, and the run finishes meanwhile. The consumer does not hold a
+// claim any more, so it cancels the run, reports nothing, and claims again.
+func TestRenewalsFailingForAFullLeaseLoseTheClaimAndTheRunReportsNothing(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000)), give(unit("run-2", 9000))}
+	var down bool
+	r.mgr.renew = func(u Unit) (int, error) {
+		if u.RunID == "run-1" {
+			down = true
+		}
+		if down && u.RunID == "run-1" {
+			return 0, errors.New("manager unreachable")
+		}
+		return 9000, nil
+	}
+	r.hx.before = []RunStatus{running(0), running(0), running(0), running(0), completedWith(`{}`)}
+	r.hx.after = []RunStatus{failedRun("cancelled")}
+	r.start()
+
+	if err := r.idle(3); err != nil {
+		t.Fatal(err)
+	}
+	ev := r.rec.all()
+	assertOrder(t, ev, "start:run-1", "renew", "renew", "renew", "cancel:run-1", "claim", "start:run-2")
+	if i := slices.Index(ev, "done"); i < slices.Index(ev, "start:run-2") {
+		t.Fatalf("the abandoned run reported before the next one started: %v", ev)
+	}
+	if len(r.mgr.failed) != 0 {
+		t.Fatalf("a lost claim is not failed: %v", r.mgr.failed)
+	}
+}
+
+// Short of a full lease a failing renewal is still retried at the next poll.
+func TestRenewalsFailingForLessThanALeaseKeepTheRun(t *testing.T) {
+	t.Parallel()
+	r := newRig(t)
+	r.mgr.claims = []claimStep{give(unit("run-1", 9000))}
+	n := 0
+	r.mgr.renew = func(Unit) (int, error) {
+		n++
+		if n <= 2 { // two failures: 6s of the 9s lease
+			return 0, errors.New("manager unreachable")
+		}
+		return 9000, nil
+	}
+	r.hx.before = []RunStatus{running(0), running(0), running(0), completedWith(`{}`)}
+	r.start()
+	if err := r.idle(2); err != nil {
+		t.Fatal(err)
+	}
+	assertAbsent(t, r.rec.all(), "cancel")
+	assertOrder(t, r.rec.all(), "done")
+}

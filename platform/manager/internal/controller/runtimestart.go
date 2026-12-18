@@ -70,18 +70,63 @@ const (
 )
 
 // harnessEverRan reports whether the pod's harness container reached Running
-// at least once. A pod can fail (phase Failed, RestartPolicy: Never) before
-// the agent container is ever created — an init container failing first,
-// the workspace-sync clone among them — and that is a START failure, not a
-// harness crash, however the pod's overall phase reads.
+// at least once. A pod can fail (phase Failed) before the agent container is
+// ever created — an init container failing first, the workspace-sync clone
+// among them — and that is a START failure, not a harness crash, however the
+// pod's overall phase reads.
+//
+// A container the kubelet restarts in place (restartPolicy OnFailure) sits in
+// Waiting between attempts, so a prior termination counts as having run.
 func harnessEverRan(pod *corev1.Pod) bool {
-	for _, cs := range pod.Status.ContainerStatuses {
+	for i := range pod.Status.ContainerStatuses {
+		cs := &pod.Status.ContainerStatuses[i]
 		if cs.Name != runtimepod.HarnessContainer {
 			continue
 		}
-		return cs.State.Running != nil || cs.State.Terminated != nil
+		return cs.State.Running != nil || cs.State.Terminated != nil || cs.LastTerminationState.Terminated != nil
 	}
 	return false
+}
+
+// crashLoopRestarts is how many times the kubelet restarts a container of the
+// pod's own before the pod is given up on. One restart is the design (a killed
+// input-consumer reattaches, a harness restart is the recovery for a dead one);
+// a container still in back-off after this many is not recovering, and the pod
+// would otherwise sit Running with its slot held for good.
+const crashLoopRestarts = 3
+
+// reasonCrashLoopBackOff is the waiting reason the kubelet gives a container it
+// restarts with a growing delay.
+const reasonCrashLoopBackOff = "CrashLoopBackOff"
+
+// crashLoopingContainer reports a harness or input-consumer container that
+// keeps crashing. A restartPolicy of OnFailure keeps the pod in phase Running
+// through the whole loop, so the phase alone no longer says the pod is dead.
+func crashLoopingContainer(pod *corev1.Pod) (name, detail string, ok bool) {
+	for i := range pod.Status.ContainerStatuses {
+		cs := &pod.Status.ContainerStatuses[i]
+		if cs.Name != runtimepod.HarnessContainer && cs.Name != runtimepod.InputConsumerContainer {
+			continue
+		}
+		w := cs.State.Waiting
+		if w == nil || w.Reason != reasonCrashLoopBackOff || cs.RestartCount < crashLoopRestarts {
+			continue
+		}
+		return cs.Name, fmt.Sprintf("restarted %d times, now %s%s", cs.RestartCount, w.Reason, lastExit(cs)), true
+	}
+	return "", "", false
+}
+
+// lastExit renders how a container's previous attempt ended, for the evidence.
+func lastExit(cs *corev1.ContainerStatus) string {
+	t := cs.LastTerminationState.Terminated
+	if t == nil {
+		return ""
+	}
+	if t.Reason != "" {
+		return fmt.Sprintf(" (last exit %d, %s)", t.ExitCode, t.Reason)
+	}
+	return fmt.Sprintf(" (last exit %d)", t.ExitCode)
 }
 
 // startFailure is what a stuck pod says about itself.
@@ -238,28 +283,50 @@ func mediationSuffix(pod *corev1.Pod) string {
 		" has not started, so the agent reaches nothing until it does)"
 }
 
-// initContainerFailure reports a terminated-with-error init container — the
-// shape a workspace-sync clone failure or an egress-init failure takes
-// (design D9: the init container "exits non-zero with a message naming the
-// repository and the cause"). Checked ahead of PodReadyToStartContainers
-// because a terminated container's own message is more specific than
-// anything inferred from a pod-level condition, and because this is the
-// only check here that reads Terminated rather than Waiting: imageProblem
-// and the waiting-reason suffixes below are both about a container still
-// trying, not one that already gave up.
+// initContainerFailure reports an init container that has exited non-zero. Under
+// restartPolicy Never that failed the pod outright; under OnFailure the kubelet
+// restarts it in place, so the pod stays Pending in back-off and the failure is
+// read off the container's own statuses instead. A native sidecar (it carries
+// its own restart policy) is excluded: it is restarted by design and a crash of
+// one is the mediation-not-started case, which the start deadline reports.
+//
+// This is the shape a workspace-sync clone failure or an egress-init failure
+// takes (design D9: the init container "exits non-zero with a message naming
+// the repository and the cause"). classifyStuckPod checks it ahead of
+// PodReadyToStartContainers because a terminated container's own message is
+// more specific than anything inferred from a pod-level condition.
 func initContainerFailure(pod *corev1.Pod) (name, message string, ok bool) {
-	for _, cs := range pod.Status.InitContainerStatuses {
-		t := cs.State.Terminated
-		if t == nil || t.ExitCode == 0 {
+	restartable := map[string]bool{}
+	for i := range pod.Spec.InitContainers {
+		if pod.Spec.InitContainers[i].RestartPolicy != nil {
+			restartable[pod.Spec.InitContainers[i].Name] = true
+		}
+	}
+	for i := range pod.Status.InitContainerStatuses {
+		cs := &pod.Status.InitContainerStatuses[i]
+		if restartable[cs.Name] {
 			continue
 		}
-		msg := strings.TrimSpace(t.Message)
-		if msg == "" {
-			msg = strings.TrimSpace(t.Reason)
+		if t := lastAttempt(cs); t != nil && t.ExitCode != 0 {
+			msg := strings.TrimSpace(t.Message)
+			if msg == "" {
+				msg = strings.TrimSpace(t.Reason)
+			}
+			return cs.Name, msg, true
 		}
-		return cs.Name, msg, true
 	}
 	return "", "", false
+}
+
+// lastAttempt is how a container's latest attempt ended: a finished attempt
+// decides, and between attempts (waiting, or running again) the one before it
+// does. An init container that failed and then succeeded therefore reads as
+// the success it is.
+func lastAttempt(cs *corev1.ContainerStatus) *corev1.ContainerStateTerminated {
+	if cs.State.Terminated != nil {
+		return cs.State.Terminated
+	}
+	return cs.LastTerminationState.Terminated
 }
 
 // imageProblem reports an image-related waiting reason on any container.

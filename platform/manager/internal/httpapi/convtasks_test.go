@@ -189,4 +189,3 @@ func TestTaskResetContextOfAConversationWithNoHandleIsANoOp(t *testing.T) {
 		t.Fatal("nothing to clear means nothing to announce")
 	}
 }
-

@@ -126,8 +126,9 @@ func (m *httpManager) Renew(ctx context.Context, u Unit) (int, error) {
 	}
 }
 
-// Done delivers the harness's report, adding the two fields the manager keys
-// it by.
+// Done delivers the harness's report, adding the fields the manager keys it by.
+// The consumer is named so the manager can refuse a report for a claim this
+// consumer no longer holds (409, a definitive answer: it is not retried).
 func (m *httpManager) Done(ctx context.Context, u Unit, report json.RawMessage) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(report, &fields); err != nil || fields == nil {
@@ -135,6 +136,7 @@ func (m *httpManager) Done(ctx context.Context, u Unit, report json.RawMessage) 
 	}
 	fields["convo"] = mustMarshal(m.convo)
 	fields["runId"] = mustMarshal(u.RunID)
+	fields["consumer"] = mustMarshal(m.consumer)
 	return m.expectOK(ctx, pathWorkDone, fields)
 }
 

@@ -562,9 +562,14 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 		},
 		Spec: corev1.PodSpec{
 			ServiceAccountName: cfg.ServiceAccount,
-			RestartPolicy:      corev1.RestartPolicyNever,
-			NodeSelector:       cfg.NodeSelector,
-			InitContainers:     initContainers,
+			// OnFailure, never Never: a container that exits non-zero is
+			// restarted in place and one that exits 0 is final. That is what
+			// lets a killed input-consumer reattach to the run it holds
+			// (inputconsumer.go) — under Never it left a Running pod with a dead
+			// consumer for good. Exit 0 stays the idle shutdown's own signal.
+			RestartPolicy:  corev1.RestartPolicyOnFailure,
+			NodeSelector:   cfg.NodeSelector,
+			InitContainers: initContainers,
 			// A longer grace ONLY in sidecar mode: the final checkpoint runs on
 			// SIGTERM, and a grace period that expires mid-copy turns every
 			// clean shutdown into the lossy case.

@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -109,5 +111,88 @@ func TestInputConsumerEndpointsAgainstARealAPIServer(t *testing.T) {
 	stats, _ := srv.Bus.Stats(ctx, "in.conversation", commandbus.KindDefault)
 	if stats.Scheduled != 1 {
 		t.Fatalf("stats = %+v, want the failed input scheduled for redelivery", stats)
+	}
+}
+
+// TestALateReportAfterTheLeaseLapsedIsRefusedSoTheInputRunsOnce is the scenario
+// the system pack found: the manager link is down for longer than a lease, the
+// consumer's renewals fail, the claim lapses and the input is delivered again.
+// The first consumer then finishes its run and reports late. That report must
+// be refused (409) and recorded as nothing: the redelivered run is the one that
+// counts, so the input is run, and recorded, exactly once.
+func TestALateReportAfterTheLeaseLapsedIsRefusedSoTheInputRunsOnce(t *testing.T) {
+	ctx := context.Background()
+	mkProfile(t, "prof-late")
+	conv := &agentopsv1alpha1.Conversation{}
+	conv.Name, conv.Namespace = "late-1", ns
+	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "prof-late"}
+	if err := k8sClient.Create(ctx, conv); err != nil {
+		t.Fatal(err)
+	}
+	reconcile(t, "late-1")
+	id := convoID(t, "late-1")
+	backing := memory.New()
+	srv := apiServer()
+	srv.Bus, srv.Router.Bus = backing.Bus(), backing.Bus()
+	submitItem(t, srv, "late-1", agentopsv1alpha1.InputItem{ID: "i1", Type: agentopsv1alpha1.InputTask, Payload: "water the plants"})
+
+	claim := func(consumer string) string {
+		t.Helper()
+		rec := workReq(srv, "GET", "/work?convo="+id+"&pod="+consumer+"&consumer="+consumer+"&wait=0", nil)
+		if rec.Code != 200 {
+			t.Fatalf("claim by %s = %d %s", consumer, rec.Code, rec.Body)
+		}
+		var unit struct {
+			RunID string `json:"runId"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &unit)
+		return unit.RunID
+	}
+	report := func(runID, consumer string) *httptest.ResponseRecorder {
+		return workReq(srv, "POST", "/work/done", map[string]any{
+			"convo": id, "runId": runID, "consumer": consumer, "status": "succeeded", "result": "watered",
+		})
+	}
+	recorded := func() int {
+		runs, err := srv.Runs.List(ctx, state.Key("late-1"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(runs)
+	}
+
+	first := claim("pod-a")
+	// The link is down: no renewal arrives for more than a lease.
+	backing.Advance(backing.LeaseDuration() + time.Second)
+	// A run id is stamped to the second, so the redelivery lands in a later one.
+	time.Sleep(1100 * time.Millisecond)
+	second := claim("pod-b")
+	if second == first {
+		t.Fatal("the redelivered input must run under a new run id")
+	}
+
+	// The link is back and the first consumer reports what it finished.
+	if rec := report(first, "pod-a"); rec.Code != http.StatusConflict {
+		t.Fatalf("late report = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if n := recorded(); n != 0 {
+		t.Fatalf("the refused report was recorded: %d runs, want none", n)
+	}
+
+	if rec := report(second, "pod-b"); rec.Code != 200 {
+		t.Fatalf("report of the run that holds the claim = %d %s", rec.Code, rec.Body)
+	}
+	if rec := report(second, "pod-b"); rec.Code != 200 {
+		t.Fatalf("a repeated report = %d %s, want 200 so a retry after a lost answer succeeds", rec.Code, rec.Body)
+	}
+	if n := recorded(); n != 1 {
+		t.Fatalf("runs = %d, want the input run and recorded exactly once", n)
+	}
+	// And the first consumer is still refused once the second one is done.
+	if rec := report(first, "pod-a"); rec.Code != http.StatusConflict {
+		t.Fatalf("late report after the redelivered run finished = %d %s, want 409", rec.Code, rec.Body)
+	}
+	if n := recorded(); n != 1 {
+		t.Fatalf("runs = %d after the refused late report, want 1", n)
 	}
 }

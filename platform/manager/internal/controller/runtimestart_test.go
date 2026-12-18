@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -257,6 +258,15 @@ func TestWorkerEverRan(t *testing.T) {
 				Name: "harness", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
 			}},
 		}}, true},
+		// restartPolicy OnFailure: between attempts the container waits, and what
+		// shows it ran is the attempt before.
+		{"worker in back-off after a crash: it ran", &corev1.Pod{Status: corev1.PodStatus{
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "harness", RestartCount: 2,
+				State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+			}},
+		}}, true},
 		// A sidecar listed before the worker (egress-proxy, context-sync) must
 		// be skipped rather than mistaken for it — the loop keeps scanning
 		// past a non-matching name instead of answering on the first entry.
@@ -298,5 +308,103 @@ func TestRuntimeStartBackoff(t *testing.T) {
 	// unnoticed for an hour is its own outage.
 	if got := runtimeStartBackoff(50); got != runtimeStartBackoffMax {
 		t.Fatalf("many failures = %v, want the cap %v", got, runtimeStartBackoffMax)
+	}
+}
+
+func statusOf(name string, restarts int32, reason string, lastExit int32) corev1.ContainerStatus {
+	cs := corev1.ContainerStatus{Name: name, RestartCount: restarts}
+	if reason != "" {
+		cs.State.Waiting = &corev1.ContainerStateWaiting{Reason: reason}
+	} else {
+		cs.State.Running = &corev1.ContainerStateRunning{}
+	}
+	if restarts > 0 {
+		cs.LastTerminationState.Terminated = &corev1.ContainerStateTerminated{ExitCode: lastExit, Reason: "Error"}
+	}
+	return cs
+}
+
+// restartPolicy OnFailure keeps a pod whose container keeps crashing in phase
+// Running, so the crash loop has to be read off the container statuses.
+func TestCrashLoopingContainer(t *testing.T) {
+	cases := []struct {
+		name string
+		cs   []corev1.ContainerStatus
+		want string // the container, "" for none
+	}{
+		{"a harness in back-off past the threshold", []corev1.ContainerStatus{statusOf("harness", 3, "CrashLoopBackOff", 1)}, "harness"},
+		{"an input-consumer in back-off past the threshold", []corev1.ContainerStatus{
+			statusOf("harness", 0, "", 0), statusOf("input-consumer", 5, "CrashLoopBackOff", 1)}, "input-consumer"},
+		{"one restart is the design, a killed consumer reattaches", []corev1.ContainerStatus{statusOf("input-consumer", 1, "CrashLoopBackOff", 137)}, ""},
+		{"restarted often but running now", []corev1.ContainerStatus{statusOf("harness", 9, "", 1)}, ""},
+		{"a sidecar in back-off is the start deadline's case", []corev1.ContainerStatus{statusOf("egress-proxy", 9, "CrashLoopBackOff", 1)}, ""},
+		{"waiting for another reason", []corev1.ContainerStatus{statusOf("harness", 4, "ImagePullBackOff", 1)}, ""},
+		{"nothing reported yet", nil, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: tc.cs}}
+			name, detail, ok := crashLoopingContainer(pod)
+			if ok != (tc.want != "") || name != tc.want {
+				t.Fatalf("crashLoopingContainer = %q, %v, want %q", name, ok, tc.want)
+			}
+			if ok && !strings.Contains(detail, "CrashLoopBackOff") {
+				t.Fatalf("evidence %q does not name the kubelet's reason", detail)
+			}
+		})
+	}
+}
+
+func TestPodExitedIncludesACrashLoopingPodInPhaseRunning(t *testing.T) {
+	loop := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning,
+		ContainerStatuses: []corev1.ContainerStatus{statusOf("harness", 4, "CrashLoopBackOff", 1)}}}
+	healthy := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning,
+		ContainerStatuses: []corev1.ContainerStatus{statusOf("harness", 1, "", 1)}}}
+	if !podExited(context.Background(), loop) {
+		t.Fatal("a crash-looping pod must be treated as exited")
+	}
+	if podExited(context.Background(), healthy) {
+		t.Fatal("a pod whose harness restarted once and runs again is not over")
+	}
+	for _, ph := range []corev1.PodPhase{corev1.PodSucceeded, corev1.PodFailed} {
+		if !podExited(context.Background(), &corev1.Pod{Status: corev1.PodStatus{Phase: ph}}) {
+			t.Fatalf("%s must still read as exited", ph)
+		}
+	}
+}
+
+// An init container the kubelet restarts in place leaves the pod Pending in
+// back-off, where phase Failed used to be: it is still a start failure.
+func TestInitContainerFailureReadsARestartedInitContainer(t *testing.T) {
+	always := corev1.ContainerRestartPolicyAlways
+	failedOnce := corev1.ContainerStatus{Name: "workspace-sync", RestartCount: 1,
+		State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 128, Message: "clone failed"}}}
+	pod := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending,
+		InitContainerStatuses: []corev1.ContainerStatus{failedOnce}}}
+	name, msg, ok := initContainerFailure(pod)
+	if !ok || name != "workspace-sync" || msg != "clone failed" {
+		t.Fatalf("initContainerFailure = %q %q %v, want the clone's own message", name, msg, ok)
+	}
+	if !startFailedEarly(pod) {
+		t.Fatal("a pod in init back-off is a start failure")
+	}
+
+	recovered := failedOnce
+	recovered.State = corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}}
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{recovered}
+	if _, _, ok := initContainerFailure(pod); ok {
+		t.Fatal("an init container that failed once and then succeeded is not a failure")
+	}
+
+	sidecar := corev1.ContainerStatus{Name: "egress-proxy", RestartCount: 3,
+		State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}}}
+	pod = &corev1.Pod{
+		Spec:   corev1.PodSpec{InitContainers: []corev1.Container{{Name: "egress-proxy", RestartPolicy: &always}}},
+		Status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{sidecar}},
+	}
+	if _, _, ok := initContainerFailure(pod); ok {
+		t.Fatal("a native sidecar is restarted by design; its crash is the start deadline's case")
 	}
 }

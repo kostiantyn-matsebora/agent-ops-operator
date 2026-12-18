@@ -113,7 +113,7 @@ func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(memberPod, memberA, memberB, plain).Build()
 	s := &Server{
 		Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c,
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Namespaces:             namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		MaxActiveConversations: 5, MaxActiveMembers: 2, Version: "test",
 	}
 

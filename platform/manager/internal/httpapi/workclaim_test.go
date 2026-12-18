@@ -481,3 +481,100 @@ func TestTruncateDetailCutsOnACharacterBoundary(t *testing.T) {
 		t.Fatalf("len %d, valid UTF-8 %v", len(got), strings.ToValidUTF8(got, "") == got)
 	}
 }
+
+// ---- POST /work/done --------------------------------------------------------
+
+// doneBody is an input-consumer's report: the consumer is named.
+func (f *claimFixture) doneBody(runID, consumer string) string {
+	b, _ := json.Marshal(map[string]any{
+		"convo": testConvo, "runId": runID, "consumer": consumer, "status": "succeeded", "result": "ok",
+	})
+	return string(b)
+}
+
+func (f *claimFixture) done(runID, consumer string) *httptest.ResponseRecorder {
+	return call(f.s.handleWorkDone, http.MethodPost, "/work/done", f.doneBody(runID, consumer))
+}
+
+func (f *claimFixture) runCount(t *testing.T) int {
+	t.Helper()
+	runs, err := f.s.Runs.List(context.Background(), testConvo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(runs)
+}
+
+func TestDoneOfAHeldClaimSettlesItAndAnIdenticalRepeatStillAnswers200(t *testing.T) {
+	f := newClaimFixture(t)
+	run := f.ask(t, testConsumer)
+	if rec := f.done(run, testConsumer); rec.Code != 200 {
+		t.Fatalf("done of a held claim = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := f.done(run, testConsumer); rec.Code != 200 {
+		t.Fatalf("a repeated done = %d %s, want 200 so the consumer's retry succeeds", rec.Code, rec.Body)
+	}
+	if n := f.runCount(t); n != 1 {
+		t.Fatalf("runs = %d, want the run recorded once", n)
+	}
+}
+
+func TestDoneAfterTheLeaseLapsedIsRefusedAndRecordsNothing(t *testing.T) {
+	f := newClaimFixture(t)
+	run := f.ask(t, testConsumer)
+	f.backing.Advance(f.backing.LeaseDuration() + time.Second)
+
+	rec := f.done(run, testConsumer)
+	if rec.Code != http.StatusConflict || decodeBody(t, rec)["reason"] != reasonLeaseLost {
+		t.Fatalf("late done = %d %s, want 409 lease-lost", rec.Code, rec.Body)
+	}
+	if n := f.runCount(t); n != 0 {
+		t.Fatalf("a refused report recorded %d runs, want none", n)
+	}
+	if f.record(t).Inflight == nil {
+		t.Fatal("a refused report must leave the claim's record alone")
+	}
+}
+
+func TestDoneAfterTheInputWasRedeliveredToAnotherRunIsRefused(t *testing.T) {
+	f := newClaimFixture(t)
+	first := f.ask(t, testConsumer)
+	f.backing.Advance(f.backing.LeaseDuration() + time.Second)
+	// A run id is stamped to the second (dispatch.go), so the redelivery waits
+	// out the second the first one was dispatched in.
+	time.Sleep(1100 * time.Millisecond)
+	second := f.ask(t, "pod-b")
+	if first == second {
+		t.Fatal("the redelivered input must run under a new run id")
+	}
+
+	rec := f.done(first, testConsumer)
+	if rec.Code != http.StatusConflict || decodeBody(t, rec)["reason"] != reasonWrongRun {
+		t.Fatalf("done of the superseded run = %d %s, want 409 wrong-run", rec.Code, rec.Body)
+	}
+	if n := f.runCount(t); n != 0 {
+		t.Fatalf("a refused report recorded %d runs, want none", n)
+	}
+	if rec := f.done(second, "pod-b"); rec.Code != 200 {
+		t.Fatalf("done of the run that holds the claim = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+func TestDoneRefusesAnotherConsumerAndAConversationHoldingNothing(t *testing.T) {
+	f := newClaimFixture(t)
+	run := f.ask(t, testConsumer)
+	rec := f.done(run, "pod-b")
+	if rec.Code != http.StatusConflict || decodeBody(t, rec)["reason"] != reasonWrongConsumer {
+		t.Fatalf("done by another consumer = %d %s, want 409 wrong-consumer", rec.Code, rec.Body)
+	}
+	if _, err := state.Mutate(context.Background(), f.s.Conversations, testConvo, func(c *state.ConversationRecord) error {
+		c.Inflight = nil
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec = f.done(run, testConsumer)
+	if rec.Code != http.StatusConflict || decodeBody(t, rec)["reason"] != reasonLeaseLost {
+		t.Fatalf("done with no run held = %d %s, want 409 lease-lost", rec.Code, rec.Body)
+	}
+}

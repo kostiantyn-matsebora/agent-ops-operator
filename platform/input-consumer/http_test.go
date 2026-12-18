@@ -176,8 +176,10 @@ func TestDoneForwardsTheReportWithItsConversationAndRun(t *testing.T) {
 		s.Body["status"] != "succeeded" || s.Body["runtimeContextId"] != "ctx-1" {
 		t.Fatalf("done body %v", s.Body)
 	}
-	if _, has := s.Body["consumer"]; has {
-		t.Fatalf("POST /work/done is unchanged and takes no consumer: %v", s.Body)
+	// The consumer is named so the manager can refuse a report for a claim this
+	// consumer no longer holds.
+	if s.Body["consumer"] != "pod-1" {
+		t.Fatalf("done body %v, want the consumer that held the claim", s.Body)
 	}
 }
 
@@ -455,3 +457,25 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func runtimeGosched() { runtime.Gosched() }
+
+func TestHarnessThatRefusesTheConnectionIsGoneAndOneThatTimesOutIsNot(t *testing.T) {
+	t.Parallel()
+	dead := httptest.NewServer(http.NotFoundHandler())
+	addr := strings.TrimPrefix(dead.URL, "http://")
+	dead.Close() // nothing listens on the address any more: connection refused
+	h := newHTTPHarness(addr)
+	for name, call := range map[string]func() error{
+		"status": func() error { _, err := h.Status(context.Background(), "r1"); return err },
+		"cancel": func() error { return h.Cancel(context.Background(), "r1") },
+		"start":  func() error { _, err := h.Start(context.Background(), unit("r1", 9000)); return err },
+	} {
+		if err := call(); !errors.Is(err, ErrHarnessGone) {
+			t.Fatalf("%s on a closed port = %v, want ErrHarnessGone", name, err)
+		}
+	}
+
+	slow, _ := testHarness(t, reply(503, `busy`))
+	if _, err := slow.Status(context.Background(), "r1"); err == nil || errors.Is(err, ErrHarnessGone) {
+		t.Fatalf("a 503 = %v, want an ordinary error: the harness is alive", err)
+	}
+}

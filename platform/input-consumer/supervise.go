@@ -28,12 +28,20 @@ type outcome struct {
 	detail string
 }
 
+// ErrHarnessExited ends the process after the claim has been failed: the
+// harness container is gone, and only a restart of this one (the kubelet's
+// restartPolicy) lets the harness container's own restart be waited for again.
+var ErrHarnessExited = errors.New("harness exited")
+
 // activeRun is the claim being supervised and the pacing it implies.
 type activeRun struct {
 	unit       Unit
 	started    time.Time
 	leaseMs    int
 	retryAfter time.Duration
+	// renewedAt is the last moment the manager is known to have extended the
+	// claim (or handed it over). The manager's own deadline is no earlier.
+	renewedAt time.Time
 }
 
 // handle runs one claimed input to its report. Only an error that needs a
@@ -41,6 +49,16 @@ type activeRun struct {
 // goes on.
 func (c *Consumer) handle(ctx context.Context, u Unit) error {
 	out, err := c.supervise(ctx, u)
+	if errors.Is(err, ErrHarnessGone) {
+		// The run died with its process. Fail the claim so the input comes
+		// back after the bus's delay, then leave: a consumer that stays would
+		// claim the input again against a harness that is not there.
+		c.log.Printf("run %s: %v", u.RunID, err)
+		if reportErr := c.report(ctx, u, failed(ReasonHarnessExited, "the harness process is not running")); reportErr != nil {
+			return reportErr
+		}
+		return fmt.Errorf("%w: %w", ErrHarnessExited, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -52,13 +70,14 @@ func (c *Consumer) supervise(ctx context.Context, u Unit) (outcome, error) {
 	r := &activeRun{unit: u, leaseMs: u.LeaseMs}
 	retry, err := c.start(ctx, r)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, ErrCancelIgnored) {
+		if ctx.Err() != nil || errors.Is(err, ErrCancelIgnored) || errors.Is(err, ErrHarnessGone) {
 			return outcome{}, err
 		}
 		c.log.Printf("run %s did not start: %v", u.RunID, err)
 		return failed(ReasonStartFailed, sanitize(err.Error())), nil
 	}
 	r.started = c.clk.Now()
+	r.renewedAt = r.started
 	r.retryAfter = retry
 	return c.poll(ctx, r)
 }
@@ -84,22 +103,37 @@ func (c *Consumer) poll(ctx context.Context, r *activeRun) (outcome, error) {
 		if err := c.clk.Sleep(ctx, c.pollInterval(r)); err != nil {
 			return outcome{}, fmt.Errorf("stopping: %w", err)
 		}
-		st, err := c.hx.Status(ctx, r.unit.RunID)
-		if ctx.Err() != nil {
+		st, err := c.readRun(ctx, r)
+		switch {
+		case ctx.Err() != nil:
 			return outcome{}, fmt.Errorf("stopping: %w", ctx.Err())
-		}
-		if errors.Is(err, ErrRunUnknown) {
+		case errors.Is(err, ErrRunUnknown):
 			return failed(ReasonHarnessExited, "the harness lost the run"), nil
-		}
-		if err != nil {
-			c.log.Printf("run %s status unreadable, assuming it still runs: %v", r.unit.RunID, err)
-			st = RunStatus{State: StateRunning, RetryAfter: r.retryAfter}
+		case err != nil:
+			return outcome{}, err
 		}
 		out, finished, err := c.judge(ctx, r, st)
 		if finished || err != nil {
 			return out, err
 		}
 	}
+}
+
+// readRun reads the run's status. An unknown run and a harness that is gone
+// are returned as they are; any other failure to read (a timeout, a 5xx) may be
+// a harness busy with the work, so the run is assumed to go on. The assumption
+// is bounded by the run's own limit: past RUN_TIMEOUT_MS the run is cancelled,
+// and a harness that still cannot answer ends the process (ErrCancelIgnored).
+func (c *Consumer) readRun(ctx context.Context, r *activeRun) (RunStatus, error) {
+	st, err := c.hx.Status(ctx, r.unit.RunID)
+	switch {
+	case err == nil:
+		return st, nil
+	case ctx.Err() != nil, errors.Is(err, ErrRunUnknown), errors.Is(err, ErrHarnessGone):
+		return RunStatus{}, err
+	}
+	c.log.Printf("run %s status unreadable, assuming it still runs: %v", r.unit.RunID, err)
+	return RunStatus{State: StateRunning, RetryAfter: r.retryAfter}, nil
 }
 
 // pollInterval is the smaller of the harness's Retry-After and a third of the
@@ -144,13 +178,28 @@ func (c *Consumer) renewOrStop(ctx context.Context, r *activeRun, st RunStatus) 
 		c.log.Printf("claim on %s lost, cancelling the run: %v", r.unit.RunID, err)
 		out, err = c.abandon(ctx, r)
 		return out, true, err
+	case err != nil && c.lapsed(r):
+		// The manager could not be reached for a whole lease, so it has given
+		// the input to another claim by now. Whatever this run reports will be
+		// refused, and finishing it would run the input twice.
+		c.log.Printf("renewing %s failed for a full lease (%s), treating the claim as lost: %v",
+			r.unit.RunID, c.clk.Now().Sub(r.renewedAt), err)
+		out, err = c.abandon(ctx, r)
+		return out, true, err
 	case err != nil:
 		c.log.Printf("renewing %s failed, the next poll retries: %v", r.unit.RunID, err)
 	default:
 		r.leaseMs = leaseMs
+		r.renewedAt = c.clk.Now()
 	}
 	r.retryAfter = st.RetryAfter
 	return outcome{}, false, nil
+}
+
+// lapsed is true once a full lease has passed since the manager last extended
+// the claim.
+func (c *Consumer) lapsed(r *activeRun) bool {
+	return r.leaseMs > 0 && c.clk.Now().Sub(r.renewedAt) >= time.Duration(r.leaseMs)*time.Millisecond
 }
 
 // stop cancels the run and, once it has stopped, tells the manager why. A run
@@ -190,10 +239,11 @@ func reasonOf(st RunStatus) FailReason {
 // cancelAndWait cancels `target` and waits until it is no longer running,
 // holding the claim with renewals meanwhile. A run still running when the wait
 // ends is a harness that ignores cancel: ErrCancelIgnored, and the caller
-// reports nothing.
+// reports nothing. A refused connection is not waited out: the process is
+// gone, so the run is over, and ErrHarnessGone comes back at once.
 func (c *Consumer) cancelAndWait(ctx context.Context, r *activeRun, target string) (RunStatus, error) {
-	if err := c.hx.Cancel(ctx, target); err != nil {
-		c.log.Printf("cancel of %s did not go through: %v", target, err)
+	if err := c.requestCancel(ctx, target); err != nil {
+		return RunStatus{}, err
 	}
 	deadline := c.clk.Now().Add(c.set.CancelWait)
 	for {
@@ -201,6 +251,8 @@ func (c *Consumer) cancelAndWait(ctx context.Context, r *activeRun, target strin
 		switch {
 		case ctx.Err() != nil:
 			return RunStatus{}, fmt.Errorf("stopping: %w", ctx.Err())
+		case errors.Is(err, ErrHarnessGone):
+			return RunStatus{}, err
 		case errors.Is(err, ErrRunUnknown):
 			return RunStatus{State: StateFailed}, nil
 		case err == nil && st.State != StateRunning:
@@ -217,10 +269,27 @@ func (c *Consumer) cancelAndWait(ctx context.Context, r *activeRun, target strin
 	}
 }
 
+// requestCancel asks the harness to stop the run. A cancel that does not go
+// through is only logged (the wait that follows finds out whether the run
+// stopped); a harness that is gone is the one answer that ends the wait.
+func (c *Consumer) requestCancel(ctx context.Context, target string) error {
+	err := c.hx.Cancel(ctx, target)
+	if errors.Is(err, ErrHarnessGone) {
+		return err
+	}
+	if err != nil {
+		c.log.Printf("cancel of %s did not go through: %v", target, err)
+	}
+	return nil
+}
+
 // renewQuietly keeps a claim alive during a cancel wait. A refusal changes
 // nothing: the run is being stopped either way.
 func (c *Consumer) renewQuietly(ctx context.Context, r *activeRun) {
-	if _, err := c.mgr.Renew(ctx, r.unit); err != nil {
+	_, err := c.mgr.Renew(ctx, r.unit)
+	if err != nil {
 		c.log.Printf("renewing %s during cancel: %v", r.unit.RunID, err)
+		return
 	}
+	r.renewedAt = c.clk.Now()
 }

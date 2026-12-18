@@ -42,7 +42,7 @@ func (c *secretForbiddenClient) Get(ctx context.Context, key client.ObjectKey, o
 
 func (c *secretForbiddenClient) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
 	if _, ok := list.(*corev1.SecretList); ok {
-		c.t.Fatalf("unexpected Secret LIST — the manager must read no Secret "+
+		c.t.Fatalf("unexpected Secret LIST — the manager must read no Secret " +
 			"(split-conversation-namespace decision 5)")
 	}
 	return c.Client.List(ctx, list, opts...)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -33,6 +34,11 @@ var (
 	// ErrRunUnknown means the harness holds no such run: it restarted and lost
 	// the state, so the run is not running.
 	ErrRunUnknown = errors.New("harness does not know the run")
+	// ErrHarnessGone means nothing listens on the run API's loopback address:
+	// the connection was refused, so the harness process is not running. A
+	// timeout or a 5xx is not this — those are a harness that is slow or
+	// unwell, and may still be running the work.
+	ErrHarnessGone = errors.New("harness is not running")
 )
 
 // BusyError is the harness refusing a second run while one is running.
@@ -171,7 +177,11 @@ func (h *httpHarness) Shutdown(ctx context.Context) error {
 func (h *httpHarness) call(ctx context.Context, method, path string, body []byte) (response, error) {
 	ctx, cancel := context.WithTimeout(ctx, harnessWait)
 	defer cancel()
-	return doRequest(ctx, h.client, method, h.base+path, body)
+	resp, err := doRequest(ctx, h.client, method, h.base+path, body)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return resp, fmt.Errorf("%w: %w", ErrHarnessGone, err)
+	}
+	return resp, err
 }
 
 // retryAfter reads whole seconds; an absent or malformed header is no hint.

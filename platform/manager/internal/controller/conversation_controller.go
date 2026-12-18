@@ -368,43 +368,30 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	podErr := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod)
 	podExists := podErr == nil
 
-	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
-	// container exits non-zero — the workspace-sync clone among them
-	// (multi-repo-workspace design D9) — reaching phase Failed in seconds,
-	// long before any start deadline. Routed through the SAME classification
-	// and condition as an overdue pod rather than the silent "worker exited"
-	// branch below: the agent container never ran, so this is a START
-	// failure whose cause is the kubelet's own termination message, not an
-	// ordinary crash with nothing more to say.
-	if podExists && pod.Status.Phase == corev1.PodFailed && !harnessEverRan(&pod) {
+	// An init container that exits non-zero — the workspace-sync clone among
+	// them (multi-repo-workspace design D9) — used to fail the pod OUTRIGHT
+	// (restartPolicy Never), reaching phase Failed in seconds, long before any
+	// start deadline. Under OnFailure the kubelet restarts it in place, so the
+	// pod waits in Pending and the failure is read off the init container's own
+	// statuses instead (initContainerFailure); a pod that still reaches Failed
+	// (an eviction, say) before the harness ever ran is the same case. Routed
+	// through the SAME classification and condition as an overdue pod rather
+	// than the silent "worker exited" branch below: the agent container never
+	// ran, so this is a START failure whose cause is the kubelet's own
+	// termination message, not an ordinary crash with nothing more to say.
+	if podExists && !harnessEverRan(&pod) && startFailedEarly(&pod) {
 		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
 			return ctrl.Result{}, err
 		}
 		podExists = false
 	}
 
-	if podExists && (pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed) {
+	if podExists && podExited(ctx, &pod) {
 		// worker exited (idle TTL or crash) — delete; inflight (if any) re-dispatches
-		if err := r.Delete(ctx, &pod); err != nil && !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, err
+		if reapErr := r.reapExitedPod(ctx, &conv, &pod); reapErr != nil {
+			return ctrl.Result{}, reapErr
 		}
 		podExists = false
-		if conv.Inflight != nil || conv.RuntimePod != "" {
-			// The claim this run held is failed AT ONCE, with no delay, BEFORE
-			// it is cleared from the record (design conversation-inputs-on-
-			// convoy-queues, D6): the pod is gone, so nothing will ever settle
-			// or renew it, and leaving it merely held would strand the input
-			// for a whole lease before the bus redelivers it on its own.
-			if failErr := r.failVanishedRun(ctx, &conv); failErr != nil {
-				return ctrl.Result{}, failErr
-			}
-			if err := state.Patch(ctx, r.Conversations, &conv, func(c *state.ConversationRecord) {
-				c.Inflight = nil
-				c.RuntimePod = ""
-			}); err != nil {
-				return ctrl.Result{}, err
-			}
-		}
 	}
 
 	// A pod that never STARTED is reaped too, and for the same reason the
@@ -2200,4 +2187,54 @@ func degradedSuffix(degraded bool) string {
 		return " WITHOUT its context volume (repeated storage failures)"
 	}
 	return ""
+}
+
+// startFailedEarly reports a pod that failed before its harness ever ran: it
+// reached phase Failed, or an init container has exited non-zero and is being
+// restarted in place (restartPolicy OnFailure keeps such a pod Pending).
+func startFailedEarly(pod *corev1.Pod) bool {
+	if pod.Status.Phase == corev1.PodFailed {
+		return true
+	}
+	_, _, failed := initContainerFailure(pod)
+	return failed
+}
+
+// podExited reports a runtime pod that is over: it Succeeded or Failed, or one
+// of its containers is crash-looping. The last is what restartPolicy OnFailure
+// changed — a container that keeps failing leaves the pod in phase Running, so
+// the phase alone would keep a dead pod holding its slot for good.
+func podExited(ctx context.Context, pod *corev1.Pod) bool {
+	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+		return true
+	}
+	name, detail, looping := crashLoopingContainer(pod)
+	if looping {
+		log.FromContext(ctx).Info("runtime pod's container keeps crashing, reaping the pod",
+			"pod", pod.Name, "container", name, "evidence", detail)
+	}
+	return looping
+}
+
+// reapExitedPod deletes a runtime pod that is over and gives back the claim its
+// run held.
+func (r *ConversationReconciler) reapExitedPod(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) error {
+	if err := r.Delete(ctx, pod); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete exited runtime pod %s: %w", pod.Name, err)
+	}
+	if conv.Inflight == nil && conv.RuntimePod == "" {
+		return nil
+	}
+	// The claim this run held is failed AT ONCE, with no delay, BEFORE it is
+	// cleared from the record (design conversation-inputs-on-convoy-queues,
+	// D6): the pod is gone, so nothing will ever settle or renew it, and
+	// leaving it merely held would strand the input for a whole lease before
+	// the bus redelivers it on its own.
+	if err := r.failVanishedRun(ctx, conv); err != nil {
+		return err
+	}
+	return state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
+		c.Inflight = nil
+		c.RuntimePod = ""
+	})
 }

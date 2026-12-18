@@ -959,6 +959,10 @@ func (s *Server) defaultRuntimeName(ctx context.Context) string {
 type workDone struct {
 	// Convo is the Conversation this report is for.
 	Convo string `json:"convo"`
+	// Consumer is the input-consumer that held the run, the same identity it
+	// claimed and renewed under. Optional: a report without one is checked
+	// against the run id alone (a caller that is not an input-consumer).
+	Consumer string `json:"consumer,omitempty"`
 	// RunID is the unit's own id, round-tripped.
 	RunID string `json:"runId"`
 	// Status is "succeeded" or "failed". The manager treats any other
@@ -1048,6 +1052,22 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := state.Key(conv.Name)
+	// A report for a claim this caller no longer holds is refused BEFORE
+	// anything is recorded: the input was returned to the queue when the lease
+	// lapsed, and it runs again, so recording this report as well would run the
+	// input twice. A repeat of a report already recorded is the one exception:
+	// the consumer's retry of a done whose answer was lost must still read 200.
+	alreadyRecorded, err := s.runRecorded(ctx, key, d.RunID)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	if !alreadyRecorded {
+		if reason, message := unheldReport(&conv, &d); reason != "" {
+			refuseWorkClaim(w, reason, message)
+			return
+		}
+	}
 	now := time.Now().UTC()
 	// An unavailable context during an OUTAGE holds its work instead of losing
 	// it: the input stays pending so it can be dispatched once contexts are
@@ -1087,17 +1107,23 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		// Settle (or, held, fail with a delay so the bus redelivers once the
 		// context recovers) the claim by its own task uid and lease token
 		// (design D4/D9) — the only two things a report arriving on another
-		// replica needs. ErrLeaseLost is a benign duplicate: a retried report
-		// finds Inflight already cleared below and never reaches here again,
-		// but a RACING duplicate can reach this same claim before that clear
-		// lands, and the bus itself is what tells the two apart.
+		// replica needs. ErrLeaseLost on a run already recorded is a benign
+		// duplicate: a RACING duplicate can reach this same claim before the
+		// clear below lands, and the bus itself tells the two apart. On a run
+		// not yet recorded it is a claim that lapsed after the check above, and
+		// is refused the same way.
 		var settleErr error
 		if hold {
 			settleErr = s.holdClaimForRedelivery(ctx, inf)
 		} else {
 			settleErr = s.settleClaim(ctx, inf)
 		}
-		if settleErr != nil {
+		switch {
+		case settleErr == nil, alreadyRecorded && errors.Is(settleErr, commandbus.ErrLeaseLost):
+		case errors.Is(settleErr, commandbus.ErrLeaseLost):
+			refuseWorkClaim(w, reasonLeaseLost, "the claim on "+conv.Name+" lapsed or was taken")
+			return
+		default:
 			writeJSON(w, 500, map[string]string{"error": settleErr.Error()})
 			return
 		}
@@ -1277,16 +1303,47 @@ func turnsReachMax(c *state.ConversationRecord) bool {
 // report whose first attempt landed the run but not the inflight clear must not
 // record it twice.
 func (s *Server) recordRun(ctx context.Context, key state.Key, run state.Run) error {
-	runs, err := s.Runs.List(ctx, key)
-	if err != nil {
+	recorded, err := s.runRecorded(ctx, key, run.RunID)
+	if err != nil || recorded {
 		return err
 	}
+	return s.Runs.Append(ctx, key, run)
+}
+
+// runRecorded reports whether the history already holds the run.
+func (s *Server) runRecorded(ctx context.Context, key state.Key, runID string) (bool, error) {
+	runs, err := s.Runs.List(ctx, key)
+	if err != nil {
+		return false, err
+	}
 	for i := range runs {
-		if runs[i].RunID == run.RunID {
-			return nil
+		if runs[i].RunID == runID {
+			return true, nil
 		}
 	}
-	return s.Runs.Append(ctx, key, run)
+	return false, nil
+}
+
+// unheldReport judges a report not yet recorded against the claim the
+// conversation holds, returning the 409 reason and message when the caller is
+// not its holder, or "" when it is. Only a report naming its consumer is held
+// to the claim: it is an input-consumer's, whose input is redelivered once the
+// claim lapses. A report without one keeps the older, looser reading (a stray
+// run id is accepted and judged as no dispatched run).
+func unheldReport(conv *state.ConversationRecord, d *workDone) (reason, message string) {
+	if d.Consumer == "" {
+		return "", ""
+	}
+	inf := conv.Inflight
+	switch {
+	case inf == nil:
+		return reasonLeaseLost, conv.Name + " holds no run"
+	case inf.RunID != d.RunID:
+		return reasonWrongRun, "the run held on " + conv.Name + " is not " + d.RunID
+	case inf.Consumer != d.Consumer:
+		return reasonWrongConsumer, "the run held on " + conv.Name + " belongs to another consumer"
+	}
+	return "", ""
 }
 
 // applyReport records what a work report says about the context onto the
@@ -1421,8 +1478,7 @@ func (s *Server) settleClaim(ctx context.Context, inf *state.InflightRun) error 
 	if s.Bus == nil || inf == nil || inf.TaskUID == "" {
 		return nil
 	}
-	err := s.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken)
-	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+	if err := s.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken); err != nil {
 		return fmt.Errorf("settle claim %s: %w", inf.TaskUID, err)
 	}
 	return nil
@@ -1439,7 +1495,7 @@ func (s *Server) holdClaimForRedelivery(ctx context.Context, inf *state.Inflight
 	}
 	err := s.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable,
 		"context storage unreachable, holding for redelivery")
-	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
+	if err != nil {
 		return fmt.Errorf("hold claim %s: %w", inf.TaskUID, err)
 	}
 	return nil

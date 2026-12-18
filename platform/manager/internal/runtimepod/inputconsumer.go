@@ -34,10 +34,31 @@ const (
 //
 // A REGULAR container, deliberately. The pod ends only when every container
 // has exited, and the two sidecars (context-sync, egress-proxy) are native
-// sidecars the kubelet stops once the regular containers are done. So the pod
-// reaches Succeeded when the input-consumer has called the harness's
-// POST /shutdown (the harness process exits 0) and has itself exited 0, and
-// reaches Failed the moment either exits non-zero (restartPolicy is Never).
+// sidecars the kubelet stops once the regular containers are done.
+//
+// The pod's restartPolicy is OnFailure, and that is a decision the whole pod
+// shares: a container that exits non-zero is restarted in place by the kubelet
+// (with its own back-off), and one that exits 0 is final.
+//
+//   - A killed or crashed input-consumer comes back, asks GET /work with its
+//     identity and gets the unit it still holds, and reattaches to the run
+//     (specs/input-consumer, "A restarted input-consumer reattaches"). Under
+//     Never nothing restarted it, and the pod sat Running with a dead consumer
+//     for good.
+//   - A dead harness is the same: the consumer fails the claim with
+//     harness-exited and exits non-zero, the kubelet restarts it, and the
+//     harness container's own restart brings a fresh harness.
+//   - The idle exit is exit 0 on both sides (POST /shutdown ends the harness
+//     with 0, then the consumer returns 0), so the pod reaches Succeeded and
+//     nothing is restarted. A harness that ignores a cancel exits 1 on purpose
+//     and is restarted, which is what stops the run.
+//
+// What Never did for free is now the reconciler's job. A container that keeps
+// crashing leaves the pod in phase Running, so the pod's CrashLoopBackOff is
+// read off its container statuses (controller.crashLoopingContainer) and the
+// pod is reaped with its claim failed, and an init container that fails (the
+// workspace clone) is restarted in place instead of failing the pod, so that
+// too is read off the statuses (controller.failedInitContainer).
 //
 // It gets NO credential, no volume and none of the runtime's env: it holds
 // only the identity it needs to claim work and the loopback address of the

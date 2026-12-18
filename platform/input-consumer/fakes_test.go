@@ -321,9 +321,13 @@ func (h *fakeHarness) Status(_ context.Context, runID string) (RunStatus, error)
 	}
 	st := script[min(h.idx, len(script)-1)]
 	h.idx++
+	if st.Reason == goneMarker {
+		h.rec.add("status:gone")
+		return RunStatus{}, fmt.Errorf("%w: connection refused", ErrHarnessGone)
+	}
 	if st.State == "" {
 		h.rec.add("status:unreachable")
-		return RunStatus{}, errors.New("connection refused")
+		return RunStatus{}, errors.New("request timed out")
 	}
 	h.rec.add("status:%s", st.State)
 	return st, nil
@@ -412,4 +416,10 @@ func (r *rig) stop() error {
 	return r.result()
 }
 
+// unreachable is a status read that times out: the harness may be alive.
 func unreachable() RunStatus { return RunStatus{} }
+
+// goneMarker scripts a refused connection: the harness process is not running.
+const goneMarker = "<connection refused>"
+
+func gone() RunStatus { return RunStatus{Reason: goneMarker} }

@@ -119,15 +119,16 @@ func TestInputConsumerRunTimeoutPrecedence(t *testing.T) {
 	}
 }
 
-// Both long-running containers are REGULAR containers and the pod never
-// restarts one, so the pod ends exactly when the harness and the consumer have
-// both exited; the sidecars are native and end with them.
+// Both long-running containers are REGULAR containers and the pod restarts one
+// only when it exits non-zero (OnFailure): a killed consumer reattaches, and
+// the idle shutdown's exit 0 is final, so the pod ends exactly when the harness
+// and the consumer have both exited 0; the sidecars are native and end with them.
 func TestPodEndsWhenHarnessAndConsumerExit(t *testing.T) {
 	cfg := consumerCfg()
 	cfg.EgressProxyImage = "egress-proxy:1"
 	pod := buildResolved("c1", Resolved{Config: cfg, ContextSync: syncSpec(),
 		EgressMediation: &agentopsv1alpha1.EgressMediation{}})
-	if pod.Spec.RestartPolicy != corev1.RestartPolicyNever {
+	if pod.Spec.RestartPolicy != corev1.RestartPolicyOnFailure {
 		t.Fatalf("restartPolicy = %q", pod.Spec.RestartPolicy)
 	}
 	for _, c := range pod.Spec.Containers {

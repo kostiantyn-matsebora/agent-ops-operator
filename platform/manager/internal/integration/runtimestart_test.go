@@ -202,10 +202,12 @@ func TestRepeatedStartFailuresBackOff(t *testing.T) {
 }
 
 // failInitContainer gives a pod the status a kubelet writes when an
-// ordinary init container (RestartPolicy: Never, as every runtime pod
-// builds) exits non-zero: the whole pod phase moves to Failed in seconds,
-// long before any start deadline — an unreachable repository is exactly
-// this shape (multi-repo-workspace design D9).
+// ordinary init container exits non-zero under a pod that is NOT restarted
+// (phase Failed, in seconds, long before any start deadline — an unreachable
+// repository is exactly this shape, multi-repo-workspace design D9). Every
+// runtime pod is now restartPolicy OnFailure, where the same failure shows as
+// restartInitContainerInBackoff below; a pod that still reaches Failed (an
+// eviction, a deadline) is reaped the same way.
 func failInitContainer(t *testing.T, conv, container, message string) {
 	t.Helper()
 	var pod corev1.Pod
@@ -234,8 +236,7 @@ func failInitContainer(t *testing.T, conv, container, message string) {
 
 // TestUnreachableRepositoryFailsThePodAndSaysWhy is multi-repo-workspace
 // task 4.4's own test: an init container clone failure reaps the pod WITHOUT
-// waiting for any start deadline (phase Failed arrives in seconds under
-// RestartPolicy: Never), and the condition carries the kubelet's own
+// waiting for any start deadline (phase Failed arrives in seconds), and the condition carries the kubelet's own
 // termination message verbatim — never swallowed by the ordinary "worker
 // exited" deletion a ran-then-crashed agent takes instead.
 func TestUnreachableRepositoryFailsThePodAndSaysWhy(t *testing.T) {
@@ -346,5 +347,101 @@ func markPodImagePullFailure(t *testing.T, conv string) {
 	}}
 	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
 		t.Fatalf("patch pod status for %s: %v", conv, err)
+	}
+}
+
+// restartInitContainerInBackoff is the status a kubelet writes for an init
+// container it restarts in place (restartPolicy OnFailure): the pod stays
+// Pending, the container waits in CrashLoopBackOff, and the failed attempt is
+// only in its last termination state.
+func restartInitContainerInBackoff(t *testing.T, conv, container, message string) {
+	t.Helper()
+	pod := getRuntimePod(t, conv)
+	patch := client.MergeFrom(pod.DeepCopy())
+	pod.Status.Phase = corev1.PodPending
+	pod.Status.InitContainerStatuses = []corev1.ContainerStatus{{
+		Name: container, RestartCount: 1,
+		State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1, Message: message}},
+	}}
+	pod.Status.ContainerStatuses = nil
+	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
+		t.Fatalf("patch pod status for %s: %v", conv, err)
+	}
+}
+
+func getRuntimePod(t *testing.T, conv string) corev1.Pod {
+	t.Helper()
+	var pod corev1.Pod
+	key := types.NamespacedName{Namespace: ns, Name: "agentops-conv-" + conv}
+	if err := k8sClient.Get(context.Background(), key, &pod); err != nil {
+		t.Fatalf("get pod for %s: %v", conv, err)
+	}
+	return pod
+}
+
+// With restartPolicy OnFailure a failing clone no longer fails the pod: the
+// kubelet restarts the init container and the pod waits Pending. It is still a
+// start failure, reaped at once with the kubelet's own message, not after the
+// start deadline.
+func TestAnInitContainerRestartedInPlaceIsStillAStartFailure(t *testing.T) {
+	r := reconcilerWithCap(nil, 100)
+	r.RuntimeStartDeadline = time.Hour
+
+	mkProfile(t, "p-init-backoff")
+	mkChanConv(t, "init-backoff-1", "p-init-backoff")
+	reconcileWith(t, r, "init-backoff-1")
+	firstUID := getRuntimePod(t, "init-backoff-1").UID
+	restartInitContainerInBackoff(t, "init-backoff-1", "workspace-sync", `repository "infra": clone failed`)
+
+	reconcileWith(t, r, "init-backoff-1")
+	if pod, err := tryRuntimePod("init-backoff-1"); err == nil && pod.UID == firstUID {
+		t.Fatal("a pod whose init container is in back-off must be reaped without waiting for the deadline")
+	}
+	cond := conditionOf(t, "init-backoff-1", controller.ConditionRuntimeStarted)
+	if cond == nil || cond.Reason != controller.ReasonInitContainerFailed ||
+		!strings.Contains(cond.Message, `repository "infra": clone failed`) {
+		t.Fatalf("condition = %+v, want InitContainerFailed quoting the kubelet", cond)
+	}
+}
+
+func tryRuntimePod(conv string) (corev1.Pod, error) {
+	var pod corev1.Pod
+	err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "agentops-conv-" + conv}, &pod)
+	return pod, err
+}
+
+// A harness that keeps crashing leaves the pod in phase Running under
+// restartPolicy OnFailure. It is reaped as an exited pod (not a start failure:
+// the harness ran), so it cannot hold its slot for good.
+func TestAPodWhoseHarnessCrashLoopsInPhaseRunningIsReaped(t *testing.T) {
+	r := reconcilerWithCap(nil, 100)
+	r.RuntimeStartDeadline = time.Hour
+
+	mkProfile(t, "p-crashloop")
+	mkChanConv(t, "crashloop-1", "p-crashloop")
+	reconcileWith(t, r, "crashloop-1")
+	pod := getRuntimePod(t, "crashloop-1")
+	firstUID := pod.UID
+	patch := client.MergeFrom(pod.DeepCopy())
+	pod.Status.Phase = corev1.PodRunning
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{
+		{Name: "input-consumer", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+		{
+			Name: "harness", RestartCount: 4,
+			State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
+		},
+	}
+	if err := k8sClient.Status().Patch(context.Background(), &pod, patch); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileWith(t, r, "crashloop-1")
+	if after, err := tryRuntimePod("crashloop-1"); err == nil && after.UID == firstUID {
+		t.Fatal("a crash-looping pod must be deleted, not left holding its slot")
+	}
+	if cond := conditionOf(t, "crashloop-1", controller.ConditionRuntimeStarted); cond != nil {
+		t.Fatalf("a harness that ran and crashed is not a start failure: %+v", cond)
 	}
 }
