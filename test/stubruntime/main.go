@@ -182,7 +182,7 @@ func directive(text string) (string, string) {
 // isDirective reports whether word is part of the vocabulary: a directive that
 // reports, or one of the four that end the run without a report.
 func isDirective(word string) bool {
-	_, reports := scripts()[word]
+	_, reports := scriptTable[word]
 	return reports || endsWithoutReport(word)
 }
 
@@ -253,9 +253,9 @@ func perform(u unit) (runtimehost.Report, bool) {
 	if handle != "" && !contextExists(handle) && d != "storage-outage" {
 		return lostContext(handle), true
 	}
-	script, ok := scripts()[d]
+	script, ok := scriptTable[d]
 	if !ok { // echo of the whole task
-		script = scripts()["echo"]
+		script = scriptTable["echo"]
 	}
 	return script(call{u: u, rest: rest, handle: handle}), true
 }
@@ -290,44 +290,45 @@ func lostContext(handle string) runtimehost.Report {
 	})
 }
 
-// scripts maps every directive that reports to the report it gives.
-func scripts() map[string]func(call) runtimehost.Report {
-	return map[string]func(call) runtimehost.Report{
-		"echo": func(c call) runtimehost.Report { return c.kept(c.rest) },
-		"fail": func(c call) runtimehost.Report { return failedWith(c.kept("failed on request")) },
-		"stale-context": func(c call) runtimehost.Report {
-			return runtimehost.Report{
-				Status: "succeeded", Result: resultPrefix + "returned a handle that names nothing",
-				RuntimeContextID: "stub-stale-" + c.u.Convo, Continuity: continuity(c.handle),
-			}
-		},
-		"no-context": func(call) runtimehost.Report {
-			return runtimehost.Report{Status: "succeeded", Result: resultPrefix + "no handle reported", Continuity: "new"}
-		},
-		"storage-outage": func(call) runtimehost.Report {
-			return failedWith(runtimehost.Report{
-				Continuity: "unavailable", ContinuityReason: "context storage unreachable (stub storage-outage)",
-				Result: resultPrefix + "context storage unreachable",
-			})
-		},
-		"calls": func(c call) runtimehost.Report {
-			r := c.kept("made two model calls and one tool call")
-			r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
-			return r
-		},
-		"big-report": func(c call) runtimehost.Report {
-			r := c.kept(strings.Repeat("x", runtimehost.MaxResult*2))
-			r.Turns = make([]runtimehost.TurnReport, runtimehost.MaxTurns+50)
-			return r
-		},
-		"hold": func(c call) runtimehost.Report { return c.kept("held for " + holdFor(c.rest).String()) },
-		"wiring": func(c call) runtimehost.Report {
-			logScopedShellNarrowing(c.u.AllowedTools)
-			return c.kept(wiringReport(c.u))
-		},
-		"write": writeScript,
-		"read":  func(c call) runtimehost.Report { return c.kept(readWorkspaceFile(strings.TrimSpace(c.rest))) },
-	}
+// scriptTable maps every directive that reports to the report it gives,
+// built once rather than on every lookup.
+//
+//nolint:gochecknoglobals // immutable lookup table, read-only after init, same pattern as scriptedCalls above
+var scriptTable = map[string]func(call) runtimehost.Report{
+	"echo": func(c call) runtimehost.Report { return c.kept(c.rest) },
+	"fail": func(c call) runtimehost.Report { return failedWith(c.kept("failed on request")) },
+	"stale-context": func(c call) runtimehost.Report {
+		return runtimehost.Report{
+			Status: "succeeded", Result: resultPrefix + "returned a handle that names nothing",
+			RuntimeContextID: "stub-stale-" + c.u.Convo, Continuity: continuity(c.handle),
+		}
+	},
+	"no-context": func(call) runtimehost.Report {
+		return runtimehost.Report{Status: "succeeded", Result: resultPrefix + "no handle reported", Continuity: "new"}
+	},
+	"storage-outage": func(call) runtimehost.Report {
+		return failedWith(runtimehost.Report{
+			Continuity: "unavailable", ContinuityReason: "context storage unreachable (stub storage-outage)",
+			Result: resultPrefix + "context storage unreachable",
+		})
+	},
+	"calls": func(c call) runtimehost.Report {
+		r := c.kept("made two model calls and one tool call")
+		r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
+		return r
+	},
+	"big-report": func(c call) runtimehost.Report {
+		r := c.kept(strings.Repeat("x", runtimehost.MaxResult*2))
+		r.Turns = make([]runtimehost.TurnReport, runtimehost.MaxTurns+50)
+		return r
+	},
+	"hold": func(c call) runtimehost.Report { return c.kept("held for " + holdFor(c.rest).String()) },
+	"wiring": func(c call) runtimehost.Report {
+		logScopedShellNarrowing(c.u.AllowedTools)
+		return c.kept(wiringReport(c.u))
+	},
+	"write": writeScript,
+	"read":  func(c call) runtimehost.Report { return c.kept(readWorkspaceFile(strings.TrimSpace(c.rest))) },
 }
 
 func writeScript(c call) runtimehost.Report {

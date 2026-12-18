@@ -255,7 +255,7 @@
     {
       "id": "worker",
       "pattern": "(?<![\\w])workers?(?![\\w])",
-      "says": "it is an agent runtime, not a worker",
+      "says": "the container is the harness, the CRD is AgentRuntime, not a worker",
       "allow": [
         "NeedsWorker",
         "needs no worker",

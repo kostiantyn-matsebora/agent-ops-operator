@@ -166,6 +166,9 @@ func TestIgnoreCancelDoesNotStopOnACancel(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	unit := unitJSON(t, "ignore-cancel")
+	// Never joined: ignore-cancel's own contract (above) means Execute cannot
+	// return here, and nothing in Go can force it to. It blocks harmlessly
+	// until the test binary exits, the same as the real harness would.
 	go func() { _, err := h.Execute(ctx, unit); done <- err }()
 	cancel()
 	select {
