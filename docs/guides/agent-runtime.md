@@ -15,10 +15,14 @@ next:
 ---
 
 An **agent runtime** is what executes an agent: a container image plus an
-`AgentRuntime` resource describing it. The image implements a small HTTP
-contract — poll for work, execute it, report the outcome, exit when idle.
+`AgentRuntime` resource describing it. The image serves a small loopback
+HTTP contract, the run API — ready, execute, report, cancel, shut down.
 
-![The manager hands a work unit to your runtime inside the conversation's pod, which runs the agent and reports the result back.]({{ '/assets/img/guides/agent-runtime-light.svg' | relative_url }}){: .ao-diagram}
+The pod's `input-consumer` sidecar drives that contract. Polling the
+manager, timing a run out and reporting its outcome are the sidecar's
+job, never the runtime's.
+
+![The manager hands a work unit to your pod's input-consumer, which starts a run on your runtime over the run API and reports the result back.]({{ '/assets/img/guides/agent-runtime-light.svg' | relative_url }}){: .ao-diagram}
 
 ## Before you start
 
@@ -29,22 +33,31 @@ Write a runtime when the backend differs or you need behaviour `runtimes/claude`
 
 ## The overall shape
 
-1. **A container image** implementing the work contract — poll, execute, report, exit.
+1. **A container image** serving the run API — ready, execute, report, cancel, shut down.
 2. **An `AgentRuntime` resource** declaring the image, its ServiceAccount, and what continuity it promises.
 3. **A `Pipeline` naming it** through `runtimeRef`.
 
-## 1. Poll for work
+## 1. Serve the run API
 
-```sh
-curl "$CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25"
-```
+Your runtime answers five endpoints on loopback (`RUN_API_ADDR`, default
+`127.0.0.1:8090`). The `input-consumer` sidecar calls them — your runtime
+calls the manager for nothing.
 
-```powershell
-curl "$env:CONTROL_URL/work?convo=$env:CONVO_ID&pod=$env:POD_NAME&wait=25"
-```
+| Endpoint | Your runtime answers |
+|---|---|
+| `GET /ready` | `200` once it can take a run |
+| `POST /run` with `{"runId", "unit"}` | `202`, the run starts |
+| `GET /run/{id}` | `200` with `{"state", "report", ...}` — `running`, then `completed` or `failed` |
+| `POST /run/{id}/cancel` | `202`, the run stops |
+| `POST /shutdown` | `202`, then your process exits `0` |
 
-- `204`: nothing queued
-- `200`: returns a unit (see [`GET /work`]({{ '/contracts/runtime/' | relative_url }}#get-work))
+`runtimes/host/node` and `runtimes/host/go` implement all five once per
+language. You supply only `execute(unit, signal)` — see
+[the run API]({{ '/contracts/runtime/' | relative_url }}#run-api) for the
+exact shapes and requirements RUN-1 to RUN-6.
+
+{: .ao-callout}
+> **Your runtime must not poll, renew a claim, time a run out, or exit on idle.** The input-consumer does all of that.
 
 ## 2. Read the workspace
 
@@ -77,29 +90,27 @@ Set-Location ($env:START_DIR ?? $env:WORKSPACE)
 | `merge` | union, definition's entries keep position |
 | `overwrite` | `allowedTools` alone |
 
-## 4. Run the unit and report the outcome
+## 4. Answer `GET /run/{id}` with the outcome
 
-```sh
-curl -X POST "$CONTROL_URL/work/done" -d '{
-  "convo": "task-kvb55", "runId": "r-7", "status": "succeeded",
-  "result": "the answer, as markdown",
+Run the unit `POST /run` delivered. While it runs, `GET /run/{id}` answers
+`{"state": "running"}`. Once it ends, answer with the terminal state and
+the report:
+
+```json
+{"state": "completed", "report": {
+  "status": "succeeded", "result": "the answer, as markdown",
   "runtimeContextId": "abc123", "continuity": "continued"
-}'
+}}
 ```
 
-```powershell
-curl -X POST "$env:CONTROL_URL/work/done" -d '{
-  "convo": "task-kvb55", "runId": "r-7", "status": "succeeded",
-  "result": "the answer, as markdown",
-  "runtimeContextId": "abc123", "continuity": "continued"
-}'
-```
-
-- `status`: `succeeded`/`failed`
-- `result`: the deliverable
-- `runtimeContextId`: your handle for context continuation
-- `continuity`: `continued`/`new`/`unavailable`
-- Trim `turns[]`/`toolCalls[]` to [bounds]({{ '/contracts/runtime/' | relative_url }}#bounds) (≤200 entries, ≤200 bytes per string)
+- `report` carries the same fields the input-consumer posts to
+  `POST /work/done`, minus `convo` and `consumer` — see
+  [the completion report]({{ '/contracts/runtime/' | relative_url }}#completion-report).
+- `status`: `succeeded`/`failed`. `continuity`: `continued`/`new`/`unavailable`.
+- A `failed` state names a `reason` — `cancelled` or `harness-error` with a `detail`.
+- `runtimes/host/node`/`runtimes/host/go` trim `turns[]`/`toolCalls[]` to
+  [bounds]({{ '/contracts/runtime/' | relative_url }}#bounds) for you (≤200
+  entries, ≤200 bytes per string) — you never post this report yourself.
 
 ## 5. Exit when idle
 
@@ -140,10 +151,10 @@ A typo in `runtimeRef` turns `Ready=False`. Existing conversations keep their ru
 
 ## Verify
 
-- Poll returns `204` when idle, `200` with a work unit
+- `GET /ready` answers `200` before the input-consumer's first `POST /run`
 - Composed allowlist appears in logs before model execution
-- `POST /work/done` returns `200`
-- Posting 201 `turns[]` entries returns `400`
+- `GET /run/{id}` moves from `running` to `completed` (or `failed`) with a report
+- `POST /run/{id}/cancel` stops the run within the settle window
 - Pipeline shows `Ready=True`
 - Conversation logs show the unit, allowlist, and answer
 

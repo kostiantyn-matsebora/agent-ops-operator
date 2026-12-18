@@ -157,16 +157,16 @@ DIAGRAMS: dict[str, dict] = {
         "back": ["POST /channel/inbound", "people type"],
     },
     "agent-runtime": {
-        "alt": "The manager hands a work unit to your runtime inside the "
-               "conversation's pod, which runs the agent and reports the result "
-               "back.",
+        "alt": "The manager hands a work unit to your pod's input-consumer, "
+               "which starts a run on your runtime over the run API and "
+               "reports the result back.",
         "cols": [
             [("the manager", "one unit at a time", "plain")],
-            [("your runtime", "in the conversation pod", "yours")],
-            [("the agent", "with its own allowlist", "subject")],
+            [("input-consumer", "drives the run API", "plain")],
+            [("your runtime", "runs the agent", "yours")],
         ],
-        "arrows": ["GET /work", "runs"],
-        "back": ["POST /work/done", "the answer"],
+        "arrows": ["GET /work", "POST /run"],
+        "back": ["POST /work/done", "the report"],
     },
     "coordinate-agents": {
         # `named` gives the SVG itself an accessible name (title + aria-label).

@@ -878,9 +878,13 @@ This pattern applies to whatever resident lands here next.
 | `GET /healthz` | liveness |
 | `:9090/metrics` | controller-runtime metrics + the `agentops_*` set above |
 
-`GET /work` requires `consumer` and returns `leaseMs`. A repeat ask by the
-holder returns the same unit. `renew`, `done` and `failed` answer `409` for a
-claim the caller does not hold, the body naming the reason.
+`GET /work` requires `consumer`, answering `400` when it is missing — the
+name is how a pre-6.0.0 runtime learns it is refused. On success it returns
+`leaseMs`.
+
+A repeat ask by the holder returns the same unit. `renew`, `done` and
+`failed` answer `409` for a claim the caller does not hold, the body
+naming the reason.
 
 `done` alone accepts a report with no `consumer`, checked against the run id
 instead — the one caller still exempt is a pod whose claim on `/work`
