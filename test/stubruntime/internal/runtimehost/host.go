@@ -244,27 +244,49 @@ const (
 	admitNotReady
 )
 
-// admit decides a POST /run under one lock. For admitReattach and admitBusy
-// the run returned is the one held. The harness is asked for readiness only
-// when a new run would otherwise be admitted — a reattach or a busy answer
-// never depends on it. A started run's own ctx is execute's argument.
+// admitted reads h.cur under the lock the caller already holds, returning a
+// reattach or busy verdict when one applies without starting anything.
+func (h *Host) admitted(id string) (*run, admitVerdict, bool) {
+	cur := h.cur
+	if cur == nil {
+		return nil, 0, false
+	}
+	if cur.id == id {
+		return cur, admitReattach, true
+	}
+	if !isFinished(cur.done) {
+		return cur, admitBusy, true
+	}
+	return nil, 0, false
+}
+
+// admit decides a POST /run. For admitReattach and admitBusy the run
+// returned is the one held. The harness is asked for readiness only when a
+// new run would otherwise be admitted — a reattach or a busy answer never
+// depends on it, and h.mu is released for that call so a status read or a
+// cancel of an unrelated run is never blocked behind it. A started run's own
+// ctx is execute's argument.
 func (h *Host) admit(ctx context.Context, id string) (*run, admitVerdict, error) {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	if cur := h.cur; cur != nil {
-		if cur.id == id {
-			return cur, admitReattach, nil
-		}
-		if !isFinished(cur.done) {
-			return cur, admitBusy, nil
-		}
+	r, v, ok := h.admitted(id)
+	h.mu.Unlock()
+	if ok {
+		return r, v, nil
 	}
+
 	if err := h.harness.Ready(ctx); err != nil {
 		return nil, admitNotReady, err
 	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	// Re-check: another admit may have started or reattached while Ready ran.
+	if r, v, ok = h.admitted(id); ok {
+		return r, v, nil
+	}
 	// context.Background: the run outlives the request that started it.
 	runCtx, cancel := context.WithCancel(context.Background())
-	r := &run{id: id, ctx: runCtx, cancel: cancel, done: make(chan struct{}), state: StateRunning}
+	r = &run{id: id, ctx: runCtx, cancel: cancel, done: make(chan struct{}), state: StateRunning}
 	h.cur = r
 	return r, admitStart, nil
 }
@@ -350,20 +372,38 @@ func (h *Host) handleReady(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Host) handleShutdown(w http.ResponseWriter, _ *http.Request) {
-	h.cancelCurrent()
+	cur := h.cancelCurrent()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "shutting down"})
 	flush(w)
+	// Off the handler, as handleCancel's own exit is: the answer is already
+	// complete once flushed, but a run this just cancelled may still be
+	// unwinding, and exiting under it would cut that off rather than the
+	// answer.
+	go h.exitAfterSettle(cur)
+}
+
+// exitAfterSettle ends the process once r, already cancelled by the caller,
+// has had cancelSettle to return, or at once when r is nil. Unlike
+// exitUnlessStopped, it always exits: a shutdown is not an error either way.
+func (h *Host) exitAfterSettle(r *run) {
+	if r != nil {
+		select {
+		case <-r.done:
+		case <-time.After(h.cancelSettle):
+		}
+	}
 	h.exit(0)
 }
 
-// cancelCurrent cancels whatever is executing.
-func (h *Host) cancelCurrent() {
+// cancelCurrent cancels whatever is executing and returns it, or nil.
+func (h *Host) cancelCurrent() *run {
 	h.mu.Lock()
 	cur := h.cur
 	h.mu.Unlock()
 	if cur != nil {
 		cur.cancel()
 	}
+	return cur
 }
 
 func (h *Host) lookup(id string) *run {

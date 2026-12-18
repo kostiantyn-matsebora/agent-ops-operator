@@ -370,6 +370,47 @@ func TestShutdownStopsTheRunAndExitsZero(t *testing.T) {
 	}
 }
 
+func TestShutdownWithNoActiveRunExitsZeroAtOnce(t *testing.T) {
+	f := newFake()
+	rec := newExitRecorder()
+	_, srv := newTestHost(t, f, WithExit(rec.exit))
+
+	if resp, _ := call(t, srv, http.MethodPost, "/shutdown", ""); resp.StatusCode != http.StatusOK {
+		t.Fatalf("got %d", resp.StatusCode)
+	}
+	select {
+	case code := <-rec.codes:
+		if code != 0 {
+			t.Fatalf("exit(%d)", code)
+		}
+	case <-time.After(waitFor):
+		t.Fatal("the process did not exit")
+	}
+}
+
+func TestShutdownWaitsForAnUnresponsiveRunThenExitsZero(t *testing.T) {
+	f := newFake()
+	f.honourCancel = false
+	rec := newExitRecorder()
+	_, srv := newTestHost(t, f, WithExit(rec.exit))
+	call(t, srv, http.MethodPost, "/run", startBody("r1"))
+	awaitStarted(t, f)
+
+	resp, _ := call(t, srv, http.MethodPost, "/shutdown", "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("the shutdown is answered before the exit: %d", resp.StatusCode)
+	}
+	select {
+	case code := <-rec.codes:
+		if code != 0 {
+			t.Fatalf("a shutdown exits zero even when the run never settles, got exit(%d)", code)
+		}
+	case <-time.After(waitFor):
+		t.Fatal("the process did not exit once the run's cancelSettle elapsed")
+	}
+	f.release <- struct{}{}
+}
+
 func TestRequestsTheAPIRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name, method, path, body string

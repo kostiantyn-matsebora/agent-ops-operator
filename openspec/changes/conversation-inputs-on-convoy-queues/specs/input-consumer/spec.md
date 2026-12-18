@@ -53,6 +53,20 @@ A dead harness container SHALL fail the claim with the reason
 - **THEN** the input dead-letters after the family's attempt ceiling
 - **AND** the conversation records each failed attempt with its number and the person is told after the last
 
+### Requirement: RUN_TIMEOUT_MS resolves profile, then runtime, then default
+The manager SHALL set `RUN_TIMEOUT_MS` on the `input-consumer` container from
+the release-wide default. A `RUN_TIMEOUT_MS` entry in the chosen
+`AgentRuntime`'s own env SHALL override that default, and one in the
+`AgentProfile`'s own env SHALL override the runtime's.
+
+#### Scenario: Nothing overrides the default
+- **WHEN** neither the runtime nor the profile carries a `RUN_TIMEOUT_MS` entry
+- **THEN** the input-consumer container carries the release-wide default
+
+#### Scenario: A profile raises the limit for one route
+- **WHEN** a profile's own env names `RUN_TIMEOUT_MS`
+- **THEN** every pod built from it uses that value, over the runtime's own entry and the release-wide default
+
 ### Requirement: A restarted input-consumer reattaches
 A consumer that restarts while its run goes on SHALL ask `GET /work` with its
 identity and SHALL receive the unit it already holds. It SHALL then reattach by
