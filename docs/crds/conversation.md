@@ -157,3 +157,6 @@ conversation's live, ordered inputs travel on the manager's own
 [`GET /state/conversations`](../contracts.md#the-state-read-surface).
 Nothing writes either field any more, and a release migrates whatever an
 upgrade finds there onto the queue, then clears it.
+
+Every `inputs[]` sub-field, `inputs[].id` included, describes that
+legacy shape. A conversation written by this release never carries one.

@@ -43,6 +43,115 @@ variable, all removed from the runtime contract.
   before `GET /ready` answered, and the `input-consumer` made no `GET /work`
   before then, so the handle names context the runtime can reach
 
+### Requirement: The specification is exhaustive
+
+The specification SHALL cover every field, every enum value, every bound and
+every path the contract carries. A field present in the wire types and absent
+from the specification is a specification defect.
+
+Every work-unit field SHALL be stated: `runId`, `convo`, `threadId`,
+`runtimeContextId`, `resumeSessionId` (deprecated, replaced by
+`runtimeContextId`), `promptText`,
+`promptFile`, `promptVars`, `agent`, `agentFile` (the absolute path of the resolved agent file, mutually exclusive with `agent`), `systemPrompt`, `allowedTools`,
+`toolsMode`, `maxTurns`, `repoContext` (`omit` only, absent reads as `load`).
+
+#### Scenario: A work unit carries both agent and agentFile
+
+- **WHEN** a work unit carries both `agent` and `agentFile`
+- **THEN** the runtime SHALL refuse it as a failed run naming both fields
+
+Every report field SHALL be stated: `convo`, `runId`, `status`, `exitCode`,
+`runtimeContextId`, `sessionId` (deprecated, replaced by
+`runtimeContextId`), `continuity`,
+`continuityReason`, `result`, `brief`, `turns[]` and `toolCalls[]`.
+
+Every entry field of the telemetry lists SHALL be stated: `model`,
+`tokensIn`, `tokensOut`, `cacheReadTokens` and `stopReason` on a turn, and
+`tool`, `server`, `durationMs` and `resultBytes` on a tool call.
+
+Every enum SHALL be stated with every value:
+
+| Enum | Values |
+|---|---|
+| `status` | `succeeded`, `failed` — the manager treats any value other than `succeeded` as a failed run |
+| `continuity` | `continued`, `new`, `unavailable` — absent means no claim |
+| `toolsMode` | `merge`, `overwrite` |
+| `repoContext` | `load`, `omit` — absent reads as `load` |
+
+The telemetry bounds SHALL be stated with their refusal:
+
+| Bound | Value |
+|---|---|
+| entries in `turns[]` | at most 200 |
+| entries in `toolCalls[]` | at most 200 |
+| any string field of either | at most 200 bytes |
+| any integer field | not negative |
+
+A report over any bound is refused WHOLE with `400` naming the field and the
+bound it broke, never trimmed.
+
+The environment table SHALL be split by container, then into always-present and
+conditional variables, each conditional one naming its condition. The runtime
+container SHALL NOT need `RUNTIME_IDLE_TTL_M` or `RUN_TIMEOUT_MS`, which only the
+`input-consumer` reads. The runtime SHALL NOT read `CONVO_ID` to poll, having no
+party to `GET /work`:
+
+| Kind | Variables |
+|---|---|
+| always present, runtime container | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `RUN_API_ADDR`, `WORKSPACE`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
+| always present, `input-consumer` container | `CONTROL_URL`, `CONVO_ID`, `POD_NAME`, `RUN_API_ADDR`, `RUNTIME_IDLE_TTL_M` |
+| conditional, `input-consumer` container | `RUN_TIMEOUT_MS` (a limit resolves, from the release default or a runtime or profile entry) |
+| conditional | `START_DIR` (the conversation's `workingDir` resolves, otherwise the runtime starts in `WORKSPACE`), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
+
+`REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN` SHALL NOT
+appear in the table. They are retired from the runtime contract.
+
+The filesystem contract SHALL be stated: the workspace lives at `/workspace`
+and is the value of `WORKSPACE`, the repositories are laid out as
+`multi-repo-workspace` specifies, `$HOME` points at the live
+context mount, and the composed MCP configuration is read from the path
+`MCP_CONFIG` names.
+
+#### Scenario: A field is looked up
+
+- **WHEN** a reader looks up any field of the work unit or the report
+- **THEN** the specification states its name, its type, its meaning and when
+  it is present
+
+#### Scenario: A report breaks a bound
+
+- **WHEN** a reader asks what an over-bound report costs
+- **THEN** the specification states the whole report is refused with `400`
+  naming the field and the bound, result included, so a conformant runtime
+  trims before posting
+
+#### Scenario: A variable's container is asked
+
+- **WHEN** a runtime author asks whether the runtime container receives `RUNTIME_IDLE_TTL_M`
+- **THEN** the environment table answers that only the `input-consumer` container does
+
+#### Scenario: A variable's presence is asked
+
+- **WHEN** a runtime author asks whether an environment variable is always
+  set
+- **THEN** the environment table answers always-present or names the exact
+  condition under which it appears
+
+#### Scenario: A retired variable is looked up
+
+- **WHEN** a runtime author asks for `REPO_URL` or `GIT_TOKEN`
+- **THEN** the specification states they are retired and the runtime receives a populated `/workspace`
+
+#### Scenario: The start directory is asked
+
+- **WHEN** a runtime author asks where to start the agent
+- **THEN** the specification answers `START_DIR` when present and `WORKSPACE` otherwise
+
+#### Scenario: The repoContext field is looked up
+
+- **WHEN** a reader looks up `repoContext`
+- **THEN** the specification states it is optional, that only `omit` is ever sent, that absent reads as `load`, and which obligation governs it
+
 ### Requirement: CONVO_ID carries the conversation's identity
 
 The `CONVO_ID` environment variable SHALL carry the conversation's `ID`

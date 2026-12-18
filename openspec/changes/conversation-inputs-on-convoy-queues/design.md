@@ -413,9 +413,9 @@ The changelog carries the upgrade steps, including the container rename (D13).
   "context restoration" provision guarantees durable context is restored
   before `GET /ready` answers, and that the `input-consumer` makes no
   `GET /work` before then.
-- **Ending the pod.** The `input-consumer` ends the pod through `POST /shutdown`. What `context-sync` and `egress-proxy` do when the harness exits 0 today is to verify, because the same path must run.
-- **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Both are decided in task 8.1.
+- **Ending the pod.** Resolved: `specs/input-consumer/spec.md`'s "The input-consumer decides the pod's idle exit" requirement has the `input-consumer` call `POST /shutdown` on the runtime container, then exit. The sidecars' behaviour on an exit `0` is the same path as before and is verified by the system lane of task 10.7.
+- **Where the library lives.** It is a local package copied into each runtime image through a named build context. `components.sh` treats any directory with a `Dockerfile`, or a `go.mod` two levels down, as a component that ships an image. The library must sit where that discovery does not find it, and the runtimes' Dockerfiles and the CI build recipe must pass the context. Resolved in task 8.1: the library is `runtimes/host/node` and `runtimes/host/go`, neither a component, reached by a named build context and, for Go, a `replace` in the consumer's `go.mod`.
 - **The spec that owns `/work`.** Resolved: `specs/input-consumer/spec.md`'s
   "The manager serves the input-consumer" requirement is where `/work`'s
   renew, failed and done endpoints' modified requirements now live.
-- **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is to read in task 7.1.
+- **Result size.** The report keeps the existing bounds, trimmed once by the host. The manager's request body limit stays, and its value is the existing one.

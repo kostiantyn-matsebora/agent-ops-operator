@@ -35,13 +35,16 @@ A claimed conversation input SHALL stay claimed while its holder renews the clai
 The family SHALL declare no lease of its own and no ack wait of its own.
 
 A pull request abandoned by its caller SHALL NOT hold a message. A claim that
-lands on one SHALL be failed back at once, with no delay, and SHALL NOT
-increment the attempt number — the ceiling counts only an attempt that
-reached its holder.
+lands on one SHALL be failed back at once, with no delay.
+
+That claim is a delivery the broker counted, so it counts against the attempt
+ceiling like any other. The return itself adds nothing further.
 
 The bus SHALL offer a release operation naming a claimed task's own id and
 lease token. It SHALL fail the claim back at once, with no wait for the
 lease to lapse.
+
+The bus's unit is a task. A run is what a holder does with one.
 
 The manager SHALL call it the moment its reconciler observes the holding pod
 is gone. A dead pod's input then returns well inside the lease window, not
@@ -85,6 +88,9 @@ While one of that key's messages is in flight it SHALL return nothing.
 
 For the conversation input family the key is the conversation's name. The
 claim and the purge below are scoped by that same key.
+
+`GET /work` names the conversation by its `ID`. The manager resolves it to the
+record and claims on the record's name.
 
 #### Scenario: A key-scoped claim ignores other keys
 - **WHEN** keys A and B both have a waiting message and a claim is scoped to B

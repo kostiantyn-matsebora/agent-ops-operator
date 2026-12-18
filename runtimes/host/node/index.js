@@ -63,11 +63,17 @@ function readJson(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let isOver = false;
     req.on('data', (c) => {
+      // Past the limit the rest is read and dropped, never buffered: the 413
+      // is answered with Connection: close, so the socket ends once it is out
+      // (destroying it here would cut the answer off).
+      if (isOver) return;
       size += c.length;
       if (size > MAX_BODY_BYTES) {
+        isOver = true;
+        chunks.length = 0;
         reject(new HttpError(413, `request body over ${MAX_BODY_BYTES} bytes`));
-        req.destroy();
         return;
       }
       chunks.push(c);
@@ -100,7 +106,7 @@ function send(res, status, body, headers = {}, onDone) {
  * @param {Function} [opts.exit] process exit, injectable for tests
  * @param {Function} [opts.log]  one-line logger
  * @param {number} [opts.retryAfterSeconds]
- * @param {number} [opts.cancelSettleMs]
+ * @param {number} [opts.cancelSettleMs] test harnesses only; a shipped runtime never passes it
  */
 function createHost(opts) {
   const { harness } = opts || {};
@@ -250,7 +256,9 @@ function createHost(opts) {
   const server = http.createServer((req, res) => {
     route(req, res).catch((e) => {
       if (res.headersSent) return;
-      if (e instanceof HttpError) return send(res, e.status, { error: e.message });
+      if (e instanceof HttpError) {
+        return send(res, e.status, { error: e.message }, e.status === 413 ? { Connection: 'close' } : {});
+      }
       log(`internal error: ${e.message}`);
       return send(res, 500, { error: 'internal error' });
     });

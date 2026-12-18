@@ -190,17 +190,22 @@ test('POST /run answers 400 for malformed JSON, a missing run id and a non-objec
 
 test('POST /run answers 413 for a body over the limit', async (t) => {
   const { port } = await start(t);
-  let status;
-  try {
-    status = (await call(port, 'POST', '/run', { runId: 'r1', unit: { p: 'x'.repeat(9 * 1024 * 1024) } })).status;
-  } catch (err) {
-    // The server may drop the connection once it has answered, before the
-    // client finishes writing the oversized body — the client then sees
-    // ECONNRESET or EPIPE, never a thrown error naming 413 itself.
-    assert.ok(['ECONNRESET', 'EPIPE'].includes(err.code), `unexpected error: ${err.code} ${err.message}`);
-    status = 413;
-  }
-  assert.strictEqual(status, 413);
+  const net = require('node:net');
+  const answer = await new Promise((resolve, reject) => {
+    const size = 9 * 1024 * 1024;
+    const sock = net.connect(port, '127.0.0.1');
+    let head = '';
+    sock.on('data', (c) => { head += c.toString('latin1'); });
+    // The server closes once it has answered, so a write after that may fail.
+    sock.on('error', () => {});
+    sock.on('close', () => resolve(head));
+    setTimeout(() => { sock.destroy(); reject(new Error('no answer')); }, 5000).unref();
+    sock.write(`POST /run HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: ${size}\r\n\r\n`);
+    const chunk = Buffer.alloc(64 * 1024, 'x');
+    for (let sent = 0; sent < size && !sock.destroyed; sent += chunk.length) sock.write(chunk);
+  });
+  assert.match(answer, /^HTTP\/1\.1 413 /, answer.slice(0, 80));
+  assert.match(answer, /request body over/);
 });
 
 test('POST /run answers 503 before the harness is ready and starts nothing', async (t) => {

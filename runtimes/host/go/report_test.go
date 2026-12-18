@@ -68,3 +68,13 @@ func TestClipBytes(t *testing.T) {
 		})
 	}
 }
+
+func TestTrimClipsTheReportsOwnStringFields(t *testing.T) {
+	long := strings.Repeat("x", MaxField+9)
+	got := Report{Status: long, RuntimeContextID: long, Continuity: long, ContinuityReason: long}.Trim()
+	for name, v := range map[string]string{"status": got.Status, "runtimeContextId": got.RuntimeContextID, "continuity": got.Continuity, "continuityReason": got.ContinuityReason} {
+		if len(v) != MaxField {
+			t.Errorf("%s is %d bytes, want %d", name, len(v), MaxField)
+		}
+	}
+}

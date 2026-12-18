@@ -51,6 +51,10 @@ type ToolCallReport struct {
 
 // Trim returns r within the published bounds. It never mutates r's slices.
 func (r Report) Trim() Report {
+	r.Status = ClipBytes(r.Status, MaxField)
+	r.RuntimeContextID = ClipBytes(r.RuntimeContextID, MaxField)
+	r.Continuity = ClipBytes(r.Continuity, MaxField)
+	r.ContinuityReason = ClipBytes(r.ContinuityReason, MaxField)
 	r.Result = ClipBytes(r.Result, MaxResult)
 	r.Brief = ClipBytes(r.Brief, MaxBrief)
 	r.Turns = trimTurns(r.Turns)
