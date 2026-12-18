@@ -287,8 +287,8 @@ The library runs in the harness's own process and never restarts it between unit
 
 Tool vocabulary, permission posture and how context is kept stay in the harness and stay out of the contract.
 
-- **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel, gives the harness one shared settle window to return on its own, and exits the process if it has not. The container dies, the manager sees the pod gone and releases the claim at once, and the next pod resumes from the durable context. One number, shared by both languages, never invented per harness or per call.
-- **A harness that crashes mid-run:** the container dies and the same pod-gone path releases the claim.
+- **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel, gives the harness one shared settle window to return on its own, and exits the process if it has not. One number, shared by both languages, never invented per harness or per call. `OnFailure` restarts the container in place, on the same pod, and the input-consumer exits the same way — so nobody renews, and the lease lapses and returns the input to Ready (the row above, "The consumer's connection dropped, or nobody renews").
+- **A harness that crashes mid-run:** the same in-place restart and lease-lapse path releases the claim.
 
 The manager gains endpoints for the `input-consumer`. `GET /work` requires a `consumer` and returns `leaseMs`. `POST /work/renew` takes the conversation, the run id and the consumer. `POST /work/failed` takes the same and a reason.
 
@@ -309,7 +309,7 @@ The container that runs the vendor code is `worker` today, in the pod builder, t
 - **[A lost heartbeat redelivers a live run]** → a renewing consumer holds its claim. A renew refused as lease-lost makes the `input-consumer` cancel its run first. A test holds a run longer than the bus-wide lease and finds one delivery.
 - **[A run that always times out]** → five attempts, then a dead letter and a notice (D6).
 - **[Version skew]** → one breaking release. An old runtime that still polls is refused by name (D12).
-- **[A harness that ignores cancel]** → the process exits and the pod-gone path releases the claim (D12).
+- **[A harness that ignores cancel]** → the process exits, the container restarts in place, and the lapsed lease releases the claim (D12).
 - **[Loopback is reachable from a tool the agent runs]** → recorded in `docs/security.md`. The run API listens on loopback only.
 - **[Two sources of truth during N]** → the sweep is idempotent by input id and runs on a timer. The system test rolls the manager under load.
 - **[Dropping batching costs more runs]** → D7 measures first.

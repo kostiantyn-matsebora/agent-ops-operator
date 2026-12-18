@@ -44,8 +44,16 @@ SHALL exit the process. The run SHALL read `failed` with the reason
 `cancelled` either way.
 
 The settle window SHALL be the same bounded duration in every language
-implementation, never a per-harness or per-call value. The manager then
-sees the pod gone and releases the claim at once.
+implementation, never a per-harness or per-call value.
+
+`restartPolicy: OnFailure` restarts the exited container in place, on the
+same pod. The input-consumer exits the same way, so nobody renews the
+claim meanwhile.
+
+The bus-wide lease lapses and returns the input to Ready. The
+input-consumer resumes its claim loop once it restarts, and with the same
+consumer identity gets its own held unit back if it is still the one
+claiming.
 
 #### Scenario: A cancel ends the run
 - **WHEN** a running run is cancelled
@@ -53,8 +61,7 @@ sees the pod gone and releases the claim at once.
 
 #### Scenario: A harness that ignores cancel ends the process
 - **WHEN** a harness does not stop on a cancel
-- **THEN** the process exits and the claim is released at once by the pod-gone path
-- **AND** the next pod resumes from the durable context
+- **THEN** the harness process exits, the input-consumer exits the same way, and the claim is released once the lapsed lease returns the input to Ready
 
 #### Scenario: A cancel after completion changes nothing
 - **WHEN** a completed run is cancelled
@@ -84,7 +91,7 @@ context stay in the harness.
 
 #### Scenario: A harness that crashes mid-run
 - **WHEN** the harness process dies while a run is `running`
-- **THEN** the container exits and the manager releases the claim through the pod-gone path
+- **THEN** the container restarts in place, and the claim is released once the lapsed lease returns the input to Ready
 
 ### Requirement: The runtime container is named harness
 The pod builder SHALL name the runtime container `harness`. The name `worker`
