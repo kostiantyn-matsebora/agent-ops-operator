@@ -76,7 +76,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 | `platform/manager/internal/httpapi/server.go` | `tryDispatch` and `handleWorkDone` claim and settle through the bus. `/work/renew` and `/work/failed` are added, and `/work` takes a `consumer` |
 | `platform/manager/internal/commandbus/` | `ClaimKey` fails back a claim landing on an abandoned pull. `Policy.AckWait` is removed. `in.conversation` declares the same attempt ceiling and backoff as the other input queues |
 | `platform/input-consumer/` | a new component and image |
-| the `runtime-host` library, in Node and Go | a local library copied into each runtime image through a named build context. Never published. `.github/components.sh` and the CI build recipe pass the context |
+| the `runtime-host` library, in Node and Go | a local library, never published. The Node copy reaches its runtimes through a named build context. The Go copy is a local module reached by `replace` in each consumer's `go.mod`, and by that same named context only for the Docker image build. `.github/components.sh` and the CI build recipe pass the context |
 | `runtimes/*` | each runtime drops its poll loop and becomes a harness behind `runtime-host` |
 | `platform/manager/internal/runtimepod/`, `chart/` | the pod builder adds `input-consumer`, renames `worker` to `harness`, and the chart wires the images |
 | `.github/retired-vocabulary.json` | the existing `worker` entry's message names the harness rename, in this same change |

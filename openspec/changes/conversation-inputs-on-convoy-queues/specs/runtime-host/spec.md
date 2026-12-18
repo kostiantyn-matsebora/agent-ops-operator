@@ -93,7 +93,7 @@ context stay in the harness.
 
 #### Scenario: A harness that crashes mid-run
 - **WHEN** the harness process dies while a run is `running`
-- **THEN** the container restarts in place, and the claim is released once the lapsed lease returns the input to Ready
+- **THEN** the input-consumer fails the claim with the reason `harness-exited`, then exits non-zero so the kubelet restarts the harness container in place
 
 ### Requirement: The runtime container is named harness
 The pod builder SHALL name the runtime container `harness`. The retired name `worker`

@@ -6,7 +6,7 @@ container, one directory, grouped by runtime role.
 | Group | Holds | Type |
 |---|---|---|
 | `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `input-consumer` `workspace-sync` | product components |
-| `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished, copied into each runtime's build. NOT components: no Dockerfile, no `go.mod` |
+| `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished. The Node copy reaches its runtimes through a named build context. The Go copy is a local module (its own `go.mod`), reached by `replace` and by that same named context for the Docker build. NOT components: excluded from discovery by path |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |

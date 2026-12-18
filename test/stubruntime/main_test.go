@@ -136,7 +136,8 @@ func TestExecuteHonoursACancelAndReportsAHarnessError(t *testing.T) {
 	for _, task := range []string{"stall", "hold 30"} {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
-		go func() { _, err := h.Execute(ctx, unitJSON(t, task)); done <- err }()
+		unit := unitJSON(t, task)
+		go func() { _, err := h.Execute(ctx, unit); done <- err }()
 		cancel()
 		select {
 		case err := <-done:
