@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/host/go"
+	runtimehost "github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/host/go"
 )
 
 // env, envInt and logf were entirely untested (0%) -- main() wires the whole

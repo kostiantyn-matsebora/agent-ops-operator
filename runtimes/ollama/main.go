@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/host/go"
+	runtimehost "github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/host/go"
 )
 
 const version = "0.1.0"
