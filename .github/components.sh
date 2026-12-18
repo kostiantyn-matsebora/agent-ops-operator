@@ -135,7 +135,8 @@ images() {
     context="$dir"
     dockerfile="$dir/Dockerfile"
     [ -f "$dockerfile" ] || dockerfile="$SHARED_DOCKERFILE"
-    # Command substitution drops the trailing newline, leaving the lines joined.
+    # Command substitution strips only the trailing newline; internal
+    # newlines between contexts remain.
     bctx="$(build_contexts_for "$dockerfile")"
     out+=("$(jq -nc --arg c "$component" --arg ctx "$context" --arg df "$dockerfile" \
       --arg p "$(platforms_for "$component")" --arg bc "$bctx" \

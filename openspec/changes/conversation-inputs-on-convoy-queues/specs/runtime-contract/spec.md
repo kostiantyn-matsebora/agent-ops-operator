@@ -224,7 +224,9 @@ the upgrade steps, including the container rename from `worker` to `harness`.
 
 #### Scenario: An old polling runtime is refused by name
 - **WHEN** a runtime that polls calls `GET /work` without a `consumer`
-- **THEN** the manager answers `400` naming the contract version and no input is run twice
+- **THEN** it is refused, exactly as the input-consumer capability's own
+  "The manager serves the input-consumer" requirement specifies the `400`
+  response and what it dispatches
 
 #### Scenario: A third party builds on the host or serves the API itself
 - **WHEN** a runtime author reads the specification
