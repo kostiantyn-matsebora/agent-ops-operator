@@ -15,6 +15,8 @@ docs/diagrams/.export-work/
 # binary lands beside its source as <group>/<leaf>/<leaf>. Listed by PATTERN
 # rather than one line per module: the per-module list silently stopped matching
 # the day the tree was regrouped, and eleven stale binaries turned up staged.
+# `test/` is not a component (structure.md), but test/stubruntime/ is its own
+# Go module and builds the same way, so it needs the same pattern.
 platform/*/[!.]*[!.]
 signals/*/[!.]*[!.]
 channels/*/[!.]*[!.]
