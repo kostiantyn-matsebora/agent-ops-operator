@@ -23,7 +23,7 @@ function spawnRuntime(env) {
       const m = /run API on 127\.0\.0\.1:(\d+)/.exec(out.stdout);
       if (m) { clearTimeout(timer); clearInterval(poll); resolve(Number(m[1])); }
     }, 20);
-    exited.then(() => { clearTimeout(timer); clearInterval(poll); reject(new Error(`runtime exited early: ${out.stdout}${out.stderr}`)); });
+    void exited.then(() => { clearTimeout(timer); clearInterval(poll); reject(new Error(`runtime exited early: ${out.stdout}${out.stderr}`)); });
   });
   return { child, out, exited, listening };
 }
