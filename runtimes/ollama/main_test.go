@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -202,6 +203,123 @@ func TestHarnessRunsOneUnitThroughTheRunAPIAndAFakeOllama(t *testing.T) {
 	if !strings.Contains(out.String(), "ollama runtime") || !strings.Contains(out.String(), "workspace="+workspace) {
 		t.Fatalf("expected the startup log line naming the workspace, got %q", out.String())
 	}
+}
+
+// errTest stands in for a transport failure Check could return.
+var errTest = errors.New("test: endpoint unreachable")
+
+// captureStdout redirects the process's own stdout fd for fn's duration --
+// the only way to observe logf, which hardcodes os.Stdout, without changing
+// the function under test.
+func captureStdout(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	fn()
+	w.Close()
+	os.Stdout = old
+	var buf bytes.Buffer
+	if _, err := buf.ReadFrom(r); err != nil {
+		t.Fatal(err)
+	}
+	return buf.String()
+}
+
+func TestLogStartupCheck(t *testing.T) {
+	cases := []struct {
+		name       string
+		info       ModelInfo
+		err        error
+		configured string
+		// model is what Check already resolved onto o.Model -- usually the
+		// same as configured, except when none was configured and Check
+		// auto-picked the server's only model.
+		model string
+		want  string
+	}{
+		{"endpoint unreachable", ModelInfo{}, errTest, "", "", "FAILED"},
+		{"no model configured", ModelInfo{Models: []string{"a", "b"}}, nil, "", "", "NO MODEL CONFIGURED"},
+		{"configured model absent", ModelInfo{Present: false}, nil, "llama3", "llama3", "NOT PRESENT"},
+		{"configured model present", ModelInfo{Present: true, Tools: true}, nil, "llama3", "llama3", "present, tools=true"},
+		{"only model chosen with none configured", ModelInfo{Present: true}, nil, "", "only-model", "chosen because OLLAMA_MODEL is unset"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			o := &Ollama{URL: "http://ollama.example", Model: c.model}
+			got := captureStdout(t, func() { logStartupCheck(o, c.info, c.err, c.configured) })
+			if !strings.Contains(got, c.want) {
+				t.Errorf("got %q, want it to contain %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestNewHarnessLogsABadMCPConfig(t *testing.T) {
+	ollama := httptest.NewServer(http.HandlerFunc(fakeOllamaHandler))
+	defer ollama.Close()
+
+	bad := filepath.Join(t.TempDir(), "mcp.json")
+	if err := os.WriteFile(bad, []byte("not json"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OLLAMA_URL", ollama.URL)
+	t.Setenv("MCP_CONFIG", bad)
+	t.Setenv("WORKSPACE", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+
+	got := captureStdout(t, func() {
+		_, closeMCP, err := newHarness(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeMCP()
+	})
+	if !strings.Contains(got, "[mcp] config:") || !strings.Contains(got, "no MCP tools this pod") {
+		t.Errorf("got %q, want the bad-config line logged", got)
+	}
+}
+
+func TestServeExitsOneWhenOllamaURLIsMissing(t *testing.T) {
+	t.Setenv("OLLAMA_URL", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	if got := serve(ctx, cancel); got != 1 {
+		t.Fatalf("got %d, want 1", got)
+	}
+}
+
+// TestServeRunsUntilCtxEndsThenExitsZero drives serve with an ordinary
+// cancellable context standing in for the real signal one main() builds, the
+// run API bound to an ephemeral loopback port so the test claims no fixed
+// one.
+func TestServeRunsUntilCtxEndsThenExitsZero(t *testing.T) {
+	ollama := httptest.NewServer(http.HandlerFunc(fakeOllamaHandler))
+	defer ollama.Close()
+
+	t.Setenv("OLLAMA_URL", ollama.URL)
+	t.Setenv("OLLAMA_MODEL", "test-model")
+	t.Setenv("WORKSPACE", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("RUN_API_ADDR", "127.0.0.1:0")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	captureStdout(t, func() {
+		go func() { done <- serve(ctx, cancel) }()
+		time.Sleep(100 * time.Millisecond)
+		cancel()
+		select {
+		case got := <-done:
+			if got != 0 {
+				t.Errorf("got %d, want 0", got)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("serve did not return after ctx was cancelled")
+		}
+	})
 }
 
 func TestNewHarnessNamesAMissingOllamaURL(t *testing.T) {
