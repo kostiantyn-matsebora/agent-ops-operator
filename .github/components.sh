@@ -38,13 +38,13 @@
 #             Dockerfile cannot `COPY ../x`. It takes them through a NAMED BUILD
 #             CONTEXT instead (`COPY --from=<name>`), and the entry carries
 #             `buildContexts`: newline-joined `<name>=<path>` lines, empty for
-#             every image that needs none. The one declared context is
-#             `runtimehost`, the Node runtime-host library, and an image that
-#             wants it says so by naming it in its Dockerfile — so the build
-#             can never run without the context the Dockerfile asks for.
-#             `runtimes/host/` has no Dockerfile and no go.mod, so it is not a
-#             component, and a test asserts that. The Go copy is vendored into
-#             each Go runtime by `runtimes/host/go/sync.sh` and needs no context.
+#             every image that needs none. The declared contexts are
+#             `runtimehost` (the Node runtime-host library) and `runtimehostgo`
+#             (the Go one), and an image that wants one says so by naming it in
+#             its Dockerfile — so the build can never run without the context
+#             the Dockerfile asks for.
+#             `runtimes/host/` is a library, never published, so discovery
+#             SKIPS it (its Go module included), and a test asserts that.
 #   modules — every go.mod. The envtest suite belongs to platform/manager, and
 #             the `operator` job in ci.yml names that module so it is tested
 #             once, with assets.
@@ -99,6 +99,7 @@ SHARED_DOCKERFILE="./.github/docker/go-module.Dockerfile"
 # root. An image gets one exactly when its Dockerfile reads `--from=<name>`.
 declare -A BUILD_CONTEXTS=(
   [runtimehost]="runtimes/host/node"
+  [runtimehostgo]="runtimes/host/go"
 )
 
 # build_contexts_for prints the `<name>=<path>` lines a Dockerfile asks for.
@@ -123,8 +124,8 @@ images() {
   # during the system pack — and the union above would otherwise publish
   # `agentops-stubruntime` on the next release tag and hand every matrix two
   # more components. The exclusion is asserted by a test, not trusted.
-  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -printf '%h\n'
-             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 -printf '%h\n'
+  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -not -path './runtimes/host/*' -printf '%h\n'
+             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -not -path './runtimes/host/*' -mindepth 2 -printf '%h\n'
            } | sed 's|^\./|./|' | sort -u )"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
@@ -155,7 +156,7 @@ images() {
 modules() {
   # test/ is excluded here too: its modules are built by the system pack and the
   # conformance suite, never by the per-module CI matrix.
-  find . -name go.mod -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 \
+  find . -name go.mod -not -path '*/node_modules/*' -not -path './test/*' -not -path './runtimes/host/*' -mindepth 2 \
     | sed 's|/go.mod$||; s|^\./||' | sort | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 

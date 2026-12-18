@@ -1142,31 +1142,21 @@ jobs:
       - run: python3 .github/scripts/pinned-runtime-guard.py
 
   # THE RUNTIME-HOST LIBRARY, checked once and cheaply. It has two
-  # implementations of one run API. The Node one reaches its runtimes through a
-  # named build context (components.sh), so nothing copies it. The Go one is
-  # VENDORED into each Go runtime by sync.sh, so a copy that drifted from
-  # `runtimes/host/go` would ship a run API nobody tested: the job re-runs the
-  # sync and fails on any difference. Always runs, like `pinned-runtimes` — it
-  # costs seconds and a change to either half must never skip it.
+  # implementations of one run API, and discovery skips `runtimes/host/`, so no
+  # module job covers either. Each reaches its runtimes through a named build
+  # context (components.sh), so nothing is copied. Always runs, like
+  # `pinned-runtimes` — it costs seconds and a change to either half must never
+  # skip it.
   runtime-host:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: The vendored Go copies equal runtimes/host/go
-        run: |
-          set -euo pipefail
-          runtimes/host/go/sync.sh
-          if ! git diff --exit-code -- runtimes; then
-            echo "::error::A vendored runtime-host copy differs from runtimes/host/go."
-            echo "::error::Run runtimes/host/go/sync.sh and commit the result."
-            exit 1
-          fi
-          untracked=$(git ls-files --others --exclude-standard -- runtimes)
-          if [ -n "$untracked" ]; then
-            echo "::error::sync.sh wrote files that are not committed:"
-            echo "$untracked"
-            exit 1
-          fi
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: runtimes/host/go/go.mod
+      - name: The Go library's own tests
+        working-directory: runtimes/host/go
+        run: go vet ./... && go test -race -count=1 ./...
       - uses: actions/setup-node@v4
         with:
           node-version: 22

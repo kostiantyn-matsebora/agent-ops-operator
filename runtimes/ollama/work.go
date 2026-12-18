@@ -8,7 +8,7 @@
 // is the contract, not the Go type.
 package main
 
-import "github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/ollama/internal/runtimehost"
+import "github.com/kostiantyn-matsebora/agent-ops-operator/runtimes/host/go"
 
 // WorkUnit is one dispatched run.
 type WorkUnit struct {

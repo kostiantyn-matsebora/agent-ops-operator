@@ -12,16 +12,15 @@
 # a Bash tool to run — where the shared recipe is distroless.
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
-WORKDIR /src
+# The runtime-host library is a local module (`replace ... => ../host/go` in
+# go.mod). The build context is this directory, so the library comes in as the
+# NAMED context `runtimehostgo`, placed where `../host/go` resolves:
+#   docker buildx build --build-context runtimehostgo=runtimes/host/go runtimes/ollama
+COPY --from=runtimehostgo . /build/host/go
+WORKDIR /build/ollama
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
-# internal/runtimehost is the shared runtime-host library, a CHECKED-IN COPY of
-# runtimes/host/go made by that directory's sync.sh. The library has no go.mod
-# of its own, because components.sh would publish a module at that depth as an
-# image. The context is this directory, so the copy is what the build can see,
-# and vendor_test.go fails when it drifts from the source.
-COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -o /out/runtime .
 
 FROM debian:bookworm-slim

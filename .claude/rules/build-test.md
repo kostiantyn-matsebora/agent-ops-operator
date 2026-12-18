@@ -113,8 +113,9 @@ Local build only (no `--push`):
 
 - **The runtime-host library is not a component** — `runtimes/host/node`
   reaches the Node runtimes through that named context, and
-  `runtimes/host/go` is VENDORED into each Go runtime. After editing it run
-  `runtimes/host/go/sync.sh`: CI fails on a diff.
+  `runtimes/host/go` is a local Go module reached by `replace` in
+  the consumer's `go.mod` and, in an image, by the `runtimehostgo` named
+  context. Nothing is copied.
 
 `python3 .github/scripts/docs-generate.py --check` fails on a stale chart
 version or image tag — a release isn't done until the docs print its number.
