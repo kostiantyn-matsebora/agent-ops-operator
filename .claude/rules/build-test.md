@@ -98,12 +98,23 @@ Local build only (no `--push`):
 
 ```sh
 .github/components.sh images |
-  jq -r '.[] | "\(.component) \(.context) \(.dockerfile)"' |
-  while read -r component context dockerfile; do
-    docker buildx build --platform linux/amd64,linux/arm64 \
-      -f "$dockerfile" -t "agentops-$component:dev" "$context"
+  jq -c '.[]' |
+  while read -r entry; do
+    component=$(jq -r .component <<<"$entry")
+    # `buildContexts`: `name=path` lines, empty for most. The Node runtimes take
+    # the runtime-host library (`runtimehost=runtimes/host/node`) this way.
+    ctxs=()
+    while IFS= read -r bc; do [ -n "$bc" ] && ctxs+=(--build-context "$bc"); done \
+      < <(jq -r .buildContexts <<<"$entry")
+    docker buildx build --platform linux/amd64,linux/arm64 "${ctxs[@]}" \
+      -f "$(jq -r .dockerfile <<<"$entry")" -t "agentops-$component:dev" "$(jq -r .context <<<"$entry")"
   done
 ```
+
+- **The runtime-host library is not a component** — `runtimes/host/node`
+  reaches the Node runtimes through that named context, and
+  `runtimes/host/go` is VENDORED into each Go runtime. After editing it run
+  `runtimes/host/go/sync.sh`: CI fails on a diff.
 
 `python3 .github/scripts/docs-generate.py --check` fails on a stale chart
 version or image tag — a release isn't done until the docs print its number.

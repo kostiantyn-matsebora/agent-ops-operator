@@ -102,17 +102,17 @@ type Container struct {
 // Names the manager and the chart give things, each the one place it is
 // spelled on this side.
 const (
-	managerDeployment      = "agentops-manager"
-	housekeepingCronJob    = "agentops-housekeeping"
-	channelAdapterPrefix   = "agentops-adapter-"
-	signalAdapterPrefix    = "agentops-signal-"
-	gatewayPrefix          = "agentops-gateway-"
-	runtimePodAppLabel     = "app.kubernetes.io/name"
-	runtimePodAppValue     = "agentops-runtime"
-	runtimePodConversation = "agentops.dev/conversation"
-	runtimeWorkerContainer = "worker"
-	contextSyncImageEnv    = "CONTEXT_SYNC_IMAGE"
-	egressProxyImageEnv    = "EGRESS_PROXY_IMAGE"
+	managerDeployment       = "agentops-manager"
+	housekeepingCronJob     = "agentops-housekeeping"
+	channelAdapterPrefix    = "agentops-adapter-"
+	signalAdapterPrefix     = "agentops-signal-"
+	gatewayPrefix           = "agentops-gateway-"
+	runtimePodAppLabel      = "app.kubernetes.io/name"
+	runtimePodAppValue      = "agentops-runtime"
+	runtimePodConversation  = "agentops.dev/conversation"
+	runtimeHarnessContainer = "harness"
+	contextSyncImageEnv     = "CONTEXT_SYNC_IMAGE"
+	egressProxyImageEnv     = "EGRESS_PROXY_IMAGE"
 )
 
 type cronJobSpecView struct {
@@ -340,7 +340,7 @@ func addRepositories(c *Cache, set *componentSet) {
 }
 
 // buildPods reads every pod and joins it to the component it runs. A runtime
-// pod runs the image of its worker container, and its sidecars are counted
+// pod runs the image of its harness container, and its sidecars are counted
 // on their own components.
 func buildPods(c *Cache, set *componentSet, workloads map[string]string) []Pod {
 	pipelines := c.List("pipelines")
@@ -395,7 +395,7 @@ func buildPods(c *Cache, set *componentSet, workloads map[string]string) []Pod {
 
 func runtimeContainerRole(name string) string {
 	switch name {
-	case runtimeWorkerContainer:
+	case runtimeHarnessContainer:
 		return RoleRuntimeImage
 	case RoleContextSync:
 		return RoleContextSync

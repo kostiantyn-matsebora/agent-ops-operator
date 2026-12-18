@@ -581,6 +581,10 @@ jobs:
         with:
           context: ${{ matrix.image.context }}
           file: ${{ matrix.image.dockerfile }}
+          # Named build contexts, `name=path` per line, empty for most images
+          # (components.sh `buildContexts`): the runtime-host library a Node
+          # runtime copies in, which sits outside its own directory.
+          build-contexts: ${{ matrix.image.buildContexts }}
           platforms: linux/amd64
           push: false
           load: true
@@ -1137,12 +1141,46 @@ jobs:
       - run: pip install pyyaml
       - run: python3 .github/scripts/pinned-runtime-guard.py
 
+  # THE RUNTIME-HOST LIBRARY, checked once and cheaply. It has two
+  # implementations of one run API. The Node one reaches its runtimes through a
+  # named build context (components.sh), so nothing copies it. The Go one is
+  # VENDORED into each Go runtime by sync.sh, so a copy that drifted from
+  # `runtimes/host/go` would ship a run API nobody tested: the job re-runs the
+  # sync and fails on any difference. Always runs, like `pinned-runtimes` — it
+  # costs seconds and a change to either half must never skip it.
+  runtime-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The vendored Go copies equal runtimes/host/go
+        run: |
+          set -euo pipefail
+          runtimes/host/go/sync.sh
+          if ! git diff --exit-code -- runtimes; then
+            echo "::error::A vendored runtime-host copy differs from runtimes/host/go."
+            echo "::error::Run runtimes/host/go/sync.sh and commit the result."
+            exit 1
+          fi
+          untracked=$(git ls-files --others --exclude-standard -- runtimes)
+          if [ -n "$untracked" ]; then
+            echo "::error::sync.sh wrote files that are not committed:"
+            echo "$untracked"
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # An explicit file list, as everywhere a bare `node --test` can hang.
+      - name: The Node library's own tests
+        working-directory: runtimes/host/node
+        run: node --test host.test.js trim.test.js
+
   ci-green:
     name: ci-green
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes, runtime-host]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed

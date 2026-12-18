@@ -834,6 +834,23 @@ global:
       # alongside the manager cannot half-apply it.
       workspaceSync:
         image: ghcr.io/kostiantyn-matsebora/agentops-workspace-sync:0.1.0
+      # INPUT CONSUMER — the container every runtime pod carries beside its
+      # harness (conversation-inputs-on-convoy-queues D12). It claims a
+      # conversation's inputs from the manager, starts each run on the harness's
+      # loopback run API, renews the claim, enforces the run timeout and ends
+      # the pod when idle. One image for every runtime: a runtime author writes
+      # only a harness.
+      #
+      # RELEASE-WIDE and UNCONDITIONAL, like workspaceSync: it is not a
+      # per-runtime choice. The manager REFUSES TO START with no image, because
+      # it rejects a runtime that polls for itself and a pod without the
+      # consumer would never claim an input.
+      inputConsumer:
+        image: ghcr.io/kostiantyn-matsebora/agentops-input-consumer:0.1.0
+        # One run's wall-clock ceiling, in milliseconds. An AgentRuntime's or a
+        # profile's own RUN_TIMEOUT_MS env entry moves it for that runtime or
+        # profile alone.
+        runTimeoutMs: 3600000
       # ENFORCE THE AGENT'S TOOL ACCESS FROM OUTSIDE THE AGENT.
       #
       # The tool allowlist reaches the agent as `--allowedTools` on a CLI

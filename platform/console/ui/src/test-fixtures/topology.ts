@@ -20,7 +20,7 @@ const c = (role: string, name: string, extra: Partial<Component> = {}): Componen
   id: `${role}/${name}`, role, name, count: 0, health: 'none', ...extra,
 })
 const runtimeContainers = (image: string): Container[] => [
-  { name: 'worker', image, role: 'runtime-image', ready: true, restarts: 0 },
+  { name: 'harness', image, role: 'runtime-image', ready: true, restarts: 0 },
   { name: 'context-sync', image: 'registry.example.com/agentops-context-sync:0.3.0', role: 'context-sync', ready: true, restarts: 0 },
   { name: 'egress-proxy', image: 'registry.example.com/agentops-egress-proxy:0.2.1', role: 'egress-proxy', ready: true, restarts: 0 },
 ]

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -253,5 +254,78 @@ func TestWorkBoundaryCheckpointIsQuiesced(t *testing.T) {
 	if inflightAtCheckpoint {
 		t.Fatal("a checkpoint at a work boundary must NOT see a run in flight, " +
 			"or it labels itself best-effort and the quiesced distinction is lost")
+	}
+}
+
+// send issues one request with a context, as the linter requires of a test.
+func send(method, target string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(context.Background(), method, target, strings.NewReader(`{}`))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return http.DefaultClient.Do(req)
+}
+
+// POST /work/failed ends a unit exactly as /work/done does: the input-consumer
+// reports a cancelled or timed-out run that way. The checkpoint runs first, sees
+// nothing in flight, and only then does the report reach the manager.
+func TestWorkFailedIsAWorkBoundaryToo(t *testing.T) {
+	up := &upstreamRecorder{body: "ok"}
+	var inflightAtCheckpoint, checkpointed bool
+	p := &Proxy{Upstream: up.start(t)}
+	p.Hooks = Hooks{
+		BeforeWorkDone: func() {
+			checkpointed = true
+			inflightAtCheckpoint = p.Inflight()
+			if len(up.paths) != 0 && up.paths[len(up.paths)-1] == "POST /work/failed" {
+				t.Error("the failure reached the manager before the checkpoint")
+			}
+		},
+	}
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+
+	resp, err := send(http.MethodGet, srv.URL+"/work?convo=c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if !p.Inflight() {
+		t.Fatal("precondition: a handed-out unit is inflight")
+	}
+
+	resp2, err := send(http.MethodPost, srv.URL+"/work/failed/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+
+	if !checkpointed {
+		t.Fatal("a failed unit is a work boundary and must be checkpointed")
+	}
+	if inflightAtCheckpoint || p.Inflight() {
+		t.Fatal("a failed unit must clear inflight, before the checkpoint")
+	}
+	if last := up.paths[len(up.paths)-1]; last != "POST /work/failed/" {
+		t.Fatalf("the failure must still reach the manager, got %v", up.paths)
+	}
+}
+
+// A renewal is not a boundary: the unit is still running.
+func TestWorkRenewIsNotABoundary(t *testing.T) {
+	up := &upstreamRecorder{body: "ok"}
+	p := &Proxy{Upstream: up.start(t)}
+	called := false
+	p.Hooks = Hooks{BeforeWorkDone: func() { called = true }}
+	srv := httptest.NewServer(p)
+	defer srv.Close()
+
+	resp, _ := send(http.MethodGet, srv.URL+"/work?convo=c1")
+	resp.Body.Close()
+	resp2, _ := send(http.MethodPost, srv.URL+"/work/renew")
+	resp2.Body.Close()
+	if called || !p.Inflight() {
+		t.Fatal("a renewal must neither checkpoint nor clear inflight")
 	}
 }

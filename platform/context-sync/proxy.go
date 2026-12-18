@@ -39,7 +39,8 @@ type Hooks struct {
 	// WorkHandedOut marks a run as inflight, so a checkpoint taken now knows to
 	// label itself best-effort rather than quiesced.
 	WorkHandedOut func()
-	// BeforeWorkDone runs BEFORE the completion reaches the manager.
+	// BeforeWorkDone runs BEFORE a unit's completion OR failure reaches the
+	// manager.
 	//
 	// This ordering is the guarantee: the manager records the runtime's context
 	// handle from that report, so reporting first would allow a recorded handle
@@ -99,7 +100,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if p.Hooks.WorkHandedOut != nil {
 			p.Hooks.WorkHandedOut()
 		}
-	case isWorkDone(r):
+	case isWorkBoundary(r):
 		// Clear inflight FIRST, then checkpoint, then forward.
 		//
 		// The order of these two matters and cost a live run to find. The
@@ -153,9 +154,15 @@ func isWorkRequest(r *http.Request) bool {
 	return r.Method == http.MethodGet && pathIs(r.URL.Path, "/work")
 }
 
-// isWorkDone matches the completion report.
-func isWorkDone(r *http.Request) bool {
-	return r.Method == http.MethodPost && pathIs(r.URL.Path, "/work/done")
+// isWorkBoundary matches the two reports that END a unit: the completion and
+// the failure. The input-consumer reports a run it cancelled or timed out with
+// POST /work/failed, and that unit is just as finished as a completed one. Left
+// as inflight, every later checkpoint would label itself best-effort until the
+// next unit started, and the work-boundary copy of the context a retry resumes
+// from would never be taken.
+func isWorkBoundary(r *http.Request) bool {
+	return r.Method == http.MethodPost &&
+		(pathIs(r.URL.Path, "/work/done") || pathIs(r.URL.Path, "/work/failed"))
 }
 
 // pathIs compares ignoring a trailing slash, so neither spelling can slip past

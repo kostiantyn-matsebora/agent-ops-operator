@@ -34,6 +34,17 @@
 #             once, and the image name says it once, and neither is written
 #             down twice. Renaming a directory renames a published image, so
 #             the derivation is asserted unique below.
+#             An image may also need files from OUTSIDE its directory, and a
+#             Dockerfile cannot `COPY ../x`. It takes them through a NAMED BUILD
+#             CONTEXT instead (`COPY --from=<name>`), and the entry carries
+#             `buildContexts`: newline-joined `<name>=<path>` lines, empty for
+#             every image that needs none. The one declared context is
+#             `runtimehost`, the Node runtime-host library, and an image that
+#             wants it says so by naming it in its Dockerfile — so the build
+#             can never run without the context the Dockerfile asks for.
+#             `runtimes/host/` has no Dockerfile and no go.mod, so it is not a
+#             component, and a test asserts that. The Go copy is vendored into
+#             each Go runtime by `runtimes/host/go/sync.sh` and needs no context.
 #   modules — every go.mod. The envtest suite belongs to platform/manager, and
 #             the `operator` job in ci.yml names that module so it is tested
 #             once, with assets.
@@ -84,6 +95,22 @@ component_for() {
 
 SHARED_DOCKERFILE="./.github/docker/go-module.Dockerfile"
 
+# Named build contexts an image may ask for, name -> path from the repository
+# root. An image gets one exactly when its Dockerfile reads `--from=<name>`.
+declare -A BUILD_CONTEXTS=(
+  [runtimehost]="runtimes/host/node"
+)
+
+# build_contexts_for prints the `<name>=<path>` lines a Dockerfile asks for.
+build_contexts_for() {
+  local dockerfile="$1" name
+  for name in $(printf '%s\n' "${!BUILD_CONTEXTS[@]}" | sort); do
+    if grep -qE -- "--from=${name}([[:space:]]|$)" "$dockerfile"; then
+      printf '%s=%s\n' "$name" "${BUILD_CONTEXTS[$name]}"
+    fi
+  done
+}
+
 images() {
   local out=()
   local dirs
@@ -101,14 +128,16 @@ images() {
            } | sed 's|^\./|./|' | sort -u )"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
-    local component context dockerfile
+    local component context dockerfile bctx
     component="$(component_for "$dir")"
     context="$dir"
     dockerfile="$dir/Dockerfile"
     [ -f "$dockerfile" ] || dockerfile="$SHARED_DOCKERFILE"
+    # Command substitution drops the trailing newline, leaving the lines joined.
+    bctx="$(build_contexts_for "$dockerfile")"
     out+=("$(jq -nc --arg c "$component" --arg ctx "$context" --arg df "$dockerfile" \
-      --arg p "$(platforms_for "$component")" \
-      '{component:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
+      --arg p "$(platforms_for "$component")" --arg bc "$bctx" \
+      '{component:$c, context:$ctx, dockerfile:$df, platforms:$p, buildContexts:$bc}')")
   done <<< "$dirs"
   # UNIQUE, asserted rather than assumed. A flat directory name was unique by
   # construction; a derived one is not — two groups could produce one component

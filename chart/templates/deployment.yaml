@@ -238,6 +238,16 @@ spec:
             # the two images above follow.
             - name: WORKSPACE_SYNC_IMAGE
               value: {{ (($defaults.workspaceSync | default dict).image) | quote }}
+            # INPUT_CONSUMER_IMAGE is release-wide and UNCONDITIONAL, and unlike
+            # the three above an empty value is not a way to switch it off:
+            # every runtime pod carries the container, and the manager refuses
+            # to start without it.
+            - name: INPUT_CONSUMER_IMAGE
+              value: {{ required "global.agentops.runtimeDefaults.inputConsumer.image is required: every runtime pod carries an input-consumer container" (($defaults.inputConsumer | default dict).image) | quote }}
+            {{- with (($defaults.inputConsumer | default dict).runTimeoutMs) }}
+            - name: RUN_TIMEOUT_MS
+              value: {{ . | int | quote }}
+            {{- end }}
             {{- if .Values.retention.autoclose.enabled }}
             - name: CONVERSATION_AUTOCLOSE_ENABLED
               value: "true"

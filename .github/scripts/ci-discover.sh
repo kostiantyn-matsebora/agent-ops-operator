@@ -57,4 +57,10 @@ echo "scripts=$(m '^(\.github/scripts/|\.github/tests/|\.github/\.coveragerc|\.c
 
 echo "images=$(echo "$ALL_IMAGES" | jq -c --rawfile c "$changed_file" '
   ($c | split("\n") | map(select(length > 0))) as $files
-  | map(select((.context | sub("^\\./"; "")) as $d | $files | any(startswith($d + "/"))))')"
+  | map(select(
+      ((.context | sub("^\\./"; "")) as $d | $files | any(startswith($d + "/")))
+      # An image also rebuilds when a library it takes as a NAMED build context
+      # moved: the runtime-host library is no component and has no image of its
+      # own, so its change must reach the images built from it.
+      or (.buildContexts | split("\n") | map(select(length > 0) | split("=")[1])
+          | any(. as $d | $files | any(startswith($d + "/"))))))')"

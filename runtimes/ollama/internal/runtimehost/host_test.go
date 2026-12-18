@@ -320,7 +320,7 @@ func TestAHarnessErrorIsAFailedRunWithoutAReport(t *testing.T) {
 	awaitStarted(t, f)
 	f.release <- struct{}{}
 	body := awaitState(t, srv, "r1", StateFailed)
-	if body["reason"] != ReasonHarnessFailed || body["detail"] != "model unreachable" || body["report"] != nil {
+	if body["reason"] != ReasonHarnessError || body["detail"] != "model unreachable" || body["report"] != nil {
 		t.Fatalf("%v", body)
 	}
 }
@@ -456,5 +456,57 @@ func TestListenAndServeNamesAnAddressItCannotBind(t *testing.T) {
 	err = New(newFake()).ListenAndServe(context.Background(), occupied.Addr().String())
 	if err == nil || !strings.Contains(err.Error(), occupied.Addr().String()) {
 		t.Fatalf("want an error naming the address, got %v", err)
+	}
+}
+
+func TestTheCancelSettleDefaultIsTheSharedFiveSeconds(t *testing.T) {
+	if DefaultCancelSettle != 5*time.Second {
+		t.Fatalf("DefaultCancelSettle = %s, want 5s, the value the Node host shares", DefaultCancelSettle)
+	}
+	if got := New(newFake()).cancelSettle; got != DefaultCancelSettle {
+		t.Fatalf("a host built with no option settles for %s, want %s", got, DefaultCancelSettle)
+	}
+}
+
+func TestStartingARunBeforeTheHarnessIsReadyAnswers503AndStartsNothing(t *testing.T) {
+	f := newFake()
+	f.readyErr = errors.New("restoring context")
+	_, srv := newTestHost(t, f)
+	resp, body := call(t, srv, http.MethodPost, "/run", startBody("r1"))
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("got %d %v, want 503", resp.StatusCode, body)
+	}
+	if resp, _ := call(t, srv, http.MethodGet, "/run/r1", ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a refused run left state behind: %d", resp.StatusCode)
+	}
+	f.readyErr = nil
+	if resp, _ := call(t, srv, http.MethodPost, "/run", startBody("r1")); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("once ready, got %d, want 202", resp.StatusCode)
+	}
+	awaitStarted(t, f)
+	f.release <- struct{}{}
+}
+
+func TestTheRunAPIIsServedOnLoopbackOnly(t *testing.T) {
+	for _, tc := range []struct {
+		addr, want string
+		ok         bool
+	}{
+		{"127.0.0.1:8090", "127.0.0.1:8090", true},
+		{"localhost:8090", "localhost:8090", true},
+		{"[::1]:8090", "[::1]:8090", true},
+		{":8090", "127.0.0.1:8090", true},
+		{"0.0.0.0:8090", "", false},
+		{"10.1.2.3:8090", "", false},
+		{"example.com:8090", "", false},
+		{"8090", "", false},
+	} {
+		got, err := loopbackAddr(tc.addr)
+		if (err == nil) != tc.ok || got != tc.want {
+			t.Errorf("loopbackAddr(%q) = %q, %v; want %q ok=%v", tc.addr, got, err, tc.want, tc.ok)
+		}
+	}
+	if err := New(newFake()).ListenAndServe(context.Background(), "0.0.0.0:0"); err == nil {
+		t.Fatal("ListenAndServe on a wildcard address must refuse")
 	}
 }

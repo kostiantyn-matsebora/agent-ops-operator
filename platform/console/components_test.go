@@ -45,8 +45,8 @@ func hasComponentEdge(topo Topology, from, to, kind string) bool {
 func runtimePod(name, conv, image, node string) *Object {
 	return labelled(obj("pods", name, "1",
 		`{"nodeName":"`+node+`","containers":[{"name":"context-sync","image":"example/context-sync:1"},`+
-			`{"name":"worker","image":"`+image+`"},{"name":"egress-proxy","image":"example/egress-proxy:1"}]}`,
-		`{"phase":"Running","containerStatuses":[{"name":"worker","ready":true,"restartCount":2}]}`),
+			`{"name":"harness","image":"`+image+`"},{"name":"egress-proxy","image":"example/egress-proxy:1"}]}`,
+		`{"phase":"Running","containerStatuses":[{"name":"harness","ready":true,"restartCount":2}]}`),
 		map[string]string{"app.kubernetes.io/name": "agentops-runtime", "agentops.dev/conversation": conv})
 }
 
@@ -149,7 +149,7 @@ func TestRuntimeImageInSeveralPodsIsOneComponentWithACount(t *testing.T) {
 		t.Fatalf("each pod's sidecar is counted on its component: %+v", cs)
 	}
 	if p := findPod(topo, "agentops-conv-b"); p.Component != img.ID {
-		t.Fatalf("a runtime pod runs its worker's image: %+v", p)
+		t.Fatalf("a runtime pod runs its harness's image: %+v", p)
 	}
 }
 
