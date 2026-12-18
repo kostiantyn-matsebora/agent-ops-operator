@@ -302,7 +302,10 @@ The library runs in the harness's own process and never restarts it between unit
 Tool vocabulary, permission posture and how context is kept stay in the harness and stay out of the contract.
 
 - **A cancel a harness ignores:** a process cannot end its own run by force, so the run API answers the cancel, gives the harness one shared settle window to return on its own, and exits the process if it has not. One number, shared by both languages, never invented per harness or per call. `OnFailure` restarts the container in place, on the same pod, and the input-consumer exits the same way — so nobody renews, and the lease lapses and returns the input to Ready (the row above, "The consumer's connection dropped, or nobody renews").
-- **A harness that crashes mid-run:** the same in-place restart and lease-lapse path releases the claim.
+- **A harness that crashes mid-run:** the input-consumer detects it at once,
+  the next time it reads the run, rather than waiting for the lease to lapse.
+  It fails the claim with the reason `harness-exited`, then exits the same
+  way so the kubelet restarts the harness container in place.
 
 The manager gains endpoints for the `input-consumer`. `GET /work` requires a `consumer` and returns `leaseMs`. `POST /work/renew` takes the conversation, the run id and the consumer. `POST /work/failed` takes the same and a reason.
 

@@ -67,6 +67,12 @@ maxAiCredits: ""        # e.g. 50
 # Further knobs the runtime reads, as ordinary env entries — laid OVER the ones
 # the keys above produce.
 #
+#   RUN_TIMEOUT_MS          one run's wall-clock ceiling in milliseconds,
+#                           default 3600000, retired from COPILOT_RUN_TIMEOUT_S.
+#                           The input-consumer container enforces it, not
+#                           copilot — the manager lifts this entry's value onto
+#                           input-consumer's own env, wherever copilot's own
+#                           env list places it
 #   COPILOT_LOG_LEVEL       the SDK's own log level, default warning
 #   COPILOT_PROVIDER_JSON   BYOK: the SDK's `provider` config as JSON, verbatim —
 #                           an OpenAI-compatible endpoint of your own; the
