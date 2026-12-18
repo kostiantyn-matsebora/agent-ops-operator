@@ -39,6 +39,14 @@ lands on one SHALL be failed back at once, with no delay, and SHALL NOT
 increment the attempt number — the ceiling counts only an attempt that
 reached its holder.
 
+The bus SHALL offer a release operation naming a claimed task's own id and
+lease token. It SHALL fail the claim back at once, with no wait for the
+lease to lapse.
+
+The manager SHALL call it the moment its reconciler observes the holding pod
+is gone. A dead pod's input then returns well inside the lease window, not
+at its end.
+
 The family SHALL declare the same attempt ceiling and backoff as the other
 input queues.
 

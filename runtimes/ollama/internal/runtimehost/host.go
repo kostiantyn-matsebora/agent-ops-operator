@@ -91,7 +91,9 @@ type Host struct {
 
 // run is one run id's state. Fields after done are guarded by Host.mu.
 type run struct {
-	id     string
+	id string
+	// ctx is set only for a run admit itself started, execute's argument.
+	ctx    context.Context
 	cancel context.CancelFunc
 	// done closes when Execute has returned, whatever the status reads.
 	done chan struct{}
@@ -209,10 +211,7 @@ func (h *Host) handleStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "unit must be a JSON object")
 		return
 	}
-	// Readiness gates only a new run: a run id already held reattaches, and a
-	// busy host says so, whatever the harness's context is doing now.
-	readyErr := h.harness.Ready(r.Context())
-	held, ctx, verdict := h.admit(req.RunID, readyErr)
+	held, verdict, readyErr := h.admit(r.Context(), req.RunID)
 	switch verdict {
 	case admitNotReady:
 		writeError(w, http.StatusServiceUnavailable, "not ready: "+readyErr.Error())
@@ -222,7 +221,7 @@ func (h *Host) handleStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "busy", "runId": held.id})
 	case admitStart:
 		//nolint:contextcheck // the run outlives this request, so its context is deliberately not derived from it
-		go h.execute(ctx, held, req.Unit)
+		go h.execute(held.ctx, held, req.Unit)
 		h.writeAccepted(w, held)
 	}
 }
@@ -242,27 +241,28 @@ const (
 )
 
 // admit decides a POST /run under one lock. For admitReattach and admitBusy
-// the run returned is the one held, and the context is nil. readyErr is the
-// harness's answer, which only a new run waits on.
-func (h *Host) admit(id string, readyErr error) (*run, context.Context, admitVerdict) {
+// the run returned is the one held. The harness is asked for readiness only
+// when a new run would otherwise be admitted — a reattach or a busy answer
+// never depends on it. A started run's own ctx is execute's argument.
+func (h *Host) admit(ctx context.Context, id string) (*run, admitVerdict, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if cur := h.cur; cur != nil {
 		if cur.id == id {
-			return cur, nil, admitReattach
+			return cur, admitReattach, nil
 		}
 		if !isFinished(cur.done) {
-			return cur, nil, admitBusy
+			return cur, admitBusy, nil
 		}
 	}
-	if readyErr != nil {
-		return nil, nil, admitNotReady
+	if err := h.harness.Ready(ctx); err != nil {
+		return nil, admitNotReady, err
 	}
 	// context.Background: the run outlives the request that started it.
-	ctx, cancel := context.WithCancel(context.Background())
-	r := &run{id: id, cancel: cancel, done: make(chan struct{}), state: StateRunning}
+	runCtx, cancel := context.WithCancel(context.Background())
+	r := &run{id: id, ctx: runCtx, cancel: cancel, done: make(chan struct{}), state: StateRunning}
 	h.cur = r
-	return r, ctx, admitStart
+	return r, admitStart, nil
 }
 
 // execute runs the harness and records the ending, unless a cancel already
