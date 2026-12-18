@@ -24,10 +24,10 @@ done
 it "ollama takes the Go library as the runtimehostgo named context"
 assert_contains "$(jq -r '.[] | select(.component == "runtime-ollama") | .buildContexts' <<<"$images")" "runtimehostgo=runtimes/host/go"
 it "every other image carries an empty buildContexts, so a consumer needs no default"
-assert_status 0 "$(jq '[.[] | select(.component | IN("runtime-pi","runtime-claude","runtime-claude-cli","runtime-copilot","runtime-ollama") | not) | select(.buildContexts != "")] | length' <<<"$images")"
+assert_equals 0 "$(jq '[.[] | select(.component | IN("runtime-pi","runtime-claude","runtime-claude-cli","runtime-copilot","runtime-ollama") | not) | select(.buildContexts != "")] | length' <<<"$images")"
 
 it "every entry still carries the four original fields"
-assert_status 0 "$(jq '[.[] | select((.component and .context and .dockerfile and .platforms) | not)] | length' <<<"$images")"
+assert_equals 0 "$(jq '[.[] | select((.component and .context and .dockerfile and .platforms) | not)] | length' <<<"$images")"
 
 it "every declared context path exists"
 missing=0

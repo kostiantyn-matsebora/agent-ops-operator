@@ -1,7 +1,7 @@
 // TEST STUB RUNTIME. NOT A RUNTIME. It runs no agent.
 //
-// A harness on the runtime-host library (runtimes/host/go, vendored under
-// internal/runtimehost): it serves the run API and executes one unit at a time,
+// A harness on the runtime-host library (runtimes/host/go, a local module reached by
+// `replace`): it serves the run API and executes one unit at a time,
 // and the input-consumer container does the manager protocol (claim, renew,
 // time out, report, idle exit). Its behaviour is SCRIPTED by the text of the
 // input it is handed. It exists for the mechanisms an agent

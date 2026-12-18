@@ -8,6 +8,7 @@
 //   any string field of an entry  at most MAX_FIELD bytes
 //   any number field of an entry  >= 0 (a negative or non-finite value is
 //                                  omitted, never reported as zero)
+//   status, runtimeContextId, continuity, continuityReason  at most MAX_FIELD bytes
 //   result  truncated to MAX_RESULT bytes
 //   brief   truncated to MAX_BRIEF bytes
 
@@ -47,6 +48,10 @@ function trimReport(report) {
   const out = { ...report };
   for (const name of ARRAYS) {
     if (Array.isArray(out[name])) out[name] = out[name].slice(0, MAX_ENTRIES).map(trimEntry);
+  }
+  for (const k of ['status', 'runtimeContextId', 'continuity', 'continuityReason']) {
+    out[k] = truncateBytes(out[k], MAX_FIELD);
+    if (out[k] === undefined) delete out[k];
   }
   out.result = truncateBytes(out.result, MAX_RESULT);
   out.brief = truncateBytes(out.brief, MAX_BRIEF);

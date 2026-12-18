@@ -95,18 +95,24 @@ func call(t *testing.T, srv *httptest.Server, method, path, body string) (reply,
 
 func startBody(id string) string { return `{"runId":"` + id + `","unit":{"promptText":"hi"}}` }
 
+// awaitState waits on the status read for want, re-reading on a ticker until
+// the deadline.
 func awaitState(t *testing.T, srv *httptest.Server, id, want string) map[string]any {
 	t.Helper()
-	deadline := time.Now().Add(waitFor)
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.NewTimer(waitFor)
+	defer deadline.Stop()
 	for {
 		_, body := call(t, srv, http.MethodGet, "/run/"+id, "")
 		if body["state"] == want {
 			return body
 		}
-		if time.Now().After(deadline) {
+		select {
+		case <-tick.C:
+		case <-deadline.C:
 			t.Fatalf("run %s never reached %s, last %v", id, want, body)
 		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }
 

@@ -30,7 +30,7 @@ container, one directory, grouped by runtime role.
     own init container, populating `/workspace` before the runtime starts.
   - Every other `platform/` component stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
-  lets 9 components share one Dockerfile while building only from their own
+  lets 13 components share one Dockerfile while building only from their own
   dir. An own Dockerfile (`manager`, `console`, `egress-proxy`,
   `runtime-claude`) always wins. Shared binary path is `/app`, forced.
 - **Self-contained modules** — stdlib only, nothing outside

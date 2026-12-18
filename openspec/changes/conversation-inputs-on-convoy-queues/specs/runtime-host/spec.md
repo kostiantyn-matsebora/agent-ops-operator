@@ -96,7 +96,7 @@ context stay in the harness.
 - **THEN** the container restarts in place, and the claim is released once the lapsed lease returns the input to Ready
 
 ### Requirement: The runtime container is named harness
-The pod builder SHALL name the runtime container `harness`. The name `worker`
+The pod builder SHALL name the runtime container `harness`. The retired name `worker`
 SHALL NOT appear as a container name or as a `ROLE` value.
 
 #### Scenario: The pod carries a harness container

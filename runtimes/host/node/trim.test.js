@@ -62,3 +62,9 @@ test('truncateBytes leaves a short or non-string value alone', () => {
   assert.strictEqual(truncateBytes(undefined, 10), undefined);
   assert.strictEqual(truncateBytes('日本語', 4), '日');
 });
+
+test('the report’s own string fields are cut to 200 bytes', () => {
+  const long = 'x'.repeat(209);
+  const out = trimReport({ status: long, runtimeContextId: long, continuity: long, continuityReason: long });
+  for (const k of ['status', 'runtimeContextId', 'continuity', 'continuityReason']) assert.strictEqual(out[k].length, 200, k);
+});
