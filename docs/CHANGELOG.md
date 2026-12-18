@@ -31,7 +31,6 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   loop, so the manager now treats 3 restarts still in `CrashLoopBackOff` as
   an exited pod: the pod is deleted and the claim its run held fails at once.
   One restart is left alone — that is the designed recovery, not a loop.
-
 - **A dedicated command surface, `/command/conversations/*`.** Five routes —
   `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a
   new `COMMAND_TOKEN` credential, constant-time compared, never a channel
