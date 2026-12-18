@@ -129,8 +129,8 @@ func newHarness(ctx context.Context) (*harness, func(), error) {
 	if startDisplay == "" {
 		startDisplay = workspace
 	}
-	logf("[runtime] ollama runtime %s — convo=%s pod=%s workspace=%s start=%s model=%s endpoint=%s num_ctx=%d",
-		version, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), workspace, startDisplay, model, ollamaURL, numCtx)
+	logf("[runtime] ollama runtime %s — pod=%s workspace=%s start=%s model=%s endpoint=%s num_ctx=%d",
+		version, os.Getenv("POD_NAME"), workspace, startDisplay, model, ollamaURL, numCtx)
 	info, err := ollama.Check(ctx)
 	logStartupCheck(ollama, info, err, model)
 

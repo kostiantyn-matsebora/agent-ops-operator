@@ -280,8 +280,11 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 	// something a unit test can launch and wait on the way the pre-redesign
 	// TestMainLogsItsOwnStartupBanner did. logStartupBanner is the one line of
 	// serve() this test can still reach directly: it alone writes the banner.
-	t.Run("the startup banner names the workspace and start, defaulted to it", func(t *testing.T) {
+	t.Run("the startup banner names the workspace and start, defaulted to it, and never reads CONVO_ID", func(t *testing.T) {
 		workspace := t.TempDir()
+		// Set even though the banner must never read it (runtime-contract spec,
+		// "CONVO_ID carries the conversation's identity": a harness has no
+		// party to GET /work) -- proves the omission isn't just an absent env.
 		t.Setenv("CONVO_ID", "convo-banner")
 		t.Setenv("POD_NAME", "pod-banner")
 		t.Setenv("WORKSPACE", workspace)
@@ -291,10 +294,10 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 		t.Cleanup(func() { log.SetOutput(os.Stderr) })
 		logStartupBanner()
 		got := buf.String()
-		if !strings.Contains(got, banner) || !strings.Contains(got, "convo=convo-banner") ||
+		if !strings.Contains(got, banner) || strings.Contains(got, "convo-banner") ||
 			!strings.Contains(got, "pod=pod-banner") || !strings.Contains(got, "workspace="+workspace) ||
 			!strings.Contains(got, "start="+workspace) {
-			t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it), got %q", got)
+			t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it) with no CONVO_ID, got %q", got)
 		}
 	})
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {

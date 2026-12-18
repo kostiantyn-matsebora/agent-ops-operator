@@ -40,7 +40,8 @@ The library SHALL answer the cancel, then give the harness one shared settle
 window to return on its own.
 
 When the harness has not stopped by the end of that window, the library
-SHALL exit the process. The run SHALL read `failed` with the reason
+SHALL exit the process with a non-zero status, so `restartPolicy: OnFailure`
+restarts the container. The run SHALL read `failed` with the reason
 `cancelled` either way.
 
 The settle window SHALL be the same bounded duration by default in every

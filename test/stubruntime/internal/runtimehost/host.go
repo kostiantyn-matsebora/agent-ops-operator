@@ -50,6 +50,10 @@ const (
 	maxRunBody        = 8 << 20
 	defaultRetryAfter = 2 * time.Second
 	readHeaderTimeout = 10 * time.Second
+	// shutdownDrainTimeout bounds http.Server.Shutdown's wait for an inflight
+	// request to finish once the process context is done. Unrelated to
+	// readHeaderTimeout, which only guards a slow request header.
+	shutdownDrainTimeout = 10 * time.Second
 )
 
 // Harness is one vendor's execution of work units.
@@ -174,7 +178,7 @@ func (h *Host) Serve(ctx context.Context, lis net.Listener) error {
 		return fmt.Errorf("run api: %w", err)
 	case <-ctx.Done():
 		h.cancelCurrent()
-		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), readHeaderTimeout)
+		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownDrainTimeout)
 		defer stop()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("run api shutdown: %w", err)

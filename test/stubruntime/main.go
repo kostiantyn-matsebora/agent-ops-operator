@@ -470,11 +470,13 @@ func main() {
 // startup log does (runtimes/ollama, runtimes/pi) -- this stub never resolves
 // either itself; workspace-sync's init container populates WORKSPACE and the
 // manager sets START_DIR only when workingDir resolved one
-// (multi-repo-workspace), absent meaning "start in WORKSPACE".
+// (multi-repo-workspace), absent meaning "start in WORKSPACE". It never reads
+// CONVO_ID: the harness has no party to GET /work (runtime-contract spec,
+// "CONVO_ID carries the conversation's identity").
 func logStartupBanner() {
 	//nolint:gosec // G706: the values are the pod builder's own environment, never a client's input
-	log.Printf("[stub] %s (convo=%s pod=%s workspace=%s start=%s)",
-		banner, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
+	log.Printf("[stub] %s (pod=%s workspace=%s start=%s)",
+		banner, os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
 }
 
 // serve runs the run API until the process is told to stop.

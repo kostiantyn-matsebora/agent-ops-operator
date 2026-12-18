@@ -183,8 +183,10 @@ const LabelNameBase = "agentops.dev/name-base"
 // InputItem is one queued work unit. Payload is inline OR referenced via
 // PayloadRef (a ConversationInput object) for large payloads.
 type InputItem struct {
-	// ID identifies this input within the conversation — the id
-	// status.runs[].inputIds echoes once the input is worked.
+	// ID identifies this input within the conversation. Legacy, like the
+	// Inputs field holding it: nothing writes a new InputItem any more, so
+	// no new ID is minted here. A pre-migration ID could still be found in
+	// status.runs[].inputIds, where the run that worked it once echoed it.
 	// +kubebuilder:validation:MinLength=1
 	ID   string    `json:"id"`
 	Type InputType `json:"type"`

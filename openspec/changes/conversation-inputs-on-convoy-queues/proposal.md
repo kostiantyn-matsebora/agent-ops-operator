@@ -34,7 +34,7 @@ A convoy queue per conversation already gives one message in flight, order, rede
 - **The console reads queued inputs through `/state`**, from the queue.
 - **One-time migration.** Inputs already stored on records move to their queues during the rollout.
 
-This is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by `Purge` and adds the optional `ClaimKey` interface beside it, and adds no other abstraction.
+The queue wiring above is an implementation change behind the `Bus` interface, plus the removal of the hand-built protocol. It widens `Bus` by `Purge` and adds the optional `ClaimKey` interface beside it, and adds no abstraction beyond those two. The pod side adds its own new capabilities, named below.
 
 **BREAKING:**
 

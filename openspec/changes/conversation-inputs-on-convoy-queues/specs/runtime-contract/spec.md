@@ -15,7 +15,7 @@ The manager's provisions SHALL include at least:
 | context restoration | where the deployment checkpoints context, durable context is restored before `GET /ready` answers, and the `input-consumer` makes no `GET /work` before it |
 | checkpoint ordering | the context is checkpointed before the host reports a run `completed`, so a recorded handle always names persisted context |
 | start-deadline reaping | a pod that never starts is reaped at a deadline, freeing its admission slot |
-| populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the agent container |
+| populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the harness container |
 | start directory and agent file | the directory the agent starts in, and the absolute path of the resolved agent file when one is declared |
 | environment | every variable in the environment table |
 

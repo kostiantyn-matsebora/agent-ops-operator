@@ -59,7 +59,19 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 What option A needs:
 
 1. The input family declares no time to live. A task of this family leaves the queue only by settle, or when its conversation is deleted.
-2. Its records live in a bucket with no age limit. **Done** (task 2.2): `nats/bus.go`'s `Open` now also creates `cbtasks_durable`, with no `TTL`, for every queue `durableFamilyTokens` finds declared with unbounded attempts and no hand-over TTL — today just `in.conversation`. `getDoc`/`putDoc`/`drop` route by `bucketFor`, and `taskMirror` watches both streams. One residual, documented gap: `Feed` (`/state/tasks/stream`) still reads only the shared bucket's own stream, so this family's transitions do not appear on it — merging two independently-sequenced streams needs its own composite resume token, left for a dedicated pass. `/state/tasks/{id}`, `/state/tasks`'s counts and `/state/conversations` (what the console actually reads) are all unaffected, and `docs/contracts.md` states the gap.
+2. Its records live in a bucket with no age limit. **Done** (task 2.2):
+   - `nats/bus.go`'s `Open` now also creates `cbtasks_durable`, with no `TTL`,
+     for every queue `durableFamilyTokens` finds declared with unbounded
+     attempts and no hand-over TTL — today just `in.conversation`.
+   - `getDoc`/`putDoc`/`drop` route by `bucketFor`, and `taskMirror` watches
+     both streams.
+   - One residual, documented gap: `Feed` (`/state/tasks/stream`) still reads
+     only the shared bucket's own stream, so this family's transitions do not
+     appear on it. Merging two independently-sequenced streams needs its own
+     composite resume token, left for a dedicated pass.
+   - `/state/tasks/{id}`, `/state/tasks`'s counts and `/state/conversations`
+     (what the console actually reads) are all unaffected, and
+     `docs/contracts.md` states the gap.
 3. A failure retries up to the family's attempt ceiling. The last failure dead-letters the input, and the conversation records a failed run and tells the person (D6). An input is never dropped silently.
 4. The `memory` bus loses inputs on a restart. That is declared, not hidden. It stays for tests and a single replica.
 

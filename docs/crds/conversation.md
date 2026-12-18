@@ -96,7 +96,7 @@ spec:
 | `escalationChannelRefs` | `[]object` |  | The SNAPSHOT of the originating Coordinator's own `channelRefs`, taken at creation — set only alongside CoordinatorRef, and only for an UNCAUSED root (a member never binds it). |
 | `escalationChannelRefs[].name` | `string` | **yes** | Name of the referenced object. |
 | `inputs` | `[]object` |  | DEPRECATED and no longer written. |
-| `inputs[].id` | `string` | **yes** | ID identifies this input within the conversation — the id status.runs[].inputIds echoes once the input is worked. |
+| `inputs[].id` | `string` | **yes** | ID identifies this input within the conversation. |
 | `inputs[].type` | `string` | **yes** | InputType classifies a work unit. One of `task`, `alert`, `reply`, `recurrence`, `job`. |
 | `inputs[].agent` | `string` |  | DEPRECATED and no longer written. |
 | `inputs[].origin` | `object` |  | Where this input came from. |
