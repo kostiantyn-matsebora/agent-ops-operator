@@ -17,8 +17,9 @@ The `consumer` identity every call above carries SHALL be the container's own
 
 ### Requirement: The input-consumer makes no claim before the harness is ready
 The `input-consumer` SHALL poll `GET /ready` on the runtime container and
-SHALL make no `GET /work` call until it answers. Context restoration, where
-the deployment checkpoints it, happens behind that same answer.
+SHALL make no `GET /work` call until it succeeds, retrying a failing poll
+rather than treating it as an answer. Context restoration, where the
+deployment checkpoints it, happens behind that same success.
 
 #### Scenario: The harness takes several polls to become ready
 - **WHEN** `GET /ready` fails more than once before it succeeds

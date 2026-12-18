@@ -50,6 +50,11 @@ The manager SHALL call the release operation the moment its reconciler
 observes the holding pod is gone. A dead pod's input then returns well
 inside the lease window, not at its end.
 
+The release is a manager-to-bus call, never a pod-to-manager one. The
+manager passes the lease token its own claim already holds — the same
+token the input-consumer capability's own "The manager serves the
+input-consumer" requirement says SHALL NOT be sent to the pod.
+
 The family SHALL declare the same attempt ceiling and backoff as the other
 input queues.
 
