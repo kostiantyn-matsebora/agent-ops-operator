@@ -103,7 +103,7 @@ curl -X POST "$env:CONTROL_URL/work/done" -d '{
 
 ## 5. Exit when idle
 
-Exit `0` after `RUNTIME_IDLE_TTL_M` minutes with no work — see [Lifecycle]({{ '/contracts/runtime/' | relative_url }}#lifecycle).
+Nothing to do. The pod's `input-consumer` ends the pod after `RUNTIME_IDLE_TTL_M` minutes with no work, by calling `POST /shutdown` on your harness.
 
 ## 6. Declare the AgentRuntime
 

@@ -61,13 +61,12 @@ model: ""               # e.g. gpt-5
 # off when empty. The work contract's `maxTurns` bounds a claude run and an
 # ollama loop; Copilot's nearest control is this credit budget, not a turn
 # count, so the runtime logs the requested turns and enforces this instead.
-# Without it a run is bounded by the run timeout below and the idle TTL.
+# Without it a run is bounded by RUN_TIMEOUT_MS, which the input-consumer reads.
 maxAiCredits: ""        # e.g. 50
 
 # Further knobs the runtime reads, as ordinary env entries — laid OVER the ones
 # the keys above produce.
 #
-#   COPILOT_RUN_TIMEOUT_S   one run's wall-clock ceiling, default 3600
 #   COPILOT_LOG_LEVEL       the SDK's own log level, default warning
 #   COPILOT_PROVIDER_JSON   BYOK: the SDK's `provider` config as JSON, verbatim —
 #                           an OpenAI-compatible endpoint of your own; the

@@ -170,6 +170,13 @@ helm upgrade agent-ops `
 > release before it reads neither the queue nor the record it cleared —
 > 28.0.0 stops being a supported rollback target at that point.
 
+{: .ao-callout}
+> **A release with runtime contract 6.0.0 needs runtime images of the same
+> release.** Every runtime pod gains an `input-consumer` container, and the
+> runtime container is named `harness`. A runtime image of an older contract
+> is refused when it first asks for work. A custom runtime must serve the run
+> API before you upgrade.
+
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)
 first — it is the only place migration steps live, newest first.
 

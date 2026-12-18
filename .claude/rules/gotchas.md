@@ -112,3 +112,11 @@
 | A queue entry rewritten after submit raced a consumer: a claim landing between a submit's create and its second write of `Order` failed the submit with NATS 10071, so an escalation was lost | every queue is an append-only log (D-2): a message is appended once and never modified, a claim, failure and settle are further entries, and no task carries an order or sequence field. Verify: the conformance scenario of 200 submits against a racing consumer |
 | A claim-and-acknowledge contract on a PUSH stream stranded ops: a dead connection's claim held an op for the whole lease, and a retained feed with a cursor needed a replay window and render-once bookkeeping | one generic contract for every adapter (D-17): GET reads without changing, ACK hands the message over and starts a per-kind delivery TTL, DONE or FAILED reports it. A read never strands anything, and a failure is final. The console is the receipt-only exception, set by `CHANNEL_RECEIPT_ADAPTERS`, never by code. Verify: `TestChannelOpsStreamADeadConnectionStrandsNothing` |
 | Retry owned by the bus AND by the adapter double-delivered: a lease lapse redelivered a message an adapter was still posting | a hand-over queue has one retry owner, the adapter, until the delivery TTL. The bus never redelivers after the acknowledgement and a failure is final, re-derived from conversation state only after the park cool-off |
+
+### The input-consumer and the harness
+
+| Gotcha | Fix |
+|---|---|
+| The conversation reconciler is woken by record writes and pod events, never by the bus, so an input held by a vanished claim or a failed attempt's delay was never looked at again | `convinput.ReadyIn` says when the head input becomes claimable, and a pod-less conversation requeues itself for that moment |
+| `restartPolicy: OnFailure` keeps a crash-looping pod in phase Running | the reconciler reaps a pod whose harness or input-consumer reached `crashLoopRestarts` restarts |
+| A late `/work/done` after a lapsed lease recorded the run while the redelivered input ran again | the consumer treats a full lease of failed renewals as a lost claim, and the manager answers `409` to a report for a claim not held |

@@ -865,7 +865,7 @@ This pattern applies to whatever resident lands here next.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /work`, `POST /work/done` | runtime-facing dispatch (see contract) |
+| `GET /work`, `POST /work/renew`, `POST /work/done`, `POST /work/failed` | the input-consumer's dispatch surface (see contract). `GET /work` requires `consumer` and returns `leaseMs`. A repeat ask by the holder returns the same unit. `renew`, `done` and `failed` answer `409` with `lease-lost`, `wrong-run` or `wrong-consumer` for a claim the caller does not hold |
 | `POST /work/context` | context-sync sidecar reports one restore or checkpoint |
 | `GET/POST /channel/*` | adapter-facing channel contract (bearer token, see adapter contract) |
 | `GET/POST/PUT /signal/*` | adapter-facing signal contract (bearer token, see signal adapter contract) |

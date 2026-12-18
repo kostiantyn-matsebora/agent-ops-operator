@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.0.
+6.0.0.
 
 **With this bundle, agent-ops runs a route on GitHub Copilot.** Each
 conversation gets a `runtime-copilot` pod, and the manager hands it work.
@@ -109,8 +109,8 @@ this is the only runtime — so it is the default without the flag.
 run and an ollama loop by turns. Copilot's nearest control is a credit budget.
 
 The runtime logs the turns it was asked for and enforces `maxAiCredits`
-instead. Without it, a run is bounded by its timeout (`COPILOT_RUN_TIMEOUT_S`,
-default an hour) and the pod's idle TTL.
+instead. Without it, a run is bounded by `RUN_TIMEOUT_MS`
+(default an hour), which the input-consumer enforces.
 
 **`turnLimit` is not enforced either.** A coordinator's `limits.maxMemberTurns`
 reaches the run as `turnLimit`, and Copilot exposes no turn count to stop on.

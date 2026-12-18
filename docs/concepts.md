@@ -2006,8 +2006,8 @@ Two bounds keep this honest:
   conversation and reports the batch dropped for capacity — chat senders are
   told on the surface they typed on, alert and job origins are logged. Window
   reuse is unaffected: the bound gates new objects, not new inputs.
-- **`global.agentops.runtimeDefaults.idleTtlMinutes`** (`RUNTIME_IDLE_TTL_M`)
-  defaults to **1**, so a finished conversation returns its slot within a minute
+- **`global.agentops.runtimeDefaults.idleTtlMinutes`** (`RUNTIME_IDLE_TTL_M`,
+  read by the pod's input-consumer) defaults to **1**, so a finished conversation returns its slot within a minute
   instead of holding it for ten. A `runtimes:` entry overrides it per runtime.
   - The trade is latency, not memory. The context lives on the context volume and
     resumes with its context.
@@ -2049,7 +2049,7 @@ It refuses rather than forces:
 
 **The mid-run refusal is not politeness.** Deleting a pod mid-run:
 
-1. Creates the replacement at once — the inflight run still needs a worker.
+1. Creates the replacement at once — the inflight run still needs a harness.
 2. Hands it nothing from `/work`.
 3. Idles it out the *long* TTL until it is reaped.
 4. Clears the inflight state, makes the input pending again, and **re-runs work

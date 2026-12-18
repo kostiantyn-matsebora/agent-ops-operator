@@ -123,6 +123,7 @@ Reports a run's outcome and closes out the inflight unit.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `convo` | `string` | **yes** | The Conversation this report is for. |
+| `consumer` | `string` |  | The input-consumer that held the run, the same identity it claimed and renewed under. |
 | `runId` | `string` | **yes** | The unit's own id, round-tripped. |
 | `status` | `string` | **yes** | "succeeded" or "failed". |
 | `exitCode` | `integer` |  | The process exit code, when the runtime has one to report. |

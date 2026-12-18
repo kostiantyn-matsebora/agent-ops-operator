@@ -4,7 +4,7 @@
 |---|---|---|
 | "agent" for what a message addresses | `Pipeline` (`/pipelines`) | "agent" names a `.claude/agents/` DEFINITION, capability CRD is `AgentCapability` |
 | a signal WAKES / woke / waking an agent | a signal STARTS or OPENS a conversation | nothing is resident. "Wake" stays correct for paging a PERSON |
-| "worker" | Agent runtime — CRD `AgentRuntime`, SA `agentops-runtime`, env `RUNTIME_*`, pkg `runtimepod`, pods `agentops-conv-<conversation>` | — |
+| "worker" | Agent runtime — the container is the `harness`, CRD `AgentRuntime`, SA `agentops-runtime`, env `RUNTIME_*`, pkg `runtimepod`, pods `agentops-conv-<conversation>` | — |
 | "session" for the runtime's context handle | `runtimeContextId` | vendor noun — the manager stores/returns it, interprets nothing |
 | "home volume" | the CONTEXT volume — `persistence.context`, claim `agentops-context`, env `CONTEXT_PVC`, mount `/data/context` | `home` named a mount path, not what the volume holds |
 | `AgentRuntime.spec.home`/`.context`/`.workspace` | `Pipeline.spec.persistence` | volume is WIRING, not runtime content |

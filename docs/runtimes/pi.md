@@ -20,7 +20,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.0.
+6.0.0.
 
 **With this bundle, agent-ops runs a route on pi.** Each conversation gets a
 `runtime-pi` pod, and the manager hands it work.
@@ -115,7 +115,7 @@ pi stays selectable as `runtimeRef: pi`.
 | `pi.credentialsSecret.token` | the provider's credential. Set, the Secret is created. Empty, the named Secret is yours to create |
 | `pi.piCode` | `true` by default. Lets pi read a checkout's `.claude/` the way Claude Code does, through the `pi-code` package. `false` turns it off |
 | `pi.contextWindow`, `pi.maxOutputTokens` | the model's input window and output ceiling in tokens, written into the model's `models.json` entry. They ship DEFINED — `400000` and `128000`, for the default model — so change them with `pi.model`. Without them pi assumes a 128000 window and 16384 output tokens, and a request that outgrows the window gets `max_tokens` of 1 and stops on `length`. `0` leaves the entry bare, pi's defaults. A turn that stops on `length` with no text fails the run, naming the token counts. `global.agentops.runtimeDefaults` takes the same two keys for every runtime that has a setting, and the bundle's own value wins |
-| `pi.env` | further knobs, as env entries — `PI_RUN_TIMEOUT_S` (default 3600), and `PI_PROVIDER_API` / `PI_BASE_URL` for a self-hosted or BYOK endpoint |
+| `pi.env` | further knobs, as env entries — `PI_PROVIDER_API` / `PI_BASE_URL` for a self-hosted or BYOK endpoint |
 
 **`PI_BASE_URL` points at a self-hosted or BYOK endpoint for the chosen
 provider.** `PI_PROVIDER_API` names the API shape it speaks, when that
@@ -129,8 +129,8 @@ provider id picks the SDK's defaults, and these two knobs override them.
 and an ollama loop by turns.
 
 The runtime logs the turns a route asked for, but enforces none of them. A
-run is bounded by `PI_RUN_TIMEOUT_S` (default an hour) and the pod's idle TTL
-instead.
+run is bounded by `RUN_TIMEOUT_MS` (default an hour), which the input-consumer
+enforces, instead.
 
 **One ceiling is enforced: `turnLimit`.** A coordinator's `limits.maxMemberTurns`
 reaches a member's run as the work unit's `turnLimit`.

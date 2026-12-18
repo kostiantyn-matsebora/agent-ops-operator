@@ -5,7 +5,8 @@ container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |
 |---|---|---|
-| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` | product components |
+| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` `input-consumer` | product components |
+| `runtimes/host/` | `node` `go` | the `runtime-host` library, local and unpublished, copied into each runtime's build. NOT components: no Dockerfile, no `go.mod` |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
@@ -91,6 +92,7 @@ is on beside it. The other three are optional bundles under `chart/charts/<name>
 | `platform/housekeeping/` | disk GC CronJob, PHASE-BLIND listing (a closed conversation still has a CR). Lists over the manager's `/state/conversations`, never the Kubernetes API — no RBAC, no mounted ServiceAccount token |
 | `platform/egress-proxy/` | tool-access wall inside the runtime pod — the wall for an agent that doesn't cooperate with `--allowedTools` |
 | `platform/context-sync/` | context sidecar, atomic generations + `current` symlink |
+| `platform/input-consumer/` | the per-pod queue consumer: `GET /work`, `POST /run`, renew, timeout, `/work/done` or `/work/failed`, idle exit. One image for every runtime |
 | `platform/mcp-aops/` | thin MCP client forwarding `AOPS_MCP_TOKEN` — decides nothing, the MANAGER enforces every verb |
 
 ### `platform/console/`

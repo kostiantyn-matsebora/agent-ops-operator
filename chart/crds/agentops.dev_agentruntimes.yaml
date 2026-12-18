@@ -56,13 +56,15 @@ spec:
               AgentRuntimeSpec defines HOW agents execute: the runtime image implementing
               the operator's work contract, and its pod-level defaults. Adopters bring
               their own agent backend (claude-code, aider, custom) by supplying an image
-              that:
+              that is a HARNESS: it serves the run API on loopback (POST /run, GET
+              /run/{id}, POST /run/{id}/cancel, GET /ready, POST /shutdown) and executes
+              the unit it is handed (promptText or promptFile+promptVars against the
+              checked-out repository), streaming progress to STDOUT (pod logs).
 
-               1. long-polls  GET  $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25
-               2. executes the returned unit (promptText or promptFile+promptVars against
-                  the checked-out repository), streaming progress to STDOUT (pod logs)
-               3. reports    POST $CONTROL_URL/work/done {convo,runId,status,runtimeContextId,result}
-               4. exits 0 after RUNTIME_IDLE_TTL_M minutes without work
+              The pod's input-consumer container claims work, starts each run, renews the
+              claim, times a run out, reports it and ends the pod after
+              RUNTIME_IDLE_TTL_M minutes without work. The harness never polls, times out
+              or talks to the manager. The runtime-host library serves the run API.
 
               IT DECLARES NO VOLUME. A runtime is an ENGINE — an image and its pod-level
               defaults — and WHERE a route's conversations keep their state is a property

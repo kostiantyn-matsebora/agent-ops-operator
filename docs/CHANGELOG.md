@@ -10,10 +10,22 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
-**BREAKING.** Five `/channel/*` write routes retire. Read
-[Upgrade](#upgrade-unreleased) before you roll this out.
+**BREAKING.** Five `/channel/*` write routes retire, and the runtime contract
+reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
 
 ### Added
+
+- **An `input-consumer` container in every runtime pod.** It claims the
+  conversation's next input, starts the run on the harness, renews the claim
+  while the run lives, cancels a run that outlasts `RUN_TIMEOUT_MS`, reports
+  the result, and ends the pod after `RUNTIME_IDLE_TTL_M` minutes without work.
+  Image `agentops-input-consumer`, set by
+  `global.agentops.runtimeDefaults.inputConsumer.image`.
+- **`POST /work/renew` and `POST /work/failed`.** A failed or timed-out run is
+  tried again up to five times, then dead-lettered. Each attempt is a failed
+  run on the conversation, and the person is notified after the last one.
+- **`runtime-host`, a local library for harness authors.** Node and Go. It
+  serves the run API so a runtime implements only `execute(unit, signal)`.
 
 - **A dedicated command surface, `/command/conversations/*`.** Five routes —
   `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a
@@ -45,6 +57,24 @@ for the source and the reference material beside this file.
   record still carries onto the queue, once a minute, then clears both
   fields.
 
+### Changed
+
+- **BREAKING: runtime contract 6.0.0.** A runtime no longer polls `GET /work`,
+  times a run out, posts `/work/done` or exits on idle. It serves the run API
+  on `RUN_API_ADDR` (default `127.0.0.1:8090`) and the input-consumer does the
+  rest. A runtime of an older contract is refused: `GET /work` answers `400`
+  naming 6.0.0.
+- **BREAKING: `GET /work` requires `consumer`** and returns `leaseMs`.
+  `POST /work/done` answers `409` for a claim the caller no longer holds.
+- **BREAKING: the runtime container is named `harness`, not `worker`.** A
+  `kubectl logs -c worker` becomes `-c harness`. `ROLE=worker` becomes
+  `ROLE=harness`.
+- **BREAKING: `PI_RUN_TIMEOUT_S` and `COPILOT_RUN_TIMEOUT_S` are gone.** The
+  run timeout is `RUN_TIMEOUT_MS`, read by the input-consumer.
+  `RUNTIME_IDLE_TTL_M` moves to the input-consumer the same way.
+- **The runtime pod's `restartPolicy` is `OnFailure`.** A container that exits
+  non-zero restarts in place, and a killed input-consumer reattaches to its run.
+
 ### Removed
 
 - **BREAKING: `POST /channel/inbound` and the four
@@ -67,6 +97,12 @@ for the source and the reference material beside this file.
    sweep has run.** Once the sweep moves a record's inputs onto the queue,
    28.0.0 reads neither the queue nor what the sweep cleared from the
    record, so 28.0.0 is not a supported rollback target after that point.
+4. **A custom runtime serves the run API.** Build it on the `runtime-host`
+   library, or implement `POST /run`, `GET /run/{id}`, `POST /run/{id}/cancel`,
+   `GET /ready` and `POST /shutdown` yourself. Drop its poll loop, run timeout
+   and idle exit.
+5. **Replace `PI_RUN_TIMEOUT_S` and `COPILOT_RUN_TIMEOUT_S`** with
+   `RUN_TIMEOUT_MS` in any `env` entry that sets them.
 
 ## [28.0.0] — 2026-12-15
 
