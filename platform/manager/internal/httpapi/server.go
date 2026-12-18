@@ -869,6 +869,9 @@ func (s *Server) dispatchClaimedInput(ctx context.Context, p claimDispatchParams
 		RunID: unit.RunID, DispatchedAt: now,
 		TaskUID: task.UID, LeaseToken: task.Lease.Token, Consumer: p.consumer,
 	}
+	// The kube backend drops LeaseToken on write (state/kube/mapping.go): it is
+	// the bus's credential and a Conversation's status is readable. Later reports
+	// resolve it from the bus (convinput.HeldLease).
 	p.conv.Phase = state.PhaseWorking
 	p.conv.LastActivity = &now
 	if p.podName != "" {
@@ -1478,7 +1481,11 @@ func (s *Server) settleClaim(ctx context.Context, inf *state.InflightRun) error 
 	if s.Bus == nil || inf == nil || inf.TaskUID == "" {
 		return nil
 	}
-	if err := s.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken); err != nil {
+	token, err := convinput.HeldLease(ctx, s.Bus, inf)
+	if err != nil {
+		return fmt.Errorf("settle claim %s: %w", inf.TaskUID, err)
+	}
+	if err := s.Bus.Settle(ctx, inf.TaskUID, token); err != nil {
 		return fmt.Errorf("settle claim %s: %w", inf.TaskUID, err)
 	}
 	return nil
@@ -1493,7 +1500,11 @@ func (s *Server) holdClaimForRedelivery(ctx context.Context, inf *state.Inflight
 	if s.Bus == nil || inf == nil || inf.TaskUID == "" {
 		return nil
 	}
-	err := s.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable,
+	token, err := convinput.HeldLease(ctx, s.Bus, inf)
+	if err != nil {
+		return fmt.Errorf("hold claim %s: %w", inf.TaskUID, err)
+	}
+	err = s.Bus.Fail(ctx, inf.TaskUID, token, commandbus.CodeUnavailable,
 		"context storage unreachable, holding for redelivery")
 	if err != nil {
 		return fmt.Errorf("hold claim %s: %w", inf.TaskUID, err)

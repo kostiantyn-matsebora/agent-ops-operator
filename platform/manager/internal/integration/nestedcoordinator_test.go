@@ -82,7 +82,7 @@ func markMemberDispatched(t *testing.T, srv *httpapi.Server, name, runID string)
 		t.Fatalf("claim pending input of %s: %v", name, err)
 	}
 	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{
-		RunID: runID, TaskUID: task.UID, LeaseToken: task.Lease.Token, DispatchedAt: metav1.Now(),
+		RunID: runID, TaskUID: task.UID, DispatchedAt: metav1.Now(),
 	}
 	if err := k8sClient.Status().Update(ctx, &conv); err != nil {
 		t.Fatal(err)

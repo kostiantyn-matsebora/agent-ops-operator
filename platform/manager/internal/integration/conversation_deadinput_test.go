@@ -66,7 +66,7 @@ func TestAnInputThatDiedOfLapsedLeasesIsRecordedAndAnnouncedOnce(t *testing.T) {
 	patch := client.MergeFrom(live.DeepCopy())
 	live.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: "chan-dead", ThreadID: "42"}}
 	live.Status.Inflight = &agentopsv1alpha1.InflightRun{
-		RunID: "run-1", DispatchedAt: live.CreationTimestamp, TaskUID: held.UID, LeaseToken: held.Lease.Token, Consumer: "pod-a",
+		RunID: "run-1", DispatchedAt: live.CreationTimestamp, TaskUID: held.UID, Consumer: "pod-a",
 	}
 	if err := k8sClient.Status().Patch(context.Background(), &live, patch); err != nil {
 		t.Fatal(err)

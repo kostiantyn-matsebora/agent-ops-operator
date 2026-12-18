@@ -62,7 +62,7 @@ const finalRunSuffix = "-final"
 // announces a failure that did not happen. A crash between the two loses the
 // notice and keeps the final run, visible in the console.
 func (r *Router) FailInputAttempt(ctx context.Context, conv *state.ConversationRecord, inf *state.InflightRun, f AttemptFailure) error {
-	task, err := r.heldTask(ctx, inf)
+	task, token, err := r.heldTask(ctx, inf)
 	if err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func (r *Router) FailInputAttempt(ctx context.Context, conv *state.ConversationR
 			return err
 		}
 	}
-	if err := r.failClaim(ctx, inf, f); err != nil {
+	if err := r.failClaim(ctx, inf, token, f); err != nil {
 		return err
 	}
 	if final {
@@ -172,34 +172,36 @@ func attemptCount(task commandbus.Task) string {
 	return fmt.Sprintf("attempt %d of %d", task.Attempt, task.MaxAttempts)
 }
 
-// heldTask reads inf's claim and returns it only while it is the live one.
-func (r *Router) heldTask(ctx context.Context, inf *state.InflightRun) (commandbus.Task, error) {
+// heldTask reads inf's claim and returns it, with its lease token resolved
+// from the bus, only while it is the live one held by inf's consumer.
+func (r *Router) heldTask(ctx context.Context, inf *state.InflightRun) (commandbus.Task, string, error) {
 	if r.Bus == nil || inf == nil || inf.TaskUID == "" {
-		return commandbus.Task{}, fmt.Errorf("no claim to fail: %w", commandbus.ErrLeaseLost)
+		return commandbus.Task{}, "", fmt.Errorf("no claim to fail: %w", commandbus.ErrLeaseLost)
 	}
 	task, err := r.Bus.GetTask(ctx, inf.TaskUID)
 	if errors.Is(err, commandbus.ErrNotFound) {
-		return commandbus.Task{}, fmt.Errorf("read claim %s: %w", inf.TaskUID, commandbus.ErrLeaseLost)
+		return commandbus.Task{}, "", fmt.Errorf("read claim %s: %w", inf.TaskUID, commandbus.ErrLeaseLost)
 	}
 	if err != nil {
-		return commandbus.Task{}, fmt.Errorf("read claim %s: %w", inf.TaskUID, err)
+		return commandbus.Task{}, "", fmt.Errorf("read claim %s: %w", inf.TaskUID, err)
 	}
-	if task.State != commandbus.StateRunning || task.Lease == nil || task.Lease.Token != inf.LeaseToken {
-		return commandbus.Task{}, fmt.Errorf("claim %s is no longer held: %w", inf.TaskUID, commandbus.ErrLeaseLost)
+	token, err := commandbus.LeaseTokenOf(task, convinput.ClaimOf(inf))
+	if err != nil {
+		return commandbus.Task{}, "", fmt.Errorf("claim %s is no longer held: %w", inf.TaskUID, err)
 	}
-	return task, nil
+	return task, token, nil
 }
 
-func (r *Router) failClaim(ctx context.Context, inf *state.InflightRun, f AttemptFailure) error {
+func (r *Router) failClaim(ctx context.Context, inf *state.InflightRun, token string, f AttemptFailure) error {
 	detail := f.Reason
 	if f.Detail != "" {
 		detail += ": " + f.Detail
 	}
 	var err error
 	if releaser, ok := r.Bus.(commandbus.Releaser); ok && f.Timing == Immediate {
-		err = releaser.Release(ctx, inf.TaskUID, inf.LeaseToken, detail)
+		err = releaser.Release(ctx, inf.TaskUID, token, detail)
 	} else {
-		err = r.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable, detail)
+		err = r.Bus.Fail(ctx, inf.TaskUID, token, commandbus.CodeUnavailable, detail)
 	}
 	if err != nil {
 		return fmt.Errorf("fail claim %s (%s): %w", inf.TaskUID, f.Reason, err)

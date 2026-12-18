@@ -182,7 +182,7 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 	}
 	if r.Inflight != nil {
 		st.Inflight = &agentopsv1alpha1.InflightRun{
-			RunID: r.Inflight.RunID, TaskUID: r.Inflight.TaskUID, LeaseToken: r.Inflight.LeaseToken,
+			RunID: r.Inflight.RunID, TaskUID: r.Inflight.TaskUID,
 			DispatchedAt: metav1.NewTime(r.Inflight.DispatchedAt), Consumer: r.Inflight.Consumer, Moved: r.Inflight.Moved,
 		}
 	}

@@ -19,6 +19,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convinput"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -113,7 +114,9 @@ func TestReconcileReturnsAnErrorWhenCheckingQueuedInputsFails(t *testing.T) {
 func TestReconcilePropagatesAFailInflightClaimErrorWhenThePodExitedMidRun(t *testing.T) {
 	conv := claimTestConv("conv-1")
 	now := metav1.NewTime(time.Now())
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", DispatchedAt: now, TaskUID: "task-1", LeaseToken: "lease-1"}
+	bus := memory.Open()
+	task := claimInputAs(t, bus, "conv-1", "pod-a")
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", DispatchedAt: now, TaskUID: task.UID, Consumer: "pod-a"}
 	conv.Status.RuntimePod = runtimepod.PodName("conv-1")
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: runtimepod.PodName("conv-1"), Namespace: claimTestNS},
@@ -123,7 +126,7 @@ func TestReconcilePropagatesAFailInflightClaimErrorWhenThePodExitedMidRun(t *tes
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c),
 		Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
-		Bus:        failFailingBus{memory.Open()},
+		Bus:        failFailingBus{bus},
 	}
 
 	_, err := r.Reconcile(context.Background(), ctrl.Request{
@@ -144,12 +147,14 @@ func TestReconcilePropagatesAFailInflightClaimErrorWhenThePodExitedMidRun(t *tes
 func TestReconcileClosedPropagatesAFailInflightClaimError(t *testing.T) {
 	conv := claimTestConv("conv-1")
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: "task-1", LeaseToken: "lease-1"}
+	bus := memory.Open()
+	task := claimInputAs(t, bus, "conv-1", "pod-a")
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: task.UID, Consumer: "pod-a"}
 	c := fakeClaimClientWithCore(t, conv)
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c),
 		Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
-		Bus:        failFailingBus{memory.Open()},
+		Bus:        failFailingBus{bus},
 	}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
@@ -201,17 +206,21 @@ func TestFinalizeClosePropagatesAPurgeError(t *testing.T) {
 // failed by a genuine, racing completion report — is not an error here,
 // exactly as httpapi's own settleClaim treats it.
 func TestFailInflightClaimWrapsAFailureButTreatsLeaseLostAsNoError(t *testing.T) {
-	inf := &state.InflightRun{RunID: "run-1", TaskUID: "task-1", LeaseToken: "lease-1"}
 	for _, tc := range []struct {
 		name    string
-		bus     commandbus.Bus
+		wrap    func(commandbus.Bus) commandbus.Bus
 		wantErr bool
 	}{
-		{"a generic failure is wrapped and returned", failFailingBus{memory.Open()}, true},
-		{"ErrLeaseLost is not an error here", leaseLostFailingBus{memory.Open()}, false},
+		{"a generic failure is wrapped and returned", func(b commandbus.Bus) commandbus.Bus { return failFailingBus{b} }, true},
+		{"ErrLeaseLost is not an error here", func(b commandbus.Bus) commandbus.Bus { return leaseLostFailingBus{b} }, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &ConversationReconciler{Bus: tc.bus}
+			// The record carries no lease token (kube backend): the claim's is
+			// resolved from a real claim on the bus before Fail is called.
+			bus := memory.Open()
+			task := claimInputAs(t, bus, "conv-1", "pod-a")
+			inf := &state.InflightRun{RunID: "run-1", TaskUID: task.UID, Consumer: "pod-a"}
+			r := &ConversationReconciler{Bus: tc.wrap(bus)}
 			err := r.failInflightClaim(context.Background(), inf, "test detail")
 			if tc.wantErr && err == nil {
 				t.Fatal("want an error")
@@ -221,6 +230,23 @@ func TestFailInflightClaimWrapsAFailureButTreatsLeaseLostAsNoError(t *testing.T)
 			}
 		})
 	}
+}
+
+// claimInputAs submits one input on conversation's key and claims it as
+// consumer, returning the claimed task.
+func claimInputAs(t *testing.T, bus commandbus.Bus, conversation, consumer string) commandbus.Task {
+	t.Helper()
+	item := state.InputItem{ID: "i1", Type: state.InputTask, Payload: "work"}
+	if _, err := convinput.Submit(context.Background(), bus, conversation, "i1", item); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	task, err := bus.(commandbus.KeyClaimer).ClaimKey(ctx, convinput.Queue, commandbus.Key(conversation), consumer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
 }
 
 // TestLastActivityReadsTheRunsOwnInputReceivedAt covers the live-queue path

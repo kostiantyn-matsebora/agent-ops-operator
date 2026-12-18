@@ -50,6 +50,22 @@ func Decode(raw []byte) (Payload, error) {
 	return p, nil
 }
 
+// ClaimOf is the claim inf records, for commandbus.HeldLeaseToken.
+func ClaimOf(inf *state.InflightRun) commandbus.HeldClaim {
+	return commandbus.HeldClaim{TaskUID: inf.TaskUID, Consumer: inf.Consumer, RecordedToken: inf.LeaseToken}
+}
+
+// HeldLease resolves, from the bus, the lease token of the claim inf records
+// (commandbus.HeldLeaseToken). The kube backend keeps no token on the record,
+// so every settle, renew and fail reads it here at the moment of use.
+func HeldLease(ctx context.Context, bus commandbus.TaskReader, inf *state.InflightRun) (string, error) {
+	token, err := commandbus.HeldLeaseToken(ctx, bus, ClaimOf(inf))
+	if err != nil {
+		return "", fmt.Errorf("convinput: resolve lease of run %s: %w", inf.RunID, err)
+	}
+	return token, nil
+}
+
 // Submit durably queues item on conversation's own key, deduped on
 // commandID (design D9: the submit's idempotency key, a payload blob key
 // for a signal-originated input whose own id is random, the input's own id

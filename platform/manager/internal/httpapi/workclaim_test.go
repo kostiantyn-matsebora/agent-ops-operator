@@ -243,7 +243,7 @@ func TestRenewExtendsTheHeldLeasePastOneLease(t *testing.T) {
 		if rec.Code != http.StatusOK || decodeBody(t, rec)["leaseMs"] != float64(f.backing.LeaseDuration().Milliseconds()) {
 			t.Fatalf("renew %d = %d %s", i+1, rec.Code, rec.Body)
 		}
-		if strings.Contains(rec.Body.String(), f.record(t).Inflight.LeaseToken) {
+		if strings.Contains(rec.Body.String(), f.task(t).Lease.Token) {
 			t.Fatal("the lease token must never be on the wire")
 		}
 	}
@@ -365,7 +365,7 @@ type noRenewBus struct{ leasedBus }
 func TestFailedRecordsTheAttemptFreesTheRunAndRetriesTheInput(t *testing.T) {
 	f := newClaimFixture(t)
 	run := f.ask(t, testConsumer)
-	token := f.record(t).Inflight.LeaseToken
+	token := f.task(t).Lease.Token
 
 	rec := call(f.s.handleWorkFailed, http.MethodPost, "/work/failed", f.failedBody(run, testConsumer, "timeout"))
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "{}" {

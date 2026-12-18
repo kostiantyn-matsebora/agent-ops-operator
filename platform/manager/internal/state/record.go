@@ -244,8 +244,10 @@ type InflightRun struct {
 	// TaskUID is the commandbus task this run claimed from the
 	// "in.conversation" queue.
 	TaskUID string
-	// LeaseToken is that claim's own lease token — Settle and Fail check it
-	// exactly as the bus itself does.
+	// LeaseToken is that claim's own lease token. Only a backend whose store
+	// is not user-readable (nats) keeps it; the kube backend never persists it
+	// (a Conversation's status is readable) and a report resolves it from the
+	// bus by TaskUID (convinput.HeldLease).
 	LeaseToken string
 	// Consumer is the pod name that holds the claim: what lets a restarted
 	// input-consumer get its own unit back and what /work/renew and

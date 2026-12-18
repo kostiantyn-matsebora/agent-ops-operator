@@ -108,7 +108,7 @@ func TestTopicDescriptorNamesTheInflightClaimedTasksOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: claimed.UID, LeaseToken: claimed.Lease.Token}
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: claimed.UID}
 
 	c := fakeClaimClient(t, conv, ch).Build()
 	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c),
@@ -170,7 +170,7 @@ func TestTopicDescriptorFallsBackToTheInflightTaskWhenTheQueueReadFails(t *testi
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: claimed.UID, LeaseToken: claimed.Lease.Token}
+	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "run-1", TaskUID: claimed.UID}
 	bus := topicDescriptorPeekFailingBus{inner}
 
 	c := fakeClaimClient(t, conv, ch).Build()

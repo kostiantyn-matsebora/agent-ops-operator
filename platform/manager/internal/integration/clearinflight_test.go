@@ -24,7 +24,12 @@ func clearInflight(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 	if inf := conv.Status.Inflight; inf != nil && inf.TaskUID != "" && lastServer != nil && lastServer.Bus != nil {
-		if err := lastServer.Bus.Settle(ctx, inf.TaskUID, inf.LeaseToken); err != nil {
+		// The status carries no lease token: read the claim's from the bus.
+		task, err := lastServer.Bus.GetTask(ctx, inf.TaskUID)
+		if err != nil || task.Lease == nil {
+			t.Fatalf("read previous claim for %s: %v (task %+v)", name, err, task)
+		}
+		if err := lastServer.Bus.Settle(ctx, inf.TaskUID, task.Lease.Token); err != nil {
 			t.Fatalf("settle previous claim for %s: %v", name, err)
 		}
 	}

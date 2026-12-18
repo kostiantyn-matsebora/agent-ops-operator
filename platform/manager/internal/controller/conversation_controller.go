@@ -1212,16 +1212,21 @@ func (r *ConversationReconciler) failInflightClaim(ctx context.Context, inf *sta
 	if r.Bus == nil || inf == nil || inf.TaskUID == "" {
 		return nil
 	}
-	var err error
-	if releaser, ok := r.Bus.(commandbus.Releaser); ok {
-		err = releaser.Release(ctx, inf.TaskUID, inf.LeaseToken, detail)
-	} else {
-		err = r.Bus.Fail(ctx, inf.TaskUID, inf.LeaseToken, commandbus.CodeUnavailable, detail)
+	token, err := convinput.HeldLease(ctx, r.Bus, inf)
+	if err == nil {
+		err = r.releaseOrFail(ctx, inf.TaskUID, token, detail)
 	}
 	if err != nil && !errors.Is(err, commandbus.ErrLeaseLost) {
 		return fmt.Errorf("fail claim %s (%s): %w", inf.TaskUID, detail, err)
 	}
 	return nil
+}
+
+func (r *ConversationReconciler) releaseOrFail(ctx context.Context, taskUID, token, detail string) error {
+	if releaser, ok := r.Bus.(commandbus.Releaser); ok {
+		return releaser.Release(ctx, taskUID, token, detail)
+	}
+	return r.Bus.Fail(ctx, taskUID, token, commandbus.CodeUnavailable, detail)
 }
 
 // releaseInputBlobs deletes the out-of-line body of every input still queued

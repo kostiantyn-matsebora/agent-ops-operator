@@ -48,7 +48,7 @@ func heldRunFixture(t *testing.T, podPhase corev1.PodPhase) (*ConversationReconc
 	conv := claimTestConv("conv-1")
 	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{
 		RunID: "run-1", DispatchedAt: metav1.NewTime(time.Now().Add(-time.Minute)),
-		TaskUID: task.UID, LeaseToken: task.Lease.Token, Consumer: "pod-a",
+		TaskUID: task.UID, Consumer: "pod-a",
 	}
 	conv.Status.RuntimePod = runtimepod.PodName("conv-1")
 	pod := &corev1.Pod{
@@ -115,7 +115,7 @@ func TestAVanishedPodWithNoRouterStillReleasesItsClaimAtOnce(t *testing.T) {
 func TestAClosedConversationReleasesItsClaimAtOnce(t *testing.T) {
 	r, bus, task := vanishedRunFixture(t)
 	if err := r.failInflightClaim(context.Background(), &state.InflightRun{
-		TaskUID: task.UID, LeaseToken: task.Lease.Token,
+		TaskUID: task.UID,
 	}, "conversation closed while a run was inflight"); err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestAVanishedPodWhoseClaimLapsedAlreadyIsNothingToDo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec.Inflight.LeaseToken = "somebody-elses"
+	rec.Inflight.Consumer = "somebody-else" // the bus holds the claim for pod-a
 	if err := r.failVanishedRun(context.Background(), &rec); err != nil {
 		t.Fatalf("a claim that is no longer the live one is not an error: %v", err)
 	}

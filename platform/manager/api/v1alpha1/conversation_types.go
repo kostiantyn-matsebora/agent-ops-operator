@@ -777,7 +777,10 @@ func (r *RunStatus) DeliveredTo(channel string) bool {
 // (design conversation-inputs-on-convoy-queues, D4). The queue claim itself
 // is now the source of truth for WHICH input is running, so this carries
 // only what a later /work/done report — possibly on another replica —
-// needs to settle that claim.
+// needs to settle that claim. The claim's lease token is deliberately NOT
+// here: this status is readable by anyone with read access to a Conversation,
+// and the token is the bus's own credential, so a report resolves it from the
+// bus by TaskUID at the moment of use.
 type InflightRun struct {
 	RunID string `json:"runId"`
 	// +optional
@@ -786,10 +789,6 @@ type InflightRun struct {
 	// "in.conversation" queue (internal/commandbus).
 	// +optional
 	TaskUID string `json:"taskUid,omitempty"`
-	// LeaseToken is that claim's own lease token (commandbus.Task.Lease.Token)
-	// — Settle and Fail check it exactly as the bus itself does.
-	// +optional
-	LeaseToken string `json:"leaseToken,omitempty"`
 	// Consumer is the runtime pod's own name (the `consumer` its
 	// input-consumer sent on GET /work): the identity that holds the claim.
 	// A restarted input-consumer asks again under the same name and is handed

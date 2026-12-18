@@ -98,7 +98,7 @@ func claimedInflightServer(t *testing.T) (*Server, commandbus.Bus, commandbus.Ta
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = "conv-1", "agent-ops"
 	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{
-		RunID: "r1", DispatchedAt: metav1.Now(), TaskUID: task.UID, LeaseToken: task.Lease.Token,
+		RunID: "r1", DispatchedAt: metav1.Now(), TaskUID: task.UID,
 	}
 	objs := []client.Object{conv}
 	assignUIDs(objs)

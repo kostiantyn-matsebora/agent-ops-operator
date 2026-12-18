@@ -268,7 +268,7 @@ func judgedRoot(t *testing.T, bus commandbus.Bus, moved bool, inputs ...agentops
 		t.Fatalf("claim pending input of %s: %v", root.Name, err)
 	}
 	root.Status.Inflight = &agentopsv1alpha1.InflightRun{
-		RunID: "r1", TaskUID: task.UID, LeaseToken: task.Lease.Token, DispatchedAt: metav1.Now(), Moved: moved,
+		RunID: "r1", TaskUID: task.UID, DispatchedAt: metav1.Now(), Moved: moved,
 	}
 	return root
 }
@@ -586,7 +586,7 @@ func claimNextRun(t *testing.T, s *Server, bus commandbus.Bus, runID string) {
 	}
 	root := getRoot(t, s)
 	statusPatch := client.MergeFrom(root.DeepCopy())
-	root.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, TaskUID: task.UID, LeaseToken: task.Lease.Token, DispatchedAt: metav1.Now()}
+	root.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, TaskUID: task.UID, DispatchedAt: metav1.Now()}
 	if err := s.Client.Status().Patch(ctx, root, statusPatch); err != nil {
 		t.Fatal(err)
 	}

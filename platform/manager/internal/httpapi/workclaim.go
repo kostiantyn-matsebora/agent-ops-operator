@@ -119,8 +119,8 @@ func (s *Server) liveClaim(ctx context.Context, inf *state.InflightRun) (command
 	if err != nil {
 		return commandbus.Task{}, false, fmt.Errorf("read held claim %s: %w", inf.TaskUID, err)
 	}
-	live := task.State == commandbus.StateRunning && task.Lease != nil && task.Lease.Token == inf.LeaseToken
-	return task, live, nil
+	_, err = commandbus.LeaseTokenOf(task, convinput.ClaimOf(inf))
+	return task, err == nil, nil
 }
 
 // handleWorkRenew extends the lease of the claim the caller holds.
@@ -139,7 +139,11 @@ func (s *Server) handleWorkRenew(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": fmt.Sprintf("command bus %T cannot renew a lease", s.Bus)})
 		return
 	}
-	if err := renewer.Renew(r.Context(), inf.TaskUID, inf.LeaseToken); err != nil {
+	token, err := convinput.HeldLease(r.Context(), s.Bus, inf)
+	if err == nil {
+		err = renewer.Renew(r.Context(), inf.TaskUID, token)
+	}
+	if err != nil {
 		if errors.Is(err, commandbus.ErrLeaseLost) || errors.Is(err, commandbus.ErrNotFound) {
 			refuseWorkClaim(w, reasonLeaseLost, "the claim on "+conv.Name+" lapsed or was taken")
 			return
