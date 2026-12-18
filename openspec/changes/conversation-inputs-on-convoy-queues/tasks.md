@@ -63,7 +63,7 @@
 - [x] 9.2 Run the full envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0. — **Done**: `KUBEBUILDER_ASSETS=... go test -count=1 -timeout 480s ./...` exits 0, `internal/integration` (134s), `internal/state/kube` (62s) and `internal/state/nats` (42s) all included and green.
 - [x] 9.3 Run `go test -race` over `internal/commandbus/...`, `internal/httpapi/...` and `internal/controller/...`. Verify: no data race reported by this change. — **Done**: `go test -race -count=1 -timeout 480s ./internal/commandbus/... ./internal/httpapi/... ./internal/controller/...` exits 0, no race reported.
 - [x] 9.4 Run the console's `vitest` and `npm run test:e2e` if the work queue view changed. Verify: both pass, or a line says the view did not change. — **Not applicable**: this change touches only `platform/manager`. `git diff --stat origin/master -- platform/console/` is empty, the work queue view did not change.
-- [ ] 9.8 Cover sections 5 to 8: the bus, the manager endpoints, `runtime-host`, `input-consumer` and every harness port. Verify: `go test ./...` in every touched module and `node --test` in each Node runtime pass, with the coverage floors met on the changed lines.
+- [ ] 9.5 Cover sections 5 to 8: the bus, the manager endpoints, `runtime-host`, `input-consumer` and every harness port. Verify: `go test ./...` in every touched module and `node --test` in each Node runtime pass, with the coverage floors met on the changed lines.
 
 ## 10. System tests
 

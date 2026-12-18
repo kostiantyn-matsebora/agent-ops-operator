@@ -79,6 +79,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 | the `runtime-host` library, in Node and Go | a local library copied into each runtime image through a named build context. Never published. `.github/components.sh` and the CI build recipe pass the context |
 | `runtimes/*` | each runtime drops its poll loop and becomes a harness behind `runtime-host` |
 | `platform/manager/internal/runtimepod/`, `chart/` | the pod builder adds `input-consumer`, renames `worker` to `harness`, and the chart wires the images |
+| `.github/retired-vocabulary.json` | the existing `worker` entry's message names the harness rename, in this same change |
 | `platform/manager/test/stubruntime`, `test/conformance` | the stub becomes a harness, and the runtime conformance suite targets the run API |
 | `platform/manager/internal/dispatch/` | `Next` stops reading `Inputs` and `Inflight` |
 | `platform/manager/internal/state/`, `state/kube/`, `state/nats/` | `ConversationRecord` loses `Inputs` and `ProcessedInputIDs`. The `kube` mapping carries 19 uses of them |

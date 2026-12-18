@@ -48,15 +48,6 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   console's projected copy, following the same three-source rule as the
   chart's other credentials.
 
-### Deprecated
-
-- **`Conversation.spec.inputs[]` and `status.processedInputIds[]`.** A
-  conversation's queued input now travels on the manager's own
-  `in.conversation` command-bus queue, keyed by the conversation's name, not
-  on the record. A leader-elected sweep moves whatever a pre-migration
-  record still carries onto the queue, once a minute, then clears both
-  fields.
-
 ### Changed
 
 - **BREAKING: runtime contract 6.0.0.** A runtime no longer polls `GET /work`,
@@ -74,6 +65,15 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   `RUNTIME_IDLE_TTL_M` moves to the input-consumer the same way.
 - **The runtime pod's `restartPolicy` is `OnFailure`.** A container that exits
   non-zero restarts in place, and a killed input-consumer reattaches to its run.
+
+### Deprecated
+
+- **`Conversation.spec.inputs[]` and `status.processedInputIds[]`.** A
+  conversation's queued input now travels on the manager's own
+  `in.conversation` command-bus queue, keyed by the conversation's name, not
+  on the record. A leader-elected sweep moves whatever a pre-migration
+  record still carries onto the queue, once a minute, then clears both
+  fields.
 
 ### Removed
 

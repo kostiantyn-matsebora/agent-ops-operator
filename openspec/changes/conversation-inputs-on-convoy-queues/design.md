@@ -300,6 +300,8 @@ Third-party runtimes can implement the run API themselves. The library is not pu
 
 The container that runs the vendor code is `worker` today, in the pod builder, the reconciler's start check and the console. "Worker" is a retired term, so it becomes `harness`. The `ROLE=worker` environment value goes with it. A person running `kubectl logs -c worker` breaks, and the changelog says so.
 
+`.github/retired-vocabulary.json`'s existing `worker` entry already denies the word. Its `says` text is updated in this change to name the container rename, not a second entry for the same word.
+
 ## Risks / Trade-offs
 
 - **[A message is lost]** → D1, and a system test that restarts the whole bus and the manager with inputs waiting.
