@@ -34,7 +34,8 @@ terminal. An unknown run id answers `404`.
 ### Requirement: A cancel ends the run, and a harness that ignores it ends the process
 `POST /run/{runId}/cancel` SHALL stop a running run and answer `202`. The
 status SHALL then read `failed` with the reason `cancelled`. A cancel of a
-finished or unknown run SHALL change nothing.
+finished run SHALL change nothing and answer `200` with its unchanged
+status. A cancel of an unknown run id SHALL answer `404`.
 
 The library SHALL answer the cancel, then give the harness one shared settle
 window to return on its own.
@@ -67,7 +68,11 @@ claiming.
 
 #### Scenario: A cancel after completion changes nothing
 - **WHEN** a completed run is cancelled
-- **THEN** its status stays `completed`
+- **THEN** it answers `200` and its status stays `completed`
+
+#### Scenario: A cancel of an unknown run answers 404
+- **WHEN** `POST /run/{runId}/cancel` names a run id the host does not hold
+- **THEN** it answers `404` and starts no run
 
 ### Requirement: The host answers readiness and shutdown
 `GET /ready` SHALL answer `200` once the harness reports its context usable.

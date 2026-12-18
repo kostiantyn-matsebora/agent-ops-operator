@@ -17,7 +17,8 @@
 #
 #             An own Dockerfile always wins, so a component needing something
 #             different declares it by putting one in its directory — manager,
-#             console, egress-proxy and runtime-claude are the four today.
+#             console, egress-proxy, workspace-sync and the five `runtimes/*`
+#             are the nine today.
 #
 #             The component is derived from its PATH: <group>/<leaf>, where a
 #             PLURAL group names a kind of component and contributes its singular

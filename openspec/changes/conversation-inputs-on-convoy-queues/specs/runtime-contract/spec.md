@@ -101,7 +101,7 @@ party to `GET /work`:
 | always present, runtime container | `ROLE`, `CONVO_ID`, `CONTROL_URL`, `RUN_API_ADDR`, `WORKSPACE`, `HOME`, `MCP_CONFIG`, `POD_NAME` |
 | always present, `input-consumer` container | `CONTROL_URL`, `CONVO_ID`, `POD_NAME`, `RUN_API_ADDR`, `RUNTIME_IDLE_TTL_M` |
 | conditional, `input-consumer` container | `RUN_TIMEOUT_MS` (a limit resolves, from the release default or a runtime or profile entry) |
-| conditional | `START_DIR` (the conversation's `workingDir` resolves, otherwise the runtime starts in `WORKSPACE`), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
+| conditional, runtime container | `START_DIR` (the conversation's `workingDir` resolves, otherwise the runtime starts in `WORKSPACE`), `AOPS_MCP_TOKEN` (the aops MCP server is bound and a coordinator resolves) |
 
 `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN` SHALL NOT
 appear in the table. They are retired from the runtime contract.
