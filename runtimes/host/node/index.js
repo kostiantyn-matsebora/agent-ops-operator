@@ -29,7 +29,9 @@ const DEFAULT_RETRY_AFTER_S = 2;
 // `cancelled`, and nothing waits on this but the exit decision. One value for
 // every implementation of the library: the conformance suite
 // (platform/manager/test/conformance/runapi_test.go) holds the Node and Go
-// hosts to it, and `cancelSettleMs` overrides it.
+// hosts to it. `cancelSettleMs` overrides it for a test harness only — no
+// shipped runtime passes it, and the cancel call itself carries no such
+// value.
 const DEFAULT_CANCEL_SETTLE_MS = 5000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);

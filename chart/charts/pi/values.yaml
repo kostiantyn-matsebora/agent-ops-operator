@@ -92,8 +92,9 @@ piCode: true
 #
 #   RUN_TIMEOUT_MS      one run's wall-clock ceiling in milliseconds, default
 #                        3600000. The input-consumer container enforces it, not
-#                        pi, so it moves the limit for this runtime's pods
-#                        whichever container the entry reads from
+#                        pi — the manager lifts this entry's value onto
+#                        input-consumer's own env, wherever pi's own env list
+#                        places it
 #   PI_PROVIDER_API     the provider's own API shape, when it differs from
 #                        `provider`'s default (e.g. a BYOK endpoint speaking
 #                        `openai-completions`)

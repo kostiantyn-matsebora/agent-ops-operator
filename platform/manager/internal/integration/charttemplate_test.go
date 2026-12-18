@@ -3620,16 +3620,16 @@ func TestPiBundlePiCodeFlagReachesTheRuntimeAsEnv(t *testing.T) {
 func TestPiEnvOverlaysReplaceGeneratedNamesWithoutDuplicates(t *testing.T) {
 	rt := findDocByKindAndMetaName(helmTemplateDefaults(t,
 		"--set", "pi.env[0].name=PI_MODEL", "--set", "pi.env[0].value=other-model",
-		"--set", "pi.env[1].name=PI_RUN_TIMEOUT_S", "--set-string", "pi.env[1].value=60"), "AgentRuntime", "pi")
+		"--set", "pi.env[1].name=RUN_TIMEOUT_MS", "--set-string", "pi.env[1].value=60000"), "AgentRuntime", "pi")
 	if rt == "" {
 		t.Fatal("no AgentRuntime named pi rendered")
 	}
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	// PI_RUN_TIMEOUT_S carries no trailing newline: it is the last line of the
+	// RUN_TIMEOUT_MS carries no trailing newline: it is the last line of the
 	// doc, and splitDocs's "\n---\n" separator consumes it under Helm 3.
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_RUN_TIMEOUT_S\n      value: \"60\"", "name: PI_PROVIDER\n      value: anthropic\n"} {
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: RUN_TIMEOUT_MS\n      value: \"60000\"", "name: PI_PROVIDER\n      value: anthropic\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("pi runtime lacks %q:\n%s", want, rt)
 		}

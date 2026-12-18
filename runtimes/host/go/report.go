@@ -27,8 +27,9 @@ type Report struct {
 	ContinuityReason string `json:"continuityReason,omitempty"`
 	Result           string `json:"result,omitempty"`
 	Brief            string `json:"brief,omitempty"`
-	// Turns and ToolCalls are facts about the run, never content.
-	Turns     []TurnReport     `json:"turns,omitempty"`
+	// Turns is a fact about the run, never content.
+	Turns []TurnReport `json:"turns,omitempty"`
+	// ToolCalls is a fact about the run, never content.
 	ToolCalls []ToolCallReport `json:"toolCalls,omitempty"`
 }
 

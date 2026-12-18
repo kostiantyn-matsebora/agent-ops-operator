@@ -1710,6 +1710,30 @@
         "replacement",
         "gone"
       ]
+    },
+    {
+      "id": "pi-run-timeout-s",
+      "pattern": "PI_RUN_TIMEOUT_S\\b",
+      "says": "the run timeout is RUN_TIMEOUT_MS, read by the input-consumer",
+      "allow": [
+        "removed",
+        "retired",
+        "is gone",
+        "replace",
+        "replaced"
+      ]
+    },
+    {
+      "id": "copilot-run-timeout-s",
+      "pattern": "COPILOT_RUN_TIMEOUT_S\\b",
+      "says": "the run timeout is RUN_TIMEOUT_MS, read by the input-consumer",
+      "allow": [
+        "removed",
+        "retired",
+        "is gone",
+        "replace",
+        "replaced"
+      ]
     }
   ]
 }

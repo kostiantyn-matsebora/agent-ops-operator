@@ -40,7 +40,9 @@ const DefaultAddr = "127.0.0.1:8090"
 // process exits. One value for every implementation of the library: the
 // conformance suite (platform/manager/test/conformance/runapi_test.go) holds
 // the Node and Go hosts to it. It is a mechanical constant, not a grace period
-// for the harness's work, and WithCancelSettle overrides it.
+// for the harness's work. WithCancelSettle overrides it for a test harness
+// only — no shipped runtime calls it, and the cancel call itself carries no
+// such value.
 const DefaultCancelSettle = 5 * time.Second
 
 const (
@@ -69,7 +71,7 @@ func WithRetryAfter(d time.Duration) Option { return func(h *Host) { h.retryAfte
 
 // WithCancelSettle sets how long a cancel lets the harness return before the
 // process exits. It is a scheduling settle, not a grace period for the
-// harness's work.
+// harness's work, and a test-harness-only seam — no shipped runtime calls it.
 func WithCancelSettle(d time.Duration) Option { return func(h *Host) { h.cancelSettle = d } }
 
 // WithExit replaces os.Exit, for tests.

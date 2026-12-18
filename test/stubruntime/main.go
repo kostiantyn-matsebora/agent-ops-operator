@@ -6,8 +6,9 @@
 // time out, report, idle exit). Its behaviour is SCRIPTED by the text of the
 // input it is handed. It exists for the mechanisms an agent
 // cannot be asked to exhibit on cue: a stale context handle, a crash that
-// reports nothing, a stall past the idle TTL, a storage outage. Everything an
-// agent CAN be asked to demonstrate is tested against the real runtime.
+// reports nothing, a stall that holds until cancelled, a storage outage.
+// Everything an agent CAN be asked to demonstrate is tested against the real
+// runtime.
 //
 // It is built by the end-to-end pack only. .github/components.sh excludes test/,
 // so no release publishes it; no chart default, sample or documented install
@@ -472,7 +473,6 @@ func serve() error {
 	// resolves either itself; workspace-sync's init container populates
 	// WORKSPACE and the manager sets START_DIR only when workingDir resolved
 	// one (multi-repo-workspace), absent meaning "start in WORKSPACE".
-	//nolint:gosec // G706: the values are the pod builder's own environment, never a client's input
 	log.Printf("[stub] %s (convo=%s pod=%s workspace=%s start=%s)",
 		banner, os.Getenv("CONVO_ID"), os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)

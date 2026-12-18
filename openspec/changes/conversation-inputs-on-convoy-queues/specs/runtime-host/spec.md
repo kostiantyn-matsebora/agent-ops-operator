@@ -43,8 +43,9 @@ When the harness has not stopped by the end of that window, the library
 SHALL exit the process. The run SHALL read `failed` with the reason
 `cancelled` either way.
 
-The settle window SHALL be the same bounded duration in every language
-implementation, never a per-harness or per-call value.
+The settle window SHALL be the same bounded duration by default in every
+language implementation. A shipped runtime SHALL NOT override it, and the
+cancel call carries no value that could.
 
 `restartPolicy: OnFailure` restarts the exited container in place, on the
 same pod. The input-consumer exits the same way, so nobody renews the

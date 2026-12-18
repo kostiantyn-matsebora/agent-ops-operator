@@ -35,7 +35,9 @@ A claimed conversation input SHALL stay claimed while its holder renews the clai
 The family SHALL declare no lease of its own and no ack wait of its own.
 
 A pull request abandoned by its caller SHALL NOT hold a message. A claim that
-lands on one SHALL be failed back at once, with no delay.
+lands on one SHALL be failed back at once, with no delay, and SHALL NOT
+increment the attempt number — the ceiling counts only an attempt that
+reached its holder.
 
 The family SHALL declare the same attempt ceiling and backoff as the other
 input queues.
