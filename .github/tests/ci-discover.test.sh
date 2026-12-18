@@ -33,9 +33,8 @@ assert_contains "$out" "images=[]"
 
 it "a change to the Node runtime-host library rebuilds every image that takes it as a build context"
 out=$(run runtimes/host/node/index.js)
-assert_contains "$out" "runtime-pi"
 it "...all four Node runtimes"
-for r in runtime-claude runtime-claude-cli runtime-copilot; do assert_contains "$out" "$r"; done
+for r in runtime-claude runtime-claude-cli runtime-copilot runtime-pi; do assert_contains "$out" "$r"; done
 it "...and not the Go runtime, which vendors its own copy"
 assert_not_contains "$out" "runtime-ollama"
 
