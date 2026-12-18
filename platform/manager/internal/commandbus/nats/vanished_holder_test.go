@@ -118,6 +118,39 @@ func TestAVanishedHolderReturnsTheInputWithinOneLease(t *testing.T) {
 	}
 }
 
+// 5.2 — The same vanished-holder recovery, but through repeated SHORT polls
+// rather than one long-lived claim: GET /work's long poll never holds one
+// ClaimKey call open for a whole lease, it calls ClaimKey again every wait
+// seconds (often 1s), well under claimKeyFetchWait. A caller whose own ctx
+// ends before claimKeyFetchWait used to leave its pull registered at the
+// broker past that ctx's own lifetime, so several such abandoned pulls could
+// stack against the key's one-in-flight consumer, and the vanished holder's
+// redelivered input could bounce among them indefinitely instead of ever
+// reaching the next live poll.
+func TestAVanishedHolderReturnsTheInputAcrossRepeatedShortPolls(t *testing.T) {
+	const lease = 3 * time.Second
+	const pollWait = time.Second
+	b := openShipped(t, newScope(t), lease)
+
+	submitInput(t, b, "i1", "conv-repeat")
+	first := claimWithin(t, b, "conv-repeat", "pod-a", 3*time.Second)
+	// pod-a never renews and never settles: its connection dropped.
+
+	deadline := time.Now().Add(5 * lease)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), pollWait)
+		second, err := b.ClaimKey(ctx, inQueue, "conv-repeat", "pod-b")
+		cancel()
+		if err == nil {
+			if second.UID != first.UID {
+				t.Fatalf("a different task came back: %s then %s", first.UID, second.UID)
+			}
+			return
+		}
+	}
+	t.Fatalf("the input never came back to a one-second poll within %s", 5*lease)
+}
+
 // 5.2 — A consumer process that restarts returns what it held within one lease.
 func TestARestartedConsumerReturnsItsInputWithinOneLease(t *testing.T) {
 	const lease = time.Second

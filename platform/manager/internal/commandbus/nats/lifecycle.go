@@ -225,7 +225,7 @@ func (b *Bus) attachKeyConsumer(ctx context.Context, queue commandbus.Queue, key
 // no error, on an empty pull (nothing published, or MaxAckPending=1 already
 // held): the caller's loop tries again until ctx ends.
 func (b *Bus) fetchOne(ctx context.Context, cons jetstream.Consumer, holder string) (commandbus.Task, bool, error) {
-	batch, err := cons.Fetch(1, jetstream.FetchMaxWait(claimKeyFetchWait))
+	batch, err := cons.Fetch(1, jetstream.FetchMaxWait(fetchWaitFor(ctx)))
 	if err != nil {
 		return commandbus.Task{}, false, fmt.Errorf("commandbus/nats: fetch: %w", err)
 	}
@@ -254,6 +254,29 @@ func (b *Bus) fetchOne(ctx context.Context, cons jetstream.Consumer, holder stri
 		go drainAbandoned(batch)
 		return commandbus.Task{}, false, nil
 	}
+}
+
+// fetchWaitFor bounds the broker-side pull's own lifetime by ctx's own
+// remaining deadline, capped at claimKeyFetchWait. Without this, a caller
+// whose own ctx is shorter than claimKeyFetchWait (GET /work's long poll
+// always is: wait is caller-supplied, often 1s) leaves its pull registered
+// at the broker for up to claimKeyFetchWait after giving up. A repeated
+// short poll then stacks several such abandoned pulls against the same
+// MaxAckPending:1 consumer, and a vanished holder's redelivered message can
+// bounce among them (each is drained with an immediate, undelayed Nak) for
+// far longer than its lease, instead of ever reaching the next live poll.
+func fetchWaitFor(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return claimKeyFetchWait
+	}
+	if remaining := time.Until(deadline); remaining < claimKeyFetchWait {
+		if remaining <= 0 {
+			return time.Millisecond
+		}
+		return remaining
+	}
+	return claimKeyFetchWait
 }
 
 // drainAbandoned returns to the broker every message an abandoned pull
