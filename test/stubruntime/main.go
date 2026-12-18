@@ -481,7 +481,6 @@ func main() {
 // CONVO_ID: the harness has no party to GET /work (runtime-contract spec,
 // "CONVO_ID carries the conversation's identity").
 func logStartupBanner() {
-	//nolint:gosec // G706: the values are the pod builder's own environment, never a client's input
 	log.Printf("[stub] %s (pod=%s workspace=%s start=%s)",
 		banner, os.Getenv("POD_NAME"), os.Getenv("WORKSPACE"), startDirectory())
 }
