@@ -65,7 +65,7 @@ The design decides each of these, or names the task that verifies it (tasks 1.1 
 ### Modified Capabilities
 
 - `command-bus`: the conversation input family is durable and never dropped silently, a held input is kept by renewal and a vanished holder returns it, an abandoned pull holds nothing, and deleting a conversation purges its queue.
-- `runtime-contract`: the runtime serves a run API instead of polling, and the major version is raised.
+- `runtime-contract`: the runtime serves a run API instead of polling, and the major version is raised. A harness or `input-consumer` container stuck in `CrashLoopBackOff` is reaped, since `restartPolicy: OnFailure` no longer lets the pod phase alone say it is dead.
 - `state-store`: the conversation record holds no queue of inputs, and a settled input releases its payload.
 
 `conversation-capacity` and `console-application` do not change. "Nothing inflight and nothing queued" and the work queue view keep their behaviour. Only how they are derived changes, which is design and not spec.
