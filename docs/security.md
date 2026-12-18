@@ -52,8 +52,9 @@ invoked agents (`agents[]`, `maxAgents`, `maxTurns`, `deadline`, no cycles), and
 each member runs under its own identity, never the caller's.
 
 **The run API adds no new crossing either.** It binds loopback only, inside
-the already-untrusted runtime pod, so a tool the agent runs can reach it the
-same way row 6 already assumes for the agent's own output.
+the already-untrusted runtime pod, so a tool the agent runs can reach it on
+the same footing the intro already gives that pod: untrusted code with a
+shell.
 
 A tool that calls it can only cancel or query its own run, never another
 conversation's.

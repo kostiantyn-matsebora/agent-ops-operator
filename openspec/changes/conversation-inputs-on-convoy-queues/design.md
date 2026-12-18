@@ -32,7 +32,8 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 
 - `/work` and `/work/done` keep their meaning. Their caller changes: the `input-consumer` container calls them, and the runtime no longer polls. The runtime contract changes at its other edge, a run API (D12). That is one breaking release.
 - No change to how channels, signals or the `conv` queue deliver.
-- No new abstraction. The two additions, `ClaimKey` in D3 and `Purge` in D5, are called out and can be refused.
+- No new abstraction. The three additions, `ClaimKey` in D3, `Purge` in D5
+  and `KeyLister` in D10, are called out and can be refused.
 
 ## Decisions
 
@@ -77,7 +78,7 @@ What option A needs:
 
 ### D2. One family, the conversation is the key
 
-The family's working name is `in.conversation`. It is not final until the inventory is changed, see Open Questions. A message's key is the conversation name.
+The family's name is `in.conversation`, `internal/commandbus/inventory.go`'s own declared queue. A message's key is the conversation name.
 
 Routing in the bus is a function from the queue name to a mode, and the default is convoy. So the family needs no routing entry. One convoy queue per key, one message in flight, order and parallelism across keys are the bus's own (#532).
 
@@ -160,7 +161,7 @@ How a held input behaves:
 
 **Attempts.** A run that exceeds `RUN_TIMEOUT_MS` is cancelled and reported with `POST /work/failed` and the reason `timeout`. The input is delivered again after a delay. It does not loop forever.
 
-- `in.conversation` declares the same attempt ceiling and backoff as the other input queues, `conv` and `in.signal`: 5 attempts, 1 to 30 seconds, jittered. It declares no number of its own.
+- `in.conversation` declares the same attempt ceiling and backoff as the other input queues, `conv` and `in.signal`: 5 attempts, 1 to 30 seconds, jittered. It declares no number of its own. The delta spec's own SHALL states only the relative rule, so the three queues stay equal if the numbers ever move — these figures are today's values, recorded here for the console's "attempt N of 5" wording, not a bound the spec repeats.
 - Each failed attempt is recorded on the conversation as a failed run, with its attempt number, so the console shows "timed out, attempt 2 of 5".
 - A harness failure (`harness-exited`) counts against the same ceiling.
 - After the last attempt the input dead-letters. The conversation records a final failed run and the person is told. The conversation stays open, so a reply can run again. The input is never dropped silently.
@@ -372,7 +373,8 @@ The changelog carries the upgrade steps, including the container rename (D13).
     is the only durable copy between the `in.signal` claim and `appendInput`'s
     own write. This is additional confirmation for Option A, not a reason to
     revisit it.
-- The exact family name. `in.conversation` is a working name until the inventory is changed.
+- ~~The exact family name.~~ **Resolved.** `in.conversation`, as declared in
+  `internal/commandbus/inventory.go`.
 - ~~`Peek` shows at most ONE waiting input per conversation, never the full
   list.~~ **Partially resolved.** `Bus.Peek`'s own contract offers a task
   only when "no earlier task of its key is unsettled," so a second input

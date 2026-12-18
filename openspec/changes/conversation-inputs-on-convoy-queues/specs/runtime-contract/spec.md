@@ -66,8 +66,9 @@ Every report field SHALL be stated: `convo`, `runId`, `status`, `exitCode`,
 `continuityReason`, `result`, `brief`, `turns[]` and `toolCalls[]`.
 
 Every entry field of the telemetry lists SHALL be stated: `model`,
-`tokensIn`, `tokensOut`, `cacheReadTokens` and `stopReason` on a turn, and
-`tool`, `server`, `durationMs` and `resultBytes` on a tool call.
+`tokensIn`, `tokensOut`, `cacheReadTokens`, `cacheCreationTokens` and
+`stopReason` on a turn, and `tool`, `server`, `durationMs` and
+`resultBytes` on a tool call.
 
 Every enum SHALL be stated with every value:
 
@@ -167,8 +168,15 @@ The `CONVO_ID` environment variable SHALL carry the conversation's `ID`
 
 The `input-consumer` SHALL treat the value as OPAQUE. It is carried, compared
 for equality and passed to `GET /work` as the `convo` parameter. It is never
-parsed and never shown to a person as a name. The runtime itself SHALL NOT
-read `CONVO_ID`, having no party to `GET /work` at all.
+parsed and never shown to a person as a name.
+
+The runtime itself SHALL NOT read `CONVO_ID` to reach the manager, having no
+party to `GET /work` at all.
+
+The environment table still carries it on the runtime container, same as
+every other container in the pod. A person reading `kubectl describe pod`
+sees one consistent identity everywhere. It drives no call of the
+runtime's own.
 
 The manager SHALL resolve the `convo` parameter by `ID`. A value that is the
 `ID` of no live conversation SHALL be refused with an error naming that

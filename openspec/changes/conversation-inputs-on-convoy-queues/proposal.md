@@ -41,6 +41,7 @@ The queue wiring above is an implementation change behind the `Bus` interface, p
 - The conversation record no longer carries `Inputs` and `ProcessedInputIDs`. Anything that reads them directly breaks. The design lists the readers.
 - The runtime contract's major version is raised. A runtime that polls `/work` is refused by name. A third-party runtime must serve the run API.
 - The runtime container is named `harness`. `kubectl logs -c worker` breaks.
+- `CONVO_ID` carries the conversation's `ID`, not its `Name`. A runtime or tool that parsed it as the display name breaks.
 
 ## Open questions
 
