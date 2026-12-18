@@ -1,9 +1,11 @@
 # THE recipe for every self-contained Go module in this repository.
 #
-# Nine components built from byte-identical Dockerfiles — the five signal
-# adapters, channel-telegram, gateway-telegram, context-sync and housekeeping.
-# Nine copies of one file is nine places for a base-image bump to be applied in
-# eight of, and the tell was an edit that had to be SCRIPTED across all of them.
+# Thirteen components built from byte-identical Dockerfiles — the six signal
+# adapters, channel-telegram, gateway-telegram, context-sync, housekeeping,
+# input-consumer, mcp-aops and mcp-pulse.
+# Thirteen copies of one file is thirteen places for a base-image bump to be
+# applied in twelve of, and the tell was an edit that had to be SCRIPTED
+# across all of them.
 #
 # THE CONTEXT IS STILL THE MODULE'S OWN DIRECTORY. `docker build -f` separates
 # the recipe from the context, so nothing copies across a component boundary and
@@ -15,8 +17,8 @@
 #
 # `.github/components.sh` hands this path to every module without a Dockerfile
 # of its own. A component needing something different gets a Dockerfile in its
-# directory and is served by that instead — manager, console, egress-proxy and
-# runtime-claude are the four.
+# directory and is served by that instead — manager, console, egress-proxy,
+# workspace-sync and the five `runtimes/*` are the nine today.
 #
 # THE BINARY IS `/app`, AND THAT IS FORCED RATHER THAN CHOSEN. An exec-form
 # ENTRYPOINT does not expand build arguments, and distroless carries no shell
