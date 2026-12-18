@@ -15,13 +15,11 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawnRuntime } = require('./test/spawn-runtime');
 
 function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
-
-const RUNTIME = path.join(__dirname, 'runtime.js');
 
 // A fake `git` that records it ran and fails loudly — this runtime's own
 // startup must never reach it.
@@ -47,29 +45,28 @@ test('the runtime clones nothing on startup — a fake git on PATH is never invo
   const sentinel = path.join(workspace, 'already-here.txt');
   fs.writeFileSync(sentinel, 'workspace-sync put this here');
 
-  // CONTROL_URL points at a closed port, so the poll loop never reaches
-  // real work — RUNTIME_IDLE_TTL_M=0 drives it straight to its idle exit,
-  // the same shape runtime-claude/runtime-claude-cli's own noclone test
-  // accepts: a real exit event, no fixed-duration kill.
-  const child = spawn(process.execPath, [RUNTIME], {
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
-      CONTROL_URL: 'http://127.0.0.1:1',
-      CONVO_ID: 'conv-noclone',
-      COPILOT_GITHUB_TOKEN: 'test-token',
-      HOME: tmp('agentops-copilot-noclone-home-'),
-      WORKSPACE: workspace,
-      RUNTIME_IDLE_TTL_M: '0',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  // Start the real entrypoint, let it serve its run API and become ready,
+  // then end it through the host's own /shutdown: a real exit event, no
+  // fixed-duration kill.
+  const { child, exited, listening } = spawnRuntime({
+    PATH: `${bin}:${process.env.PATH}`,
+    COPILOT_GITHUB_TOKEN: 'test-token',
+    HOME: tmp('agentops-copilot-noclone-home-'),
+    WORKSPACE: workspace,
   });
-  let stdout = '';
-  child.stdout.on('data', (c) => { stdout += c; });
-  const code = await new Promise((resolve) => child.once('exit', resolve));
-
-  assert.strictEqual(code, 0);
-  assert.match(stdout, /idle TTL reached/);
+  try {
+    const port = await listening;
+    let ready;
+    for (let i = 0; i < 100 && ready !== 200; i++) {
+      ready = (await fetch(`http://127.0.0.1:${port}/ready`)).status;
+      if (ready !== 200) await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.strictEqual(ready, 200);
+    await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST' });
+    assert.strictEqual(await exited, 0);
+  } finally {
+    child.kill();
+  }
   assert.strictEqual(fs.existsSync(gitMarker), false, 'the runtime invoked git on startup');
   assert.strictEqual(fs.readFileSync(sentinel, 'utf8'), 'workspace-sync put this here');
 });

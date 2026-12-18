@@ -12,15 +12,9 @@
 
 const { BUILTIN } = require('./vocabulary');
 
-/** The manager's bounds. Over them it refuses the whole report. */
-const MAX_TURNS = 200;
-const MAX_TOOL_CALLS = 200;
-const MAX_FIELD = 200;
-
-// MAX_BRIEF mirrors ConversationStatus.Brief's MaxLength — bounding here means
-// a value this runtime reports never gets silently truncated by the manager
-// mid-sentence.
-const MAX_BRIEF = 512;
+// The published bounds (docs/contracts/runtime.md#bounds) are applied once, by
+// the runtime-host library (runtimes/host/node/trim.js), to every report this
+// harness returns. This recorder reports every fact it saw.
 
 // extractBrief pulls a standalone `<brief>...</brief>` block (format.md) out of
 // the agent's final text, mirroring the block grammar's own recognition rule —
@@ -32,7 +26,7 @@ const MAX_BRIEF = 512;
 function extractBrief(text) {
   const m = /^<brief>[ \t]*\r?\n([\s\S]*?)\r?\n^<\/brief>[ \t]*(?:\r?\n)*/m.exec(text);
   if (!m) return { text, brief: '' };
-  const brief = m[1].trim().replace(/\s+/g, ' ').slice(0, MAX_BRIEF);
+  const brief = m[1].trim().replace(/\s+/g, ' ');
   return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim(), brief };
 }
 
@@ -40,8 +34,7 @@ function extractBrief(text) {
 const FROM_BUILTIN = Object.freeze(Object.fromEntries(Object.entries(BUILTIN).map(([ours, theirs]) => [theirs, ours])));
 
 function field(s) {
-  if (typeof s !== 'string' || !s) return undefined;
-  return Buffer.byteLength(s) <= MAX_FIELD ? s : Buffer.from(s).subarray(0, MAX_FIELD).toString().replace(/�+$/, '');
+  return typeof s === 'string' && s ? s : undefined;
 }
 
 function count(n) {
@@ -111,11 +104,11 @@ function newCallRecorder(now = Date.now) {
     /** report returns the fields to merge into the work result. */
     report() {
       const out = {};
-      if (turns.length) out.turns = turns.slice(0, MAX_TURNS).map((t) => drop({ ...t }));
-      if (calls.length) out.toolCalls = calls.slice(0, MAX_TOOL_CALLS).map((c) => drop({ ...c }));
+      if (turns.length) out.turns = turns.map((t) => drop({ ...t }));
+      if (calls.length) out.toolCalls = calls.map((c) => drop({ ...c }));
       return out;
     },
   };
 }
 
-module.exports = { newCallRecorder, toolIdentity, extractBrief, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD, MAX_BRIEF };
+module.exports = { newCallRecorder, toolIdentity, extractBrief };

@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const { newCallRecorder, mcpServer, resultBytes, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD } = require('./report');
+const { newCallRecorder, mcpServer, resultBytes } = require('./report');
 
 const FIXTURE = path.join(__dirname, '..', '..', 'test', 'fixtures', 'claude-stream-json.jsonl');
 
@@ -54,16 +54,16 @@ test('a synthetic message is not a model call, and a silent stream reports nothi
   assert.deepStrictEqual(replay([]), {});
 });
 
-test('the report is trimmed to the manager bounds before it is posted', () => {
+test('the recorder reports every fact and leaves the bounds to the runtime-host library', () => {
   const lines = [];
-  for (let i = 0; i < MAX_TURNS + 5; i++) {
-    lines.push(JSON.stringify({ type: 'assistant', message: { id: `m${i}`, model: 'x'.repeat(MAX_FIELD + 10),
+  for (let i = 0; i < 205; i++) {
+    lines.push(JSON.stringify({ type: 'assistant', message: { id: `m${i}`, model: 'x'.repeat(210),
       content: [{ type: 'tool_use', id: `t${i}`, name: 'Read', input: {} }] } }));
   }
   const report = replay(lines);
-  assert.strictEqual(report.turns.length, MAX_TURNS);
-  assert.strictEqual(report.toolCalls.length, MAX_TOOL_CALLS);
-  assert.ok(Buffer.byteLength(report.turns[0].model) <= MAX_FIELD);
+  assert.strictEqual(report.turns.length, 205);
+  assert.strictEqual(report.toolCalls.length, 205);
+  assert.strictEqual(report.turns[0].model.length, 210);
   assert.ok(!('durationMs' in report.toolCalls[0]), 'a call with no result has no duration');
 });
 

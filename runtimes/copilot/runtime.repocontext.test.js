@@ -33,8 +33,6 @@ function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-repocontext';
 process.env.COPILOT_GITHUB_TOKEN = 'test-token';
 process.env.HOME = tmp('agentops-copilot-repocontext-home-');
 process.env.WORKSPACE = tmp('agentops-copilot-repocontext-ws-');

@@ -1,6 +1,12 @@
 # agentops claude agent runtime — the default AgentRuntime image.
 # docker buildx build --platform linux/amd64,linux/arm64 \
-#   -t ghcr.io/kostiantyn-matsebora/agentops-runtime-claude-cli:<tag> ./runtimes/claude/
+#   --build-context runtimehost=runtimes/host/node \
+#   -t ghcr.io/kostiantyn-matsebora/agentops-runtime-claude-cli:<tag> ./runtimes/claude-cli/
+#
+# The run API this image serves comes from the shared runtime-host library,
+# which is not published and sits outside this build context: it is passed in
+# as the NAMED context `runtimehost` (the path is relative to where the command
+# runs, the repository root), and the build fails without it.
 #
 # PUBLISHED BY TAG, never by hand: `runtime-claude-v<semver>` runs .github/workflows/release.yml,
 # which refuses a tag already in the registry and asserts the pushed manifest's
@@ -74,6 +80,9 @@ RUN echo "apt refresh: ${APT_REFRESH}" && \
 # the same category error as bundling an MCP server. Need one? Derive an image
 # (three lines, and its own version pin becomes yours to own against your
 # cluster, same as this one) and point AgentRuntime.spec.image at it; see README.
+# The runtime-host library, installed where `require('agentops-runtime-host')`
+# finds it. Only the files it runs from: its tests and package-lock stay out.
+COPY --from=runtimehost package.json index.js trim.js /srv/node_modules/agentops-runtime-host/
 COPY runtime.js tools.js spin.js report.js /srv/
 
 ENV HOME=/data/context

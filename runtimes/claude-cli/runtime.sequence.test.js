@@ -4,7 +4,7 @@
 // The manager sends runtimeContextId (and the retired resumeSessionId) on each
 // unit once the conversation has a handle — including a unit framed as a TASK,
 // which is how a Coordinator member's result arrives. This drives that whole
-// sequence (fresh, task, reply) through runClaude() and reportDone() against a
+// sequence (fresh, task, reply) through runClaude() and toReport() against a
 // real subprocess standing in for the `claude` CLI, recording its argv. No
 // model is ever called.
 'use strict';
@@ -36,12 +36,10 @@ fs.writeFileSync(argvLog, '');
 
 process.env.PATH = `${binDir}${path.delimiter}${process.env.PATH}`;
 process.env.FAKE_ARGV_LOG = argvLog;
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-seq';
 process.env.WORKSPACE = tmp('agentops-seq-ws-');
 process.env.HOME = tmp('agentops-seq-home-');
 
-const { runClaude, reportDone } = require('./runtime');
+const { runClaude, toReport } = require('./runtime');
 
 // invocations returns every argv the fake CLI has been spawned with so far.
 const invocations = () =>
@@ -62,13 +60,9 @@ const resumeOf = (argv) => {
   return flag === undefined ? null : flag.slice('--resume='.length);
 };
 
-// report runs reportDone against a stubbed fetch and returns the body it sent.
-async function report(unit, out) {
-  const realFetch = global.fetch;
-  let body;
-  global.fetch = async (_url, init) => { body = JSON.parse(init.body); return { ok: true, status: 200 }; };
-  try { await reportDone(unit, out); } finally { global.fetch = realFetch; }
-  return body;
+// report is the completion report the harness returns for one outcome.
+async function report(_unit, out) {
+  return toReport(out);
 }
 
 test('a conversation keeps its own context across a fresh unit, a task-framed unit and a reply', async () => {

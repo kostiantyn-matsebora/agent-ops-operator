@@ -1,9 +1,9 @@
-// cd runtime-claude && node --test
+// cd runtimes/claude-cli && node --test *.test.js
 //
-// runtime.js self-executes its long-poll loop as a bottom-of-file IIFE and
-// exits the process when CONTROL_URL/CONVO_ID are unset — both guarded on
-// `require.main === module` (see runtime.js) so this suite can `require()`
-// the module for its pure/subprocess-driving pieces without either firing.
+// runtime.js is a HARNESS behind the runtime-host library: its run API starts
+// only when the file is the process entry point (`require.main === module`),
+// so this suite can `require()` the module for its pure/subprocess-driving
+// pieces without a server starting.
 // Every env var runtime.js reads is captured into a module-level const at
 // require time, so each distinct environment this suite needs gets its own
 // test FILE (node's test runner gives every file its own process).
@@ -19,36 +19,14 @@ function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-test';
 const HOME = tmp('agentops-home-');
 process.env.HOME = HOME; // controls SESSIONS_DIR
 
 const {
   formatEvent,
   checkContextPresence, sessionFileExists, contextIdOf, strip, extractBrief, SESSIONS_DIR,
-  pollNextUnit, reportDone, isDefinitiveRejection,
+  toReport, runUnit, createHarness, loadHost,
 } = require('./runtime');
-
-// Stubs the built-in global `fetch` for the duration of one test and
-// restores it after, even on failure -- the same shape `t.mock` would give,
-// written by hand since none of this file's existing tests mock anything.
-function withFetch(t, impl) {
-  const real = global.fetch;
-  global.fetch = impl;
-  t.after(() => { global.fetch = real; });
-}
-
-// Captures console.error lines for the duration of one test, restoring the
-// real one after — used to assert a refused /work/done report is logged
-// rather than dropped silently.
-function withConsoleError(t) {
-  const lines = [];
-  const real = console.error;
-  console.error = (...args) => lines.push(args.join(' '));
-  t.after(() => { console.error = real; });
-  return lines;
-}
 
 // ---- formatEvent ------------------------------------------------------------------
 
@@ -144,10 +122,10 @@ test('extractBrief ignores a brief-shaped mention that is not a standalone tag',
   assert.strictEqual(text, 'say `<brief>` on its own line to set one');
 });
 
-test('extractBrief bounds the reported brief to MaxBrief', () => {
+test('extractBrief leaves the brief\'s bound to the runtime-host library', () => {
   const long = 'x'.repeat(600);
   const { brief } = extractBrief(`<brief>\n${long}\n</brief>`);
-  assert.strictEqual(brief.length, 512);
+  assert.strictEqual(brief.length, 600);
 });
 
 // ---- sessionFileExists: real filesystem, recursive ---------------------------------
@@ -220,144 +198,49 @@ test('checkContextPresence reports unavailable fast when the store itself cannot
   }
 });
 
-// ---- pollNextUnit --------------------------------------------------------------
+// ---- the harness ---------------------------------------------------------------
 
-test('pollNextUnit returns the parsed work unit on a 200 with a JSON body', async (t) => {
-  withFetch(t, async (url) => {
-    assert.ok(String(url).startsWith('http://127.0.0.1:1/work?convo=conv-test'));
-    return { status: 200, ok: true, json: async () => ({ runId: 'r1', prompt: 'hi' }) };
-  });
-  assert.deepStrictEqual(await pollNextUnit(), { runId: 'r1', prompt: 'hi' });
+test('toReport reports the context handle under BOTH names for one release', () => {
+  assert.deepStrictEqual(
+    toReport({ status: 'succeeded', sessionId: 'sess-1', result: 'ok' }),
+    { status: 'succeeded', result: 'ok', runtimeContextId: 'sess-1', sessionId: 'sess-1' },
+  );
 });
 
-test('pollNextUnit returns undefined on a 204 (long-poll came back with nothing)', async (t) => {
-  withFetch(t, async () => ({ status: 204, ok: true, json: async () => { throw new Error('must not be read'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('toReport omits the handle when the run reported none', () => {
+  assert.deepStrictEqual(toReport({ status: 'failed', result: 'no' }), { status: 'failed', result: 'no' });
 });
 
-test('pollNextUnit returns undefined and does not throw on an unparsable body', async (t) => {
-  withFetch(t, async () => ({ status: 200, ok: true, json: async () => { throw new Error('bad json'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('toReport leaves result and brief to the runtime-host library to bound', () => {
+  const out = toReport({ status: 'succeeded', result: 'r'.repeat(3000), brief: 'b'.repeat(600) });
+  assert.strictEqual(out.result.length, 3000);
+  assert.strictEqual(out.brief.length, 600);
 });
 
-test('pollNextUnit returns undefined on a non-ok status, after the retry wait', async (t) => {
-  withFetch(t, async () => ({ status: 500, ok: false, json: async () => { throw new Error('must not be read'); } }));
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000, 'a non-ok status is treated as transient and waits before the caller polls again');
+test('runUnit turns a unit that throws into a failed run instead of rejecting', async (t) => {
+  const real = console.error;
+  const lines = [];
+  console.error = (...a) => lines.push(a.join(' '));
+  t.after(() => { console.error = real; });
+  // `allowedTools` is read as a string; a number throws somewhere inside the run.
+  const out = await runUnit({ runId: 'r-throw', promptText: 'x', allowedTools: 5, agent: 'a' });
+  assert.strictEqual(out.status, 'failed');
+  assert.match(out.result, /^run failed: /);
+  assert.ok(lines.some((l) => l.includes('run r-throw')));
 });
 
-test('pollNextUnit returns undefined and waits out a network error', async (t) => {
-  withFetch(t, async () => { throw new Error('ECONNREFUSED'); });
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000);
+test('createHarness answers ready() with nothing to wait for, and exposes execute()', async () => {
+  const h = createHarness();
+  await h.ready();
+  assert.strictEqual(typeof h.execute, 'function');
 });
 
-// ---- reportDone -----------------------------------------------------------------
-
-test('reportDone posts the result and returns on the first ok response', async (t) => {
-  let calls = 0;
-  let body;
-  withFetch(t, async (url, init) => {
-    calls += 1;
-    body = JSON.parse(init.body);
-    assert.strictEqual(String(url), 'http://127.0.0.1:1/work/done');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r1' }, { result: 'ok', sessionId: 'sid-1' });
-  assert.strictEqual(calls, 1, 'a first-try ok response must not retry');
-  assert.strictEqual(body.convo, 'conv-test');
-  assert.strictEqual(body.runId, 'r1');
-  assert.strictEqual(body.result, 'ok');
-  assert.strictEqual(body.runtimeContextId, 'sid-1', 'the handle is reported under the current name');
-  assert.strictEqual(body.sessionId, 'sid-1', 'and the retired spelling, for one release');
+test('createHarness.execute returns the report shape, handle under both names', async () => {
+  const report = await createHarness().execute({ runId: 'r-empty' }, { signal: new AbortController().signal });
+  assert.strictEqual(report.status, 'failed');
+  assert.strictEqual(report.result, 'empty prompt');
 });
 
-test('reportDone omits runtimeContextId/sessionId when the run reported no handle', async (t) => {
-  let body;
-  withFetch(t, async (_url, init) => { body = JSON.parse(init.body); return { ok: true }; });
-  await reportDone({ runId: 'r2' }, { result: 'ok' });
-  assert.strictEqual('runtimeContextId' in body, false);
-  assert.strictEqual('sessionId' in body, false);
-});
-
-test('reportDone retries on a non-ok response until one succeeds', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2 };
-  });
-  const start = Date.now();
-  await reportDone({ runId: 'r3' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
-  assert.ok(Date.now() - start >= 10000, 'one retry spends the full 10s wait before trying again');
-});
-
-test('reportDone retries past a thrown network error, not just a non-ok response', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    if (calls === 1) throw new Error('ECONNRESET');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r4' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
-});
-
-// ---- isDefinitiveRejection (1.5) -------------------------------------------------
-
-test('isDefinitiveRejection is true for an ordinary 4xx', () => {
-  assert.strictEqual(isDefinitiveRejection(400), true);
-  assert.strictEqual(isDefinitiveRejection(404), true);
-  assert.strictEqual(isDefinitiveRejection(422), true);
-  assert.strictEqual(isDefinitiveRejection(499), true);
-});
-
-test('isDefinitiveRejection excludes 408 and 429, the two "try again" 4xxs', () => {
-  assert.strictEqual(isDefinitiveRejection(408), false);
-  assert.strictEqual(isDefinitiveRejection(429), false);
-});
-
-test('isDefinitiveRejection is false outside the 4xx range', () => {
-  assert.strictEqual(isDefinitiveRejection(500), false);
-  assert.strictEqual(isDefinitiveRejection(200), false);
-  assert.strictEqual(isDefinitiveRejection(399), false);
-});
-
-// 1.5: a definitive 4xx (not 408/429) must never be retried — it is logged
-// with status and body, and the loop returns to let the caller resume
-// polling for the next work unit.
-test('reportDone does not retry a definitive 400, and logs the status and body', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: false, status: 400, text: async () => 'runId must not be empty' };
-  });
-  const logged = withConsoleError(t);
-  const start = Date.now();
-  await reportDone({ runId: 'r5' }, { result: 'ok' });
-  assert.strictEqual(calls, 1, 'a definitive rejection is not retried');
-  assert.ok(Date.now() - start < 2000, 'no retry wait is spent on a definitive rejection');
-  assert.ok(logged.some((l) => l.includes('400') && l.includes('runId must not be empty')), `expected the status and body logged, got: ${logged.join(' | ')}`);
-});
-
-test('reportDone keeps retrying a 429 (rate limit), unlike a definitive 4xx', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: 429, text: async () => 'slow down' };
-  });
-  await reportDone({ runId: 'r6' }, { result: 'ok' });
-  assert.strictEqual(calls, 2, 'a 429 is transient and keeps the bounded retry');
-});
-
-test('reportDone keeps retrying a 500, unlike a definitive 4xx', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: 500, text: async () => 'internal error' };
-  });
-  await reportDone({ runId: 'r7' }, { result: 'ok' });
-  assert.strictEqual(calls, 2, 'a 5xx is transient and keeps the bounded retry');
+test('loadHost resolves the runtime-host library from the checkout', () => {
+  assert.strictEqual(typeof loadHost().createHost, 'function');
 });

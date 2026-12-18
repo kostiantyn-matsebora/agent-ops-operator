@@ -1,8 +1,7 @@
 // cd runtime-copilot && node --test
 //
-// runtime.js self-executes its long-poll loop as a bottom-of-file IIFE,
-// installs real process signal handlers, and exits the process when
-// CONTROL_URL/CONVO_ID (or the credential) are unset — all guarded on
+// runtime.js starts its run API server, installs real process signal handlers,
+// and exits the process when the credential is unset — all guarded on
 // `require.main === module` (see runtime.js) so this suite can `require()`
 // the module for its pure/subprocess-driving pieces without any of that
 // firing. `getClient`/`checkInventory`/`runCopilot` load the real SDK lazily
@@ -23,8 +22,6 @@ function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-test';
 process.env.COPILOT_GITHUB_TOKEN = 'test-token';
 const HOME = tmp('agentops-copilot-home-');
 process.env.HOME = HOME; // controls COPILOT_HOME/SESSIONS_DIR
@@ -33,7 +30,7 @@ process.env.WORKSPACE = tmp('agentops-copilot-workspace-');
 const {
   onEvent, resolvePrompt,
   contextIdOf, sessionConfig, finish, resolveContinuity, attempt, WORKSPACE, SESSIONS_DIR,
-  pollNextUnit, reportDone,
+  createHarness, toReport, runUnit, loadHost, sendOrCancel,
 } = require('./runtime');
 
 // fakeSession/fakeClient stand in for the real Copilot SDK — attempt() takes
@@ -51,15 +48,6 @@ function fakeClient({ createSession, resumeSession } = {}) {
     createSession: createSession || (async () => fakeSession('')),
     resumeSession: resumeSession || (async () => fakeSession('')),
   };
-}
-
-// Stubs the built-in global `fetch` for the duration of one test and
-// restores it after, even on failure -- the same shape `t.mock` would give,
-// written by hand since none of this file's existing tests mock anything.
-function withFetch(t, impl) {
-  const real = global.fetch;
-  global.fetch = impl;
-  t.after(() => { global.fetch = real; });
 }
 
 // ---- onEvent: every transcript branch -----------------------------------------
@@ -298,127 +286,114 @@ test('onEvent feeds the run report as the transcript is written', () => {
   assert.strictEqual(s.toolCalls, 1);
 });
 
-// ---- pollNextUnit --------------------------------------------------------------
+// ---- sendOrCancel: the host's cancel stops the session ---------------------------
 
-test('pollNextUnit returns the parsed work unit on a 200 with a JSON body', async (t) => {
-  withFetch(t, async (url) => {
-    assert.ok(String(url).startsWith('http://127.0.0.1:1/work?convo=conv-test'));
-    return { status: 200, ok: true, json: async () => ({ runId: 'r1', prompt: 'hi' }) };
-  });
-  assert.deepStrictEqual(await pollNextUnit(), { runId: 'r1', prompt: 'hi' });
+test('sendOrCancel gives sendAndWait no 60s default: it passes the largest timer delay', async () => {
+  let seen;
+  const session = { sendAndWait: async (_o, timeout) => { seen = timeout; return { data: { content: 'x' } }; }, abort: async () => {} };
+  await sendOrCancel(session, 'hi', new AbortController().signal);
+  assert.strictEqual(seen, 2 ** 31 - 1);
+  seen = undefined;
+  await sendOrCancel(session, 'hi', undefined);
+  assert.strictEqual(seen, 2 ** 31 - 1);
 });
 
-test('pollNextUnit returns undefined on a 204 (long-poll came back with nothing)', async (t) => {
-  withFetch(t, async () => ({ status: 204, ok: true, json: async () => { throw new Error('must not be read'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('an abort stops the session and the run settles even if the SDK never answers', async () => {
+  let aborted = 0;
+  const session = { sendAndWait: () => new Promise(() => {}), abort: async () => { aborted++; } };
+  const ac = new AbortController();
+  const p = sendOrCancel(session, 'hi', ac.signal);
+  ac.abort();
+  await assert.rejects(p, /cancelled/);
+  assert.strictEqual(aborted, 1);
 });
 
-test('pollNextUnit returns undefined and does not throw on an unparsable body', async (t) => {
-  withFetch(t, async () => ({ status: 200, ok: true, json: async () => { throw new Error('bad json'); } }));
-  assert.strictEqual(await pollNextUnit(), undefined);
+test('an already-aborted signal sends nothing', async () => {
+  let sent = 0;
+  const session = { sendAndWait: async () => { sent++; }, abort: async () => {} };
+  const ac = new AbortController();
+  ac.abort();
+  await assert.rejects(sendOrCancel(session, 'hi', ac.signal), /cancelled/);
+  assert.strictEqual(sent, 0);
 });
 
-test('pollNextUnit returns undefined on a non-ok status, after the retry wait', async (t) => {
-  withFetch(t, async () => ({ status: 500, ok: false, json: async () => { throw new Error('must not be read'); } }));
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000, 'a non-ok status is treated as transient and waits before the caller polls again');
+test('attempt reports a cancelled run as failed, exitCode 1, and disconnects the session', async () => {
+  let disconnected = false;
+  const session = { on: () => () => {}, sendAndWait: () => new Promise(() => {}), abort: async () => {}, disconnect: async () => { disconnected = true; } };
+  const ac = new AbortController();
+  const p = attempt(fakeClient({ createSession: async () => session }), {}, {}, 'do it', [], ac.signal);
+  await new Promise((r) => setImmediate(r));
+  ac.abort();
+  const out = await p;
+  assert.strictEqual(out.status, 'failed');
+  assert.strictEqual(out.exitCode, 1);
+  assert.match(out.result, /cancelled/);
+  assert.ok(disconnected);
 });
 
-test('pollNextUnit returns undefined and waits out a network error', async (t) => {
-  withFetch(t, async () => { throw new Error('ECONNREFUSED'); });
-  const start = Date.now();
-  assert.strictEqual(await pollNextUnit(), undefined);
-  assert.ok(Date.now() - start >= 5000);
+// ---- the harness behind the runtime-host library ----------------------------------
+// The poll loop, the idle TTL, the run timeout and the /work/done posting
+// (pollNextUnit, reportDone, runLoop) moved to the input-consumer container,
+// so their tests went with them. What stays here is what this runtime still owns.
+
+test('toReport names the context handle under both names for one release and renames nothing else', () => {
+  assert.deepStrictEqual(
+    toReport({ status: 'succeeded', exitCode: 0, sessionId: 'sid-1', result: 'ok', continuity: 'new' }),
+    { status: 'succeeded', exitCode: 0, result: 'ok', continuity: 'new', runtimeContextId: 'sid-1', sessionId: 'sid-1' },
+  );
 });
 
-// ---- reportDone -----------------------------------------------------------------
-
-test('reportDone posts the result and returns on the first ok response', async (t) => {
-  let calls = 0;
-  let body;
-  withFetch(t, async (url, init) => {
-    calls += 1;
-    body = JSON.parse(init.body);
-    assert.strictEqual(String(url), 'http://127.0.0.1:1/work/done');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r1' }, { result: 'ok', sessionId: 'sid-1' });
-  assert.strictEqual(calls, 1, 'a first-try ok response must not retry');
-  assert.strictEqual(body.convo, 'conv-test');
-  assert.strictEqual(body.runId, 'r1');
-  assert.strictEqual(body.result, 'ok');
-  assert.strictEqual(body.runtimeContextId, 'sid-1', 'the handle is reported under the current name');
-  assert.strictEqual(body.sessionId, 'sid-1', 'and the retired spelling, for one release');
+test('toReport omits the handle when the run reported none', () => {
+  assert.deepStrictEqual(toReport({ status: 'failed', result: 'x' }), { status: 'failed', result: 'x' });
+  const r = toReport({ status: 'failed', sessionId: null });
+  assert.ok(!('runtimeContextId' in r) && !('sessionId' in r));
 });
 
-test('reportDone omits runtimeContextId/sessionId when the run reported no handle', async (t) => {
-  let body;
-  withFetch(t, async (_url, init) => { body = JSON.parse(init.body); return { ok: true }; });
-  await reportDone({ runId: 'r2' }, { result: 'ok' });
-  assert.strictEqual('runtimeContextId' in body, false);
-  assert.strictEqual('sessionId' in body, false);
+test('the harness is ready once its state directory exists', async () => {
+  await createHarness().ready();
+  assert.ok(fs.statSync(SESSIONS_DIR).isDirectory());
 });
 
-test('reportDone retries on a non-ok response until one succeeds', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2 };
-  });
-  const start = Date.now();
-  await reportDone({ runId: 'r3' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
-  assert.ok(Date.now() - start >= 10000, 'one retry spends the full 10s wait before trying again');
+test('shutdown with no client started is a no-op', async () => {
+  await createHarness().shutdown();
 });
 
-test('reportDone retries past a thrown network error, not just a non-ok response', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    if (calls === 1) throw new Error('ECONNRESET');
-    return { ok: true };
-  });
-  await reportDone({ runId: 'r4' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
+test('execute returns a failed report for an unusable unit, with no SDK involved', async () => {
+  const report = await createHarness().execute({ runId: 'r-empty' }, { signal: new AbortController().signal });
+  assert.strictEqual(report.status, 'failed');
+  assert.match(report.result, /empty prompt/);
 });
 
-// ---- reportDone: a definitive 4xx is not retried (spec delta "/work/done") --
+test('runUnit fails the run with a reason when the unit throws, instead of rejecting', async () => {
+  const out = await runUnit({ runId: 'r-throw', promptText: 'hi', get agentFile() { throw new Error('boom'); } });
+  assert.strictEqual(out.status, 'failed');
+  assert.match(out.result, /run failed: boom/);
+});
 
-test('reportDone does not retry a definitive 400 — one call, logged, then returns', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: false, status: 400, text: async () => 'result exceeds the bound' };
-  });
-  const origError = console.error;
-  const logged = [];
-  console.error = (...args) => logged.push(args.join(' '));
+test('the harness serves through the library: a unit runs, its report is trimmed once, and shutdown exits 0', async () => {
+  const { createHost } = loadHost();
+  const exits = [];
+  const host = createHost({ harness: createHarness(), addr: '127.0.0.1:0', exit: (c) => exits.push(c), log: () => {} });
+  const { port } = await host.listen();
+  const call = async (method, p, body) => {
+    const r = await fetch(`http://127.0.0.1:${port}${p}`, { method, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
   try {
-    await reportDone({ runId: 'r5' }, { result: 'ok' });
+    await host.ready;
+    assert.strictEqual((await call('GET', '/ready')).status, 200);
+    assert.strictEqual((await call('POST', '/run', { runId: 'r-lib', unit: { runId: 'r-lib' } })).status, 202);
+    let s;
+    for (let i = 0; i < 200 && (s = await call('GET', '/run/r-lib')).body.state === 'running'; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.strictEqual(s.body.state, 'completed');
+    assert.strictEqual(s.body.report.runId, 'r-lib');
+    assert.strictEqual(s.body.report.status, 'failed');
+    assert.strictEqual((await call('POST', '/shutdown')).status, 200);
+    for (let i = 0; i < 200 && !exits.length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepStrictEqual(exits, [0]);
   } finally {
-    console.error = origError;
+    await host.close();
   }
-  assert.strictEqual(calls, 1, 'a definitive rejection must not be retried');
-  assert.ok(logged.some((l) => l.includes('400') && l.includes('result exceeds the bound')), 'the status and body are logged');
-});
-
-test('reportDone retries a 429, which is transient despite being a 4xx', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: calls >= 2 ? 200 : 429, text: async () => 'rate limited' };
-  });
-  await reportDone({ runId: 'r6' }, { result: 'ok' });
-  assert.strictEqual(calls, 2, '429 keeps the bounded retry rather than being treated as definitive');
-});
-
-test('reportDone retries a 5xx rather than treating it as a definitive rejection', async (t) => {
-  let calls = 0;
-  withFetch(t, async () => {
-    calls += 1;
-    return { ok: calls >= 2, status: calls >= 2 ? 200 : 503, text: async () => 'unavailable' };
-  });
-  await reportDone({ runId: 'r7' }, { result: 'ok' });
-  assert.strictEqual(calls, 2);
 });

@@ -1,7 +1,13 @@
 # agentops copilot agent runtime — the third AgentRuntime image, driving GitHub
 # Copilot through its SDK.
 # docker buildx build --platform linux/amd64,linux/arm64 \
+#   --build-context runtimehost=runtimes/host/node \
 #   -t ghcr.io/kostiantyn-matsebora/agentops-runtime-copilot:<tag> ./runtimes/copilot/
+#
+# The run API this image serves comes from the shared runtime-host library,
+# which is not published and sits outside this build context: it is passed in
+# as the NAMED context `runtimehost` (the path is relative to where the command
+# runs, the repository root), and the build fails without it.
 #
 # PUBLISHED BY TAG, never by hand: `runtime-copilot-v<semver>` runs
 # .github/workflows/release.yml, which refuses a tag already in the registry and
@@ -87,6 +93,9 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
       rm -f "$tgz"; \
     done && \
     npm cache clean --force
+# The runtime-host library, installed where `require('agentops-runtime-host')`
+# finds it. Only the files it runs from: its tests and package-lock stay out.
+COPY --from=runtimehost package.json index.js trim.js /srv/node_modules/agentops-runtime-host/
 COPY runtime.js tools.js vocabulary.js mcp.js continuity.js report.js /srv/
 
 ENV HOME=/data/context

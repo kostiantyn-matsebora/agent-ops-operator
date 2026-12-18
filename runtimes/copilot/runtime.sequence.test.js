@@ -15,14 +15,12 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-seq';
 process.env.COPILOT_GITHUB_TOKEN = 'test-token';
 process.env.REPO_URL = '';
 process.env.HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-copilot-seq-home-'));
 process.env.WORKSPACE = fs.mkdtempSync(path.join(os.tmpdir(), 'agentops-copilot-seq-ws-'));
 
-const { resolvePrompt, contextIdOf, attempt, finish, resolveContinuity, reportDone } = require('./runtime');
+const { resolvePrompt, contextIdOf, attempt, finish, resolveContinuity, toReport } = require('./runtime');
 
 // recordingClient records every SDK open and every prompt sent, and answers
 // each with a canned reply, so a test asserts WHICH call opened the session.
@@ -40,8 +38,8 @@ function recordingClient() {
   };
 }
 
-// runUnit mirrors runCopilot's tail and the loop's report, returning the body
-// the manager would receive on /work/done.
+// runUnit mirrors runCopilot's tail and the loop's report, returning the report
+// the host would serve.
 async function runUnit(t, client, unit) {
   const p = resolvePrompt(unit);
   assert.ifError(p.error);
@@ -50,10 +48,7 @@ async function runUnit(t, client, unit) {
   const out = !id
     ? finish(first, 'new')
     : await resolveContinuity(id, first, () => attempt(client, unit, {}, p.prompt, []));
-  let body;
-  const real = global.fetch;
-  global.fetch = async (_url, init) => { body = JSON.parse(init.body); return { ok: true, status: 200 }; };
-  try { await reportDone(unit, out); } finally { global.fetch = real; }
+  const body = toReport(out);
   return body;
 }
 

@@ -1,10 +1,15 @@
-// agentops copilot agent runtime — implements the AgentRuntime /work contract:
-//   1. long-poll  GET  $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25
-//   2. run GitHub Copilot (through its SDK, in-process) against the
+// agentops copilot agent runtime — a HARNESS behind the shared runtime-host
+// library (runtimes/host/node), which serves the run API on RUN_API_ADDR:
+//   1. the host calls ready(), then execute(unit, { signal }) once per unit
+//   2. execute() runs GitHub Copilot (through its SDK, in-process) against the
 //      already-populated workspace at WORKSPACE, streaming a formatted
-//      transcript to STDOUT
-//   3. report     POST $CONTROL_URL/work/done
-//   4. exit 0 after RUNTIME_IDLE_TTL_M minutes without work
+//      transcript to STDOUT, and returns the completion report
+//   3. the host trims the report to the published bounds and serves it
+//
+// This process never polls the manager, never heartbeats, times nothing out
+// and decides no idle exit: the input-consumer container claims the work,
+// renews it, bounds a run, reports it and shuts this process down. A cancel
+// arrives as the signal's abort and stops the Copilot session.
 //
 // multi-repo-workspace moved cloning into the `workspace-sync` init
 // container, ahead of this process ever starting — this runtime holds no
@@ -36,10 +41,6 @@ const { loadMcpServers } = require('./mcp');
 const { confirmContextMissing } = require('./continuity');
 const { newCallRecorder, extractBrief } = require('./report');
 
-const CONTROL_URL = process.env.CONTROL_URL || '';
-const CONVO_ID = process.env.CONVO_ID || '';
-const POD_NAME = process.env.POD_NAME || '';
-const TTL_MS = (Number.parseInt(process.env.RUNTIME_IDLE_TTL_M || '10', 10)) * 60 * 1000;
 const WORKSPACE = process.env.WORKSPACE || '/workspace';
 // START_DIR is only ever set by the manager when the conversation's
 // `workingDir` resolves — absent means start in WORKSPACE itself.
@@ -53,9 +54,11 @@ const COPILOT_HOME = process.env.COPILOT_HOME || path.join(HOME, '.copilot');
 const SESSIONS_DIR = path.join(COPILOT_HOME, 'session-state');
 const COPILOT_GITHUB_TOKEN = process.env.COPILOT_GITHUB_TOKEN || '';
 const COPILOT_MODEL = process.env.COPILOT_MODEL || '';
-// One run's wall-clock ceiling. The unit's maxTurns has no Copilot equivalent
-// (see runCopilot), so this and the optional credit budget are what bound it.
-const RUN_TIMEOUT_MS = (Number.parseInt(process.env.COPILOT_RUN_TIMEOUT_S || '3600', 10)) * 1000;
+// sendAndWait applies its own 60s timeout when given none, which would cut every
+// real run short. The run's wall-clock bound is the input-consumer's now, and
+// it arrives as a cancel; this is the largest delay a timer takes (2^31-1 ms,
+// about 24 days), so the SDK never ends a run on its own.
+const NO_SDK_TIMEOUT_MS = 2 ** 31 - 1;
 // BYOK: the SDK's `provider` config, verbatim — an install that fronts its
 // own model endpoint sets it, and it bypasses Copilot API authentication.
 const PROVIDER = (() => {
@@ -71,21 +74,15 @@ const MAX_AI_CREDITS = (() => {
 // Guarded on require.main so this file can be `require()`d by its own test
 // suite -- coverage's only way to reach the functions below -- without also
 // exiting the test process, installing real signal handlers on it, or
-// starting the network loop at the bottom.
+// starting the run API at the bottom.
 if (require.main === module) {
-if (!CONTROL_URL || !CONVO_ID) {
-  console.error('[runtime] CONTROL_URL and CONVO_ID are required');
-  process.exit(1);
-}
 if (!COPILOT_GITHUB_TOKEN && !PROVIDER) {
   // Fail at START, not on the first run: a missing credential is a wiring
-  // fact, and a pod that polls for work it can never do looks healthy.
+  // fact, and a pod that is ready for work it can never do looks healthy.
   console.error('[runtime] COPILOT_GITHUB_TOKEN is required (the bundle projects it from its credential Secret)');
   process.exit(1);
 }
 }
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // startDirectory is where the agent starts (D7): START_DIR when the
 // conversation's `workingDir` resolved one, WORKSPACE otherwise.
@@ -254,7 +251,29 @@ async function openSession(c, unit, cfg) {
   return { session: await c.createSession({ ...cfg, sessionId: fresh }), id: fresh, resumed: false };
 }
 
-async function attempt(c, unit, cfg, prompt, denials = []) {
+// sendOrCancel runs the prompt and settles when the session does OR when the
+// host cancels, whichever is first. A cancel also stops the session so the
+// vendor stops working; the race means a session that never answers the abort
+// still cannot hold the run.
+async function sendOrCancel(session, prompt, signal) {
+  if (!signal) return session.sendAndWait({ prompt }, NO_SDK_TIMEOUT_MS);
+  if (signal.aborted) throw new Error('cancelled');
+  let onAbort;
+  const cancelled = new Promise((_resolve, reject) => {
+    onAbort = () => {
+      Promise.resolve().then(() => session.abort()).catch(() => {});
+      reject(new Error('cancelled'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([session.sendAndWait({ prompt }, NO_SDK_TIMEOUT_MS), cancelled]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+async function attempt(c, unit, cfg, prompt, denials = [], signal = undefined) {
   const state = { lastText: '', toolCalls: 0, turns: 0, errors: [], toolNames: new Map(), calls: newCallRecorder() };
   let opened;
   try {
@@ -275,10 +294,10 @@ async function attempt(c, unit, cfg, prompt, denials = []) {
   const started = Date.now();
   let status = 'succeeded', result = '', brief = '';
   try {
-    const ev = await session.sendAndWait({ prompt }, RUN_TIMEOUT_MS);
+    const ev = await sendOrCancel(session, prompt, signal);
     const raw = (typeof ev?.data?.content === 'string' ? ev.data.content : state.lastText) || '';
-    // Extracted BEFORE the 2000-char cap below: a brief written late in a
-    // long answer must not be sliced away with the rest.
+    // Extracted BEFORE the host's byte cap on `result`: a brief written late
+    // in a long answer must not be sliced away with the rest.
     const extracted = extractBrief(raw);
     result = extracted.text;
     brief = extracted.brief;
@@ -299,10 +318,10 @@ async function attempt(c, unit, cfg, prompt, denials = []) {
     try { await session.disconnect(); } catch {}
   }
   process.stdout.write(`\n=== RESULT (${status}, ${state.turns} turns, ${state.toolCalls} tool calls, ${Math.round((Date.now() - started) / 1000)}s) ===\n${result}\n`);
-  return { status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result: result.slice(0, 2000), ...(brief ? { brief } : {}), ...state.calls.report() };
+  return { status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result, ...(brief ? { brief } : {}), ...state.calls.report() };
 }
 
-async function runCopilot(unit) {
+async function runCopilot(unit, signal = undefined) {
   const p = resolvePrompt(unit);
   // No `exitCode`: the prompt could not even be assembled, so nothing ran.
   if (p.error) return { status: 'failed', result: p.error };
@@ -327,10 +346,10 @@ async function runCopilot(unit) {
   if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
   // maxTurns bounds a claude run; Copilot's nearest control is a credit budget,
   // not a turn count. Logged, never faked as enforced.
-  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; ${MAX_AI_CREDITS ? `maxAiCredits=${MAX_AI_CREDITS}` : 'no credit cap'}, run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
+  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; ${MAX_AI_CREDITS ? `maxAiCredits=${MAX_AI_CREDITS}` : 'no credit cap'})`);
   // The manager's hard turn ceiling has no Copilot equivalent either, so it is
   // said out loud rather than silently ignored.
-  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} requested (NOT enforced: Copilot exposes no turn count; run timeout ${RUN_TIMEOUT_MS / 1000}s)`);
+  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} requested (NOT enforced: Copilot exposes no turn count)`);
 
   let c;
   try {
@@ -346,9 +365,9 @@ async function runCopilot(unit) {
   const denials = [];
   const cfg = sessionConfig(unit, grant, mcp, denials);
 
-  const first = await attempt(c, unit, cfg, p.prompt, denials);
+  const first = await attempt(c, unit, cfg, p.prompt, denials, signal);
   if (!id) return finish(first, 'new');
-  return resolveContinuity(id, first, () => attempt(c, unit, cfg, p.prompt, denials));
+  return resolveContinuity(id, first, () => attempt(c, unit, cfg, p.prompt, denials, signal));
 }
 
 // resolveContinuity decides what a RESUME's outcome reports, given the first
@@ -400,129 +419,69 @@ function finish(out, continuity) {
   return { ...rest, continuity };
 }
 
-// ---- the loop ----------------------------------------------------------------
+// ---- the harness -------------------------------------------------------------
 
-// module.exports precedes the main loop so a test can `require()` this file
-// for its pure/subprocess-driving pieces without the IIFE below ever running
-// — that only happens when this file is the process entry point.
-module.exports = {
-  onEvent, resolvePrompt, contextIdOf,
-  sessionConfig, finish, resolveContinuity, attempt,
-  SESSIONS_DIR, WORKSPACE, START_DIR, startDirectory, COPILOT_HOME,
-};
-
-// Extracted to a NAMED top-level function rather than left as an inline
-// IIFE body: SonarCloud's javascript:S3776 (cognitive complexity) charges a
-// nested function literal's control flow to the ENCLOSING function, so
-// wrapping it in a closure (or `t.Run`-style callback) does not reset the
-// score. A plain call is not a nesting-increasing construct, so the guarded
-// `void runLoop()` below costs nothing -- MEASURED: adding `void` to the
-// previous inline IIFE (for javascript:S9383, above) touched this
-// function's first line and made SonarCloud count its PRE-EXISTING
-// complexity as new code, failing new_maintainability_rating on a change
-// that added no control flow here.
-// A `fetch` that cannot reach $CONTROL_URL, or a long-poll that came back
-// empty, is ordinary — the caller just polls again. `undefined` means
-// "nothing to do this iteration", never an error.
-async function pollNextUnit() {
-  let res;
-  try {
-    res = await fetch(`${CONTROL_URL}/work?convo=${encodeURIComponent(CONVO_ID)}&pod=${encodeURIComponent(POD_NAME)}&wait=25`);
-  } catch { await sleep(5000); return undefined; }
-  if (res.status === 204) return undefined;
-  if (!res.ok) { await sleep(5000); return undefined; }
-  try { return await res.json(); } catch { return undefined; }
-}
-
-// 408 (timeout) and 429 (rate limit) are themselves transient, not a verdict
-// on the report's content, so they keep the bounded retry below rather than
-// being treated as the definitive rejection every OTHER 4xx is.
-const TRANSIENT_4XX = new Set([408, 429]);
-
-// Retries for up to ten minutes (60 * 10s) rather than failing the run: the
-// manager's own outage must not discard a result Copilot already produced.
-// A DEFINITIVE 4xx is different — resending the same bytes cannot change the
-// manager's verdict, so retrying would only block the poll loop. Every
-// undelivered report leaves a log line carrying the status and body (or the
-// transport error), so nothing is dropped silently.
-async function reportDone(unit, out) {
-  // The handle under BOTH names for one release: the current one, and the
-  // retired spelling so this image also works against an older manager.
+// toReport turns runCopilot's outcome into the completion report: the context
+// handle goes out under BOTH names for one release, the current one and the
+// retired spelling, so this image also works against an older manager. The
+// host adds `runId`, trims the report to the published bounds and serves it.
+function toReport(out) {
   const { sessionId, ...rest } = out;
-  const done = {
-    convo: CONVO_ID,
-    runId: unit.runId,
-    ...rest,
-    ...(sessionId ? { runtimeContextId: sessionId, sessionId } : {}),
-  };
-  const body = JSON.stringify(done);
-  let lastFailure = 'no attempt reached a response';
-  for (let i = 0; i < 60; i++) {
-    let r;
-    try {
-      r = await fetch(`${CONTROL_URL}/work/done`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    } catch (e) {
-      lastFailure = `transport error: ${e.message}`;
-      await sleep(10000);
-      continue;
-    }
-    if (r.ok) return;
-    if (r.status >= 400 && r.status < 500 && !TRANSIENT_4XX.has(r.status)) {
-      // The body is the control plane's text, not ours: strip control
-      // characters so it cannot forge a log line.
-      const text = (await r.text().catch(() => '')).replace(/[\x00-\x1f\x7f]+/g, ' ');
-      console.error(`[runtime] work/done refused permanently (${r.status}): ${text} — not retrying, resuming polling`);
-      return;
-    }
-    lastFailure = `status ${r.status}`;
-    await sleep(10000);
-  }
-  console.error(`[runtime] work/done still undelivered after the retry budget — ${lastFailure}, resuming polling`);
+  return { ...rest, ...(sessionId ? { runtimeContextId: sessionId, sessionId } : {}) };
 }
 
-// Exported alongside the module.exports object above rather than folded
-// into it: both are declared below that object (function hoisting makes
-// either position work), and a second, small assignment here keeps them
-// visually beside the loop code they test.
-module.exports.pollNextUnit = pollNextUnit;
-module.exports.reportDone = reportDone;
-
-// A unit that throws (a bug, an SDK error) must FAIL THAT RUN with a reason
-// rather than take the whole pod process down — the next poll must still
-// happen. The workspace itself is no longer this process's concern:
+// runUnit: a unit that throws (a bug, an SDK error) FAILS THAT RUN with a
+// reason rather than take the whole pod process down — the next unit must
+// still run. The workspace itself is no longer this process's concern:
 // workspace-sync populates it before this pod ever starts.
-async function runUnit(unit) {
+async function runUnit(unit, signal) {
   try {
-    return await runCopilot(unit);
+    return await runCopilot(unit, signal);
   } catch (e) {
     console.error(`[runtime] run ${sanitizeLog(unit.runId)}: ${e.message}`);
     return { status: 'failed', result: `run failed: ${e.message}` };
   }
 }
 
-async function runLoop() {
-  console.log(`[runtime] copilot runtime — convo=${CONVO_ID} pod=${POD_NAME} ttl=${TTL_MS / 60000}m workspace=${WORKSPACE} start=${startDirectory()} state=${SESSIONS_DIR}`);
-
-  let lastWork = Date.now();
-  let idle = false;
-  while (!idle) {
-    if (Date.now() - lastWork > TTL_MS) {
-      console.log('[runtime] idle TTL reached — exiting');
-      try { if (client) await client.stop(); } catch {}
-      idle = true;
-      continue;
-    }
-    const unit = await pollNextUnit();
-    if (!unit) continue;
-    lastWork = Date.now();
-    // Strictly serial per conversation: one inflight unit, so the await in
-    // the loop is the invariant, not an oversight.
-    const out = await runUnit(unit); // NOSONAR
-    lastWork = Date.now();
-    await reportDone(unit, out); // NOSONAR
-  }
-  process.exit(0);
+// createHarness is the whole vendor surface the runtime-host library sees. The
+// SDK client is the one thing kept between units (getClient); each unit opens
+// or resumes its own session, from the context volume, as before.
+//
+// ready() answers once the state directory exists, so a unit can be resumed or
+// minted. The durable context's own restore belongs to the context-sync
+// sidecar, not to this process.
+function createHarness() {
+  return {
+    async ready() {
+      fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+    },
+    async execute(unit, { signal } = {}) {
+      return toReport(await runUnit(unit, signal));
+    },
+    async shutdown() {
+      if (client) await client.stop();
+    },
+  };
 }
+
+// loadHost resolves the shared library: installed beside this file's
+// node_modules in the image (see the Dockerfile), or the repository copy in a
+// checkout.
+function loadHost() {
+  try {
+    return require('agentops-runtime-host');
+  } catch (e) {
+    if (e.code !== 'MODULE_NOT_FOUND') throw e;
+    return require('../host/node');
+  }
+}
+
+module.exports = {
+  onEvent, resolvePrompt, contextIdOf,
+  sessionConfig, finish, resolveContinuity, attempt, sendOrCancel,
+  createHarness, toReport, runUnit, loadHost,
+  SESSIONS_DIR, WORKSPACE, START_DIR, startDirectory, COPILOT_HOME,
+};
 
 if (require.main === module) {
   // PID 1 GETS NO DEFAULT SIGNAL HANDLING. `node` is the container's
@@ -540,10 +499,16 @@ if (require.main === module) {
     });
   }
 
+  const host = loadHost().createHost({ harness: createHarness(), addr: process.env.RUN_API_ADDR });
   // javascript:S7785 wants top-level `await` here instead. Real top-level
   // await is an ESM feature and is a SyntaxError in a CommonJS module
   // (declared `"type": "commonjs"` in package.json) -- converting this file
   // and everything it requires to ESM is a far larger change than this line
   // justifies. NOSONAR rather than a real fix.
-  void runLoop(); // NOSONAR
+  host.listen().then(({ host: h, port }) => { // NOSONAR
+    console.log(`[runtime] copilot runtime — run API on ${h}:${port} workspace=${WORKSPACE} start=${startDirectory()} state=${SESSIONS_DIR}`);
+  }).catch((e) => {
+    console.error(`[runtime] could not serve the run API: ${e.message}`);
+    process.exit(1);
+  });
 }

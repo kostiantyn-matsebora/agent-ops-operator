@@ -1,10 +1,16 @@
-// agentops claude agent runtime — implements the AgentRuntime /work contract:
-//   1. long-poll  GET  $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25
-//   2. feed the unit into ONE live `@anthropic-ai/claude-agent-sdk` session
-//      held open for the pod's life, streaming a formatted transcript to
-//      STDOUT (pod logs / VictoriaLogs)
-//   3. report     POST $CONTROL_URL/work/done
-//   4. exit 0 after RUNTIME_IDLE_TTL_M minutes without work
+// agentops claude agent runtime — a HARNESS behind the shared runtime-host
+// library (runtimes/host/node), which serves the run API on RUN_API_ADDR:
+//   1. the host calls ready(), then execute(unit, { signal }) once per unit
+//   2. execute() feeds the unit into ONE live `@anthropic-ai/claude-agent-sdk`
+//      session held open for the pod's life, streaming a formatted transcript
+//      to STDOUT (pod logs / VictoriaLogs), and returns the completion report
+//   3. the host trims the report to the published bounds and serves it
+//
+// This process never polls the manager, never heartbeats, times nothing out
+// and decides no idle exit: the input-consumer container claims the work,
+// renews it, bounds a run, reports it and shuts this process down
+// (shutdown() closes the live session). A cancel arrives as the signal's abort
+// and closes the live session, ending the turn.
 //
 // This is the SDK-only runtime (`agentops-runtime-claude`, default-eligible).
 // `runtimes/claude-cli/` carries today's one-CLI-spawn-per-unit logic,
@@ -13,7 +19,7 @@
 // components rather than one image with a switch.
 //
 // What changes relative to the CLI shape, and why (design.md decisions D1-D7):
-//   D2 — the poll loop is the generator: one query() session lives across
+//   D2 — the harness is the generator: one query() session lives across
 //        units, each fed through an async-generator "channel" (makeInputChannel)
 //        instead of a fresh subprocess per unit.
 //   D3 — canUseTool decides every call. No `allowedTools` (it would shadow
@@ -36,7 +42,7 @@
 //        session id, and the continuity ladder (verbatim from the pre-SDK
 //        shape, still shared with runtimes/claude-cli's own copy) governs
 //        the re-open path exactly as it governed the old resume-retry path.
-//   D6 — the session is torn down on idle-TTL exit, on a fingerprint change
+//   D6 — the session is torn down on the host's shutdown, on a fingerprint change
 //        (before the replacement opens), and on an unattributable session
 //        failure (the generator ending mid-turn, or throwing).
 //   D7 — the transcript renders identically to before: formatEvent's field
@@ -60,10 +66,6 @@ const { agentDeclaredTools, agentFileDeclaredTools, composeAllowedTools, offered
 const { DEFAULT_LIMIT, newSpinWatch, noteToolUse, spinMessage, discardedNotice } = require('./spin');
 const { newCallRecorder } = require('./report');
 
-const CONTROL_URL = process.env.CONTROL_URL || '';
-const CONVO_ID = process.env.CONVO_ID || '';
-const POD_NAME = process.env.POD_NAME || '';
-const TTL_MS = (Number.parseInt(process.env.RUNTIME_IDLE_TTL_M || '10', 10)) * 60 * 1000;
 const WORKSPACE = process.env.WORKSPACE || '/workspace';
 // START_DIR is only ever set by the manager when the conversation's
 // `workingDir` resolves — absent means start in WORKSPACE itself.
@@ -80,16 +82,6 @@ const SPIN_LIMIT = (() => {
   return Number.isFinite(v) && v >= 0 ? v : DEFAULT_LIMIT;
 })();
 
-// Guarded on require.main so this file can be `require()`d by its own test
-// suite — coverage's only way to reach the functions below — without also
-// exiting the test process or starting the network loop at the bottom.
-if (require.main === module && (!CONTROL_URL || !CONVO_ID)) {
-  console.error('[runtime] CONTROL_URL and CONVO_ID are required');
-  process.exit(1);
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 // startDirectory is where the agent starts (D7): START_DIR when the
 // conversation's `workingDir` resolved one, WORKSPACE otherwise. Read fresh
 // at every call site rather than cached, matching how every other per-unit
@@ -100,11 +92,6 @@ function startDirectory() {
   return START_DIR || WORKSPACE;
 }
 
-// MAX_BRIEF mirrors ConversationStatus.Brief's MaxLength — bounding here means
-// a value this runtime reports never gets silently truncated by the manager
-// mid-sentence.
-const MAX_BRIEF = 512;
-
 // extractBrief pulls a standalone `<brief>...</brief>` block (format.md) out of
 // the agent's final text, mirroring the block grammar's own recognition rule —
 // the tag alone on its own line — closely enough for this one tag, without
@@ -114,7 +101,8 @@ const MAX_BRIEF = 512;
 function extractBrief(text) {
   const m = /^<brief>[ \t]*\r?\n([\s\S]*?)\r?\n^<\/brief>[ \t]*(?:\r?\n)*/m.exec(text);
   if (!m) return { text, brief: '' };
-  const brief = m[1].trim().replace(/\s+/g, ' ').slice(0, MAX_BRIEF);
+  // The runtime-host library bounds it (512 bytes) with every other field.
+  const brief = m[1].trim().replace(/\s+/g, ' ');
   return { text: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim(), brief };
 }
 
@@ -174,7 +162,7 @@ function getQuery() {
 function __setQueryForTest(fn) { _query = fn; }
 
 // ---------------------------------------------------------------------------
-// Streaming input (D2: "the poll loop is the generator"). One long-lived
+// Streaming input (D2: "the harness is the generator"). One long-lived
 // async generator feeds query()'s `prompt`; push() delivers the next
 // SDKUserMessage, resolving a pending read if one is already waiting,
 // queuing otherwise. A conversation is strictly serial, so there is never
@@ -553,24 +541,47 @@ function resumeSucceeded(first) {
   return Boolean(first.result);
 }
 
+// raceCancel settles with `{ cancelled: true }` the moment `signal` aborts,
+// whether or not the SDK's own generator ever answers the stop: the host
+// ends the process if a cancel is not honoured, so this must not depend on
+// the vendor. The abandoned read's late outcome is swallowed.
+function raceCancel(turn, signal) {
+  if (!signal) return turn;
+  const cancelled = new Promise((resolve) => {
+    if (signal.aborted) return resolve({ cancelled: true });
+    signal.addEventListener('abort', () => resolve({ cancelled: true }), { once: true });
+  });
+  turn.catch(() => {});
+  return Promise.race([turn, cancelled]);
+}
+
 // runTurnOnLiveSession pushes one prompt into the already-open/reused/
 // re-opened liveSession and reads it to an outcome shaped
 // `{status, sessionId?, result, brief?, turns?, toolCalls?}` — never an
 // `exitCode`, since there is no process exit to report here.
-async function runTurnOnLiveSession(prompt, allowed) {
+async function runTurnOnLiveSession(prompt, allowed, signal = undefined) {
   const watch = newSpinWatch(SPIN_LIMIT);
   const calls = newCallRecorder();
   liveSession.channel.push(makeSdkUserMessage(prompt));
 
   let outcome;
   try {
-    outcome = await consumeTurn(liveSession.sdkQuery, watch, calls);
+    outcome = await raceCancel(consumeTurn(liveSession.sdkQuery, watch, calls), signal);
   } catch (e) {
     // Unattributable session failure (D6) — tear the session down rather
     // than leave it open across a failure this process did not understand.
     console.log(`[runtime] session error mid-turn: ${sanitizeLog(e.message)} — tearing the session down`);
     closeLiveSession();
     return { unrecoverable: true, status: 'failed', result: `session error: ${e.message}` };
+  }
+
+  if (outcome.cancelled) {
+    // The host's cancel: the turn is abandoned, so the live session is closed
+    // — its generator may be mid-turn and the next unit must not push into
+    // it. The next unit resumes from disk through the ordinary open path.
+    console.log('[runtime] run cancelled — closing the live session');
+    closeLiveSession();
+    return { unrecoverable: true, status: 'failed', result: 'the run was cancelled' };
   }
 
   if (outcome.initTools) {
@@ -609,7 +620,7 @@ function completedTurnReport(outcome, watch, calls) {
   const r = outcome.result;
   const isError = Boolean(r?.is_error);
   const extracted = extractBrief(r?.result || '');
-  let resultText = extracted.text.slice(0, 2000);
+  let resultText = extracted.text;
   if (watch.total > 0) {
     // Recovered on its own, the common case — abandoning the tool and
     // answering from what the session already held. The log line is for
@@ -741,7 +752,7 @@ function readPrompt(unit) {
 // walks the SAME continuity ladder the pre-SDK shape used for its resume
 // retry (D5/6.2), with the SAME user-facing failure text on confirmed
 // absence (6.3).
-async function executeUnit(unit) {
+async function executeUnit(unit, signal = undefined) {
   const read = readPrompt(unit);
   if (read.failure) return read.failure;
   const { prompt } = read;
@@ -769,12 +780,14 @@ async function executeUnit(unit) {
 
   openOrReuseSession(unit, fingerprint, allowed, mcpServers);
 
-  const first = await runTurnOnLiveSession(prompt, allowed);
+  const first = await runTurnOnLiveSession(prompt, allowed, signal);
   if (first.unrecoverable) {
     const { unrecoverable, ...rest } = first;
     return rest;
   }
 
+  // A cancelled run is already decided by the host: no continuity ladder.
+  if (signal?.aborted) return strip(first);
   if (!isResumeAttempt) return strip({ ...first, continuity: 'new' });
   if (resumeSucceeded(first)) return strip({ ...first, continuity: 'continued' });
 
@@ -807,7 +820,7 @@ async function executeUnit(unit) {
     console.log('[runtime] context reappeared on re-check — the store was slow, not empty');
     closeLiveSession();
     liveSession = openSession(unit, fingerprint, allowed, mcpServers);
-    const retried = await runTurnOnLiveSession(prompt, allowed);
+    const retried = await runTurnOnLiveSession(prompt, allowed, signal);
     if (retried.unrecoverable) {
       const { unrecoverable, ...rest } = retried;
       return rest;
@@ -843,9 +856,64 @@ async function executeUnit(unit) {
   );
 }
 
-// module.exports precedes the main loop so a test can `require()` this file
-// for its pure/subprocess-driving pieces without the IIFE below ever running
-// — that only happens when this file is the process entry point.
+// ---------------------------------------------------------------------------
+// The harness
+// ---------------------------------------------------------------------------
+
+// toReport turns executeUnit's outcome into the completion report: the context
+// handle goes out under BOTH names for one release — the current one, and the
+// retired spelling so this image also works against an older manager. The host
+// adds `runId` and trims the report to the published bounds.
+function toReport(out) {
+  const { sessionId, ...rest } = out;
+  return { ...rest, ...(sessionId ? { runtimeContextId: sessionId, sessionId } : {}) };
+}
+
+// runUnit: a unit that throws (a bug, a malformed MCP config, a torn-down SDK
+// session) FAILS THAT RUN with a reason rather than take the whole pod process
+// down — the next unit must still run. The workspace itself is no longer this
+// process's concern: workspace-sync populates it before this pod ever starts,
+// and a clone that failed there never reaches Running.
+async function runUnit(unit, signal = undefined) {
+  try {
+    return await executeUnit(unit, signal);
+  } catch (e) {
+    console.error(`[runtime] run ${sanitizeLog(unit.runId)}: ${e.message}`);
+    return { status: 'failed', result: `run failed: ${e.message}` };
+  }
+}
+
+// createHarness is the whole vendor surface the runtime-host library sees.
+// ready() has nothing to restore — the live session opens lazily on the first
+// unit, from the context volume the context-sync sidecar owns — and
+// shutdown() is the one teardown the old idle-TTL exit ran.
+function createHarness() {
+  return {
+    async ready() {},
+    async execute(unit, { signal } = {}) {
+      return toReport(await runUnit(unit, signal));
+    },
+    async shutdown() {
+      closeLiveSession();
+    },
+  };
+}
+
+// loadHost resolves the shared library: installed beside this file's
+// node_modules in the image (see the Dockerfile), or the repository copy in a
+// checkout.
+function loadHost() {
+  try {
+    return require('agentops-runtime-host');
+  } catch (e) {
+    if (e.code !== 'MODULE_NOT_FOUND') throw e;
+    return require('../host/node');
+  }
+}
+
+// module.exports precedes the entry point so a test can `require()` this file
+// for its pure/subprocess-driving pieces without the host ever starting —
+// that only happens when this file is the process entry point.
 module.exports = {
   formatEvent,
   checkContextPresence, sessionFileExists, contextIdOf, strip, extractBrief,
@@ -861,142 +929,28 @@ module.exports = {
   // permissions (D3)
   allowlistMatch, createCanUseTool,
   // session lifecycle
-  openSession, closeLiveSession, openOrReuseSession, consumeTurn, runTurnOnLiveSession, resumeSucceeded,
+  openSession, closeLiveSession, openOrReuseSession, consumeTurn, runTurnOnLiveSession, resumeSucceeded, raceCancel,
   // the unit executor
   readPrompt, executeUnit,
+  // the harness
+  createHarness, toReport, runUnit, loadHost,
   // test-only introspection of the module-level live session
   __getLiveSessionForTest: () => liveSession,
   __resetLiveSessionForTest: () => { liveSession = null; },
 };
 
-// Extracted to a NAMED top-level function rather than left as an inline
-// IIFE body: SonarCloud's javascript:S3776 (cognitive complexity) charges a
-// nested function literal's control flow to the ENCLOSING function, so
-// wrapping it in a closure (or `t.Run`-style callback) does not reset the
-// score. A plain call is not a nesting-increasing construct, so the guarded
-// `void runLoop()` below costs nothing -- MEASURED: adding `void` to the
-// previous inline IIFE (for javascript:S9383, above) touched this
-// function's first line and made SonarCloud count its PRE-EXISTING
-// complexity (30, against a limit of 15) as new code, failing
-// new_maintainability_rating on a change that added no control flow here.
-// A `fetch` that cannot reach $CONTROL_URL, or a long-poll that came back
-// empty, is ordinary — the caller just polls again. `undefined` means
-// "nothing to do this iteration", never an error.
-async function pollNextUnit() {
-  let res;
-  try {
-    res = await fetch(`${CONTROL_URL}/work?convo=${encodeURIComponent(CONVO_ID)}&pod=${encodeURIComponent(POD_NAME)}&wait=25`);
-  } catch { await sleep(5000); return undefined; }
-  if (res.status === 204) return undefined;
-  if (!res.ok) { await sleep(5000); return undefined; }
-  try { return await res.json(); } catch { return undefined; }
-}
-
-// isDefinitiveRejection names the one class of /work/done response a retry
-// cannot fix: the manager read the report and refused its content, so
-// resending the same bytes would get the same verdict. 408 (request
-// timeout) and 429 (rate limit) are excluded — those say "try again", not
-// "this is wrong" — and every 5xx/network failure is transient by
-// definition.
-function isDefinitiveRejection(status) {
-  return status >= 400 && status < 500 && status !== 408 && status !== 429;
-}
-
-// Retries for up to ten minutes (60 * 10s) rather than failing the run: the
-// manager's own outage must not discard a result claude-code already
-// produced. `continuity` rides along from executeUnit — the manager cannot
-// infer it, since it sends a handle and gets a handle back.
-//
-// A DEFINITIVE 4xx is the one outcome that ends the loop early: the manager
-// has already read and refused the report, so spending the rest of the
-// ten-minute budget resending identical bytes only delays the next poll. The
-// refusal is logged with its status and body — the one place a bad report is
-// diagnosable from the pod log — and the run is never retried, never dropped
-// silently.
-async function reportDone(unit, out) {
-  // Report the handle under BOTH names for one release: the current one,
-  // and the retired spelling so this image also works against an older
-  // manager.
-  const { sessionId, ...rest } = out;
-  const done = {
-    convo: CONVO_ID,
-    runId: unit.runId,
-    ...rest,
-    ...(sessionId ? { runtimeContextId: sessionId, sessionId } : {}),
-  };
-  let lastFailure = 'no attempt reached the manager';
-  for (let i = 0; i < 60; i++) {
-    try {
-      const r = await fetch(`${CONTROL_URL}/work/done`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(done),
-      });
-      if (r.ok) return;
-      if (isDefinitiveRejection(r.status)) {
-        const body = await r.text().catch(() => '(body unreadable)');
-        console.error(`[runtime] /work/done refused run ${sanitizeLog(unit.runId)}: ${r.status} ${sanitizeLog(body).slice(0, 500)} — not retried, resuming polling`);
-        return;
-      }
-      lastFailure = `status ${r.status}`;
-    } catch (e) {
-      lastFailure = e.message;
-    }
-    await sleep(10000);
-  }
-  console.error(`[runtime] /work/done never delivered run ${sanitizeLog(unit.runId)} after 10 minutes of retries (${sanitizeLog(lastFailure)}) — giving up, resuming polling`);
-}
-
-// Exported alongside the module.exports object above rather than folded
-// into it: both are declared below that object (function hoisting makes
-// either position work), and a second, small assignment here keeps them
-// visually beside the loop code they test.
-module.exports.pollNextUnit = pollNextUnit;
-module.exports.reportDone = reportDone;
-module.exports.isDefinitiveRejection = isDefinitiveRejection;
-
-// A unit that throws (a bug, a malformed MCP config, a torn-down SDK
-// session) must FAIL THAT RUN with a reason rather than take the whole pod
-// process down — the next poll must still happen. The workspace itself is
-// no longer this process's concern: workspace-sync populates it before this
-// pod ever starts, and a clone that failed there never reaches Running.
-async function runUnit(unit) {
-  try {
-    return await executeUnit(unit);
-  } catch (e) {
-    console.error(`[runtime] run ${sanitizeLog(unit.runId)}: ${e.message}`);
-    return { status: 'failed', result: `run failed: ${e.message}` };
-  }
-}
-
-async function runLoop() {
-  console.log(`[runtime] claude runtime — convo=${CONVO_ID} pod=${POD_NAME} ttl=${TTL_MS / 60000}m workspace=${WORKSPACE} start=${startDirectory()}`);
-
-  let lastWork = Date.now();
-  let idle = false;
-  while (!idle) {
-    if (Date.now() - lastWork > TTL_MS) {
-      console.log('[runtime] idle TTL reached — exiting');
-      closeLiveSession();
-      idle = true;
-      continue;
-    }
-    const unit = await pollNextUnit();
-    if (!unit) continue;
-    lastWork = Date.now();
-    // Strictly serial per conversation: one inflight unit, so the await in
-    // the loop is the invariant, not an oversight.
-    const out = await runUnit(unit); // NOSONAR
-    lastWork = Date.now();
-    await reportDone(unit, out); // NOSONAR
-  }
-  process.exit(0);
-}
-
 if (require.main === module) {
+  const host = loadHost().createHost({ harness: createHarness(), addr: process.env.RUN_API_ADDR });
   // javascript:S7785 wants top-level `await` here instead. Real top-level
   // await is an ESM feature and is a SyntaxError in a CommonJS module (this
   // directory's package.json declares `"type": "commonjs"` explicitly, added
-  // for the SDK dependency below, but this file stayed CommonJS either way)
-  // -- converting this file and everything it requires to ESM is a far
-  // larger change than this line justifies. NOSONAR rather than a real fix.
-  void runLoop(); // NOSONAR
+  // for the SDK dependency) -- converting this file and everything it
+  // requires to ESM is a far larger change than this line justifies. NOSONAR
+  // rather than a real fix.
+  host.listen().then(({ host: h, port }) => { // NOSONAR
+    console.log(`[runtime] claude runtime — run API on ${h}:${port} workspace=${WORKSPACE} start=${startDirectory()}`);
+  }).catch((e) => {
+    console.error(`[runtime] could not serve the run API: ${e.message}`);
+    process.exit(1);
+  });
 }

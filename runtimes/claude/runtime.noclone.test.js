@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawnRuntime, waitReady, startRun, awaitRun } = require('./test/spawn-runtime');
 
 function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -26,11 +26,12 @@ test('runtime.js exports no clone-related function anymore — cloning left the 
   }
 });
 
-// A real end-to-end run through the main loop (not a require()'d unit test):
-// a `git` on PATH that must never be invoked, and a workspace whose contents
+// A real end-to-end run through the run API (not a require()'d unit test): a
+// `git` on PATH that must never be invoked, and a workspace whose contents
 // must survive untouched — populating WORKSPACE is workspace-sync's job now,
-// never this process's.
-test('the main loop never touches the workspace contents or invokes git', async () => {
+// never this process's. The unit carries no prompt, so it fails fast without
+// ever reaching the SDK.
+test('the harness never touches the workspace contents or invokes git', async () => {
   const workspace = tmp('agentops-noclone-ws-');
   fs.writeFileSync(path.join(workspace, 'marker.txt'), 'populated by workspace-sync');
 
@@ -41,28 +42,24 @@ test('the main loop never touches the workspace contents or invokes git', async 
     { mode: 0o755 },
   );
 
-  const child = spawn(process.execPath, [path.join(__dirname, 'runtime.js')], {
-    cwd: __dirname,
-    env: {
-      ...process.env,
-      PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
-      CONTROL_URL: 'http://127.0.0.1:1',
-      CONVO_ID: 'conv-noclone',
-      POD_NAME: 'pod-noclone',
-      WORKSPACE: workspace,
-      RUNTIME_IDLE_TTL_M: '0',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const { out, exited, listening } = spawnRuntime({
+    PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+    HOME: tmp('agentops-noclone-home-'),
+    WORKSPACE: workspace,
   });
-  let stderr = '';
-  child.stderr.on('data', (c) => { stderr += c; });
-  const code = await new Promise((resolve) => child.once('exit', resolve));
+  const port = await listening;
+  await waitReady(port);
+  await startRun(port, 'run-noclone-1', { runId: 'run-noclone-1' });
+  const status = await awaitRun(port, 'run-noclone-1');
+  assert.strictEqual(status.state, 'completed');
+  assert.strictEqual(status.report.result, 'empty prompt');
+  await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST' });
+  assert.strictEqual(await exited, 0);
 
-  assert.strictEqual(code, 0);
   assert.strictEqual(
     fs.readFileSync(path.join(workspace, 'marker.txt'), 'utf8'),
     'populated by workspace-sync',
     'the workspace is never cleared or re-synced by this process',
   );
-  assert.ok(!stderr.includes('git invoked'), `git must never run from this process, got stderr: ${stderr}`);
+  assert.ok(!out.stderr.includes('git invoked'), `git must never run from this process, got stderr: ${out.stderr}`);
 });

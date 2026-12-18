@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const { newCallRecorder, toolIdentity, extractBrief, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD, MAX_BRIEF } = require('./report');
+const { newCallRecorder, toolIdentity, extractBrief } = require('./report');
 
 const FIXTURE = path.join(__dirname, '..', '..', 'test', 'fixtures', 'copilot-session-events.jsonl');
 
@@ -42,16 +42,16 @@ test('a session with no usage and no tools reports nothing', () => {
   assert.deepStrictEqual(replay([{ type: 'assistant.message', data: { content: 'hi' } }]), {});
 });
 
-test('the report is trimmed to the manager bounds', () => {
+test('the recorder reports every fact and leaves the bounds to the runtime-host library', () => {
   const events = [];
-  for (let i = 0; i < MAX_TURNS + 4; i++) {
-    events.push({ type: 'assistant.usage', data: { model: 'm'.repeat(MAX_FIELD + 3) } });
+  for (let i = 0; i < 204; i++) {
+    events.push({ type: 'assistant.usage', data: { model: 'm'.repeat(203) } });
     events.push({ type: 'tool.execution_start', data: { toolName: 'view', toolCallId: `c${i}` } });
   }
   const r = replay(events);
-  assert.strictEqual(r.turns.length, MAX_TURNS);
-  assert.strictEqual(r.toolCalls.length, MAX_TOOL_CALLS);
-  assert.ok(Buffer.byteLength(r.turns[0].model) <= MAX_FIELD);
+  assert.strictEqual(r.turns.length, 204);
+  assert.strictEqual(r.toolCalls.length, 204);
+  assert.strictEqual(r.turns[0].model.length, 203);
   assert.deepStrictEqual(r.toolCalls[0], { tool: 'Read' }, 'an unfinished call reports no duration and no size');
 });
 
@@ -81,10 +81,10 @@ test('extractBrief ignores a brief-shaped mention that is not a standalone tag',
   assert.strictEqual(text, 'say `<brief>` on its own line to set one');
 });
 
-test('extractBrief bounds the reported brief to MAX_BRIEF', () => {
-  const long = 'x'.repeat(MAX_BRIEF + 50);
+test('extractBrief leaves the brief unbounded: the runtime-host library caps it', () => {
+  const long = 'x'.repeat(562);
   const { brief } = extractBrief(`<brief>\n${long}\n</brief>`);
-  assert.strictEqual(brief.length, MAX_BRIEF);
+  assert.strictEqual(brief.length, 562);
 });
 
 test('toolIdentity maps back to the agent-ops vocabulary', () => {

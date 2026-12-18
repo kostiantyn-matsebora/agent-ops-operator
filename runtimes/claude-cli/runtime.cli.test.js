@@ -76,6 +76,15 @@ case "$FAKE_MODE" in
     echo 'no conversation found with session ID xyz' 1>&2
     exit 1
     ;;
+  hang)
+    exec sleep 60
+    ;;
+  stubborn)
+    # Ignores TERM: only the KILL that follows may end it.
+    trap '' TERM
+    echo $$ > "$FAKE_PID_FILE"
+    while :; do sleep 1; done
+    ;;
   with_init)
     echo '{"type":"system","subtype":"init","model":"m","tools":["Read","Bash"],"mcp_servers":[{"name":"kubernetes","status":"connected"},{"name":"ghost","status":"failed"}]}'
     echo '{"type":"result","subtype":"success","num_turns":1,"duration_ms":1,"result":"ok","session_id":"sess-init"}'
@@ -89,8 +98,6 @@ const claudePath = path.join(binDir, 'claude');
 fs.writeFileSync(claudePath, FAKE_CLAUDE, { mode: 0o755 });
 
 process.env.PATH = `${binDir}${path.delimiter}${process.env.PATH}`;
-process.env.CONTROL_URL = 'http://127.0.0.1:1';
-process.env.CONVO_ID = 'conv-cli';
 process.env.WORKSPACE = tmp('agentops-ws-');
 process.env.HOME = tmp('agentops-home-'); // controls SESSIONS_DIR
 process.env.RUNTIME_UNPARSED_REPEAT_LIMIT = '3'; // shrink the spin ladder for a fast test
@@ -299,4 +306,39 @@ test('a resumed run whose session store cannot be read reports unavailable, not 
   assert.strictEqual(out.continuity, 'unavailable');
   assert.match(out.continuityReason, /store itself errored/);
   assert.doesNotMatch(out.continuityReason, /no session files under/, 'an outage must not be worded as a confirmed loss');
+});
+
+// ---- cancel (the host's AbortSignal) ---------------------------------------------
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+test('an abort terminates the spawned CLI and the run settles failed, with no continuity ladder', async () => {
+  process.env.FAKE_MODE = 'hang';
+  const controller = new AbortController();
+  const started = Date.now();
+  const run = runClaude({ promptText: 'hi', runId: 'r-cancel', runtimeContextId: 'sess-abc' }, controller.signal);
+  setTimeout(() => controller.abort(), 200);
+  const out = await run;
+  assert.strictEqual(out.status, 'failed');
+  assert.ok(!('continuity' in out), 'a cancelled resume is not walked through the continuity ladder');
+  assert.ok(Date.now() - started < 4000, 'the CLI was stopped by TERM, not left to run out');
+});
+
+test('a signal already aborted before the spawn still stops the CLI', async () => {
+  process.env.FAKE_MODE = 'hang';
+  const out = await runClaude({ promptText: 'hi', runId: 'r-precancel' }, AbortSignal.abort());
+  assert.strictEqual(out.status, 'failed');
+});
+
+test('a CLI that ignores TERM is killed after the grace period', async () => {
+  process.env.FAKE_MODE = 'stubborn';
+  process.env.FAKE_PID_FILE = path.join(tmp('agentops-stubborn-'), 'pid');
+  const controller = new AbortController();
+  const run = runClaude({ promptText: 'hi', runId: 'r-stubborn' }, controller.signal);
+  for (let i = 0; i < 200 && !fs.existsSync(process.env.FAKE_PID_FILE); i++) await new Promise((r) => setTimeout(r, 25));
+  const pid = Number(fs.readFileSync(process.env.FAKE_PID_FILE, 'utf8').trim());
+  controller.abort();
+  const out = await run;
+  assert.strictEqual(out.status, 'failed');
+  assert.strictEqual(alive(pid), false, 'the stubborn CLI did not outlive the cancel');
 });

@@ -11,17 +11,15 @@
 // A fact the stream does not carry is OMITTED rather than written as zero,
 // because zero tokens is a real, different value.
 
-/** The manager's bounds. Over them it refuses the whole report. */
-const MAX_TURNS = 200;
-const MAX_TOOL_CALLS = 200;
-const MAX_FIELD = 200;
+// The published bounds (docs/contracts/runtime.md#bounds) are applied once, by
+// the runtime-host library (runtimes/host/node/trim.js), to every report this
+// harness returns. This recorder reports every fact it saw.
 
 /** A synthetic message is claude-code's own, not a model call. */
 const SYNTHETIC_MODEL = '<synthetic>';
 
 function field(s) {
-  if (typeof s !== 'string' || !s) return undefined;
-  return Buffer.byteLength(s) <= MAX_FIELD ? s : Buffer.from(s).subarray(0, MAX_FIELD).toString().replace(/�+$/, '');
+  return typeof s === 'string' && s ? s : undefined;
 }
 
 function count(n) {
@@ -113,11 +111,11 @@ function newCallRecorder(now = Date.now) {
     /** report returns the fields to merge into the work result. */
     report() {
       const out = {};
-      if (turns.length) out.turns = turns.slice(0, MAX_TURNS).map((t) => drop({ ...t }));
-      if (calls.length) out.toolCalls = calls.slice(0, MAX_TOOL_CALLS).map((c) => drop({ ...c }));
+      if (turns.length) out.turns = turns.map((t) => drop({ ...t }));
+      if (calls.length) out.toolCalls = calls.map((c) => drop({ ...c }));
       return out;
     },
   };
 }
 
-module.exports = { newCallRecorder, mcpServer, resultBytes, MAX_TURNS, MAX_TOOL_CALLS, MAX_FIELD };
+module.exports = { newCallRecorder, mcpServer, resultBytes };

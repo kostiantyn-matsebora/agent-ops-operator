@@ -7,7 +7,7 @@
 // runtime through that whole sequence with a scripted fake query(), never the
 // real SDK.
 //
-// The handle a report carries is `out.sessionId` of executeUnit(): reportDone
+// The handle a report carries is `out.sessionId` of executeUnit(): toReport
 // copies it to runtimeContextId (and sessionId) unchanged.
 'use strict';
 

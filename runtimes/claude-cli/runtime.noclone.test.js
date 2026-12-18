@@ -13,8 +13,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
-const { spawn } = require('child_process');
+const { spawnRuntime, waitReady, startRun, awaitRun } = require('./test/spawn-runtime');
 
 function tmp(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -27,46 +26,12 @@ test('runtime.js exports no clone-related function anymore — cloning left the 
   }
 });
 
-function startStubManager(unit) {
-  let served = false;
-  let resolveDone;
-  const donePosted = new Promise((r) => { resolveDone = r; });
-  const server = http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url.startsWith('/work')) {
-      if (!served) {
-        served = true;
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(unit));
-      } else {
-        res.writeHead(204);
-        res.end();
-      }
-      return;
-    }
-    if (req.method === 'POST' && req.url === '/work/done') {
-      let body = '';
-      req.on('data', (c) => { body += c; });
-      req.on('end', () => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{}');
-        resolveDone(JSON.parse(body));
-      });
-      return;
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  return new Promise((resolve) => {
-    server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port, donePosted }));
-  });
-}
-
-// A real end-to-end run through the main loop (not a require()'d unit
+// A real end-to-end run through the run API (not a require()'d unit
 // test): a `git` on PATH that must never be invoked, a `claude` that
 // stands in for the real CLI, and a workspace whose contents must survive
 // untouched — populating WORKSPACE is workspace-sync's job now, never this
 // process's.
-test('the main loop never touches the workspace contents or invokes git, end to end', async () => {
+test('the harness never touches the workspace contents or invokes git, end to end', async () => {
   const workspace = tmp('agentops-noclone-ws-');
   fs.writeFileSync(path.join(workspace, 'marker.txt'), 'populated by workspace-sync');
 
@@ -82,36 +47,23 @@ test('the main loop never touches the workspace contents or invokes git, end to 
     { mode: 0o755 },
   );
 
-  const { server, port, donePosted } = await startStubManager({ runId: 'run-noclone-1', promptText: 'hello' });
-  const child = spawn(process.execPath, [path.join(__dirname, 'runtime.js')], {
-    cwd: __dirname,
-    env: {
-      ...process.env,
-      PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
-      CONTROL_URL: `http://127.0.0.1:${port}`,
-      CONVO_ID: 'conv-noclone',
-      POD_NAME: 'pod-noclone',
-      WORKSPACE: workspace,
-      RUNTIME_IDLE_TTL_M: '10',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
+  const { out, exited, listening } = spawnRuntime({
+    PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+    HOME: tmp('agentops-noclone-home-'),
+    WORKSPACE: workspace,
   });
-  let stderr = '';
-  child.stderr.on('data', (c) => { stderr += c; });
-
-  try {
-    const done = await donePosted;
-    assert.strictEqual(done.status, 'succeeded');
-  } finally {
-    child.kill('SIGTERM');
-    await new Promise((r) => child.once('exit', r));
-    server.close();
-  }
+  const port = await listening;
+  await waitReady(port);
+  await startRun(port, 'run-noclone-1', { runId: 'run-noclone-1', promptText: 'hello' });
+  const status = await awaitRun(port, 'run-noclone-1');
+  assert.strictEqual(status.report.status, 'succeeded');
+  await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST' });
+  await exited;
 
   assert.strictEqual(
     fs.readFileSync(path.join(workspace, 'marker.txt'), 'utf8'),
     'populated by workspace-sync',
     'the workspace is never cleared or re-synced by this process',
   );
-  assert.ok(!stderr.includes('git invoked'), `git must never run from this process, got stderr: ${stderr}`);
+  assert.ok(!out.stderr.includes('git invoked'), `git must never run from this process, got stderr: ${out.stderr}`);
 });
