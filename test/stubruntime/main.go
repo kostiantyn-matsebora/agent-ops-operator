@@ -494,7 +494,7 @@ func serve() error {
 		return err
 	}
 	h := &harness{exit: os.Exit}
-	delay, err := envDuration(os.Getenv, envReadyDelay)
+	delay, _, err := envDuration(os.Getenv, envReadyDelay)
 	if err != nil {
 		return err
 	}
@@ -511,26 +511,27 @@ const (
 	harnessErrorText = "scripted harness error"
 )
 
-// envDuration reads a Go duration from name, zero when unset.
-func envDuration(getenv func(string) string, name string) (time.Duration, error) {
+// envDuration reads a Go duration from name. ok is false when unset, telling
+// an explicit zero apart from no value at all.
+func envDuration(getenv func(string) string, name string) (d time.Duration, ok bool, err error) {
 	raw := getenv(name)
 	if raw == "" {
-		return 0, nil
+		return 0, false, nil
 	}
-	d, err := time.ParseDuration(raw)
+	d, err = time.ParseDuration(raw)
 	if err != nil || d < 0 {
-		return 0, fmt.Errorf("%s %q is not a non-negative duration", name, raw)
+		return 0, false, fmt.Errorf("%s %q is not a non-negative duration", name, raw)
 	}
-	return d, nil
+	return d, true, nil
 }
 
 // hostOptions are the library options the environment asks for.
 func hostOptions(getenv func(string) string) ([]runtimehost.Option, error) {
-	settle, err := envDuration(getenv, envCancelSettle)
+	settle, ok, err := envDuration(getenv, envCancelSettle)
 	if err != nil {
 		return nil, err
 	}
-	if settle == 0 {
+	if !ok {
 		return nil, nil
 	}
 	return []runtimehost.Option{runtimehost.WithCancelSettle(settle)}, nil
