@@ -37,7 +37,7 @@ The family SHALL declare no lease of its own and no ack wait of its own.
 A pull request abandoned by its caller SHALL NOT hold a message. A claim that
 lands on one SHALL be failed back at once, with no delay.
 
-That claim is a delivery the broker counted, so it counts against the attempt
+That claim is a delivery the bus counted, so it counts against the attempt
 ceiling like any other. The return itself adds nothing further.
 
 The bus SHALL offer a release operation naming a claimed message's own id

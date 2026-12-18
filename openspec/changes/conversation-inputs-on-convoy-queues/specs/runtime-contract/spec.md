@@ -88,7 +88,15 @@ The telemetry bounds SHALL be stated with their refusal:
 | any integer field | not negative |
 
 A report over any bound is refused WHOLE with `400` naming the field and the
-bound it broke, never trimmed.
+bound it broke, never trimmed. This is the manager's own law for whatever
+reaches `POST /work/done`.
+
+The `runtime-host` library trims a harness's raw report to these same
+bounds first, inside the runtime container.
+
+A conforming submission therefore always arrives already within bound, and
+this refusal never fires in practice. It is the manager's own backstop for
+whatever still arrives over bound.
 
 The environment table SHALL be split by container, then into always-present and
 conditional variables, each conditional one naming its condition. The runtime

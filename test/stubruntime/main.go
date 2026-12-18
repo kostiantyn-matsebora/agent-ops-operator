@@ -186,9 +186,13 @@ func isDirective(word string) bool {
 	return reports || endsWithoutReport(word)
 }
 
-// endsWithoutReport is true for the directives whose behaviour is to report
-// NOTHING, whatever handle came with the unit: the directive is the script,
-// and a lost-context report would be a report.
+// endsWithoutReport is true for the directives that end the run with no
+// completion Report (no telemetry, no result), whatever handle came with the
+// unit: the directive is the script, and a lost-context report would be a
+// report. "die" and "ignore-cancel" leave the manager with nothing at all
+// until a crash-restart or a cancel settle. "harness-error" differs: the
+// library still tells the manager promptly, over /work/failed with reason
+// harness-error, just with no Report object to carry.
 func endsWithoutReport(d string) bool {
 	switch d {
 	case "die", "stall", "harness-error", "ignore-cancel":

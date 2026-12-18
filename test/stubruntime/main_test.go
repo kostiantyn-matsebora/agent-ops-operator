@@ -156,6 +156,25 @@ func TestExecuteHonoursACancelAndReportsAHarnessError(t *testing.T) {
 	}
 }
 
+// ignore-cancel is the opposite of stall and hold: a cancel must NOT stop it.
+// Only the library's own forced exit, which this unit test does not drive,
+// ends the run.
+func TestIgnoreCancelDoesNotStopOnACancel(t *testing.T) {
+	withHome(t)
+	h := &harness{exit: func(int) {}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	unit := unitJSON(t, "ignore-cancel")
+	go func() { _, err := h.Execute(ctx, unit); done <- err }()
+	cancel()
+	select {
+	case err := <-done:
+		t.Fatalf("ignore-cancel must not return on a cancel, got err = %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+}
+
 func TestBigReportIsOverTheBoundsForTheLibraryToTrim(t *testing.T) {
 	withHome(t)
 	r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "big-report"}})

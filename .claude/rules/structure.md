@@ -31,8 +31,9 @@ container, one directory, grouped by runtime role.
   - Every other `platform/` component stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
   lets 13 components share one Dockerfile while building only from their own
-  dir. An own Dockerfile (`manager`, `console`, `egress-proxy`,
-  `runtime-claude`) always wins. Shared binary path is `/app`, forced.
+  dir. An own Dockerfile always wins — `manager`, `console`, `egress-proxy`,
+  `workspace-sync` and all five `runtimes/*` are the nine today. Shared
+  binary path is `/app`, forced.
 - **Self-contained modules** — stdlib only, nothing outside
   `platform/manager/` imports its `api/`/`internal/`.
 - **`test/` is excluded from discovery** (`-not -path`) — its two images
