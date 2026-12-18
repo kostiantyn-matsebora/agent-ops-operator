@@ -188,7 +188,11 @@ function createHost(opts) {
     run.state = STATE.failed;
     run.reason = REASON.cancelled;
     run.controller.abort();
-    return send(res, 202, statusOf(run), {}, () => exitUnlessSettled(run));
+    send(res, 202, statusOf(run));
+    // Started independent of the write above: a client that disconnects
+    // mid-response must not be what decides whether an unresponsive harness
+    // ever costs the process.
+    return exitUnlessSettled(run);
   }
 
   // The cancel is answered first; only then does a harness that never stopped cost the process.
@@ -204,15 +208,19 @@ function createHost(opts) {
   }
 
   function shutdown(res) {
-    return send(res, 200, { ok: true }, {}, async () => {
-      if (current && current.state === STATE.running) current.controller.abort();
-      try {
-        if (typeof harness.shutdown === 'function') await harness.shutdown();
-      } catch (e) {
-        log(`harness shutdown failed: ${e.message}`);
-      }
-      exit(0);
-    });
+    send(res, 200, { ok: true });
+    // Started independent of the write above, same reasoning as cancelRun.
+    return teardown();
+  }
+
+  async function teardown() {
+    if (current && current.state === STATE.running) current.controller.abort();
+    try {
+      if (typeof harness.shutdown === 'function') await harness.shutdown();
+    } catch (e) {
+      log(`harness shutdown failed: ${e.message}`);
+    }
+    exit(0);
   }
 
   const RUN_PATH = /^\/run\/([^/]+)(\/cancel)?$/;

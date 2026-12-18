@@ -123,6 +123,10 @@ does not hold the claim answers `409` with the reason, same as `renew` and
 `failed`. A report with no `consumer` is checked against the run id alone,
 unchanged from before this change.
 
+The one caller that still lacks a `consumer` is a pod whose claim on `/work`
+predates the rollout. `/work` already refuses it a fresh claim or a renewal.
+Its one already-claimed run is still let to report once.
+
 #### Scenario: A renewal on another replica
 - **WHEN** the claim was made on replica A and the renewal lands on replica B
 - **THEN** it answers `200`

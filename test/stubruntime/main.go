@@ -571,7 +571,19 @@ func (h *harness) Execute(ctx context.Context, raw json.RawMessage) (runtimehost
 		log.Printf("[stub] holding the unit and ignoring any cancel, as scripted")
 		select {} // never returns: only the library's exit ends it
 	}
-	r, _ := perform(u)
+	return performAndHold(ctx, u, d, rest)
+}
+
+// performAndHold runs perform and, for the "hold" directive, keeps the run
+// open past a succeeded report for as long as scripted or until cancelled.
+func performAndHold(ctx context.Context, u unit, d, rest string) (runtimehost.Report, error) {
+	r, ok := perform(u)
+	if !ok {
+		// endsWithoutReport named a directive Execute's switch does not also
+		// end, which perform() has already decided reports nothing — a
+		// fixture bug, never a scripted outcome a test meant to see.
+		panic(fmt.Sprintf("stub: directive %q reports nothing but Execute does not end it", d))
+	}
 	if d == "hold" && r.Status == "succeeded" {
 		select {
 		case <-time.After(holdFor(rest)):

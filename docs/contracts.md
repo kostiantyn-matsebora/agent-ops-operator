@@ -879,9 +879,8 @@ This pattern applies to whatever resident lands here next.
 | `:9090/metrics` | controller-runtime metrics + the `agentops_*` set above |
 
 `GET /work` requires `consumer` and returns `leaseMs`. A repeat ask by the
-holder returns the same unit. `renew`, `done` and `failed` answer `409` with
-`lease-lost`, `wrong-run` or `wrong-consumer` for a claim the caller does
-not hold.
+holder returns the same unit. `renew`, `done` and `failed` answer `409` for a
+claim the caller does not hold, the body naming the reason.
 
 **No request or response on any surface above carries a namespace.** A
 release may resolve a control namespace and a conversations namespace (see

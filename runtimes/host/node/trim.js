@@ -16,7 +16,14 @@ const MAX_FIELD = 200;
 const MAX_RESULT = 2000;
 const MAX_BRIEF = 512;
 
-const ARRAYS = ['turns', 'toolCalls'];
+// ARRAY_FIELDS names, per array, exactly the published fields of one entry
+// (docs/contracts/runtime.md) and nothing else — an unknown field a harness
+// adds is dropped here, the same as the Go host's typed TurnReport and
+// ToolCallReport drop it by never having a field for it.
+const ARRAY_FIELDS = {
+  turns: { model: 'string', tokensIn: 'number', tokensOut: 'number', stopReason: 'string' },
+  toolCalls: { tool: 'string', server: 'string', durationMs: 'number', resultBytes: 'number' },
+};
 
 /** truncateBytes cuts a string to at most `max` UTF-8 bytes without splitting a character. */
 function truncateBytes(s, max) {
@@ -29,15 +36,14 @@ function truncateBytes(s, max) {
   return buf.subarray(0, end).toString('utf8');
 }
 
-/** trimEntry applies the per-field bounds to one turn or tool call. */
-function trimEntry(entry) {
+/** trimEntry rebuilds one turn or tool call from only its own known fields. */
+function trimEntry(entry, fields) {
   if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return entry;
   const out = {};
-  for (const [k, v] of Object.entries(entry)) {
-    if (typeof v === 'string') out[k] = truncateBytes(v, MAX_FIELD);
-    else if (typeof v === 'number') {
-      if (Number.isFinite(v) && v >= 0) out[k] = v;
-    } else if (v !== undefined) out[k] = v;
+  for (const [k, kind] of Object.entries(fields)) {
+    const v = entry[k];
+    if (kind === 'string' && typeof v === 'string') out[k] = truncateBytes(v, MAX_FIELD);
+    else if (kind === 'number' && typeof v === 'number' && Number.isFinite(v) && v >= 0) out[k] = v;
   }
   return out;
 }
@@ -45,8 +51,8 @@ function trimEntry(entry) {
 function trimReport(report) {
   if (report === null || typeof report !== 'object' || Array.isArray(report)) return report;
   const out = { ...report };
-  for (const name of ARRAYS) {
-    if (Array.isArray(out[name])) out[name] = out[name].slice(0, MAX_ENTRIES).map(trimEntry);
+  for (const [name, fields] of Object.entries(ARRAY_FIELDS)) {
+    if (Array.isArray(out[name])) out[name] = out[name].slice(0, MAX_ENTRIES).map((e) => trimEntry(e, fields));
   }
   out.result = truncateBytes(out.result, MAX_RESULT);
   out.brief = truncateBytes(out.brief, MAX_BRIEF);

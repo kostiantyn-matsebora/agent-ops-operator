@@ -487,6 +487,41 @@ func TestServeStopsAndCancelsTheRunWhenItsContextEnds(t *testing.T) {
 	}
 }
 
+func TestServeWaitsForAnUnresponsiveRunBeforeReturning(t *testing.T) {
+	f := newFake()
+	f.honourCancel = false
+	host := New(f, WithCancelSettle(50*time.Millisecond))
+	var lc net.ListenConfig
+	lis, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	var serveErr error
+	go func() { defer wg.Done(); serveErr = host.Serve(ctx, lis) }()
+
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+lis.Addr().String()+"/run", strings.NewReader(startBody("r1")))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	awaitStarted(t, f)
+
+	before := time.Now()
+	stop()
+	wg.Wait()
+	if elapsed := time.Since(before); elapsed < 50*time.Millisecond {
+		t.Fatalf("Serve returned after %v, before an unresponsive run's cancelSettle elapsed", elapsed)
+	}
+	if serveErr != nil {
+		t.Fatalf("a clean stop is not an error: %v", serveErr)
+	}
+	f.release <- struct{}{}
+}
+
 func TestListenAndServeNamesAnAddressItCannotBind(t *testing.T) {
 	var lc net.ListenConfig
 	occupied, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")

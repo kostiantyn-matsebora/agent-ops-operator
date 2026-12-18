@@ -265,6 +265,23 @@ test('a harness that ignores a cancel: the cancel is answered, then the process 
   assert.strictEqual((await call(port, 'GET', '/run/r1')).body.reason, 'cancelled');
 });
 
+test('a cancel still costs the process even when the response write never completes', async (t) => {
+  const originalEnd = http.ServerResponse.prototype.end;
+  http.ServerResponse.prototype.end = function (...args) {
+    // Drop any completion callback, as a write a disconnected client never finishes would.
+    if (typeof args[args.length - 1] === 'function') args.pop();
+    return originalEnd.apply(this, args);
+  };
+  t.after(() => { http.ServerResponse.prototype.end = originalEnd; });
+
+  const h = holdOpen({ honourAbort: false });
+  const { port, exits } = await start(t, { execute: h.execute });
+  await call(port, 'POST', '/run', { runId: 'r1', unit: UNIT });
+  await call(port, 'POST', '/run/r1/cancel');
+  await until(() => exits.length === 1, 'the exit despite a response callback that never fires');
+  assert.deepStrictEqual(exits, [1]);
+});
+
 test('while a cancelled harness has not stopped, a new run is refused as busy', async (t) => {
   const h = holdOpen({ honourAbort: false });
   const { port } = await start(t, { execute: h.execute, opts: { cancelSettleMs: 5000 } });
@@ -331,6 +348,21 @@ test('POST /shutdown works for a harness with no shutdown, and aborts a running 
   await until(() => exits.length === 1, 'the exit');
   assert.strictEqual(h.started[0].signal.aborted, true);
   assert.deepStrictEqual(exits, [0]);
+});
+
+test('a shutdown still stops the harness and exits even when the response write never completes', async (t) => {
+  const originalEnd = http.ServerResponse.prototype.end;
+  http.ServerResponse.prototype.end = function (...args) {
+    if (typeof args[args.length - 1] === 'function') args.pop();
+    return originalEnd.apply(this, args);
+  };
+  t.after(() => { http.ServerResponse.prototype.end = originalEnd; });
+
+  const { port, exits, calls } = await start(t);
+  await call(port, 'POST', '/shutdown');
+  await until(() => exits.length === 1, 'the exit despite a response callback that never fires');
+  assert.deepStrictEqual(exits, [0]);
+  assert.strictEqual(calls.shutdown, 1);
 });
 
 test('a harness shutdown that throws still exits 0', async (t) => {

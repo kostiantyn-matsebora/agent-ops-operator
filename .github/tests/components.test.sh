@@ -22,12 +22,12 @@ for r in pi claude claude-cli copilot; do
 done
 
 it "ollama keeps its vendored copy and takes no named context"
-assert_status 0 "$(jq '[.[] | select(.component == "runtime-ollama") | select(.buildContexts != "")] | length' <<<"$images")"
+assert_equals 0 "$(jq '[.[] | select(.component == "runtime-ollama") | select(.buildContexts != "")] | length' <<<"$images")"
 it "every other image carries an empty buildContexts, so a consumer needs no default"
-assert_status 0 "$(jq '[.[] | select(.component | IN("runtime-pi","runtime-claude","runtime-claude-cli","runtime-copilot") | not) | select(.buildContexts != "")] | length' <<<"$images")"
+assert_equals 0 "$(jq '[.[] | select(.component | IN("runtime-pi","runtime-claude","runtime-claude-cli","runtime-copilot") | not) | select(.buildContexts != "")] | length' <<<"$images")"
 
 it "every entry still carries the four original fields"
-assert_status 0 "$(jq '[.[] | select((.component and .context and .dockerfile and .platforms) | not)] | length' <<<"$images")"
+assert_equals 0 "$(jq '[.[] | select((.component and .context and .dockerfile and .platforms) | not)] | length' <<<"$images")"
 
 it "every declared context path exists"
 missing=0

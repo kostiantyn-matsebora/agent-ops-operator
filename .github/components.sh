@@ -11,9 +11,9 @@
 # Discovery rules:
 #   images  — every directory that ships one: it has a Dockerfile of its OWN, or
 #             it is a Go module and is built by the SHARED recipe at
-#             .github/docker/go-module.Dockerfile. Nine components were served by
-#             byte-identical copies of that file, which is nine places for a
-#             base-image bump to be applied in eight of.
+#             .github/docker/go-module.Dockerfile. Thirteen components were served
+#             by byte-identical copies of that file, which is thirteen places for a
+#             base-image bump to be applied in twelve of.
 #
 #             An own Dockerfile always wins, so a component needing something
 #             different declares it by putting one in its directory — manager,

@@ -26,8 +26,13 @@ test('a string field of an entry is cut to 200 bytes on a character boundary', (
 });
 
 test('a negative or non-finite number is omitted, zero is kept', () => {
-  const out = trimReport({ turns: [{ tokensIn: -1, tokensOut: 0, cacheReadTokens: Infinity, x: NaN, ok: 5 }] });
-  assert.deepStrictEqual(out.turns[0], { tokensOut: 0, ok: 5 });
+  const out = trimReport({ turns: [{ tokensIn: -1, tokensOut: 0 }] });
+  assert.deepStrictEqual(out.turns[0], { tokensOut: 0 });
+});
+
+test('a field this host does not know is dropped, even sent by a harness', () => {
+  const out = trimReport({ turns: [{ model: 'm', cacheReadTokens: 5, ok: true }] });
+  assert.deepStrictEqual(out.turns[0], { model: 'm' });
 });
 
 test('result is cut to 2000 bytes and brief to 512, never refused', () => {

@@ -336,7 +336,15 @@ The container that runs the vendor code is `worker` today, in the pod builder, t
 
 The runtime change of D12 ships in one breaking release, with the contract's major version raised. The chart pins every runtime image to the release, so the pods the new manager provisions already carry the `input-consumer`.
 
-A pod already running the old image when the manager rolls over is refused at once. `/work` requires `consumer` unconditionally, with no grace window for a pod that predates the rollout, and its current run is lost — the cost `[Version skew]` already prices in.
+A pod already running the old image when the manager rolls over is refused at once. `/work` requires `consumer` unconditionally, with no grace window for a pod that predates the rollout, so it can never claim or renew again.
+
+A run that pod already claimed before the rollover is not lost outright.
+Its `/work/done` report carries no `consumer`, as the old image never did.
+It still lands, through that endpoint's own unchanged, looser reading
+(specs/input-consumer/spec.md).
+
+The cost `[Version skew]` prices in is the pod's NEXT run — the one it can
+no longer claim or renew.
 
 The changelog carries the upgrade steps, including the container rename (D13).
 
