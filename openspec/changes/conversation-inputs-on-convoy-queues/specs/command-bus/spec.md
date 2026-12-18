@@ -32,6 +32,10 @@ SHALL NOT be offered for an install that serves more than one replica.
 ### Requirement: A held input stays held only while its holder renews
 A claimed conversation input SHALL stay claimed while its holder renews the claim. A holder that stops renewing SHALL lose the claim when the bus-wide lease lapses, and the input SHALL then be Ready again.
 
+A lapse with no release call is still a redelivery the bus counts, the same
+way a failed delivery is, so it advances the attempt number toward the
+family's ceiling.
+
 The family SHALL declare no lease of its own and no ack wait of its own.
 
 A pull request abandoned by its caller SHALL NOT hold a message. A claim that

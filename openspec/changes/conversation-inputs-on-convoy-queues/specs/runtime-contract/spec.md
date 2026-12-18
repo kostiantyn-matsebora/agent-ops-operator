@@ -218,7 +218,9 @@ identity.
 #### Scenario: A runtime that treats the value as opaque needs no change
 
 - **WHEN** a conformant runtime is run against a manager that sends the `ID`
-- **THEN** it conforms unchanged, having never read `CONVO_ID` itself
+- **THEN** it conforms unchanged with respect to `CONVO_ID`, having never read
+  it itself — the serve-instead-of-poll requirement below is a separate,
+  major-version change with its own conformance bar
 
 ## ADDED Requirements
 
