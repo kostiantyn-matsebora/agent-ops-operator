@@ -170,6 +170,52 @@ How a held input behaves:
 
 `Policy.AckWait` has no user once the family stops overriding it, so the field is removed.
 
+**The agreed sequence.** One consumer, one run at a time, and the lease is only the net for a holder that is gone.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Q as Bus (NATS, in.conversation)
+    participant M as Manager
+    participant C as input-consumer (same for every runtime)
+    participant H as harness (runtime container)
+
+    Note over C,M: pod start
+    loop until a message arrives (long poll)
+        C->>M: GET /work?convo&consumer
+        M->>Q: ClaimKey(conversation key)
+        Q-->>M: message (claimed, lease started)
+        M-->>C: work unit + leaseMs
+    end
+
+    C->>H: POST /run (work unit, runId)
+    H-->>C: 202 Accepted, Location: /run/{runId}, Retry-After
+
+    loop until completed or timeout
+        Note over C: wait Retry-After
+        C->>H: GET /run/{runId}
+        H-->>C: running (Retry-After)
+        C->>M: POST /work/renew
+        M->>Q: in-progress (keeps message reserved)
+    end
+
+    alt completed in time
+        C->>H: GET /run/{runId}
+        H-->>C: completed (report)
+        C->>M: POST /work/done (report)
+        M->>Q: settle (ack)
+    else timeout (RUN_TIMEOUT_MS) or run failed
+        C->>H: POST /run/{runId}/cancel
+        H-->>C: cancelled
+        C->>M: POST /work/failed (reason)
+        M->>Q: fail with delay, message back to Ready
+    end
+
+    Note over C,M: consumer or manager dies mid-run
+    Note over Q: renewals stop, lease lapses,<br/>message returns to Ready, no 70 min wait
+    Note over C: idle exit is decided here only, with no claim open
+```
+
 ### D7. Batching is dropped unless measured
 
 Today consecutive pending inputs of one type go out as one unit. A convoy queue holds one message in flight, so it cannot hand over a batch without a second claim.
