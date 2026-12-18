@@ -216,3 +216,81 @@ func TestDeadPropagatesADeadLettersFailure(t *testing.T) {
 		t.Fatalf("Dead error = %v, want the bus failure wrapped", err)
 	}
 }
+
+// TestReadyIn pins when a conversation's head input is reported claimable
+// later: a held claim until its lease runs out, a failed attempt until its
+// delay passes, and never for an input already claimable or an empty key.
+func TestReadyIn(t *testing.T) {
+	ctx := context.Background()
+	const lease = time.Minute
+	open := func(t *testing.T) commandbus.Bus {
+		t.Helper()
+		return memory.Open(memory.WithLeaseDuration(lease))
+	}
+	submit := func(t *testing.T, bus commandbus.Bus) {
+		t.Helper()
+		if _, err := Submit(ctx, bus, "c", "i1", state.InputItem{ID: "i1", Type: state.InputTask}); err != nil {
+			t.Fatalf("submit: %v", err)
+		}
+	}
+	claim := func(t *testing.T, bus commandbus.Bus) commandbus.Task {
+		t.Helper()
+		task, err := bus.(commandbus.KeyClaimer).ClaimKey(ctx, Queue, "c", "holder")
+		if err != nil {
+			t.Fatalf("claim: %v", err)
+		}
+		return task
+	}
+
+	t.Run("an empty key has nothing to wait for", func(t *testing.T) {
+		if _, ok, err := ReadyIn(ctx, open(t), "c", time.Now()); err != nil || ok {
+			t.Fatalf("ok=%v err=%v, want neither", ok, err)
+		}
+	})
+	t.Run("a claimable input has nothing to wait for", func(t *testing.T) {
+		bus := open(t)
+		submit(t, bus)
+		if _, ok, err := ReadyIn(ctx, bus, "c", time.Now()); err != nil || ok {
+			t.Fatalf("ok=%v err=%v, want neither", ok, err)
+		}
+	})
+	t.Run("a held claim is ready when its lease runs out", func(t *testing.T) {
+		bus := open(t)
+		submit(t, bus)
+		claim(t, bus)
+		wait, ok, err := ReadyIn(ctx, bus, "c", time.Now())
+		if err != nil || !ok || wait <= 0 || wait > lease {
+			t.Fatalf("wait=%v ok=%v err=%v, want a wait within the %v lease", wait, ok, err, lease)
+		}
+	})
+	t.Run("a lapsed lease has nothing left to wait for", func(t *testing.T) {
+		bus := open(t)
+		submit(t, bus)
+		claim(t, bus)
+		if _, ok, err := ReadyIn(ctx, bus, "c", time.Now().Add(2*lease)); err != nil || ok {
+			t.Fatalf("ok=%v err=%v, want neither", ok, err)
+		}
+	})
+	t.Run("a failed attempt is ready when its delay passes", func(t *testing.T) {
+		bus := open(t)
+		submit(t, bus)
+		task := claim(t, bus)
+		if err := bus.Fail(ctx, task.UID, task.Lease.Token, commandbus.CodeUnavailable, "retry later"); err != nil {
+			t.Fatalf("fail: %v", err)
+		}
+		wait, ok, err := ReadyIn(ctx, bus, "c", time.Now())
+		if err != nil || !ok || wait <= 0 {
+			t.Fatalf("wait=%v ok=%v err=%v, want a delay still to pass", wait, ok, err)
+		}
+	})
+	t.Run("a bus that cannot list a key schedules nothing", func(t *testing.T) {
+		if _, ok, err := ReadyIn(ctx, struct{ commandbus.Bus }{open(t)}, "c", time.Now()); err != nil || ok {
+			t.Fatalf("ok=%v err=%v, want neither", ok, err)
+		}
+	})
+	t.Run("a listing failure is reported", func(t *testing.T) {
+		if _, _, err := ReadyIn(ctx, listKeyFailingBus{open(t)}, "c", time.Now()); !errors.Is(err, errConvinputBoom) {
+			t.Fatalf("err=%v, want the bus failure", err)
+		}
+	})
+}

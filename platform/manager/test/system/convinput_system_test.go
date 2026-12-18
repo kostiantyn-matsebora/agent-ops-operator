@@ -6,6 +6,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -271,34 +274,51 @@ func TestLegacyInputSweptMidManagerRollRunsExactlyOnce(t *testing.T) {
 	}
 }
 
-// ---- 6.3 ----------------------------------------------------------------
+// ---- 6.3 / 10.3 / 10.7 -------------------------------------------------
 
-// TestInConversationAckWaitOutlivesARunLongerThanOtherQueuesOwnLease is task
-// 6.3: a run holding its "in.conversation" claim for longer than the
-// bus-wide lease duration every OTHER lease-and-retry queue defers to
-// (commandbus/nats's own defaultLeaseDuration, 5 minutes — "conv" and
-// "in.signal" declare no AckWait override of their own, so
-// commandbus.LeaseFor falls back to it, inventory.go) must never have that
-// claim redelivered mid-run: the family's own 70-minute override
-// (inConversationAckWait, design D6) is what a REAL deployed manager
-// actually builds its JetStream consumer with — nothing here overrides it,
-// this exercises the production inventory (channelInventory,
-// cmd/manager/commandbus.go) unmodified.
+// busLease is the bus-wide lease every claim without a delivery TTL shares,
+// READ from commandbus/nats's own default (bus.go's defaultLeaseDuration) so
+// this pack never carries a number of its own to drift from it. The default
+// is unexported and the manager takes no env override, and a deployed
+// manager reports it to a consumer only on the work endpoint (leaseMs), whose
+// claim a probe would steal — so the source line is the one honest reader.
+func busLease(t *testing.T) time.Duration {
+	t.Helper()
+	src, err := os.ReadFile(filepath.Join(repoRoot(), "platform", "manager", "internal", "commandbus", "nats", "bus.go"))
+	if err != nil {
+		t.Fatalf("reading the bus's own lease default: %v", err)
+	}
+	m := regexp.MustCompile(`defaultLeaseDuration\s*=\s*(\d+)\s*\*\s*time\.(Second|Minute)`).FindSubmatch(src)
+	if m == nil {
+		t.Fatal("commandbus/nats/bus.go no longer declares defaultLeaseDuration as N * time.Second|Minute: teach busLease the new shape")
+	}
+	n, _ := strconv.Atoi(string(m[1]))
+	if string(m[2]) == "Minute" {
+		return time.Duration(n) * time.Minute
+	}
+	return time.Duration(n) * time.Second
+}
+
+// TestInConversationRunLongerThanTheBusLeaseIsHeldByRenewalAndRunsOnce is
+// tasks 10.3 and 10.7 (one lane: both ask for a run longer than the lease
+// held by renewal and delivered once). The family keeps no lease of its own
+// (design D6): the input-consumer renews the claim against the bus-wide lease
+// for as long as the run lasts. The stub's `hold` directive keeps a run
+// inflight for a chosen time with nothing but the consumer's renewals
+// standing between the claim and its lapse, so a hold one margin past the
+// lease is as short as this lane can be and still prove the point.
 //
-// The stub runtime's own `hold` directive (test/stubruntime) keeps a run
-// genuinely inflight for a chosen duration with nothing renewing the claim
-// in between — exactly the shape D6 describes ("no replica holds the
-// queue... the broker still redelivers a message nobody acknowledges").
-// 6 minutes comfortably clears the 5-minute bus-wide lease while staying
-// far inside the 70-minute family override — minutes, not an hour.
-func TestInConversationAckWaitOutlivesARunLongerThanOtherQueuesOwnLease(t *testing.T) {
+// The contract asserted: the claim's task uid never changes mid-run (a lapse
+// would redeliver the message), the consumer container never restarts, and
+// exactly one run finishes.
+func TestInConversationRunLongerThanTheBusLeaseIsHeldByRenewalAndRunsOnce(t *testing.T) {
 	fullTier(t)
 	e := requireEnv(t)
 	ctx := context.Background()
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
-	fp := "e2e-inconv-ackwait-" + stamp
+	fp := "e2e-inconv-renewal-" + stamp
 
-	const hold = 360 * time.Second // > the bus-wide 5m lease, well under in.conversation's own 70m
+	hold := busLease(t) + 40*time.Second // one renewal cycle's margin past the lease
 	e.PostTask(t, SourceTasks, fp, fmt.Sprintf("hold %d", int(hold.Seconds())))
 	conv := e.ConversationFor(t, fp, 2*time.Minute)
 	t.Cleanup(func() { _ = e.K.Delete(ctx, conv) })
@@ -311,16 +331,12 @@ func TestInConversationAckWaitOutlivesARunLongerThanOtherQueuesOwnLease(t *testi
 		conv = c
 		return c.Status.Inflight != nil, nil
 	})
-	taskUID := conv.Status.Inflight.TaskUID
-	if taskUID == "" {
-		t.Fatalf("an inflight run must carry the in.conversation task uid it claimed: %+v", conv.Status.Inflight)
+	taskUID, runID, pod := conv.Status.Inflight.TaskUID, conv.Status.Inflight.RunID, conv.Status.RuntimePod
+	if taskUID == "" || runID == "" {
+		t.Fatalf("an inflight run must carry the task uid it claimed and its run id: %+v", conv.Status.Inflight)
 	}
 
-	// Through most of the hold: the claim's own task uid must never change
-	// and no run may finish early — either would mean the message was
-	// redelivered, or re-dispatched, while the run was still genuinely in
-	// progress, exactly the failure D6 exists to prevent.
-	stableUntil := time.Now().Add(hold - 45*time.Second)
+	stableUntil := time.Now().Add(hold - 30*time.Second)
 	for time.Now().Before(stableUntil) {
 		c, err := e.K.Conversation(ctx, conv.Name)
 		if err != nil {
@@ -329,8 +345,8 @@ func TestInConversationAckWaitOutlivesARunLongerThanOtherQueuesOwnLease(t *testi
 		if len(c.Status.Runs) > 0 {
 			t.Fatalf("the held run finished before its own hold elapsed: %+v", c.Status.Runs)
 		}
-		if c.Status.Inflight == nil || c.Status.Inflight.TaskUID != taskUID {
-			t.Fatalf("the in.conversation claim changed mid-run (uid %q -> %+v): the input was redelivered while the run was still inflight", taskUID, c.Status.Inflight)
+		if c.Status.Inflight == nil || c.Status.Inflight.TaskUID != taskUID || c.Status.Inflight.RunID != runID {
+			t.Fatalf("the claim changed mid-run (task %q run %q -> %+v): the lease lapsed and the input was redelivered while renewal should have held it", taskUID, runID, c.Status.Inflight)
 		}
 		time.Sleep(20 * time.Second)
 	}
@@ -343,6 +359,9 @@ func TestInConversationAckWaitOutlivesARunLongerThanOtherQueuesOwnLease(t *testi
 	if conv.Status.Inflight != nil {
 		t.Fatalf("the claim must be cleanly settled once the held run reports, got %+v", conv.Status.Inflight)
 	}
+	if n := containerRestarts(ctx, t, e, pod, "input-consumer"); n != 0 {
+		t.Fatalf("renewal must hold the claim without the input-consumer restarting, it restarted %d time(s)", n)
+	}
 	assertExactlyNFinishedRuns(ctx, t, e, conv.Name, runCountAssertion{n: 1, buffer: 30 * time.Second,
-		what: "a run longer than the other queues' own bus-wide lease, on in.conversation"})
+		what: "a run longer than the bus-wide lease, held by renewal"})
 }

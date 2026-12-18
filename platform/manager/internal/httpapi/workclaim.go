@@ -28,9 +28,15 @@ import (
 // reads, so any replica answers any of these.
 
 const (
+	// RuntimeContractVersion is the runtime specification this manager speaks
+	// (docs/contracts/runtime.md). 6.0.0 moved the poll into the pod's
+	// input-consumer and the harness behind the run API, so a runtime that polls
+	// for itself no longer conforms.
+	RuntimeContractVersion = "6.0.0"
+
 	// errConsumerRequired is the 400 body a caller that sends no consumer
 	// gets: an old runtime that still polls for itself, refused by name.
-	errConsumerRequired = "consumer required; this manager speaks runtime contract 6.0.0 (run API)"
+	errConsumerRequired = "consumer required; this manager speaks runtime contract " + RuntimeContractVersion + " (run API)"
 
 	// maxConsumerLen bounds a consumer identity: a pod name is at most 253.
 	maxConsumerLen = 253

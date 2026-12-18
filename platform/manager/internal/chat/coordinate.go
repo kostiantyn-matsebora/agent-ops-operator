@@ -876,12 +876,26 @@ func (r *Router) appendInputIdempotent(ctx context.Context, convName string, ite
 	// reconciled again to notice the member result waiting on the bus.
 	now := time.Now()
 	if _, err := state.Mutate(ctx, r.Conversations, state.Key(convName), func(rec *state.ConversationRecord) error {
-		rec.LastActivity = &now
+		at := distinctActivity(rec.LastActivity, now)
+		rec.LastActivity = &at
 		return nil
 	}); err != nil {
 		return fmt.Errorf("touch activity for %s: %w", convName, err)
 	}
 	return nil
+}
+
+// distinctActivity is the LastActivity a touch writes: now, unless the record's
+// previous one falls in the same second. The kube backend stores the stamp at
+// one-second resolution, so a touch inside the second of the last write is
+// byte-identical, state.Mutate skips it and the reconciler's feed never hears
+// of the input the touch exists to announce. One second past the previous
+// stamp is always a change.
+func distinctActivity(prev *time.Time, now time.Time) time.Time {
+	if prev != nil && prev.Truncate(time.Second).Equal(now.Truncate(time.Second)) {
+		return prev.Truncate(time.Second).Add(time.Second)
+	}
+	return now
 }
 
 // CloseCoordinated is the manager's half of the MCP `close(conversation,

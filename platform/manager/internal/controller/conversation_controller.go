@@ -577,7 +577,36 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		// leases: no event is written for it. Look again while one is held.
 		result = capRequeue(result, deadInputCheckEvery)
 	}
+	if !podExists {
+		result = capRequeue(result, r.heldInputRevisit(ctx, &conv))
+	}
 	return capRequeue(result, deadlineRequeue), err
+}
+
+// heldInputRevisitSlack is added to the moment a held or delayed input becomes
+// claimable, so the revisit lands after the bus counts it so.
+const heldInputRevisitSlack = 250 * time.Millisecond
+
+// heldInputRevisit is how long until conv's head input becomes claimable, when
+// it is held by a claim or waiting out a failed attempt's delay; zero means no
+// revisit is needed. Called only for a conversation with no pod. Time alone makes such an
+// input claimable and the bus writes no event for it, so a conversation whose
+// pod is gone would otherwise stay with work waiting and nothing to run it.
+// With a pod, that pod's own consumer asks again. A failed read schedules
+// nothing: the next event repeats the question.
+func (r *ConversationReconciler) heldInputRevisit(ctx context.Context, conv *state.ConversationRecord) time.Duration {
+	if r.Bus == nil {
+		return 0
+	}
+	wait, held, err := convinput.ReadyIn(ctx, r.Bus, conv.Name, time.Now())
+	if err != nil {
+		log.FromContext(ctx).Info("reading when the held input of a conversation becomes claimable", "conversation", conv.Name, "error", err.Error())
+		return 0
+	}
+	if !held {
+		return 0
+	}
+	return wait + heldInputRevisitSlack
 }
 
 // deadInputCheckEvery is how often a conversation holding an input looks for

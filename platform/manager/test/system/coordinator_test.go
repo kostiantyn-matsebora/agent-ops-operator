@@ -322,6 +322,24 @@ func TestCoordinatorCloseAndDeleteCascadeThroughConsole(t *testing.T) {
 		return e.K.Get(ctx, memberPodName, &pod) == nil, nil
 	})
 
+	// The member's result is an input of the root, and the root's turn on it
+	// (and the move-per-turn nudge after it) is a run the console refuses to
+	// abandon. Close the root once it has settled, not while it works: the
+	// member's own finished run says nothing about the root's.
+	settled := 0
+	waitFor(t, "the root to settle after its member's result", 2*time.Minute, func() (bool, error) {
+		c, err := e.K.Conversation(ctx, root.Name)
+		if err != nil {
+			return false, err
+		}
+		if c.Status.Inflight != nil || c.Status.Phase != agentopsv1alpha1.ConversationIdle {
+			settled = 0
+			return false, nil
+		}
+		settled++
+		return settled >= 3, nil // idle on three consecutive looks, two seconds apart
+	})
+
 	// Close the ROOT ALONE through the console's bulk-close surface — never
 	// the member — and let the cascade find it.
 	closeBody, _ := json.Marshal(map[string]any{"names": []string{root.Name}})

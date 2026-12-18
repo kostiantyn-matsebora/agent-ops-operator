@@ -69,6 +69,35 @@ func memberPodNeverAppears(t *testing.T, ctx context.Context, e *Env, conv strin
 	}
 }
 
+// logConversationStates writes every conversation's phase, inflight claim,
+// pod and run count into the test log when the test has failed, so a chain that
+// stalled says which level held which slot. Read-only, through the same state
+// surface the lanes already use.
+func logConversationStates(t *testing.T, ctx context.Context, e *Env) {
+	t.Helper()
+	if !t.Failed() {
+		return
+	}
+	items, err := e.K.Conversations(ctx)
+	if err != nil {
+		t.Logf("listing conversations for the diagnosis: %v", err)
+		return
+	}
+	for i := range items {
+		c := &items[i]
+		inflight := "-"
+		if c.Status.Inflight != nil {
+			inflight = c.Status.Inflight.RunID + "/" + c.Status.Inflight.Consumer
+		}
+		closed := "-"
+		if c.Status.ClosedAt != nil {
+			closed = c.Status.ClosedAt.Format("15:04:05")
+		}
+		t.Logf("conversation %s phase=%s created=%s closedAt=%s closeReason=%q pod=%q inflight=%s runs=%d causedBy=%v",
+			c.Name, c.Status.Phase, c.CreationTimestamp.Format("15:04:05"), closed, c.Status.CloseReason, c.Status.RuntimePod, inflight, len(c.Status.Runs), c.Spec.CausedBy != nil)
+	}
+}
+
 // mkChainCoordinators creates the depth nested Coordinators. Level 1 alone
 // claims a source: every deeper level's root is created by its parent's invoke.
 func mkChainCoordinators(t *testing.T, ctx context.Context, e *Env, stamp string, depth int, coordName func(int) string, leafCapName string) {
@@ -96,7 +125,8 @@ func mkChainCoordinators(t *testing.T, ctx context.Context, e *Env, stamp string
 // chainWalk groups walkChain's chain-shaped inputs.
 type chainWalk struct {
 	stamp, rootName string
-	depth, hold     int
+	depth           int
+	holdOf          func(level int) int
 	coordName       func(int) string
 }
 
@@ -105,7 +135,7 @@ type chainWalk struct {
 // level's pod. It returns the member conversations in level order.
 func walkChain(t *testing.T, ctx context.Context, e *Env, w chainWalk) []string {
 	t.Helper()
-	stamp, rootName, depth, hold, coordName := w.stamp, w.rootName, w.depth, w.hold, w.coordName
+	stamp, rootName, depth, coordName := w.stamp, w.rootName, w.depth, w.coordName
 	callerName := rootName
 	var members []string
 	for i := 1; i <= depth; i++ {
@@ -118,7 +148,7 @@ func walkChain(t *testing.T, ctx context.Context, e *Env, w chainWalk) []string 
 		})
 		task := "echo leaf-done-" + stamp
 		if i < depth {
-			task = fmt.Sprintf("hold %d level-%d-"+stamp, hold, i+1)
+			task = fmt.Sprintf("hold %d level-%d-"+stamp, w.holdOf(i), i+1)
 		}
 		member := e.invokeMember(t, coordName(i), callerName, "child", task)
 		memberPodReady(t, ctx, e, member, 3*time.Minute)
@@ -151,9 +181,14 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 
 	const depth = 6      // one deeper than...
 	const membersCap = 5 // ...the chart's own default, maxActiveMembers.
-	const hold = 20      // seconds a non-leaf level's own run stays inflight —
-	// ample margin for this cluster's reconcile cadence to admit the next
-	// level's pod before the window closes.
+	// Seconds a level's own run stays inflight, growing one idle window per
+	// level (see chainHold). The stub makes no move of its own, so a member
+	// that gets its child's result ends a second turn without a move and the
+	// move-per-turn rule closes it, cascading to every live descendant: a
+	// sixth member waiting at the ceiling would be closed before it ever ran
+	// unless an ancestor sits idle, evictable, for longer than the Pending
+	// requeue backstop (30s) while it waits.
+	chainHold := func(level int) int { return 30 + 40*level }
 
 	coordName := func(i int) string { return fmt.Sprintf("e2e-chain-co-%s-%d", stamp, i) }
 	const leafCap = "e2e-chain-leaf-"
@@ -165,13 +200,14 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 	// Level 1's own root, opened by an ordinary admitted signal — holding long
 	// enough to invoke level 2 within its own window.
 	fp := "e2e-chain-root-" + stamp
-	e.PostTask(t, "e2e-chain-src-"+stamp, fp, fmt.Sprintf("hold %d level-1-"+stamp, hold))
+	e.PostTask(t, "e2e-chain-src-"+stamp, fp, fmt.Sprintf("hold %d level-1-"+stamp, chainHold(0)))
 	root := e.ConversationFor(t, fp, 2*time.Minute)
 	if root.Spec.CoordinatorRef == nil || root.Spec.CoordinatorRef.Name != coordName(1) {
 		t.Fatalf("the admitted signal must open a root claimed by level 1's Coordinator, got %+v", root.Spec.CoordinatorRef)
 	}
 
-	members := walkChain(t, ctx, e, chainWalk{stamp, root.Name, depth, hold, coordName})
+	t.Cleanup(func() { logConversationStates(t, ctx, e) }) // runs BEFORE the deletions registered later
+	members := walkChain(t, ctx, e, chainWalk{stamp, root.Name, depth, chainHold, coordName})
 
 	// The leaf never invokes further, so it is the chain's own last run — wait
 	// it out so the chain is fully quiescent before the ceiling check below.

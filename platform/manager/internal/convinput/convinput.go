@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -190,4 +191,43 @@ func Dead(ctx context.Context, bus commandbus.Bus, conversation string) ([]comma
 		}
 	}
 	return dead, nil
+}
+
+// ReadyIn reports how long until conversation's head input becomes claimable
+// when it is not claimable now: a claim still held (its lease runs out), or a
+// failed attempt waiting out its delay. ok is false when nothing is held or
+// delayed, so the head is claimable already or there is no input at all.
+//
+// The bus writes no event when time alone makes an input claimable again. A
+// conversation reconciled while its head was held or delayed, with no pod to
+// claim it, reads "nothing pending" and is never woken again, so the caller
+// schedules its own revisit for exactly this moment. A bus that cannot list a
+// key answers no schedule: the caller then has only its own events.
+func ReadyIn(ctx context.Context, bus commandbus.Bus, conversation string, now time.Time) (wait time.Duration, ok bool, err error) {
+	lister, canList := bus.(commandbus.KeyLister)
+	if !canList {
+		return 0, false, nil
+	}
+	tasks, err := lister.ListKey(ctx, Queue, commandbus.Key(conversation))
+	if err != nil {
+		return 0, false, fmt.Errorf("convinput: list key %s on %s: %w", conversation, Queue, err)
+	}
+	if len(tasks) == 0 {
+		return 0, false, nil
+	}
+	head := tasks[0]
+	var at time.Time
+	switch head.State {
+	case commandbus.StateRunning:
+		if head.Lease != nil {
+			at = head.Lease.Until
+		}
+	case commandbus.StateRetrying:
+		at = head.NotBefore
+	case commandbus.StateQueued, commandbus.StateSucceeded, commandbus.StateDead, commandbus.StateExpired:
+	}
+	if !at.After(now) {
+		return 0, false, nil
+	}
+	return at.Sub(now), true, nil
 }
