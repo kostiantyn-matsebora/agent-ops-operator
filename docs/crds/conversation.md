@@ -157,6 +157,9 @@ conversation's live, ordered inputs travel on the manager's own
 more, and a release migrates whatever an upgrade finds there onto the
 queue, then clears it.
 
+`status.processedInputIds[]` carries no row above — the table is generated
+from `spec` alone, and this field lives under `status`.
+
 [`GET /state/conversations`](../contracts.md#the-state-read-surface) reads
 the queue's head only — a second input stacked behind an unsettled first
 one is not yet visible there.

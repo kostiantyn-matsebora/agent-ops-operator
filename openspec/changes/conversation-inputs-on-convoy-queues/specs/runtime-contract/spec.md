@@ -103,7 +103,11 @@ The environment table SHALL be split by container, then into always-present and
 conditional variables, each conditional one naming its condition. The runtime
 container SHALL NOT need `RUNTIME_IDLE_TTL_M` or `RUN_TIMEOUT_MS`, which only the
 `input-consumer` reads. The runtime SHALL NOT read `CONVO_ID` to poll, having no
-party to `GET /work`:
+party to `GET /work`.
+
+`CONTROL_URL` is on the same footing. It still carries the manager's address
+on the runtime container, for `kubectl describe pod` parity with every other
+container. The runtime issues no call of its own to it:
 
 | Kind | Variables |
 |---|---|
