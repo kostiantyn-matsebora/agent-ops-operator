@@ -96,9 +96,9 @@ reaches `POST /work/done`.
 The `runtime-host` library trims a harness's raw report to these same
 bounds first, inside the runtime container.
 
-A conforming submission therefore always arrives already within bound, and
-this refusal never fires in practice. It is the manager's own backstop for
-whatever still arrives over bound.
+A conforming submission therefore always arrives already within bound. The
+refusal is the manager's own backstop for whatever still arrives over bound —
+a runtime that skips the trim, or one `runtime-host` has not yet reached.
 
 The environment table SHALL be split by container, then into always-present and
 conditional variables, each conditional one naming its condition. The runtime

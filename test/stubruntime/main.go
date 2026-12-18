@@ -130,6 +130,8 @@ type unit struct {
 
 // scriptedCalls is what the `calls` directive reports: fixed, so identical
 // input still gives an identical report.
+//
+//nolint:gochecknoglobals // immutable lookup table, read-only after init
 var scriptedCalls = struct {
 	turns []runtimehost.TurnReport
 	tools []runtimehost.ToolCallReport
