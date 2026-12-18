@@ -364,7 +364,7 @@ test('the address is loopback only and defaults to 127.0.0.1:8090', () => {
   assert.deepStrictEqual(parseAddr(':9000'), { host: '127.0.0.1', port: 9000 });
   assert.deepStrictEqual(parseAddr('[::1]:9000'), { host: '::1', port: 9000 });
   assert.deepStrictEqual(parseAddr('localhost:1'), { host: 'localhost', port: 1 });
-  for (const bad of ['0.0.0.0:8090', '10.0.0.4:8090', '8090', 'x', '', '127.0.0.1:99999']) {
+  for (const bad of ['0.0.0.0:8090', '192.0.2.4:8090', '8090', 'x', '', '127.0.0.1:99999']) {
     assert.throws(() => parseAddr(bad), /run API address/, bad);
   }
 });

@@ -497,7 +497,7 @@ func TestTheRunAPIIsServedOnLoopbackOnly(t *testing.T) {
 		{"[::1]:8090", "[::1]:8090", true},
 		{":8090", "127.0.0.1:8090", true},
 		{"0.0.0.0:8090", "", false},
-		{"10.1.2.3:8090", "", false},
+		{"192.0.2.3:8090", "", false},
 		{"example.com:8090", "", false},
 		{"8090", "", false},
 	} {
