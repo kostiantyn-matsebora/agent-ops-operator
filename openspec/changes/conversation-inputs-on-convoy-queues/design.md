@@ -155,6 +155,7 @@ How a held input behaves:
 |---|---|
 | The run is going | The `input-consumer` renews on every status poll, at a cadence derived from the lease the manager returns |
 | The pod is gone | The conversation reconciler fails the claim at once, with no delay in the request. The lease is only the net |
+| The pod sits `Running` but crash-loops | `restartPolicy: OnFailure` keeps the phase `Running` through the whole loop, so phase alone no longer says the pod is dead. Past `crashLoopRestarts` (3) restarts of the harness or `input-consumer` container in `CrashLoopBackOff`, the reconciler treats it the same as gone: delete the pod, fail the claim at once |
 | The consumer restarted | It asks again with the same consumer identity and gets its own held unit back, so no second claim is made |
 | The consumer's connection dropped, or nobody renews | The lease lapses and the input is Ready again |
 | An abandoned pull | `ClaimKey` fails the claim back at once (D3) |
@@ -323,6 +324,7 @@ The container that runs the vendor code is `worker` today, in the pod builder, t
 - **[A run that always times out]** → five attempts, then a dead letter and a notice (D6).
 - **[Version skew]** → one breaking release. An old runtime that still polls is refused by name (D12).
 - **[A harness that ignores cancel]** → the process exits, the container restarts in place, and the lapsed lease releases the claim (D12).
+- **[A crash-looping pod holds its slot forever]** → `restartPolicy: OnFailure` keeps it `Running` through the loop, so a fixed restart threshold (`crashLoopRestarts`, 3) reaps the pod once the kubelet itself gives up with `CrashLoopBackOff`. A single restart is the designed recovery and is never reaped.
 - **[Loopback is reachable from a tool the agent runs]** → recorded in `docs/security.md`. The run API listens on loopback only.
 - **[Two sources of truth during N]** → the sweep is idempotent by input id and runs on a timer. The system test rolls the manager under load.
 - **[Dropping batching costs more runs]** → D7 measures first.

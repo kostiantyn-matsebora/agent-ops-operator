@@ -56,8 +56,8 @@ the already-untrusted runtime pod, so a tool the agent runs can reach it on
 the same footing the intro already gives that pod: untrusted code with a
 shell.
 
-A tool that calls it can only cancel or query its own run, never another
-conversation's.
+**A tool reaches only its own run.** It can cancel or query that run, never
+another conversation's.
 
 Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/adr/0001-bound-component-reach.md).
 
