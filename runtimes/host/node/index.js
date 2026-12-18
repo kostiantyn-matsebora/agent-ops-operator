@@ -33,6 +33,11 @@ const DEFAULT_RETRY_AFTER_S = 2;
 // shipped runtime passes it, and the cancel call itself carries no such
 // value.
 const DEFAULT_CANCEL_SETTLE_MS = 5000;
+// How long a request body may take to finish arriving before the handler
+// gives up on it. Guards against a stalled caller hanging a handler
+// forever — the loopback caller is a trusted sibling container, not a
+// hostile one, so this is a liveness floor, not a security boundary.
+const DEFAULT_READ_BODY_TIMEOUT_MS = 10000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
@@ -59,11 +64,18 @@ class HttpError extends Error {
   }
 }
 
-function readJson(req) {
+function readJson(req, timeoutMs) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     let isOver = false;
+    const timer = setTimeout(() => {
+      // Same drain-without-destroy reasoning as the 413 path below: the
+      // connection can still answer cleanly even though its body stalled.
+      isOver = true;
+      chunks.length = 0;
+      reject(new HttpError(408, 'request body timed out'));
+    }, timeoutMs);
     req.on('data', (c) => {
       // Past the limit the rest is read and dropped, never buffered: the 413
       // is answered with Connection: close, so the socket ends once it is out
@@ -73,13 +85,15 @@ function readJson(req) {
       if (size > MAX_BODY_BYTES) {
         isOver = true;
         chunks.length = 0;
+        clearTimeout(timer);
         reject(new HttpError(413, `request body over ${MAX_BODY_BYTES} bytes`));
         return;
       }
       chunks.push(c);
     });
-    req.on('error', reject);
+    req.on('error', (e) => { clearTimeout(timer); reject(e); });
     req.on('end', () => {
+      clearTimeout(timer);
       try {
         const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         if (v === null || typeof v !== 'object' || Array.isArray(v)) throw new Error('body is not a JSON object');
@@ -107,6 +121,7 @@ function send(res, status, body, headers = {}) {
  * @param {Function} [opts.log]  one-line logger
  * @param {number} [opts.retryAfterSeconds]
  * @param {number} [opts.cancelSettleMs] test harnesses only; a shipped runtime never passes it
+ * @param {number} [opts.readBodyTimeoutMs] test harnesses only; a shipped runtime never passes it
  */
 function createHost(opts) {
   const { harness } = opts || {};
@@ -118,6 +133,7 @@ function createHost(opts) {
   const log = opts.log || ((m) => console.log(`[runtime-host] ${m}`));
   const retryAfter = String(opts.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_S);
   const cancelSettleMs = opts.cancelSettleMs ?? DEFAULT_CANCEL_SETTLE_MS;
+  const readBodyTimeoutMs = opts.readBodyTimeoutMs ?? DEFAULT_READ_BODY_TIMEOUT_MS;
 
   let isReady = false;
   // The latest run only: its terminal state is kept until the next POST /run.
@@ -163,7 +179,7 @@ function createHost(opts) {
   }
 
   async function postRun(req, res) {
-    const body = await readJson(req);
+    const body = await readJson(req, readBodyTimeoutMs);
     if (typeof body.runId !== 'string' || !body.runId) throw new HttpError(400, 'runId is required');
     if (body.unit === null || typeof body.unit !== 'object' || Array.isArray(body.unit)) {
       throw new HttpError(400, 'unit must be a JSON object');
@@ -257,7 +273,7 @@ function createHost(opts) {
     route(req, res).catch((e) => {
       if (res.headersSent) return;
       if (e instanceof HttpError) {
-        return send(res, e.status, { error: e.message }, e.status === 413 ? { Connection: 'close' } : {});
+        return send(res, e.status, { error: e.message }, e.status === 413 || e.status === 408 ? { Connection: 'close' } : {});
       }
       log(`internal error: ${e.message}`);
       return send(res, 500, { error: 'internal error' });

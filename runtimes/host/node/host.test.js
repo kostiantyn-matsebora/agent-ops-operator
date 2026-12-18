@@ -208,6 +208,24 @@ test('POST /run answers 413 for a body over the limit', async (t) => {
   assert.match(answer, /request body over/);
 });
 
+test('POST /run answers 408 for a body that stalls mid-send', async (t) => {
+  const { port } = await start(t, { opts: { readBodyTimeoutMs: 50 } });
+  const net = require('node:net');
+  const answer = await new Promise((resolve, reject) => {
+    const sock = net.connect(port, '127.0.0.1');
+    let head = '';
+    sock.on('data', (c) => { head += c.toString('latin1'); });
+    sock.on('error', () => {});
+    sock.on('close', () => resolve(head));
+    setTimeout(() => { sock.destroy(); reject(new Error('no answer')); }, 5000).unref();
+    // Content-Length promises a body that never fully arrives.
+    sock.write('POST /run HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n');
+    sock.write('{"runId"');
+  });
+  assert.match(answer, /^HTTP\/1\.1 408 /, answer.slice(0, 80));
+  assert.match(answer, /timed out/);
+});
+
 test('POST /run answers 503 before the harness is ready and starts nothing', async (t) => {
   let open;
   const gate = new Promise((r) => { open = r; });

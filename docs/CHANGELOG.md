@@ -67,10 +67,10 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
   `/work/done` report needs to find that claim. The claim's lease token is not
   stored or served: it is read from the bus when a report settles, renews or
   fails the claim.
-- **BREAKING: the runtime container is named `harness`, not `worker`.** A
-  `kubectl logs -c worker` becomes `-c harness`. `ROLE=worker` becomes
+- **BREAKING: the runtime container is renamed from `worker` to `harness`.**
+  A `kubectl logs -c worker` becomes `-c harness`. `ROLE=worker` becomes
   `ROLE=harness`.
-- **BREAKING: `PI_RUN_TIMEOUT_S` and `COPILOT_RUN_TIMEOUT_S` are gone.** The
+- **BREAKING: `PI_RUN_TIMEOUT_S` and `COPILOT_RUN_TIMEOUT_S` are removed.** The
   run timeout is `RUN_TIMEOUT_MS`, read by the input-consumer.
   `RUNTIME_IDLE_TTL_M` moves to the input-consumer the same way.
 - **The runtime pod's `restartPolicy` is `OnFailure`.** A container that exits
