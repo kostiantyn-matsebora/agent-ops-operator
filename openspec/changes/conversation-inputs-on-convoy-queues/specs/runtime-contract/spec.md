@@ -15,6 +15,7 @@ The manager's provisions SHALL include at least:
 | context restoration | where the deployment checkpoints context, durable context is restored before `GET /ready` answers, and the `input-consumer` makes no `GET /work` before it |
 | checkpoint ordering | the context is checkpointed before the host reports a run `completed`, so a recorded handle always names persisted context |
 | start-deadline reaping | a pod that never starts is reaped at a deadline, freeing its admission slot |
+| crash-loop reaping | a pod whose harness or `input-consumer` container keeps crashing is reaped once `CrashLoopBackOff` persists past a restart threshold, freeing its admission slot the same way |
 | populated workspace | `/workspace` holds the resolved repositories, cloned by an init container before the runtime starts, with no git credential in the harness container |
 | start directory and agent file | the directory the agent starts in, and the absolute path of the resolved agent file when one is declared |
 | environment | every variable in the environment table |
@@ -234,3 +235,37 @@ the upgrade steps, including the container rename from `worker` to `harness`.
 #### Scenario: A third party builds on the host or serves the API itself
 - **WHEN** a runtime author reads the specification
 - **THEN** the specification names the run API and its conformance checklist, and the shared library is how this repository's own runtimes meet it
+
+### Requirement: A pod whose container crash-loops is reaped
+
+`restartPolicy: OnFailure` keeps a pod in phase `Running` through a
+container's whole restart loop. Phase alone no longer says a pod is dead.
+
+The manager SHALL treat a harness or `input-consumer` container still
+`CrashLoopBackOff` past a restart threshold as an exited pod.
+
+It SHALL delete the pod and fail the claim its run held at once, with no
+delay. The pod is gone, so nothing will ever settle or renew it.
+
+The restart threshold SHALL be the same for every runtime. It is read off
+the kubelet's own container status, never a probe or a timer of the
+manager's own.
+
+One restart SHALL NOT be treated as a loop. A killed `input-consumer`
+reattaching and a dead harness restarting are both the designed recovery,
+not a failure.
+
+#### Scenario: A crash-looping container is reaped
+
+- **WHEN** a runtime pod's harness or `input-consumer` container restarts
+  past the threshold and sits in `CrashLoopBackOff`
+- **THEN** the pod is deleted and the claim its run held is failed at once,
+  the same attempt-and-backoff ceiling as any other failed run governing
+  whether it is retried
+
+#### Scenario: A single restart is not a crash loop
+
+- **WHEN** a harness or `input-consumer` container has restarted once and
+  is running again
+- **THEN** the pod is left alone, still counted against the cap, until
+  either it starts failing its run or it crash-loops in turn
