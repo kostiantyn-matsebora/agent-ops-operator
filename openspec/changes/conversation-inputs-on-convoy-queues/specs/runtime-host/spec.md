@@ -47,8 +47,8 @@ SHALL exit the process with a non-zero status, so `restartPolicy: OnFailure`
 restarts the container. The run SHALL read `failed` with the reason
 `cancelled` either way.
 
-The settle window SHALL be the same bounded duration by default in every
-language implementation. A shipped runtime SHALL NOT override it, and the
+The settle window SHALL default to 5000 ms, the same bounded duration in
+every language implementation. A shipped runtime SHALL NOT override it, and the
 cancel call carries no value that could.
 
 `restartPolicy: OnFailure` restarts the exited container in place, on the
