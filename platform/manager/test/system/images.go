@@ -34,7 +34,7 @@ type Image struct {
 // testImages are the two doubles under test/, which components.sh deliberately
 // does not list.
 var testImages = []Image{
-	{Component: "test-stub-runtime", Context: "test/stubruntime", Dockerfile: "test/stubruntime/Dockerfile", Tag: "agentops-test-stub-runtime:e2e"},
+	{Component: "test-stub-runtime", Context: "test/stubruntime", Dockerfile: "test/stubruntime/Dockerfile", Tag: "agentops-test-stub-runtime:e2e", BuildContexts: []string{"runtimehostgo=runtimes/host/go"}},
 	{Component: "test-fake-bot-api", Context: "test/fakebotapi", Dockerfile: "test/fakebotapi/Dockerfile", Tag: "agentops-test-fake-bot-api:e2e"},
 }
 

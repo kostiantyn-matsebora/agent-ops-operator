@@ -4,8 +4,8 @@
 // never polls, heartbeats, times out or speaks to the manager, because the
 // input-consumer container owns all of that.
 //
-// This package is not published. It is the source in runtimes/host/go and is
-// vendored into each Go runtime by sync.sh.
+// This package is not published. It is a local module, reached by `replace`
+// in a consumer's go.mod and, in an image, by a named build context.
 package runtimehost
 
 import (

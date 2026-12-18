@@ -5,10 +5,12 @@
 # something is wrong.
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
-WORKDIR /src
+# The runtime-host library is a local module (`replace` in go.mod), taken as the
+# NAMED context `runtimehostgo` and placed where the replace path resolves.
+COPY --from=runtimehostgo . /build/runtimes/host/go
+WORKDIR /build/test/stubruntime
 COPY go.mod ./
 COPY *.go ./
-COPY internal ./internal
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -o /out/app .
 
 FROM gcr.io/distroless/static:nonroot
