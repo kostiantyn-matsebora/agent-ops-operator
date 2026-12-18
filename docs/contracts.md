@@ -499,7 +499,7 @@ through the `invocationId`/`taskIds` its own accept reply already returned.
 
 **`/state/tasks/stream` does not carry the `in.conversation` family's own
 transitions**, under the `nats` backend. That family's records live in a
-separate, never-expiring store with its own sequence space (#537).
+separate, never-expiring store with its own sequence space.
 
 The stream has not yet been given a composite resume token to merge the
 two. `/state/tasks/{id}` and `/state/tasks`'s counts are unaffected. A
