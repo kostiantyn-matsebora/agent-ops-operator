@@ -103,6 +103,8 @@ reaches 6.0.0. Read [Upgrade](#upgrade-unreleased) before you roll this out.
    and idle exit.
 5. **Replace `PI_RUN_TIMEOUT_S` and `COPILOT_RUN_TIMEOUT_S`** with
    `RUN_TIMEOUT_MS` in any `env` entry that sets them.
+6. **Apply the updated CRDs before `helm upgrade`**: `kubectl apply -f
+   chart/crds/`. The `Conversation` CRD's `inflight` shape changed.
 
 ## [28.0.0] — 2026-12-15
 
