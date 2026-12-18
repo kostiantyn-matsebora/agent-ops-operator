@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"syscall"
@@ -54,6 +55,10 @@ const (
 	headerRetry  = "Retry-After"
 )
 
+// loopbackScheme is the harness run API's scheme: it is served in plain text on
+// the pod's loopback interface, which never leaves the pod.
+const loopbackScheme = "http"
+
 // httpHarness is the harness's run API, served on loopback by the runtime-host
 // library.
 type httpHarness struct {
@@ -64,7 +69,7 @@ type httpHarness struct {
 func newHTTPHarness(addr string) *httpHarness {
 	base := addr
 	if !strings.Contains(base, "://") {
-		base = "http://" + base
+		base = (&url.URL{Scheme: loopbackScheme, Host: base}).String()
 	}
 	return &httpHarness{base: strings.TrimSuffix(base, "/"), client: &http.Client{}}
 }

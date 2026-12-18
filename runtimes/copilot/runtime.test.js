@@ -355,7 +355,7 @@ test('the harness is ready once its state directory exists', async () => {
 });
 
 test('shutdown with no client started is a no-op', async () => {
-  await createHarness().shutdown();
+  await assert.doesNotReject(createHarness().shutdown());
 });
 
 test('execute returns a failed report for an unusable unit, with no SDK involved', async () => {

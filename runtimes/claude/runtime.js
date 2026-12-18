@@ -747,6 +747,33 @@ function readPrompt(unit) {
   return { prompt };
 }
 
+// logUnitPlan states what this unit will run with, so a reader of the pod log
+// sees the composed tool set without reconstructing it.
+function logUnitPlan(unit, contextId, declared, allowed, fingerprint) {
+  console.log(`\n[runtime] run ${sanitizeLog(unit.runId)}${contextId ? ' continue=' + sanitizeLog(contextId) : ''} thread=${sanitizeLog(unit.threadId ?? 'general')}`);
+  console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${declared.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')} offered=${sanitizeLog(fingerprint.offeredTools.length ? fingerprint.offeredTools.join(',') : '(no built-in)')}`);
+  if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
+}
+
+// retryAfterSlowStore re-opens the session once the store has answered
+// "present" on the re-check, and reports exactly what that second attempt did.
+async function retryAfterSlowStore(unit, fingerprint, allowed, mcpServers, prompt, signal) {
+  console.log('[runtime] context reappeared on re-check — the store was slow, not empty');
+  closeLiveSession();
+  liveSession = openSession(unit, fingerprint, allowed, mcpServers);
+  const retried = await runTurnOnLiveSession(prompt, allowed, signal);
+  if (retried.unrecoverable) {
+    const { unrecoverable, ...rest } = retried;
+    return rest;
+  }
+  if (resumeSucceeded(retried)) return strip({ ...retried, continuity: 'continued' });
+  // The store answered present, yet the vendor still could not resume it —
+  // report exactly what happened, with no continuity claim of a recovery
+  // that did not occur. An absent `continuity` is a claim of nothing, never
+  // a lost context (docs/contracts/runtime.md).
+  return strip(retried);
+}
+
 // executeUnit composes the allowlist and MCP config, decides open/reuse/
 // re-open (D4), runs the turn, and — on a resume attempt that did not land —
 // walks the SAME continuity ladder the pre-SDK shape used for its resume
@@ -774,9 +801,7 @@ async function executeUnit(unit, signal = undefined) {
   const contextId = contextIdOf(unit);
   const isResumeAttempt = Boolean(contextId);
 
-  console.log(`\n[runtime] run ${sanitizeLog(unit.runId)}${contextId ? ' continue=' + sanitizeLog(contextId) : ''} thread=${sanitizeLog(unit.threadId ?? 'general')}`);
-  console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${declared.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')} offered=${sanitizeLog(fingerprint.offeredTools.length ? fingerprint.offeredTools.join(',') : '(no built-in)')}`);
-  if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
+  logUnitPlan(unit, contextId, declared, allowed, fingerprint);
 
   openOrReuseSession(unit, fingerprint, allowed, mcpServers);
 
@@ -817,20 +842,7 @@ async function executeUnit(unit, signal = undefined) {
   }
 
   if (presence === 'present') {
-    console.log('[runtime] context reappeared on re-check — the store was slow, not empty');
-    closeLiveSession();
-    liveSession = openSession(unit, fingerprint, allowed, mcpServers);
-    const retried = await runTurnOnLiveSession(prompt, allowed, signal);
-    if (retried.unrecoverable) {
-      const { unrecoverable, ...rest } = retried;
-      return rest;
-    }
-    if (resumeSucceeded(retried)) return strip({ ...retried, continuity: 'continued' });
-    // The store answered present, yet the vendor still could not resume it —
-    // report exactly what happened, with no continuity claim of a recovery
-    // that did not occur. An absent `continuity` is a claim of nothing, never
-    // a lost context (docs/contracts/runtime.md).
-    return strip(retried);
+    return retryAfterSlowStore(unit, fingerprint, allowed, mcpServers, prompt, signal);
   }
 
   // presence === 'missing': confirmed gone, not merely slow to answer.

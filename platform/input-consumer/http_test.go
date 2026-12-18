@@ -125,6 +125,21 @@ func TestClaimIsCancelledByItsContext(t *testing.T) {
 	}
 }
 
+func assertStatusError(t *testing.T, err error, status int) {
+	t.Helper()
+	var se *StatusError
+	if status != 0 && (!errors.As(err, &se) || se.Status != status) {
+		t.Fatalf("err = %v, want a %d StatusError", err, status)
+	}
+}
+
+func assertRenewBody(t *testing.T, body map[string]any) {
+	t.Helper()
+	if body["convo"] != "convo-1" || body["runId"] != "r1" || body["consumer"] != "pod-1" || len(body) != 3 {
+		t.Fatalf("renew body %v: it must carry the run and the consumer and nothing else", body)
+	}
+}
+
 func TestRenew(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -151,14 +166,8 @@ func TestRenew(t *testing.T) {
 			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 				t.Fatalf("err = %v", err)
 			}
-			var se *StatusError
-			if tc.status != 0 && (!errors.As(err, &se) || se.Status != tc.status) {
-				t.Fatalf("err = %v, want a %d StatusError", err, tc.status)
-			}
-			body := sl.all()[0].Body
-			if body["convo"] != "convo-1" || body["runId"] != "r1" || body["consumer"] != "pod-1" || len(body) != 3 {
-				t.Fatalf("renew body %v: it must carry the run and the consumer and nothing else", body)
-			}
+			assertStatusError(t, err, tc.status)
+			assertRenewBody(t, sl.all()[0].Body)
 		})
 	}
 }
@@ -271,17 +280,34 @@ func TestHarnessStartBusy(t *testing.T) {
 	}
 }
 
+type statusCase struct {
+	name    string
+	code    int
+	body    string
+	retry   string
+	want    RunStatus
+	wantErr error
+	anyErr  bool
+}
+
+func (tc statusCase) assertOutcome(t *testing.T, got RunStatus, err error) {
+	t.Helper()
+	if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
+		t.Fatalf("err = %v", err)
+	}
+	if tc.wantErr == nil && (err != nil) != tc.anyErr {
+		t.Fatalf("err = %v", err)
+	}
+	want := tc.want
+	if err == nil && (got.State != want.State || got.Reason != want.Reason ||
+		got.RetryAfter != want.RetryAfter || string(got.Report) != string(want.Report)) {
+		t.Fatalf("status %+v, want %+v", got, want)
+	}
+}
+
 func TestHarnessStatus(t *testing.T) {
 	t.Parallel()
-	cases := []struct {
-		name    string
-		code    int
-		body    string
-		retry   string
-		want    RunStatus
-		wantErr error
-		anyErr  bool
-	}{
+	cases := []statusCase{
 		{"running", 200, `{"runId":"r1","state":"running"}`, "2", RunStatus{State: StateRunning, RetryAfter: 2 * time.Second}, nil, false},
 		{"completed with its report", 200, `{"state":"completed","report":{"status":"succeeded"}}`, "", RunStatus{State: StateCompleted, Report: json.RawMessage(`{"status":"succeeded"}`)}, nil, false},
 		{"failed with a reason", 200, `{"state":"failed","reason":"cancelled"}`, "", RunStatus{State: StateFailed, Reason: "cancelled"}, nil, false},
@@ -302,16 +328,7 @@ func TestHarnessStatus(t *testing.T) {
 				_, _ = w.Write([]byte(tc.body))
 			})
 			got, err := h.Status(context.Background(), "r1")
-			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
-				t.Fatalf("err = %v", err)
-			}
-			if tc.wantErr == nil && (err != nil) != tc.anyErr {
-				t.Fatalf("err = %v", err)
-			}
-			if err == nil && (got.State != tc.want.State || got.Reason != tc.want.Reason ||
-				got.RetryAfter != tc.want.RetryAfter || string(got.Report) != string(tc.want.Report)) {
-				t.Fatalf("status %+v, want %+v", got, tc.want)
-			}
+			tc.assertOutcome(t, got, err)
 			if p := sl.all()[0].Path; p != "/run/r1" {
 				t.Fatalf("path %s", p)
 			}

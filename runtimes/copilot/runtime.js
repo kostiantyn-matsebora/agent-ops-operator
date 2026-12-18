@@ -321,6 +321,38 @@ async function attempt(c, unit, cfg, prompt, denials = [], signal = undefined) {
   return { status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result, ...(brief ? { brief } : {}), ...state.calls.report() };
 }
 
+// shellSummary renders the granted shell prefixes for the plan line, or nothing
+// when the grant carries no shell.
+function shellSummary(shell) {
+  if (!shell) return '';
+  if (shell.all) return ' shell=any';
+  const prefixes = shell.prefixes.map((x) => `"${x} *"`).join('|');
+  return ` shell=${sanitizeLog(prefixes)}`;
+}
+
+function creditCapSummary() {
+  return MAX_AI_CREDITS ? `maxAiCredits=${MAX_AI_CREDITS}` : 'no credit cap';
+}
+
+// logRunPlan states what this run will execute with: the composed tool set, the
+// grant's gaps and the limits Copilot cannot enforce.
+function logRunPlan(unit, id, declared, allowed, grant, mcp) {
+  console.log(`\n[runtime] run ${sanitizeLog(unit.runId)}${id ? ' continue=' + sanitizeLog(id) : ''} thread=${sanitizeLog(unit.threadId ?? 'general')}`);
+  console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${declared.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')}`);
+  console.log(`[runtime] copilot available=${sanitizeLog(grant.available.length ? grant.available.join(',') : '(none)')}${shellSummary(grant.shell)}`);
+  for (const u of grant.unmapped) console.log(`[runtime] UNMAPPED pattern withheld: ${sanitizeLog(u)} — no Copilot equivalent, granting nothing`);
+  for (const r of grant.refused) console.log(`[runtime] REFUSED per-server wildcard: ${sanitizeLog(r)} — Copilot admits mcp:* or an exact name, and mcp:* would grant every bound server`);
+  for (const f of mcp.failed) console.log(`[runtime] MCP server "${f.name}" not registered: ${f.reason}`);
+  console.log(`[init] model=${COPILOT_MODEL || 'default'} tools=${grant.available.length} mcp=${Object.keys(mcp.servers).join(',') || '-'}`);
+  if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
+  // maxTurns bounds a claude run; Copilot's nearest control is a credit budget,
+  // not a turn count. Logged, never faked as enforced.
+  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; ${creditCapSummary()})`);
+  // The manager's hard turn ceiling has no Copilot equivalent either, so it is
+  // said out loud rather than silently ignored.
+  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} requested (NOT enforced: Copilot exposes no turn count)`);
+}
+
 async function runCopilot(unit, signal = undefined) {
   const p = resolvePrompt(unit);
   // No `exitCode`: the prompt could not even be assembled, so nothing ran.
@@ -336,20 +368,7 @@ async function runCopilot(unit, signal = undefined) {
   const mcp = loadMcpServers(MCP_CONFIG);
 
   const id = contextIdOf(unit);
-  console.log(`\n[runtime] run ${sanitizeLog(unit.runId)}${id ? ' continue=' + sanitizeLog(id) : ''} thread=${sanitizeLog(unit.threadId ?? 'general')}`);
-  console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${declared.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')}`);
-  console.log(`[runtime] copilot available=${sanitizeLog(grant.available.length ? grant.available.join(',') : '(none)')}${grant.shell ? ` shell=${grant.shell.all ? 'any' : sanitizeLog(grant.shell.prefixes.map((x) => `"${x} *"`).join('|'))}` : ''}`);
-  for (const u of grant.unmapped) console.log(`[runtime] UNMAPPED pattern withheld: ${sanitizeLog(u)} — no Copilot equivalent, granting nothing`);
-  for (const r of grant.refused) console.log(`[runtime] REFUSED per-server wildcard: ${sanitizeLog(r)} — Copilot admits mcp:* or an exact name, and mcp:* would grant every bound server`);
-  for (const f of mcp.failed) console.log(`[runtime] MCP server "${f.name}" not registered: ${f.reason}`);
-  console.log(`[init] model=${COPILOT_MODEL || 'default'} tools=${grant.available.length} mcp=${Object.keys(mcp.servers).join(',') || '-'}`);
-  if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
-  // maxTurns bounds a claude run; Copilot's nearest control is a credit budget,
-  // not a turn count. Logged, never faked as enforced.
-  if (unit.maxTurns) console.log(`[runtime] maxTurns=${sanitizeLog(unit.maxTurns)} requested (not enforced by this runtime; ${MAX_AI_CREDITS ? `maxAiCredits=${MAX_AI_CREDITS}` : 'no credit cap'})`);
-  // The manager's hard turn ceiling has no Copilot equivalent either, so it is
-  // said out loud rather than silently ignored.
-  if (unit.turnLimit) console.log(`[runtime] turnLimit=${sanitizeLog(unit.turnLimit)} requested (NOT enforced: Copilot exposes no turn count)`);
+  logRunPlan(unit, id, declared, allowed, grant, mcp);
 
   let c;
   try {

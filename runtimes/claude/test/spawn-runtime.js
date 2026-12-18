@@ -3,8 +3,8 @@
 // Spawns runtime.js as a real process serving its run API on a kernel-chosen
 // loopback port, and resolves once it has said which.
 
-const { spawn } = require('child_process');
-const path = require('path');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
 
 const RUNTIME = path.join(__dirname, '..', 'runtime.js');
 

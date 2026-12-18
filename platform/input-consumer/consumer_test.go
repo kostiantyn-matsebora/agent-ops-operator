@@ -423,7 +423,7 @@ func TestTheIdleLimitCountsFromTheEndOfTheLastRun(t *testing.T) {
 	r.rec.waitCount(t, "claim", 2)
 	// Advancing less than the idle limit from the run's end does not idle out.
 	r.clk.advance(r.c.set.IdleTTL - time.Second)
-	if got := r.rec.count("shutdown"); got != 0 {
+	if r.rec.count("shutdown") != 0 {
 		t.Fatalf("the pod idled out early")
 	}
 	if err := r.idle(2); err != nil {
@@ -597,7 +597,7 @@ func TestRenewalsFailingForAFullLeaseLoseTheClaimAndTheRunReportsNothing(t *test
 	}
 	ev := r.rec.all()
 	assertOrder(t, ev, "start:run-1", "renew", "renew", "renew", "cancel:run-1", "claim", "start:run-2")
-	if i := slices.Index(ev, "done"); i < slices.Index(ev, "start:run-2") {
+	if slices.Index(ev, "done") < slices.Index(ev, "start:run-2") {
 		t.Fatalf("the abandoned run reported before the next one started: %v", ev)
 	}
 	if len(r.mgr.failed) != 0 {
