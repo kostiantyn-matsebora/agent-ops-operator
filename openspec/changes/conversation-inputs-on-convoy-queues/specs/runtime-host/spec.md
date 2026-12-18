@@ -7,13 +7,15 @@ The library SHALL NOT be published as a package or an image, and both implementa
 
 `POST /run` takes a run id and a work unit and answers `202` with a `Location`
 naming `GET /run/{runId}` and a `Retry-After`. `GET /run/{runId}` answers
-`running`, `completed` or `failed` and carries the completion report once
-terminal. An unknown run id answers `404`.
+`running`, `completed` or `failed`, carries a `Retry-After` while `running`,
+and carries the completion report once terminal. An unknown run id answers
+`404`.
 
 #### Scenario: A run is started and read
 - **WHEN** `POST /run` carries a new run id
 - **THEN** it answers `202` with a `Location` and a `Retry-After`
-- **AND** `GET /run/{runId}` answers `running` until the unit ends
+- **AND** `GET /run/{runId}` answers `running` with its own `Retry-After`
+  until the unit ends
 
 #### Scenario: The same run id reattaches
 - **WHEN** `POST /run` repeats a run id the host already holds

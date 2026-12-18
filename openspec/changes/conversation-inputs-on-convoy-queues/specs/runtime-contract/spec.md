@@ -218,7 +218,7 @@ identity.
 ## ADDED Requirements
 
 ### Requirement: A runtime serves the run API instead of polling
-A runtime SHALL serve the run API of the `runtime-host` capability and SHALL NOT
+A runtime SHALL serve the run API of the `runtime-host` library and SHALL NOT
 call `GET /work` or `POST /work/done`. The `input-consumer` container is the
 only caller of the manager's work endpoints in a runtime pod.
 

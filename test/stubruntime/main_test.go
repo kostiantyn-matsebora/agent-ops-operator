@@ -298,31 +298,6 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 			t.Fatalf("only the scoped pattern narrows: %q", out)
 		}
 	})
-	// The input-consumer redesign replaced serve()'s own CONTROL-polling loop
-	// with runtimehost.ListenAndServe, which blocks until a signal — no longer
-	// something a unit test can launch and wait on the way the pre-redesign
-	// TestMainLogsItsOwnStartupBanner did. logStartupBanner is the one line of
-	// serve() this test can still reach directly: it alone writes the banner.
-	t.Run("the startup banner names the workspace and start, defaulted to it, and never reads CONVO_ID", func(t *testing.T) {
-		workspace := t.TempDir()
-		// Set even though the banner must never read it (runtime-contract spec,
-		// "CONVO_ID carries the conversation's identity": a harness has no
-		// party to GET /work) -- proves the omission isn't just an absent env.
-		t.Setenv("CONVO_ID", "convo-banner")
-		t.Setenv("POD_NAME", "pod-banner")
-		t.Setenv("WORKSPACE", workspace)
-		t.Setenv("START_DIR", "")
-		var buf bytes.Buffer
-		log.SetOutput(&buf)
-		t.Cleanup(func() { log.SetOutput(os.Stderr) })
-		logStartupBanner()
-		got := buf.String()
-		if !strings.Contains(got, banner) || strings.Contains(got, "convo-banner") ||
-			!strings.Contains(got, "pod=pod-banner") || !strings.Contains(got, "workspace="+workspace) ||
-			!strings.Contains(got, "start="+workspace) {
-			t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it) with no CONVO_ID, got %q", got)
-		}
-	})
 	t.Run("an unreadable MCP_CONFIG reports no servers rather than failing", func(t *testing.T) {
 		t.Setenv("MCP_CONFIG", t.TempDir()+"/absent.json")
 		r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "wiring"}})
@@ -358,6 +333,32 @@ func TestWiringDirectiveReportsAllowedToolsAndMCPServers(t *testing.T) {
 			t.Fatalf("wiring result: got %q want %q", r.Result, want)
 		}
 	})
+}
+
+// The input-consumer redesign replaced serve()'s own CONTROL-polling loop
+// with runtimehost.ListenAndServe, which blocks until a signal — no longer
+// something a unit test can launch and wait on the way the pre-redesign
+// TestMainLogsItsOwnStartupBanner did. logStartupBanner is the one line of
+// serve() this test can still reach directly: it alone writes the banner.
+func TestStartupBannerNamesTheWorkspaceAndStartAndNeverReadsConvoID(t *testing.T) {
+	workspace := t.TempDir()
+	// Set even though the banner must never read it (runtime-contract spec,
+	// "CONVO_ID carries the conversation's identity": a harness has no
+	// party to GET /work) -- proves the omission isn't just an absent env.
+	t.Setenv("CONVO_ID", "convo-banner")
+	t.Setenv("POD_NAME", "pod-banner")
+	t.Setenv("WORKSPACE", workspace)
+	t.Setenv("START_DIR", "")
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logStartupBanner()
+	got := buf.String()
+	if !strings.Contains(got, banner) || strings.Contains(got, "convo-banner") ||
+		!strings.Contains(got, "pod=pod-banner") || !strings.Contains(got, "workspace="+workspace) ||
+		!strings.Contains(got, "start="+workspace) {
+		t.Fatalf("expected the startup banner naming the workspace (and start, defaulted to it) with no CONVO_ID, got %q", got)
+	}
 }
 
 // multi-repo-workspace's system-pack lane plants an uncommitted edit and
