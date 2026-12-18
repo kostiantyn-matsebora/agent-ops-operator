@@ -231,8 +231,10 @@ harness failed or vanished, or the run could not start.
 An input is tried at most five times. Each failed attempt is recorded on
 the conversation as a failed run with its number. After the fifth, the
 manager dead-letters the input, records a final failed run and tells the
-person. The conversation stays open. The manager picks the delay before a
-retry, so the consumer sends none.
+person.
+
+The conversation stays open. The manager picks the delay before a retry,
+so the consumer sends none.
 
 | ID | Requirement |
 |---|---|
