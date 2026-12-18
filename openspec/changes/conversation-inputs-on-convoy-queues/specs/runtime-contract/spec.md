@@ -110,7 +110,10 @@ privilege of its own — a plain identifier, not a credential.
 
 `CONTROL_URL` is on the same footing. It still carries the manager's address
 on the runtime container, for `kubectl describe pod` parity with every other
-container. The runtime issues no call of its own to it:
+container. The runtime issues no call of its own to it.
+
+`ROLE` on the runtime container SHALL be `harness`, replacing the retired
+`worker` value — the container's own rename, not a wiring choice:
 
 | Kind | Variables |
 |---|---|

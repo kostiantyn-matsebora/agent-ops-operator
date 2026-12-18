@@ -8,6 +8,9 @@ start it on the runtime container with `POST /run`, and report with
 
 A runtime SHALL NOT poll the manager.
 
+The `consumer` identity every call above carries SHALL be the container's own
+`POD_NAME`, the value a restart reclaims its held claim by.
+
 #### Scenario: The same container serves every runtime
 - **WHEN** two runtimes of different vendors are provisioned
 - **THEN** both pods carry the same `input-consumer` image
