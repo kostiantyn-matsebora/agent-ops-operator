@@ -394,6 +394,10 @@ jobs:
             [demo]="--set global.demo.enabled=true"
             [kubernetes]="--set kubernetes.enabled=true"
             [copilot]="--set copilot.enabled=true --set copilot.credentialsSecret.token=placeholder"
+            # THE PI BUNDLE'S ALIBABA CLOUD OVERRIDE renders in no other
+            # permutation: its provider/model/limits replace the Anthropic
+            # ones and its credential Secret is a second name.
+            [pi-alibaba]="--set pi.alibabaCloud.enabled=true --set pi.alibabaCloud.credentialsSecret.token=placeholder"
             [prometheus]="$PROM"
             [home-assistant]="$HA"
             [telegram]="$TG"

@@ -12,11 +12,20 @@ both and this vendor needs env for its provider and model too; the Secret is
 therefore rendered HERE, in the renderer's own shape, when a token was
 supplied.
 
+ALIBABA CLOUD: when `alibabaCloud.enabled` is true, its credential replaces
+the top-level one for this runtime. The Secret is rendered from whichever
+credential is active — the helper already resolves the provider/model/env.
+
 IT RENDERS NO SUBSTRATE. No floor ServiceAccount, no runtime defaults, no
 context volume: a bundle contributes domain, and a vendor's runtime is domain.
 */ -}}
 {{- if .Values.enabled }}
-{{- $cred := .Values.credentialsSecret | default dict }}
+{{- /* Resolve the active credential: alibabaCloud wins when enabled. */ -}}
+{{- $ac := .Values.alibabaCloud | default dict -}}
+{{- $acActive := false -}}
+{{- if hasKey $ac "enabled" -}}{{- $acActive = $ac.enabled -}}{{- end -}}
+{{- $cred := .Values.credentialsSecret | default dict -}}
+{{- if $acActive -}}{{- $cred = $ac.credentialsSecret | default dict -}}{{- end -}}
 {{- if $cred.token }}
 ---
 # Created because this runtime supplied a credential token, so the agent's

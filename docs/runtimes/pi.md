@@ -39,7 +39,7 @@ a route names `runtimeRef: claude` to run on the other one.
 
 | You get | Which means |
 |---|---|
-| **A choice of model provider** | `pi.provider` + `pi.model` pick pi's own provider and model id. One SDK, many backends. |
+| **A choice of model provider** | `pi.provider` + `pi.model` pick pi's own provider and model id. One SDK, many backends. `pi.alibabaCloud` adds Alibaba's Qwen models through the `pi-alibaba-models` extension. |
 | **The same tools** | `Read`, `Grep`, `Glob`, `Edit`, `Write` and `Bash` are translated into pi's own built-ins, so `agentops-observe`, `agentops-shell` and `agentops-edit` mean the same thing here as on the other runtimes. |
 | **The same MCP servers** | Every `MCPConfig` a Pipeline binds is connected from the same `mcp.json`, through the vendor's `pi-mcp` package, secrets resolved in the pod. |
 | **Permissions enforced per call** | the route's allowlist is a `tool_call` hook every call passes through, deny by default. |
@@ -116,6 +116,7 @@ pi stays selectable as `runtimeRef: pi`.
 | `pi.piCode` | `true` by default. Lets pi read a checkout's `.claude/` the way Claude Code does, through the `pi-code` package. `false` turns it off |
 | `pi.contextWindow`, `pi.maxOutputTokens` | the model's input window and output ceiling in tokens, written into the model's `models.json` entry. They ship DEFINED — `400000` and `128000`, for the default model — so change them with `pi.model`. Without them pi assumes a 128000 window and 16384 output tokens, and a request that outgrows the window gets `max_tokens` of 1 and stops on `length`. `0` leaves the entry bare, pi's defaults. A turn that stops on `length` with no text fails the run, naming the token counts. `global.agentops.runtimeDefaults` takes the same two keys for every runtime that has a setting, and the bundle's own value wins |
 | `pi.env` | further knobs, as env entries — `PI_RUN_TIMEOUT_S` (default 3600), and `PI_PROVIDER_API` / `PI_BASE_URL` for a self-hosted or BYOK endpoint |
+| `pi.alibabaCloud` | Alibaba Cloud (Qwen) through the `pi-alibaba-models` extension. Off by default. See [Alibaba Cloud (Qwen)](#alibaba-cloud-qwen) |
 
 **`PI_BASE_URL` points at a self-hosted or BYOK endpoint for the chosen
 provider.** `PI_PROVIDER_API` names the API shape it speaks, when that
@@ -138,6 +139,56 @@ reaches a member's run as the work unit's `turnLimit`.
 - pi stops the run when it has used that many model turns and still wants to call a tool.
 - The run is reported `failed`. It says it stopped at the limit and carries what the agent had said so far.
 - A run that answers on its last turn is a success.
+
+## Alibaba Cloud (Qwen)
+
+**Off by default.** Enabling `pi.alibabaCloud` loads the published
+[`pi-alibaba-models`](https://github.com/Fornace/pi-alibaba-models) extension — the
+same one a pi session uses for Alibaba — and runs the agent on Qwen models.
+The extension owns the provider catalog and auth. The chart states the choice.
+
+| Value | Is |
+|---|---|
+| `pi.alibabaCloud.enabled` | `false` by default. `true` loads the extension and overrides the top-level provider/model/credential for this runtime |
+| `pi.alibabaCloud.provider` | `alibaba-plan` (Coding Plan subscription, an `sk-sp-`/`sk-tok-` key) or `alibaba-cloud` (pay-per-token Cloud API key). Default `alibaba-plan` |
+| `pi.alibabaCloud.model` | the model id. Default `qwen3.7-max` |
+| `pi.alibabaCloud.region` | `international` (Singapore) or `china` (Beijing). Picks the extension's default endpoints |
+| `pi.alibabaCloud.credentialsSecret` | the same shape as the top-level credential. The runtime seeds it into the provider's own auth store |
+| `pi.alibabaCloud.contextWindow`, `pi.alibabaCloud.maxOutputTokens` | limits stated OVER the extension's live catalog. Default `1048576` and `65536`, the Plan catalog's Qwen 3.7 Max. `0` keeps the catalog's own limit |
+| `pi.alibabaCloud.planOpenAI`, `.planAnthropic`, `.cloudDomain`, `.cloudApiFormat` | explicit endpoint overrides. Empty means the region default |
+
+**The credential never falls back to Anthropic.** With Alibaba enabled the
+runtime reads `pi.alibabaCloud.credentialsSecret`, not `pi.credentialsSecret`.
+A missing Alibaba credential fails the run at start rather than sending an
+Anthropic key to a Qwen endpoint.
+
+Enable it with a Coding Plan key:
+
+```sh
+helm upgrade --install agent-ops oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator \
+  -n agent-ops --create-namespace \
+  --set pi.alibabaCloud.enabled=true \
+  --set pi.alibabaCloud.credentialsSecret.token=$ALIBABA_PLAN_KEY
+```
+
+Or the Cloud pay-per-token provider in China:
+
+```yaml
+pi:
+  alibabaCloud:
+    enabled: true
+    provider: alibaba-cloud
+    model: qwen3-max
+    region: china
+    credentialsSecret:
+      token: ""           # reference a Secret you manage
+      name: agentops-pi-alibaba
+```
+
+**The extension fetches its catalog live** from the endpoint's `/models` list
+and infers each model's capabilities. The chart's limits ride the SDK's
+`modelOverrides` layer over that catalog, preserving the model's reasoning and
+compat. A model absent from the catalog fails resolution, naming it.
 
 ## Reading the checkout's `.claude/`
 

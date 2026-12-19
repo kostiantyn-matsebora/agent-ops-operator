@@ -35,6 +35,9 @@ function freshRuntime(env) {
   process.env.PI_BASE_URL = '';
   process.env.RUNTIME_IDLE_TTL_M = '10';
   delete process.env.PI_CODE_ENABLED; // on by default; a test that wants it off says so
+  // Alibaba is opt-in: clear its gate and endpoints so one test's provider
+  // never leaks into the next, exactly as PI_PROVIDER_API/PI_BASE_URL are reset.
+  for (const k of ['PI_ALIBABA_ENABLED', 'PI_ALIBABA_REGION', 'PI_ALIBABA_PLAN_OPENAI', 'PI_ALIBABA_PLAN_ANTHROPIC', 'PI_ALIBABA_CLOUD_DOMAIN', 'PI_ALIBABA_CLOUD_API_FORMAT', 'DASHSCOPE_API_KEY', 'PI_CONTEXT_WINDOW', 'PI_MAX_TOKENS']) delete process.env[k];
   for (const [k, v] of Object.entries(env)) process.env[k] = v;
   return require('./runtime');
 }
@@ -430,5 +433,94 @@ test('a run still calling tools at its turnLimit stops there and reports failed'
     assert.match(out.result, /Stopped at the limit of 3 turns for one task/);
     // The abort settles asynchronously, so one more request may already be in flight.
     assert.ok(requests.length <= 4, `the model must not be asked past the limit, was asked ${requests.length} times`);
+  });
+});
+
+// ---- Alibaba Cloud: the REAL pi-alibaba-models extension, end to end ----
+//
+// `pi.alibabaCloud.enabled` renders PI_ALIBABA_ENABLED=true plus the provider,
+// model, region and limits. The runtime loads the published pi-alibaba-models
+// extension through the SDK's own jiti loader, seeds the credential it reads,
+// and registers its providers into the standalone ModelRuntime getModelContext
+// resolves against. The extension fetches its live catalog from the endpoint's
+// /models list (faked here) and owns each model's api/compat/reasoning; the
+// chart's limits ride the modelOverrides layer OVER that catalog. No mocking of
+// the SDK or the extension: a real pi session streams against a loopback fake.
+
+// The extension reads os.homedir()/.pi/agent, so HOME and PI_AGENT_DIR must be
+// one directory. freshRuntime sets HOME; this pins PI_AGENT_DIR to match.
+function alibabaEnv(home, ws, port, extra = {}) {
+  return {
+    HOME: home, WORKSPACE: ws, PI_AGENT_DIR: path.join(home, '.pi', 'agent'),
+    PI_ALIBABA_ENABLED: 'true', PI_PROVIDER: 'alibaba-plan', PI_MODEL: 'qwen3.7-max',
+    PI_API_KEY: 'sk-sp-test',
+    PI_ALIBABA_PLAN_OPENAI: `http://127.0.0.1:${port}/v1`,
+    PI_ALIBABA_PLAN_ANTHROPIC: `http://127.0.0.1:${port}/apps/anthropic`,
+    ...extra,
+  };
+}
+
+test('the extension registers alibaba-plan and getModelContext resolves qwen3.7-max with its catalog intact', async () => {
+  await withProvider({ catalog: ['qwen3.7-max', 'qwen3.7-plus', 'deepseek-v4-pro'] }, async ({ port }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    const rt = freshRuntime(alibabaEnv(home, ws, port, { PI_CONTEXT_WINDOW: '400000', PI_MAX_TOKENS: '65536' }));
+    const ctx = await rt.getModelContext();
+    assert.strictEqual(ctx.model.provider, 'alibaba-plan');
+    assert.strictEqual(ctx.model.id, 'qwen3.7-max');
+    assert.strictEqual(ctx.model.api, 'anthropic-messages', 'the extension routes Qwen to the Anthropic shape');
+    assert.strictEqual(ctx.model.baseUrl, `http://127.0.0.1:${port}/apps/anthropic`, 'the seeded Plan endpoint reaches the model');
+    assert.strictEqual(ctx.model.reasoning, true, 'the extension catalog capability survives');
+    assert.strictEqual(ctx.model.compat.thinkingFormat, 'qwen', 'the extension compat survives, never replaced by a bare entry');
+    assert.strictEqual(ctx.model.contextWindow, 400000, 'the chart limit rides modelOverrides over the inferred catalog window');
+    assert.strictEqual(ctx.model.maxTokens, 65536);
+    const written = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'models.json'), 'utf8'));
+    assert.deepStrictEqual(written.providers['alibaba-plan'], { modelOverrides: { 'qwen3.7-max': { contextWindow: 400000, maxTokens: 65536 } } },
+      'the runtime writes ONLY the override layer, never a models entry that would replace the catalog');
+    const auth = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'auth.json'), 'utf8'));
+    assert.strictEqual(auth['alibaba-plan'].access, 'sk-sp-test', 'the credential is seeded into the Plan auth store the extension reads');
+  });
+});
+
+test('a full run streams qwen3.7-max through the extension endpoint, the wire carrying the catalog model id', async () => {
+  await withProvider({ shape: 'anthropic', reply: 'hello from qwen', catalog: ['qwen3.7-max'] }, async ({ port, requests }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    fs.mkdirSync(ws, { recursive: true });
+    const rt = freshRuntime(alibabaEnv(home, ws, port));
+    const out = await rt.runPi({ runId: 'r-qwen', promptText: 'say hi', allowedTools: '', toolsMode: 'merge' });
+    assert.strictEqual(out.status, 'succeeded', `the run must succeed: ${out.result}`);
+    assert.match(out.result, /hello from qwen/);
+    assert.ok(out.sessionId, 'a fresh run mints its own runtimeContextId');
+    const chat = requests.filter((r) => r.model);
+    assert.ok(chat.length >= 1, 'the request must reach the extension endpoint');
+    assert.strictEqual(chat[0].model, 'qwen3.7-max', 'the wire carries the catalog model id');
+  });
+});
+
+test('the extension routes a deepseek model to the OpenAI shape over the seeded Plan endpoint', async () => {
+  await withProvider({ reply: 'hello from deepseek', catalog: ['deepseek-v4-pro'] }, async ({ port, requests }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    fs.mkdirSync(ws, { recursive: true });
+    const rt = freshRuntime(alibabaEnv(home, ws, port, { PI_MODEL: 'deepseek-v4-pro' }));
+    const ctx = await rt.getModelContext();
+    assert.strictEqual(ctx.model.api, 'openai-completions', 'the extension forces deepseek to the OpenAI shape');
+    const out = await rt.runPi({ runId: 'r-ds', promptText: 'say hi', allowedTools: '', toolsMode: 'merge' });
+    assert.strictEqual(out.status, 'succeeded', `the run must succeed: ${out.result}`);
+    assert.match(out.result, /hello from deepseek/);
+    assert.strictEqual(requests.filter((r) => r.model)[0].model, 'deepseek-v4-pro');
+  });
+});
+
+test('with no limit env the extension catalog window stands, and models.json omits the provider entirely', async () => {
+  await withProvider({ catalog: ['qwen3.7-max'] }, async ({ port }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    const rt = freshRuntime(alibabaEnv(home, ws, port));
+    const ctx = await rt.getModelContext();
+    assert.strictEqual(ctx.model.contextWindow, 1048576, 'the extension infers the 1M Qwen 3.7 window when the chart states none');
+    const written = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'models.json'), 'utf8'));
+    assert.deepStrictEqual(written.providers, {}, 'no override means no provider config, never an empty one the composer would reject');
   });
 });

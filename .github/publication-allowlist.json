@@ -185,6 +185,9 @@
       "anthropic.com",
       "*.anthropic.com",
       "claude.ai",
+      "_comment: ALIBABA MODEL STUDIO public API endpoints the pi-alibaba-models extension defaults to. A vendor service host is not a private deployment.",
+      "aliyuncs.com",
+      "*.aliyuncs.com",
       "agentops.ai",
       "telegram.org",
       "*.telegram.org",
@@ -265,6 +268,7 @@
       "ardanlabs/service",
       "module-federation/vite",
       "smapiot/piral",
+      "Fornace/pi-alibaba-models",
       "_comment: NOT a repository \u2014 the forge's OWN abuse-reporting form, which CODE_OF_CONDUCT.md names as the route that does not go through this project. It wears the two-segment shape the repository rule matches.",
       "contact/report-abuse"
     ]
