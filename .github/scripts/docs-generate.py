@@ -125,6 +125,7 @@ CREDENTIAL_KEY = re.compile(r"(?i)credential|token|secret|password")
 ALLOWED_HOSTS = {
     "example", "example.com", "example.net", "example.org",
     "ha.example.org", "pulse.example.org", "pulse-adapter.example.org",
+    "strata.example.com",
     "metrics.example",
     "github.com", "kubernetes.io", "keepachangelog.com",
     "localhost", "127.0.0.1",

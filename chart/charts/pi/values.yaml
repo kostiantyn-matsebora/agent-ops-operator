@@ -136,6 +136,40 @@ alibabaCloud:
     envName: PI_API_KEY
     token: ""
 
+# STRATA PROVIDER — an alternative to the default Anthropic provider above.
+# OFF by default. Set `enabled: true` with a baseUrl, model and credential to
+# run Pi agents against a Strata server through the `pi-strata` extension.
+#
+# When enabled, the fields here REPLACE the top-level `provider`, `model`,
+# `contextWindow`, `maxOutputTokens` and `credentialsSecret` for this runtime.
+# The extension discovers models from the server and owns their capabilities;
+# the limits below ride the SDK's modelOverrides layer over that catalog.
+# Mutually exclusive with alibabaCloud — one provider per pi runtime.
+strata:
+  enabled: false
+  # The Strata server's own model id (discovered from GET /v1/models). Required.
+  model: ""
+  # The Strata OpenAI-compatible endpoint, ending in /v1. Required.
+  baseUrl: ""
+  # Limits over the discovered catalog. 0 keeps the server's own context window.
+  contextWindow: 0
+  maxOutputTokens: 32768
+  # pi thinking level -> Strata reasoning_effort (none|low|medium|high). Empty
+  # keeps the extension's defaults.
+  reasoning: {}
+  # Send strata_session so Strata knows one conversation's turns. Default true.
+  session: true
+  # strata_priority, -20..19 (lower first). Empty sends none (server default).
+  priority: ""
+  # Pin the system prompt + tools as a shared prefix: off | system.
+  prefix: "off"
+  # ONE secret with the Strata API key. Same shape as the top-level credential.
+  credentialsSecret:
+    name: agentops-pi-strata
+    key: apiKey
+    envName: PI_API_KEY
+    token: ""
+
 # Further knobs the runtime reads, as ordinary env entries — laid OVER the ones
 # the keys above produce.
 #

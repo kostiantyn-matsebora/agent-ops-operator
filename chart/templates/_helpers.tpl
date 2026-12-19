@@ -268,6 +268,10 @@ runtime. Resolved HERE so both the bundle's own template and the parent's
 {{- $ac := $v.alibabaCloud | default dict -}}
 {{- $acActive := false -}}
 {{- if hasKey $ac "enabled" -}}{{- $acActive = $ac.enabled -}}{{- end -}}
+{{- $st := $v.strata | default dict -}}
+{{- $stActive := false -}}
+{{- if hasKey $st "enabled" -}}{{- $stActive = $st.enabled -}}{{- end -}}
+{{- if and $acActive $stActive -}}{{- fail "pi.alibabaCloud and pi.strata cannot both be enabled — one provider per pi runtime" -}}{{- end -}}
 {{- /* Resolve effective provider settings: alibabaCloud wins when active. */ -}}
 {{- $provider := $v.provider -}}
 {{- $model := $v.model -}}
@@ -288,6 +292,17 @@ Anthropic one: a missing name leaves the env without PI_API_KEY and the runtime
 fails at START naming it, the bundle's existing posture. */ -}}
 {{- $cred = $ac.credentialsSecret | default dict -}}
 {{- end -}}
+{{- if $stActive -}}
+{{- /* Strata's provider id is fixed (`strata`, what pi-strata registers). The
+model and baseUrl are the server's own and have no fallback: an empty value
+fails the render. The credential is Strata's own, never the Anthropic one. */ -}}
+{{- $provider = "strata" -}}
+{{- $model = $st.model | required "pi.strata.model is required when Strata is enabled — the Strata server's own model id" -}}
+{{- $_ := $st.baseUrl | required "pi.strata.baseUrl is required when Strata is enabled — the Strata OpenAI-compatible endpoint" -}}
+{{- if hasKey $st "contextWindow" -}}{{- $contextWindow = $st.contextWindow -}}{{- end -}}
+{{- if hasKey $st "maxOutputTokens" -}}{{- $maxOutputTokens = $st.maxOutputTokens -}}{{- end -}}
+{{- $cred = $st.credentialsSecret | default dict -}}
+{{- end -}}
 {{- $provider = $provider | required "pi.provider is required when the bundle is enabled — pi talks to many model providers through one SDK and has none to fall back on" -}}
 {{- $model = $model | required "pi.model is required when the bundle is enabled — the chosen provider's own model id" -}}
 {{- $generated := list
@@ -306,6 +321,19 @@ PI_API_KEY, which the runtime seeds into the provider's own auth store. */ -}}
 {{- if $ac.cloudDomain }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_CLOUD_DOMAIN" "value" ($ac.cloudDomain | toString)) }}{{ end -}}
 {{- if $ac.cloudApiFormat }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_CLOUD_API_FORMAT" "value" ($ac.cloudApiFormat | toString)) }}{{ end -}}
 {{- end -}}
+{{- /* The pi-strata extension: ON only when strata is active. PI_STRATA_ENABLED
+ gates the runtime; baseUrl and the feature knobs reach strata.json through the
+ PI_STRATA_* env, and the credential projects to PI_API_KEY. */ -}}
+{{- if $stActive -}}
+{{- $generated = append $generated (dict "name" "PI_STRATA_ENABLED" "value" "true") -}}
+{{- $generated = append $generated (dict "name" "PI_STRATA_BASE_URL" "value" ($st.baseUrl | toString)) -}}
+{{- $session := true -}}
+{{- if hasKey $st "session" -}}{{- $session = $st.session -}}{{- end -}}
+{{- $generated = append $generated (dict "name" "PI_STRATA_SESSION" "value" ($session | toString)) -}}
+{{- if $st.priority }}{{ $generated = append $generated (dict "name" "PI_STRATA_PRIORITY" "value" ($st.priority | toString)) }}{{ end -}}
+{{- if $st.prefix }}{{ $generated = append $generated (dict "name" "PI_STRATA_PREFIX" "value" ($st.prefix | toString)) }}{{ end -}}
+{{- if $st.reasoning }}{{ $generated = append $generated (dict "name" "PI_STRATA_REASONING" "value" ($st.reasoning | toJson)) }}{{ end -}}
+{{- end -}}
 {{- /* Use resolved limits: build a synthetic values dict for agentops.limit. */ -}}
 {{- $limitV := dict "global" $v.global -}}
 {{- if $contextWindow -}}{{- $_ := set $limitV "contextWindow" $contextWindow -}}{{- end -}}
@@ -323,7 +351,7 @@ PI_API_KEY, which the runtime seeds into the provider's own auth store. */ -}}
 {{- $env := list -}}
 {{- range $g := $generated }}{{ if not (has $g.name $userNames) }}{{ $env = append $env $g }}{{ end }}{{ end -}}
 {{- range $user }}{{ $env = append $env . }}{{ end -}}
-{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" "alibabaCloud" -}}
+{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" "alibabaCloud" "strata" -}}
 {{- $_ := set $entry "env" $env -}}
 {{- /* Its own identity (entity-icons D-8): clearing `pi.icon` must still
 render this bundle's own default, never the AgentRuntime kind default. */ -}}

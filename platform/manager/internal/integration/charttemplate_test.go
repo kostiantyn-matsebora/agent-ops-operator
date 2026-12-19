@@ -3934,6 +3934,188 @@ func TestPiAlibabaCloudEnvOverlayStillWins(t *testing.T) {
 	}
 }
 
+// ---- Strata provider -------------------------------------------------------
+//
+// `pi.strata` is OFF by default. When on, its model, baseUrl, limits and
+// credential REPLACE the top-level Anthropic ones for this runtime, in ONE
+// helper both the bundle's own CR and the parent's `default` copy read. The
+// provider id is fixed (`strata`, what the pi-strata extension registers); the
+// extension discovers the catalog and owns it, and the chart's limits ride the
+// SDK's modelOverrides layer over it.
+
+// Out of the box nothing about Strata renders: the pi runtime and its default
+// copy stay Anthropic, and no Strata Secret exists.
+func TestPiStrataIsOffByDefault(t *testing.T) {
+	out := helmTemplateDefaults(t)
+	def, src := defaultRuntimeDoc(out)
+	if src != "pi" {
+		t.Fatalf("the default runtime must be a copy of pi, got %q", src)
+	}
+	for _, rt := range []string{findDocByKindAndMetaName(out, "AgentRuntime", "pi"), def} {
+		if strings.Contains(rt, "PI_STRATA") || strings.Contains(rt, "agentops-pi-strata") {
+			t.Errorf("nothing about Strata may render while disabled:\n%s", rt)
+		}
+		if !strings.Contains(rt, "name: PI_PROVIDER\n      value: anthropic\n") {
+			t.Errorf("the disabled default must stay Anthropic:\n%s", rt)
+		}
+	}
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi-strata"); s != "" {
+		t.Errorf("no Strata Secret may render while disabled:\n%s", s)
+	}
+}
+
+// Enabled, the fixed provider id, the chosen model, the endpoint and the
+// feature knobs reach the runtime, the credential Secret is the Strata one,
+// and the `default` copy carries the SAME env -- one helper, two CRs, no drift.
+func TestPiStrataEnabledRendersStrataDefaults(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=strata-test",
+		"--set", "pi.strata.baseUrl=http://strata.example.com:8080/v1",
+		"--set", "pi.strata.credentialsSecret.token=sk-placeholder")
+	def, src := defaultRuntimeDoc(out)
+	if src != "pi" {
+		t.Fatalf("the default runtime must be a copy of pi, got %q", src)
+	}
+	wants := []string{
+		"name: PI_PROVIDER\n      value: strata\n",
+		"name: PI_MODEL\n      value: strata-test\n",
+		"name: PI_STRATA_ENABLED\n      value: \"true\"\n",
+		"name: PI_STRATA_BASE_URL\n      value: http://strata.example.com:8080/v1\n",
+		"name: PI_STRATA_SESSION\n      value: \"true\"\n",
+		"name: PI_MAX_TOKENS\n      value: \"32768\"\n",
+		"name: PI_API_KEY\n      valueFrom:\n        secretKeyRef:\n          key: apiKey\n          name: agentops-pi-strata",
+	}
+	for _, doc := range []string{findDocByKindAndMetaName(out, "AgentRuntime", "pi"), def} {
+		for _, want := range wants {
+			if !strings.Contains(doc, want) {
+				t.Errorf("the enabled runtime lacks %q:\n%s", want, doc)
+			}
+		}
+	}
+	secret := findDocByKindAndMetaName(out, "Secret", "agentops-pi-strata")
+	if secret == "" || !strings.Contains(secret, "apiKey: \"sk-placeholder\"") {
+		t.Errorf("a supplied token must render the Strata credential Secret:\n%s", secret)
+	}
+}
+
+// Without a token the runtime still references the Strata Secret by name and
+// creates nothing -- the same posture as the top-level credential.
+func TestPiStrataEnabledWithoutTokenReferencesOnly(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=m",
+		"--set", "pi.strata.baseUrl=http://strata.example.com/v1")
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi-strata"); s != "" {
+		t.Errorf("no token supplied, so no Secret may render:\n%s", s)
+	}
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	if !strings.Contains(rt, "name: agentops-pi-strata") {
+		t.Errorf("the runtime must still reference the Strata Secret by name:\n%s", rt)
+	}
+}
+
+// The active credential is Strata's OWN, never a fall back to the Anthropic one.
+func TestPiStrataNeverFallsBackToTheAnthropicCredential(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=m",
+		"--set", "pi.strata.baseUrl=http://strata.example.com/v1",
+		"--set", "pi.strata.credentialsSecret=null",
+		"--set", "pi.credentialsSecret.token=sk-anthropic")
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	if strings.Contains(rt, "PI_API_KEY") {
+		t.Errorf("a missing Strata credential must render no PI_API_KEY, never the Anthropic one:\n%s", rt)
+	}
+}
+
+// Every feature knob is overridable and reaches the runtime as its env.
+func TestPiStrataOverridesReachTheRuntime(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=other-model",
+		"--set", "pi.strata.baseUrl=http://strata.example.com:9931/v1",
+		"--set", "pi.strata.contextWindow=65536",
+		"--set", "pi.strata.maxOutputTokens=16384",
+		"--set", "pi.strata.session=false",
+		"--set", "pi.strata.priority=-3",
+		"--set", "pi.strata.prefix=system",
+		"--set", "pi.strata.credentialsSecret.name=my-strata",
+		"--set", "pi.strata.credentialsSecret.key=token",
+		"--set", "pi.strata.credentialsSecret.token=sk-x")
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	for _, want := range []string{
+		"name: PI_MODEL\n      value: other-model\n",
+		"name: PI_STRATA_BASE_URL\n      value: http://strata.example.com:9931/v1\n",
+		"name: PI_CONTEXT_WINDOW\n      value: \"65536\"\n",
+		"name: PI_MAX_TOKENS\n      value: \"16384\"\n",
+		"name: PI_STRATA_SESSION\n      value: \"false\"\n",
+		"name: PI_STRATA_PRIORITY\n      value: \"-3\"\n",
+		"name: PI_STRATA_PREFIX\n      value: system\n",
+		"name: PI_API_KEY\n      valueFrom:\n        secretKeyRef:\n          key: token\n          name: my-strata",
+	} {
+		if !strings.Contains(rt, want) {
+			t.Errorf("the override must reach the runtime, lacks %q:\n%s", want, rt)
+		}
+	}
+}
+
+// 0 leaves the limit env out, so the extension's discovered catalog stands.
+func TestPiStrataBareLimitsRenderNoEnv(t *testing.T) {
+	rt := findDocByKindAndMetaName(helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=m",
+		"--set", "pi.strata.baseUrl=http://strata.example.com/v1",
+		"--set", "pi.strata.contextWindow=0",
+		"--set", "pi.strata.maxOutputTokens=0"), "AgentRuntime", "pi")
+	if strings.Contains(rt, "PI_CONTEXT_WINDOW") || strings.Contains(rt, "PI_MAX_TOKENS") {
+		t.Errorf("0 must render no limit env:\n%s", rt)
+	}
+}
+
+// A missing baseUrl or model fails the render naming the key. No invented
+// fallback: Strata's endpoint and model are the server's own.
+func TestPiStrataMissingBaseUrlOrModelFailsTheRender(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--set", "pi.strata.enabled=true", "--set", "pi.strata.model=m"}, "pi.strata.baseUrl is required"},
+		{[]string{"--set", "pi.strata.enabled=true", "--set", "pi.strata.baseUrl=http://strata.example.com/v1"}, "pi.strata.model is required"},
+	} {
+		if out := helmTemplateDefaultsErr(t, tc.args...); !strings.Contains(out, tc.want) {
+			t.Errorf("%v: want %q, got %s", tc.args, tc.want, out)
+		}
+	}
+}
+
+// Strata and Alibaba are mutually exclusive: one provider per pi runtime.
+func TestPiStrataAndAlibabaBothEnabledFails(t *testing.T) {
+	out := helmTemplateDefaultsErr(t,
+		"--set", "pi.strata.enabled=true", "--set", "pi.strata.model=m", "--set", "pi.strata.baseUrl=http://strata.example.com/v1",
+		"--set", "pi.alibabaCloud.enabled=true")
+	if !strings.Contains(out, "cannot both be enabled") {
+		t.Errorf("enabling both providers must fail the render, got %s", out)
+	}
+}
+
+// `pi.env` still lays OVER the generated entries while Strata is active.
+func TestPiStrataEnvOverlayStillWins(t *testing.T) {
+	rt := findDocByKindAndMetaName(helmTemplateDefaults(t,
+		"--set", "pi.strata.enabled=true",
+		"--set", "pi.strata.model=m",
+		"--set", "pi.strata.baseUrl=http://strata.example.com/v1",
+		"--set", "pi.env[0].name=PI_MODEL", "--set", "pi.env[0].value=other-model"), "AgentRuntime", "pi")
+	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
+		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
+	}
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_PROVIDER\n      value: strata\n"} {
+		if !strings.Contains(rt, want) {
+			t.Errorf("the overlay must win without losing the provider, lacks %q:\n%s", want, rt)
+		}
+	}
+}
+
 // piBundleDocs isolates every rendered doc the pi bundle itself could have
 // produced -- an AgentRuntime/Secret named for it, or a `default` copy
 // sourced from it -- the same isolation telegramBundleDocs uses, for the same
