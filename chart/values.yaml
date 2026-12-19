@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/kostiantyn-matsebora/agentops-manager
-  tag: 0.68.0
+  tag: 0.69.0
 
 # How many manager pods run at once. Safe above 1 now (durable-chat-ops-broker):
 # the Conversation reconciler claims an ensure-topic op on the Conversation CR
@@ -1217,7 +1217,7 @@ console:
     # work-queue card shows the conversations and members pools side by side.
     # 0.48.0 draws an icon for every kind, from `spec.icon` or the kind's
     # default (manager 0.68.0 serves them).
-    tag: 0.48.0
+    tag: 0.49.0
   # Browser-facing port; the reconciler owns the Service and injects LISTEN_ADDR.
   port: 8080
   write:

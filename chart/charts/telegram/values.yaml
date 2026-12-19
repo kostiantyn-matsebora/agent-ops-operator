@@ -47,7 +47,7 @@ channelAdapter:
     # conversationId identity field (channel adapter specification 3.0.0).
     # 0.29.0 draws every built-in icon name as an emoji in its menus. The wire
     # contract is unchanged, so it works with any manager from 0.66.0.
-    tag: 0.29.0
+    tag: 0.30.0
   # Port the router pushes topic updates to. The reconciler owns Service
   # agentops-adapter-<name> and injects LISTEN_ADDR.
   port: 8080
@@ -63,7 +63,7 @@ signalAdapter:
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-signal-telegram
     # 0.7.0: sends a per-update signalId, so a re-sent update is stored once.
-    tag: 0.7.0
+    tag: 0.8.0
   # Port the router pushes general-surface updates to.
   port: 8080
   resources: {}
@@ -84,7 +84,7 @@ router:
   nodeSelector: {}
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-gateway-telegram
-    tag: 0.7.1
+    tag: 0.8.0
   # Where POST /telegram/call/{method} is served. The chart renders the
   # router's Service on this port too, since the reconciler owns no Service
   # for it (it is not an adapter CR).
