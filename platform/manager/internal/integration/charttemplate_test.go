@@ -3751,6 +3751,189 @@ func TestPiIsTheDefaultRuntimeOutOfTheBox(t *testing.T) {
 	}
 }
 
+// ---- Alibaba Cloud (Qwen) provider ----------------------------------------
+//
+// `pi.alibabaCloud` is OFF by default. When on, its provider, model, limits
+// and credential REPLACE the top-level Anthropic ones for this runtime, in
+// ONE helper both the bundle's own CR and the parent's `default` copy read.
+// The provider id is one the `pi-alibaba-models` extension registers
+// (`alibaba-plan` or `alibaba-cloud`). The runtime loads that extension and
+// registers its providers into the standalone ModelRuntime, so the extension
+// owns the catalog, endpoint and API shape. The chart's limits ride the SDK's
+// modelOverrides layer over that catalog, never replacing it.
+
+// Out of the box nothing about Alibaba renders: the pi runtime and its
+// default copy stay Anthropic, and no Alibaba Secret exists.
+func TestPiAlibabaCloudIsOffByDefault(t *testing.T) {
+	out := helmTemplateDefaults(t)
+	def, src := defaultRuntimeDoc(out)
+	if src != "pi" {
+		t.Fatalf("the default runtime must be a copy of pi, got %q", src)
+	}
+	for _, rt := range []string{findDocByKindAndMetaName(out, "AgentRuntime", "pi"), def} {
+		for _, want := range []string{"name: PI_PROVIDER\n      value: anthropic\n", "name: PI_MODEL\n      value: claude-sonnet-5\n", "name: agentops-pi\n"} {
+			if !strings.Contains(rt, want) {
+				t.Errorf("the disabled default must stay Anthropic, lacks %q:\n%s", want, rt)
+			}
+		}
+		if strings.Contains(rt, "qwen") || strings.Contains(rt, "agentops-pi-alibaba") || strings.Contains(rt, "PI_ALIBABA_ENABLED") {
+			t.Errorf("nothing about Alibaba may render while disabled:\n%s", rt)
+		}
+	}
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi-alibaba"); s != "" {
+		t.Errorf("no Alibaba Secret may render while disabled:\n%s", s)
+	}
+}
+
+// Enabled, the pi-alibaba-models extension's provider id and the Qwen 3.7 Max
+// Plan catalog limits reach the runtime, the extension gate and region are on,
+// the credential Secret is the Alibaba one, and the `default` copy carries the
+// SAME env -- one helper, two CRs, no drift.
+func TestPiAlibabaCloudEnabledRendersQwenDefaults(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.alibabaCloud.enabled=true",
+		"--set", "pi.alibabaCloud.credentialsSecret.token=sk-placeholder")
+	def, src := defaultRuntimeDoc(out)
+	if src != "pi" {
+		t.Fatalf("the default runtime must be a copy of pi, got %q", src)
+	}
+	wants := []string{
+		"name: PI_PROVIDER\n      value: alibaba-plan\n",
+		"name: PI_MODEL\n      value: qwen3.7-max\n",
+		"name: PI_ALIBABA_ENABLED\n      value: \"true\"\n",
+		"name: PI_ALIBABA_REGION\n      value: international\n",
+		"name: PI_CONTEXT_WINDOW\n      value: \"1048576\"\n",
+		"name: PI_MAX_TOKENS\n      value: \"65536\"\n",
+		"name: PI_API_KEY\n      valueFrom:\n        secretKeyRef:\n          key: apiKey\n          name: agentops-pi-alibaba",
+	}
+	for _, doc := range []string{findDocByKindAndMetaName(out, "AgentRuntime", "pi"), def} {
+		for _, want := range wants {
+			if !strings.Contains(doc, want) {
+				t.Errorf("the enabled runtime lacks %q:\n%s", want, doc)
+			}
+		}
+	}
+	secret := findDocByKindAndMetaName(out, "Secret", "agentops-pi-alibaba")
+	if secret == "" || !strings.Contains(secret, "apiKey: \"sk-placeholder\"") {
+		t.Errorf("a supplied token must render the Alibaba credential Secret:\n%s", secret)
+	}
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi"); s != "" {
+		t.Errorf("the Anthropic Secret must not render while Alibaba is the active credential:\n%s", s)
+	}
+}
+
+// Without a token the runtime still references the Alibaba Secret by name
+// and creates nothing -- the same posture as the top-level credential.
+func TestPiAlibabaCloudEnabledWithoutTokenReferencesOnly(t *testing.T) {
+	out := helmTemplateDefaults(t, "--set", "pi.alibabaCloud.enabled=true")
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi-alibaba"); s != "" {
+		t.Errorf("no token supplied, so no Secret may render:\n%s", s)
+	}
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	if !strings.Contains(rt, "name: agentops-pi-alibaba") {
+		t.Errorf("the runtime must still reference the Alibaba Secret by name:\n%s", rt)
+	}
+}
+
+// The active credential is Alibaba's OWN. A missing alibabaCloud.credentialsSecret
+// must never fall back to the Anthropic one: the env loses PI_API_KEY and the
+// runtime fails at START naming it, instead of silently sending an Anthropic
+// key to a Qwen endpoint.
+func TestPiAlibabaCloudNeverFallsBackToTheAnthropicCredential(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.alibabaCloud.enabled=true",
+		"--set", "pi.alibabaCloud.credentialsSecret=null",
+		"--set", "pi.credentialsSecret.token=sk-anthropic")
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	if strings.Contains(rt, "PI_API_KEY") {
+		t.Errorf("a missing Alibaba credential must render no PI_API_KEY, never the Anthropic one:\n%s", rt)
+	}
+	if s := findDocByKindAndMetaName(out, "Secret", "agentops-pi"); s != "" {
+		t.Errorf("the Anthropic Secret must not render while Alibaba is active:\n%s", s)
+	}
+}
+
+// Every field is overridable: the Cloud provider, another catalog model, the
+// China region, an explicit endpoint and API format, other limits, another
+// Secret name and key.
+func TestPiAlibabaCloudOverridesReachTheRuntime(t *testing.T) {
+	out := helmTemplateDefaults(t,
+		"--set", "pi.alibabaCloud.enabled=true",
+		"--set", "pi.alibabaCloud.provider=alibaba-cloud",
+		"--set", "pi.alibabaCloud.model=qwen3.8-max",
+		"--set", "pi.alibabaCloud.region=china",
+		"--set", "pi.alibabaCloud.cloudApiFormat=openai-completions",
+		"--set", "pi.alibabaCloud.planOpenAI=http://proxy.example.com/v1",
+		"--set", "pi.alibabaCloud.contextWindow=262144",
+		"--set", "pi.alibabaCloud.maxOutputTokens=65536",
+		"--set", "pi.alibabaCloud.credentialsSecret.name=my-qwen",
+		"--set", "pi.alibabaCloud.credentialsSecret.key=token",
+		"--set", "pi.alibabaCloud.credentialsSecret.token=sk-x")
+	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
+	for _, want := range []string{
+		"name: PI_PROVIDER\n      value: alibaba-cloud\n",
+		"name: PI_MODEL\n      value: qwen3.8-max\n",
+		"name: PI_ALIBABA_REGION\n      value: china\n",
+		"name: PI_ALIBABA_CLOUD_API_FORMAT\n      value: openai-completions\n",
+		"name: PI_ALIBABA_PLAN_OPENAI\n      value: http://proxy.example.com/v1\n",
+		"name: PI_CONTEXT_WINDOW\n      value: \"262144\"\n",
+		"name: PI_MAX_TOKENS\n      value: \"65536\"\n",
+		"name: PI_API_KEY\n      valueFrom:\n        secretKeyRef:\n          key: token\n          name: my-qwen",
+	} {
+		if !strings.Contains(rt, want) {
+			t.Errorf("the override must reach the runtime, lacks %q:\n%s", want, rt)
+		}
+	}
+	secret := findDocByKindAndMetaName(out, "Secret", "my-qwen")
+	if secret == "" || !strings.Contains(secret, "token: \"sk-x\"") {
+		t.Errorf("the overridden Secret must render with its own key:\n%s", secret)
+	}
+}
+
+// 0 leaves the model entry bare, so the SDK keeps its own catalog limits --
+// the same meaning the top-level limits carry.
+func TestPiAlibabaCloudBareLimitsRenderNoEnv(t *testing.T) {
+	rt := findDocByKindAndMetaName(helmTemplateDefaults(t,
+		"--set", "pi.alibabaCloud.enabled=true",
+		"--set", "pi.alibabaCloud.contextWindow=0",
+		"--set", "pi.alibabaCloud.maxOutputTokens=0"), "AgentRuntime", "pi")
+	if strings.Contains(rt, "PI_CONTEXT_WINDOW") || strings.Contains(rt, "PI_MAX_TOKENS") {
+		t.Errorf("0 must render no limit env:\n%s", rt)
+	}
+}
+
+// An empty provider or model fails the render naming the key. No invented
+// fallback id: an id the SDK does not ship crashes the pod at startup.
+func TestPiAlibabaCloudEmptyProviderOrModelFailsTheRender(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--set", "pi.alibabaCloud.enabled=true", "--set", "pi.alibabaCloud.provider="}, "pi.alibabaCloud.provider is required"},
+		{[]string{"--set", "pi.alibabaCloud.enabled=true", "--set", "pi.alibabaCloud.model="}, "pi.alibabaCloud.model is required"},
+	} {
+		if out := helmTemplateDefaultsErr(t, tc.args...); !strings.Contains(out, tc.want) {
+			t.Errorf("%v: want %q, got %s", tc.args, tc.want, out)
+		}
+	}
+}
+
+// `pi.env` still lays OVER the generated entries while Alibaba is active: a
+// name it states replaces the generated one, exactly once.
+func TestPiAlibabaCloudEnvOverlayStillWins(t *testing.T) {
+	rt := findDocByKindAndMetaName(helmTemplateDefaults(t,
+		"--set", "pi.alibabaCloud.enabled=true",
+		"--set", "pi.env[0].name=PI_MODEL", "--set", "pi.env[0].value=other-model"), "AgentRuntime", "pi")
+	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
+		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
+	}
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_PROVIDER\n      value: alibaba-plan\n"} {
+		if !strings.Contains(rt, want) {
+			t.Errorf("the overlay must win without losing the provider, lacks %q:\n%s", want, rt)
+		}
+	}
+}
+
 // piBundleDocs isolates every rendered doc the pi bundle itself could have
 // produced -- an AgentRuntime/Secret named for it, or a `default` copy
 // sourced from it -- the same isolation telegramBundleDocs uses, for the same

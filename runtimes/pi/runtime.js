@@ -51,6 +51,7 @@ const { confirmContextMissing } = require('./continuity');
 const { registerMcpTools } = require('./mcp');
 const { newCallRecorder } = require('./report');
 const { loaderOptions: piCodeLoaderOptions, piCodeEnabled } = require('./picode');
+const alibaba = require('./alibaba');
 
 const CONTROL_URL = process.env.CONTROL_URL || '';
 const CONVO_ID = process.env.CONVO_ID || '';
@@ -193,13 +194,31 @@ async function getModelContext() {
   fs.mkdirSync(PI_AGENT_DIR, { recursive: true });
   const modelsPath = path.join(PI_AGENT_DIR, 'models.json');
   const authPath = path.join(PI_AGENT_DIR, 'auth.json');
-  const providerConfig = {
+  if (alibaba.alibabaEnabled()) {
+    // The pi-alibaba-models extension owns the provider catalog and auth. Seed
+    // the credential/endpoints it reads, state chart-set limits through the
+    // modelOverrides layer (never a bare `models` entry that would replace the
+    // catalog), then register the extension's providers into THIS runtime so
+    // getModel resolves them — the standalone ModelRuntime never sees a
+    // resource-loader extension otherwise (verified live).
+    alibaba.seedAlibaba({ agentDir: PI_AGENT_DIR, provider: PI_PROVIDER, apiKey: PI_API_KEY });
+    const cfg = alibaba.providerConfig(PI_MODEL, PI_CONTEXT_WINDOW, PI_MAX_TOKENS);
+    const providers = Object.keys(cfg).length ? { [PI_PROVIDER]: cfg } : {};
+    fs.writeFileSync(modelsPath, JSON.stringify({ providers }));
+    const modelRuntime = await s.ModelRuntime.create({ modelsPath, authPath, allowModelNetwork: false });
+    await alibaba.registerAlibabaProviders(s, modelRuntime, { cwd: startDirectory(), agentDir: PI_AGENT_DIR });
+    const model = modelRuntime.getModel(PI_PROVIDER, PI_MODEL);
+    if (!model) throw new Error(`model "${PI_MODEL}" not found under provider "${PI_PROVIDER}" — check PI_PROVIDER/PI_MODEL and the Alibaba catalog`);
+    cachedModelCtx = { modelRuntime, model };
+    return cachedModelCtx;
+  }
+  const byokConfig = {
     apiKey: PI_API_KEY,
     ...(PI_PROVIDER_API ? { api: PI_PROVIDER_API } : {}),
     ...(PI_BASE_URL ? { baseUrl: PI_BASE_URL } : {}),
     models: [modelEntry(PI_MODEL, PI_CONTEXT_WINDOW, PI_MAX_TOKENS)],
   };
-  fs.writeFileSync(modelsPath, JSON.stringify({ providers: { [PI_PROVIDER]: providerConfig } }));
+  fs.writeFileSync(modelsPath, JSON.stringify({ providers: { [PI_PROVIDER]: byokConfig } }));
   const modelRuntime = await s.ModelRuntime.create({ modelsPath, authPath, allowModelNetwork: false });
   const model = modelRuntime.getModel(PI_PROVIDER, PI_MODEL);
   if (!model) throw new Error(`model "${PI_MODEL}" not found under provider "${PI_PROVIDER}" — check PI_PROVIDER/PI_MODEL`);
@@ -557,6 +576,7 @@ async function runPi(unit) {
   console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${definition.tools.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')}`);
   console.log(`[runtime] pi built-ins=${sanitizeLog(grant.builtinNames.length ? grant.builtinNames.join(',') : '(none)')}`);
   console.log(`[runtime] pi-code ${piCodeEnabled() ? "on: the checkout's .claude/ is read as Claude Code reads it" : "off"}`);
+  console.log(`[runtime] alibaba ${alibaba.alibabaEnabled() ? `on: ${PI_PROVIDER}/${PI_MODEL} via pi-alibaba-models` : 'off'}`);
   for (const s of grant.scoped) console.log(`[runtime] scoped pattern withheld: ${sanitizeLog(s)} — pi has no per-command shell narrowing, granting nothing`);
   for (const u of grant.unmapped) console.log(`[runtime] UNMAPPED pattern withheld: ${sanitizeLog(u)} — no pi equivalent, granting nothing`);
   if (grant.mcpPatterns.length) console.log(`[runtime] ${grant.mcpPatterns.length} mcp__ pattern(s) granted to the MCP extension: ${sanitizeLog(grant.mcpPatterns.join(','))}`);

@@ -257,20 +257,64 @@ shared renderer would otherwise write from `credentialsSecret`. The renderer
 refuses an entry stating both `env` and `credentialsSecret`, and this vendor
 needs env for its provider and model, so the bundle's own template renders
 the Secret and this helper writes the reference. Same helper for the bundle's
-own CR and for the parent's `default` copy, so both carry identical env. */ -}}
+own CR and for the parent's `default` copy, so both carry identical env.
+
+ALIBABA CLOUD OVERRIDE: when `alibabaCloud.enabled` is true, its provider,
+model, token limits and credential REPLACE the top-level values for this
+runtime. Resolved HERE so both the bundle's own template and the parent's
+`agentops.declaredRuntimes` see the same effective values. */ -}}
 {{- define "agentops.piRuntimeEntry" -}}
 {{- $v := . -}}
-{{- $provider := $v.provider | required "pi.provider is required when the bundle is enabled — pi talks to many model providers through one SDK and has none to fall back on" -}}
-{{- $model := $v.model | required "pi.model is required when the bundle is enabled — the chosen provider's own model id" -}}
+{{- $ac := $v.alibabaCloud | default dict -}}
+{{- $acActive := false -}}
+{{- if hasKey $ac "enabled" -}}{{- $acActive = $ac.enabled -}}{{- end -}}
+{{- /* Resolve effective provider settings: alibabaCloud wins when active. */ -}}
+{{- $provider := $v.provider -}}
+{{- $model := $v.model -}}
+{{- $contextWindow := $v.contextWindow -}}
+{{- $maxOutputTokens := $v.maxOutputTokens -}}
+{{- $cred := $v.credentialsSecret | default dict -}}
+{{- if $acActive -}}
+{{- /* No invented fallback: the provider id must be one the pi-alibaba-models
+extension registers (`alibaba-plan` or `alibaba-cloud`), and the bundle's
+values.yaml defaults it. An empty value fails the render, exactly like the
+top-level keys. */ -}}
+{{- $provider = $ac.provider | required "pi.alibabaCloud.provider is required when Alibaba Cloud is enabled — the pi-alibaba-models provider id: alibaba-plan or alibaba-cloud" -}}
+{{- $model = $ac.model | required "pi.alibabaCloud.model is required when Alibaba Cloud is enabled — the chosen provider's own model id" -}}
+{{- if hasKey $ac "contextWindow" -}}{{- $contextWindow = $ac.contextWindow -}}{{- end -}}
+{{- if hasKey $ac "maxOutputTokens" -}}{{- $maxOutputTokens = $ac.maxOutputTokens -}}{{- end -}}
+{{- /* The ACTIVE credential is Alibaba's own, never a silent fall back to the
+Anthropic one: a missing name leaves the env without PI_API_KEY and the runtime
+fails at START naming it, the bundle's existing posture. */ -}}
+{{- $cred = $ac.credentialsSecret | default dict -}}
+{{- end -}}
+{{- $provider = $provider | required "pi.provider is required when the bundle is enabled — pi talks to many model providers through one SDK and has none to fall back on" -}}
+{{- $model = $model | required "pi.model is required when the bundle is enabled — the chosen provider's own model id" -}}
 {{- $generated := list
   (dict "name" "PI_PROVIDER" "value" ($provider | toString))
   (dict "name" "PI_MODEL" "value" ($model | toString))
   (dict "name" "PI_CODE_ENABLED" "value" ((ternary $v.piCode true (hasKey $v "piCode")) | toString)) -}}
-{{- $window := include "agentops.limit" (dict "v" $v "key" "contextWindow") -}}
+{{- /* The pi-alibaba-models extension: ON only when alibabaCloud is active.
+PI_ALIBABA_ENABLED gates the runtime's loading of the extension; the region and
+any explicit endpoint reach it as env, and the credential above projects to
+PI_API_KEY, which the runtime seeds into the provider's own auth store. */ -}}
+{{- if $acActive -}}
+{{- $generated = append $generated (dict "name" "PI_ALIBABA_ENABLED" "value" "true") -}}
+{{- $generated = append $generated (dict "name" "PI_ALIBABA_REGION" "value" (($ac.region | default "international") | toString)) -}}
+{{- if $ac.planOpenAI }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_PLAN_OPENAI" "value" ($ac.planOpenAI | toString)) }}{{ end -}}
+{{- if $ac.planAnthropic }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_PLAN_ANTHROPIC" "value" ($ac.planAnthropic | toString)) }}{{ end -}}
+{{- if $ac.cloudDomain }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_CLOUD_DOMAIN" "value" ($ac.cloudDomain | toString)) }}{{ end -}}
+{{- if $ac.cloudApiFormat }}{{ $generated = append $generated (dict "name" "PI_ALIBABA_CLOUD_API_FORMAT" "value" ($ac.cloudApiFormat | toString)) }}{{ end -}}
+{{- end -}}
+{{- /* Use resolved limits: build a synthetic values dict for agentops.limit. */ -}}
+{{- $limitV := dict "global" $v.global -}}
+{{- if $contextWindow -}}{{- $_ := set $limitV "contextWindow" $contextWindow -}}{{- end -}}
+{{- $window := include "agentops.limit" (dict "v" $limitV "key" "contextWindow") -}}
 {{- if $window }}{{ $generated = append $generated (dict "name" "PI_CONTEXT_WINDOW" "value" $window) }}{{ end -}}
-{{- $maxOut := include "agentops.limit" (dict "v" $v "key" "maxOutputTokens") -}}
+{{- $limitV2 := dict "global" $v.global -}}
+{{- if $maxOutputTokens -}}{{- $_ := set $limitV2 "maxOutputTokens" $maxOutputTokens -}}{{- end -}}
+{{- $maxOut := include "agentops.limit" (dict "v" $limitV2 "key" "maxOutputTokens") -}}
 {{- if $maxOut }}{{ $generated = append $generated (dict "name" "PI_MAX_TOKENS" "value" $maxOut) }}{{ end -}}
-{{- $cred := $v.credentialsSecret | default dict -}}
 {{- if $cred.name }}{{ $generated = append $generated (dict "name" ($cred.envName | default "PI_API_KEY") "valueFrom" (dict "secretKeyRef" (dict "name" $cred.name "key" ($cred.key | default "apiKey")))) }}{{ end -}}
 {{- /* `pi.env` is laid OVER the generated entries: a name it states REPLACES the generated one, so the list never carries a name twice (a duplicate breaks server-side apply). */ -}}
 {{- $user := $v.env | default list -}}
@@ -279,7 +323,7 @@ own CR and for the parent's `default` copy, so both carry identical env. */ -}}
 {{- $env := list -}}
 {{- range $g := $generated }}{{ if not (has $g.name $userNames) }}{{ $env = append $env $g }}{{ end }}{{ end -}}
 {{- range $user }}{{ $env = append $env . }}{{ end -}}
-{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" -}}
+{{- $entry := omit $v "enabled" "global" "provider" "model" "env" "credentialsSecret" "piCode" "contextWindow" "maxOutputTokens" "alibabaCloud" -}}
 {{- $_ := set $entry "env" $env -}}
 {{- /* Its own identity (entity-icons D-8): clearing `pi.icon` must still
 render this bundle's own default, never the AgentRuntime kind default. */ -}}

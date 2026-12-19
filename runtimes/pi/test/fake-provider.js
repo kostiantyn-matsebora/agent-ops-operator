@@ -10,9 +10,17 @@
 
 const http = require('http');
 
-function startFakeProvider({ reply = 'hello from the fake', toolCall = null, toolCallOnce = false } = {}) {
+function startFakeProvider({ reply = 'hello from the fake', toolCall = null, toolCallOnce = false, shape = 'openai', catalog = null } = {}) {
   const requests = [];
   const server = http.createServer((req, res) => {
+    // The pi-alibaba-models extension fetches its live catalog from the
+    // endpoint's own /models list before registering providers. Answer it
+    // with the ids the test wants the extension to infer capabilities for.
+    if (req.method === 'GET' && req.url.endsWith('/models')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ data: (catalog || []).map((id) => ({ id })) }));
+      return;
+    }
     let body = '';
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
@@ -20,6 +28,19 @@ function startFakeProvider({ reply = 'hello from the fake', toolCall = null, too
       try { parsed = JSON.parse(body); } catch { /* logged via requests below */ }
       requests.push(parsed);
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      if (shape === 'anthropic') {
+        // The Anthropic-messages SSE shape pi-ai's hand-rolled parser reads:
+        // an `event:` line naming the type, then the JSON `data:` line.
+        const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+        ev('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: parsed.model || 'fake-model', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 39, output_tokens: 0 } } });
+        ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+        ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: reply } });
+        ev('content_block_stop', { index: 0 });
+        ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 7 } });
+        ev('message_stop', {});
+        res.end();
+        return;
+      }
       const id = 'chatcmpl-fake';
       const base = { id, object: 'chat.completion.chunk', created: 0, model: 'fake-model' };
       const send = (delta, finish_reason = null, extra = {}) => {
