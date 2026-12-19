@@ -37,7 +37,7 @@ function freshRuntime(env) {
   delete process.env.PI_CODE_ENABLED; // on by default; a test that wants it off says so
   // Alibaba is opt-in: clear its gate and endpoints so one test's provider
   // never leaks into the next, exactly as PI_PROVIDER_API/PI_BASE_URL are reset.
-  for (const k of ['PI_ALIBABA_ENABLED', 'PI_ALIBABA_REGION', 'PI_ALIBABA_PLAN_OPENAI', 'PI_ALIBABA_PLAN_ANTHROPIC', 'PI_ALIBABA_CLOUD_DOMAIN', 'PI_ALIBABA_CLOUD_API_FORMAT', 'DASHSCOPE_API_KEY', 'PI_CONTEXT_WINDOW', 'PI_MAX_TOKENS']) delete process.env[k];
+  for (const k of ['PI_ALIBABA_ENABLED', 'PI_ALIBABA_REGION', 'PI_ALIBABA_PLAN_OPENAI', 'PI_ALIBABA_PLAN_ANTHROPIC', 'PI_ALIBABA_CLOUD_DOMAIN', 'PI_ALIBABA_CLOUD_API_FORMAT', 'DASHSCOPE_API_KEY', 'PI_CONTEXT_WINDOW', 'PI_MAX_TOKENS', 'PI_STRATA_ENABLED', 'PI_STRATA_BASE_URL', 'PI_STRATA_REASONING', 'PI_STRATA_SESSION', 'PI_STRATA_PRIORITY', 'PI_STRATA_PREFIX', 'PI_CODING_AGENT_DIR']) delete process.env[k];
   for (const [k, v] of Object.entries(env)) process.env[k] = v;
   return require('./runtime');
 }
@@ -522,5 +522,72 @@ test('with no limit env the extension catalog window stands, and models.json omi
     assert.strictEqual(ctx.model.contextWindow, 1048576, 'the extension infers the 1M Qwen 3.7 window when the chart states none');
     const written = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'models.json'), 'utf8'));
     assert.deepStrictEqual(written.providers, {}, 'no override means no provider config, never an empty one the composer would reject');
+  });
+});
+
+// ---- Strata: the REAL pi-strata extension, end to end ----------------------
+//
+// pi.strata.enabled renders PI_STRATA_ENABLED plus baseUrl/model/credential and
+// the feature knobs. The runtime seeds strata.json (the extension reads no env),
+// registers the provider into the standalone ModelRuntime getModelContext
+// resolves against, AND loads it into the session so its stream functions add
+// Strata's request fields (strata_session, strata_priority) from session events.
+// A real pi session streams against a loopback fake speaking Strata's discovery
+// shape and OpenAI-compatible chat.
+
+function strataEnv(home, ws, port, extra = {}) {
+  return {
+    HOME: home, WORKSPACE: ws, PI_AGENT_DIR: path.join(home, '.pi', 'agent'),
+    PI_STRATA_ENABLED: 'true', PI_PROVIDER: 'strata', PI_MODEL: 'strata-test',
+    PI_API_KEY: 'test-key', PI_STRATA_BASE_URL: `http://127.0.0.1:${port}/v1`,
+    ...extra,
+  };
+}
+
+test('the extension registers strata and getModelContext resolves a discovered model', async () => {
+  await withProvider({ strata: true, catalog: ['strata-test'], contextWindow: 131072 }, async ({ port }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    const rt = freshRuntime(strataEnv(home, ws, port));
+    const ctx = await rt.getModelContext();
+    assert.strictEqual(ctx.model.provider, 'strata');
+    assert.strictEqual(ctx.model.id, 'strata-test');
+    assert.strictEqual(ctx.model.api, 'openai-completions');
+    assert.strictEqual(ctx.model.baseUrl, `http://127.0.0.1:${port}/v1`);
+    assert.strictEqual(ctx.model.contextWindow, 131072, 'the discovered n_ctx is the context window');
+    assert.strictEqual(ctx.model.reasoning, true);
+    assert.strictEqual(ctx.model.thinkingLevelMap.medium, 'medium', 'pi levels map to Strata efforts');
+    const seeded = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'strata.json'), 'utf8'));
+    assert.strictEqual(seeded.baseUrl, `http://127.0.0.1:${port}/v1`, 'the chart baseUrl reaches strata.json');
+    assert.strictEqual(seeded.apiKey, 'test-key', 'the credential reaches strata.json');
+  });
+});
+
+test('a full run streams through Strata and the wire carries the session and model id', async () => {
+  await withProvider({ strata: true, reply: 'hello from strata', catalog: ['strata-test'] }, async ({ port, requests }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    fs.mkdirSync(ws, { recursive: true });
+    const rt = freshRuntime(strataEnv(home, ws, port, { PI_STRATA_SESSION: 'true', PI_STRATA_PRIORITY: '5' }));
+    const out = await rt.runPi({ runId: 'r-strata', promptText: 'say hi', allowedTools: '', toolsMode: 'merge' });
+    assert.strictEqual(out.status, 'succeeded', `the run must succeed: ${out.result}`);
+    assert.match(out.result, /hello from strata/);
+    const chat = requests.filter((r) => r.model);
+    assert.ok(chat.length >= 1, 'the request must reach the Strata endpoint');
+    assert.strictEqual(chat[0].model, 'strata-test');
+    assert.ok(chat[0].strata_session, 'the session-wired extension adds strata_session to a main turn');
+    assert.strictEqual(chat[0].strata_priority, 5, 'the chart priority reaches the request');
+  });
+});
+
+test('a chart context-window override rides modelOverrides over the discovered catalog', async () => {
+  await withProvider({ strata: true, catalog: ['strata-test'], contextWindow: 131072 }, async ({ port }) => {
+    const home = tmp('agentops-pi-live-home-');
+    const ws = tmp('agentops-pi-live-ws-');
+    const rt = freshRuntime(strataEnv(home, ws, port, { PI_CONTEXT_WINDOW: '65536' }));
+    const ctx = await rt.getModelContext();
+    assert.strictEqual(ctx.model.contextWindow, 65536, 'the chart override wins over the discovered n_ctx');
+    const written = JSON.parse(fs.readFileSync(path.join(rt.PI_AGENT_DIR, 'models.json'), 'utf8'));
+    assert.deepStrictEqual(written.providers.strata, { modelOverrides: { 'strata-test': { contextWindow: 65536 } } });
   });
 });

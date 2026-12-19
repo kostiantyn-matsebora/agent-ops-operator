@@ -39,7 +39,7 @@ a route names `runtimeRef: claude` to run on the other one.
 
 | You get | Which means |
 |---|---|
-| **A choice of model provider** | `pi.provider` + `pi.model` pick pi's own provider and model id. One SDK, many backends. `pi.alibabaCloud` adds Alibaba's Qwen models through the `pi-alibaba-models` extension. |
+| **A choice of model provider** | `pi.provider` + `pi.model` pick pi's own provider and model id. One SDK, many backends. `pi.alibabaCloud` adds Alibaba's Qwen models through the `pi-alibaba-models` extension. `pi.strata` adds a Strata server through `pi-strata`. |
 | **The same tools** | `Read`, `Grep`, `Glob`, `Edit`, `Write` and `Bash` are translated into pi's own built-ins, so `agentops-observe`, `agentops-shell` and `agentops-edit` mean the same thing here as on the other runtimes. |
 | **The same MCP servers** | Every `MCPConfig` a Pipeline binds is connected from the same `mcp.json`, through the vendor's `pi-mcp` package, secrets resolved in the pod. |
 | **Permissions enforced per call** | the route's allowlist is a `tool_call` hook every call passes through, deny by default. |
@@ -117,6 +117,7 @@ pi stays selectable as `runtimeRef: pi`.
 | `pi.contextWindow`, `pi.maxOutputTokens` | the model's input window and output ceiling in tokens, written into the model's `models.json` entry. They ship DEFINED — `400000` and `128000`, for the default model — so change them with `pi.model`. Without them pi assumes a 128000 window and 16384 output tokens, and a request that outgrows the window gets `max_tokens` of 1 and stops on `length`. `0` leaves the entry bare, pi's defaults. A turn that stops on `length` with no text fails the run, naming the token counts. `global.agentops.runtimeDefaults` takes the same two keys for every runtime that has a setting, and the bundle's own value wins |
 | `pi.env` | further knobs, as env entries — `PI_RUN_TIMEOUT_S` (default 3600), and `PI_PROVIDER_API` / `PI_BASE_URL` for a self-hosted or BYOK endpoint |
 | `pi.alibabaCloud` | Alibaba Cloud (Qwen) through the `pi-alibaba-models` extension. Off by default. See [Alibaba Cloud (Qwen)](#alibaba-cloud-qwen) |
+| `pi.strata` | a Strata server through the `pi-strata` extension. Off by default. See [Strata](#strata) |
 
 **`PI_BASE_URL` points at a self-hosted or BYOK endpoint for the chosen
 provider.** `PI_PROVIDER_API` names the API shape it speaks, when that
@@ -189,6 +190,55 @@ pi:
 and infers each model's capabilities. The chart's limits ride the SDK's
 `modelOverrides` layer over that catalog, preserving the model's reasoning and
 compat. A model absent from the catalog fails resolution, naming it.
+
+## Strata
+
+**Off by default.** Enabling `pi.strata` loads the published
+[`pi-strata`](https://github.com/UltimateBoomer/pi-strata) extension and runs
+the agent against a [Strata](https://github.com/UltimateBoomer/Strata) server.
+Mutually exclusive with `pi.alibabaCloud` — one provider per runtime.
+
+The extension discovers the server's models and adds Strata's request fields:
+
+- reasoning levels
+- sessions (`strata_session`)
+- one-shot summaries and side calls (`strata_checkpoint`)
+- pinned shared prefixes (`strata_prefix`)
+- turn priority (`strata_priority`)
+
+| Value | Is |
+|---|---|
+| `pi.strata.enabled` | `false` by default. `true` loads the extension and overrides the top-level provider/model/credential for this runtime |
+| `pi.strata.model` | the Strata server's own model id, discovered from `GET /v1/models`. Required |
+| `pi.strata.baseUrl` | the Strata OpenAI-compatible endpoint, ending in `/v1`. Required |
+| `pi.strata.credentialsSecret` | the same shape as the top-level credential. The runtime seeds it into `strata.json` |
+| `pi.strata.contextWindow`, `pi.strata.maxOutputTokens` | limits over the discovered catalog. `0` keeps the server's own context window. `maxOutputTokens` defaults to `32768` |
+| `pi.strata.reasoning` | a map of pi thinking level to Strata effort (`none`/`low`/`medium`/`high`). Empty keeps the extension's defaults |
+| `pi.strata.session` | `true` by default. Sends `strata_session` so Strata knows one conversation's turns |
+| `pi.strata.priority` | `strata_priority`, `-20`..`19` (lower first). Empty sends none |
+| `pi.strata.prefix` | `off` (default) or `system` — pin the system prompt and tools as a shared prefix |
+
+**The credential never falls back to Anthropic.** With Strata enabled the
+runtime reads `pi.strata.credentialsSecret`, not `pi.credentialsSecret`. The
+extension reads `strata.json`, never the environment, so the runtime seeds that
+file from the chart's env before the extension loads.
+
+Enable it against a Strata server:
+
+```sh
+helm upgrade --install agent-ops oci://ghcr.io/kostiantyn-matsebora/charts/agent-ops-operator \
+  -n agent-ops --create-namespace \
+  --set pi.strata.enabled=true \
+  --set pi.strata.baseUrl=http://strata.example.com/v1 \
+  --set pi.strata.model=qwen3-32b \
+  --set pi.strata.credentialsSecret.token=$STRATA_API_KEY
+```
+
+**The extension discovers models live** from the server's `/v1/models` list.
+
+- The chart's limits ride the SDK's `modelOverrides` layer over that catalog.
+- A run carries `strata_session` and `strata_priority`: the extension is loaded into the session, where its stream functions read the live session id.
+- A model absent from the catalog fails resolution, naming it.
 
 ## Reading the checkout's `.claude/`
 

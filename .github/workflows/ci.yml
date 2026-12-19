@@ -398,6 +398,7 @@ jobs:
             # permutation: its provider/model/limits replace the Anthropic
             # ones and its credential Secret is a second name.
             [pi-alibaba]="--set pi.alibabaCloud.enabled=true --set pi.alibabaCloud.credentialsSecret.token=placeholder"
+            [pi-strata]="--set pi.strata.enabled=true --set pi.strata.model=strata-test --set pi.strata.baseUrl=http://strata.example.com:8080/v1 --set pi.strata.credentialsSecret.token=placeholder"
             [prometheus]="$PROM"
             [home-assistant]="$HA"
             [telegram]="$TG"

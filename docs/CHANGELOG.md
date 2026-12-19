@@ -15,6 +15,10 @@ for the source and the reference material beside this file.
 
 ### Added
 
+- **Optional Strata provider for the pi runtime.** `pi.strata.enabled` loads
+  the `pi-strata` extension, discovering models from a Strata server and adding
+  its reasoning levels, sessions, shared prefixes and turn priority. Off by
+  default, mutually exclusive with `pi.alibabaCloud`. Image `agentops-runtime-pi`.
 - **A dedicated command surface, `/command/conversations/*`.** Five routes —
   `close`, `reopen`, `delete`, `reset-context` and `read` — each guarded by a
   new `COMMAND_TOKEN` credential, constant-time compared, never a channel

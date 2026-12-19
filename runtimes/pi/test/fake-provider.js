@@ -10,15 +10,25 @@
 
 const http = require('http');
 
-function startFakeProvider({ reply = 'hello from the fake', toolCall = null, toolCallOnce = false, shape = 'openai', catalog = null } = {}) {
+function startFakeProvider({ reply = 'hello from the fake', toolCall = null, toolCallOnce = false, shape = 'openai', catalog = null, strata = false, contextWindow = 131072 } = {}) {
   const requests = [];
   const server = http.createServer((req, res) => {
     // The pi-alibaba-models extension fetches its live catalog from the
     // endpoint's own /models list before registering providers. Answer it
     // with the ids the test wants the extension to infer capabilities for.
+    // pi-strata discovers models in Strata's own shape (meta.n_ctx) and asks
+    // /status whether this is Strata at all.
     if (req.method === 'GET' && req.url.endsWith('/models')) {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ data: (catalog || []).map((id) => ({ id })) }));
+      const data = strata
+        ? (catalog || []).map((id) => ({ id, meta: { n_ctx: contextWindow }, architecture: { input_modalities: ['text'] } }))
+        : (catalog || []).map((id) => ({ id }));
+      res.end(JSON.stringify({ data }));
+      return;
+    }
+    if (req.method === 'GET' && req.url.endsWith('/status')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ service: 'strata', parallel: 1 }));
       return;
     }
     let body = '';

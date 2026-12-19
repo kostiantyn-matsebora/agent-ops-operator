@@ -35,11 +35,21 @@ The `pi-strata` package registers Strata as a Pi provider, maps reasoning levels
 
 **Alternative considered:** Enable by default when Strata values are present. Rejected because a partially-configured Strata would fail silently, and explicit opt-in matches the project's "disabled by default" pattern for optional features.
 
-### Map Helm values to `PI_STRATA_*` environment variables
+### Map Helm values to `PI_STRATA_*` env, then seed `strata.json`
 
-The chart renders `PI_STRATA_BASE_URL`, `PI_STRATA_MODEL`, `PI_STRATA_API_KEY`, and feature flags as env vars when `strata.enabled` is true. The runtime reads these and configures the `pi-strata` extension.
+- The chart renders `PI_STRATA_BASE_URL`, `PI_STRATA_SESSION`, `PI_STRATA_PRIORITY`, `PI_STRATA_PREFIX`, `PI_STRATA_REASONING` and the credential as env when `strata.enabled` is true.
+- The extension reads **`strata.json`, never the environment** (its `config.ts` states this).
+- So `strata.js` seeds `strata.json` in the agent directory from those env before the factory runs — the same seeding posture `alibaba.js` uses for the Alibaba credential.
 
-**Alternative considered:** Write a `strata.json` config file. Rejected because env vars match the existing `PI_PROVIDER`/`PI_MODEL`/`PI_API_KEY` pattern and require no file I/O in the runtime.
+**Alternative considered:** Let the extension read env directly. Rejected because it does not — `strata.json` is its only config source.
+
+### Load the extension into BOTH the standalone runtime and the session
+
+- Strata registers a provider **object** whose stream functions add `strata_session`/`strata_priority` from session events (`session_start`, `before_provider_request`).
+- `getModelContext` registers it into the standalone `ModelRuntime` so `getModel` resolves the discovered catalog.
+- `buildResourceLoader` also loads it (merged with pi-code's extension paths), so the SDK's `ExtensionRunner` re-registers the provider session-wired into that same runtime — the registration that makes a run carry Strata's fields.
+
+**Alternative considered:** Register only into the standalone runtime, as Alibaba does. Rejected because Strata's request fields depend on live session events the standalone registration never receives.
 
 ### Fail the render when required values are missing
 

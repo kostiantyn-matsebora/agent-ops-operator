@@ -52,6 +52,7 @@ const { registerMcpTools } = require('./mcp');
 const { newCallRecorder } = require('./report');
 const { loaderOptions: piCodeLoaderOptions, piCodeEnabled } = require('./picode');
 const alibaba = require('./alibaba');
+const strata = require('./strata');
 
 const CONTROL_URL = process.env.CONTROL_URL || '';
 const CONVO_ID = process.env.CONVO_ID || '';
@@ -209,6 +210,24 @@ async function getModelContext() {
     await alibaba.registerAlibabaProviders(s, modelRuntime, { cwd: startDirectory(), agentDir: PI_AGENT_DIR });
     const model = modelRuntime.getModel(PI_PROVIDER, PI_MODEL);
     if (!model) throw new Error(`model "${PI_MODEL}" not found under provider "${PI_PROVIDER}" — check PI_PROVIDER/PI_MODEL and the Alibaba catalog`);
+    cachedModelCtx = { modelRuntime, model };
+    return cachedModelCtx;
+  }
+  if (strata.strataEnabled()) {
+    // The pi-strata extension reads strata.json (never env) and registers a
+    // provider object whose stream functions add Strata's request fields from
+    // session events. Seed strata.json from the chart's env, state limits via
+    // modelOverrides over the discovered catalog, and register the provider
+    // into THIS runtime so getModel resolves it. buildResourceLoader also loads
+    // the extension so the session re-registers it session-wired (strata.js).
+    strata.seedStrata({ agentDir: PI_AGENT_DIR, provider: PI_PROVIDER, apiKey: PI_API_KEY });
+    const cfg = strata.providerConfig(PI_MODEL, PI_CONTEXT_WINDOW, PI_MAX_TOKENS);
+    const providers = Object.keys(cfg).length ? { [PI_PROVIDER]: cfg } : {};
+    fs.writeFileSync(modelsPath, JSON.stringify({ providers }));
+    const modelRuntime = await s.ModelRuntime.create({ modelsPath, authPath, allowModelNetwork: false });
+    await strata.registerStrataProviders(s, modelRuntime, { cwd: startDirectory(), agentDir: PI_AGENT_DIR });
+    const model = modelRuntime.getModel(PI_PROVIDER, PI_MODEL);
+    if (!model) throw new Error(`model "${PI_MODEL}" not found under provider "${PI_PROVIDER}" — check PI_STRATA_BASE_URL and the Strata model catalog`);
     cachedModelCtx = { modelRuntime, model };
     return cachedModelCtx;
   }
@@ -404,6 +423,16 @@ async function buildResourceLoader(sdk, unit, grant, definitionBody, denials, mc
   // hook above — connects only the servers MCP_CONFIG lists and registers
   // each tool grant.mcpPatterns permits, named mcp__<server>__<tool>.
   const mcpExtensionFactory = (pi) => registerMcpTools(pi, MCP_CONFIG, grant.mcpPatterns, undefined, undefined, mcpHandle);
+  const piCodeOpts = piCodeLoaderOptions(sdk, {
+    agentDir: PI_AGENT_DIR,
+    workspace: startDirectory(),
+    env: unit.repoContext === 'omit' ? { ...process.env, PI_CODE_ENABLED: 'false' } : process.env,
+  });
+  // The OPTIONAL pi-strata package (strata.js): loaded into the session so its
+  // provider's stream functions read the live session id and main-turn mark.
+  // Its extension path is MERGED with pi-code's, never replacing it.
+  const strataOpts = strata.loaderOptions(sdk, { agentDir: PI_AGENT_DIR, env: process.env });
+  const extensionPaths = [...(piCodeOpts.additionalExtensionPaths || []), ...(strataOpts.additionalExtensionPaths || [])];
   const loader = new sdk.DefaultResourceLoader({
     cwd: startDirectory(),
     agentDir: PI_AGENT_DIR,
@@ -417,11 +446,9 @@ async function buildResourceLoader(sdk, unit, grant, definitionBody, denials, mc
     // this unit's conversation was opened with `repoContext: omit` — PI_CODE_ENABLED
     // stays a ceiling (D5/D6): `omit` can turn pi-code off even with the env
     // on, but the env being off already means off regardless of `repoContext`.
-    ...piCodeLoaderOptions(sdk, {
-      agentDir: PI_AGENT_DIR,
-      workspace: startDirectory(),
-      env: unit.repoContext === 'omit' ? { ...process.env, PI_CODE_ENABLED: 'false' } : process.env,
-    }),
+    ...piCodeOpts,
+    ...strataOpts,
+    ...(extensionPaths.length ? { additionalExtensionPaths: extensionPaths } : {}),
     // task 3.4: load ONLY the two factories above — pi's own built-in mcp
     // extension would otherwise double-register these same mcp__ tool
     // names from its own (unused by this runtime) connection logic.
@@ -577,6 +604,7 @@ async function runPi(unit) {
   console.log(`[runtime] pi built-ins=${sanitizeLog(grant.builtinNames.length ? grant.builtinNames.join(',') : '(none)')}`);
   console.log(`[runtime] pi-code ${piCodeEnabled() ? "on: the checkout's .claude/ is read as Claude Code reads it" : "off"}`);
   console.log(`[runtime] alibaba ${alibaba.alibabaEnabled() ? `on: ${PI_PROVIDER}/${PI_MODEL} via pi-alibaba-models` : 'off'}`);
+  console.log(`[runtime] strata ${strata.strataEnabled() ? `on: ${PI_PROVIDER}/${PI_MODEL} via pi-strata` : 'off'}`);
   for (const s of grant.scoped) console.log(`[runtime] scoped pattern withheld: ${sanitizeLog(s)} — pi has no per-command shell narrowing, granting nothing`);
   for (const u of grant.unmapped) console.log(`[runtime] UNMAPPED pattern withheld: ${sanitizeLog(u)} — no pi equivalent, granting nothing`);
   if (grant.mcpPatterns.length) console.log(`[runtime] ${grant.mcpPatterns.length} mcp__ pattern(s) granted to the MCP extension: ${sanitizeLog(grant.mcpPatterns.join(','))}`);
