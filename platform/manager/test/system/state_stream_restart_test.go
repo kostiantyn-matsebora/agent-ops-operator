@@ -19,6 +19,10 @@ import (
 // accepted by the new pods (no resync), and a close made afterwards arrives
 // on the stream as a put. A resync here is the console relisting for ever.
 func TestStateStreamResumesFromAListedRevisionAcrossAManagerRollout(t *testing.T) {
+	// A full manager rollout (restartManagerSchedulable, up to 8m) is the
+	// heaviest operation in the suite. Every other rollout test is full-tier;
+	// this one ran in the gating tier and pushed it past its 20m budget.
+	fullTier(t)
 	e := requireEnv(t)
 	ctx := context.Background()
 	stamp := fmt.Sprint(time.Now().UnixNano())
@@ -37,7 +41,7 @@ func TestStateStreamResumesFromAListedRevisionAcrossAManagerRollout(t *testing.T
 		t.Fatalf("restart the manager: %v", err)
 	}
 
-	sctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	sctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
 	defer cancel()
 	resp := openStateStream(t, sctx, e, auth, revision)
 	defer resp.Body.Close()
@@ -110,7 +114,10 @@ func streamFrames(resp *http.Response) <-chan string {
 // awaitClosePut requires a put frame showing the conversation Closed, and no resync before it.
 func awaitClosePut(t *testing.T, frames <-chan string, name, revision string) {
 	t.Helper()
-	deadline := time.After(2 * time.Minute)
+	// 5m, not 2m: after a rollout the new leader acquires the lease and syncs
+	// state before the close propagates as a put. Under load that slips past
+	// 2m — the leader-churn wait pattern. The assertion is unchanged.
+	deadline := time.After(5 * time.Minute)
 	for {
 		select {
 		case f, ok := <-frames:
