@@ -247,6 +247,45 @@ func TestRetiredSessionIDSpellingStillReferences(t *testing.T) {
 	}
 }
 
+// #566: a workingDir-selected repository keys its transcripts under a
+// -workspace-<name> sibling of the projects root, and a single repository under
+// -workspace. The sweep must scan every such sibling, reclaim an abandoned
+// transcript inside it and keep a referenced one — the same rule as the root,
+// one directory down. A non-transcript entry is skipped, not reclaimed.
+func TestMultiRepoSiblingTranscriptsAreSwept(t *testing.T) {
+	root := t.TempDir()
+	mkDirs(t, root, "-workspace", "-workspace-repo1")
+	mkSession(t, filepath.Join(root, "-workspace"), "ctx-single-abandoned", 30*24*time.Hour)
+	mkSession(t, filepath.Join(root, "-workspace-repo1"), "ctx-abandoned", 30*24*time.Hour)
+	mkSession(t, filepath.Join(root, "-workspace-repo1"), "ctx-referenced", 30*24*time.Hour)
+	if err := os.WriteFile(filepath.Join(root, "-workspace-repo1", "notes.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lister := &stubLister{convs: []Conversation{{Name: "c", ContextID: "ctx-referenced"}}}
+
+	rep, err := ReclaimSessions(context.Background(), root, lister,
+		Options{SessionGrace: 7 * 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-workspace-repo1/ctx-abandoned.jsonl", "-workspace/ctx-single-abandoned.jsonl"}
+	if len(rep.Removed) != 2 || rep.Removed[0] != want[0] || rep.Removed[1] != want[1] {
+		t.Fatalf("want both abandoned sibling transcripts reclaimed in name order, got %+v", rep.Removed)
+	}
+	if !dirExists(t, filepath.Join(root, "-workspace-repo1", "ctx-referenced.jsonl")) {
+		t.Fatal("a referenced sibling transcript must survive")
+	}
+	if !dirExists(t, filepath.Join(root, "-workspace-repo1", "notes.txt")) {
+		t.Fatal("a non-transcript entry is not ours to remove")
+	}
+	if rep.Scanned != 3 {
+		t.Fatalf("only the three transcripts are candidates, scanned=%d", rep.Scanned)
+	}
+	if rep.BytesFreed == 0 {
+		t.Fatal("reclaiming two transcripts must report bytes freed")
+	}
+}
+
 func TestDryRunRemovesNothing(t *testing.T) {
 	wsRoot := t.TempDir()
 	mkDirs(t, wsRoot, "conv-gone")
