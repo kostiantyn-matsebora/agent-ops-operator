@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -206,8 +207,8 @@ func TestNewNatsCommandTransportFailsWhenTheBucketsCannotBePlaced(t *testing.T) 
 	}
 }
 
-// commandTransportReadinessCheck reports not ready while the server is
-// unreachable, and ready while it answers (task 4.3).
+// The readiness check reports not ready while the server is unreachable, and
+// ready while it answers (task 4.3).
 func TestCommandTransportReadinessCheck(t *testing.T) {
 	withSingleNodeReplicas(t)
 	srv := startTestNats(t)
@@ -222,7 +223,7 @@ func TestCommandTransportReadinessCheck(t *testing.T) {
 	}
 	defer conn.Close()
 
-	check := commandTransportReadinessCheck(conn)
+	check := func(req *http.Request) error { return conn.Reachable(req.Context()) }
 	req := httptest.NewRequest("GET", "/readyz", nil)
 	if err := check(req); err != nil {
 		t.Fatalf("a reachable server: %v, want ready", err)

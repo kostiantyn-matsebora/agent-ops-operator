@@ -9,7 +9,6 @@ import (
 	"time"
 
 	ctrl "sigs.k8s.io/controller-runtime"
-	"sigs.k8s.io/controller-runtime/pkg/healthz"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
@@ -228,41 +227,22 @@ func newNatsCommandTransport(mgr ctrl.Manager, namespace string) (command.Transp
 	}
 
 	if len(bus.Retired) > 0 {
-		ctrl.Log.WithName("command-bus").Info("deleted the streams of the earlier log-based bus", "streams", bus.Retired)
+		ctrl.Log.WithName("command-transport").Info("deleted the streams of the earlier log-based bus", "streams", bus.Retired)
 	}
-	if err := mgr.AddReadyzCheck("command-bus", commandTransportReadinessCheck(conn)); err != nil {
-		return nil, fmt.Errorf("registering the command bus's readiness check: %w", err)
+	// Readiness: not ready while the server is unreachable. The sweep runs on
+	// EVERY replica (each holds its own consumed-task mirror), so it is a
+	// non-leader runnable.
+	if err := mgr.AddReadyzCheck("command-transport", func(req *http.Request) error { return conn.Reachable(req.Context()) }); err != nil {
+		return nil, fmt.Errorf("registering the command transport's readiness check: %w", err)
 	}
-	if err := mgr.Add(commandTransportSweep{bus: bus}); err != nil {
-		return nil, fmt.Errorf("registering the command bus's sweep: %w", err)
+	if err := mgr.Add(nonLeaderRunnable(func(ctx context.Context) error { bus.Run(ctx); return nil })); err != nil {
+		return nil, fmt.Errorf("registering the command transport's sweep: %w", err)
 	}
 	return bus, nil
 }
 
+// nonLeaderRunnable runs fn on every replica, never only the leader.
+type nonLeaderRunnable func(ctx context.Context) error
 
-// commandTransportReadinessCheck reports not ready while the nats server cannot
-// be reached (design D-13: "the manager reports not ready while the bus is
-// unreachable") — unconditional, unlike the state store's own readiness
-// check, because the command bus carries no leader-gated one-time import
-// to also gate on.
-func commandTransportReadinessCheck(conn *commandnats.Conn) healthz.Checker {
-	return func(req *http.Request) error {
-		return conn.Reachable(req.Context())
-	}
-}
-
-// commandTransportSweep runs the nats bus's background sweep (commandbus/nats Run):
-// it removes the entries of consumed tasks once their grace has passed, closes a
-// lapsed task whose attempts are spent, and lets the mirror forget what the
-// log's limits dropped. EVERY replica runs it, never only the leader: each
-// replica's mirror holds its own list of consumed tasks, and a removal done
-// twice is harmless.
-type commandTransportSweep struct{ bus *commandnats.Transport }
-
-func (s commandTransportSweep) Start(ctx context.Context) error {
-	s.bus.Run(ctx)
-	return nil
-}
-
-// NeedLeaderElection is false: see commandTransportSweep.
-func (commandTransportSweep) NeedLeaderElection() bool { return false }
+func (f nonLeaderRunnable) Start(ctx context.Context) error { return f(ctx) }
+func (nonLeaderRunnable) NeedLeaderElection() bool          { return false }
