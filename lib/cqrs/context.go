@@ -1,0 +1,36 @@
+package cqrs
+
+import "context"
+
+// Invocation is the meta the processor stashes into the context before it
+// runs the handler chain. Middleware reads it (logging, tracing); the handler
+// never sees it — the handler receives the payload only. This is the generic
+// infra split: the processor owns the meta, middleware consumes it (D11/D12).
+type Invocation struct {
+	Kind          Kind
+	CommandID     CommandID
+	CorrelationID string
+	Queue         Queue
+}
+
+type invocationKey struct{}
+
+// WithInvocation stashes the invocation meta into the context.
+func WithInvocation(ctx context.Context, inv Invocation) context.Context {
+	return context.WithValue(ctx, invocationKey{}, inv)
+}
+
+// InvocationFrom reads the invocation meta a processor stashed. The second
+// result is false when none was stashed.
+func InvocationFrom(ctx context.Context) (Invocation, bool) {
+	inv, ok := ctx.Value(invocationKey{}).(Invocation)
+	return inv, ok
+}
+
+// DefaultMiddleware is the chain a processor installs when the caller supplies
+// none: recovery so one bad handler never takes down the process, and logging
+// of every command and query. Supplying a chain replaces this default — omit
+// Log to disable logging.
+func DefaultMiddleware() []Middleware {
+	return []Middleware{Recover(), Log()}
+}

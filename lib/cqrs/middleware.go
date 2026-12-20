@@ -69,14 +69,23 @@ func Timeout(d time.Duration) Middleware {
 	}
 }
 
-// Log records each handler invocation at debug level through the default
-// slog logger. The manager bridges slog into its own logger at startup.
+// Log records each command and query invocation through the default slog
+// logger: its kind, command id and correlation id (read from the context the
+// processor stashed), how long it took, and whether it failed. It is part of
+// the default middleware chain; omit it to disable logging.
 func Log() Middleware {
 	return func(next HandlerFunc) HandlerFunc {
 		return func(ctx context.Context, req any) (any, error) {
 			start := time.Now()
 			res, err := next(ctx, req)
-			slog.Debug("handler", "elapsed", time.Since(start).String(), "failed", err != nil)
+			attrs := []any{"elapsed", time.Since(start).String(), "failed", err != nil}
+			if inv, ok := InvocationFrom(ctx); ok {
+				attrs = append(attrs, "kind", string(inv.Kind), "commandId", string(inv.CommandID))
+				if inv.CorrelationID != "" {
+					attrs = append(attrs, "correlationId", inv.CorrelationID)
+				}
+			}
+			slog.Debug("cqrs handler", attrs...)
 			return res, err
 		}
 	}

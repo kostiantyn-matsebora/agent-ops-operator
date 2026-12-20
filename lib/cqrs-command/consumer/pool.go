@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
@@ -63,6 +64,10 @@ func codeFor(err error) command.ErrorCode {
 	var coded *CodedError
 	if errors.As(err, &coded) {
 		return command.ParseErrorCode(string(coded.code))
+	}
+	var qe *cqrs.Error
+	if errors.As(err, &qe) && qe != nil {
+		return qe.Code
 	}
 	return command.ParseErrorCode(err.Error())
 }

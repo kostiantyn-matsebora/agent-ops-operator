@@ -5,15 +5,19 @@ import (
 	"reflect"
 )
 
-// The base message contracts (design D10): what a command, a query and a
-// query response carry. They are Go types, independent of any port — the
+// The base message contracts (design D10/D12): what a command, a query and
+// a query response carry. They are Go types, independent of any port — the
 // existing routes keep their wire shapes. There is no sum-type command
 // response: Send returns the typed result, Post returns an Execution handle
 // (in cqrs-command), so a caller never branches on an outcome field.
+//
+// Handlers are pure business logic: they receive the PAYLOAD only (C or Q),
+// never the Meta and never a context. The processor and middleware own the
+// context and the Meta.
 
-// Meta is what every command carries: its kind, a command id the caller
-// can repeat, an ordering key and a correlation id. The payload is the
-// typed command struct itself — bytes only on the transport.
+// Meta is what every command carries alongside its payload: its kind, a
+// command id the caller can repeat, an ordering key and a correlation id.
+// The processor reads Meta for routing and dedup. The handler never sees it.
 type Meta struct {
 	Kind          Kind
 	CommandID     CommandID
@@ -21,25 +25,27 @@ type Meta struct {
 	CorrelationID string
 }
 
-// Command is a typed command. A concrete command carries its Meta (by a
-// field named Base, since a field and a method cannot share one name) and
-// its own typed payload fields.
-type Command interface {
-	Meta() Meta
+// Command is a typed command: its Meta plus a typed payload. The trigger
+// builds it; the processor strips Meta before calling the handler, which
+// receives only Payload.
+type Command[C any] struct {
+	Meta    Meta
+	Payload C
 }
 
-// PageRequest is what a query asks for: a limit and an offset. Zero limit
-// means the handler's own default, never "no rows".
+// Query is a typed query: its kind plus typed parameters. Pagination params
+// live in Params (the handler may need them). The handler receives only
+// Params; the processor reads Kind for routing.
+type Query[Q any] struct {
+	Kind   Kind
+	Params Q
+}
+
+// PageRequest is a limit and an offset. Zero limit means the handler's own
+// default, never "no rows".
 type PageRequest struct {
 	Limit  int
 	Offset int
-}
-
-// Query is a typed query: its kind, its parameters (the struct itself) and
-// a page request.
-type Query interface {
-	QueryKind() Kind
-	Page() PageRequest
 }
 
 // Page is what a query response returns: the limit and offset it honoured
@@ -48,6 +54,13 @@ type Page struct {
 	Limit  int
 	Offset int
 	Total  int
+}
+
+// Paged is a query result that knows its own page. A paginated query returns
+// a result implementing it; the processor echoes its page into the response.
+// A handler stays pure — it returns its data, and the data carries its page.
+type Paged interface {
+	PageInfo() Page
 }
 
 // Error is a refusal: a code from the closed set of seven, and a detail.

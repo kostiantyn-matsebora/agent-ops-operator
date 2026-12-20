@@ -5,6 +5,7 @@ use (
 	./lib/cqrs-command
 	./lib/cqrs-query
 	./lib/cqrs-http
+	./lib/cqrs-test
 	./lib/cqrs-command-nats
 	./platform/manager
 )

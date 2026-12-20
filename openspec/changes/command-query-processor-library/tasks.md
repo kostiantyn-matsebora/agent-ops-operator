@@ -8,25 +8,26 @@
 
 ## 2. The four modules, with the async machinery moved in unchanged
 
-- [ ] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all five, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
-- [ ] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.
-- [ ] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
-- [ ] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
-- [ ] 2.5 Define the base contracts in `cqrs` (Command, Query, Meta, PageRequest, QueryResponse, Error, ErrorCode, Kind) and the Execution handle in `cqrs-command`. Verify: unit tests build each contract, a command carries its kind, command id, key and correlation id, a query response with both data and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of seven is refused.
+- [x] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all five, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
+- [x] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.
+- [x] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
+- [x] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
+- [x] 2.5 Define the base contracts in `cqrs` (Command, Query, Meta, PageRequest, QueryResponse, Error, ErrorCode, Kind) and the Execution handle in `cqrs-command`. Verify: unit tests build each contract, a command carries its kind, command id, key and correlation id, a query response with both data and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of seven is refused.
 - [ ] 2.6 Release the five modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
+- [x] 2.7 Build `lib/cqrs-test` (package `cqrstest`): a wired harness — command processor over the in-memory transport, query processor, middleware, registration helpers, and a magic method that runs a handler on the payload and returns the result. A handler test is mode-agnostic: create the command/query, call one method, assert the result (design D15). Async, convoy and generic behaviour are tested once in the framework, not per command.
 
 ## 3. The Send and Post contracts
 
-- [ ] 3.1 Add the CommandProcessor registry holding a command type's handler and async delivery policy, and the `Send`/`Post` contracts. Verify: a unit test registers a command, sends it with `Send` and posts it with `Post`, and each is delivered its own way.
-- [ ] 3.2 Add `Send`: run the handler in the calling process and return its typed result or refusal. Verify: tests for the result, the refusal, a run with the async transport stopped, and a command sent twice with the same id, whose handler runs twice.
-- [ ] 3.3 Add `Post`: durably submit and return an Execution handle carrying the execution identifier. Verify: a test posts a command and reads its status back by the id, and a test shows the mode is the contract called — no mode argument and no registration flag changes it.
+- [x] 3.1 Add the CommandProcessor registry holding a command type's handler and async delivery policy, and the `Send`/`Post` contracts. Verify: a unit test registers a command, sends it with `Send` and posts it with `Post`, and each is delivered its own way.
+- [x] 3.2 Add `Send`: run the handler in the calling process and return its typed result or refusal. Verify: tests for the result, the refusal, a run with the async transport stopped, and a command sent twice with the same id, whose handler runs twice.
+- [x] 3.3 Add `Post`: durably submit and return an Execution handle carrying the execution identifier. Verify: a test posts a command and reads its status back by the id, and a test shows the mode is the contract called — no mode argument and no registration flag changes it.
 - [ ] 3.4 Prove the asynchronous delivery is unchanged. Verify: the existing convoy and hand-over tests and the conformance suite pass without edits.
 
 ## 4. The query processor
 
-- [ ] 4.1 Add the query registry and `Execute` in `cqrs-query`. Verify: a unit test registers a query and gets its data.
-- [ ] 4.2 Make `cqrs-query` independent of `cqrs-command`. Verify: a module-graph check (`go list`) fails if `cqrs-query` gains a dependency on `cqrs-command`.
-- [ ] 4.3 Verify a query leaves no task. Verify: a test executes a query and finds nothing on the async transport.
+- [x] 4.1 Add the query registry and `Execute` in `cqrs-query`. Verify: a unit test registers a query and gets its data.
+- [x] 4.2 Make `cqrs-query` independent of `cqrs-command`. Verify: a module-graph check (`go list`) fails if `cqrs-query` gains a dependency on `cqrs-command`.
+- [x] 4.3 Verify a query leaves no task. Verify: a test executes a query and finds nothing on the async transport.
 
 ## 5. The HTTP transport and the manager's routes
 

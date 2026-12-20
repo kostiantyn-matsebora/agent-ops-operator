@@ -2,39 +2,26 @@ package cqrs
 
 import "testing"
 
-type testCommand struct {
-	Base Meta
-	Task string
-}
-
-func (c testCommand) Meta() Meta { return c.Base }
-
-type testQuery struct {
-	Name string
-	P    PageRequest
-}
-
-func (q testQuery) QueryKind() Kind { return "test-query" }
-func (q testQuery) Page() PageRequest { return q.P }
-
-func TestCommandCarriesItsMeta(t *testing.T) {
-	c := testCommand{Base: Meta{
-		Kind: "close", CommandID: "cmd-1", Key: "conv-a", CorrelationID: "corr-1",
-	}, Task: "close it"}
-	var cmd Command = c
-	m := cmd.Meta()
-	if m.Kind != "close" || m.CommandID != "cmd-1" || m.Key != "conv-a" || m.CorrelationID != "corr-1" {
-		t.Fatalf("command meta: %+v", m)
+func TestCommandCarriesMetaAndPayload(t *testing.T) {
+	cmd := Command[string]{
+		Meta:    Meta{Kind: "close", CommandID: "cmd-1", Key: "conv-a", CorrelationID: "corr-1"},
+		Payload: "close it",
+	}
+	if cmd.Meta.Kind != "close" || cmd.Meta.CommandID != "cmd-1" || cmd.Meta.Key != "conv-a" || cmd.Meta.CorrelationID != "corr-1" {
+		t.Fatalf("command meta: %+v", cmd.Meta)
+	}
+	if cmd.Payload != "close it" {
+		t.Fatalf("payload: %q", cmd.Payload)
 	}
 }
 
-func TestQueryCarriesKindAndPage(t *testing.T) {
-	var q Query = testQuery{Name: "x", P: PageRequest{Limit: 25, Offset: 50}}
-	if q.QueryKind() != "test-query" {
-		t.Fatalf("kind: %q", q.QueryKind())
+func TestQueryCarriesKindAndParams(t *testing.T) {
+	q := Query[PageRequest]{Kind: "list", Params: PageRequest{Limit: 25, Offset: 50}}
+	if q.Kind != "list" {
+		t.Fatalf("kind: %q", q.Kind)
 	}
-	if p := q.Page(); p.Limit != 25 || p.Offset != 50 {
-		t.Fatalf("page request: %+v", p)
+	if q.Params.Limit != 25 || q.Params.Offset != 50 {
+		t.Fatalf("params: %+v", q.Params)
 	}
 }
 
@@ -73,17 +60,5 @@ func TestErrorCodeOutsideTheClosedSetIsRefused(t *testing.T) {
 		if err := e.Validate(); err == nil {
 			t.Fatalf("code %q outside the closed set must be refused", raw)
 		}
-	}
-}
-
-func TestParseErrorCodeNormalizesUnknownToInternal(t *testing.T) {
-	if got := ParseErrorCode("bogus"); got != CodeInternal {
-		t.Fatalf("unknown code: %q", got)
-	}
-	if got := ParseErrorCode("conflict"); got != CodeConflict {
-		t.Fatalf("known code: %q", got)
-	}
-	if CodeConflict.Retryable() != true || CodeNotFound.Retryable() != false {
-		t.Fatal("retryability derived from code")
 	}
 }

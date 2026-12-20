@@ -327,7 +327,8 @@ invocation through its timeout, abandoning an overrunning handler.
 
 ```go
 // Registration — the handler is pure: payload in, result out. No ctx, no meta.
-func Register[C, R any](p *Processor, kind Kind, policy Policy, h func(C) (R, error)) error
+// The queue selects the async delivery policy from the transport's inventory.
+func Register[C, R any](p *Processor, kind Kind, queue Queue, h func(C) (R, error)) error
 func Register[Q, D any](p *Processor, kind Kind, h func(Q) (D, error)) error  // package query
 
 // The trigger builds meta + payload. The processor strips meta before the handler.
@@ -413,6 +414,33 @@ not own tokens.
 
 The manager's `httpapi` shrinks to bindings plus domain handlers. Another
 component that serves commands and queries reuses the same transport.
+
+### D15. A test-support library wires the processors for tests
+
+A sixth module, `lib/cqrs-test` (package `cqrstest`), does the wiring a test
+would otherwise repeat. It provides:
+
+- a command processor over the in-memory transport, and a query processor
+- the middleware chain and registration helpers
+- ways to run a claimed task to a terminal state and read it back
+
+A real test registers its handler and writes assertions. It does not build
+a transport, a consumer pool or a registry by hand.
+
+The conformance suite already wires the TRANSPORT (its `Backing` harness).
+This wires the PROCESSORS, one level up. Component tests and the library's
+own tests both use it.
+
+A test reads as three steps: create the command or query, call one magic
+method, assert the result.
+
+A handler's test is MODE-AGNOSTIC. The handler is pure, so it never knows
+sync from async, and its test is identical either way: the magic method
+runs the handler on the payload and returns the result.
+
+The async nature, convoy ordering, dedup, retry and every other generic
+behaviour are tested ONCE in the framework itself — the conformance suite
+and the processor's own dispatch tests — never re-tested per command.
 
 ## Risks / Trade-offs
 
