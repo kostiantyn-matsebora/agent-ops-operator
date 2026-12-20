@@ -148,6 +148,13 @@ type Server struct {
 	// them never dereferences it.
 	Bus command.Transport
 
+	// Commands is the command processor the converted routes run their
+	// handlers through (command-query-processor-library). It is built lazily
+	// on first use (ensureCommands) so the piecemeal test Servers need not
+	// wire it. Sync commands run with no transport; async ones bind Bus.
+	Commands     *command.Processor
+	commandsOnce sync.Once
+
 	// ControlPlaneToken guards /control-plane/* (internal/control-plane). A
 	// single flat shared secret, its OWN env var (CONTROL_PLANE_TOKEN) —
 	// deliberately isolated from AdapterToken and the coordinator token, so
@@ -1705,24 +1712,7 @@ func (s *Server) handleStateGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStatePut(w http.ResponseWriter, r *http.Request) {
-	ch := s.stateChannel(r, w, r.PathValue("channel"))
-	if ch == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
-	var in struct {
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return
-	}
-	key := state.AdapterStateKey(state.SurfaceChannel, ch.Name, r.PathValue("key"))
-	if err := putAdapterState(r.Context(), s.AdapterState, key, in.Value); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	s.statePutBinding()(w, r)
 }
 
 // getAdapterState reads one adapter cursor, reporting "" for a key never
