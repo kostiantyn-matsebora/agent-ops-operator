@@ -21,7 +21,7 @@
 - [x] 3.1 Add the CommandProcessor registry holding a command type's handler and async delivery policy, and the `Send`/`Post` contracts. Verify: a unit test registers a command, sends it with `Send` and posts it with `Post`, and each is delivered its own way.
 - [x] 3.2 Add `Send`: run the handler in the calling process and return its typed result or refusal. Verify: tests for the result, the refusal, a run with the async transport stopped, and a command sent twice with the same id, whose handler runs twice.
 - [x] 3.3 Add `Post`: durably submit and return an Execution handle carrying the execution identifier. Verify: a test posts a command and reads its status back by the id, and a test shows the mode is the contract called — no mode argument and no registration flag changes it.
-- [ ] 3.4 Prove the asynchronous delivery is unchanged. Verify: the existing convoy and hand-over tests and the conformance suite pass without edits.
+- [x] 3.4 Prove the asynchronous delivery is unchanged. Verify: the existing convoy and hand-over tests and the conformance suite pass without edits.
 
 ## 4. The query processor
 
@@ -31,8 +31,8 @@
 
 ## 5. The HTTP transport and the manager's routes
 
-- [ ] 5.1 Build `cqrs-http`: the inbound transport that decodes a request, calls the processor (`Send`/`Post`/`Execute`), encodes the response, maps a refusal code to an HTTP status, and answers an async command 202 with a Location link. Routes declare wire-shape-preserving bindings. Verify: unit tests serve a sync command, an async command (202+Location) and a query, each with its declared shape, and a refusal maps to the right status.
-- [ ] 5.2 Add the execution-status tracking endpoint to `cqrs-http` (a query over the task log). Verify: a posted command's status is readable by its execution id.
+- [x] 5.1 Build `cqrs-http`: the inbound transport that decodes a request, calls the processor (`Send`/`Post`/`Execute`), encodes the response, maps a refusal code to an HTTP status, and answers an async command 202 with a Location link. Routes declare wire-shape-preserving bindings. Verify: unit tests serve a sync command, an async command (202+Location) and a query, each with its declared shape, and a refusal maps to the right status.
+- [x] 5.2 Add the execution-status tracking endpoint to `cqrs-http` (a query over the task log). Verify: a posted command's status is readable by its execution id.
 - [ ] 5.3 Move one sync command end to end onto a binding to prove the shape. Verify: its recorded response from 1.1 is unchanged.
 - [ ] 5.4 Move the sync small writes: channel and signal state and status, mark read, `POST /activity`. Verify: the recorded responses are unchanged and they run with the async transport stopped.
 - [ ] 5.5 Move the already-async commands to `Post` bindings: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`. Verify: the recorded responses are unchanged, and each answers 202 with a status link.

@@ -11,11 +11,11 @@ import (
 
 func TestQueryTestIsCreateCallAssert(t *testing.T) {
 	h := NewQueryHarness(t)
-	RegisterQuery(h, "list", func(prefix string) ([]string, error) {
+	RegisterQuery(h, func(prefix string) ([]string, error) {
 		return []string{prefix + "-a", prefix + "-b"}, nil
 	})
 
-	resp, err := ExecuteQuery[string, []string](h, cqrs.Query[string]{Kind: "list", Params: "x"})
+	resp, err := ExecuteQuery[string, []string](h, "x")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -26,11 +26,11 @@ func TestQueryTestIsCreateCallAssert(t *testing.T) {
 
 func TestQueryRefusalCarriesErrorAndNoData(t *testing.T) {
 	h := NewQueryHarness(t)
-	RegisterQuery(h, "missing", func(struct{}) (string, error) {
+	RegisterQuery(h, func(struct{}) (string, error) {
 		return "", &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "gone"}
 	})
 
-	resp, err := ExecuteQuery[struct{}, string](h, cqrs.Query[struct{}]{Kind: "missing"})
+	resp, err := ExecuteQuery[struct{}, string](h, struct{}{})
 	var qe *cqrs.Error
 	if !errors.As(err, &qe) || qe.Code != cqrs.CodeNotFound {
 		t.Fatalf("want not_found, got %v", err)
@@ -40,8 +40,6 @@ func TestQueryRefusalCarriesErrorAndNoData(t *testing.T) {
 	}
 }
 
-// A paginated result reports its own page; the response echoes it. The handler
-// stays pure — it returns its data, and the data carries its page.
 type pagedResult struct {
 	Items []string
 	total int
@@ -51,11 +49,11 @@ func (p pagedResult) PageInfo() cqrs.Page { return cqrs.Page{Limit: 2, Offset: 0
 
 func TestPaginatedQueryEchoesItsPage(t *testing.T) {
 	h := NewQueryHarness(t)
-	RegisterQuery(h, "page", func(struct{}) (pagedResult, error) {
+	RegisterQuery(h, func(struct{}) (pagedResult, error) {
 		return pagedResult{Items: []string{"a", "b"}, total: 10}, nil
 	})
 
-	resp, err := ExecuteQuery[struct{}, pagedResult](h, cqrs.Query[struct{}]{Kind: "page"})
+	resp, err := ExecuteQuery[struct{}, pagedResult](h, struct{}{})
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -64,26 +62,26 @@ func TestPaginatedQueryEchoesItsPage(t *testing.T) {
 	}
 }
 
-func TestUnknownQueryKindIsRefused(t *testing.T) {
+func TestUnknownQueryTypeIsRefused(t *testing.T) {
 	h := NewQueryHarness(t)
-	_, err := ExecuteQuery[struct{}, string](h, cqrs.Query[struct{}]{Kind: "nope"})
+	_, err := ExecuteQuery[struct{}, string](h, struct{}{})
 	var qe *cqrs.Error
 	if !errors.As(err, &qe) || qe.Code != cqrs.CodeNotFound {
 		t.Fatalf("want not_found, got %v", err)
 	}
 }
+
 // A query leaves no task: executing one submits nothing to the async
 // transport sitting beside it.
 func TestQueryLeavesNoTask(t *testing.T) {
 	ch := NewCommandHarness(t)
 	qh := NewQueryHarness(t)
-	RegisterQuery(qh, "read", func(struct{}) (string, error) { return "data", nil })
+	RegisterQuery(qh, func(struct{}) (string, error) { return "data", nil })
 
-	if _, err := ExecuteQuery[struct{}, string](qh, cqrs.Query[struct{}]{Kind: "read"}); err != nil {
+	if _, err := ExecuteQuery[struct{}, string](qh, struct{}{}); err != nil {
 		t.Fatalf("execute: %v", err)
 	}
 
-	// Nothing was queued: a claim finds no task before its deadline.
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	task, err := ch.Transport.Claim(ctx, Queue, "probe")

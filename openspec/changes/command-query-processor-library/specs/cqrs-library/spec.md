@@ -147,12 +147,20 @@ Infra logic that needs context or meta SHALL live in the processor when it
 is generic, and in middleware when it is specific. It SHALL NOT live in the
 handler.
 
-A command SHALL carry its kind, a command id the caller can repeat, an
-ordering key and a correlation id (its Meta) plus a typed payload. The
-handler receives the payload, never the Meta.
+The call SHALL carry the typed PAYLOAD only — no context, no meta, no queue,
+no kind. The payload's TYPE SHALL be the routing key.
 
-A query SHALL carry its kind, its parameters and a page request. A page
-request SHALL carry a limit and an offset.
+The registry SHALL be keyed by type, inferred from the handler's input.
+There SHALL NOT be a string kind the caller keeps in sync with the payload.
+
+The processor SHALL derive the Meta itself:
+
+- the ordering key from the `Route` extractor
+- a command id (the transport's idempotency key, else generated)
+- a correlation id from the transport's trace context
+
+A query call SHALL carry its params payload only. A paginated result SHALL
+report its own page, which the response echoes.
 
 `Send` SHALL return the handler's typed result, or a refusal. `Post` SHALL
 return an execution handle carrying the command execution identifier to
@@ -169,6 +177,14 @@ An error SHALL carry a code and a detail. The code SHALL be one of:
 #### Scenario: A handler receives the payload only
 - **WHEN** a command or query handler runs
 - **THEN** it receives the typed payload, with no context and no meta, and the processor owns the context and the Meta
+
+#### Scenario: The type is the routing key
+- **WHEN** a handler is registered and a command of its input type is sent
+- **THEN** the processor routes by the payload's type, with no string kind supplied by the caller
+
+#### Scenario: The queue never leaves the transport
+- **WHEN** a command is posted async
+- **THEN** the processor submits to its bound lane without naming a queue, and the transport owns the lane's broker shape
 
 #### Scenario: A sync command returns its result
 - **WHEN** a sync command succeeds

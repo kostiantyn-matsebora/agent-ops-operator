@@ -11,7 +11,6 @@
 package cqrstest
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -23,7 +22,8 @@ import (
 // Queue is the harness's own declared lane, isolated from the manager's.
 const Queue command.Queue = "test"
 
-// CommandHarness is a command processor wired over an in-memory transport.
+// CommandHarness is a command processor wired over an in-memory transport
+// bound to the harness lane.
 type CommandHarness struct {
 	T         *testing.T
 	Processor *command.Processor
@@ -31,7 +31,7 @@ type CommandHarness struct {
 }
 
 // NewCommandHarness builds a wired command processor. The middleware chain
-// is the caller's; the transport is a fresh in-memory store.
+// is the caller's; the transport is a fresh in-memory store bound to the lane.
 func NewCommandHarness(t *testing.T, mw ...cqrs.Middleware) *CommandHarness {
 	t.Helper()
 	tr := memory.Open(memory.WithInventory([]command.Declaration{{
@@ -39,26 +39,35 @@ func NewCommandHarness(t *testing.T, mw ...cqrs.Middleware) *CommandHarness {
 		Kind:   command.KindDefault,
 		Policy: command.Policy{Attempts: 1, DedupWindow: time.Minute},
 	}}))
-	return &CommandHarness{T: t, Processor: command.NewProcessor(tr, mw...), Transport: tr}
+	bound := command.Bind(tr, Queue)
+	return &CommandHarness{T: t, Processor: command.NewProcessor(bound, mw...), Transport: bound}
 }
 
-// Register registers a pure handler for a command kind on the harness queue.
-func Register[C, R any](h *CommandHarness, kind cqrs.Kind, fn func(C) (R, error)) {
+// Register registers a pure handler. The command type is the routing key.
+func Register[C, R any](h *CommandHarness, fn func(C) (R, error)) {
 	h.T.Helper()
-	if err := command.Register[C, R](h.Processor, kind, Queue, fn); err != nil {
-		h.T.Fatalf("register %q: %v", kind, err)
+	if err := command.Register[C, R](h.Processor, fn); err != nil {
+		h.T.Fatalf("register: %v", err)
 	}
 }
 
-// Run is the magic method: it runs the registered handler on the command's
-// payload and returns the typed result. Mode-agnostic — a handler test reads
-// the same whether production runs it sync or async.
-func Run[C, R any](h *CommandHarness, cmd cqrs.Command[C]) (R, error) {
-	return command.Send[C, R](h.Processor, context.Background(), cmd)
+// Route wires the ordering key for a command type (infra).
+func Route[C any](h *CommandHarness, key func(C) string) {
+	h.T.Helper()
+	if err := command.Route[C](h.Processor, key); err != nil {
+		h.T.Fatalf("route: %v", err)
+	}
+}
+
+// Run is the magic method: it runs the registered handler on the payload and
+// returns the typed result. Mode-agnostic — a handler test reads the same
+// whether production runs it sync or async.
+func Run[C, R any](h *CommandHarness, cmd C) (R, error) {
+	return command.Send[C, R](h.Processor, cmd)
 }
 
 // Post submits a command to the async transport. It is for the framework's
 // own async tests, not for a handler test (which uses Run).
-func Post[C any](h *CommandHarness, cmd cqrs.Command[C]) (command.Execution, error) {
-	return command.Post[C](h.Processor, context.Background(), cmd)
+func Post[C any](h *CommandHarness, cmd C) (command.Execution, error) {
+	return command.Post[C](h.Processor, cmd)
 }

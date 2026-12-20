@@ -442,6 +442,57 @@ The async nature, convoy ordering, dedup, retry and every other generic
 behaviour are tested ONCE in the framework itself — the conformance suite
 and the processor's own dispatch tests — never re-tested per command.
 
+### D16. The layering rule, and the refined call and registration shape
+
+**Infra flows down, never up. Each layer is blind to the one below's
+internals.** This is the binding separation the whole library holds:
+
+| Layer | Knows | Never knows |
+|---|---|---|
+| Command / Query type | its business data | ordering, queues, ctx, meta |
+| Handler | payload → result | ctx, meta, queue, transport |
+| Caller / trigger | payload + the contract | ctx, meta, queue, kind |
+| Processor | type-routing, Meta, ctx, the bound | broker shape |
+| `Route` wiring | the ordering-key extractor | queues |
+| Transport | queues, convoy, delivery, broker shape | — (the bottom) |
+
+**The type is the routing key.** The registry is keyed by `reflect.Type`.
+`Register` infers the command type from the handler's input. There is no
+string kind a caller keeps in sync.
+
+**The call carries the payload only.** No `Command[C]` wrapper, no Meta, no
+context, no queue, no kind:
+
+```go
+func Register[C, R any](p *Processor, h func(C) (R, error)) error
+func Route[C any](p *Processor, key func(C) string) error
+func Send[C, R any](p *Processor, cmd C) (R, error)
+func Post[C any](p *Processor, cmd C) (Execution, error)
+func Execute[Q, D any](p *query.Processor, q Q) (QueryResponse[D], error)
+```
+
+The processor derives Meta itself:
+
+- the ordering Key from the `Route` extractor
+- the CommandID from the transport (an idempotency key, else generated)
+- the CorrelationID from the transport's trace context
+
+It propagates context from the transport (HTTP request, consumer pool) and
+bounds the invocation. The handler and the caller never see it.
+
+**The queue never leaves the transport.** A processor binds to a transport
+at construction. The transport owns its lanes — NATS subjects and convoy
+queues, another broker its own shape.
+
+`Submit`/`Claim` take no processor-supplied queue. `Queue` is
+transport-internal. The ordering `Key` stays processor-level: an abstraction
+the processor extracts and the transport implements as convoy ordering.
+
+`Send`/`Post`/`Execute` are top-level generic functions, not methods: Go
+forbids type parameters on methods, and the processor is a multi-type
+registry. The processor is the first argument — the receiver in all but
+syntax.
+
 ## Risks / Trade-offs
 
 - **[A shared module is the first in the repo]** → D2 and a spike before any move.

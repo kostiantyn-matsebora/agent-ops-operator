@@ -2,26 +2,10 @@ package cqrs
 
 import "testing"
 
-func TestCommandCarriesMetaAndPayload(t *testing.T) {
-	cmd := Command[string]{
-		Meta:    Meta{Kind: "close", CommandID: "cmd-1", Key: "conv-a", CorrelationID: "corr-1"},
-		Payload: "close it",
-	}
-	if cmd.Meta.Kind != "close" || cmd.Meta.CommandID != "cmd-1" || cmd.Meta.Key != "conv-a" || cmd.Meta.CorrelationID != "corr-1" {
-		t.Fatalf("command meta: %+v", cmd.Meta)
-	}
-	if cmd.Payload != "close it" {
-		t.Fatalf("payload: %q", cmd.Payload)
-	}
-}
-
-func TestQueryCarriesKindAndParams(t *testing.T) {
-	q := Query[PageRequest]{Kind: "list", Params: PageRequest{Limit: 25, Offset: 50}}
-	if q.Kind != "list" {
-		t.Fatalf("kind: %q", q.Kind)
-	}
-	if q.Params.Limit != 25 || q.Params.Offset != 50 {
-		t.Fatalf("params: %+v", q.Params)
+func TestMetaCarriesDeliveryAndTracingIdentity(t *testing.T) {
+	m := Meta{CommandID: "cmd-1", Key: "conv-a", CorrelationID: "corr-1"}
+	if m.CommandID != "cmd-1" || m.Key != "conv-a" || m.CorrelationID != "corr-1" {
+		t.Fatalf("meta: %+v", m)
 	}
 }
 

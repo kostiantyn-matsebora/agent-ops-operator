@@ -202,5 +202,13 @@ func Resolve(inv []Declaration, queue Queue, kind Kind) (Declaration, bool) {
 			return d, true
 		}
 	}
+	// A queue's KindDefault declaration is its default policy: a kind not
+	// individually declared inherits it (design D16). One queue policy covers
+	// the many command types routed to it.
+	for _, d := range inv {
+		if d.Queue == family && d.Kind == KindDefault {
+			return d, true
+		}
+	}
 	return Declaration{}, false
 }

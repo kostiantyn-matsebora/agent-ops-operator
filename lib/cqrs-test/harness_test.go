@@ -4,21 +4,19 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
-// A handler test is three steps: create the command, call the magic method,
-// assert the result. No wiring appears in the test.
+// A handler test is three steps: create the payload, call the magic method,
+// assert the result. No wiring, no meta, no context appears in the test.
 func TestHandlerTestIsCreateCallAssert(t *testing.T) {
 	h := NewCommandHarness(t)
-	Register(h, "double", func(n int) (int, error) { return n * 2, nil })
+	Register(h, func(n int) (int, error) { return n * 2, nil })
 
-	got, err := Run[int, int](h, cqrs.Command[int]{
-		Meta:    cqrs.Meta{Kind: "double", CommandID: "c1"},
-		Payload: 21,
-	})
+	got, err := Run[int, int](h, 21)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -27,58 +25,49 @@ func TestHandlerTestIsCreateCallAssert(t *testing.T) {
 	}
 }
 
-// The handler receives the payload only — never the meta. A handler that
-// reads its payload proves the meta was stripped before the call.
 func TestHandlerReceivesPayloadOnly(t *testing.T) {
 	h := NewCommandHarness(t)
-	Register(h, "echo", func(s string) (string, error) { return s, nil })
+	Register(h, func(s string) (string, error) { return s, nil })
 
-	got, err := Run[string, string](h, cqrs.Command[string]{
-		Meta:    cqrs.Meta{Kind: "echo", CommandID: "c1", Key: "k1", CorrelationID: "corr"},
-		Payload: "the payload",
-	})
+	got, err := Run[string, string](h, "the payload")
 	if err != nil || got != "the payload" {
 		t.Fatalf("got %q err %v, want the payload", got, err)
 	}
 }
 
-// A handler's refusal carries its code through to the caller.
 func TestHandlerErrorCarriesItsCode(t *testing.T) {
 	h := NewCommandHarness(t)
-	Register(h, "missing", func(struct{}) (struct{}, error) {
+	Register(h, func(struct{}) (struct{}, error) {
 		return struct{}{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "gone"}
 	})
 
-	_, err := Run[struct{}, struct{}](h, cqrs.Command[struct{}]{Meta: cqrs.Meta{Kind: "missing"}})
+	_, err := Run[struct{}, struct{}](h, struct{}{})
 	var qe *cqrs.Error
 	if !errors.As(err, &qe) || qe.Code != cqrs.CodeNotFound {
 		t.Fatalf("want not_found cqrs.Error, got %v", err)
 	}
 }
 
-// A type mismatch between the registered handler and the call is refused,
-// never panics.
-func TestTypeMismatchIsRefusedNotPanics(t *testing.T) {
+// The result type must match the call; a mismatch is refused, never panics.
+func TestResultTypeMismatchIsRefused(t *testing.T) {
 	h := NewCommandHarness(t)
-	Register(h, "intkind", func(n int) (int, error) { return n, nil })
+	Register(h, func(n int) (int, error) { return n, nil })
 
-	_, err := Run[string, int](h, cqrs.Command[string]{Meta: cqrs.Meta{Kind: "intkind"}, Payload: "not an int"})
+	_, err := Run[int, string](h, 1)
 	if err == nil {
-		t.Fatal("a payload type mismatch must be refused")
+		t.Fatal("a result type mismatch must be refused")
 	}
 }
 
-// An unregistered kind is refused.
-func TestUnknownKindIsRefused(t *testing.T) {
+func TestUnknownTypeIsRefused(t *testing.T) {
 	h := NewCommandHarness(t)
-	_, err := Run[int, int](h, cqrs.Command[int]{Meta: cqrs.Meta{Kind: "nope"}, Payload: 1})
+	_, err := Run[int, int](h, 1)
 	var qe *cqrs.Error
 	if !errors.As(err, &qe) || qe.Code != cqrs.CodeNotFound {
 		t.Fatalf("want not_found, got %v", err)
 	}
 }
 
-// Middleware wraps the handler. This is generic infra, tested once here.
 func TestMiddlewareWrapsTheHandler(t *testing.T) {
 	var seen []string
 	trace := func(name string) cqrs.Middleware {
@@ -92,9 +81,9 @@ func TestMiddlewareWrapsTheHandler(t *testing.T) {
 		}
 	}
 	h := NewCommandHarness(t, trace("outer"), trace("inner"))
-	Register(h, "k", func(n int) (int, error) { seen = append(seen, "handler"); return n, nil })
+	Register(h, func(n int) (int, error) { seen = append(seen, "handler"); return n, nil })
 
-	if _, err := Run[int, int](h, cqrs.Command[int]{Meta: cqrs.Meta{Kind: "k"}, Payload: 1}); err != nil {
+	if _, err := Run[int, int](h, 1); err != nil {
 		t.Fatalf("run: %v", err)
 	}
 	want := []string{"outer:before", "inner:before", "handler", "inner:after", "outer:after"}
@@ -108,18 +97,15 @@ func TestMiddlewareWrapsTheHandler(t *testing.T) {
 	}
 }
 
-// The framework's async test: Post accepts a command and returns a handle;
-// dispatch runs the registered handler; settle reaches Succeeded. This generic
-// behaviour is tested once here, never per command.
+// The framework's async test: Post accepts and returns a handle; dispatch runs
+// the registered handler; settle consumes the task. Generic behaviour, tested
+// once here, never per command.
 func TestPostDispatchSettleIsTheAsyncContract(t *testing.T) {
 	h := NewCommandHarness(t)
 	ran := false
-	Register(h, command.KindDefault, func(s string) (struct{}, error) { ran = true; return struct{}{}, nil })
+	Register(h, func(s string) (struct{}, error) { ran = true; return struct{}{}, nil })
 
-	exec, err := Post(h, cqrs.Command[string]{
-		Meta:    cqrs.Meta{Kind: command.KindDefault, CommandID: "c1", Key: "k1"},
-		Payload: "work",
-	})
+	exec, err := Post(h, "work")
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -141,22 +127,16 @@ func TestPostDispatchSettleIsTheAsyncContract(t *testing.T) {
 	if err := h.Transport.Settle(ctx, task.UID, task.Lease.Token); err != nil {
 		t.Fatalf("settle: %v", err)
 	}
-	// A consumed task is absent through any handle; its id stays suppressed
-	// for the dedup window only (the append-only contract).
 	if _, err := h.Transport.GetTask(ctx, exec.ID); !errors.Is(err, command.ErrNotFound) {
 		t.Fatalf("GetTask of a consumed task = %v, want ErrNotFound", err)
 	}
 }
-// Post returns an execution id the caller reads the status back by. Before
-// any claim the task is Queued under that id.
+
 func TestPostReturnsAnIdTheStatusIsReadBackBy(t *testing.T) {
 	h := NewCommandHarness(t)
-	Register(h, command.KindDefault, func(s string) (struct{}, error) { return struct{}{}, nil })
+	Register(h, func(s string) (struct{}, error) { return struct{}{}, nil })
 
-	exec, err := Post(h, cqrs.Command[string]{
-		Meta:    cqrs.Meta{Kind: command.KindDefault, CommandID: "c1", Key: "k1"},
-		Payload: "work",
-	})
+	exec, err := Post(h, "work")
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}
@@ -164,7 +144,50 @@ func TestPostReturnsAnIdTheStatusIsReadBackBy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read status by id: %v", err)
 	}
-	if got.State != command.StateQueued || got.CommandID != "c1" {
-		t.Fatalf("task %+v, want queued under c1", got)
+	if got.State != command.StateQueued {
+		t.Fatalf("task %+v, want queued", got)
+	}
+}
+
+// Convoy ordering is wired by Route's key extractor: same key serializes,
+// different keys run parallel. Generic behaviour, proved once here.
+type convoyCmd struct {
+	Lane string
+	N    int
+}
+
+func TestRouteKeyScopesConvoyOrdering(t *testing.T) {
+	h := NewCommandHarness(t)
+	Register(h, func(c convoyCmd) (struct{}, error) { return struct{}{}, nil })
+	Route(h, func(c convoyCmd) string { return c.Lane })
+
+	ctx := context.Background()
+	if _, err := Post(h, convoyCmd{Lane: "a", N: 1}); err != nil {
+		t.Fatalf("post a1: %v", err)
+	}
+	if _, err := Post(h, convoyCmd{Lane: "a", N: 2}); err != nil {
+		t.Fatalf("post a2: %v", err)
+	}
+	if _, err := Post(h, convoyCmd{Lane: "b", N: 1}); err != nil {
+		t.Fatalf("post b1: %v", err)
+	}
+
+	first, err := h.Transport.Claim(ctx, Queue, "tester")
+	if err != nil {
+		t.Fatalf("claim first: %v", err)
+	}
+	// A different lane is claimable while lane "a" is in flight.
+	second, err := h.Transport.Claim(ctx, Queue, "tester")
+	if err != nil {
+		t.Fatalf("claim other lane: %v", err)
+	}
+	if first.Key == second.Key {
+		t.Fatalf("two in-flight tasks share a key: %q", first.Key)
+	}
+	// The second "a" task is blocked behind the first until it settles.
+	blockedCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancel()
+	if _, err := h.Transport.Claim(blockedCtx, Queue, "tester"); err == nil {
+		t.Fatal("the second task of lane a must wait for the first to settle")
 	}
 }

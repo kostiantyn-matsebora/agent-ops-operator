@@ -5,40 +5,21 @@ import (
 	"reflect"
 )
 
-// The base message contracts (design D10/D12): what a command, a query and
-// a query response carry. They are Go types, independent of any port — the
-// existing routes keep their wire shapes. There is no sum-type command
-// response: Send returns the typed result, Post returns an Execution handle
-// (in cqrs-command), so a caller never branches on an outcome field.
+// The base contracts (design D10/D16). A command or query is a typed payload;
+// the call carries the payload only. The processor derives the Meta and
+// propagates the context — the caller and the handler never see either.
 //
-// Handlers are pure business logic: they receive the PAYLOAD only (C or Q),
-// never the Meta and never a context. The processor and middleware own the
-// context and the Meta.
+// Handlers are pure business logic: payload in, result out. No context, no
+// meta, no queue. The type of the payload is the routing key.
 
-// Meta is what every command carries alongside its payload: its kind, a
-// command id the caller can repeat, an ordering key and a correlation id.
-// The processor reads Meta for routing and dedup. The handler never sees it.
+// Meta is the delivery and tracing identity the PROCESSOR derives, never the
+// caller: an ordering key (from the Route extractor), a command id (from the
+// transport's idempotency key, else generated) and a correlation id (from the
+// transport's trace context). The handler never sees it.
 type Meta struct {
-	Kind          Kind
 	CommandID     CommandID
 	Key           Key
 	CorrelationID string
-}
-
-// Command is a typed command: its Meta plus a typed payload. The trigger
-// builds it; the processor strips Meta before calling the handler, which
-// receives only Payload.
-type Command[C any] struct {
-	Meta    Meta
-	Payload C
-}
-
-// Query is a typed query: its kind plus typed parameters. Pagination params
-// live in Params (the handler may need them). The handler receives only
-// Params; the processor reads Kind for routing.
-type Query[Q any] struct {
-	Kind   Kind
-	Params Q
 }
 
 // PageRequest is a limit and an offset. Zero limit means the handler's own
