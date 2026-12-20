@@ -34,6 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
@@ -357,17 +358,19 @@ type resolvedResponse struct {
 }
 
 func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	name := r.PathValue("name")
+	s.pipelineResolvedBinding()(w, r)
+}
+
+// processPipelineResolved resolves a pipeline's capability, profile, runtime,
+// toolsets and MCP servers into the console's resolved view.
+func (s *Server) processPipelineResolved(ctx context.Context, name string) (resolvedResponse, error) {
 	var p agentopsv1alpha1.Pipeline
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &p); err != nil {
-		writeJSON(w, 404, map[string]string{"error": "unknown pipeline " + name})
-		return
+		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "unknown pipeline " + name}
 	}
 	capability, err := dispatch.ResolveCapability(ctx, s.Reader, &p)
 	if err != nil {
-		writeJSON(w, 404, map[string]string{"error": "pipeline " + name + ": capability does not resolve"})
-		return
+		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "pipeline " + name + ": capability does not resolve"}
 	}
 	out := resolvedResponse{
 		Pipeline:     p.Name,
@@ -427,5 +430,6 @@ func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) 
 		}
 		sort.Strings(out.MCPServers)
 	}
-	writeJSON(w, 200, out)
+	return out, nil
 }
+
