@@ -12,13 +12,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
 
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -379,57 +376,11 @@ func (s *Server) handleSignalStateGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSignalStatePut(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("source"))
-	if src == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
-	var in struct {
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	key := state.AdapterStateKey(state.SurfaceSignalSource, src.Name, r.PathValue("key"))
-	if err := putAdapterState(r.Context(), s.AdapterState, key, in.Value); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	s.signalStatePutBinding()(w, r)
 }
 
 func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("name"))
-	if src == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in struct {
-		Ready   bool   `json:"ready"`
-		Reason  string `json:"reason,omitempty"`
-		Message string `json:"message,omitempty"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "AdapterReady"}
-	if !in.Ready {
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = "AdapterError"
-	}
-	if in.Reason != "" {
-		cond.Reason = in.Reason
-	}
-	cond.Message = in.Message
-	patch := client.MergeFrom(src.DeepCopy())
-	apimeta.SetStatusCondition(&src.Status.Conditions, cond)
-	if err := s.Client.Status().Patch(r.Context(), src, patch); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	s.signalStatusBinding()(w, r)
 }
 
 // handleSignalThreads answers GET /signal/threads?channel=&threadId=

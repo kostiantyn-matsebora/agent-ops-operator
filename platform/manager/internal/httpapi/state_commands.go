@@ -37,6 +37,8 @@ func (s *Server) ensureCommands() {
 		}
 		s.Commands = command.NewProcessor(t)
 		s.registerStateCommands()
+		s.registerStatusCommands()
+		s.registerSignalCommands()
 	})
 }
 

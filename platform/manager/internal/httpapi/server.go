@@ -78,8 +78,6 @@ import (
 	"sync"
 	"time"
 
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -1747,34 +1745,5 @@ func putAdapterState(ctx context.Context, coll state.Collection[string], key sta
 }
 
 func (s *Server) handleChannelStatus(w http.ResponseWriter, r *http.Request) {
-	ch := s.stateChannel(r, w, r.PathValue("name"))
-	if ch == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in struct {
-		Ready   bool   `json:"ready"`
-		Reason  string `json:"reason,omitempty"`
-		Message string `json:"message,omitempty"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return
-	}
-	cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "AdapterReady"}
-	if !in.Ready {
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = "AdapterError"
-	}
-	if in.Reason != "" {
-		cond.Reason = in.Reason
-	}
-	cond.Message = in.Message
-	patch := client.MergeFrom(ch.DeepCopy())
-	apimeta.SetStatusCondition(&ch.Status.Conditions, cond)
-	if err := s.Client.Status().Patch(r.Context(), ch, patch); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	s.channelStatusBinding()(w, r)
 }
