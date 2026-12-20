@@ -24,7 +24,7 @@ import (
 // The response is `202 {"invocationId","taskIds"}` plus `queued` (=
 // len(taskIds) — ACCEPTED, not stored, design D-4) and `reason` whenever
 // any signal was filtered. A fully filtered batch still replies 202, with
-// empty taskIds and queued: 0 (design D-3/Open Question 2): acceptAndEnqueue
+// empty taskIds and queued: 0 (design D-3/Open Question 2): acceptCommands
 // runs with zero requests rather than this handler special-casing it.
 func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -69,7 +69,7 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 			Payload:   ingestSignalPayload{Source: source.Name, Signal: sig}.encode(),
 		})
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), reqs...)
+	resp, err := s.acceptCommands(r.Context(), reqs...)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
@@ -81,6 +81,9 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(filteredOut) > 0 {
 		out["reason"] = ReasonFiltered
+	}
+	if len(resp.TaskIDs) > 0 {
+		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
 	}
 	writeJSON(w, 202, out)
 }

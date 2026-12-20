@@ -8,26 +8,9 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
-func TestNewInvocationIDIsUnique(t *testing.T) {
-	seen := map[string]bool{}
-	for i := 0; i < 500; i++ {
-		id := newInvocationID()
-		if id == "" {
-			t.Fatal("an invocationId must never be empty")
-		}
-		if seen[id] {
-			t.Fatalf("invocationId %q repeated", id)
-		}
-		seen[id] = true
-	}
-}
-
-// acceptAndEnqueue stamps ONE invocationId onto every request in a batch
-// (design D-9 step 7/D-7's cascade), and returns a taskId per request, in
-// submission order.
-func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
+func TestAcceptCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 	s, _, _ := busServer(t)
-	resp, err := s.acceptAndEnqueue(context.Background(),
+	resp, err := s.acceptCommands(context.Background(),
 		command.SubmitRequest{Queue: ConvQueue, CommandID: "c1", Key: "root",
 			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "a"}.Encode()},
 		command.SubmitRequest{Queue: ConvQueue, CommandID: "c2", Key: "root",
@@ -55,9 +38,9 @@ func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
 
 // A CommandID missing is a producer bug, not a transient failure — Submit's
 // own ErrInvalidRequest surfaces rather than being swallowed.
-func TestAcceptAndEnqueuePropagatesASubmitFailure(t *testing.T) {
+func TestAcceptCommandsPropagatesASubmitFailure(t *testing.T) {
 	s, _, _ := busServer(t)
-	if _, err := s.acceptAndEnqueue(context.Background(),
+	if _, err := s.acceptCommands(context.Background(),
 		command.SubmitRequest{Queue: ConvQueue, Key: "root", Payload: []byte("{}")}); err == nil {
 		t.Fatal("want an error for a request missing its CommandID")
 	}

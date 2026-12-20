@@ -10,7 +10,7 @@
 // — a command caller is an operator application, not a channel with a
 // thread to prove. Every single-conversation verb is a converted
 // accept-and-process verb exactly like its /channel/* predecessor
-// (accept.go's acceptAndEnqueue): the cheap reads below run inline, and the
+// (accept.go's acceptCommands): the cheap reads below run inline, and the
 // actual effect runs later on the "conv" queue (convtasks.go), unchanged.
 // The read batch is the one exception, synchronous and per-entry outcome,
 // exactly as /channel/read already is.
@@ -141,7 +141,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
+	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
 		CommandID: command.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
@@ -151,7 +151,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandReopen is POST /command/conversations/{name}/reopen, ported
@@ -169,7 +169,7 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
+	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
 		CommandID: command.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
@@ -179,7 +179,7 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandDelete is POST /command/conversations/{name}/delete, ported
@@ -217,12 +217,12 @@ func (s *Server) handleCommandDelete(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), reqs...)
+	resp, err := s.acceptCommands(r.Context(), reqs...)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandResetContext is POST
@@ -238,7 +238,7 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
+	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
 		CommandID: command.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
@@ -248,7 +248,7 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // commandReadEntry is one entry of POST /command/conversations/read — the

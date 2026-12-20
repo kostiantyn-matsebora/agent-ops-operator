@@ -269,7 +269,7 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 			Caller: caller.Name, Reason: in.Reason,
 		}.Encode(),
 	}
-	resp, err := s.acceptAndEnqueue(ctx, rootReq)
+	resp, err := s.acceptCommands(ctx, rootReq)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
@@ -310,7 +310,7 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		writeCoordinateError(w, statusFor(err), err)
 		return
 	}
-	resp, err := s.acceptAndEnqueue(ctx, command.SubmitRequest{
+	resp, err := s.acceptCommands(ctx, command.SubmitRequest{
 		Queue:     ConvQueue,
 		CommandID: command.CommandID("escalate:" + caller.Name),
 		Key:       command.Key(caller.Name),

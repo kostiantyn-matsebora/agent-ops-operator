@@ -338,7 +338,7 @@ func TestAsyncLifecycleSignalCloseDeleteTasksSucceedInOrder(t *testing.T) {
 // comment, a "FAN-OUT of /close, deliberately, and not a manager-side
 // batch verb" — one independent POST /command/conversations/{name}/close
 // per target (channel-output-only's command surface, design D-a), each
-// minting its OWN invocationId at accept.go's acceptAndEnqueue. The ONLY
+// minting its OWN invocationId at accept.go's acceptCommands. The ONLY
 // place this change shares one invocationId across more than one
 // SubmitRequest is a CASCADE (design D-7): one root's own causedBy
 // subtree, never N conversations a person multi-selected. So task 9.3's

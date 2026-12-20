@@ -100,3 +100,40 @@ func TestSendTwiceRunsTwice(t *testing.T) {
 		t.Fatalf("handler ran %d times, want 2 (sync is not deduplicated)", runs)
 	}
 }
+func TestAcceptStampsOneInvocationAcrossABatchInOrder(t *testing.T) {
+	tr := memory.Open()
+	execs, err := command.Accept(context.Background(), tr,
+		command.SubmitRequest{Queue: "conv", Kind: "k", CommandID: "c1", Key: "root", Payload: []byte(`{}`)},
+		command.SubmitRequest{Queue: "conv", Kind: "k", CommandID: "c2", Key: "root", Payload: []byte(`{}`)},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(execs) != 2 || execs[0].ID == execs[1].ID {
+		t.Fatalf("want two distinct executions, got %v", execs)
+	}
+	if execs[0].InvocationID == "" || execs[0].InvocationID != execs[1].InvocationID {
+		t.Fatalf("one invocation tag across the batch: %v", execs)
+	}
+	task, err := tr.GetTask(context.Background(), execs[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.InvocationID != execs[0].InvocationID {
+		t.Fatalf("task invocation %q, want %q", task.InvocationID, execs[0].InvocationID)
+	}
+}
+
+func TestAcceptPartialFailureReturnsAcceptedAndError(t *testing.T) {
+	tr := memory.Open()
+	execs, err := command.Accept(context.Background(), tr,
+		command.SubmitRequest{Queue: "conv", Kind: "k", CommandID: "c1", Key: "root", Payload: []byte(`{}`)},
+		command.SubmitRequest{Queue: "conv", Kind: "k", Key: "root", Payload: []byte(`{}`)}, // missing CommandID
+	)
+	if err == nil {
+		t.Fatal("want an error for the request missing its CommandID")
+	}
+	if len(execs) != 1 {
+		t.Fatalf("the first request was accepted before the failure: %v", execs)
+	}
+}

@@ -68,10 +68,7 @@ package httpapi
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base32"
-	"fmt"
-	"time"
+	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
@@ -93,39 +90,33 @@ type acceptedResponse struct {
 	TaskIDs      []string `json:"taskIds"`
 }
 
-// newInvocationID mints a human-legible, request-scoped batch tag (design
-// D-9 step 7) — never a dedup key itself, so collision only costs a
-// confusing /state/tasks grouping, never a wrong suppression. Time-ordered
-// like generatedSignalName's own id, plus a short random tail so two
-// accepts within the same millisecond still get distinct tags.
-func newInvocationID() string {
-	var buf [4]byte
-	_, _ = rand.Read(buf[:])
-	suffix := base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(buf[:])
-	return fmt.Sprintf("inv-%d-%s", time.Now().UnixMilli(), suffix)
+// acceptCommands is the shared accept adapter: the mechanic (one invocation
+// tag, the ordered submit, partial-failure reporting) is the library's
+// command.Accept; this only adapts the executions to the response shape the
+// handlers embed. There is no per-endpoint accept code.
+func (s *Server) acceptCommands(ctx context.Context, reqs ...command.SubmitRequest) (acceptedResponse, error) {
+	execs, err := command.Accept(ctx, s.Bus, reqs...)
+	return acceptedFrom(execs), err
 }
 
-// acceptAndEnqueue is the one place every accept handler reaches the bus
-// (design D-9 step 7): stamp one invocationId onto every req — a batch's
-// members and the single-task case alike — and submit each in order. Order
-// matters for a cascade (design D-7: "members go before the parent"): reqs
-// must already be sorted that way by the caller, acceptAndEnqueue submits
-// strictly in slice order and never reorders or parallelizes.
-//
-// A Submit failure partway through a batch is NOT rolled back — the bus has
-// no multi-task transaction (design non-goal: "multi-task atomicity") — so a
-// caller gets back the invocationId and whichever taskIds landed before the
-// error, alongside the error itself, and can inspect /state/tasks for what
-// was actually accepted rather than guess.
-func (s *Server) acceptAndEnqueue(ctx context.Context, reqs ...command.SubmitRequest) (acceptedResponse, error) {
-	resp := acceptedResponse{InvocationID: newInvocationID(), TaskIDs: make([]string, 0, len(reqs))}
-	for i := range reqs {
-		reqs[i].InvocationID = resp.InvocationID
-		task, err := s.Bus.Submit(ctx, reqs[i])
-		if err != nil {
-			return resp, fmt.Errorf("enqueue %s (command %s): %w", reqs[i].Queue, reqs[i].CommandID, err)
-		}
-		resp.TaskIDs = append(resp.TaskIDs, task.UID)
+// acceptedFrom adapts the library's executions to the response shape every
+// accept handler embeds. The accept mechanic itself (one invocation tag, the
+// ordered submit, partial-failure reporting) is the library's command.Accept.
+func acceptedFrom(execs []command.Execution) acceptedResponse {
+	resp := acceptedResponse{TaskIDs: make([]string, 0, len(execs))}
+	for _, e := range execs {
+		resp.InvocationID = e.InvocationID
+		resp.TaskIDs = append(resp.TaskIDs, e.ID)
 	}
-	return resp, nil
+	return resp
+}
+
+// writeAccepted answers an accepted async command: 202 with the recorded
+// {ok, invocationId, taskIds} body and a Location link to the first task's
+// status (command-query-processor-library task 5.5).
+func writeAccepted(w http.ResponseWriter, resp acceptedResponse) {
+	if len(resp.TaskIDs) > 0 {
+		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
+	}
+	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }

@@ -493,6 +493,34 @@ forbids type parameters on methods, and the processor is a multi-type
 registry. The processor is the first argument — the receiver in all but
 syntax.
 
+### D17. Streaming queries and the SSE binding
+
+A stream is a QUERY that returns a sequence of events, not one response. The
+five SSE routes (`/activity/stream`, `/state/conversations/stream`,
+`/state/signals/stream`, `/state/tasks/stream`, `/channel/ops/stream`) are
+streaming queries.
+
+`cqrs-query` gains a streaming contract. A streaming handler opens a feed
+(`func(Q) (<-chan E, error)`), and `ExecuteStream` runs it and returns the
+feed.
+
+The handler closes over its event source — the activity buffer, a state
+watch, the ops feed. It is pure in the same sense: params in, feed out.
+
+`cqrs-http` owns the SSE mechanics every stream shares, generalizing the
+manager's `streamSSE`:
+
+- the `text/event-stream` headers and immediate flush
+- resync-on-open-error (reopen from the zero cursor)
+- the keep-alive tick and the pump
+- resync-on-close, so a reader relists rather than freezing on a stale cursor
+
+A `Stream` binding supplies the feed opener and the frame encoder. The
+transport supplies the mechanics.
+
+The leader-proxy fallback stays the component's. A non-leader serves its own
+buffer when the leader is unreachable. The binding does not own that.
+
 ## Risks / Trade-offs
 
 - **[A shared module is the first in the repo]** → D2 and a spike before any move.

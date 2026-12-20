@@ -13,11 +13,13 @@ import (
 )
 
 // Execution is the handle Post returns: the command execution identifier
-// (the task's UID) and its kind. The caller tracks it by reading its status
-// back with the ID. It carries no queue — the queue is the transport's.
+// (the task's UID), its kind, and the invocation tag it was accepted under.
+// The caller tracks it by reading its status back with the ID. It carries no
+// queue — the queue is the transport's.
 type Execution struct {
-	ID   string
-	Kind cqrs.Kind
+	ID           string
+	Kind         cqrs.Kind
+	InvocationID string
 }
 
 // entry is one registered command: its handler (the pure handler wrapped into
@@ -150,37 +152,67 @@ func Post[C any](p *Processor, cmd C) (Execution, error) {
 }
 
 // PostWithContext is the transport-facing Post: the transport propagates its
-// context and may supply an idempotency key. The domain caller uses Post.
+// context and may supply an idempotency key (the dedup command id). The domain
+// caller uses Post.
 func PostWithContext[C any](p *Processor, ctx context.Context, cmd C) (Execution, error) {
-	t := reflect.TypeOf(cmd)
-	e := p.lookup(t)
-	if e == nil {
-		return Execution{}, unknownType(t)
+	execs, err := postBatch(p, ctx, []C{cmd}, newInvocationID())
+	if len(execs) > 0 {
+		return execs[0], err
 	}
-	if p.transport == nil {
-		return Execution{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no async transport configured"}
+	return Execution{}, err
+}
+
+// PostBatch durably submits a batch of commands under ONE invocation tag, in
+// slice order (a cascade's members before its parent). A failure partway is
+// not rolled back — the bus has no multi-task transaction — so the caller gets
+// the executions accepted before the error, alongside the error itself.
+func PostBatch[C any](p *Processor, cmds []C) ([]Execution, error) {
+	return PostBatchWithContext(p, p.baseCtx, cmds)
+}
+
+// PostBatchWithContext is the transport-facing PostBatch.
+func PostBatchWithContext[C any](p *Processor, ctx context.Context, cmds []C) ([]Execution, error) {
+	return postBatch(p, ctx, cmds, newInvocationID())
+}
+
+func postBatch[C any](p *Processor, ctx context.Context, cmds []C, invocationID string) ([]Execution, error) {
+	execs := make([]Execution, 0, len(cmds))
+	for _, cmd := range cmds {
+		t := reflect.TypeOf(cmd)
+		e := p.lookup(t)
+		if e == nil {
+			return execs, unknownType(t)
+		}
+		if p.transport == nil {
+			return execs, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no async transport configured"}
+		}
+		commandID := newCommandID()
+		if key, ok := cqrs.IdempotencyKeyFrom(ctx); ok {
+			commandID = cqrs.CommandID(key)
+		}
+		key := cqrs.Key(commandID) // no ordering by default: a unique key per command
+		p.mu.RLock()
+		if extract, ok := p.routes[t]; ok {
+			key = cqrs.Key(extract(cmd))
+		}
+		p.mu.RUnlock()
+		payload, err := json.Marshal(cmd)
+		if err != nil {
+			return execs, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: err.Error()}
+		}
+		task, err := p.transport.Submit(ctx, SubmitRequest{
+			Kind:         e.typeName,
+			CommandID:    commandID,
+			Key:          key,
+			Payload:      payload,
+			InvocationID: invocationID,
+		})
+		if err != nil {
+			return execs, err
+		}
+		execs = append(execs, Execution{ID: task.UID, Kind: e.typeName, InvocationID: invocationID})
 	}
-	commandID := newCommandID()
-	key := cqrs.Key(commandID) // no ordering by default: a unique key per command
-	p.mu.RLock()
-	if extract, ok := p.routes[t]; ok {
-		key = cqrs.Key(extract(cmd))
-	}
-	p.mu.RUnlock()
-	payload, err := json.Marshal(cmd)
-	if err != nil {
-		return Execution{}, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: err.Error()}
-	}
-	task, err := p.transport.Submit(ctx, SubmitRequest{
-		Kind:      e.typeName,
-		CommandID: commandID,
-		Key:       key,
-		Payload:   payload,
-	})
-	if err != nil {
-		return Execution{}, err
-	}
-	return Execution{ID: task.UID, Kind: e.typeName}, nil
+	return execs, nil
 }
 
 // Dispatch is the consumer-side handler: it runs the registered handler for a
@@ -207,8 +239,35 @@ func (p *Processor) Dispatch(ctx context.Context, task Task) error {
 	return err
 }
 
+// Accept durably submits a batch of pre-built requests under ONE invocation
+// tag, in slice order (a cascade's members before its parent). It is the
+// generic accept mechanic: the caller derives each request's queue, kind,
+// command id and ordering key (domain logic), Accept stamps the shared
+// invocation tag and submits. A failure partway is not rolled back — the bus
+// has no multi-task transaction — so the caller gets the executions accepted
+// before the error, alongside the error itself.
+func Accept(ctx context.Context, t Transport, reqs ...SubmitRequest) ([]Execution, error) {
+	invocationID := newInvocationID()
+	execs := make([]Execution, 0, len(reqs))
+	for _, req := range reqs {
+		req.InvocationID = invocationID
+		task, err := t.Submit(ctx, req)
+		if err != nil {
+			return execs, err
+		}
+		execs = append(execs, Execution{ID: task.UID, Kind: req.Kind, InvocationID: invocationID})
+	}
+	return execs, nil
+}
+
 func newCommandID() cqrs.CommandID {
 	var b [12]byte
 	_, _ = rand.Read(b[:])
 	return cqrs.CommandID(hex.EncodeToString(b[:]))
+}
+
+func newInvocationID() string {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return "inv-" + hex.EncodeToString(b[:])
 }

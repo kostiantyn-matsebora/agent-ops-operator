@@ -37,7 +37,7 @@ func sigServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	// into both the OpQueue and the Server's own accept step (busutil_test.go's
 	// busServer, the "conv" queue's own fixture, follows the same rule) — the
 	// in.signal queue handleSignalInbound now enqueues onto (async-signal-ingest)
-	// needs the SAME value on s.Bus or acceptAndEnqueue has nothing to submit to.
+	// needs the SAME value on s.Bus or acceptCommands has nothing to submit to.
 	bus := memory.Open()
 	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Activity: acts, Bus: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Ops: q, Activity: acts}

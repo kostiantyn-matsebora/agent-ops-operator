@@ -27,6 +27,22 @@ func InvocationFrom(ctx context.Context) (Invocation, bool) {
 	return inv, ok
 }
 
+type idempotencyKey struct{}
+
+// WithIdempotencyKey stashes the transport's idempotency key — the dedup
+// command id a caller repeats. The processor uses it as the CommandID when
+// present, else generates one (design D16: the command id comes from the
+// transport).
+func WithIdempotencyKey(ctx context.Context, key string) context.Context {
+	return context.WithValue(ctx, idempotencyKey{}, key)
+}
+
+// IdempotencyKeyFrom reads the transport's idempotency key, if any.
+func IdempotencyKeyFrom(ctx context.Context) (string, bool) {
+	key, ok := ctx.Value(idempotencyKey{}).(string)
+	return key, ok && key != ""
+}
+
 // DefaultMiddleware is the chain a processor installs when the caller supplies
 // none: recovery so one bad handler never takes down the process, and logging
 // of every command and query. Supplying a chain replaces this default — omit

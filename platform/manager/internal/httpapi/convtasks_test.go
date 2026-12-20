@@ -131,7 +131,7 @@ func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 
 func TestTaskReopenFailsPreconditionWhenNotClosed(t *testing.T) {
 	s, _, bus := busServer(t, convTestBoundConv("conv-1", "c1", "t1")) // not Closed
-	resp, err := s.acceptAndEnqueue(context.Background(), command.SubmitRequest{
+	resp, err := s.acceptCommands(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "reopen:conv-1", Key: "conv-1",
 		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "conv-1"}.Encode(),
 	})

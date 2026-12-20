@@ -267,7 +267,7 @@ var pendingSignalRouteBefore map[string]bool
 
 // drainConvTasks is the "conv" queue's own analogue of postSignal's own
 // consumeNewSignals: an accept handler only ENQUEUES a task
-// (acceptAndEnqueue, internal/httpapi/accept.go) — the work itself runs on
+// (acceptCommands, internal/httpapi/accept.go) — the work itself runs on
 // whichever replica's consumer.Pool next claims it (HandleConvTask), and no
 // manager process runs in these tests to do that claiming. drainConvTasks
 // stands in for that pool, running every task currently pending or scheduled
@@ -397,7 +397,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}
 }
 
-// acceptedTaskIDs decodes an accept handler's response body (acceptAndEnqueue's
+// acceptedTaskIDs decodes an accept handler's response body (acceptCommands's
 // own {"invocationId","taskIds",...} shape, async-command-bus design D-9) and
 // returns its taskIds — the handle a test needs to read one task's own
 // outcome back (command.Transport.GetTask) once drainConvTasks has run it.
