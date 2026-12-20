@@ -2,7 +2,7 @@
 
 Enables the Pi runtime to use Strata as a model provider, supporting remote endpoints, reasoning levels, session management, and priority scheduling through configurable Helm chart values.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Strata provider is disabled by default
 

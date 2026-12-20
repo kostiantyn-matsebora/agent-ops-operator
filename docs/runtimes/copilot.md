@@ -193,17 +193,17 @@ skills or custom agents in the first place, so a Coordinator entry marked
 | **The session store is the SDK's** | A SQLite database and an event log per session, snapshotted by context sync. The runtime interprets none of it. |
 | **A shell is a shell** | Same as the other runtimes. Bind `agentops-shell` where a shell is wanted, and scope it where a scope is enough. |
 
-## Choosing between the three
+## Choosing between the runtimes
 
-| | Claude Code | Ollama | GitHub Copilot |
-|---|---|---|---|
-| **Runs on** | Anthropic's API | a model you host | GitHub's API |
-| **Data leaves the cluster** | yes | no | yes |
-| **Agent quality** | the vendor's | the model's — an operator choice | the vendor's |
-| **Tools** | claude-code's, plus MCP | the same six, natively, plus MCP | Copilot's, translated, plus MCP |
-| **A scoped shell** | enforced by the CLI | grants nothing | enforced per call |
-| **Context** | claude-code's transcripts | the runtime's own | Copilot's context store |
-| **Cost per run** | tokens | your hardware | credits |
+| | pi | Claude Code | Ollama | GitHub Copilot |
+|---|---|---|---|---|
+| **Runs on** | whichever provider you configure | Anthropic's API | a model you host | GitHub's API |
+| **Data leaves the cluster** | depends on the provider | yes | no | yes |
+| **Agent quality** | the chosen provider's | the vendor's | the model's — an operator choice | the vendor's |
+| **Tools** | pi's own, translated, plus MCP | claude-code's, plus MCP | the same six, natively, plus MCP | Copilot's, translated, plus MCP |
+| **A scoped shell** | grants nothing | enforced by the CLI | grants nothing | enforced per call |
+| **Context** | pi's own session store | claude-code's transcripts | the runtime's own | Copilot's context store |
+| **Cost per run** | whatever the provider charges | tokens | your hardware | credits |
 
 **Any of them, on one install.** Each Pipeline's `runtimeRef` is the whole
 decision.

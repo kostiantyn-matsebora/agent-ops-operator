@@ -25,10 +25,9 @@ It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_u
 **With this bundle, agent-ops runs a route on pi.** Each conversation gets a
 `runtime-pi` pod, and the manager hands it work.
 
-The pod drives the [`@earendil-works/pi-coding-agent`](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)
-SDK, in process. Pi runs the loop and the tools, against whichever model
-provider you configured — unlike every other runtime here, pi is not tied to
-one vendor's account.
+The pod drives the [pi](https://github.com/earendil-works/pi) SDK, in process.
+Pi runs the loop and the tools, against whichever model provider you configured
+— unlike every other runtime here, pi is not tied to one vendor's account.
 
 **Pi is the default runtime.** A route that names no `runtimeRef` runs on it, and
 a route names `runtimeRef: claude` to run on the other one.
@@ -143,6 +142,8 @@ reaches a member's run as the work unit's `turnLimit`.
 
 ## Alibaba Cloud (Qwen)
 
+![]({{ '/assets/img/logos/alibaba-light.svg' | relative_url }})
+
 **Off by default.** Enabling `pi.alibabaCloud` loads the published
 [`pi-alibaba-models`](https://github.com/Fornace/pi-alibaba-models) extension — the
 same one a pi session uses for Alibaba — and runs the agent on Qwen models.
@@ -192,6 +193,8 @@ and infers each model's capabilities. The chart's limits ride the SDK's
 compat. A model absent from the catalog fails resolution, naming it.
 
 ## Strata
+
+![]({{ '/assets/img/logos/strata-light.svg' | relative_url }})
 
 **Off by default.** Enabling `pi.strata` loads the published
 [`pi-strata`](https://github.com/UltimateBoomer/pi-strata) extension and runs
@@ -332,15 +335,15 @@ this design, since the credential is env, never OAuth.
 
 ## Choosing between the runtimes
 
-| | Claude Code | Ollama | GitHub Copilot | pi |
+| | pi | Claude Code | Ollama | GitHub Copilot |
 |---|---|---|---|---|
-| **Runs on** | Anthropic's API | a model you host | GitHub's API | whichever provider you configure |
-| **Data leaves the cluster** | yes | no | yes | depends on the provider |
-| **Agent quality** | the vendor's | the model's — an operator choice | the vendor's | the chosen provider's |
-| **Tools** | claude-code's, plus MCP | the same six, natively, plus MCP | Copilot's, translated, plus MCP | pi's own, translated, plus MCP |
-| **A scoped shell** | enforced by the CLI | grants nothing | enforced per call | grants nothing |
-| **Context** | claude-code's transcripts | the runtime's own | Copilot's context store | pi's own session store |
-| **Cost per run** | tokens | your hardware | credits | whatever the provider charges |
+| **Runs on** | whichever provider you configure | Anthropic's API | a model you host | GitHub's API |
+| **Data leaves the cluster** | depends on the provider | yes | no | yes |
+| **Agent quality** | the chosen provider's | the vendor's | the model's — an operator choice | the vendor's |
+| **Tools** | pi's own, translated, plus MCP | claude-code's, plus MCP | the same six, natively, plus MCP | Copilot's, translated, plus MCP |
+| **A scoped shell** | grants nothing | enforced by the CLI | grants nothing | enforced per call |
+| **Context** | pi's own session store | claude-code's transcripts | the runtime's own | Copilot's context store |
+| **Cost per run** | whatever the provider charges | tokens | your hardware | credits |
 
 **Any of them, on one install.** Each Pipeline's `runtimeRef` is the whole
 decision. Pi is the one to reach for when the provider itself — not just the
