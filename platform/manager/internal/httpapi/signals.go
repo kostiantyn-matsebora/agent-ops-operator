@@ -23,7 +23,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // NormalizedSignal is one signal in the contract's normalized shape.
@@ -363,16 +362,7 @@ func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name strin
 // Stores.AdapterState (design D-4) keyed by SurfaceSignalSource rather than a
 // raw annotation patch.
 func (s *Server) handleSignalStateGet(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("source"))
-	if src == nil {
-		return
-	}
-	v, err := getAdapterState(r.Context(), s.AdapterState, state.AdapterStateKey(state.SurfaceSignalSource, src.Name, r.PathValue("key")))
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]string{"value": v})
+	s.signalStateGetBinding()(w, r)
 }
 
 func (s *Server) handleSignalStatePut(w http.ResponseWriter, r *http.Request) {

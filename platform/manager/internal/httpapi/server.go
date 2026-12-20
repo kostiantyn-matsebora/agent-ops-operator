@@ -86,6 +86,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
@@ -152,6 +153,10 @@ type Server struct {
 	// wire it. Sync commands run with no transport; async ones bind Bus.
 	Commands     *command.Processor
 	commandsOnce sync.Once
+
+	// Queries is the query processor the converted read routes run through.
+	// Built lazily alongside Commands (ensureCommands).
+	Queries *query.Processor
 
 	// ControlPlaneToken guards /control-plane/* (internal/control-plane). A
 	// single flat shared secret, its OWN env var (CONTROL_PLANE_TOKEN) —
@@ -1697,16 +1702,7 @@ func (s *Server) stateChannel(r *http.Request, w http.ResponseWriter, name strin
 // agentops.dev/adapter-state-<key> annotation on this same Channel (task
 // 3.3), so this is a call-site change, not a wire change.
 func (s *Server) handleStateGet(w http.ResponseWriter, r *http.Request) {
-	ch := s.stateChannel(r, w, r.PathValue("channel"))
-	if ch == nil {
-		return
-	}
-	v, err := getAdapterState(r.Context(), s.AdapterState, state.AdapterStateKey(state.SurfaceChannel, ch.Name, r.PathValue("key")))
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]string{"value": v})
+	s.stateGetBinding()(w, r)
 }
 
 func (s *Server) handleStatePut(w http.ResponseWriter, r *http.Request) {
