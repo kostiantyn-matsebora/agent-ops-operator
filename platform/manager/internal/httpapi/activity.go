@@ -165,49 +165,5 @@ type reportedEvent struct {
 // Reporting is OPTIONAL. An adapter that reports nothing still appears on the
 // graph through manager-side events; it simply never confirms delivery.
 func (s *Server) handleActivityReport(w http.ResponseWriter, r *http.Request) {
-	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
-		return
-	}
-	// Same reasoning as the two read endpoints above, for the write side: a
-	// report landing on a non-leader's own buffer would never reach a reader
-	// proxied (or pinned) to the leader. leaderProxyMiddleware already tried
-	// forwarding this to the leader; recording it HERE when that fails is
-	// still strictly better than dropping the report.
-	scope, _ := r.Context().Value(adapterScopeKey{}).(string)
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in reportedEvent
-	if err := json.Unmarshal(body, &in); err != nil || in.Kind == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"kind",...}`})
-		return
-	}
-	// An adapter may only speak for itself. The master token (empty scope) has
-	// no adapter identity to attribute to, so it must name one.
-	switch {
-	case scope == "" && in.Adapter == "":
-		writeJSON(w, 400, map[string]string{"error": "the master token must name the reporting adapter"})
-		return
-	case scope != "" && in.Adapter != "" && in.Adapter != scope:
-		writeJSON(w, 403, map[string]string{"error": "an adapter may only report events attributed to itself"})
-		return
-	}
-	reporter := scope
-	if reporter == "" {
-		reporter = in.Adapter
-	}
-	// from/to default to the reporting adapter's own hop into the manager, so a
-	// minimal report is still renderable as motion along a real edge.
-	from, to := in.From, in.To
-	if from == nil {
-		from = activity.Node(activity.NodeChannelAdapter, reporter)
-	}
-	if to == nil {
-		to = activity.Node(activity.NodeManager, activity.NodeManager)
-	}
-	s.Activity.Emit(activity.Event{
-		Kind: in.Kind, From: from, To: to, Status: in.Status,
-		Conversation: in.Conversation, OpID: in.OpID,
-		LatencyMs: in.LatencyMs, Detail: in.Detail, Adapter: reporter,
-	})
-	writeJSON(w, 202, map[string]bool{"ok": true})
+	s.activityReportBinding()(w, r)
 }

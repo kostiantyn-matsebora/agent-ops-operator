@@ -70,6 +70,12 @@ func writeError(w http.ResponseWriter, err error) {
 }
 
 func writeDecodeError(w http.ResponseWriter, err error) {
+	// A decode step may return a typed refusal (a scoped channel, a disabled
+	// feature); honour its code. A plain parse error is a 400.
+	if _, ok := err.(*cqrs.Error); ok {
+		writeError(w, err)
+		return
+	}
 	WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 }
 

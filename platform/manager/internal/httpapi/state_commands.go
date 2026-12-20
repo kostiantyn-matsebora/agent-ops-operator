@@ -39,6 +39,7 @@ func (s *Server) ensureCommands() {
 		s.registerStateCommands()
 		s.registerStatusCommands()
 		s.registerSignalCommands()
+		s.registerActivityCommands()
 	})
 }
 
