@@ -48,6 +48,7 @@ func (s *Server) ensureCommands() {
 		s.registerStateQueries()
 		s.registerListQueries()
 		s.registerTaskQueries()
+		s.registerChannelQueries()
 	})
 }
 

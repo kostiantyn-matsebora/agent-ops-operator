@@ -1636,44 +1636,7 @@ func phaseOrOpen(conv *state.ConversationRecord) string {
 }
 
 func (s *Server) handleChannelList(w http.ResponseWriter, r *http.Request) {
-	channelType, ok := adapterParam(w, r)
-	if !ok {
-		return
-	}
-	if !scopeAllows(r, channelType) {
-		forbidScope(w)
-		return
-	}
-	var list agentopsv1alpha1.ChannelList
-	if err := s.Client.List(r.Context(), &list, client.InNamespace(s.Namespaces.Control)); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	type chanOut struct {
-		Name   string          `json:"name"`
-		Config json.RawMessage `json:"config,omitempty"`
-		// CredentialEnvPrefix locates this channel's projected credentials in
-		// the adapter's own environment: Secret key K is env <prefix>K. Derived
-		// from projection metadata (the secret NAME on the Channel), never from
-		// Secret values.
-		CredentialEnvPrefix string `json:"credentialEnvPrefix,omitempty"`
-	}
-	out := []chanOut{}
-	for i := range list.Items {
-		ch := &list.Items[i]
-		if ch.Spec.Adapter != channelType {
-			continue
-		}
-		c := chanOut{Name: ch.Name}
-		if ch.Spec.Config != nil {
-			c.Config = ch.Spec.Config.Raw
-		}
-		if ch.Spec.CredentialsSecretRef != nil {
-			c.CredentialEnvPrefix = controller.CredentialEnvPrefix(ch.Name)
-		}
-		out = append(out, c)
-	}
-	writeJSON(w, 200, out)
+	s.channelListBinding()(w, r)
 }
 
 func (s *Server) stateChannel(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.Channel {

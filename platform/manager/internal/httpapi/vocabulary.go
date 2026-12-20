@@ -47,11 +47,5 @@ func (s *Server) vocabularyRevision(ctx context.Context) string {
 // knowledge and stays with the adapter, exactly as escaping, length limits and
 // thread naming already do.
 func (s *Server) handleVocabulary(w http.ResponseWriter, r *http.Request) {
-	if s.Router == nil {
-		writeJSON(w, 503, map[string]string{"error": "no chat router configured"})
-		return
-	}
-	v := s.Router.Vocabulary(r.Context())
-	w.Header().Set(VocabularyRevisionHeader, v.Revision)
-	writeJSON(w, 200, v)
+	s.vocabularyBinding()(w, r)
 }

@@ -21,7 +21,6 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 )
 
@@ -304,42 +303,7 @@ func validateSignals(sigs []NormalizedSignal) string {
 }
 
 func (s *Server) handleSignalSources(w http.ResponseWriter, r *http.Request) {
-	sourceType, ok := adapterParam(w, r)
-	if !ok {
-		return
-	}
-	if !scopeAllows(r, sourceType) {
-		forbidScope(w)
-		return
-	}
-	var list agentopsv1alpha1.SignalSourceList
-	if err := s.Client.List(r.Context(), &list, client.InNamespace(s.Namespaces.Control)); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	type srcOut struct {
-		Name   string          `json:"name"`
-		Config json.RawMessage `json:"config,omitempty"`
-		// CredentialEnvPrefix locates this source's projected credentials in
-		// the adapter's own environment: Secret key K is env <prefix>K.
-		CredentialEnvPrefix string `json:"credentialEnvPrefix,omitempty"`
-	}
-	out := []srcOut{}
-	for i := range list.Items {
-		src := &list.Items[i]
-		if src.Spec.Adapter != sourceType {
-			continue
-		}
-		o := srcOut{Name: src.Name}
-		if src.Spec.Config != nil {
-			o.Config = src.Spec.Config.Raw
-		}
-		if src.Spec.CredentialsSecretRef != nil {
-			o.CredentialEnvPrefix = controller.CredentialEnvPrefix(src.Name)
-		}
-		out = append(out, o)
-	}
-	writeJSON(w, 200, out)
+	s.signalSourcesBinding()(w, r)
 }
 
 // signalSource resolves a SignalSource by name, enforcing the token scope.
@@ -384,34 +348,7 @@ func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
 // apart from the other, so no probe can distinguish "no such thread" from
 // "a thread this channel sees but isn't bound to".
 func (s *Server) handleSignalThreads(w http.ResponseWriter, r *http.Request) {
-	channelName := strings.TrimSpace(r.URL.Query().Get("channel"))
-	threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
-	if channelName == "" || threadID == "" {
-		writeJSON(w, 400, map[string]string{"error": "channel and threadId query parameters are both required"})
-		return
-	}
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: channelName}, &ch); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
-		return
-	}
-	conv, err := s.Router.ConversationByThread(r.Context(), &ch, threadID)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	if conv == nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
-		return
-	}
-	if conv.CorrelationID == "" {
-		writeJSON(w, 409, map[string]string{"error": "conversation predates correlation ids"})
-		return
-	}
-	writeJSON(w, 200, map[string]string{
-		"conversationId": conv.ID,
-		"correlationId":  conv.CorrelationID,
-	})
+	s.signalThreadsBinding()(w, r)
 }
 
 // boundedLabels copies a signal's labels for durable storage, capped.
