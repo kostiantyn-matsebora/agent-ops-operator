@@ -24,7 +24,9 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
@@ -226,7 +228,7 @@ func main() {
 	// (design D-13, task 4.4), is a deployment mistake that must stop the
 	// process now, independent of STATE_BACKEND above — an install may run
 	// the kube state store with the nats command bus, or the reverse.
-	commandTransportBackend, err := commandTransportBackendFromEnv()
+	commandTransportBackend, err := commandnats.BackendFromEnv(managerReplicas())
 	if err != nil {
 		setupLog.Error(err, "command bus backend")
 		os.Exit(1)
@@ -279,7 +281,7 @@ func main() {
 	// task 5's wiring. The "in.signal" queue carries no producer or
 	// consumer yet: no accept handler in this change enqueues onto it — see
 	// this change's hand-back report for why.
-	bus, err := newCommandTransport(mgr, namespaces.Control, commandTransportBackend)
+	bus, err := newCommandTransport(mgr, namespaces.Control)
 	if err != nil {
 		setupLog.Error(err, "command bus", "backend", commandTransportBackend)
 		os.Exit(1)
@@ -302,7 +304,7 @@ func main() {
 	// already shares.
 	ops := &chat.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs, Registry: registry, Activity: acts,
-		Bus: bus, Concurrency: commandTransportConsumerConcurrency(), ReceiptAdapters: channelReceiptAdapters(),
+		Bus: bus, Concurrency: consumer.ConcurrencyFromEnv(), ReceiptAdapters: command.ReceiptAdaptersFromEnv(),
 	}
 	// One queue per Channel resource (design D-10): an adapter's poll drains the
 	// queue of every Channel naming it. The informer cache answers which, so a
@@ -689,7 +691,7 @@ func main() {
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
 		Transport: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
-		Concurrency: commandTransportConsumerConcurrency(), HandlerTimeout: commandTransportHandlerTimeout(),
+		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	if err != nil {
 		setupLog.Error(err, "conv task consumer")
@@ -703,7 +705,7 @@ func main() {
 	// handleSignalInbound's own publish/answerCommands split moved into.
 	signalPool, err := consumer.New(consumer.Config{
 		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
-		Concurrency: commandTransportConsumerConcurrency(), HandlerTimeout: commandTransportHandlerTimeout(),
+		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	exitOnSetupError("in.signal task consumer", err)
 	exitOnSetupError("in.signal task consumer", mgr.Add(manager.RunnableFunc(signalPool.Run)))

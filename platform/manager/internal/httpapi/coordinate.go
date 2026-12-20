@@ -392,53 +392,7 @@ type readReq struct {
 // and a channel-reader listing the projection of every conversation with a
 // thread on its channel.
 func (s *Server) handleCoordinateRead(w http.ResponseWriter, r *http.Request) {
-	var in readReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target"} or {"channel"}`})
-		return
-	}
-	ctx := r.Context()
-	token := bearerToken(r)
-	if in.Channel != "" {
-		ch, err := s.callerChannel(ctx, in.Channel, token)
-		if err != nil {
-			writeCoordinateError(w, statusFor(err), err)
-			return
-		}
-		s.readChannelProjection(w, r, ch)
-		return
-	}
-	caller, err := s.callerConversation(ctx, in.Conversation, token)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	target := in.Target
-	if target == "" {
-		target = caller.Name
-	}
-	if target == caller.Name {
-		writeJSON(w, 200, projectConversation(caller))
-		return
-	}
-	t, _, err := s.Conversations.Get(ctx, state.Key(target))
-	if err != nil || !t.Live() {
-		// A deletion-marked target is not a live match (design
-		// conversation-identity, Decision 5) — read of it answers exactly as
-		// a name naming nothing would.
-		writeCoordinateError(w, 404, chat.ErrOutOfSubtree)
-		return
-	}
-	inScope, err := s.descendsFrom(ctx, &t, caller.ID)
-	if err != nil {
-		writeCoordinateError(w, 500, err)
-		return
-	}
-	if !inScope {
-		writeCoordinateError(w, 403, chat.ErrOutOfSubtree)
-		return
-	}
-	writeJSON(w, 200, projectConversation(&t))
+	s.coordinateReadBinding()(w, r)
 }
 
 // descendsFrom walks UP from a target conversation's `causedBy` chain,
@@ -483,27 +437,7 @@ type agentEntryView struct {
 }
 
 func (s *Server) handleCoordinateAgents(w http.ResponseWriter, r *http.Request) {
-	var in agentsReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerConversation(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	entries, err := s.Router.CoordinatorAgents(ctx, caller)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	out := make([]agentEntryView, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, agentEntryView{Name: e.Name, Description: e.Description})
-	}
-	writeJSON(w, 200, map[string]any{"agents": out})
+	s.coordinateAgentsBinding()(w, r)
 }
 
 // treeNode is `get_tree`'s answer: the same bounded projection `read` gives
@@ -544,41 +478,7 @@ type treeReq struct {
 // the caller or one of its own descendants — never an ancestor or a sibling
 // branch, the same bound handleCoordinateRead enforces for a single read.
 func (s *Server) handleCoordinateTree(w http.ResponseWriter, r *http.Request) {
-	var in treeReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerConversation(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	target := caller
-	if in.Target != "" && in.Target != caller.Name {
-		t, _, err := s.Conversations.Get(ctx, state.Key(in.Target))
-		if err != nil {
-			writeCoordinateError(w, 404, chat.ErrOutOfSubtree)
-			return
-		}
-		inScope, err := s.descendsFrom(ctx, &t, caller.ID)
-		if err != nil {
-			writeCoordinateError(w, 500, err)
-			return
-		}
-		if !inScope {
-			writeCoordinateError(w, 403, chat.ErrOutOfSubtree)
-			return
-		}
-		target = &t
-	}
-	descendants, err := s.Router.Descendants(ctx, target.ID)
-	if err != nil {
-		writeCoordinateError(w, 500, err)
-		return
-	}
-	writeJSON(w, 200, buildTree(target, descendants))
+	s.coordinateTreeBinding()(w, r)
 }
 
 type openRootsReq struct {
@@ -601,30 +501,7 @@ type openRootView struct {
 // caller that resolves to a Coordinator — a plain member (the reaper) as
 // much as a root — never by a caller that resolves to none.
 func (s *Server) handleCoordinateOpenRoots(w http.ResponseWriter, r *http.Request) {
-	var in openRootsReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerActingForCoordinator(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	roots, err := s.Router.ListOpenRoots(ctx, caller)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	out := make([]openRootView, 0, len(roots))
-	for _, root := range roots {
-		out = append(out, openRootView{
-			Name: root.Name, Title: root.Title, Brief: root.Brief,
-			Phase: root.Phase, Members: root.Members,
-		})
-	}
-	writeJSON(w, 200, map[string]any{"roots": out})
+	s.coordinateOpenRootsBinding()(w, r)
 }
 
 func (s *Server) readChannelProjection(w http.ResponseWriter, r *http.Request, ch *agentopsv1alpha1.Channel) {

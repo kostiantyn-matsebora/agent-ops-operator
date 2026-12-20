@@ -53,7 +53,7 @@ func TestComponentsDiscoveryExcludesTheLibraryTree(t *testing.T) {
 		t.Skip("jq not installed (components.sh needs it) — CI has it")
 	}
 	root := repoRoot()
-	libModules := []string{"lib/cqrs", "lib/cqrs-command", "lib/cqrs-query", "lib/cqrs-http", "lib/cqrs-command-nats"}
+	libModules := []string{"lib/cqrs", "lib/cqrs-command", "lib/cqrs-query", "lib/cqrs-http", "lib/cqrs-command-nats", "lib/cqrs-test", "lib/cqrs-ctrlruntime"}
 	for _, dir := range libModules {
 		if _, err := os.Stat(filepath.Join(root, dir, "go.mod")); err != nil {
 			t.Fatalf("%s/go.mod must exist for this test to mean anything: %v", dir, err)

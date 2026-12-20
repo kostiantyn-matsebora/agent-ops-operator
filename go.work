@@ -7,5 +7,6 @@ use (
 	./lib/cqrs-http
 	./lib/cqrs-test
 	./lib/cqrs-command-nats
+	./lib/cqrs-ctrlruntime
 	./platform/manager
 )

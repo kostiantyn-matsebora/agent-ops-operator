@@ -50,6 +50,7 @@ func (s *Server) ensureCommands() {
 		s.registerTaskQueries()
 		s.registerChannelQueries()
 		s.registerPipelineQueries()
+		s.registerCoordinateQueries()
 	})
 }
 

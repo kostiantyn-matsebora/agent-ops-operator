@@ -47,6 +47,8 @@ package nats
 import (
 	"context"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,10 +56,37 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-// Config is everything Connect needs. Reading it from the environment
-// (COMMANDBUS_NATS_URL and friends, design D-1) is the chart-wiring
-// change's job (task 8), not this one — this package takes a Config value
-// and never reaches into os.Getenv itself.
+// The standard environment variables for the NATS transport, identical in
+// every application that uses it. They are the transport's OWN variables,
+// never the state store's NATS_* — one install's two backends must not
+// silently share a connection.
+const (
+	EnvURL      = "COMMANDBUS_NATS_URL"
+	EnvUser     = "COMMANDBUS_NATS_USER"
+	EnvPassword = "COMMANDBUS_NATS_PASSWORD"
+	EnvReplicas = "COMMANDBUS_NATS_REPLICAS"
+)
+
+// ConfigFromEnv reads the standard NATS transport configuration from the
+// environment. Replicas falls back to zero (the server decides) when unset or
+// unparseable.
+func ConfigFromEnv() Config {
+	replicas, _ := strconv.Atoi(strings.TrimSpace(os.Getenv(EnvReplicas)))
+	if replicas < 0 {
+		replicas = 0
+	}
+	return Config{
+		URL:      strings.TrimSpace(os.Getenv(EnvURL)),
+		User:     os.Getenv(EnvUser),
+		Password: os.Getenv(EnvPassword),
+		Replicas: replicas,
+	}
+}
+
+// Config is everything Connect needs. An application either builds a Config
+// value directly or reads the standard environment convention with
+// ConfigFromEnv — the same variables in every application using this
+// transport.
 type Config struct {
 	// URL is the client connection string, one or more comma-separated
 	// server URLs.
