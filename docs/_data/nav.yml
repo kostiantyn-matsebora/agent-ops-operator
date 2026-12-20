@@ -54,6 +54,15 @@ groups:
         icon: /assets/img/logos/telegram.svg
   - title: Runtimes
     entries:
+      - title: pi
+        url: /runtimes/pi/
+        icon: /assets/img/logos/pi.svg
+      - title: pi Alibaba Cloud
+        url: /runtimes/pi/#alibaba-cloud-qwen
+        icon: /assets/img/logos/alibaba-light.svg
+      - title: pi Strata
+        url: /runtimes/pi/#strata
+        icon: /assets/img/logos/strata-light.svg
       - title: Claude
         url: /runtimes/claude/
         icon: /assets/img/logos/claude.svg
@@ -66,8 +75,6 @@ groups:
       - title: GitHub Copilot
         url: /runtimes/copilot/
         icon: /assets/img/logos/github-light.svg
-      - title: pi
-        url: /runtimes/pi/
   - title: Guides
     entries:
       - title: "Put an agent to work"

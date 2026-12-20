@@ -118,9 +118,9 @@ mistake costs, and the earliest one is not the smallest.
    — the same, for the surface people type on.
 7. **[Run agents on your own backend]({{ '/guides/agent-runtime/' | relative_url }})**
    — another vendor, your own harness. Three are already shipped:
-   [Ollama]({{ '/runtimes/ollama/' | relative_url }}),
-   [GitHub Copilot]({{ '/runtimes/copilot/' | relative_url }}) and
-   [pi]({{ '/runtimes/pi/' | relative_url }}).
+   [pi]({{ '/runtimes/pi/' | relative_url }}),
+   [Ollama]({{ '/runtimes/ollama/' | relative_url }}) and
+   [GitHub Copilot]({{ '/runtimes/copilot/' | relative_url }}).
 8. **[Compose agents]({{ '/guides/coordinate-agents/' | relative_url }})** —
    once one agent isn't enough. A `Coordinator` delegates to several, by
    purpose rather than by trigger.

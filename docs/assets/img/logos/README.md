@@ -15,13 +15,17 @@ integration agent-ops speaks to — and never to suggest endorsement.
 | `claude.svg` | Claude | `claude.ai/favicon.svg` | Anthropic mark, used referentially |
 | `ollama-{light,dark}.svg` | Ollama | `raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/ollama.svg` | Simple Icons, CC0 — Ollama publishes no SVG mark of its own. Uncoloured like the octicon, so the fill is ours and it ships as a pair |
 | `github-{light,dark}.svg` | GitHub | `raw.githubusercontent.com/primer/octicons/main/icons/mark-github-16.svg` | MIT (primer/octicons) |
+| `pi.svg` | pi | `pi.dev/logo-auto.svg` | pi project mark, used referentially |
+| `alibaba-{light,dark}.svg` | Alibaba Cloud | `raw.githubusercontent.com/simple-icons/simple-icons/develop/icons/alibabacloud.svg` | Simple Icons, CC0. Uncoloured like the Ollama mark, so the fill is ours and it ships as a pair |
+| `strata-{light,dark}.svg` | Strata | `raw.githubusercontent.com/UltimateBoomer/Strata/main/apps/host/public/brand/strata-mark-{light,dark}.svg` | MIT (UltimateBoomer/Strata). The project's own themed brand marks, committed unaltered |
 
-**The GitHub pair is the one entry that is NOT a chip-set mark.** It and the
-Ollama pair are the two that ship in two colours.
+**The GitHub pair is the one entry that is NOT a chip-set mark.** It,
+Ollama, Alibaba Cloud and Strata ship in two colours.
 
-The reason is the same for both: an uncoloured icon takes the fill its
-ground needs, and `themed.js` picks the file. Both differences follow
-from what it is:
+An uncoloured icon takes the fill its ground needs, and `themed.js` picks
+the file. GitHub, Ollama and Alibaba Cloud are uncoloured icons given our
+fill. Strata publishes its own light and dark marks, committed unaltered.
+The GitHub pair's differences follow from what it is:
 
 - **It is site CHROME** — the masthead's link to the source — rather than a mark
   naming an integration this product speaks to.
