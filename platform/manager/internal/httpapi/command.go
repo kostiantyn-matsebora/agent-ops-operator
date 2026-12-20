@@ -294,36 +294,31 @@ type commandReadBody struct {
 // parseCommandReadBody reads and validates handleCommandRead's own request:
 // a valid actor, a non-empty batch within MaxReadBatch, and every reader key
 // opaque — never an identity, same rule as /channel/read's.
-func parseCommandReadBody(w http.ResponseWriter, r *http.Request) (commandReadBody, bool) {
+func parseCommandReadBody(r *http.Request) (commandReadBody, error) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var in commandReadBody
 	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New(errInvalidJSON)
 	}
 	if !validActor(in.Actor) {
-		writeJSON(w, 400, map[string]string{"error": errActorInvalid})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New(errActorInvalid)
 	}
 	if len(in.Reads) == 0 {
-		writeJSON(w, 400, map[string]string{"error": "reads is empty: nothing to mark"})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New("reads is empty: nothing to mark")
 	}
 	if len(in.Reads) > MaxReadBatch {
-		writeJSON(w, 400, map[string]string{"error": fmt.Sprintf(
-			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)})
-		return commandReadBody{}, false
+		return commandReadBody{}, fmt.Errorf(
+			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)
 	}
 	// A reader key is an OPAQUE token the caller derived — never the
 	// identity itself, same rule as /channel/read's.
 	for _, e := range in.Reads {
 		if strings.Contains(e.Reader, "@") {
-			writeJSON(w, 400, map[string]string{"error": "reader must be an OPAQUE key derived by the caller, " +
-				"never an identity: the manager stores it verbatim and must not learn who read a conversation"})
-			return commandReadBody{}, false
+			return commandReadBody{}, errors.New("reader must be an OPAQUE key derived by the caller, " +
+				"never an identity: the manager stores it verbatim and must not learn who read a conversation")
 		}
 	}
-	return in, true
+	return in, nil
 }
 
 // validateReadEntry checks one entry's shape and parses its readAt, clamped
@@ -407,22 +402,7 @@ func tallyReadOutcomes(results []commandReadOutcome) (marked, skipped, failed in
 }
 
 func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
-	in, ok := parseCommandReadBody(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	results, groups, order := groupReadEntries(in.Reads, time.Now())
-	for _, key := range order {
-		s.markThreadRead(ctx, key.conversation, key.channel, groups[key], func(i int, outcome, reason string) {
-			results[i].Outcome, results[i].Reason = outcome, reason
-		})
-	}
-	marked, skipped, failed := tallyReadOutcomes(results)
-	s.emitCommandReadActivity(ctx, in.Actor, marked, skipped, failed)
-	writeJSON(w, 200, map[string]any{
-		"results": results, "marked": marked, "skipped": skipped, "failed": failed,
-	})
+	s.commandReadBinding()(w, r)
 }
 
 // emitCommandReadActivity records one read batch's attribution (design
