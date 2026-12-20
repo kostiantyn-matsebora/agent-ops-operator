@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -55,12 +55,12 @@ func (s *Server) emitCommandActivity(ctx context.Context, kind, conversation, ac
 
 // HandleConvTask decodes task.Payload (convtask.Decode) and dispatches on
 // its Verb. An unreadable payload or an unknown verb is
-// commandbus.CodeInvalidCommand (design D-6: straight to dead — a producer
+// command.CodeInvalidCommand (design D-6: straight to dead — a producer
 // bug, never worth retrying).
-func (s *Server) HandleConvTask(ctx context.Context, task commandbus.Task) error {
+func (s *Server) HandleConvTask(ctx context.Context, task command.Task) error {
 	p, err := convtask.Decode(task.Payload)
 	if err != nil {
-		return consumer.WithCode(commandbus.CodeInvalidCommand,
+		return consumer.WithCode(command.CodeInvalidCommand,
 			fmt.Errorf("conv task %s: decode payload: %w", task.UID, err))
 	}
 	switch p.Verb {
@@ -79,7 +79,7 @@ func (s *Server) HandleConvTask(ctx context.Context, task commandbus.Task) error
 	case convtask.VerbEscalate:
 		return s.taskEscalate(ctx, &p)
 	default:
-		return consumer.WithCode(commandbus.CodeInvalidCommand,
+		return consumer.WithCode(command.CodeInvalidCommand,
 			fmt.Errorf("conv task %s: unknown verb %q", task.UID, p.Verb))
 	}
 }
@@ -116,7 +116,7 @@ func codeForRouterErr(err error) error {
 		return nil
 	}
 	if errors.Is(err, state.ErrNotFound) {
-		return consumer.WithCode(commandbus.CodeNotFound, err)
+		return consumer.WithCode(command.CodeNotFound, err)
 	}
 	return err
 }
@@ -168,9 +168,9 @@ func (s *Server) taskReopen(ctx context.Context, p *convtask.Payload) error {
 	// same check against the exact same state would refuse identically.
 	if err := s.Router.ReopenConversation(ctx, conv); err != nil {
 		if errors.Is(err, state.ErrNotFound) {
-			return consumer.WithCode(commandbus.CodeNotFound, err)
+			return consumer.WithCode(command.CodeNotFound, err)
 		}
-		return consumer.WithCode(commandbus.CodePreconditionFailed, err)
+		return consumer.WithCode(command.CodePreconditionFailed, err)
 	}
 	s.emitCommandActivity(ctx, activity.KindCommandReopen, conv.Name, p.Actor)
 	return nil
@@ -269,11 +269,11 @@ func codeForCoordinateErr(err error) error {
 		return nil
 	}
 	if errors.Is(err, state.ErrNotFound) {
-		return consumer.WithCode(commandbus.CodeNotFound, err)
+		return consumer.WithCode(command.CodeNotFound, err)
 	}
 	switch statusFor(err) {
 	case 401, 403:
-		return consumer.WithCode(commandbus.CodeForbidden, err)
+		return consumer.WithCode(command.CodeForbidden, err)
 	default:
 		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
 	}

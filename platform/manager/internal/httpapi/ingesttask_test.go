@@ -22,9 +22,9 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // isCoded reports whether a handler attached a commandbus error code (a
@@ -36,7 +36,7 @@ func isCoded(err error) bool {
 
 func TestHandleIngestSignalTaskUnreadablePayloadIsTerminal(t *testing.T) {
 	s, _ := sigServer(t, sigTestSource("bad-src", "ad"))
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-1", Payload: []byte("{not json")})
+	err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: "t-1", Payload: []byte("{not json")})
 	if err == nil || !isCoded(err) {
 		t.Fatalf("want a coded (terminal) error, got %v", err)
 	}
@@ -45,7 +45,7 @@ func TestHandleIngestSignalTaskUnreadablePayloadIsTerminal(t *testing.T) {
 func TestHandleIngestSignalTaskMissingSourceIsTerminalAndStoresNothing(t *testing.T) {
 	s, c := sigServer(t, sigTestSource("present-src", "ad"))
 	p := ingestSignalPayload{Source: "gone-src", Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-2", Payload: p.encode()})
+	err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: "t-2", Payload: p.encode()})
 	if err == nil || !isCoded(err) {
 		t.Fatalf("want a coded (terminal) error, got %v", err)
 	}
@@ -63,7 +63,7 @@ func TestHandleIngestSignalTaskSourceReadFailureIsRetryable(t *testing.T) {
 	s := &Server{Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Signals: testSignals(t, c, sigTestNamespace),
 		Activity: activity.New(16), Bus: memory.Open()}
 	p := ingestSignalPayload{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-3", Payload: p.encode()})
+	err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: "t-3", Payload: p.encode()})
 	if err == nil || isCoded(err) {
 		t.Fatalf("want a plain (retried) error, got %v", err)
 	}
@@ -90,7 +90,7 @@ func TestChatChannelNilWhenUnnamedOrUnknown(t *testing.T) {
 // error. Every sigServer-built Server shares its OpQueue's Bus with s.Bus
 // (signals_test.go's own sigServer), so there is no separate bus parameter
 // to thread through.
-func drainOneIngestTask(t *testing.T, s *Server) (commandbus.Task, error) {
+func drainOneIngestTask(t *testing.T, s *Server) (command.Task, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -108,7 +108,7 @@ func drainOneIngestTask(t *testing.T, s *Server) (commandbus.Task, error) {
 			t.Fatalf("settle: %v", err)
 		}
 	} else if err := s.Bus.Fail(context.Background(), task.UID, leaseToken,
-		commandbus.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
+		command.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	return task, handleErr
@@ -274,7 +274,7 @@ func TestHandleIngestSignalTaskSignalIDRedeliveryAcrossDifferentTasksDeduplicate
 	}.encode()
 
 	for _, uid := range []string{"task-a", "task-b"} {
-		if err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: uid, Payload: payload}); err != nil {
+		if err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: uid, Payload: payload}); err != nil {
 			t.Fatalf("task %s: %v", uid, err)
 		}
 	}
@@ -304,7 +304,7 @@ func TestHandleIngestSignalTaskLogFilteredFalseDoesNotSuppressTheDuplicateEvent(
 	}.encode()
 
 	for _, uid := range []string{"task-a", "task-b"} {
-		if err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: uid, Payload: payload}); err != nil {
+		if err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: uid, Payload: payload}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,7 +333,7 @@ func TestHandleIngestSignalTaskLogFilteredFalseDoesNotSuppressTheDuplicateEvent(
 func TestHandleIngestSignalTaskRedeliveryOfTheSameTaskUIDCreatesOneSignal(t *testing.T) {
 	source := sigTestSource("redeliver-src", "ad")
 	s, c := sigServer(t, source)
-	task := commandbus.Task{UID: "task-uid-fixed", Payload: ingestSignalPayload{
+	task := command.Task{UID: "task-uid-fixed", Payload: ingestSignalPayload{
 		Source: source.Name,
 		Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}, // no SignalID
 	}.encode()}

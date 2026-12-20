@@ -45,6 +45,38 @@ func TestComponentsDiscoveryExcludesTheTestTree(t *testing.T) {
 	}
 }
 
+// The shared library modules are consumed by the components, never shipped
+// as images of their own — the same exclusion test/ has, asserted here.
+// modules MUST list them: they are Go modules the CI matrix tests.
+func TestComponentsDiscoveryExcludesTheLibraryTree(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not installed (components.sh needs it) — CI has it")
+	}
+	root := repoRoot()
+	libModules := []string{"lib/cqrs", "lib/cqrs-command", "lib/cqrs-query", "lib/cqrs-http", "lib/cqrs-command-nats"}
+	for _, dir := range libModules {
+		if _, err := os.Stat(filepath.Join(root, dir, "go.mod")); err != nil {
+			t.Fatalf("%s/go.mod must exist for this test to mean anything: %v", dir, err)
+		}
+	}
+	images, err := exec.Command(filepath.Join(root, ".github/components.sh"), "images").Output()
+	if err != nil {
+		t.Fatalf("components.sh images: %v", err)
+	}
+	if strings.Contains(string(images), "lib/") {
+		t.Fatalf("components.sh images must not list anything under lib/:\n%s", images)
+	}
+	modules, err := exec.Command(filepath.Join(root, ".github/components.sh"), "modules").Output()
+	if err != nil {
+		t.Fatalf("components.sh modules: %v", err)
+	}
+	for _, dir := range libModules {
+		if !strings.Contains(string(modules), dir) {
+			t.Fatalf("components.sh modules must list %s:\n%s", dir, modules)
+		}
+	}
+}
+
 // The stub does not ship: no chart default, sample CR or documented install
 // path names its image. A grep is the whole test, because the failure it
 // guards is one line of YAML somebody thought was harmless.

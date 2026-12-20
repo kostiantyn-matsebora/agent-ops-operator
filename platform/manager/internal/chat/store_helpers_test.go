@@ -6,8 +6,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
@@ -17,7 +17,7 @@ import (
 // that used to build a bare &OpQueue{} needs one, exactly as cmd/manager
 // wires a real backend in. Unshared: two tests sharing one Backing would
 // leak dedup/backoff state between them.
-func testBus() commandbus.Bus { return commandbusmemory.Open() }
+func testBus() command.Transport { return commandbusmemory.Open() }
 
 // newTestStore is the unit tier's Conversations collection: the kube backend
 // over the test's fake client, so a test that seeds Conversations into the

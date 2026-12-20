@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -28,9 +28,9 @@ func TestNewInvocationIDIsUnique(t *testing.T) {
 func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
 	s, _, _ := busServer(t)
 	resp, err := s.acceptAndEnqueue(context.Background(),
-		commandbus.SubmitRequest{Queue: ConvQueue, CommandID: "c1", Key: "root",
+		command.SubmitRequest{Queue: ConvQueue, CommandID: "c1", Key: "root",
 			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "a"}.Encode()},
-		commandbus.SubmitRequest{Queue: ConvQueue, CommandID: "c2", Key: "root",
+		command.SubmitRequest{Queue: ConvQueue, CommandID: "c2", Key: "root",
 			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "root"}.Encode()},
 	)
 	if err != nil {
@@ -58,7 +58,7 @@ func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
 func TestAcceptAndEnqueuePropagatesASubmitFailure(t *testing.T) {
 	s, _, _ := busServer(t)
 	if _, err := s.acceptAndEnqueue(context.Background(),
-		commandbus.SubmitRequest{Queue: ConvQueue, Key: "root", Payload: []byte("{}")}); err == nil {
+		command.SubmitRequest{Queue: ConvQueue, Key: "root", Payload: []byte("{}")}); err == nil {
 		t.Fatal("want an error for a request missing its CommandID")
 	}
 }

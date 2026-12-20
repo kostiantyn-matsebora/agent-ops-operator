@@ -18,7 +18,7 @@
 // closes) is discovered only by PARSING a reply's text, inside
 // chat.Router.HandleAddressedReply — which runs already INSIDE the
 // "in.signal" consumer's addressed-reply branch (handleReplySignal,
-// replysignal.go) that has no commandbus.Bus of its own to reach
+// replysignal.go) that has no command.Transport of its own to reach
 // (chat.Router holds no Bus field, and giving it one would be the one
 // place this package's own dependency direction — httpapi/controller
 // depend into chat, never the reverse — would have to bend). Decomposing
@@ -33,7 +33,7 @@ package httpapi
 import (
 	"context"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -52,7 +52,7 @@ import (
 // rootID resolves the subtree (conversation-identity Decision 6: causedBy
 // holds ID, not Name); rootName is still what every built task displays
 // and keys on.
-func (s *Server) closeCascadeRequests(ctx context.Context, rootID, rootName, reason string, rootReq commandbus.SubmitRequest) ([]commandbus.SubmitRequest, error) {
+func (s *Server) closeCascadeRequests(ctx context.Context, rootID, rootName, reason string, rootReq command.SubmitRequest) ([]command.SubmitRequest, error) {
 	descendants, err := s.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return nil, err

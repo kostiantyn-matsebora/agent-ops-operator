@@ -11,10 +11,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
-	commandbusnats "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 )
 
 // commandBusBackendEnv selects the command bus backend (design D-1 of
@@ -101,19 +101,19 @@ func channelReceiptAdapters() []string {
 // The delivery TTL of each kind of outbound message (design D-17): how long an
 // adapter has, from acknowledging a message, to report it done before the manager
 // fails it. Each is a Go duration; unset keeps the inventory's declared value.
-var channelDeliveryTTLEnvs = map[commandbus.Kind]string{
-	commandbus.KindOutStable:             "CHANNEL_DELIVERY_TTL_STABLE",
-	commandbus.KindOutEphemeral:          "CHANNEL_DELIVERY_TTL_EPHEMERAL",
-	commandbus.KindOutTopic:              "CHANNEL_DELIVERY_TTL_TOPIC",
-	commandbus.KindOutDeleteConversation: "CHANNEL_DELIVERY_TTL_DELETE_CONVERSATION",
+var channelDeliveryTTLEnvs = map[command.Kind]string{
+	command.KindOutStable:             "CHANNEL_DELIVERY_TTL_STABLE",
+	command.KindOutEphemeral:          "CHANNEL_DELIVERY_TTL_EPHEMERAL",
+	command.KindOutTopic:              "CHANNEL_DELIVERY_TTL_TOPIC",
+	command.KindOutDeleteConversation: "CHANNEL_DELIVERY_TTL_DELETE_CONVERSATION",
 }
 
 // channelInventory is the default inventory with each outbound kind's delivery
 // TTL read from the environment.
-func channelInventory() []commandbus.Declaration {
-	inv := commandbus.DefaultInventory()
+func channelInventory() []command.Declaration {
+	inv := command.DefaultInventory()
 	for i := range inv {
-		if inv[i].Queue != commandbus.OutFamily {
+		if inv[i].Queue != command.OutFamily {
 			continue
 		}
 		if env, ok := channelDeliveryTTLEnvs[inv[i].Kind]; ok {
@@ -142,12 +142,12 @@ const commandBusOpenAttemptTimeout = 15 * time.Second
 // attempts while commandBusOpenTimeout has not yet elapsed.
 var commandBusOpenRetryInterval = 3 * time.Second
 
-// commandBusNatsOptions lets a test narrow the Options commandbusnats.Open
+// commandBusNatsOptions lets a test narrow the Options commandnats.Open
 // is called with — WithReplicas(1) against a single-node embedded
 // nats-server, which refuses the backend's own 3-replica default outright.
 // Production passes none, so a real install gets commandbus/nats's own
 // no replica count of their own.
-var commandBusNatsOptions []commandbusnats.Option
+var commandBusNatsOptions []commandnats.Option
 
 // commandBusBackendFromEnv resolves the selected backend name and refuses,
 // by name, both a backend this binary does not carry AND memory selected
@@ -189,8 +189,8 @@ func managerReplicas() int {
 // unreachable, so it registers none. Building the consumer.Pool(s) that
 // claim from the returned Bus is section 5/6's job, once a real
 // HandlerFunc exists to register against it; this function only ever
-// returns an opened commandbus.Bus.
-func newCommandBus(mgr ctrl.Manager, namespace, backend string) (commandbus.Bus, error) {
+// returns an opened command.Transport.
+func newCommandBus(mgr ctrl.Manager, namespace, backend string) (command.Transport, error) {
 	switch backend {
 	case commandBusBackendMemory:
 		return commandbusmemory.Open(commandbusmemory.WithInventory(channelInventory())), nil
@@ -205,12 +205,12 @@ func newCommandBus(mgr ctrl.Manager, namespace, backend string) (commandbus.Bus,
 // the same scoping newStateStores's own nats path uses, so the two
 // backends may still share one server without their buckets colliding
 // (commandbus/nats's own package doc).
-func newNatsCommandBus(mgr ctrl.Manager, namespace string) (commandbus.Bus, error) {
+func newNatsCommandBus(mgr ctrl.Manager, namespace string) (command.Transport, error) {
 	url := strings.TrimSpace(os.Getenv(commandBusNatsURLEnv))
 	if url == "" {
 		return nil, fmt.Errorf("commandbus/nats: %s is required when %s=%s", commandBusNatsURLEnv, commandBusBackendEnv, commandBusBackendNats)
 	}
-	conn, err := commandbusnats.Connect(commandbusnats.Config{
+	conn, err := commandnats.Connect(commandnats.Config{
 		URL:      url,
 		User:     os.Getenv(commandBusNatsUserEnv),
 		Password: os.Getenv(commandBusNatsPasswordEnv),
@@ -221,7 +221,7 @@ func newNatsCommandBus(mgr ctrl.Manager, namespace string) (commandbus.Bus, erro
 	}
 
 	bus, err := openCommandBusWhenReady(context.Background(), conn, namespace, commandBusOpenTimeout, commandBusOpenRetryInterval,
-		append([]commandbusnats.Option{commandbusnats.WithInventory(channelInventory())}, commandBusNatsOptions...)...)
+		append([]commandnats.Option{commandnats.WithInventory(channelInventory())}, commandBusNatsOptions...)...)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("opening the nats command bus: %w", err)
@@ -239,20 +239,20 @@ func newNatsCommandBus(mgr ctrl.Manager, namespace string) (commandbus.Bus, erro
 	return bus, nil
 }
 
-// openCommandBusWhenReady retries commandbusnats.Open until it succeeds or
+// openCommandBusWhenReady retries commandnats.Open until it succeeds or
 // ctx's timeout elapses — the same "a forming cluster cannot place a
 // replicated bucket yet" wait newStateStores's nats path gets from
 // natsstate.OpenStoresWhenReady, reimplemented here rather than imported
 // because commandbus/nats, by design (D-1: "neither imports the other"),
 // exposes no retrying variant of its own Open.
-func openCommandBusWhenReady(ctx context.Context, conn *commandbusnats.Conn, scope string, timeout, interval time.Duration, opts ...commandbusnats.Option) (*commandbusnats.Bus, error) {
+func openCommandBusWhenReady(ctx context.Context, conn *commandnats.Conn, scope string, timeout, interval time.Duration, opts ...commandnats.Option) (*commandnats.Transport, error) {
 	deadline, cancel := openWaitContext(timeout)
 	defer cancel()
 	for {
 		// One attempt is bounded on its own, so a request the server never
 		// answers costs one attempt and not the whole wait.
 		actx, cancelAttempt := context.WithTimeout(deadline, commandBusOpenAttemptTimeout)
-		bus, err := commandbusnats.Open(actx, conn, scope, opts...)
+		bus, err := commandnats.Open(actx, conn, scope, opts...)
 		cancelAttempt()
 		if err == nil {
 			return bus, nil
@@ -270,7 +270,7 @@ func openCommandBusWhenReady(ctx context.Context, conn *commandbusnats.Conn, sco
 // unreachable") — unconditional, unlike the state store's own readiness
 // check, because the command bus carries no leader-gated one-time import
 // to also gate on.
-func commandBusReadinessCheck(conn *commandbusnats.Conn) healthz.Checker {
+func commandBusReadinessCheck(conn *commandnats.Conn) healthz.Checker {
 	return func(req *http.Request) error {
 		return conn.Reachable(req.Context())
 	}
@@ -282,7 +282,7 @@ func commandBusReadinessCheck(conn *commandbusnats.Conn) healthz.Checker {
 // log's limits dropped. EVERY replica runs it, never only the leader: each
 // replica's mirror holds its own list of consumed tasks, and a removal done
 // twice is harmless.
-type commandBusSweep struct{ bus *commandbusnats.Bus }
+type commandBusSweep struct{ bus *commandnats.Transport }
 
 func (s commandBusSweep) Start(ctx context.Context) error {
 	s.bus.Run(ctx)

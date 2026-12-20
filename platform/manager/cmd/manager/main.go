@@ -24,7 +24,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
@@ -685,10 +685,10 @@ func main() {
 	// the chat/signal reconcilers still use — that is the whole point of
 	// moving this work off a leader-only path. Concurrency is the one knob
 	// commandBusConsumerConcurrency already resolves for every pool this
-	// process runs (cmd/manager/commandbus.go, task 4.2's own wiring,
+	// process runs (cmd/manager/command.go, task 4.2's own wiring,
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
-		Bus: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
+		Transport: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
 		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
 	})
 	if err != nil {
@@ -702,7 +702,7 @@ func main() {
 	// commandBusConsumerConcurrency knob. HandleIngestSignalTask is what
 	// handleSignalInbound's own publish/answerCommands split moved into.
 	signalPool, err := consumer.New(consumer.Config{
-		Bus: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
+		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
 		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
 	})
 	exitOnSetupError("in.signal task consumer", err)

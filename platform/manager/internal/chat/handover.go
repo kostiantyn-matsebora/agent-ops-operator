@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -61,7 +61,7 @@ var (
 func (q *OpQueue) Read(ctx context.Context, adapter string, limit int) []*Op {
 	var all []*Op
 	for _, channel := range q.channelsOf(adapter) {
-		tasks, err := q.Bus.Peek(ctx, commandbus.OutQueue(channel), limit)
+		tasks, err := q.Bus.Peek(ctx, command.OutQueue(channel), limit)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "read channel ops", "adapter", adapter, "channel", channel)
 			continue
@@ -116,7 +116,7 @@ func (q *OpQueue) Acknowledge(ctx context.Context, adapter, id string) (Receipt,
 	q.init()
 	q.claimed[id] = entry
 	q.mu.Unlock()
-	q.markFromState(id, commandbus.StateRunning)
+	q.markFromState(id, command.StateRunning)
 	receipt := Receipt{TTL: time.Until(task.Lease.Until)}
 	if q.IsReceipt(adapter) {
 		q.consume(ctx, entry)
@@ -127,24 +127,24 @@ func (q *OpQueue) Acknowledge(ctx context.Context, adapter, id string) (Receipt,
 
 // acknowledgeOnABusQueue finds the channel queue of adapter that holds id and
 // hands the message over there.
-func (q *OpQueue) acknowledgeOnABusQueue(ctx context.Context, adapter, id string) (commandbus.Task, string, error) {
+func (q *OpQueue) acknowledgeOnABusQueue(ctx context.Context, adapter, id string) (command.Task, string, error) {
 	notOffered := false
 	for _, channel := range q.channelsOf(adapter) {
-		task, err := q.Bus.Acknowledge(ctx, commandbus.OutQueue(channel), commandbus.CommandID(id), channelOpsConsumerID)
+		task, err := q.Bus.Acknowledge(ctx, command.OutQueue(channel), command.CommandID(id), channelOpsConsumerID)
 		switch {
 		case err == nil && task.Lease != nil:
 			return task, channel, nil
-		case errors.Is(err, commandbus.ErrNotFound):
-		case errors.Is(err, commandbus.ErrNotOffered):
+		case errors.Is(err, command.ErrNotFound):
+		case errors.Is(err, command.ErrNotOffered):
 			notOffered = true
 		case err != nil:
-			return commandbus.Task{}, "", fmt.Errorf("acknowledge %s on %s: %w", id, channel, err)
+			return command.Task{}, "", fmt.Errorf("acknowledge %s on %s: %w", id, channel, err)
 		}
 	}
 	if notOffered {
-		return commandbus.Task{}, "", ErrOpNotOffered
+		return command.Task{}, "", ErrOpNotOffered
 	}
-	return commandbus.Task{}, "", ErrOpGone
+	return command.Task{}, "", ErrOpGone
 }
 
 // consume performs the delivery of an acknowledged message for a receipt
@@ -170,16 +170,16 @@ func (q *OpQueue) consume(ctx context.Context, entry claimEntry) {
 		LatencyMs: time.Since(op.enqueuedAt).Milliseconds(),
 	})
 	if err := q.runSideEffects(ctx, op, res); err != nil {
-		if ferr := q.Bus.Fail(ctx, entry.uid, entry.token, commandbus.CodeInternal, err.Error()); ferr != nil {
+		if ferr := q.Bus.Fail(ctx, entry.uid, entry.token, command.CodeInternal, err.Error()); ferr != nil {
 			log.FromContext(ctx).Error(ferr, "record a failed channel op", "op", op.ID)
 			return
 		}
-		q.markFromState(op.ID, commandbus.StateDead)
+		q.markFromState(op.ID, command.StateDead)
 		return
 	}
 	if err := q.Bus.Settle(ctx, entry.uid, entry.token); err != nil {
 		log.FromContext(ctx).Error(err, "consume a channel op", "op", op.ID, "task", entry.uid)
 		return
 	}
-	q.markFromState(op.ID, commandbus.StateSucceeded)
+	q.markFromState(op.ID, command.StateSucceeded)
 }

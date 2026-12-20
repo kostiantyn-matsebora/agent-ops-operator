@@ -8,12 +8,12 @@
 
 ## 2. The four modules, with the async machinery moved in unchanged
 
-- [ ] 2.1 Create the library as four modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all four, `components.sh images` lists none, and the three stdlib modules' dependency lists are empty.
+- [ ] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all five, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
 - [ ] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.
 - [ ] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
 - [ ] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
 - [ ] 2.5 Define the base contracts in `cqrs` (Command, Query, Meta, PageRequest, QueryResponse, Error, ErrorCode, Kind) and the Execution handle in `cqrs-command`. Verify: unit tests build each contract, a command carries its kind, command id, key and correlation id, a query response with both data and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of seven is refused.
-- [ ] 2.6 Release the four modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
+- [ ] 2.6 Release the five modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
 
 ## 3. The Send and Post contracts
 
@@ -28,17 +28,19 @@
 - [ ] 4.2 Make `cqrs-query` independent of `cqrs-command`. Verify: a module-graph check (`go list`) fails if `cqrs-query` gains a dependency on `cqrs-command`.
 - [ ] 4.3 Verify a query leaves no task. Verify: a test executes a query and finds nothing on the async transport.
 
-## 5. The manager's routes, one family at a time
+## 5. The HTTP transport and the manager's routes
 
-- [ ] 5.1 Move one sync command end to end to prove the shape. Verify: its recorded response from 1.1 is unchanged.
-- [ ] 5.2 Move the sync small writes: channel and signal state and status, mark read, `POST /activity`. Verify: the recorded responses are unchanged and they run with the bus stopped.
-- [ ] 5.3 Move the already-async commands to `Post`: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`. Verify: the recorded responses are unchanged, and each answers 202 with a status link.
-- [ ] 5.4 Move the coordinator and runtime commands: `invoke`, close, escalate, `/work/done`, `/work/context`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
-- [ ] 5.5 Move the queries and name each one's read model or source of truth in the action table. Verify: the action table test fails on a query with neither.
-- [ ] 5.6 Remove `acceptAndEnqueue` and the per-endpoint accept code. Verify: a grep finds neither.
-- [ ] 5.7 Move `GET /work` and the ack and done ends of `/channel/ops` to commands, keeping the long poll in the HTTP trigger. Verify: the recorded responses are unchanged and a poll still waits up to 30 seconds.
-- [ ] 5.8 Move the sweeps and timers to commands behind their triggers. Verify: each sweep's tests pass unchanged.
-- [ ] 5.9 Move the nine reconcilers to commands behind their `Reconcile`, one kind at a time, with the requeue mapped from the result and leader election still gating the trigger. Verify: each reconciler's envtest passes unchanged and a non-leader sends no command.
+- [ ] 5.1 Build `cqrs-http`: the inbound transport that decodes a request, calls the processor (`Send`/`Post`/`Execute`), encodes the response, maps a refusal code to an HTTP status, and answers an async command 202 with a Location link. Routes declare wire-shape-preserving bindings. Verify: unit tests serve a sync command, an async command (202+Location) and a query, each with its declared shape, and a refusal maps to the right status.
+- [ ] 5.2 Add the execution-status tracking endpoint to `cqrs-http` (a query over the task log). Verify: a posted command's status is readable by its execution id.
+- [ ] 5.3 Move one sync command end to end onto a binding to prove the shape. Verify: its recorded response from 1.1 is unchanged.
+- [ ] 5.4 Move the sync small writes: channel and signal state and status, mark read, `POST /activity`. Verify: the recorded responses are unchanged and they run with the async transport stopped.
+- [ ] 5.5 Move the already-async commands to `Post` bindings: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`. Verify: the recorded responses are unchanged, and each answers 202 with a status link.
+- [ ] 5.6 Move the coordinator and runtime commands: `invoke`, close, escalate, `/work/done`, `/work/context`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
+- [ ] 5.7 Move the queries onto bindings and name each one's read model or source of truth in the action table. Verify: the action table test fails on a query with neither.
+- [ ] 5.8 Remove `acceptAndEnqueue` and the per-endpoint accept code. Verify: a grep finds neither.
+- [ ] 5.9 Move `GET /work` and the ack and done ends of `/channel/ops` to commands, keeping the long poll in the HTTP trigger. Verify: the recorded responses are unchanged and a poll still waits up to 30 seconds.
+- [ ] 5.10 Move the sweeps and timers to commands behind their triggers. Verify: each sweep's tests pass unchanged.
+- [ ] 5.11 Move the nine reconcilers to commands behind their `Reconcile`, one kind at a time, with the requeue mapped from the result and leader election still gating the trigger. Verify: each reconciler's envtest passes unchanged and a non-leader sends no command.
 
 ## 6. The other components
 
@@ -49,7 +51,7 @@
 
 ## 7. Unit tests
 
-- [ ] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's two and every adopting component. Verify: exit 0 in each.
+- [ ] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's five and every adopting component. Verify: exit 0 in each.
 - [ ] 7.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
 - [ ] 7.3 Run `go test -race` over the library, `internal/httpapi/...` and `internal/controller/...`. Verify: no race reported by this change.
 - [ ] 7.4 Check that a stdlib-only component still lists no third-party dependency. Verify: its `go.mod` has no `require` of a third-party module.

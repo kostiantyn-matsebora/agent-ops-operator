@@ -10,8 +10,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // The adapter delivery contract (design D-17): read without change, acknowledge
@@ -61,7 +61,7 @@ func TestReadChangesNothingAndAReadMessageIsOfferedAgain(t *testing.T) {
 
 func TestAcknowledgedMessageIsNeverSentAgain(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ids := enqueueNotices(q, "telegram", 2)
 	ctx := context.Background()
 	receipt, err := q.Acknowledge(ctx, "telegram", ids[0])
@@ -124,7 +124,7 @@ func TestDoneReportSettlesAndFailedIsFinal(t *testing.T) {
 // never redelivered, and a late report is ignored.
 func TestNoReportByTheDeliveryTTLFailsTheMessage(t *testing.T) {
 	backing := commandbusmemory.New()
-	bus := backing.Bus()
+	bus := backing.Transport()
 	q := &OpQueue{Registry: NewRegistry(), Bus: bus}
 	ids := enqueueNotices(q, "telegram", 1)
 	ctx := context.Background()
@@ -133,7 +133,7 @@ func TestNoReportByTheDeliveryTTLFailsTheMessage(t *testing.T) {
 	}
 	backing.Advance(11 * time.Minute) // past the stable kind's 10 minutes
 	dead, err := bus.DeadLetters(ctx, "out.ui")
-	if err != nil || len(dead) != 1 || dead[0].CommandID != commandbus.CommandID(ids[0]) {
+	if err != nil || len(dead) != 1 || dead[0].CommandID != command.CommandID(ids[0]) {
 		t.Fatalf("the unreported message is a dead letter: %+v %v", dead, err)
 	}
 	if got := readIDs(q, "telegram"); len(got) != 0 {

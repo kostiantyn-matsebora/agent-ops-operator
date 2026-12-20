@@ -21,7 +21,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -58,7 +58,7 @@ func acceptReq(s *Server, method, path string, body any) *httptest.ResponseRecor
 // registered consumer pool" half of this package's test guidance, for a
 // handler test that only cares about the eventual effect, not the code
 // classification (statetasks_test.go/convtasks_test.go cover that).
-func drainAllConvTasks(t *testing.T, s *Server, bus commandbus.Bus, taskIDs []string) {
+func drainAllConvTasks(t *testing.T, s *Server, bus command.Transport, taskIDs []string) {
 	t.Helper()
 	for range taskIDs {
 		drainOneConvTask(t, s, bus)

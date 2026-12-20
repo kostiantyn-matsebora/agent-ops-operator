@@ -1,7 +1,7 @@
 // Package convtask is the "conv" queue's one wire vocabulary
 // (async-command-bus design D-9/D-5): a producer (internal/httpapi's
 // accept handlers, internal/controller's reconciler) builds a Payload and
-// hands it to commandbus.Bus.Submit as opaque bytes; the consumer
+// hands it to command.Transport.Submit as opaque bytes; the consumer
 // (internal/httpapi's HandleConvTask) decodes the same shape back.
 //
 // Its own package, rather than living in internal/httpapi where
@@ -15,14 +15,14 @@ package convtask
 import (
 	"encoding/json"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
-// Queue is the one commandbus.Queue every Payload here travels on — named
+// Queue is the one command.Queue every Payload here travels on — named
 // once so internal/httpapi (the accept side and HandleConvTask) and
 // internal/controller (the two call sites task 5.4 moves) never spell
 // "conv" as a second, driftable literal.
-const Queue = commandbus.Queue("conv")
+const Queue = command.Queue("conv")
 
 // Verb is the closed set of operations the "conv" queue carries — never
 // read by the bus itself, which treats Payload.Encode's bytes as opaque.
@@ -100,7 +100,7 @@ type Payload struct {
 	Actor string `json:"actor,omitempty"`
 }
 
-// Encode marshals p for commandbus.SubmitRequest.Payload. Never fails — a
+// Encode marshals p for command.SubmitRequest.Payload. Never fails — a
 // struct of strings/ints/one *string — so callers compose it inline rather
 // than carry an error only panic could ever reach.
 func (p Payload) Encode() []byte {

@@ -31,9 +31,9 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
@@ -278,14 +278,14 @@ var pendingSignalRouteBefore map[string]bool
 // Built on the REAL consumer.Pool (internal/commandbus/consumer), not a
 // hand-rolled claim/handle/settle loop: Pool.settleOrFail's own mapping from
 // a handler's returned error to the bus's recorded ErrorCode (consumer.
-// WithCode's wrapped code vs. commandbus.ParseErrorCode's fallback) is not
+// WithCode's wrapped code vs. command.ParseErrorCode's fallback) is not
 // reconstructable from outside the package (CodedError carries no exported
 // accessor), so reusing the pool is what keeps a terminal code (forbidden,
 // not_found, precondition_failed) going straight to Dead here exactly as it
 // does in production, rather than silently falling back to a retryable
 // internal and masking a slow, backoff-laden drain behind a wrong code.
 //
-// The wait is for the ACTUAL drained state (commandbus.Bus.Stats showing no
+// The wait is for the ACTUAL drained state (command.Transport.Stats showing no
 // pending, running or scheduled task on the queue), polled rather than
 // slept for a guessed duration — the one difference from a fixed sleep that
 // keeps this deterministic: the pool runs in its own goroutine for exactly
@@ -298,7 +298,7 @@ func drainConvTasks(t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Bus: srv.Bus, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
+		Transport: srv.Bus, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -312,7 +312,7 @@ func drainConvTasks(t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(context.Background(), httpapi.ConvQueue, commandbus.KindDefault)
+		stats, err := srv.Bus.Stats(context.Background(), httpapi.ConvQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -358,7 +358,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Bus: srv.Bus, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
+		Transport: srv.Bus, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -372,7 +372,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, commandbus.KindDefault)
+		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -400,7 +400,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 // acceptedTaskIDs decodes an accept handler's response body (acceptAndEnqueue's
 // own {"invocationId","taskIds",...} shape, async-command-bus design D-9) and
 // returns its taskIds — the handle a test needs to read one task's own
-// outcome back (commandbus.Bus.GetTask) once drainConvTasks has run it.
+// outcome back (command.Transport.GetTask) once drainConvTasks has run it.
 func acceptedTaskIDs(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
 	var out struct {

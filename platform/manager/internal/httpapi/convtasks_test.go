@@ -10,7 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -33,7 +33,7 @@ func convTestBoundConv(name, channel, thread string) *agentopsv1alpha1.Conversat
 
 func TestHandleConvTaskDecodesAndDispatchesByVerb(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	task := commandbus.Task{UID: "u1", Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "conv-1"}.Encode()}
+	task := command.Task{UID: "u1", Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "conv-1"}.Encode()}
 	if err := s.HandleConvTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestHandleConvTaskDecodesAndDispatchesByVerb(t *testing.T) {
 
 func TestHandleConvTaskRejectsAnUndecodablePayload(t *testing.T) {
 	s, _, _ := busServer(t)
-	err := s.HandleConvTask(context.Background(), commandbus.Task{UID: "u1", Payload: []byte("not json")})
+	err := s.HandleConvTask(context.Background(), command.Task{UID: "u1", Payload: []byte("not json")})
 	if err == nil {
 		t.Fatal("want an error for an undecodable payload")
 	}
@@ -56,7 +56,7 @@ func TestHandleConvTaskRejectsAnUndecodablePayload(t *testing.T) {
 
 func TestHandleConvTaskRejectsAnUnknownVerb(t *testing.T) {
 	s, _, _ := busServer(t)
-	task := commandbus.Task{UID: "u1", Payload: convtask.Payload{Verb: "not-a-real-verb", Conversation: "x"}.Encode()}
+	task := command.Task{UID: "u1", Payload: convtask.Payload{Verb: "not-a-real-verb", Conversation: "x"}.Encode()}
 	if err := s.HandleConvTask(context.Background(), task); err == nil {
 		t.Fatal("want an error for an unknown verb")
 	}
@@ -131,7 +131,7 @@ func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 
 func TestTaskReopenFailsPreconditionWhenNotClosed(t *testing.T) {
 	s, _, bus := busServer(t, convTestBoundConv("conv-1", "c1", "t1")) // not Closed
-	resp, err := s.acceptAndEnqueue(context.Background(), commandbus.SubmitRequest{
+	resp, err := s.acceptAndEnqueue(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "reopen:conv-1", Key: "conv-1",
 		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "conv-1"}.Encode(),
 	})
@@ -141,7 +141,7 @@ func TestTaskReopenFailsPreconditionWhenNotClosed(t *testing.T) {
 	task := runConvTaskViaPoolToTerminal(t, s, bus, resp.TaskIDs[0])
 	// precondition_failed is terminal (design D-6): straight to Dead, never
 	// Retrying — a refused reopen must not become a surprise success later.
-	if task.State != commandbus.StateDead || task.Code != commandbus.CodePreconditionFailed {
+	if task.State != command.StateDead || task.Code != command.CodePreconditionFailed {
 		t.Fatalf("want Dead/precondition_failed, got state=%s code=%s", task.State, task.Code)
 	}
 }

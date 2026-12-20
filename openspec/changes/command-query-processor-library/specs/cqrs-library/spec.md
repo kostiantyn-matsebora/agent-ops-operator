@@ -1,10 +1,17 @@
 ## Purpose
 
 A library the components share for running commands and queries. It is
-four modules: `cqrs` (the shared contracts, middleware and client),
-`cqrs-command` (the command processor), `cqrs-query` (the query processor)
-and `cqrs-command-nats` (the NATS async extension). The processors are the
-public nouns. The async transport is the command module's implementation.
+five modules:
+
+- `cqrs` — the shared contracts, middleware and client.
+- `cqrs-command` — the command processor.
+- `cqrs-query` — the query processor.
+- `cqrs-command-nats` — the NATS async extension.
+- `cqrs-http` — the inbound HTTP transport.
+
+The processors are the public nouns. The async transport is the command
+module's implementation. The HTTP transport is its own module, not embedded
+in the processors.
 
 ## ADDED Requirements
 
@@ -99,16 +106,50 @@ introduce a uniform envelope.
 - **WHEN** a component sends a command or query to the manager
 - **THEN** it calls the library's typed client, and the request carries the route's own path and body shape
 
+### Requirement: The inbound HTTP transport is a separate shared module
+The library SHALL provide an inbound HTTP transport in a module separate
+from the processors. It SHALL serve registered commands and queries: decode
+the request, call the processor, encode the response.
+
+It SHALL map a refusal code to an HTTP status, answer an async command
+accepted with a link to its status, and serve the execution-status tracking
+endpoint.
+
+Each route SHALL declare a binding that preserves its wire shape. The
+transport SHALL NOT impose a uniform envelope. Auth SHALL remain the
+component's own.
+
+#### Scenario: A sync command route serves its result
+- **WHEN** a request reaches a sync command binding and the handler succeeds
+- **THEN** the transport answers with the route's own response shape and status
+
+#### Scenario: An async command route answers accepted with a status link
+- **WHEN** a request reaches an async command binding and the command is posted
+- **THEN** the transport answers 202 Accepted with a Location link to the execution's status
+
+#### Scenario: A binding preserves its wire shape
+- **WHEN** a route's recorded response is compared after the conversion
+- **THEN** the binding produces the same shape and status the action table records
+
 ### Requirement: The library defines the base command, query and responses
 The library SHALL define a base command, a base query, a sync result, an
 async execution handle and a query response.
 
 A trigger SHALL build the command or the query and SHALL read the
-response. A handler SHALL receive a typed request and return a typed
-result.
+response. A handler SHALL receive only the typed PAYLOAD and return a typed
+result — no context and no meta. A handler SHALL be unaware of its
+surroundings and wiring.
+
+The processor and middleware SHALL own the context and the Meta (command
+id, key, correlation id).
+
+Infra logic that needs context or meta SHALL live in the processor when it
+is generic, and in middleware when it is specific. It SHALL NOT live in the
+handler.
 
 A command SHALL carry its kind, a command id the caller can repeat, an
-ordering key and a correlation id.
+ordering key and a correlation id (its Meta) plus a typed payload. The
+handler receives the payload, never the Meta.
 
 A query SHALL carry its kind, its parameters and a page request. A page
 request SHALL carry a limit and an offset.
@@ -124,6 +165,10 @@ total. A refusal SHALL carry an error and SHALL NOT carry data.
 An error SHALL carry a code and a detail. The code SHALL be one of:
 `not_found`, `precondition_failed`, `forbidden`, `conflict`, `unavailable`,
 `invalid_command`, `internal`.
+
+#### Scenario: A handler receives the payload only
+- **WHEN** a command or query handler runs
+- **THEN** it receives the typed payload, with no context and no meta, and the processor owns the context and the Meta
 
 #### Scenario: A sync command returns its result
 - **WHEN** a sync command succeeds

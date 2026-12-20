@@ -127,13 +127,13 @@ func TestAsyncCommandBusBundleUpCredentialProjectedNetworkPolicyEnforced(t *test
 // assertCommandBusCredentialProjected: the manager's own env carries
 // COMMANDBUS_NATS_USER/PASSWORD as valueFrom.secretKeyRef against the
 // bus server bundle's chart-generated credential Secret (chart/templates/
-// deployment.yaml, cmd/manager/commandbus.go's own commandBusNatsUserEnv/
+// deployment.yaml, cmd/manager/command.go's own commandBusNatsUserEnv/
 // commandBusNatsPasswordEnv) — never a literal value, which is what makes
 // this the KUBELET's own resolution rather than the manager reading the
 // Secret itself (invariants.md: "Manager reads NO secrets"). Available
 // below is that connection having already succeeded WITH this exact
 // value: the manager's own readiness check (commandBusReadinessCheck,
-// cmd/manager/commandbus.go) reports not-ready while the nats connection
+// cmd/manager/command.go) reports not-ready while the nats connection
 // it opens cannot be made, so a wrong or unresolved credential fails here,
 // not silently.
 func assertCommandBusCredentialProjected(t *testing.T, ctx context.Context, e *Env) {
@@ -347,7 +347,7 @@ func TestAsyncClaimOnOneReplicaCompletesOnAnother(t *testing.T) {
 // 11.4 Ordering holds under parallel consumers, across two manager
 // replicas running at once: several reply signals submitted in rapid
 // succession against the SAME conversation — one Key
-// (commandbus/commandbus.go's own Key doc comment: "the next is not
+// (commandbus/command.go's own Key doc comment: "the next is not
 // claimable until the previous has settled") — must settle in the order
 // they were submitted even while two independent consumer.Pools are
 // genuinely racing to claim from the SAME "in.signal" queue (design D-i's

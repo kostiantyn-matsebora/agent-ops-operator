@@ -16,8 +16,8 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -103,11 +103,11 @@ type Op struct {
 	claimedAt   time.Time // zero = queued
 	// stable marks an op whose id is DERIVED from CR state, so reconciliation
 	// re-enqueues it on every pass — a stable op is submitted to the bus as
-	// commandbus.KindOutStable (or KindOutDeleteConversation), which is what
+	// command.KindOutStable (or KindOutDeleteConversation), which is what
 	// makes a repeat enqueue dedup server-side while it is still pending,
 	// retrying, parked or settled within the window (design D-4). Ephemeral
 	// sends (acks, notices) carry a fresh id each time, are submitted as
-	// commandbus.KindOutEphemeral, and are never suppressed — saying the same
+	// command.KindOutEphemeral, and are never suppressed — saying the same
 	// thing twice is correct when a user asked twice.
 	stable bool
 }
@@ -154,10 +154,10 @@ var sendEpoch = strconv.FormatInt(time.Now().UnixNano(), 36)
 // is simply no longer answerable as "settled", exactly as before.
 const settledWindowSize = 512
 
-// outKinds is every commandbus.Kind the "out" family declares (design D-5) —
+// outKinds is every command.Kind the "out" family declares (design D-5) —
 // Stats() asks the bus about each in turn, since the bus has no single call
 // answering "every kind of this queue at once".
-var outKinds = []commandbus.Kind{commandbus.KindOutStable, commandbus.KindOutEphemeral, commandbus.KindOutTopic, commandbus.KindOutDeleteConversation}
+var outKinds = []command.Kind{command.KindOutStable, command.KindOutEphemeral, command.KindOutTopic, command.KindOutDeleteConversation}
 
 // OpQueue is the channel-adapter-facing outbound surface: Enqueue* submits
 // one task per op onto the command bus's "out.<channel>" queue family
@@ -168,7 +168,7 @@ var outKinds = []commandbus.Kind{commandbus.KindOutStable, commandbus.KindOutEph
 // command bus existed, kept byte-for-byte so the router, the reconciler and
 // httpapi's handlers need no change at all.
 //
-// Every op's id is its commandbus.CommandID verbatim: InputOpID/RunReplyOpID
+// Every op's id is its command.CommandID verbatim: InputOpID/RunReplyOpID
 // are the two shapes the channel-adapter contract actually PUBLISHES
 // (ADA-15, MGR-6.2) and must therefore keep byte-for-byte; CloseTopicOpID and
 // DeleteConversationOpID are producer/consumer-internal only — ADA-15 binds
@@ -198,7 +198,7 @@ type OpQueue struct {
 	// (internal/httpapi's own accept handlers) — cmd/manager wires the same
 	// Bus value here that every other producer and consumer in the process
 	// shares.
-	Bus commandbus.Bus
+	Bus command.Transport
 	// ChannelsFor lists the names of every Channel whose spec.adapter names the
 	// adapter. Optional: a replica that restarted knows no channel queue until
 	// the feed or an enqueue shows it one, and this closes that window from the
@@ -538,7 +538,7 @@ func (q *OpQueue) enqueueMessage(ctx context.Context, id string, ch *agentopsv1a
 	})
 }
 
-// outKindFor resolves which of the "out" family's three commandbus.Kind
+// outKindFor resolves which of the "out" family's three command.Kind
 // values op's queue declaration lives under (design D-5): a conversation
 // disappearing for good is always KindOutDeleteConversation regardless of
 // op.stable (today's only such op happens to be stable too — see
@@ -548,17 +548,17 @@ func (q *OpQueue) enqueueMessage(ctx context.Context, id string, ch *agentopsv1a
 // farewell/reopen/escalation notices, which the reconciler re-derives on
 // every pass exactly like ensure-topic) is KindOutStable; a fresh-id-every-
 // call op (only EnqueueMessage) is KindOutEphemeral.
-func outKindFor(op *Op) commandbus.Kind {
+func outKindFor(op *Op) command.Kind {
 	if op.Kind == OpDeleteConversation {
-		return commandbus.KindOutDeleteConversation
+		return command.KindOutDeleteConversation
 	}
 	if op.Kind == OpEnsureTopic || op.Kind == OpCloseTopic {
-		return commandbus.KindOutTopic
+		return command.KindOutTopic
 	}
 	if op.stable {
-		return commandbus.KindOutStable
+		return command.KindOutStable
 	}
-	return commandbus.KindOutEphemeral
+	return command.KindOutEphemeral
 }
 
 // generalKey is the ordering key of an op bound to no conversation (a
@@ -570,17 +570,17 @@ const generalKey = "_general"
 // outKey derives the ordering key design D-5 declares for every "out.<channel>"
 // queue: the conversation. The channel is the queue itself, so a key names
 // only what is left to order within it.
-func outKey(conversation string) commandbus.Key {
+func outKey(conversation string) command.Key {
 	if conversation == "" {
 		return generalKey
 	}
-	return commandbus.Key(conversation)
+	return command.Key(conversation)
 }
 
 // conversationFromKey recovers outKey's conversation for Stats() — the bus
 // treats Key as opaque, but this package minted it, so only this package may
 // read it back.
-func conversationFromKey(key commandbus.Key) string {
+func conversationFromKey(key command.Key) string {
 	if key == generalKey {
 		return ""
 	}
@@ -588,7 +588,7 @@ func conversationFromKey(key commandbus.Key) string {
 }
 
 // queue is the out.<channel> queue this op travels on.
-func (o *Op) queue() commandbus.Queue { return commandbus.OutQueue(o.Channel) }
+func (o *Op) queue() command.Queue { return command.OutQueue(o.Channel) }
 
 // opWire is the "out" family's one wire shape — never a separate package
 // the way "conv"'s convtask is, because both producer (this file's own
@@ -668,10 +668,10 @@ func (q *OpQueue) enqueue(ctx context.Context, op *Op) {
 	}
 
 	before := time.Now()
-	task, err := q.Bus.Submit(ctx, commandbus.SubmitRequest{
+	task, err := q.Bus.Submit(ctx, command.SubmitRequest{
 		Queue:     op.queue(),
 		Kind:      outKindFor(op),
-		CommandID: commandbus.CommandID(op.ID),
+		CommandID: command.CommandID(op.ID),
 		Key:       outKey(op.Conversation),
 		Payload:   op.encode(),
 	})
@@ -759,15 +759,15 @@ func (q *OpQueue) channelsOf(adapter string) []string {
 // deriving it) would be hidden behind this local cache exactly as
 // Complete's own 2026-08-13 incident describes — see enqueue's own doc
 // comment for the one place settled feeds back into a decision.
-func (q *OpQueue) markFromState(id string, state commandbus.TaskState) {
+func (q *OpQueue) markFromState(id string, state command.TaskState) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
 	switch state {
-	case commandbus.StateSucceeded:
+	case command.StateSucceeded:
 		delete(q.pending, id)
 		q.markSettledLocked(id)
-	case commandbus.StateDead, commandbus.StateExpired:
+	case command.StateDead, command.StateExpired:
 		delete(q.pending, id)
 	default: // StateQueued, StateRunning, StateRetrying
 		q.pending[id] = true
@@ -791,20 +791,20 @@ func (q *OpQueue) markSettledLocked(id string) {
 
 // resultingStateAfterFail infers a task's state immediately after a Fail
 // call from information already in hand — Bus.Fail's own documented
-// contract (commandbus/commandbus.go): "exhausting the queue's declared
+// contract (commandbus/command.go): "exhausting the queue's declared
 // attempts, or a non-retryable code on any attempt, moves the task to Dead
 // instead of back to Retrying." A GetTask round trip to learn this is
 // exactly the server read Pending/Settled's own mirror exists to avoid.
-func resultingStateAfterFail(code commandbus.ErrorCode, attempt, maxAttempts int) commandbus.TaskState {
+func resultingStateAfterFail(code command.ErrorCode, attempt, maxAttempts int) command.TaskState {
 	if code.Retryable() && attempt < maxAttempts {
-		return commandbus.StateRetrying
+		return command.StateRetrying
 	}
-	return commandbus.StateDead
+	return command.StateDead
 }
 
 // adopt records a Running task's claim in this process, as claimFrom does for
 // one it claimed itself. task.Lease must be non-nil (Bus.Running guarantees it).
-func (q *OpQueue) adopt(task commandbus.Task, adapter string) (*Op, bool) {
+func (q *OpQueue) adopt(task command.Task, adapter string) (*Op, bool) {
 	op, err := decodeOp(string(task.CommandID), task.Payload)
 	if err != nil {
 		log.FromContext(context.Background()).Error(err, "decode running channel op", "task", task.UID)
@@ -836,7 +836,7 @@ func (q *OpQueue) adoptRunning(ctx context.Context, id string) (claimEntry, bool
 	}
 	q.mu.Unlock()
 	for channel, adapter := range channels {
-		tasks, err := q.Bus.Running(ctx, []commandbus.Queue{commandbus.OutQueue(channel)}, "")
+		tasks, err := q.Bus.Running(ctx, []command.Queue{command.OutQueue(channel)}, "")
 		if err != nil {
 			continue
 		}
@@ -861,7 +861,7 @@ func (q *OpQueue) adoptRunning(ctx context.Context, id string) (claimEntry, bool
 // or Fail.
 const channelOpsConsumerID = "channel-ops"
 
-func leaseTokenOf(t commandbus.Task) string {
+func leaseTokenOf(t command.Task) string {
 	if t.Lease == nil {
 		return ""
 	}
@@ -937,17 +937,17 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 
 	handlerErr := q.runSideEffects(ctx, op, res)
 
-	var code commandbus.ErrorCode
+	var code command.ErrorCode
 	switch {
 	case res.Error != "":
 		// An adapter's reported error maps to unavailable (design D-6), so a
 		// rate-limited surface backs off rather than dead-lettering on its
 		// first rejection.
-		code = commandbus.CodeUnavailable
+		code = command.CodeUnavailable
 	case handlerErr != nil:
 		// The adapter's own call succeeded; the manager's OWN write failed.
 		// Not covered by the adapter-error mapping above.
-		code = commandbus.CodeInternal
+		code = command.CodeInternal
 	}
 	if code != "" {
 		detail := res.Error
@@ -966,7 +966,7 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 		log.FromContext(ctx).Error(err, "acknowledge a channel op; it will be redelivered when its lease lapses", "op", id, "task", entry.uid)
 		return
 	}
-	q.markFromState(id, commandbus.StateSucceeded)
+	q.markFromState(id, command.StateSucceeded)
 }
 
 // runSideEffects runs the one Kubernetes-state-mutating handler op.Kind
@@ -1367,7 +1367,7 @@ func (q *OpQueue) startInProcessPools(ctx context.Context, wg *sync.WaitGroup, s
 			continue
 		}
 		pool, err := consumer.New(consumer.Config{
-			Bus: q.Bus, Queue: commandbus.OutQueue(channel),
+			Transport: q.Bus, Queue: command.OutQueue(channel),
 			Handler:     q.inProcessHandler(adapter, factory),
 			Concurrency: concurrency,
 			ConsumerID:  "in-process-" + channel,
@@ -1419,7 +1419,7 @@ func (q *OpQueue) learnChannel(ctx context.Context, channel, taskUID string) {
 	q.noteChannel(channel, op.channelType)
 }
 
-// outFamilyQueuePrefix mirrors commandbus.OutQueue's own "out." prefix —
+// outFamilyQueuePrefix mirrors command.OutQueue's own "out." prefix —
 // restated rather than imported as a function call, since watchMirror needs
 // the inverse (strip the prefix), which commandbus does not export.
 const outFamilyQueuePrefix = "out."
@@ -1430,10 +1430,10 @@ const outFamilyQueuePrefix = "out."
 // for an externally-claimed op — an in-process provider is a second
 // renderer, never a second completion path.
 func (q *OpQueue) inProcessHandler(adapter string, factory ProviderFactory) consumer.HandlerFunc {
-	return func(ctx context.Context, task commandbus.Task) error {
+	return func(ctx context.Context, task command.Task) error {
 		op, err := decodeOp(string(task.CommandID), task.Payload)
 		if err != nil {
-			return consumer.WithCode(commandbus.CodeInvalidCommand, err)
+			return consumer.WithCode(command.CodeInvalidCommand, err)
 		}
 		op.channelType = adapter
 
@@ -1452,10 +1452,10 @@ func (q *OpQueue) inProcessHandler(adapter string, factory ProviderFactory) cons
 		q.Activity.Emit(done)
 
 		if handlerErr := q.runSideEffects(ctx, op, res); handlerErr != nil {
-			return consumer.WithCode(commandbus.CodeInternal, handlerErr)
+			return consumer.WithCode(command.CodeInternal, handlerErr)
 		}
 		if res.Error != "" {
-			return consumer.WithCode(commandbus.CodeUnavailable, errors.New(res.Error))
+			return consumer.WithCode(command.CodeUnavailable, errors.New(res.Error))
 		}
 		return nil
 	}
@@ -1511,13 +1511,13 @@ type QueueStat struct {
 }
 
 // Stats snapshots the queue per adapter, aggregating over every channel queue
-// the adapter serves and over the three commandbus.Kind values the "out"
-// family declares (design D-5) — commandbus.Bus.Stats answers one (queue,
+// the adapter serves and over the three command.Kind values the "out"
+// family declares (design D-5) — command.Transport.Stats answers one (queue,
 // kind) pair at a time, so this is three calls per channel queue. The console's
 // queue view stays per adapter, whatever the queue's own granularity.
 //
 // channelAdapter (noteChannel/watchMirror) is this method's own answer to a
-// real gap: commandbus.Bus has no "list every out.<channel> queue in use" call
+// real gap: command.Transport has no "list every out.<channel> queue in use" call
 // (D-5's inventory is closed over KIND, never over the open set of channels a
 // deployment may ever route through). A channel this process has never
 // enqueued onto or claimed from, and whose Feed events this process's
@@ -1550,7 +1550,7 @@ func (q *OpQueue) Stats() []QueueStat {
 // addChannelStats folds one channel queue's counts into its adapter's stat,
 // keeping the oldest queued and the oldest claimed op across all of them.
 func (q *OpQueue) addChannelStats(ctx context.Context, st *QueueStat, channel string) {
-	queue := commandbus.OutQueue(channel)
+	queue := command.OutQueue(channel)
 	for _, kind := range outKinds {
 		bs, err := q.Bus.Stats(ctx, queue, kind)
 		if err != nil {

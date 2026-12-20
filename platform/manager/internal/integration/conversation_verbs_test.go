@@ -12,7 +12,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
@@ -164,10 +164,10 @@ func TestReopenFailsNamingAMissingProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get reopen task: %v", err)
 	}
-	if task.State != commandbus.StateDead {
+	if task.State != command.StateDead {
 		t.Fatalf("reopen with a missing profile must fail terminally, got state %q", task.State)
 	}
-	if task.Code != commandbus.CodePreconditionFailed {
+	if task.Code != command.CodePreconditionFailed {
 		t.Fatalf("reopen with a missing profile must be precondition_failed, got %q", task.Code)
 	}
 	if !strings.Contains(task.Detail, "profile-that-never-existed") {

@@ -177,7 +177,7 @@ func TestSignalIngestTaskSurvivesManagerRestartBetweenAcceptAndConsume(t *testin
 //
 // publishOne's own default branch never calls consumer.WithCode — it
 // returns a plain wrapped error, which the pool's codeFor (commandbus/
-// consumer/pool.go) resolves through commandbus.ParseErrorCode on the
+// consumer/pool.go) resolves through command.ParseErrorCode on the
 // error's own TEXT, which never matches the closed code vocabulary and
 // normalizes to CodeInternal (retryable) whatever the real underlying
 // reason is — so a quota-refused create backs off exactly as a transient

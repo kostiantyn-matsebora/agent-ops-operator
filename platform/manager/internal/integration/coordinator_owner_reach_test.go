@@ -12,7 +12,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -174,7 +174,7 @@ func TestCoordinateCloseWidenedBoundOverTheRealAPI(t *testing.T) {
 // assertLastTaskForbidden reads back the LAST task of a close's own taskIDs
 // (closeCascadeRequests appends the top-level request last, after every
 // cascade-member task — convtask.CloseMemberRequests' own doc comment) and
-// requires it to have gone dead as commandbus.CodeForbidden — the widened-
+// requires it to have gone dead as command.CodeForbidden — the widened-
 // scope refusal, now recorded on the task rather than in the HTTP response.
 func assertLastTaskForbidden(t *testing.T, srv *httpapi.Server, taskIDs []string) {
 	t.Helper()
@@ -185,7 +185,7 @@ func assertLastTaskForbidden(t *testing.T, srv *httpapi.Server, taskIDs []string
 	if err != nil {
 		t.Fatalf("get close task: %v", err)
 	}
-	if task.State != commandbus.StateDead || task.Code != commandbus.CodeForbidden {
+	if task.State != command.StateDead || task.Code != command.CodeForbidden {
 		t.Fatalf("want a forbidden, dead task, got state=%q code=%q detail=%q", task.State, task.Code, task.Detail)
 	}
 }

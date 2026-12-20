@@ -9,7 +9,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // handleSignalInbound is the ACCEPT step (async-signal-ingest design D-1/
@@ -59,10 +59,10 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 		s.emitDropped(source, filteredOut, activity.CodeFiltered, ReasonFiltered)
 	}
 
-	reqs := make([]commandbus.SubmitRequest, 0, len(admitted))
+	reqs := make([]command.SubmitRequest, 0, len(admitted))
 	for i := range admitted {
 		sig := admitted[i]
-		reqs = append(reqs, commandbus.SubmitRequest{
+		reqs = append(reqs, command.SubmitRequest{
 			Queue:     SignalIngestQueue,
 			CommandID: ingestSignalCommandID(source.Name, &sig),
 			Key:       ingestSignalKey(source.Name, sig.InitiationID),
@@ -94,21 +94,21 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 // all (today's publish never deduplicated one either), so it gets a fresh
 // commandID every accept: Submit-level dedup only ever suppresses a
 // signalId redelivery, never a signalId-less one.
-func ingestSignalCommandID(sourceName string, sig *NormalizedSignal) commandbus.CommandID {
+func ingestSignalCommandID(sourceName string, sig *NormalizedSignal) command.CommandID {
 	if sig.SignalID != "" {
-		return commandbus.CommandID("ingest-signal:" + sourceName + ":" + sig.SignalID)
+		return command.CommandID("ingest-signal:" + sourceName + ":" + sig.SignalID)
 	}
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
-	return commandbus.CommandID("ingest-signal:" + hex.EncodeToString(buf[:]))
+	return command.CommandID("ingest-signal:" + hex.EncodeToString(buf[:]))
 }
 
 // ingestSignalKey is the in.signal queue's ordering Key (design D-2):
 // source plus initiationId, NUL-separated so the two can never alias — the
 // same scoping v1alpha1.SignalNameFor's own scheme uses for (source,
 // signalId).
-func ingestSignalKey(sourceName, initiationID string) commandbus.Key {
-	return commandbus.Key(sourceName + "\x00" + initiationID)
+func ingestSignalKey(sourceName, initiationID string) command.Key {
+	return command.Key(sourceName + "\x00" + initiationID)
 }
 
 // emitDropped records one signal.dropped per signal a batch lost, carrying the

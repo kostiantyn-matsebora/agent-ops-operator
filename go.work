@@ -1,6 +1,10 @@
 go 1.26.0
 
 use (
-	./lib/commandbus
+	./lib/cqrs
+	./lib/cqrs-command
+	./lib/cqrs-query
+	./lib/cqrs-http
+	./lib/cqrs-command-nats
 	./platform/manager
 )

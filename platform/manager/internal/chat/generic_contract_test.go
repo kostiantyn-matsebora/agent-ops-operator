@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // The get / ack / done-or-failed contract with a delivery TTL is the default for
@@ -17,7 +17,7 @@ const madeUpAdapter = "zz-never-heard-of-it"
 func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	ctx := context.Background()
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus(), ReceiptAdapters: []string{"console"}}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport(), ReceiptAdapters: []string{"console"}}
 	ch := testChannel("zz-chan", madeUpAdapter)
 	tid := "t"
 	var ids []string

@@ -96,8 +96,10 @@ images() {
   # during the system pack — and the union above would otherwise publish
   # `agentops-stubruntime` on the next release tag and hand every matrix two
   # more components. The exclusion is asserted by a test, not trusted.
-  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -printf '%h\n'
-             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 -printf '%h\n'
+  # `lib/` is EXCLUDED the same way: the shared library modules are consumed
+  # by the components, never shipped as images of their own.
+  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -not -path './lib/*' -printf '%h\n'
+             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -not -path './lib/*' -mindepth 2 -printf '%h\n'
            } | sed 's|^\./|./|' | sort -u )"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue

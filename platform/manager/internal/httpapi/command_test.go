@@ -19,7 +19,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -29,7 +29,7 @@ const cmdTestToken = "command-master-key"
 // credential a cross-surface test also sets — isolation tests need two
 // real, different values, never two empty strings happening to compare
 // equal.
-func cmdServer(t *testing.T, objs ...client.Object) (*Server, client.Client, commandbus.Bus) {
+func cmdServer(t *testing.T, objs ...client.Object) (*Server, client.Client, command.Transport) {
 	t.Helper()
 	s, c, bus := busServer(t, objs...)
 	s.CommandToken = cmdTestToken
@@ -617,7 +617,7 @@ func TestCommandAcceptPrecedesWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.State != commandbus.StateQueued {
+	if task.State != command.StateQueued {
 		t.Fatalf("want the task still queued right after accept, got %s", task.State)
 	}
 

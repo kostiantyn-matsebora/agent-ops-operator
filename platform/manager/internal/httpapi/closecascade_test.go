@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -28,8 +28,8 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 	leaf := closeCascadeMember("leaf-1", "mid-1")
 	s, _, _ := busServer(t, convTestChannel("c1", "slack"), root, mid, leaf)
 
-	rootReq := commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "root-task", Key: commandbus.Key("root-1"),
+	rootReq := command.SubmitRequest{
+		Queue: ConvQueue, CommandID: "root-task", Key: command.Key("root-1"),
 		Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "root-1"}.Encode(),
 	}
 	reqs, err := s.closeCascadeRequests(context.Background(), "root-1", "root-1", "because", rootReq)
@@ -40,7 +40,7 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 		t.Fatalf("want one task per conversation in the subtree (3), got %d", len(reqs))
 	}
 	for _, r := range reqs {
-		if r.Key != commandbus.Key("root-1") {
+		if r.Key != command.Key("root-1") {
 			t.Fatalf("every cascade task must share the root's own name as Key, got %q", r.Key)
 		}
 	}

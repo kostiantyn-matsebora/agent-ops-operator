@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -401,7 +401,7 @@ func TestClaimIsNonBlockingOnAnEmptyQueue(t *testing.T) {
 // claims it again. The clock stands in for the TTL.
 func TestAcknowledgedOpWithNoReportIsFailedNeverReclaimed(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ctx := context.Background()
 	q.EnqueueCloseTopic(ctx, testChannel("s", "slack"), "9876", crRec(testConv("conv-1")))
 	op := q.Claim("slack")
@@ -535,7 +535,7 @@ func TestCloseTopicOpIsEnqueuedPerChannelAndSettlesOnce(t *testing.T) {
 // re-derives what is still owed once the stable id's park cool-off has passed.
 func TestFailedCloseTopicIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	q.EnqueueCloseTopic(ctx, ch, "9876", crRec(testConv("conv-1")))
@@ -718,7 +718,7 @@ func settleClaimed(t *testing.T, q *OpQueue, id string) {
 	if err := q.Bus.Settle(context.Background(), entry.uid, entry.token); err != nil {
 		t.Fatalf("settleClaimed: %v", err)
 	}
-	q.markFromState(id, commandbus.StateSucceeded)
+	q.markFromState(id, command.StateSucceeded)
 }
 
 func drainOps(q *OpQueue, adapter string) []*Op {
@@ -742,7 +742,7 @@ func drainOps(q *OpQueue, adapter string) []*Op {
 // does for close-topic above.
 func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
@@ -782,7 +782,7 @@ func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 // the other is exactly the assumption that let this bug hide.
 func TestFailedInputCardIsReDerivable(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
@@ -817,7 +817,7 @@ func TestFailedInputCardIsReDerivable(t *testing.T) {
 // comment).
 func TestFailedDeleteConversationRetriesThenResubmitsImmediatelyOnceDead(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Bus()}
+	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -936,7 +936,7 @@ func TestCompleteFailsTheTaskWhenTheHandlerWriteFailsDespiteAdapterSuccess(t *te
 
 // Stats() aggregates over the three out.<channel> kinds and reports WHICH op
 // and WHICH conversation is oldest in each of the queued/claimed buckets —
-// the identities commandbus.QueueStats gained for exactly this (task 6's
+// the identities command.QueueStats gained for exactly this (task 6's
 // own extension to internal/commandbus/stats.go).
 func TestStatsReportsPerAdapterIdentities(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}

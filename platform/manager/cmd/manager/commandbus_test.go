@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	commandbusnats "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 )
 
 func TestCommandBusBackendFromEnv(t *testing.T) {
@@ -143,7 +143,7 @@ func TestCommandBusBackendNeverReadsTheStateStoresNatsVariables(t *testing.T) {
 func withSingleNodeReplicas(t *testing.T) {
 	t.Helper()
 	old := commandBusNatsOptions
-	commandBusNatsOptions = []commandbusnats.Option{commandbusnats.WithReplicas(1)}
+	commandBusNatsOptions = []commandnats.Option{commandnats.WithReplicas(1)}
 	t.Cleanup(func() { commandBusNatsOptions = old })
 }
 
@@ -185,7 +185,7 @@ func TestNewNatsCommandBusFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
 	// unreachable connection instead, exercised identically to the state
 	// store's own "cannot place a replicated bucket" case by closing the
 	// connection out from under Open before it can bootstrap anything.
-	conn, err := commandbusnats.Connect(commandbusnats.Config{URL: srv.ClientURL()})
+	conn, err := commandnats.Connect(commandnats.Config{URL: srv.ClientURL()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestCommandBusReadinessCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := commandbusnats.Connect(commandbusnats.Config{URL: srv.ClientURL()})
+	conn, err := commandnats.Connect(commandnats.Config{URL: srv.ClientURL()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,14 +287,14 @@ func TestChannelReceiptAdaptersDefaultToTheConsoleAndAnEmptyValueMeansNone(t *te
 }
 
 func TestChannelDeliveryTTLsAreDeclaredAndReadFromTheEnvironment(t *testing.T) {
-	want := map[commandbus.Kind]time.Duration{
-		commandbus.KindOutStable: 10 * time.Minute, commandbus.KindOutEphemeral: 2 * time.Minute,
-		commandbus.KindOutTopic: 5 * time.Minute, commandbus.KindOutDeleteConversation: 5 * time.Minute,
+	want := map[command.Kind]time.Duration{
+		command.KindOutStable: 10 * time.Minute, command.KindOutEphemeral: 2 * time.Minute,
+		command.KindOutTopic: 5 * time.Minute, command.KindOutDeleteConversation: 5 * time.Minute,
 	}
-	ttls := func() map[commandbus.Kind]time.Duration {
-		got := map[commandbus.Kind]time.Duration{}
+	ttls := func() map[command.Kind]time.Duration {
+		got := map[command.Kind]time.Duration{}
 		for _, d := range channelInventory() {
-			if d.Queue == commandbus.OutFamily {
+			if d.Queue == command.OutFamily {
 				got[d.Kind] = d.Policy.DeliveryTTL
 			}
 		}
@@ -306,10 +306,10 @@ func TestChannelDeliveryTTLsAreDeclaredAndReadFromTheEnvironment(t *testing.T) {
 		}
 	}
 	t.Setenv("CHANNEL_DELIVERY_TTL_TOPIC", "90s")
-	if got := ttls()[commandbus.KindOutTopic]; got != 90*time.Second {
+	if got := ttls()[command.KindOutTopic]; got != 90*time.Second {
 		t.Errorf("an override must apply, got %s", got)
 	}
-	if got := ttls()[commandbus.KindOutStable]; got != 10*time.Minute {
+	if got := ttls()[command.KindOutStable]; got != 10*time.Minute {
 		t.Errorf("an override of one kind must not move another, got %s", got)
 	}
 }

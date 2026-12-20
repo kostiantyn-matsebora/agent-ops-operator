@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -31,7 +31,7 @@ func TestStateTasksSurfaceRefusesWithoutABus(t *testing.T) {
 
 func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 	s, _, bus := busServer(t)
-	if _, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "c1", Key: "root",
 		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
 	}); err != nil {
@@ -66,7 +66,7 @@ func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 
 func TestStateTaskGetServesOneTaskByID(t *testing.T) {
 	s, _, bus := busServer(t)
-	task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+	task, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "c1", Key: "root",
 		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
 	})
@@ -99,7 +99,7 @@ func TestStateTaskGetReports404ForAnUnknownID(t *testing.T) {
 
 func TestStateDeadLettersListsADeadTask(t *testing.T) {
 	s, _, bus := busServer(t)
-	task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+	task, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "c1", Key: "root",
 		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "nope"}.Encode(),
 	})
@@ -111,7 +111,7 @@ func TestStateDeadLettersListsADeadTask(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := bus.Fail(context.Background(), claimed.UID, claimed.Lease.Token,
-		commandbus.CodePreconditionFailed, "refused"); err != nil {
+		command.CodePreconditionFailed, "refused"); err != nil {
 		t.Fatal(err)
 	}
 	rec := stateTasksReq(s, "GET", "/state/dead-letters")
@@ -153,7 +153,7 @@ func TestStateTasksStreamDeliversAPutFrameForANewSubmission(t *testing.T) {
 	t.Cleanup(func() { resp.Body.Close() })
 	frames := sseFrames(resp.Body)
 
-	if _, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
+	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConvQueue, CommandID: "c1", Key: "root",
 		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
 	}); err != nil {

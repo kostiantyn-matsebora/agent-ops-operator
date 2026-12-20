@@ -48,7 +48,7 @@
 // closes) is the one close-shaped verb this does NOT reach: it is
 // discovered only by parsing text inside chat.Router.HandleAddressedReply,
 // which already runs INSIDE the "in.signal" consumer's addressed-reply
-// branch (handleReplySignal, replysignal.go) with no commandbus.Bus of its
+// branch (handleReplySignal, replysignal.go) with no command.Transport of its
 // own to reach — see closecascade.go's own doc comment for why. It still
 // cascades correctly, wholesale, inside that one task.
 //
@@ -73,7 +73,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
@@ -117,7 +117,7 @@ func newInvocationID() string {
 // caller gets back the invocationId and whichever taskIds landed before the
 // error, alongside the error itself, and can inspect /state/tasks for what
 // was actually accepted rather than guess.
-func (s *Server) acceptAndEnqueue(ctx context.Context, reqs ...commandbus.SubmitRequest) (acceptedResponse, error) {
+func (s *Server) acceptAndEnqueue(ctx context.Context, reqs ...command.SubmitRequest) (acceptedResponse, error) {
 	resp := acceptedResponse{InvocationID: newInvocationID(), TaskIDs: make([]string, 0, len(reqs))}
 	for i := range reqs {
 		reqs[i].InvocationID = resp.InvocationID

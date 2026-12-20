@@ -16,7 +16,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // sigTestNamespace is the namespace every fixture in this file shares.
@@ -33,7 +33,7 @@ func sigServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 		WithObjects(objs...).Build()
 	acts := activity.New(64)
 	store, runs, blobs := testConversations(t, c, sigTestNamespace), testRuns(t, c, sigTestNamespace), testBlobs(c, sigTestNamespace)
-	// One shared Bus, exactly as cmd/manager wires a single commandbus.Bus
+	// One shared Bus, exactly as cmd/manager wires a single command.Transport
 	// into both the OpQueue and the Server's own accept step (busutil_test.go's
 	// busServer, the "conv" queue's own fixture, follows the same rule) — the
 	// in.signal queue handleSignalInbound now enqueues onto (async-signal-ingest)

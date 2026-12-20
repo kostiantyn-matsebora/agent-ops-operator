@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // claimStuckFirst polls until it holds the stuck channel's first op, which it
@@ -35,16 +35,16 @@ func TestEachChannelHasItsOwnQueue(t *testing.T) {
 	q.EnqueueMessage(ctx, testChannel("home-telegram", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
 	q.EnqueueMessage(ctx, testChannel("work-telegram", "telegram"), nil, nil, Notice("general"))
 
-	for queue, key := range map[commandbus.Queue]commandbus.Key{
+	for queue, key := range map[command.Queue]command.Key{
 		"out.home-telegram": "conv-1",
 		"out.work-telegram": generalKey,
 	} {
-		st, err := bus.Stats(ctx, queue, commandbus.KindOutEphemeral)
+		st, err := bus.Stats(ctx, queue, command.KindOutEphemeral)
 		if err != nil || st.Pending != 1 || st.OldestPendingKey != key {
 			t.Fatalf("%s: stats %+v err %v, want one pending task keyed %q", queue, st, err, key)
 		}
 	}
-	if st, _ := bus.Stats(ctx, "out.telegram", commandbus.KindOutEphemeral); st.Pending != 0 {
+	if st, _ := bus.Stats(ctx, "out.telegram", command.KindOutEphemeral); st.Pending != 0 {
 		t.Fatalf("nothing may travel on a queue named for the adapter: %+v", st)
 	}
 }

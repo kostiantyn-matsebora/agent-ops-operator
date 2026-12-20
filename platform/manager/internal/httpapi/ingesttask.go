@@ -1,7 +1,7 @@
 // ingesttask.go is the "in.signal" queue's own wire vocabulary and its
 // consumer (async-signal-ingest design D-5): handleSignalInbound
 // (publish.go) builds one ingestSignalPayload per admitted signal and hands
-// it to commandbus.Bus.Submit as opaque bytes; HandleIngestSignalTask
+// it to command.Transport.Submit as opaque bytes; HandleIngestSignalTask
 // decodes the same shape back and does what the request used to do inline —
 // answer an in-place chat command, through chat.Router, or create the
 // Signal CR.
@@ -30,16 +30,16 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// SignalIngestQueue is the one commandbus.Queue handleSignalInbound submits
+// SignalIngestQueue is the one command.Queue handleSignalInbound submits
 // to and HandleIngestSignalTask claims from — "in.signal" literally, named
 // once here rather than spelled twice, matching accept.go's own ConvQueue
 // for "conv".
-const SignalIngestQueue = commandbus.Queue("in.signal")
+const SignalIngestQueue = command.Queue("in.signal")
 
 // ingestSignalPayload is the "in.signal" queue's one wire shape: the
 // normalized signal exactly as the request received it, plus the name of
@@ -52,7 +52,7 @@ type ingestSignalPayload struct {
 	Signal NormalizedSignal `json:"signal"`
 }
 
-// encode marshals p for commandbus.SubmitRequest.Payload. Never fails — a
+// encode marshals p for command.SubmitRequest.Payload. Never fails — a
 // struct of strings/maps the accept handler already validated — so callers
 // compose it inline rather than carry an error only panic could ever reach,
 // matching convtask.Payload.Encode's own reasoning.
@@ -73,20 +73,20 @@ func decodeIngestSignalPayload(raw []byte) (ingestSignalPayload, error) {
 // (async-signal-ingest task 2.2): the PROCESS half of what
 // handleSignalInbound used to do inline, now running on whichever replica
 // next claims the task — never gated on leader election, exactly like
-// HandleConvTask. An unreadable payload is commandbus.CodeInvalidCommand (a
+// HandleConvTask. An unreadable payload is command.CodeInvalidCommand (a
 // producer bug, never worth retrying, matching HandleConvTask's own
 // reasoning); a SignalSource gone by the time this task runs is
-// commandbus.CodeNotFound, also terminal — retrying would fail identically.
-func (s *Server) HandleIngestSignalTask(ctx context.Context, task commandbus.Task) error {
+// command.CodeNotFound, also terminal — retrying would fail identically.
+func (s *Server) HandleIngestSignalTask(ctx context.Context, task command.Task) error {
 	p, err := decodeIngestSignalPayload(task.Payload)
 	if err != nil {
-		return consumer.WithCode(commandbus.CodeInvalidCommand,
+		return consumer.WithCode(command.CodeInvalidCommand,
 			fmt.Errorf("ingest-signal task %s: decode payload: %w", task.UID, err))
 	}
 	var source agentopsv1alpha1.SignalSource
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: p.Source}, &source); err != nil {
 		if apierrors.IsNotFound(err) {
-			return consumer.WithCode(commandbus.CodeNotFound,
+			return consumer.WithCode(command.CodeNotFound,
 				fmt.Errorf("ingest-signal task %s: signal source %q: %w", task.UID, p.Source, err))
 		}
 		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
@@ -103,7 +103,7 @@ func (s *Server) HandleIngestSignalTask(ctx context.Context, task commandbus.Tas
 	if err != nil {
 		// Already refused at accept (validateSignals); reachable only from a
 		// hand-built task payload, never a real adapter.
-		return consumer.WithCode(commandbus.CodeInvalidCommand,
+		return consumer.WithCode(command.CodeInvalidCommand,
 			fmt.Errorf("ingest-signal task %s: %w", task.UID, err))
 	}
 	if cid != "" {
@@ -225,7 +225,7 @@ const signalTaskNameHexLen = 32
 
 // signalNameFromTask names a Signal with no sender-given signalId: sig-<first
 // 32 hex of sha256(task UID)> (design D-6). A task's UID is stable across
-// every attempt of its one submission (commandbus.Task's own doc comment:
+// every attempt of its one submission (command.Task's own doc comment:
 // "a single Task persists across every attempt"), so a lease-lapse
 // redelivery or a retried handler derives the SAME name and Create's
 // AlreadyExists becomes the deduplication for this case too — the same

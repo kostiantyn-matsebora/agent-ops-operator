@@ -9,17 +9,17 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // stalledBus accepts nothing: every Submit waits until its context ends, the
 // way the real bus behaves while its mirror cannot catch up.
-type stalledBus struct{ commandbus.Bus }
+type stalledBus struct{ command.Transport }
 
-func (stalledBus) Submit(ctx context.Context, _ commandbus.SubmitRequest) (commandbus.Task, error) {
+func (stalledBus) Submit(ctx context.Context, _ command.SubmitRequest) (command.Task, error) {
 	<-ctx.Done()
-	return commandbus.Task{}, ctx.Err()
+	return command.Task{}, ctx.Err()
 }
 
 // Starting the agent must not wait on posting to a chat channel. A command bus

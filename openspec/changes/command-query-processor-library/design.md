@@ -38,9 +38,14 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 ### D1. The library's shape
 
-One library, in a new `lib/` group, as FOUR modules split by concern. The
-processors are the public nouns. The async transport is the command
-module's implementation, never a library-wide "Bus" contract.
+One library, in a new `lib/` group, as FIVE modules split by concern. The
+processors are the public nouns.
+
+- The async transport is the command module's implementation, never a
+  library-wide "Bus" contract.
+- The inbound HTTP transport is its OWN module, not embedded in the
+  processors. It is shared because the manager is not the only component
+  that serves commands and queries.
 
 | Module | Package | Holds | Third-party deps |
 |---|---|---|---|
@@ -48,16 +53,22 @@ module's implementation, never a library-wide "Bus" contract.
 | `lib/cqrs-command` | `command` | the CommandProcessor: `Send`/`Post`, the registry, the async machinery (task records, leases, claim/settle, retry, dedup, consumer pool, memory transport, conformance, entrylog) as implementation, the hand-over contract | none |
 | `lib/cqrs-query` | `query` | the QueryProcessor: `Execute`, its own registry. Requires `cqrs`, NEVER `cqrs-command` | none |
 | `lib/cqrs-command-nats` | `nats` | the NATS/Watermill async extension implementing the command module's transport point | Watermill, nats.go |
+| `lib/cqrs-http` | `httptransport` | the inbound HTTP transport: execution + tracking, wire-shape-preserving bindings, error→status, 202+Location. Requires `cqrs`, `cqrs-command`, `cqrs-query` | none |
 
-Three modules stay stdlib-only, so the 14 stdlib-only components gain no
-dependency. Only the manager imports `cqrs-command-nats`. A query-only
-consumer carries no command machinery at all — the module graph enforces
-it, not just a handler signature.
+Four modules stay stdlib-only, so the 14 stdlib-only components gain no
+dependency. Only the manager imports `cqrs-command-nats`.
 
-Rejected: one core module holding everything (the query side would carry
-the command machinery). Rejected: a public `Bus` interface (the async
-transport is one delivery path's implementation, not the library's
-identity).
+A query-only consumer carries no command machinery at all. The module
+graph enforces it, not just a handler signature.
+
+Rejected:
+
+- One core module holding everything — the query side would carry the
+  command machinery.
+- A public `Bus` interface — the async transport is one delivery path's
+  implementation, not the library's identity.
+- HTTP wiring left in each component — the manager is not the only server,
+  so the transport is shared.
 
 ### D2. How a component consumes the library
 
@@ -233,7 +244,7 @@ sends `POST /signal/inbound` to the manager.
 | 2 | Point the manager at the library | The manager's tests pass |
 | 3 | Add the `Send`/`Post` contracts and the registry | New tests |
 | 4 | Add the query processor | New tests |
-| 5 | Move the manager's routes, one family at a time | Each family keeps a test of its current response |
+| 5 | Move the manager's routes onto the HTTP transport, one family at a time | Each family keeps a test of its current response |
 | 6 | Move the sweeps and timers, then the reconcilers, one kind at a time | Each reconciler's envtest passes unchanged |
 | 7 | The other components, one at a time | Each component's own tests |
 
@@ -259,10 +270,13 @@ already has.
 | **Query response** | the typed data and a page: limit, offset and total. A refusal carries an error and no data |
 | **Error** | a code from the closed set of seven, and a detail |
 
-`Kind` and `ErrorCode` live in `cqrs` (both processors refuse with the same
-closed code set). `Queue`, `Key` and `CommandID` live in `cqrs-command` —
-they name the async delivery, which only commands use. The payload becomes
-typed for a handler, and stays bytes on the transport.
+`Kind`, `ErrorCode`, `Queue`, `Key` and `CommandID` live in `cqrs` — the
+shared vocabulary. `Meta` carries `CommandID` and `Key`, so they must sit
+with it in the core, not in the command module (which would be a cycle).
+
+They are string types. A query-only consumer carries the vocabulary but no
+command machinery. The payload becomes typed for a handler, and stays bytes
+on the transport.
 
 There is no sum-type command response. `Send` and `Post` are separate
 contracts with separate return shapes (D4), so a caller never branches on
@@ -290,24 +304,36 @@ logging wrap every handler, sync and async alike.
   time, beside the consumer pool's own handler timeout — the pool's bound
   stays, the middleware is the component's own policy on top.
 - A sync command runs the same chain in the calling process.
+- **Infra logic that needs context or meta lives in the processor when it is
+  generic** (routing, dedup, dispatch, timeout, meta handling) **and in
+  middleware when it is specific** (tracing, metrics, component logging).
+  Never in the handler — the handler is pure payload→result (D12).
+  Convoy serialization is the canonical generic case: taking one message
+  per key in flight is the transport's `Claim` logic, never the handler's.
 
 ### D12. Package names and the call shape (task 1.5)
 
-Four modules, four short package names: `cqrs`, `command`, `query`, `nats`
-(D1). Go has no generic methods, so the typed calls are TOP-LEVEL GENERIC
-FUNCTIONS over a processor value:
+Five modules, short package names: `cqrs`, `command`, `query`, `nats`,
+`httptransport` (D1). Go has no generic methods, so the typed calls are
+TOP-LEVEL GENERIC FUNCTIONS over a processor value.
+
+**Handlers are pure business logic.** A handler receives the typed PAYLOAD
+only — no context, no meta. The processor and middleware own the context
+(timeout, cancellation) and the Meta (commandId, key, correlationId). A
+handler is unaware of its surroundings and wiring.
+
+Its I/O uses `context.Background()`. The processor still bounds the
+invocation through its timeout, abandoning an overrunning handler.
 
 ```go
-// Registration — a handler plus the async delivery policy. No mode flag.
-func Register[C Command, R any](p *Processor, kind Kind, policy Policy, h func(context.Context, C) (R, error)) error
-func Register[Q Query, D any](p *Processor, kind Kind, h func(context.Context, Q) (D, error)) error  // in package query
+// Registration — the handler is pure: payload in, result out. No ctx, no meta.
+func Register[C, R any](p *Processor, kind Kind, policy Policy, h func(C) (R, error)) error
+func Register[Q, D any](p *Processor, kind Kind, h func(Q) (D, error)) error  // package query
 
-// The command contracts. The caller chooses the mode by contract.
-func Send[C Command, R any](p *Processor, ctx context.Context, cmd C) (R, error)        // sync
-func Post[C Command](p *Processor, ctx context.Context, cmd C) (Execution, error)       // async
-
-// The query contract.
-func Execute[Q Query, D any](p *Processor, ctx context.Context, q Q) (QueryResponse[D], error)
+// The trigger builds meta + payload. The processor strips meta before the handler.
+func Send[C, R any](p *Processor, ctx context.Context, cmd Command[C]) (R, error)        // sync
+func Post[C any](p *Processor, ctx context.Context, cmd Command[C]) (Execution, error)   // async
+func Execute[Q, D any](p *Processor, ctx context.Context, q Query[Q]) (QueryResponse[D], error)
 ```
 
 | Type | Module | Is |
@@ -316,22 +342,28 @@ func Execute[Q Query, D any](p *Processor, ctx context.Context, q Q) (QueryRespo
 | `query.Processor` | cqrs-query | the QueryProcessor: its own registry, no command dependency |
 | `command.Execution` | cqrs-command | the async handle: `ID` (task id), queue, kind |
 | `command.Policy` | cqrs-command | the async delivery policy: queue, key, attempts, backoff, dedup window, delivery TTL |
-| `cqrs.Command` | cqrs | interface: `Meta() Meta`, where `Meta` carries `Kind`, `CommandID`, `Key`, `CorrelationID` |
-| `cqrs.Query` | cqrs | interface: `QueryKind() Kind`, `Page() PageRequest` |
+| `cqrs.Command[C]` | cqrs | `Meta` + `Payload C`. The processor reads Meta. The handler receives only `C` |
+| `cqrs.Query[Q]` | cqrs | `Kind` + `Params Q` (pagination params live in `Q`). The handler receives only `Q` |
+| `cqrs.Meta` | cqrs | `Kind`, `CommandID`, `Key`, `CorrelationID` — the processor's, never the handler's |
 | `cqrs.QueryResponse[D]` | cqrs | data `D`, page (limit, offset, total), error — never data and error together |
 | `cqrs.Error` | cqrs | a code from the closed set of seven, and a detail |
+| `cqrs.Kind`, `cqrs.Queue`, `cqrs.Key`, `cqrs.CommandID`, `cqrs.ErrorCode` | cqrs | the shared string vocabulary and the closed code set |
 
-The registry stores each handler erased to `cqrs.HandlerFunc`. `Register`
-builds the typed wrapper once. `Send`/`Post`/`Execute` look the kind up. A
-type mismatch between the registered handler and the call is refused,
-never panics.
+The registry stores each handler erased to `cqrs.HandlerFunc`
+(`func(ctx, req any) (any, error)` — the shape middleware wraps).
+`Register` builds the typed wrapper once: it asserts the payload to `C` and
+calls the pure handler, dropping the context.
 
-`Post` marshals the command to JSON onto the async transport. The consumer
-side unmarshals back into `C` and runs the same registered handler through
-the same middleware chain. `Send` runs that handler in the calling process.
+`Send`/`Post`/`Execute` look the kind up. A type mismatch between the
+registered handler and the call is refused, never panics.
 
-A query handler's signature receives only `ctx` and the query. The module
-graph keeps the command processor out of its reach (D5).
+`Post` marshals the payload to JSON onto the async transport (the Meta
+travels in the SubmitRequest). The consumer side unmarshals back into `C`
+and runs the same registered handler through the same middleware chain.
+`Send` runs that handler in the calling process.
+
+A query handler receives only the params payload `Q`. The module graph
+keeps the command processor out of its reach (D5).
 
 ### D13. Leader-gating finding (task 1.1)
 
@@ -349,12 +381,45 @@ Making the consumer pools run on every replica, as their comments intend,
 is a behaviour change this change may carry deliberately. The system
 tier's multi-replica lanes judge it.
 
+### D14. The inbound HTTP transport is a separate shared module
+
+`lib/cqrs-http` (package `httptransport`) serves registered commands and
+queries over HTTP. It is a separate module — the processors stay
+transport-agnostic and know nothing of HTTP. It requires `cqrs`,
+`cqrs-command` and `cqrs-query`, and is stdlib-only (`net/http`).
+
+It owns the mechanics every route shares:
+
+- decode the request, call the processor (`Send`/`Post`/`Execute`), encode
+  the response.
+- map a `cqrs.ErrorCode` to an HTTP status (`not_found`→404,
+  `forbidden`→403, `conflict`→409, `unavailable`→503, `invalid_command`→400,
+  `precondition_failed`→400, `internal`→500).
+- async semantics: `Post` → 202 Accepted with a `Location` link to the
+  execution's task status.
+- the tracking endpoint: read an execution's status (a query over the task
+  log).
+
+**Wire shapes stay.** Each route declares a BINDING — method, path, a
+request decoder and a response encoder — that keeps its exact body shape.
+The transport supplies the mechanics. The binding supplies the shape.
+
+This is NOT the uniform-envelope mapping (still a later change). The action
+table's recorded responses are preserved, and the table test guards them.
+
+Auth stays component-specific. The manager wraps bindings with its own
+credential wrappers (`adapterAuth`, `commandAuth`, …). The transport does
+not own tokens.
+
+The manager's `httpapi` shrinks to bindings plus domain handlers. Another
+component that serves commands and queries reuses the same transport.
+
 ## Risks / Trade-offs
 
 - **[A shared module is the first in the repo]** → D2 and a spike before any move.
 - **[Every library change needs a tag and a bump in the consumers]** → the library changes rarely, and a `go.work` file covers local work.
 - **[Moving the async machinery breaks the manager's imports]** → step 1 changes no behaviour, and the full suite runs before and after.
-- **[A route's response changes by accident]** → the first task records every response, and each family keeps a test of it.
+- **[A route's response changes by accident]** → the first task records every response, the HTTP transport preserves wire shapes via bindings, and each family keeps a test of it.
 - **[The reconcilers are a large surface]** → they move last, one kind at a time, and each keeps its envtest unchanged.
 
 ## Migration Plan

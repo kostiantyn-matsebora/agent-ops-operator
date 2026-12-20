@@ -32,7 +32,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -141,10 +141,10 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
+	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
+		CommandID: command.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
+		Key:       command.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
@@ -169,10 +169,10 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
+	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
+		CommandID: command.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
+		Key:       command.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
@@ -238,10 +238,10 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
+	resp, err := s.acceptAndEnqueue(r.Context(), command.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
+		CommandID: command.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
+		Key:       command.Key(conv.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {

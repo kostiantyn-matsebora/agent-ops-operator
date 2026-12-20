@@ -3,7 +3,7 @@ package convtask
 import (
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -55,7 +55,7 @@ func TestCloseMemberRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testing
 		if r.Queue != Queue {
 			t.Fatalf("every cascade task must be on %q, got %q", Queue, r.Queue)
 		}
-		if r.Key != commandbus.Key("root") {
+		if r.Key != command.Key("root") {
 			t.Fatalf("every cascade task must share the root's own name as Key, got %q", r.Key)
 		}
 		p, err := Decode(r.Payload)

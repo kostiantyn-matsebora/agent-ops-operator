@@ -28,7 +28,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -260,10 +260,10 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// (closeWithCascade) once it confirms the caller may act, exactly as it
 	// did before this change — one task, not a decomposed one, is correct
 	// here.
-	rootReq := commandbus.SubmitRequest{
+	rootReq := command.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("coordinate-close:" + target),
-		Key:       commandbus.Key(target),
+		CommandID: command.CommandID("coordinate-close:" + target),
+		Key:       command.Key(target),
 		Payload: convtask.Payload{
 			Verb: convtask.VerbCloseCoordinated, Conversation: target,
 			Caller: caller.Name, Reason: in.Reason,
@@ -310,10 +310,10 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		writeCoordinateError(w, statusFor(err), err)
 		return
 	}
-	resp, err := s.acceptAndEnqueue(ctx, commandbus.SubmitRequest{
+	resp, err := s.acceptAndEnqueue(ctx, command.SubmitRequest{
 		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("escalate:" + caller.Name),
-		Key:       commandbus.Key(caller.Name),
+		CommandID: command.CommandID("escalate:" + caller.Name),
+		Key:       command.Key(caller.Name),
 		Payload:   convtask.Payload{Verb: convtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
 	})
 	if err != nil {

@@ -20,7 +20,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
+	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
@@ -205,7 +205,7 @@ func TestRunReplyFailureSurfacesUndeliveredReplyAndSuccessClearsIt(t *testing.T)
 	// than released for an immediate re-derive, so advancing the clock past
 	// that backoff is what stands in for "later" below.
 	backing := commandbusmemory.New()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Bus: backing.Bus()}
+	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Bus: backing.Transport()}
 	var ch agentopsv1alpha1.Channel
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "chan-undelivered"}, &ch); err != nil {
 		t.Fatal(err)

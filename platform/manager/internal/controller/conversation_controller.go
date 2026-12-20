@@ -34,7 +34,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/mcpcompile"
@@ -236,7 +236,7 @@ type ConversationReconciler struct {
 	// CloseBudgetExceeded inline. Nil (tests, a reconciler built without
 	// one) keeps today's exact inline behaviour — this field only adds a
 	// path, it never removes the old one.
-	Bus commandbus.Bus
+	Bus command.Transport
 }
 
 // DefaultClaimStalenessSeconds was the fallback claim staleness bound when
@@ -593,10 +593,10 @@ func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv
 	if r.Bus == nil {
 		return r.Router.AutoCloseConversation(ctx, conv, idle)
 	}
-	rootReq := commandbus.SubmitRequest{
+	rootReq := command.SubmitRequest{
 		Queue:     convtask.Queue,
-		CommandID: commandbus.CommandID("auto-close:" + conv.Name),
-		Key:       commandbus.Key(conv.Name),
+		CommandID: command.CommandID("auto-close:" + conv.Name),
+		Key:       command.Key(conv.Name),
 		Payload: convtask.Payload{
 			Verb: convtask.VerbClose, Conversation: conv.Name,
 			CloseKind: convtask.CloseAuto, IdleForMS: idle.Milliseconds(),
@@ -612,12 +612,12 @@ func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv
 // (chat.Router.Descendants) and submits one CascadeMember task per LIVE
 // descendant (convtask.CloseMemberRequests) ahead of rootReq, in order —
 // this reconciler's own analogue of httpapi's closeCascadeRequests, over
-// the same commandbus.Bus.Submit loop since there is no accept-time
+// the same command.Transport.Submit loop since there is no accept-time
 // invocationId to mint here (nothing is reporting back to an HTTP caller).
 // rootID resolves the subtree (conversation-identity Decision 6: causedBy
 // holds ID, not Name); rootName is still what the built tasks display and
 // key on, since every "conv" verb's Key/Payload stays Name throughout.
-func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID, rootName, reason string, rootReq commandbus.SubmitRequest) error {
+func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID, rootName, reason string, rootReq command.SubmitRequest) error {
 	descendants, err := r.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return err

@@ -87,7 +87,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
@@ -146,7 +146,7 @@ type Server struct {
 	// HandleConvTask. Required by every handler in accept.go/convtasks.go —
 	// a zero-valued Server built for a test that does not exercise one of
 	// them never dereferences it.
-	Bus commandbus.Bus
+	Bus command.Transport
 
 	// ControlPlaneToken guards /control-plane/* (internal/control-plane). A
 	// single flat shared secret, its OWN env var (CONTROL_PLANE_TOKEN) —
@@ -1558,7 +1558,7 @@ func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request
 
 // deleteCascadeRequestsForActor lists rootName's own causedBy subtree
 // (chat.Router.Descendants: current state, any depth) and turns it into one
-// commandbus.SubmitRequest per conversation, DEEPEST-FIRST post-order,
+// command.SubmitRequest per conversation, DEEPEST-FIRST post-order,
 // rootName itself last — task 5.10's exact ordering. Every descendant this
 // reaches is already Closed by the time its ancestor is (the close cascade
 // closes a whole subtree before any of it can be deleted), so there is no
@@ -1578,7 +1578,7 @@ func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request
 // task the cascade enqueues, not only the one naming the caller's own named
 // target. handleCommandDelete (command.go) is the one caller now that the
 // old /channel/* route calling through with an empty actor is retired.
-func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, actor string) ([]commandbus.SubmitRequest, error) {
+func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, actor string) ([]command.SubmitRequest, error) {
 	var rootID string
 	if root, _, err := s.Conversations.Get(ctx, state.Key(rootName)); err == nil {
 		rootID = root.ID
@@ -1596,16 +1596,16 @@ func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, ac
 	for i := range descendants {
 		ids[descendants[i].Name] = descendants[i].ID
 	}
-	reqs := make([]commandbus.SubmitRequest, 0, len(names))
+	reqs := make([]command.SubmitRequest, 0, len(names))
 	for _, name := range names {
 		id := "delete:" + name
 		if ids[name] != "" {
 			id += ":" + ids[name]
 		}
-		reqs = append(reqs, commandbus.SubmitRequest{
+		reqs = append(reqs, command.SubmitRequest{
 			Queue:     ConvQueue,
-			CommandID: commandbus.CommandID(id),
-			Key:       commandbus.Key(rootName),
+			CommandID: command.CommandID(id),
+			Key:       command.Key(rootName),
 			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
 		})
 	}

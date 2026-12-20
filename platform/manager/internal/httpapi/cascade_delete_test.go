@@ -15,7 +15,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -175,7 +175,7 @@ func TestDeleteCascadeRequestsReportsADescendantsFailure(t *testing.T) {
 // A name reused by a later conversation must not have its delete swallowed as
 // a repeat of the previous one's: the command id carries the record's ID.
 func TestDeleteCommandIDDiffersAcrossTwoLivesOfOneName(t *testing.T) {
-	idFor := func(uid string) commandbus.CommandID {
+	idFor := func(uid string) command.CommandID {
 		conv := causedConv("root", "")
 		conv.UID = types.UID(uid)
 		c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(conv).Build()
