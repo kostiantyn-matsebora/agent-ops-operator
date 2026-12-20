@@ -104,36 +104,7 @@ type cooldownStat struct {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	convSlots, memberSlots, err := s.runtimeSlots(ctx)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := statusResponse{
-		Version:      s.Version,
-		Leader:       s.leaderIdentity(ctx),
-		Now:          time.Now().UTC().Format(time.RFC3339Nano),
-		RuntimeSlots: convSlots,
-		MemberSlots:  memberSlots,
-		Queues:       []chat.QueueStat{},
-		Cooldowns:    []cooldownStat{},
-	}
-	if s.Ops != nil {
-		out.Queues = s.Ops.Stats()
-	}
-	if open, since := s.breaker().Open(); open {
-		o := &storageOutage{}
-		if !since.IsZero() {
-			o.Since = since.UTC().Format(time.RFC3339)
-			o.ForSeconds = time.Since(since).Seconds()
-		}
-		out.StorageOutage = o
-	}
-	for _, st := range s.Cooldowns.Stats() {
-		out.Cooldowns = append(out.Cooldowns, cooldownStat{Source: st.Source, Suppressed: st.Suppressed, WindowSecs: st.Window.Seconds()})
-	}
-	writeJSON(w, 200, out)
+	s.statusBinding()(w, r)
 }
 
 // leaderIdentity reads the leader-election lease holder. Best effort: the

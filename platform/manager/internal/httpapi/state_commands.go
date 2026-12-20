@@ -46,6 +46,8 @@ func (s *Server) ensureCommands() {
 		s.registerWorkDoneCommands()
 		s.registerContextReportCommands()
 		s.registerStateQueries()
+		s.registerListQueries()
+		s.registerTaskQueries()
 	})
 }
 

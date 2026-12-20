@@ -349,23 +349,7 @@ type conversationsListResponse struct {
 // handleStateConversationsList serves the whole set, phase-blind — no filter
 // by design (housekeeping's own listing must see a Closed conversation too).
 func (s *Server) handleStateConversationsList(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	listed, err := s.Runs.ListWithItems(r.Context(), state.ByAll, "")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := conversationsListResponse{Items: make([]conversationWire, 0, len(listed))}
-	for i := range listed {
-		rec := listed[i].Record
-		out.Items = append(out.Items, newConversationWire(&rec, listed[i].Revision, listed[i].Items))
-		if out.Revision == "" {
-			out.Revision = string(listed[i].Revision)
-		}
-	}
-	writeJSON(w, 200, out)
+	s.conversationsListBinding()(w, r)
 }
 
 func (s *Server) handleStateConversationGet(w http.ResponseWriter, r *http.Request) {
@@ -392,19 +376,7 @@ type signalsListResponse struct {
 }
 
 func (s *Server) handleStateSignalsList(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	listed, err := s.Signals.List(r.Context(), state.SignalAll, "")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := signalsListResponse{Items: make([]signalWire, 0, len(listed))}
-	for i := range listed {
-		out.Items = append(out.Items, newSignalWire(&listed[i], ""))
-	}
-	writeJSON(w, 200, out)
+	s.signalsListBinding()(w, r)
 }
 
 // ---- resumable feeds (SSE) ---------------------------------------------------

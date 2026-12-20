@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
@@ -41,27 +40,7 @@ type activityResponse struct {
 }
 
 func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
-	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
-		return
-	}
-	// leaderProxyMiddleware already tried proxying this to the leader — the
-	// activity log is a per-process ring buffer (hardcode-manager-replicas'
-	// gotcha), and a hop the RECONCILER emitted only ever lands in the
-	// LEADER's own buffer, since reconciliation is leader-elected. Reaching
-	// this line means that attempt failed (or this replica IS the leader),
-	// so serve from THIS replica's own buffer rather than refuse: a partial
-	// view is strictly better than none for telemetry.
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events, resync := s.Activity.Since(r.URL.Query().Get("since"), limit)
-	if events == nil {
-		events = []activity.Event{}
-	}
-	cursor := s.Activity.Latest()
-	if len(events) > 0 {
-		cursor = events[len(events)-1].Cursor
-	}
-	writeJSON(w, 200, activityResponse{Events: events, Cursor: cursor, Resync: resync})
+	s.activityBinding()(w, r)
 }
 
 func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {

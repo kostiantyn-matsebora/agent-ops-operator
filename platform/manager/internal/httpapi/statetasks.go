@@ -11,7 +11,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -90,19 +89,7 @@ func (s *Server) busUnavailable(w http.ResponseWriter) bool {
 // command.Transport.GetTask, same shape /state/conversations/{name} already
 // gives a single record.
 func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r) {
-		return
-	}
-	task, err := s.Bus.GetTask(r.Context(), r.PathValue("id"))
-	if err != nil {
-		code := 500
-		if errors.Is(err, command.ErrNotFound) {
-			code = 404
-		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, newTaskWire(task))
+	s.taskGetBinding()(w, r)
 }
 
 // handleStateTasksList serves GET /state/tasks.
@@ -123,38 +110,7 @@ func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
 // is served instead, so the endpoint exists and is useful (queue depth,
 // oldest-pending age) without pretending to be the list it is not.
 func (s *Server) handleStateTasksList(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r) {
-		return
-	}
-	type statWire struct {
-		Queue            string `json:"queue"`
-		Kind             string `json:"kind,omitempty"`
-		Pending          int    `json:"pending"`
-		Scheduled        int    `json:"scheduled"`
-		Running          int    `json:"running"`
-		Dead             int    `json:"dead"`
-		Parked           int    `json:"parked"`
-		OldestPendingAge string `json:"oldestPendingAge,omitempty"`
-	}
-	out := struct {
-		Stats []statWire `json:"stats"`
-	}{}
-	for _, decl := range command.DefaultInventory() {
-		st, err := s.Bus.Stats(r.Context(), decl.Queue, decl.Kind)
-		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
-			return
-		}
-		sw := statWire{
-			Queue: string(decl.Queue), Kind: string(decl.Kind), Pending: st.Pending,
-			Scheduled: st.Scheduled, Running: st.Running, Dead: st.Dead, Parked: st.Parked,
-		}
-		if st.OldestPendingAge > 0 {
-			sw.OldestPendingAge = st.OldestPendingAge.String()
-		}
-		out.Stats = append(out.Stats, sw)
-	}
-	writeJSON(w, 200, out)
+	s.tasksListBinding()(w, r)
 }
 
 // handleStateTasksStream serves GET /state/tasks/stream?since= — the same
@@ -217,17 +173,5 @@ func translateTaskFeed(feed <-chan command.TaskEvent) <-chan sseFrame {
 // command.Transport.DeadLetters, queue optional (empty = across every queue,
 // the same convention DeadLetters' own doc comment states).
 func (s *Server) handleStateDeadLetters(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r, "queue") {
-		return
-	}
-	tasks, err := s.Bus.DeadLetters(r.Context(), command.Queue(r.URL.Query().Get("queue")))
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := make([]taskWire, 0, len(tasks))
-	for _, t := range tasks {
-		out = append(out, newTaskWire(t))
-	}
-	writeJSON(w, 200, map[string]any{"items": out})
+	s.deadLettersBinding()(w, r)
 }
