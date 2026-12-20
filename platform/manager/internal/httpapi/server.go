@@ -85,6 +85,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
@@ -787,29 +788,24 @@ const (
 )
 
 func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var d workDone
-	if err := json.Unmarshal(body, &d); err != nil {
-		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return
-	}
-	if err := validateReport(&d); err != nil {
-		writeJSON(w, 400, map[string]string{"error": err.Error()})
-		return
-	}
-	ctx := r.Context()
+	s.workDoneBinding()(w, r)
+}
+
+// processWorkDone is /work/done's domain logic: resolve the conversation by
+// ID, record the run and its inputs, judge the turn, manage the phase, fan the
+// reply out and route a member result. The registered handler calls it; the
+// binding owns the HTTP shape.
+func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 	// d.Convo is the runtime's own CONVO_ID, echoed back verbatim from the
 	// value GET /work handed it — resolved the same way, by ID, never by a
 	// Name a deleted-and-recreated conversation could share with the one
 	// this report is actually for (conversation-identity Decision 1/7).
 	conv, _, err := s.conversationByID(ctx, d.Convo)
 	if err != nil {
-		code := 500
 		if errors.Is(err, state.ErrNotFound) {
-			code = 404
+			return &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
 		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
+		return err
 	}
 	key := state.Key(conv.Name)
 	now := time.Now().UTC()
@@ -877,8 +873,7 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		missed = s.actOnMiss(ctx, &conv, d.RunID, result, judgeRootTurn(&conv, d.Status, turn, recorded))
 	}
 	if err := s.recordRun(ctx, key, run); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
+		return err
 	}
 	var (
 		maxTurnsExceeded bool
@@ -917,8 +912,7 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
+		return err
 	}
 	conv = updated
 	// Phase moves in its OWN write, never folded into the one above: a run that
@@ -929,8 +923,7 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	// leaving ClosedAt stamped — measured live on the chart-v14.0.0 release
 	// smoke (TestConsoleLifecycle/close_then_delete).
 	if err := s.setPhaseUnlessClosed(ctx, conv.Name, desiredPhase); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
+		return err
 	}
 	pipeline := s.pipelineName(ctx, &conv)
 	s.emitRunCalls(ctx, &conv, pipeline, d.RunID, &d)
@@ -999,8 +992,9 @@ func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 				"conversation", conv.Name, "error", err.Error())
 		}
 	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
+	return nil
 }
+
 
 // maxRecordedResult bounds the result kept on a run; a longer one is cut, never
 // refused.

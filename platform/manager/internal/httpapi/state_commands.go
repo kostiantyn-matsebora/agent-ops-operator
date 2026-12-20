@@ -43,6 +43,7 @@ func (s *Server) ensureCommands() {
 		s.registerSignalCommands()
 		s.registerActivityCommands()
 		s.registerReadCommands()
+		s.registerWorkDoneCommands()
 		s.registerStateQueries()
 	})
 }
