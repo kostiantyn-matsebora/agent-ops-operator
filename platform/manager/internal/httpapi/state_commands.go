@@ -110,6 +110,36 @@ func (s *Server) registerStateQueries() {
 		key := state.AdapterStateKey(state.SurfaceSignalSource, q.Source, q.Key)
 		return getAdapterState(context.Background(), s.AdapterState, key)
 	})
+	_ = query.Register(s.Queries, func(q ConversationGetQuery) (conversationWire, error) {
+		rec, rev, runs, err := s.Runs.GetWithItems(context.Background(), state.Key(q.Name))
+		if err != nil {
+			if errors.Is(err, state.ErrNotFound) {
+				return conversationWire{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
+			}
+			return conversationWire{}, err
+		}
+		return newConversationWire(&rec, rev, runs), nil
+	})
+}
+
+// ConversationGetQuery reads one conversation record with its runs
+// (GET /state/conversations/{name}).
+type ConversationGetQuery struct {
+	Name string
+}
+
+func (s *Server) stateConversationGetBinding() http.HandlerFunc {
+	s.ensureCommands()
+	return httptransport.Query(s.Queries,
+		func(r *http.Request) (ConversationGetQuery, error) {
+			for k := range r.URL.Query() {
+				return ConversationGetQuery{}, fmt.Errorf("unknown query parameter %q", k)
+			}
+			return ConversationGetQuery{Name: r.PathValue("name")}, nil
+		},
+		func(w http.ResponseWriter, resp cqrs.QueryResponse[conversationWire]) {
+			writeJSON(w, 200, resp.Data)
+		})
 }
 
 // decodeChannel resolves and scopes a channel for a binding's decode step.

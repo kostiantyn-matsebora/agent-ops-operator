@@ -21,7 +21,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -370,19 +369,7 @@ func (s *Server) handleStateConversationsList(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleStateConversationGet(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	rec, rev, runs, err := s.Runs.GetWithItems(r.Context(), state.Key(r.PathValue("name")))
-	if err != nil {
-		code := 500
-		if errors.Is(err, state.ErrNotFound) {
-			code = 404
-		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, newConversationWire(&rec, rev, runs))
+	s.stateConversationGetBinding()(w, r)
 }
 
 // ---- signals: list --------------------------------------------------------
