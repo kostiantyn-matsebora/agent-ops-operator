@@ -14,18 +14,18 @@ import (
 	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 )
 
-func TestCommandBusBackendFromEnv(t *testing.T) {
+func TestCommandTransportBackendFromEnv(t *testing.T) {
 	for _, tc := range []struct {
 		name, val, want string
 	}{
-		{"unset", "", commandBusBackendMemory},
-		{"blank", "  ", commandBusBackendMemory},
-		{"explicit memory", commandBusBackendMemory, commandBusBackendMemory},
-		{"nats", commandBusBackendNats, commandBusBackendNats},
+		{"unset", "", commandTransportBackendMemory},
+		{"blank", "  ", commandTransportBackendMemory},
+		{"explicit memory", commandTransportBackendMemory, commandTransportBackendMemory},
+		{"nats", commandTransportBackendNats, commandTransportBackendNats},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(commandBusBackendEnv, tc.val)
-			got, err := commandBusBackendFromEnv()
+			t.Setenv(commandTransportBackendEnv, tc.val)
+			got, err := commandTransportBackendFromEnv()
 			if err != nil || got != tc.want {
 				t.Fatalf("got (%q, %v), want (%q, nil)", got, err, tc.want)
 			}
@@ -33,27 +33,27 @@ func TestCommandBusBackendFromEnv(t *testing.T) {
 	}
 }
 
-func TestCommandBusBackendFromEnvRefusesAnUnknownNameAndNamesIt(t *testing.T) {
-	t.Setenv(commandBusBackendEnv, "nosuch")
-	got, err := commandBusBackendFromEnv()
+func TestCommandTransportBackendFromEnvRefusesAnUnknownNameAndNamesIt(t *testing.T) {
+	t.Setenv(commandTransportBackendEnv, "nosuch")
+	got, err := commandTransportBackendFromEnv()
 	if err == nil || !strings.Contains(err.Error(), `"nosuch"`) {
 		t.Fatalf("got (%q, %v), want an error naming nosuch", got, err)
 	}
 }
 
-// commandBusBackendFromEnv must refuse memory outright once more than one
+// commandTransportBackendFromEnv must refuse memory outright once more than one
 // replica is in play (design D-13, task 4.4) — never silently resolve to a
 // backend that keeps its tasks invisible to every other replica. Checked
 // here, before any cluster or server is touched, exactly like the unknown-
 // name refusal above.
-func TestCommandBusBackendFromEnvRefusesMemoryAboveOneReplica(t *testing.T) {
-	t.Setenv(commandBusBackendEnv, commandBusBackendMemory)
+func TestCommandTransportBackendFromEnvRefusesMemoryAboveOneReplica(t *testing.T) {
+	t.Setenv(commandTransportBackendEnv, commandTransportBackendMemory)
 	t.Setenv(managerReplicasEnv, "3")
-	_, err := commandBusBackendFromEnv()
+	_, err := commandTransportBackendFromEnv()
 	if err == nil {
 		t.Fatal("want an error, got none")
 	}
-	for _, want := range []string{commandBusBackendMemory, "3"} {
+	for _, want := range []string{commandTransportBackendMemory, "3"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not name %q", err, want)
 		}
@@ -63,30 +63,30 @@ func TestCommandBusBackendFromEnvRefusesMemoryAboveOneReplica(t *testing.T) {
 // The refusal also applies to the default (COMMANDBUS_BACKEND unset, which
 // resolves to memory) — a deployment that forgot to set it above one
 // replica must fail exactly as loudly as one that set it explicitly.
-func TestCommandBusBackendFromEnvRefusesTheDefaultAboveOneReplica(t *testing.T) {
+func TestCommandTransportBackendFromEnvRefusesTheDefaultAboveOneReplica(t *testing.T) {
 	t.Setenv(managerReplicasEnv, "2")
-	if _, err := commandBusBackendFromEnv(); err == nil {
+	if _, err := commandTransportBackendFromEnv(); err == nil {
 		t.Fatal("want an error, got none")
 	}
 }
 
-func TestCommandBusBackendFromEnvAcceptsMemoryAtOneReplica(t *testing.T) {
-	t.Setenv(commandBusBackendEnv, commandBusBackendMemory)
+func TestCommandTransportBackendFromEnvAcceptsMemoryAtOneReplica(t *testing.T) {
+	t.Setenv(commandTransportBackendEnv, commandTransportBackendMemory)
 	t.Setenv(managerReplicasEnv, "1")
-	got, err := commandBusBackendFromEnv()
-	if err != nil || got != commandBusBackendMemory {
-		t.Fatalf("got (%q, %v), want (%q, nil)", got, err, commandBusBackendMemory)
+	got, err := commandTransportBackendFromEnv()
+	if err != nil || got != commandTransportBackendMemory {
+		t.Fatalf("got (%q, %v), want (%q, nil)", got, err, commandTransportBackendMemory)
 	}
 }
 
 // Replicas is irrelevant to the nats backend — only memory loses visibility
 // across replicas.
-func TestCommandBusBackendFromEnvAcceptsNatsAboveOneReplica(t *testing.T) {
-	t.Setenv(commandBusBackendEnv, commandBusBackendNats)
+func TestCommandTransportBackendFromEnvAcceptsNatsAboveOneReplica(t *testing.T) {
+	t.Setenv(commandTransportBackendEnv, commandTransportBackendNats)
 	t.Setenv(managerReplicasEnv, "3")
-	got, err := commandBusBackendFromEnv()
-	if err != nil || got != commandBusBackendNats {
-		t.Fatalf("got (%q, %v), want (%q, nil)", got, err, commandBusBackendNats)
+	got, err := commandTransportBackendFromEnv()
+	if err != nil || got != commandTransportBackendNats {
+		t.Fatalf("got (%q, %v), want (%q, nil)", got, err, commandTransportBackendNats)
 	}
 }
 
@@ -113,26 +113,26 @@ func TestManagerReplicasReadsAnExplicitCount(t *testing.T) {
 	}
 }
 
-func TestNewCommandBusOpensMemory(t *testing.T) {
-	bus, err := newCommandBus(testManager(t), "agent-ops", commandBusBackendMemory)
+func TestNewCommandTransportOpensMemory(t *testing.T) {
+	bus, err := newCommandTransport(testManager(t), "agent-ops", commandTransportBackendMemory)
 	if err != nil || bus == nil {
 		t.Fatalf("got (%v, %v), want a bus and no error", bus, err)
 	}
 }
 
-func TestNewCommandBusRefusesAnUnknownBackend(t *testing.T) {
-	if _, err := newCommandBus(testManager(t), "agent-ops", "nosuch"); err == nil || !strings.Contains(err.Error(), `"nosuch"`) {
+func TestNewCommandTransportRefusesAnUnknownBackend(t *testing.T) {
+	if _, err := newCommandTransport(testManager(t), "agent-ops", "nosuch"); err == nil || !strings.Contains(err.Error(), `"nosuch"`) {
 		t.Fatalf("got %v, want an error naming nosuch", err)
 	}
 }
 
-func TestCommandBusBackendNeverReadsTheStateStoresNatsVariables(t *testing.T) {
+func TestCommandTransportBackendNeverReadsTheStateStoresNatsVariables(t *testing.T) {
 	// design D-1: "it never reads NATS_*" — only COMMANDBUS_NATS_URL
 	// selects the server, even when the state store's own NATS_URL is set
 	// to something that would otherwise connect.
 	t.Setenv("NATS_URL", "nats://127.0.0.1:1")
-	if _, err := newCommandBus(testManager(t), "agent-ops", commandBusBackendNats); err == nil || !strings.Contains(err.Error(), commandBusNatsURLEnv) {
-		t.Fatalf("newCommandBus = %v, want a failure naming %s, not NATS_URL", err, commandBusNatsURLEnv)
+	if _, err := newCommandTransport(testManager(t), "agent-ops", commandTransportBackendNats); err == nil || !strings.Contains(err.Error(), commandTransportNatsURLEnv) {
+		t.Fatalf("newCommandTransport = %v, want a failure naming %s, not NATS_URL", err, commandTransportNatsURLEnv)
 	}
 }
 
@@ -142,43 +142,43 @@ func TestCommandBusBackendNeverReadsTheStateStoresNatsVariables(t *testing.T) {
 // ("replicas > 1 not supported in non-clustered mode").
 func withSingleNodeReplicas(t *testing.T) {
 	t.Helper()
-	old := commandBusNatsOptions
-	commandBusNatsOptions = []commandnats.Option{commandnats.WithReplicas(1)}
-	t.Cleanup(func() { commandBusNatsOptions = old })
+	old := commandTransportNatsOptions
+	commandTransportNatsOptions = []commandnats.Option{commandnats.WithReplicas(1)}
+	t.Cleanup(func() { commandTransportNatsOptions = old })
 }
 
-func TestNewCommandBusOpensNats(t *testing.T) {
+func TestNewCommandTransportOpensNats(t *testing.T) {
 	withSingleNodeReplicas(t)
 	srv := startTestNats(t)
-	t.Setenv(commandBusNatsURLEnv, srv.ClientURL())
-	bus, err := newCommandBus(testManager(t), "agent-ops", commandBusBackendNats)
+	t.Setenv(commandTransportNatsURLEnv, srv.ClientURL())
+	bus, err := newCommandTransport(testManager(t), "agent-ops", commandTransportBackendNats)
 	if err != nil || bus == nil {
 		t.Fatalf("got (%v, %v), want a bus and no error", bus, err)
 	}
 }
 
-func TestNewNatsCommandBusRequiresTheURL(t *testing.T) {
-	t.Setenv(commandBusNatsURLEnv, "")
-	if _, err := newNatsCommandBus(testManager(t), "agent-ops"); err == nil || !strings.Contains(err.Error(), commandBusNatsURLEnv) {
-		t.Fatalf("got %v, want an error naming %s", err, commandBusNatsURLEnv)
+func TestNewNatsCommandTransportRequiresTheURL(t *testing.T) {
+	t.Setenv(commandTransportNatsURLEnv, "")
+	if _, err := newNatsCommandTransport(testManager(t), "agent-ops"); err == nil || !strings.Contains(err.Error(), commandTransportNatsURLEnv) {
+		t.Fatalf("got %v, want an error naming %s", err, commandTransportNatsURLEnv)
 	}
 }
 
-func TestNewNatsCommandBusKeepsWaitingForAnUnreachableServer(t *testing.T) {
-	t.Setenv(commandBusNatsURLEnv, "nats://127.0.0.1:1")
+func TestNewNatsCommandTransportKeepsWaitingForAnUnreachableServer(t *testing.T) {
+	t.Setenv(commandTransportNatsURLEnv, "nats://127.0.0.1:1")
 	requireKeepsWaiting(t, func() error {
-		_, err := newNatsCommandBus(testManager(t), "agent-ops")
+		_, err := newNatsCommandTransport(testManager(t), "agent-ops")
 		return err
 	})
 }
 
-func TestNewNatsCommandBusFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
+func TestNewNatsCommandTransportFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
 	srv := startTestNats(t)
-	t.Setenv(commandBusNatsURLEnv, srv.ClientURL())
+	t.Setenv(commandTransportNatsURLEnv, srv.ClientURL())
 
-	oldTimeout, oldInterval := commandBusOpenTimeout, commandBusOpenRetryInterval
-	commandBusOpenTimeout, commandBusOpenRetryInterval = 2*time.Second, 200*time.Millisecond
-	t.Cleanup(func() { commandBusOpenTimeout, commandBusOpenRetryInterval = oldTimeout, oldInterval })
+	oldTimeout, oldInterval := commandTransportOpenTimeout, commandTransportOpenRetryInterval
+	commandTransportOpenTimeout, commandTransportOpenRetryInterval = 2*time.Second, 200*time.Millisecond
+	t.Cleanup(func() { commandTransportOpenTimeout, commandTransportOpenRetryInterval = oldTimeout, oldInterval })
 
 	// Replicas is a Config.Replicas field on commandbus/nats, not an env
 	// var this package reads — the failure this test wants is an
@@ -193,7 +193,7 @@ func TestNewNatsCommandBusFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := openCommandBusWhenReady(context.Background(), conn, "agent-ops", commandBusOpenTimeout, commandBusOpenRetryInterval)
+		_, err := commandnats.OpenWhenReady(context.Background(), conn, "agent-ops", commandTransportOpenTimeout, commandTransportOpenRetryInterval, commandTransportOpenAttemptTimeout)
 		done <- err
 	}()
 	select {
@@ -202,17 +202,17 @@ func TestNewNatsCommandBusFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
 			t.Fatal("want an error opening buckets on a closed connection")
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("openCommandBusWhenReady did not give up within its own timeout")
+		t.Fatal("commandnats.OpenWhenReady did not give up within its own timeout")
 	}
 }
 
-// commandBusReadinessCheck reports not ready while the server is
+// commandTransportReadinessCheck reports not ready while the server is
 // unreachable, and ready while it answers (task 4.3).
-func TestCommandBusReadinessCheck(t *testing.T) {
+func TestCommandTransportReadinessCheck(t *testing.T) {
 	withSingleNodeReplicas(t)
 	srv := startTestNats(t)
-	t.Setenv(commandBusNatsURLEnv, srv.ClientURL())
-	if _, err := newNatsCommandBus(testManager(t), "agent-ops"); err != nil {
+	t.Setenv(commandTransportNatsURLEnv, srv.ClientURL())
+	if _, err := newNatsCommandTransport(testManager(t), "agent-ops"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -222,7 +222,7 @@ func TestCommandBusReadinessCheck(t *testing.T) {
 	}
 	defer conn.Close()
 
-	check := commandBusReadinessCheck(conn)
+	check := commandTransportReadinessCheck(conn)
 	req := httptest.NewRequest("GET", "/readyz", nil)
 	if err := check(req); err != nil {
 		t.Fatalf("a reachable server: %v, want ready", err)
@@ -238,13 +238,13 @@ func TestCommandBusReadinessCheck(t *testing.T) {
 // as TestMainExitsOnAnUnknownStateBackend proves it for STATE_BACKEND.
 // Resolved before the cluster config is ever loaded (see main's own
 // ordering), so this never depends on a reachable cluster being available.
-func TestMainExitsOnAnUnknownCommandBusBackend(t *testing.T) {
+func TestMainExitsOnAnUnknownCommandTransportBackend(t *testing.T) {
 	if os.Getenv(runMainEnv) == "1" {
 		main()
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsOnAnUnknownCommandBusBackend$")
-	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandBusBackendEnv+"=nosuch")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsOnAnUnknownCommandTransportBackend$")
+	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandTransportBackendEnv+"=nosuch")
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
@@ -264,13 +264,13 @@ func TestMainExitsWhenMemoryIsSelectedAboveOneReplica(t *testing.T) {
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsWhenMemoryIsSelectedAboveOneReplica$")
-	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandBusBackendEnv+"="+commandBusBackendMemory, managerReplicasEnv+"=2")
+	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandTransportBackendEnv+"="+commandTransportBackendMemory, managerReplicasEnv+"=2")
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
 		t.Fatalf("want a non-zero exit, got %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), commandBusBackendMemory) {
+	if !strings.Contains(string(out), commandTransportBackendMemory) {
 		t.Fatalf("the refusal must name the backend:\n%s", out)
 	}
 }

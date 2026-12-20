@@ -226,7 +226,7 @@ func main() {
 	// (design D-13, task 4.4), is a deployment mistake that must stop the
 	// process now, independent of STATE_BACKEND above — an install may run
 	// the kube state store with the nats command bus, or the reverse.
-	commandBusBackend, err := commandBusBackendFromEnv()
+	commandTransportBackend, err := commandTransportBackendFromEnv()
 	if err != nil {
 		setupLog.Error(err, "command bus backend")
 		os.Exit(1)
@@ -279,9 +279,9 @@ func main() {
 	// task 5's wiring. The "in.signal" queue carries no producer or
 	// consumer yet: no accept handler in this change enqueues onto it — see
 	// this change's hand-back report for why.
-	bus, err := newCommandBus(mgr, namespaces.Control, commandBusBackend)
+	bus, err := newCommandTransport(mgr, namespaces.Control, commandTransportBackend)
 	if err != nil {
-		setupLog.Error(err, "command bus", "backend", commandBusBackend)
+		setupLog.Error(err, "command bus", "backend", commandTransportBackend)
 		os.Exit(1)
 	}
 	// Channel plumbing: built-in channel types register in-process providers
@@ -302,7 +302,7 @@ func main() {
 	// already shares.
 	ops := &chat.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs, Registry: registry, Activity: acts,
-		Bus: bus, Concurrency: commandBusConsumerConcurrency(), ReceiptAdapters: channelReceiptAdapters(),
+		Bus: bus, Concurrency: commandTransportConsumerConcurrency(), ReceiptAdapters: channelReceiptAdapters(),
 	}
 	// One queue per Channel resource (design D-10): an adapter's poll drains the
 	// queue of every Channel naming it. The informer cache answers which, so a
@@ -684,12 +684,12 @@ func main() {
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
 	// the chat/signal reconcilers still use — that is the whole point of
 	// moving this work off a leader-only path. Concurrency is the one knob
-	// commandBusConsumerConcurrency already resolves for every pool this
+	// commandTransportConsumerConcurrency already resolves for every pool this
 	// process runs (cmd/manager/command.go, task 4.2's own wiring,
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
 		Transport: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
-		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
+		Concurrency: commandTransportConsumerConcurrency(), HandlerTimeout: commandTransportHandlerTimeout(),
 	})
 	if err != nil {
 		setupLog.Error(err, "conv task consumer")
@@ -699,11 +699,11 @@ func main() {
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same
-	// commandBusConsumerConcurrency knob. HandleIngestSignalTask is what
+	// commandTransportConsumerConcurrency knob. HandleIngestSignalTask is what
 	// handleSignalInbound's own publish/answerCommands split moved into.
 	signalPool, err := consumer.New(consumer.Config{
 		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
-		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
+		Concurrency: commandTransportConsumerConcurrency(), HandlerTimeout: commandTransportHandlerTimeout(),
 	})
 	exitOnSetupError("in.signal task consumer", err)
 	exitOnSetupError("in.signal task consumer", mgr.Add(manager.RunnableFunc(signalPool.Run)))
