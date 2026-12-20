@@ -1,0 +1,178 @@
+// The action table (action-processing spec): docs/contracts/actions.md names
+// every action the manager performs, with its kind and trigger. These tests
+// compare the page with the surface the code actually serves — a route or
+// reconciler missing from the table fails the build, and a query row that
+// names neither a read model nor a source of truth fails too.
+package integration
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	ctrl "sigs.k8s.io/controller-runtime"
+	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+)
+
+// actionsDocPath locates the action table from this package's directory,
+// the same counting chartDir names once for the chart.
+func actionsDocPath() string {
+	return filepath.Join("..", "..", "..", "..", "docs", "contracts", "actions.md")
+}
+
+// docRow is one parsed markdown table row, cells trimmed and unbackticked.
+type docRow []string
+
+// parseTable reads the markdown table whose header row starts with header,
+// returning its data rows (the separator row skipped). It stops at the first
+// line that is not a table row.
+func parseTable(t *testing.T, doc, header string) []docRow {
+	t.Helper()
+	lines := strings.Split(doc, "\n")
+	var rows []docRow
+	inTable := false
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !inTable {
+			if strings.HasPrefix(trimmed, header) {
+				inTable = true
+			}
+			continue
+		}
+		if !strings.HasPrefix(trimmed, "|") {
+			break
+		}
+		cells := strings.Split(strings.Trim(trimmed, "|"), "|")
+		row := make(docRow, 0, len(cells))
+		for _, cell := range cells {
+			row = append(row, strings.Trim(strings.TrimSpace(cell), "`"))
+		}
+		if strings.HasPrefix(strings.TrimSpace(strings.Trim(trimmed, "|")), "---") {
+			continue // the separator row
+		}
+		rows = append(rows, row)
+	}
+	if len(rows) == 0 {
+		t.Fatalf("action table %q not found or empty in %s", header, actionsDocPath())
+	}
+	return rows
+}
+
+func readActionsDoc(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(actionsDocPath())
+	if err != nil {
+		t.Fatalf("read action table: %v", err)
+	}
+	return string(data)
+}
+
+// TestActionTableRoutes compares every served route with the HTTP routes
+// table, both directions, and checks each row's auth domain and each query
+// row's named source.
+func TestActionTableRoutes(t *testing.T) {
+	doc := readActionsDoc(t)
+	rows := parseTable(t, doc, "| Method | Path |")
+
+	served := (&httpapi.Server{}).RouteTable()
+	servedKeys := map[string]httpapi.RouteInfo{}
+	for _, rt := range served {
+		servedKeys[rt.Method+" "+rt.Pattern] = rt
+	}
+
+	docKeys := map[string]bool{}
+	for _, row := range rows {
+		if len(row) != 6 {
+			t.Fatalf("route row wants 6 cells (Method, Path, Kind, Auth, Response, Reads/writes): %v", row)
+		}
+		method, path, kind, auth, _, source := row[0], row[1], row[2], row[3], row[4], row[5]
+		if method == "ANY" {
+			method = "" // the catch-all registers for every method
+		}
+		key := method + " " + path
+		docKeys[key] = true
+		rt, ok := servedKeys[key]
+		if !ok {
+			t.Errorf("action table names %s %s, but the manager serves no such route", method, path)
+			continue
+		}
+		if rt.Auth != auth {
+			t.Errorf("%s %s: action table says auth %q, the route registers %q", method, path, auth, rt.Auth)
+		}
+		if kind == "query" && (source == "" || source == "—") {
+			t.Errorf("%s %s: a query must name its read model or source of truth", method, path)
+		}
+	}
+	for key := range servedKeys {
+		if !docKeys[key] {
+			t.Errorf("the manager serves %s, missing from docs/contracts/actions.md", key)
+		}
+	}
+}
+
+// TestActionTableReconcilers sets up every reconciler the manager registers
+// (the same set cmd/manager/main.go wires) and compares the registration
+// registry with the Reconcilers table, both directions.
+func TestActionTableReconcilers(t *testing.T) {
+	doc := readActionsDoc(t)
+	rows := parseTable(t, doc, "| Controller | Kind |")
+
+	mgr, err := ctrl.NewManager(testEnv.Config, ctrl.Options{
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: "0"},
+		HealthProbeBindAddress: "0",
+		Controller:             ctrlconfig.Controller{SkipNameValidation: boolPtr(true)},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registration only — the manager is never started, so the zero-value
+	// dependencies below are never dereferenced by a reconcile pass.
+	setups := []struct {
+		name string
+		fn   func(ctrl.Manager) error
+	}{
+		{"channeladapter", (&controller.ChannelAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
+		{"channel", (&controller.ChannelReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"signaladapter", (&controller.SignalAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
+		{"signalsource", (&controller.SignalSourceReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"pipeline", (&controller.PipelineReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"agentcapability", (&controller.AgentCapabilityReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"coordinator", (&controller.CoordinatorReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"conversation", (&controller.ConversationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
+		{"signal", (&controller.SignalReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"iconsync", func(m ctrl.Manager) error { return controller.SetupIconSyncControllers(m, nil) }},
+	}
+	for _, s := range setups {
+		if err := s.fn(mgr); err != nil {
+			t.Fatalf("set up %s: %v", s.name, err)
+		}
+	}
+
+	docKeys := map[string]string{} // controller name -> kind
+	for _, row := range rows {
+		if len(row) != 5 {
+			t.Fatalf("reconciler row wants 5 cells (Controller, Kind, Trigger, Leader-gated, Changes): %v", row)
+		}
+		docKeys[row[0]] = row[1]
+	}
+	for _, info := range controller.RegisteredReconcilers() {
+		kind, ok := docKeys[info.Name]
+		if !ok {
+			t.Errorf("reconciler %q is registered, missing from docs/contracts/actions.md", info.Name)
+			continue
+		}
+		if kind != info.Kind {
+			t.Errorf("reconciler %q: action table says kind %q, registration says %q", info.Name, kind, info.Kind)
+		}
+		delete(docKeys, info.Name)
+	}
+	for name := range docKeys {
+		t.Errorf("action table names reconciler %q, but nothing registers it", name)
+	}
+}

@@ -270,6 +270,7 @@ func (r *PipelineReconciler) ensureClaim(ctx context.Context, p *agentopsv1alpha
 // watches its SIBLINGS — that watch existed so a conflict could converge when
 // the older claimant went away, and there are no conflicts left to converge.
 func (r *PipelineReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("pipeline", "Pipeline")
 	allPipelines := func(ctx context.Context, namespace string) []ctrl.Request {
 		var list agentopsv1alpha1.PipelineList
 		if err := r.List(ctx, &list, client.InNamespace(namespace)); err != nil {

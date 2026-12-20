@@ -49,6 +49,7 @@ func (r *AgentCapabilityReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 // SetupWithManager wires the controller: capabilities, plus referenced-kind
 // events mapped back to the capabilities naming them.
 func (r *AgentCapabilityReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("agentcapability", "AgentCapability")
 	allCapabilities := func(ctx context.Context, namespace string) []ctrl.Request {
 		var list agentopsv1alpha1.AgentCapabilityList
 		if err := r.List(ctx, &list, client.InNamespace(namespace)); err != nil {

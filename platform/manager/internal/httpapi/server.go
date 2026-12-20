@@ -246,71 +246,15 @@ func (s *Server) maxQueued() int {
 	return defaultMaxQueuedConversations
 }
 
-// Handler builds the HTTP mux (shared by Start and tests).
+// Handler builds the HTTP mux (shared by Start and tests). The registration
+// table lives in routes.go — one row per route, with its auth domain — so
+// the action-table test can compare the served surface with
+// docs/contracts/actions.md.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, 200, map[string]any{"ok": true})
-	})
-	mux.HandleFunc("GET /work", s.handleWork)
-	mux.HandleFunc("POST /work/done", s.handleWorkDone)
-	mux.HandleFunc("POST /work/context", s.handleContextReport)
-	mux.HandleFunc("GET /channel/ops", s.adapterAuth(s.handleChannelOps))
-	mux.HandleFunc("GET /channel/ops/stream", s.adapterAuth(s.handleChannelOpsStream))
-	mux.HandleFunc("POST /channel/ops/{id}/ack", s.adapterAuth(s.handleChannelOpAck))
-	mux.HandleFunc("POST /channel/ops/{id}/done", s.adapterAuth(s.handleChannelOpDone))
-	// RETIRED (design D-f): kept registered, still behind adapterAuth so an
-	// unauthenticated caller still sees 401, but every handler now answers
-	// 410 (then 404 past RetiredRoutesGraceOver) and performs nothing.
-	mux.HandleFunc("POST /channel/inbound", s.adapterAuth(s.handleChannelInbound))
-	mux.HandleFunc("POST /channel/conversations/{name}/reopen", s.adapterAuth(s.handleConversationReopen))
-	mux.HandleFunc("POST /channel/conversations/{name}/delete", s.adapterAuth(s.handleConversationDelete))
-	mux.HandleFunc("POST /channel/conversations/{name}/reset-context", s.adapterAuth(s.handleContextReset))
-	mux.HandleFunc("GET /channel/channels", s.adapterAuth(s.handleChannelList))
-	mux.HandleFunc("GET /channel/vocabulary", s.adapterAuth(s.handleVocabulary))
-	mux.HandleFunc("GET /channel/state/{channel}/{key}", s.adapterAuth(s.handleStateGet))
-	mux.HandleFunc("PUT /channel/state/{channel}/{key}", s.adapterAuth(s.handleStatePut))
-	mux.HandleFunc("POST /channel/channels/{name}/status", s.adapterAuth(s.handleChannelStatus))
-	mux.HandleFunc("POST /channel/read", s.adapterAuth(s.handleChannelRead)) // RETIRED, see above
-	// /command/*: conversation-commands' own surface, the fourth credential
-	// (commandAuth). Reach is the credential alone — see command.go.
-	mux.HandleFunc("POST /command/conversations/{name}/close", s.commandAuth(s.handleCommandClose))
-	mux.HandleFunc("POST /command/conversations/{name}/reopen", s.commandAuth(s.handleCommandReopen))
-	mux.HandleFunc("POST /command/conversations/{name}/delete", s.commandAuth(s.handleCommandDelete))
-	mux.HandleFunc("POST /command/conversations/{name}/reset-context", s.commandAuth(s.handleCommandResetContext))
-	mux.HandleFunc("POST /command/conversations/read", s.commandAuth(s.handleCommandRead))
-	mux.HandleFunc("POST /signal/inbound", s.signalAuth(s.handleSignalInbound))
-	mux.HandleFunc("GET /signal/sources", s.signalAuth(s.handleSignalSources))
-	mux.HandleFunc("GET /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStateGet))
-	mux.HandleFunc("PUT /signal/state/{source}/{key}", s.signalAuth(s.handleSignalStatePut))
-	mux.HandleFunc("POST /signal/sources/{name}/status", s.signalAuth(s.handleSignalStatus))
-	// GET /signal/threads (design D-d/D-i, channel-output-only): a signal
-	// adapter that carries replies learns a thread's ids without reading any
-	// conversation record — signalAuth already refuses a derived channel-
-	// adapter token, which never validates against the SignalAdapter list.
-	mux.HandleFunc("GET /signal/threads", s.signalAuth(s.handleSignalThreads))
-	mux.HandleFunc("GET /state/conversations", s.stateAuth(s.handleStateConversationsList))
-	mux.HandleFunc("GET /state/conversations/stream", s.stateAuth(s.handleStateConversationsStream))
-	mux.HandleFunc("GET /state/conversations/{name}", s.stateAuth(s.handleStateConversationGet))
-	mux.HandleFunc("GET /state/signals", s.stateAuth(s.handleStateSignalsList))
-	mux.HandleFunc("GET /state/signals/stream", s.stateAuth(s.handleStateSignalsStream))
-	// ?ref=, not a path segment: net/http's ServeMux cleans a request path
-	// before matching it against any pattern — including {ref...} — and
-	// collapses the "//" a URL reference's own scheme carries, redirecting
-	// instead of ever reaching the handler. A query parameter is never
-	// path-cleaned.
-	mux.HandleFunc("GET /state/icons", s.stateAuth(s.handleStateIconGet))
-	// async-command-bus task 5.8: read-only, same /state/* token scheme.
-	mux.HandleFunc("GET /state/tasks", s.stateAuth(s.handleStateTasksList))
-	mux.HandleFunc("GET /state/tasks/stream", s.stateAuth(s.handleStateTasksStream))
-	mux.HandleFunc("GET /state/tasks/{id}", s.stateAuth(s.handleStateTaskGet))
-	mux.HandleFunc("GET /state/dead-letters", s.stateAuth(s.handleStateDeadLetters))
-	mux.HandleFunc("GET /activity", s.anyAdapterAuth(s.handleActivity))
-	mux.HandleFunc("GET /activity/stream", s.anyAdapterAuth(s.handleActivityStream))
-	mux.HandleFunc("POST /activity", s.anyAdapterAuth(s.handleActivityReport))
-	mux.HandleFunc("GET /status", s.anyAdapterAuth(s.handleStatus))
-	mux.HandleFunc("GET /pipelines/{name}/resolved", s.anyAdapterAuth(s.handlePipelineResolved))
-	s.RegisterCoordinateRoutes(mux)
+	for _, rt := range s.routes() {
+		s.register(mux, rt)
+	}
 	// /control-plane/*: its own package, its own dedicated token — see
 	// internal/control-plane's doc comment for why this is not folded into
 	// adapterAuth/the coordinator token.

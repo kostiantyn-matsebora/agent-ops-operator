@@ -121,6 +121,7 @@ func (r *ChannelReconciler) adapter(ctx context.Context, ch *agentopsv1alpha1.Ch
 // mapped onto the channels naming that adapter (readiness transitions flip
 // Served without any Channel edit).
 func (r *ChannelReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("channel", "Channel")
 	mapAdapter := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		a, ok := obj.(*agentopsv1alpha1.ChannelAdapter)
 		if !ok {

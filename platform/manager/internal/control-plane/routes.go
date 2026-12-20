@@ -21,9 +21,48 @@ import (
 // modify a different kind's data.
 func RegisterRoutes(mux *http.ServeMux, token string, writer client.Writer, reader client.Reader, namespace string) {
 	probes := &ProbeHandler{Writer: writer, Reader: reader, Namespace: namespace}
-	mux.HandleFunc("PUT /control-plane/probes/{name}", Auth(token, probes.Put))
-	mux.HandleFunc("GET /control-plane/probes/{name}", Auth(token, probes.Get))
-	mux.HandleFunc("/control-plane/", Auth(token, unknownKind))
+	for _, rt := range routes(probes) {
+		pattern := rt.pattern
+		if rt.method != "" {
+			pattern = rt.method + " " + rt.pattern
+		}
+		mux.HandleFunc(pattern, Auth(token, rt.handler))
+	}
+}
+
+// route is one row of the /control-plane/* registration table.
+type route struct {
+	method  string // "" registers the pattern for every method
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routes is the registration table RegisterRoutes builds the mux from.
+func routes(probes *ProbeHandler) []route {
+	return []route{
+		{"PUT", "/control-plane/probes/{name}", probes.Put},
+		{"GET", "/control-plane/probes/{name}", probes.Get},
+		{"", "/control-plane/", unknownKind},
+	}
+}
+
+// RouteInfo names one registered /control-plane/* route for the action-table
+// test: its method, pattern and auth domain.
+type RouteInfo struct {
+	Method  string
+	Pattern string
+	Auth    string
+}
+
+// RouteTable returns every route RegisterRoutes serves, derived from the
+// same table the registration reads — the action-table test compares it
+// with docs/contracts/actions.md.
+func RouteTable() []RouteInfo {
+	out := make([]RouteInfo, 0, 3)
+	for _, rt := range routes(&ProbeHandler{}) {
+		out = append(out, RouteInfo{Method: rt.method, Pattern: rt.pattern, Auth: "controlPlaneToken"})
+	}
+	return out
 }
 
 func unknownKind(w http.ResponseWriter, r *http.Request) {

@@ -33,20 +33,10 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// RegisterCoordinateRoutes wires the /coordinate/* surface. A separate
-// function, called from Handler(), rather than more lines inline there — this
-// surface has its own auth (per-conversation and per-channel tokens) rather
-// than the adapter contract's, and keeping it grouped is what makes that
-// visible.
-func (s *Server) RegisterCoordinateRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /coordinate/invoke", s.handleCoordinateInvoke)
-	mux.HandleFunc("POST /coordinate/close", s.handleCoordinateClose)
-	mux.HandleFunc("POST /coordinate/escalate", s.handleCoordinateEscalate)
-	mux.HandleFunc("POST /coordinate/read", s.handleCoordinateRead)
-	mux.HandleFunc("POST /coordinate/agents", s.handleCoordinateAgents)
-	mux.HandleFunc("POST /coordinate/tree", s.handleCoordinateTree)
-	mux.HandleFunc("POST /coordinate/open-roots", s.handleCoordinateOpenRoots)
-}
+// The /coordinate/* surface is registered from routes() in routes.go,
+// beside every other route: this surface has its own auth (per-conversation
+// and per-channel tokens, checked inside each handler) rather than the
+// adapter contract's, and the action-table test sees it in the same table.
 
 // bearerToken reads the presented token, exactly as the adapter contract does.
 func bearerToken(r *http.Request) string {

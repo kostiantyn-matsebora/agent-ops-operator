@@ -15,6 +15,14 @@ See [`docs/contracts/signal-adapter.md`](contracts/signal-adapter.md).
 
 See [`docs/contracts/runtime.md`](contracts/runtime.md).
 
+## The action table
+
+See [`docs/contracts/actions.md`](contracts/actions.md). Every action the
+manager performs, classified as a command or a query, with its trigger, auth
+domain and response today. This page keeps owning the HTTP endpoints
+themselves. The action table is the classification the
+command-query-processor-library conversion preserves.
+
 ## The aops MCP server contract
 
 **Shipped as `platform/mcp-aops/`**, rendered only under the chart's
@@ -369,7 +377,7 @@ an image nobody ran is not.
 |---|---|---|
 | `signal.received` | signal-adapter → signal-source | `POST /signal/inbound` accepted |
 | `signal.claimed` | signal-source → pipeline | a Ready Pipeline claims the source |
-| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended; it bypasses the claim, so no `signal.claimed` |
+| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended — it bypasses the claim, so no `signal.claimed` |
 | `signal.dropped` | signal-source → ∅ | unclaimed source, or the pending backlog is full |
 | `agent.invoked` | coordinator → capability (or nested coordinator) | a Coordinator `invoke` opened a member, so the wiring edge it travelled lights |
 | `conversation.created` | pipeline → conversation | Conversation CR created |

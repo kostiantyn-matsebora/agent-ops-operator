@@ -266,6 +266,7 @@ func (r *ChannelAdapterReconciler) servedSignalAdapter(ctx context.Context,
 // the workload their servedBy points at — without that watch, granting a second
 // identity would not re-render the pod that needs the token.
 func (r *ChannelAdapterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("channeladapter", "ChannelAdapter")
 	mapChannel := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		ch, ok := obj.(*agentopsv1alpha1.Channel)
 		if !ok || ch.Spec.Adapter == "" {

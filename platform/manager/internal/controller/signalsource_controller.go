@@ -159,6 +159,7 @@ func (r *SignalSourceReconciler) adapter(ctx context.Context, src *agentopsv1alp
 // mapped onto all sources (claim changes flip Wired — a Coordinator claims a
 // source exactly as a Pipeline does, design D-B).
 func (r *SignalSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("signalsource", "SignalSource")
 	mapAdapter := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		a, ok := obj.(*agentopsv1alpha1.SignalAdapter)
 		if !ok {

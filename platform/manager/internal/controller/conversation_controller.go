@@ -1889,6 +1889,7 @@ func (r *ConversationReconciler) concurrency() int {
 }
 
 func (r *ConversationReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("conversation", "Conversation")
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("conversation").
 		WithOptions(controller.Options{MaxConcurrentReconciles: r.concurrency()}).

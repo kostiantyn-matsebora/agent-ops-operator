@@ -243,6 +243,7 @@ func (r *SignalAdapterReconciler) removeOwnedWorkload(ctx context.Context, adapt
 // adapter CRs, their owned Deployments and Services, and SignalSource events
 // mapped straight to the adapter the source names in spec.type.
 func (r *SignalAdapterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("signaladapter", "SignalAdapter")
 	mapSource := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		src, ok := obj.(*agentopsv1alpha1.SignalSource)
 		if !ok || src.Spec.Adapter == "" {

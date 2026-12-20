@@ -270,6 +270,7 @@ func allCoordinatorRequests(ctx context.Context, c client.Reader, namespace stri
 // SetupWithManager wires the controller: coordinators, plus referenced-kind
 // events mapped back to the coordinators naming them.
 func (r *CoordinatorReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("coordinator", "Coordinator")
 	mapAny := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []ctrl.Request {
 		return allCoordinatorRequests(ctx, r.Client, obj.GetNamespace())
 	})
