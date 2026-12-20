@@ -32,6 +32,7 @@ type Processor struct {
 	baseCtx    context.Context
 	mu         sync.RWMutex
 	registry   map[reflect.Type]*entry
+	streams    map[reflect.Type]*streamEntry
 }
 
 // NewProcessor builds a query processor with an ordered middleware chain. With

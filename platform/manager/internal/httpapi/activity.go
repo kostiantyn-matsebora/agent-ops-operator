@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
 
@@ -135,9 +136,7 @@ func writeSSE(w http.ResponseWriter, event string, payload any) {
 	if err != nil {
 		return
 	}
-	_, _ = io.WriteString(w, "event: "+event+"\ndata: ")
-	_, _ = w.Write(body)
-	_, _ = io.WriteString(w, "\n\n")
+	httptransport.WriteSSEFrame(w, httptransport.Frame{Event: event, Data: body})
 }
 
 // reportedEvent is the subset of an event an adapter may report. Cursor, TS and

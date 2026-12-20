@@ -29,6 +29,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -506,72 +507,23 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 // feed, fall back to "resync then from now" when it does not open, and relay
 // frames until the client disconnects.
 func (s *Server) streamSSE(w http.ResponseWriter, r *http.Request, open func(context.Context, state.Revision) (<-chan sseFrame, error)) {
-	if !onlyParams(w, r, "since") {
-		return
-	}
-	ctx := r.Context()
-	since := state.Revision(r.URL.Query().Get("since"))
-	frames, err := open(ctx, since)
-	resync := false
-	if err != nil {
-		resync = true
-		frames, err = open(ctx, "")
+	httptransport.ServeSSE(w, r, streamKeepAlive, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+		frames, err := open(ctx, state.Revision(resume))
 		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
-			return
+			return nil, err
 		}
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.WriteHeader(200)
-	// Flushed immediately, resync or not: a caller's Do() blocks on the
-	// response headers, and without writing anything yet net/http holds
-	// them back waiting to see whether more is coming — which here may be
-	// nothing at all until the next real change.
-	flusher.Flush()
-	if resync {
-		writeSSEFrame(w, sseFrame{event: "resync", data: []byte("{}")})
-		flusher.Flush()
-	}
-	keepAlive := time.NewTicker(streamKeepAlive)
-	defer keepAlive.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-keepAlive.C:
-			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
-			flusher.Flush()
-		case f, ok := <-frames:
-			if !ok {
-				// The backend ended the feed: an apiserver watch that timed out,
-				// or errored on a resume point it no longer holds (the contract
-				// reports a terminal failure by closing the channel early, with
-				// no error value). A bare close tells the reader nothing, and a
-				// reader that reconnects from the same stale point is refused
-				// the same way for ever, its view frozen. `resync` makes it
-				// relist, which closes any gap the ended feed left.
-				if ctx.Err() == nil {
-					writeSSEFrame(w, sseFrame{event: "resync", data: []byte("{}")})
-					flusher.Flush()
+		out := make(chan httptransport.Frame)
+		go func() {
+			defer close(out)
+			for f := range frames {
+				select {
+				case out <- httptransport.Frame{Event: f.event, ID: string(f.id), Data: f.data}:
+				case <-ctx.Done():
+					return
 				}
-				return
 			}
-			writeSSEFrame(w, f)
-			flusher.Flush()
-		}
-	}
+		}()
+		return out, nil
+	})
 }
 
-func writeSSEFrame(w http.ResponseWriter, f sseFrame) {
-	if f.id != "" {
-		fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.event, f.id, f.data)
-		return
-	}
-	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.event, f.data)
-}

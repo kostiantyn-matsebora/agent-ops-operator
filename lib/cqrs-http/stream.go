@@ -1,0 +1,138 @@
+package httptransport
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+)
+
+// Stream is the SSE binding for a streaming query: decode builds the params
+// for a resume cursor, the processor opens the feed, encode turns each event
+// into a frame, and ServeSSE owns the mechanics (design D17). A stale cursor
+// the feed refuses is reopened from zero and announced as a resync.
+func Stream[Q, E any](p *query.Processor, decode func(r *http.Request, resume string) (Q, error), encode func(E) Frame, keepAlive time.Duration) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		open := func(ctx context.Context, resume string) (<-chan Frame, error) {
+			q, err := decode(r, resume)
+			if err != nil {
+				return nil, err
+			}
+			feed, err := query.ExecuteStream[Q, E](p, ctx, q)
+			if err != nil {
+				return nil, err
+			}
+			out := make(chan Frame)
+			go func() {
+				defer close(out)
+				for e := range feed {
+					select {
+					case out <- encode(e):
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+			return out, nil
+		}
+		ServeSSE(w, r, keepAlive, open)
+	}
+}
+
+// Frame is one server-sent event: its name, an optional id (the resume
+// cursor) and its JSON-encoded data.
+type Frame struct {
+	Event string
+	ID    string
+	Data  []byte
+}
+
+// WriteSSEFrame writes one frame in the text/event-stream grammar.
+func WriteSSEFrame(w http.ResponseWriter, f Frame) {
+	if f.ID != "" {
+		_, _ = fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.Event, f.ID, f.Data)
+		return
+	}
+	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data)
+}
+
+// DefaultKeepAlive is the interval between keep-alive comments on an idle
+// stream.
+const DefaultKeepAlive = 20 * time.Second
+
+// ServeSSE is the generic SSE mechanic every streaming query shares
+// (design D17), generalizing the manager's streamSSE. open returns the feed
+// for a resume cursor; a stale cursor that open refuses is reopened from the
+// zero cursor and announced as a resync. It writes the text/event-stream
+// headers and flushes immediately, ticks a keep-alive, pumps frames, and on a
+// feed that closes while the connection is live sends a resync so a reader
+// relists rather than freezing on a stale cursor.
+//
+// onlySince guards the query string: a stream takes only "since". The
+// leader-proxy fallback is the component's, not this mechanic's.
+func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, open func(ctx context.Context, resume string) (<-chan Frame, error)) {
+	if !onlySince(w, r) {
+		return
+	}
+	ctx := r.Context()
+	resume := r.URL.Query().Get("since")
+	frames, err := open(ctx, resume)
+	resync := false
+	if err != nil {
+		resync = true
+		frames, err = open(ctx, "")
+		if err != nil {
+			WriteJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(200)
+	flusher.Flush()
+	if resync {
+		WriteSSEFrame(w, Frame{Event: "resync", Data: []byte("{}")})
+		flusher.Flush()
+	}
+	if keepAlive <= 0 {
+		keepAlive = DefaultKeepAlive
+	}
+	tick := time.NewTicker(keepAlive)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
+			flusher.Flush()
+		case f, ok := <-frames:
+			if !ok {
+				if ctx.Err() == nil {
+					WriteSSEFrame(w, Frame{Event: "resync", Data: []byte("{}")})
+					flusher.Flush()
+				}
+				return
+			}
+			WriteSSEFrame(w, f)
+			flusher.Flush()
+		}
+	}
+}
+
+func onlySince(w http.ResponseWriter, r *http.Request) bool {
+	for key := range r.URL.Query() {
+		if key != "since" {
+			WriteJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", key)})
+			return false
+		}
+	}
+	return true
+}
