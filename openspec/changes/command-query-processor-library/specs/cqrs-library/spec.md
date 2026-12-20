@@ -60,6 +60,38 @@ SHALL NOT import another component's `internal` package.
 - **WHEN** a component requires the library
 - **THEN** it requires a tagged version, and a local build may use a workspace file that no image build reads
 
+### Requirement: The processors take an ordered middleware chain
+Both processors SHALL accept an ordered middleware chain declared at
+construction. A middleware SHALL wrap every handler the processor runs,
+synchronous and asynchronous alike. The library SHALL ship recovery,
+timeout and logging middleware, all standard-library-only.
+
+For an asynchronous command the chain SHALL wrap the handler at consumer
+dispatch time. The consumer pool's own handler timeout SHALL remain in
+force beside it.
+
+#### Scenario: A middleware wraps a sync handler
+- **WHEN** a processor is built with a middleware and a sync command is sent
+- **THEN** the middleware runs around the handler in the calling process
+
+#### Scenario: A middleware wraps an async handler at dispatch
+- **WHEN** a processor is built with a middleware and an async command is claimed by a consumer
+- **THEN** the middleware runs around the handler on the consuming replica
+
+#### Scenario: A panicking handler is recovered
+- **WHEN** a handler panics under the recovery middleware
+- **THEN** the call returns an internal error and the process survives
+
+### Requirement: The library includes a typed client of the manager
+The library SHALL provide a typed sender of the same commands and queries
+to the manager, replacing a component's hand-written client. The client
+SHALL speak the manager's existing route wire shapes. It SHALL NOT
+introduce a uniform envelope.
+
+#### Scenario: A component sends through the library's client
+- **WHEN** a component sends a command or query to the manager
+- **THEN** it calls the library's typed client, and the request carries the route's own path and body shape
+
 ### Requirement: The library defines the base command, query and response
 The library SHALL define a base command, a base query, a response for a command and a
 response for a query.

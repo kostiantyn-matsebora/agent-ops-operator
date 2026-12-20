@@ -61,7 +61,17 @@ This is the first shared code in the repo, and each component builds from its ow
 
 A local build in the repo uses a `go.work` file, which no Dockerfile reads. A release of the library means a tag and a bump in each consumer. That is a real cost, and the design accepts it.
 
-Whether the Go module proxy resolves a tag with a sub-directory prefix for this repository is **to verify** in the first spike.
+**Spike result (task 1.2, verified).** Option A stands.
+
+- The tag `lib/commandbus/v0.0.1` was pushed. `proxy.golang.org` served its zip, and the checksum database verified it.
+- A throwaway image build of `signals/cron` from its own directory resolved the module inside the container, with no `go.work`.
+
+Two findings the adoption must carry:
+
+- The shared recipe `.github/docker/go-module.Dockerfile` copies `go.mod` but not `go.sum`. A component with a dependency needs `go.sum` in the image, so the recipe gains `COPY go.mod go.sum ./`.
+- The core's `go` directive is a floor for every consumer: `go get` of a module requiring go 1.26 upgrades a go 1.23 consumer's directive. Adopting components bump their directive to the core's.
+
+The committed `go.work` lists the library modules and the manager. CI's per-module runs find it and work in workspace mode, which tests the branch's own library code — the intended behaviour while a tag lags the branch.
 
 ### D3. The Bus moves out of `internal/`, unchanged
 
@@ -102,6 +112,16 @@ A reconciler's controller-runtime `Reconcile` becomes the trigger. It calls the 
 
 ### D7. The actions the manager's routes trigger
 
+**The exact table is `docs/contracts/actions.md` (task 1.1), written from the tree as it is.** It supersedes the draft below, which named the surface before `/command/*`, the retired `/channel/*` routes, `/control-plane/*`, `/state/tasks*`, `/state/icons` and `/signal/threads` existed. The drift that matters:
+
+- The async conversation verbs are `POST /command/conversations/{name}/close|reopen|delete|reset-context` (202) and `POST /signal/inbound` (202). The five `/channel/*` input routes are RETIRED (410, then 404) and perform nothing.
+- `POST /command/conversations/read` is a sync command (200, per-entry outcomes).
+- `POST /coordinate/close` and `/coordinate/escalate` answer 200 with `invocationId`/`taskIds`, not 202 — the wire shape predates the bus and stays.
+- `POST /work/context` answers 204 with plain-text errors, not JSON.
+- `PUT /control-plane/probes/{name}` is a sync command, `GET` is a query.
+
+The draft, kept for the record:
+
 | Kind | Routes | Mode |
 |---|---|---|
 | Command, async | reopen, delete, reset-context, `POST /channel/inbound`, `POST /signal/inbound` | an async mode. The reply means accepted |
@@ -110,17 +130,54 @@ A reconciler's controller-runtime `Reconcile` becomes the trigger. It calls the 
 | Command, sync, small | `PUT /channel/state/...`, `PUT /signal/state/...`, the two status routes, `POST /channel/read`, `POST /activity`, `POST /channel/ops/{id}/ack` and `/done` | sync |
 | Query | `/state/*` (nine routes), `GET /channel/ops` and its stream, `GET /channel/channels`, vocabulary, `GET /channel/state/...`, `GET /signal/sources`, `GET /signal/state/...`, `GET /activity` and its stream, `GET /status`, `GET /pipelines/{name}/resolved`, `POST /coordinate/read`, `/agents`, `/tree`, `/open-roots`, `GET /healthz` | the query processor |
 
-`GET /work` changes state, because it sets the inflight run. So it is a command, whatever its HTTP verb is. `GET /channel/ops` reads without changing, so it is a query.
+- **`GET /work` is a command.** It sets the inflight run, whatever its HTTP verb.
+- **`GET /channel/ops` is a query.** It reads without changing.
 
-The table is a first draft, grouped. The table lives in `docs/contracts/actions.md`, a new page beside the other contract pages and linked from `docs/contracts.md`, which keeps owning the manager's HTTP endpoints. The first task writes the exact table for routes, reconcilers, sweeps and timers, with each route's response today, before any code changes.
+The exact table is `docs/contracts/actions.md`, beside the other contract pages and linked from `docs/contracts.md`, which keeps owning the manager's HTTP endpoints. Task 1.1 wrote it from the tree as it is, before any behaviour change. The draft above is kept for the record.
 
 ### D8. The client side of a component
 
-A component's hand-written `manager.go` is a sender of commands and queries to the manager. Six signal adapters, the channel adapter and the console each have one, and each defines the same `do` helper and the manager's paths by hand.
+**Decided with the user (task 1.4): the library INCLUDES the sender.** A typed
+client of the same commands and queries replaces each hand-written
+`manager.go`. The command and query types live once, and a change to a route
+changes one type.
 
-If the library includes a sender for the same typed commands and queries, each of those clients shrinks to the library's. The command and query types live once, and a change to a route changes one type. This is an **open question** for the user. It adds a wire format and a client to the library.
+The client is a typed facade over the manager's EXISTING routes. The wire
+shapes stay (non-goal).
 
-A component's own actions follow D6 whether or not it serves a route. The cron adapter's tick is a trigger for a `FireJob` command, and its handler sends `POST /signal/inbound` to the manager.
+Each client method builds the route's own path and body from the shared
+types, and reads the route's own response. No uniform envelope — that
+mapping is a later change.
+
+**The components and their actions (task 1.3).** Every Go component except
+the manager, its own actions, and what it sends to the manager:
+
+| Component | Own actions (trigger → kind) | Sends to the manager |
+|---|---|---|
+| signals/cron | 15s tick → `FireJob` command. Source refresh → query | `GET /signal/sources`, `GET/PUT /signal/state`, `POST /signal/inbound`, `POST /signal/sources/{name}/status` |
+| signals/alertmanager | webhook → `IngestAlerts` command. 15s registry loop → query | `GET /signal/sources`, `POST /signal/inbound`, status |
+| signals/k8s-events | Events watch → `EmitEvents` command. 30s refresh → query | `GET /signal/sources`, `GET/PUT /signal/state`, `POST /signal/inbound`, status |
+| signals/ha | 15s log poll + 1m states read → queries. Matched record → `EmitRecord` command | `GET /signal/sources`, `GET/PUT /signal/state`, `POST /signal/inbound`, status |
+| signals/pulse | signed webhook → `IngestPulse` command. 15s registry loop → query | `GET /signal/sources`, `POST /signal/inbound`, status |
+| signals/telegram | gateway-pushed update → `IngestUpdate` command. 15s registry loop → query | `GET /signal/sources`, `GET /signal/threads`, `POST /signal/inbound`, status |
+| channels/telegram | ops long-poll → query. ack/done → commands. Bot API call via the gateway → command. offset persist → command | `GET /channel/ops`, `POST .../ack`, `POST .../done`, `GET /channel/channels`, `GET/PUT /channel/state`, status, `GET /channel/vocabulary` |
+| gateways/telegram | getUpdates poll → query. Forward update / relay Bot API call → commands | nothing — never contacts the manager |
+| platform/console | CR watch, ops stream, activity stream, UI routes → queries. ack, read, originate → commands | `GET /channel/ops/stream`, ack, `GET /channel/channels`, status, vocabulary, `GET /activity/stream`, `GET /status`, `GET /pipelines/{name}/resolved`, `GET /state/*`, `POST /command/conversations/*`, `POST /signal/inbound` |
+| platform/context-sync | checkpoint ticker + work boundary → commands. Restore → command | nothing — reports to the runtime pod's own report URL |
+| platform/egress-proxy | install-redirect, proxy connections → commands | nothing |
+| platform/housekeeping | CronJob run → `Reclaim` command | `GET /state/conversations` |
+| platform/mcp-aops | MCP tool call → forwards the caller's command/query | `/coordinate/*`, caller's token forwarded |
+| platform/mcp-pulse | MCP tool call → forwards to Pulse | nothing — never contacts the manager |
+| platform/workspace-sync | init container → `CloneRepos` command | nothing |
+| runtimes/ollama | work long-poll → query (the claim is the manager's command). Run loop → command. Report → command | `GET /work`, `POST /work/done` |
+
+Fifteen of the sixteen are stdlib-only. Only `runtimes/ollama` carries
+third-party dependencies. Eight hand-write a `manager.go` with the same `do`
+helper: the six signal adapters, `channels/telegram`, `platform/console`.
+
+A component's own actions follow D6 whether or not it serves a route. The
+cron adapter's tick is a trigger for a `FireJob` command, and its handler
+sends `POST /signal/inbound` to the manager.
 
 ### D9. Migration
 
@@ -160,6 +217,79 @@ The existing routes map onto these. Where a route's response already fits, nothi
 
 These are Go types, independent of any port. Mapping them to a port, such as one uniform HTTP envelope, is a later change and not part of this one. The existing routes keep their wire shapes.
 
+### D11. Middleware (decided with the user, task 1.4)
+
+**Both processors take an ordered middleware chain.** Recovery, timeout and
+logging wrap every handler, sync and async alike.
+
+- A middleware is `func(next HandlerFunc) HandlerFunc`, where `HandlerFunc`
+  is `func(ctx context.Context, req any) (any, error)` — the erased handler
+  shape the registry stores.
+- The chain is declared once, at processor construction, and applies in
+  order. The library ships `Recover()`, `Timeout(d)` and a `slog`-based
+  logger. All stdlib.
+- For an async command the chain wraps the handler at CONSUMER dispatch
+  time, beside the consumer pool's own handler timeout — the pool's bound
+  stays, the middleware is the component's own policy on top.
+- A sync command runs the same chain in the calling process.
+
+### D12. Package names and the call shape (task 1.5)
+
+**The core module is `lib/commandbus`, package `commandbus`.** The backend
+module is `lib/commandbus/nats`, package `nats`, nested inside the core's
+directory. Keeping the package name makes the Bus move imports-only (D3):
+every `commandbus.X` identifier in the manager survives unchanged.
+
+Go has no generic methods, so the typed calls are TOP-LEVEL GENERIC
+FUNCTIONS over a processor value:
+
+```go
+// Registration — one handler and one mode per command kind.
+func Register[C Command, R any](p *Processor, kind Kind, mode Mode, h func(context.Context, C) (R, error)) error
+func RegisterQuery[Q Query, D any](p *QueryProcessor, kind Kind, h func(context.Context, Q) (D, error)) error
+
+// The calls. The mode comes from the registration, never the caller.
+func Send[C Command, R any](p *Processor, ctx context.Context, cmd C) (CommandResponse[R], error)
+func Execute[Q Query, D any](p *QueryProcessor, ctx context.Context, q Q) (QueryResponse[D], error)
+```
+
+| Type | Is |
+|---|---|
+| `Processor` | the command processor: the registry, the routing, the Bus for the async modes |
+| `QueryProcessor` | the query processor: its own registry, no Bus, no command processor reachable from a handler |
+| `Mode` | `Sync`, `Regular`, `Convoy`, `HandOver` |
+| `Command` | interface: `Meta() Meta`, where `Meta` carries `Kind`, `CommandID`, `Key`, `CorrelationID` |
+| `Query` | interface: `QueryKind() Kind`, `Page() PageRequest` |
+| `CommandResponse[R]` | outcome `succeeded`/`accepted`, result `R` or task id, error — never result and error together |
+| `QueryResponse[D]` | data `D`, page (limit, offset, total), error — never data and error together |
+
+The registry stores each handler erased to `HandlerFunc`. `Register` builds
+the typed wrapper once. `Send[C, R]` looks the kind up. A type mismatch
+between the registered handler and the call is refused, never panics.
+
+An async `Send` marshals the command to JSON onto the bus. The consumer
+side unmarshals back into `C` and runs the same registered handler through
+the same middleware chain.
+
+A query handler's signature receives only `ctx` and the query — no
+processor value — so it cannot send a command (D5, compile-time).
+
+### D13. Leader-gating finding (task 1.1)
+
+controller-runtime gates a bare `manager.RunnableFunc` on leader election
+by default: it implements no `NeedLeaderElection`. The `OpQueue.Run`, `conv`
+and `in.signal` consumer-pool registrations in `cmd/manager/main.go` are
+bare `RunnableFunc`s, so they run on the leader ONLY, whatever their
+comments intend. `commandBusSweep` and the HTTP server declare
+`NeedLeaderElection() false` explicitly and run on every replica.
+
+The action table records the behaviour as it is. When section 5 converts
+these triggers, each registration declares its posture explicitly.
+
+Making the consumer pools run on every replica, as their comments intend,
+is a behaviour change this change may carry deliberately. The system
+tier's multi-replica lanes judge it.
+
 ## Risks / Trade-offs
 
 - **[A shared module is the first in the repo]** → D2 and a spike before any move.
@@ -174,7 +304,8 @@ D9 is the ordered sequence, and the spike results land before its first step. A 
 
 ## Open Questions
 
-- Whether the library includes the client side (D8).
-- Whether the processors take middleware: recovery, timeout and logging.
+- ~~Whether the library includes the client side (D8).~~ **Decided: yes, the sender is in the library (task 1.4).**
+- ~~Whether the processors take middleware.~~ **Decided: yes, an ordered chain on both processors (D11, task 1.4).**
 - Whether a command publishes an event. It is not in this change unless asked for.
-- The package names and the final call shape, given that Go has no generic methods.
+- ~~The package names and the final call shape.~~ **Settled in D12 (task 1.5).**
+- Whether the consumer pools move to every replica as their comments intend (D13). Decided when section 5 converts them, judged by the multi-replica system lanes.
