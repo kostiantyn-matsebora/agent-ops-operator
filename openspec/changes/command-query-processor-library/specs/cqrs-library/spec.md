@@ -1,40 +1,47 @@
 ## Purpose
 
-A library the components share for running commands and queries. It holds the
-command processor with its synchronous and asynchronous paths, and a separate query
-processor.
+A library the components share for running commands and queries. It is
+four modules: `cqrs` (the shared contracts, middleware and client),
+`cqrs-command` (the command processor), `cqrs-query` (the query processor)
+and `cqrs-command-nats` (the NATS async extension). The processors are the
+public nouns. The async transport is the command module's implementation.
 
 ## ADDED Requirements
 
-### Requirement: The core of the library has no third-party dependency
-The library's core SHALL import only the standard library. Anything that needs a
-third-party package, such as a messaging backend, SHALL be a separate
-module.
+### Requirement: The processor modules have no third-party dependency
+The `cqrs`, `cqrs-command` and `cqrs-query` modules SHALL import only the
+standard library. Anything that needs a third-party package, such as the
+NATS messaging backend, SHALL be a separate module (`cqrs-command-nats`).
 
-A component that imports only the core SHALL NOT gain a third-party dependency from it.
+A component that imports only the stdlib modules SHALL NOT gain a
+third-party dependency from them.
 
-#### Scenario: The core builds on the standard library alone
-- **WHEN** the core module's dependencies are listed
+#### Scenario: The processor modules build on the standard library alone
+- **WHEN** the dependency list of `cqrs`, `cqrs-command` or `cqrs-query` is taken
 - **THEN** the list is empty
 
 #### Scenario: A stdlib-only component stays stdlib-only
-- **WHEN** a component that had no third-party dependency imports the core
+- **WHEN** a component that had no third-party dependency imports the processor modules
 - **THEN** its module still lists no third-party dependency
 
-### Requirement: Moving the bus into the library changes no behaviour
-The bus, its consumer pool, its backends and its conformance suite SHALL pass the
-same tests before and after they move into the library.
+### Requirement: Moving the async machinery into the library changes no behaviour
+The async machinery — its task model, consumer pool, memory and NATS
+transports and conformance suite — SHALL pass the same tests before and
+after it moves into the library.
 
-#### Scenario: The conformance suite passes on both backends after the move
-- **WHEN** the conformance suite runs against the `memory` and the `nats` backends from the library
+#### Scenario: The conformance suite passes on both transports after the move
+- **WHEN** the conformance suite runs against the memory and NATS transports from the library
 - **THEN** every scenario that passed before the move passes
 
-### Requirement: A query runs through a separate query processor
-A query SHALL be a typed request with one registered handler. The query processor
-SHALL return the handler's data. A query handler SHALL NOT write state and SHALL NOT
-be given the command processor.
+### Requirement: A query runs through a separate query processor module
+A query SHALL be a typed request with one registered handler. The query
+processor SHALL return the handler's data. A query handler SHALL NOT write
+state.
 
-A query SHALL NOT be delivered through the bus, retried or recorded as a task.
+The query processor SHALL live in a module that does not depend on the
+command processor module, so a query handler cannot reach the command
+processor. A query SHALL NOT be delivered through the async transport,
+retried or recorded as a task.
 
 #### Scenario: A query returns the handler's data
 - **WHEN** a registered query is executed
@@ -42,11 +49,11 @@ A query SHALL NOT be delivered through the bus, retried or recorded as a task.
 
 #### Scenario: A query handler cannot send a command
 - **WHEN** a query handler is registered
-- **THEN** it has no access to the command processor
+- **THEN** its module has no dependency on the command processor, so it has no access to it
 
 #### Scenario: A query leaves no task
 - **WHEN** a query is executed
-- **THEN** the bus holds no task for it
+- **THEN** the async transport holds no task for it
 
 ### Requirement: A component imports the library, never another component's internals
 A component SHALL use the library through its published module path. A component
@@ -92,39 +99,43 @@ introduce a uniform envelope.
 - **WHEN** a component sends a command or query to the manager
 - **THEN** it calls the library's typed client, and the request carries the route's own path and body shape
 
-### Requirement: The library defines the base command, query and response
-The library SHALL define a base command, a base query, a response for a command and a
-response for a query.
+### Requirement: The library defines the base command, query and responses
+The library SHALL define a base command, a base query, a sync result, an
+async execution handle and a query response.
 
-A trigger SHALL build the command or the query and SHALL read the response. A handler
-SHALL receive a typed request and return a typed result.
+A trigger SHALL build the command or the query and SHALL read the
+response. A handler SHALL receive a typed request and return a typed
+result.
 
-A command SHALL carry its kind, a command id the caller can repeat, an ordering key and
-a correlation id.
+A command SHALL carry its kind, a command id the caller can repeat, an
+ordering key and a correlation id.
 
-A query SHALL carry its kind, its parameters and a page request. A page request SHALL
-carry a limit and an offset.
+A query SHALL carry its kind, its parameters and a page request. A page
+request SHALL carry a limit and an offset.
 
-A command response SHALL say whether the command succeeded or was accepted. A
-succeeded command SHALL carry its result. An accepted command SHALL carry the id of the
-task to read back. A refusal SHALL carry an error and SHALL NOT carry a result.
+`Send` SHALL return the handler's typed result, or a refusal. `Post` SHALL
+return an execution handle carrying the command execution identifier to
+read status back. There SHALL NOT be a single sum-type command response
+the caller branches on.
 
-A query response SHALL carry its data and the page it returns, with the total. A
-refusal SHALL carry an error and SHALL NOT carry data.
+A query response SHALL carry its data and the page it returns, with the
+total. A refusal SHALL carry an error and SHALL NOT carry data.
 
-An error SHALL carry a code and a detail. The code SHALL be one of: `not_found`, `precondition_failed`, `forbidden`, `conflict`, `unavailable`, `invalid_command`, `internal`.
+An error SHALL carry a code and a detail. The code SHALL be one of:
+`not_found`, `precondition_failed`, `forbidden`, `conflict`, `unavailable`,
+`invalid_command`, `internal`.
 
-#### Scenario: A sync command response carries its result
+#### Scenario: A sync command returns its result
 - **WHEN** a sync command succeeds
-- **THEN** its response says it succeeded and carries the handler's result
+- **THEN** `Send` returns the handler's typed result
 
-#### Scenario: An async command response carries a task id
+#### Scenario: An async command returns an execution handle
 - **WHEN** an async command is accepted
-- **THEN** its response says it was accepted and carries the id of the task to read back
+- **THEN** `Post` returns an execution handle carrying the command execution identifier
 
 #### Scenario: A refusal carries an error and no result
 - **WHEN** a handler refuses a command
-- **THEN** the response carries an error with a code from the closed set and no result
+- **THEN** the call returns an error with a code from the closed set and no result
 
 #### Scenario: A query response carries a page
 - **WHEN** a query returns a list

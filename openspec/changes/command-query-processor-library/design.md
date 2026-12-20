@@ -38,16 +38,26 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 ### D1. The library's shape
 
-One library, in a new `lib/` group, split by what each part needs.
+One library, in a new `lib/` group, as FOUR modules split by concern. The
+processors are the public nouns. The async transport is the command
+module's implementation, never a library-wide "Bus" contract.
 
-| Part | Holds | Third-party dependencies |
-|---|---|---|
-| **Core** | the handler type, the registry, the routing, the command processor, the query processor, the `Bus` interface, the consumer pool, the `memory` backend, the conformance suite | none |
-| **NATS backend** | the Watermill publisher and subscriber, the convoy queue controller and the records | Watermill and nats.go |
+| Module | Package | Holds | Third-party deps |
+|---|---|---|---|
+| `lib/cqrs` | `cqrs` | the shared contracts, the middleware chain, the typed client — the common implementation both processors are built from | none |
+| `lib/cqrs-command` | `command` | the CommandProcessor: `Send`/`Post`, the registry, the async machinery (task records, leases, claim/settle, retry, dedup, consumer pool, memory transport, conformance, entrylog) as implementation, the hand-over contract | none |
+| `lib/cqrs-query` | `query` | the QueryProcessor: `Execute`, its own registry. Requires `cqrs`, NEVER `cqrs-command` | none |
+| `lib/cqrs-command-nats` | `nats` | the NATS/Watermill async extension implementing the command module's transport point | Watermill, nats.go |
 
-The two are separate Go modules. The core stays stdlib-only, so the 14 stdlib-only components can use it without gaining a dependency. Only the manager imports the NATS backend, as it is the only component that opens a bus.
+Three modules stay stdlib-only, so the 14 stdlib-only components gain no
+dependency. Only the manager imports `cqrs-command-nats`. A query-only
+consumer carries no command machinery at all — the module graph enforces
+it, not just a handler signature.
 
-Rejected: one module for both. Every component's `go.mod` would then list Watermill and nats.go, and `go mod download` would fetch them for 14 components that never use them.
+Rejected: one core module holding everything (the query side would carry
+the command machinery). Rejected: a public `Bus` interface (the async
+transport is one delivery path's implementation, not the library's
+identity).
 
 ### D2. How a component consumes the library
 
@@ -73,29 +83,65 @@ Two findings the adoption must carry:
 
 The committed `go.work` lists the library modules and the manager. CI's per-module runs find it and work in workspace mode, which tests the branch's own library code — the intended behaviour while a tag lags the branch.
 
-### D3. The Bus moves out of `internal/`, unchanged
+### D3. The async machinery moves into the command module, behaviour unchanged
 
-The Bus and its pool, backends and conformance suite move into the library as they are. The first move changes no behaviour. The existing conformance suite and tests are the proof, and they pass before and after.
+The Bus's machinery moves into `lib/cqrs-command` as the
+CommandProcessor's implementation, and `lib/cqrs-command-nats`: the task
+model, consumer pool, memory and NATS transports, conformance suite.
 
-### D4. The synchronous scenario is a mode of the Bus
+The move is imports plus identifier renames:
 
-Routing already maps a message type to a mode. **Sync** joins regular, convoy and hand-over. A command type is registered with its handler, and its routing says how it is delivered.
+- `commandbus.Bus` becomes the command module's transport surface.
+- `commandbus.Task` becomes `command.Task`.
+- The contracts become `cqrs.X`.
 
-| Mode | Delivered by | The caller gets |
+It changes no behaviour. The conformance suite and the full manager suite
+are the proof, and they pass before and after. The moved baseline already
+ran green.
+
+### D4. Two contracts: the caller chooses the mode by contract
+
+The command processor exposes TWO contracts, and the caller chooses the
+mode by which one it calls — not a mode argument, not a registration flag.
+
+| Contract | Runs | The caller gets |
 |---|---|---|
-| Sync | the handler, in the calling process | the handler's result or refusal |
-| Regular, convoy | the queue and the consumer pool, on any replica | accepted |
-| Hand-over | the queue, read by an adapter | accepted |
+| `Send[C, R]` | the handler, in the calling process | the typed result `R`, or a refusal. Runs every call, no dedup |
+| `Post[C]` | durably submits to the async transport | an `Execution` handle (the task id) to track. Dedup, lease, retry, hand-over as today |
 
-A sync command does not touch the bus transport. A bus outage does not stop it.
+Registration carries the handler plus the ASYNC DELIVERY POLICY (queue,
+ordering key, attempts, dedup window) — not a sync/async flag. `Send`
+ignores the policy. `Post` is today's `Bus.Submit` returning the id, so the
+async delivery is unchanged and the conformance suite still proves it.
 
-The caller cannot choose the mode. A route's kind is fixed by what the route is. `invoke` stays synchronous for the reasons already in the `async-operations` spec, and those requirements need no change.
+A sync command does not touch the async transport. A transport outage does
+not stop it. Handlers are mode-agnostic — the processor owns the envelope
+either way.
 
-### D5. The query processor is separate
+The triggers are HTTP routes with fixed wire contracts. Each route calls
+one contract consistently, so the per-route behaviour stays fixed and the
+action table still classifies it.
 
-`Execute` takes a typed query, runs its one registered handler and returns the data. It has its own registry and its own types. A query handler is given no command processor, so it cannot send a command.
+The decision lives at the trigger, expressed by the method it calls.
+`invoke` stays synchronous for the reasons already in the
+`async-operations` spec.
 
-It is not part of the Bus. A query is not delivered, retried or recorded.
+**Async HTTP.** `Post` returns the execution id. An async route answers
+**202 Accepted** with `Location: /state/tasks/{id}`, and the caller tracks
+the execution through the task-status query.
+
+This reverses the earlier "caller cannot choose the mode" decision. Two
+distinct contracts make the return shape static — a result, or a handle —
+which a single sum-type response cannot.
+
+### D5. The query processor is a separate module
+
+`Execute` takes a typed query, runs its one registered handler and returns the data. It has its own registry and its own types, in `lib/cqrs-query`.
+
+The separation is a MODULE-GRAPH fact: `cqrs-query` requires `cqrs` and
+never `cqrs-command`, so a query handler cannot reach the command
+processor — there is no dependency to reach it through. A query is not
+delivered, retried or recorded as a task.
 
 ### D6. The unit is the action, and a trigger only calls a processor
 
@@ -183,9 +229,9 @@ sends `POST /signal/inbound` to the manager.
 
 | Order | Step | Proof |
 |---|---|---|
-| 1 | Create the library and move the Bus into it, unchanged | The conformance suite and every test pass before and after |
+| 1 | Create the four modules and move the async machinery in, behaviour unchanged | The conformance suite and every test pass before and after |
 | 2 | Point the manager at the library | The manager's tests pass |
-| 3 | Add the sync mode and the registry | New tests |
+| 3 | Add the `Send`/`Post` contracts and the registry | New tests |
 | 4 | Add the query processor | New tests |
 | 5 | Move the manager's routes, one family at a time | Each family keeps a test of its current response |
 | 6 | Move the sweeps and timers, then the reconcilers, one kind at a time | Each reconciler's envtest passes unchanged |
@@ -201,21 +247,33 @@ sends `POST /signal/inbound` to the manager.
 
 A trigger builds a message and reads a response. A handler receives a typed request and returns a typed result. Neither knows the other.
 
-The library defines four base contracts, reusing what the Bus already has.
+The library defines the base contracts, reusing what the async machinery
+already has.
 
 | Contract | Carries |
 |---|---|
 | **Command** | its kind, a command id the caller can repeat, an ordering key, a correlation id and a typed payload |
 | **Query** | its kind, typed parameters and a page request: limit and offset |
-| **Command response** | an outcome, `succeeded` for a sync command or `accepted` for an async one. A sync command carries its typed result. An async command carries the task id to read back. A refusal carries an error and no result |
+| **Sync result** | `Send` returns the handler's typed result `R`, or a refusal |
+| **Execution** | `Post` returns the command execution identifier (the task id) to read status back, plus its queue and kind |
 | **Query response** | the typed data and a page: limit, offset and total. A refusal carries an error and no data |
-| **Error** | a code from the closed set the Bus already has, and a detail |
+| **Error** | a code from the closed set of seven, and a detail |
 
-`Queue`, `Kind`, `Key`, `CommandID` and `ErrorCode` move into the core as they are. `Queue` moves because the async modes name the queue a command is delivered on. The payload becomes typed for a handler, and stays bytes on the transport.
+`Kind` and `ErrorCode` live in `cqrs` (both processors refuse with the same
+closed code set). `Queue`, `Key` and `CommandID` live in `cqrs-command` —
+they name the async delivery, which only commands use. The payload becomes
+typed for a handler, and stays bytes on the transport.
 
-The existing routes map onto these. Where a route's response already fits, nothing changes. Where it does not, the action table says so.
+There is no sum-type command response. `Send` and `Post` are separate
+contracts with separate return shapes (D4), so a caller never branches on
+an outcome field.
 
-These are Go types, independent of any port. Mapping them to a port, such as one uniform HTTP envelope, is a later change and not part of this one. The existing routes keep their wire shapes.
+The existing routes map onto these. Where a route's response already fits,
+nothing changes. Where it does not, the action table says so.
+
+These are Go types, independent of any port. Mapping them to a port, such
+as one uniform HTTP envelope, is a later change and not part of this one.
+The existing routes keep their wire shapes.
 
 ### D11. Middleware (decided with the user, task 1.4)
 
@@ -235,44 +293,45 @@ logging wrap every handler, sync and async alike.
 
 ### D12. Package names and the call shape (task 1.5)
 
-**The core module is `lib/commandbus`, package `commandbus`.** The backend
-module is `lib/commandbus/nats`, package `nats`, nested inside the core's
-directory. Keeping the package name makes the Bus move imports-only (D3):
-every `commandbus.X` identifier in the manager survives unchanged.
-
-Go has no generic methods, so the typed calls are TOP-LEVEL GENERIC
+Four modules, four short package names: `cqrs`, `command`, `query`, `nats`
+(D1). Go has no generic methods, so the typed calls are TOP-LEVEL GENERIC
 FUNCTIONS over a processor value:
 
 ```go
-// Registration — one handler and one mode per command kind.
-func Register[C Command, R any](p *Processor, kind Kind, mode Mode, h func(context.Context, C) (R, error)) error
-func RegisterQuery[Q Query, D any](p *QueryProcessor, kind Kind, h func(context.Context, Q) (D, error)) error
+// Registration — a handler plus the async delivery policy. No mode flag.
+func Register[C Command, R any](p *Processor, kind Kind, policy Policy, h func(context.Context, C) (R, error)) error
+func Register[Q Query, D any](p *Processor, kind Kind, h func(context.Context, Q) (D, error)) error  // in package query
 
-// The calls. The mode comes from the registration, never the caller.
-func Send[C Command, R any](p *Processor, ctx context.Context, cmd C) (CommandResponse[R], error)
-func Execute[Q Query, D any](p *QueryProcessor, ctx context.Context, q Q) (QueryResponse[D], error)
+// The command contracts. The caller chooses the mode by contract.
+func Send[C Command, R any](p *Processor, ctx context.Context, cmd C) (R, error)        // sync
+func Post[C Command](p *Processor, ctx context.Context, cmd C) (Execution, error)       // async
+
+// The query contract.
+func Execute[Q Query, D any](p *Processor, ctx context.Context, q Q) (QueryResponse[D], error)
 ```
 
-| Type | Is |
-|---|---|
-| `Processor` | the command processor: the registry, the routing, the Bus for the async modes |
-| `QueryProcessor` | the query processor: its own registry, no Bus, no command processor reachable from a handler |
-| `Mode` | `Sync`, `Regular`, `Convoy`, `HandOver` |
-| `Command` | interface: `Meta() Meta`, where `Meta` carries `Kind`, `CommandID`, `Key`, `CorrelationID` |
-| `Query` | interface: `QueryKind() Kind`, `Page() PageRequest` |
-| `CommandResponse[R]` | outcome `succeeded`/`accepted`, result `R` or task id, error — never result and error together |
-| `QueryResponse[D]` | data `D`, page (limit, offset, total), error — never data and error together |
+| Type | Module | Is |
+|---|---|---|
+| `command.Processor` | cqrs-command | the CommandProcessor: registry, async machinery, the transport extension point |
+| `query.Processor` | cqrs-query | the QueryProcessor: its own registry, no command dependency |
+| `command.Execution` | cqrs-command | the async handle: `ID` (task id), queue, kind |
+| `command.Policy` | cqrs-command | the async delivery policy: queue, key, attempts, backoff, dedup window, delivery TTL |
+| `cqrs.Command` | cqrs | interface: `Meta() Meta`, where `Meta` carries `Kind`, `CommandID`, `Key`, `CorrelationID` |
+| `cqrs.Query` | cqrs | interface: `QueryKind() Kind`, `Page() PageRequest` |
+| `cqrs.QueryResponse[D]` | cqrs | data `D`, page (limit, offset, total), error — never data and error together |
+| `cqrs.Error` | cqrs | a code from the closed set of seven, and a detail |
 
-The registry stores each handler erased to `HandlerFunc`. `Register` builds
-the typed wrapper once. `Send[C, R]` looks the kind up. A type mismatch
-between the registered handler and the call is refused, never panics.
+The registry stores each handler erased to `cqrs.HandlerFunc`. `Register`
+builds the typed wrapper once. `Send`/`Post`/`Execute` look the kind up. A
+type mismatch between the registered handler and the call is refused,
+never panics.
 
-An async `Send` marshals the command to JSON onto the bus. The consumer
+`Post` marshals the command to JSON onto the async transport. The consumer
 side unmarshals back into `C` and runs the same registered handler through
-the same middleware chain.
+the same middleware chain. `Send` runs that handler in the calling process.
 
-A query handler's signature receives only `ctx` and the query — no
-processor value — so it cannot send a command (D5, compile-time).
+A query handler's signature receives only `ctx` and the query. The module
+graph keeps the command processor out of its reach (D5).
 
 ### D13. Leader-gating finding (task 1.1)
 
@@ -294,7 +353,7 @@ tier's multi-replica lanes judge it.
 
 - **[A shared module is the first in the repo]** → D2 and a spike before any move.
 - **[Every library change needs a tag and a bump in the consumers]** → the library changes rarely, and a `go.work` file covers local work.
-- **[Moving the Bus breaks the manager's imports]** → step 1 changes no behaviour, and the full suite runs before and after.
+- **[Moving the async machinery breaks the manager's imports]** → step 1 changes no behaviour, and the full suite runs before and after.
 - **[A route's response changes by accident]** → the first task records every response, and each family keeps a test of it.
 - **[The reconcilers are a large surface]** → they move last, one kind at a time, and each keeps its envtest unchanged.
 
@@ -308,4 +367,5 @@ D9 is the ordered sequence, and the spike results land before its first step. A 
 - ~~Whether the processors take middleware.~~ **Decided: yes, an ordered chain on both processors (D11, task 1.4).**
 - Whether a command publishes an event. It is not in this change unless asked for.
 - ~~The package names and the final call shape.~~ **Settled in D12 (task 1.5).**
+- ~~Who decides the mode — caller or registration.~~ **Decided: the caller chooses by contract, `Send` (sync) vs `Post` (async). Registration carries the async delivery policy, not a mode flag (D4).**
 - Whether the consumer pools move to every replica as their comments intend (D13). Decided when section 5 converts them, judged by the multi-replica system lanes.

@@ -6,33 +6,33 @@
 - [x] 1.4 Decide with the user whether the library includes the client side, and whether the processors take middleware. Verify: `design.md` D8 and the open questions are updated.
 - [x] 1.5 Settle the package names and the call shape, given that Go has no generic methods. Verify: `design.md` shows the final shape.
 
-## 2. The library, with the Bus moved in unchanged
+## 2. The four modules, with the async machinery moved in unchanged
 
-- [ ] 2.1 Create the library as two modules, the stdlib-only core and the NATS backend, and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists them, `components.sh images` does not, and the core's dependency list is empty.
-- [ ] 2.2 Move the `Bus` interface, the consumer pool, the `memory` backend and the conformance suite into the core, and the Watermill publisher, subscriber, convoy queue controller and records into the NATS backend. Verify: no code changes beyond imports, and every test in both modules passes.
+- [ ] 2.1 Create the library as four modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all four, `components.sh images` lists none, and the three stdlib modules' dependency lists are empty.
+- [ ] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.
 - [ ] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
-- [ ] 2.4 Run the conformance suite on `memory` and on `nats`, and the three-node cluster test, from the library. Verify: the results match the results before the move.
-- [ ] 2.5 Define the base command, query and the two responses in the core, with `Kind`, `CommandID`, `Key` and a correlation id on the command, and `ErrorCode` reused as it is in the error. Verify: unit tests build each contract, a command carries its kind, command id, key and correlation id, a response with both a result and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of seven is refused.
-- [ ] 2.6 Release the library with a tag and make the manager require that version. Verify: an image build of the manager resolves it with no `go.work`.
+- [ ] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
+- [ ] 2.5 Define the base contracts in `cqrs` (Command, Query, Meta, PageRequest, QueryResponse, Error, ErrorCode, Kind) and the Execution handle in `cqrs-command`. Verify: unit tests build each contract, a command carries its kind, command id, key and correlation id, a query response with both data and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of seven is refused.
+- [ ] 2.6 Release the four modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
 
-## 3. The synchronous scenario
+## 3. The Send and Post contracts
 
-- [ ] 3.1 Add the sync mode to the routing, and a registry that holds a command type's handler and mode. Verify: a unit test registers one command per mode and each is delivered its own way.
-- [ ] 3.2 Add the sync send: run the handler in the calling process and return its result or refusal. Verify: tests for the result, the refusal, a run with the bus transport stopped, and a command sent twice with the same id, whose handler runs twice.
-- [ ] 3.3 Make the mode part of the registration with no override by the caller. Verify: a test shows there is no call that changes the mode.
-- [ ] 3.4 Prove the asynchronous modes are unchanged. Verify: the existing convoy and hand-over tests and the conformance suite pass without edits.
+- [ ] 3.1 Add the CommandProcessor registry holding a command type's handler and async delivery policy, and the `Send`/`Post` contracts. Verify: a unit test registers a command, sends it with `Send` and posts it with `Post`, and each is delivered its own way.
+- [ ] 3.2 Add `Send`: run the handler in the calling process and return its typed result or refusal. Verify: tests for the result, the refusal, a run with the async transport stopped, and a command sent twice with the same id, whose handler runs twice.
+- [ ] 3.3 Add `Post`: durably submit and return an Execution handle carrying the execution identifier. Verify: a test posts a command and reads its status back by the id, and a test shows the mode is the contract called — no mode argument and no registration flag changes it.
+- [ ] 3.4 Prove the asynchronous delivery is unchanged. Verify: the existing convoy and hand-over tests and the conformance suite pass without edits.
 
 ## 4. The query processor
 
-- [ ] 4.1 Add the query registry and `Execute`, in the core and apart from the Bus. Verify: a unit test registers a query and gets its data.
-- [ ] 4.2 Make a query handler unable to reach the command processor. Verify: a compile-time or test check fails when a query handler tries.
-- [ ] 4.3 Verify a query leaves no task. Verify: a test executes a query and finds nothing on the bus.
+- [ ] 4.1 Add the query registry and `Execute` in `cqrs-query`. Verify: a unit test registers a query and gets its data.
+- [ ] 4.2 Make `cqrs-query` independent of `cqrs-command`. Verify: a module-graph check (`go list`) fails if `cqrs-query` gains a dependency on `cqrs-command`.
+- [ ] 4.3 Verify a query leaves no task. Verify: a test executes a query and finds nothing on the async transport.
 
 ## 5. The manager's routes, one family at a time
 
 - [ ] 5.1 Move one sync command end to end to prove the shape. Verify: its recorded response from 1.1 is unchanged.
 - [ ] 5.2 Move the sync small writes: channel and signal state and status, mark read, `POST /activity`. Verify: the recorded responses are unchanged and they run with the bus stopped.
-- [ ] 5.3 Move the already-async commands: reopen, delete, reset-context, `POST /channel/inbound`, `POST /signal/inbound`. Verify: the recorded responses are unchanged.
+- [ ] 5.3 Move the already-async commands to `Post`: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`. Verify: the recorded responses are unchanged, and each answers 202 with a status link.
 - [ ] 5.4 Move the coordinator and runtime commands: `invoke`, close, escalate, `/work/done`, `/work/context`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
 - [ ] 5.5 Move the queries and name each one's read model or source of truth in the action table. Verify: the action table test fails on a query with neither.
 - [ ] 5.6 Remove `acceptAndEnqueue` and the per-endpoint accept code. Verify: a grep finds neither.

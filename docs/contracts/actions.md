@@ -20,7 +20,8 @@ description: >-
 This page records the manager's surface **as it is today**, before the
 command-query-processor-library conversion.
 
-- **Kind column.** The classification each action is registered under.
+- **Kind column.** The classification each action carries. The conversion
+  realizes a sync command with `Send` and an async command with `Post`.
 - **Response column.** The wire contract today. The conversion must
   preserve it.
 - **Table test.** Compares this table with the routes the manager serves

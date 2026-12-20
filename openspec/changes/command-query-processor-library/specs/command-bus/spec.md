@@ -1,61 +1,84 @@
 ## Purpose
 
-The command bus gives a component one way to run a command, now in the calling
-process or later through a queue, by the delivery mode its type is registered with.
+The command processor gives a component one way to run a command, now in
+the calling process or later through the async transport, by the contract
+the caller chooses. It is the command half of the shared library
+(`lib/cqrs-command`). The query half is separate (`cqrs-library`).
 
 ## ADDED Requirements
 
-### Requirement: The bus has a synchronous scenario beside its asynchronous ones
-A command type SHALL be registered with one handler and a delivery mode. The mode
-SHALL be one of sync, regular, convoy or hand-over. The caller SHALL NOT choose the
-mode.
+### Requirement: The command processor exposes two contracts
+The command processor SHALL expose a sync contract `Send` and an async
+contract `Post`. The caller SHALL choose the mode by which contract it
+calls. There SHALL NOT be a mode argument and SHALL NOT be a mode flag on
+the registration.
 
-A sync command SHALL run its handler in the process that sent it and SHALL return the
-handler's result or refusal in the same call. It SHALL NOT use the bus transport and
-SHALL NOT create a task record.
+A command type SHALL be registered with one handler and an async delivery
+policy (queue, ordering key, attempts, dedup window). `Send` SHALL ignore
+the policy. `Post` SHALL use it.
 
-A sync command is not recorded, so a repeated command id SHALL run its handler again.
-A sync handler SHALL therefore be safe to run twice.
+`Send` SHALL run the handler in the process that called it and SHALL return
+the handler's typed result or refusal in the same call. It SHALL NOT use
+the async transport and SHALL NOT create a task record.
 
-The modes map onto the queue types the bus already has:
+`Send` is not recorded, so a repeated command id SHALL run its handler
+again. A sync handler SHALL therefore be safe to run twice.
 
-- **regular** is a queue that declares no ordering key, so tasks of different keys are claimable in parallel.
-- **convoy** is a queue that declares an ordering key, so tasks sharing a key are serialized.
-- **hand-over** is a queue an adapter reads with peek and acknowledge.
-
-These modes SHALL behave as they do without this requirement.
-
-The requirements on task states and on the task log apply to the asynchronous
-modes only. A sync command is not a task and SHALL NOT appear in either.
+`Post` SHALL durably submit the command and SHALL return an execution
+handle carrying the command execution identifier. It SHALL answer once the
+command is durably accepted, not once it is performed.
 
 #### Scenario: A sync command returns the handler's result
-- **WHEN** a command registered as sync is sent and its handler succeeds
-- **THEN** the call returns the handler's result
+- **WHEN** a command is sent with `Send` and its handler succeeds
+- **THEN** the call returns the handler's typed result
 
 #### Scenario: A sync command refuses in the call
-- **WHEN** a command registered as sync is sent and its handler refuses it
+- **WHEN** a command is sent with `Send` and its handler refuses it
 - **THEN** the same call returns the refusal and no state changed
 
 #### Scenario: A repeated sync command runs again
-- **WHEN** a sync command is sent twice with the same command id
+- **WHEN** a command is sent twice with `Send` under the same command id
 - **THEN** its handler runs twice, and nothing deduplicates the second
 
-#### Scenario: A sync command survives a bus outage
-- **WHEN** the bus transport cannot accept messages and a sync command is sent
+#### Scenario: A sync command survives a transport outage
+- **WHEN** the async transport cannot accept messages and a command is sent with `Send`
 - **THEN** the command runs and returns its result
 
-#### Scenario: An asynchronous command is unchanged
-- **WHEN** a command registered as convoy is sent
-- **THEN** the call answers once the command is durably submitted, and the handler runs in the consumer pool, one at a time per key and in order
+#### Scenario: An async command returns a trackable execution
+- **WHEN** a command is posted with `Post`
+- **THEN** the call returns an execution handle carrying the command execution identifier
+
+#### Scenario: The caller chooses by contract, not by argument
+- **WHEN** a caller sends a command
+- **THEN** the mode is the contract it called, and there is no argument or registration flag that changes it
+
+### Requirement: The asynchronous delivery is unchanged
+The async transport SHALL deliver a posted command as it does today:
+
+- **regular.** Competing consumers, no ordering across keys.
+- **convoy.** One consumer and one message in flight per key, keys in parallel.
+- **hand-over.** An adapter reads with peek and acknowledge, a delivery TTL, no bus retry.
+
+The requirements on task states and on the task log apply to the async
+path only. A sync command is not a task and SHALL NOT appear in either.
+
+#### Scenario: A convoy command is unchanged
+- **WHEN** a command whose policy declares an ordering key is posted
+- **THEN** the call answers once it is durably submitted, and the handler runs in the consumer pool, one at a time per key and in order
 
 #### Scenario: A regular command is unchanged
-- **WHEN** a command registered as regular is sent
-- **THEN** the call answers once the command is durably submitted, and the handler runs in the consumer pool with no ordering across keys
+- **WHEN** a command whose policy declares no ordering key is posted
+- **THEN** the call answers once it is durably submitted, and the handler runs in the consumer pool with no ordering across keys
 
 #### Scenario: A hand-over command is unchanged
-- **WHEN** a command registered as hand-over is sent
-- **THEN** the message is read by an adapter, acknowledged, and reported done or failed, and the bus never redelivers it after the acknowledgement
+- **WHEN** a hand-over command is posted
+- **THEN** the message is read by an adapter, acknowledged, and reported done or failed, and the transport never redelivers it after the acknowledgement
 
-#### Scenario: The caller cannot override the mode
-- **WHEN** a caller sends a command registered as sync
-- **THEN** there is no argument by which the caller makes it asynchronous
+### Requirement: An async execution is trackable to its status
+An async route SHALL answer accepted with a link to the execution's
+status. The execution identifier `Post` returns SHALL be readable through
+the task-status query.
+
+#### Scenario: An async HTTP route answers accepted with a status link
+- **WHEN** an async command route accepts a request
+- **THEN** it answers 202 Accepted with a Location link to the execution's task status
