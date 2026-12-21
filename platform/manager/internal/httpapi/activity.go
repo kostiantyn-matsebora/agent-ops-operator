@@ -29,6 +29,9 @@ var streamKeepAlive = 20 * time.Second
 
 const errActivityDisabled = "activity telemetry is disabled"
 
+// eventActivity is the SSE event carrying one activity record.
+const eventActivity = "activity"
+
 // activityResponse is the replay envelope. `resync` is the load-bearing field:
 // a client whose cursor has been evicted is TOLD so, rather than handed a
 // shorter list it would mistake for continuity.
@@ -72,12 +75,12 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 
 	backlog, resync := s.Activity.Since(r.URL.Query().Get("since"), 0)
 	if resync {
-		writeSSE(w, "resync", map[string]string{
+		writeSSE(w, httptransport.EventResync, map[string]string{
 			"reason": "requested cursor is older than the buffer holds; re-read snapshots",
 		})
 	}
 	for _, e := range backlog {
-		writeSSE(w, "activity", e)
+		writeSSE(w, eventActivity, e)
 	}
 	flusher.Flush()
 
@@ -88,14 +91,14 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case e := <-sub.Events():
-			writeSSE(w, "activity", e)
+			writeSSE(w, eventActivity, e)
 			flusher.Flush()
 		case <-keepAlive.C:
 			if sub.Lagged() {
 				// The subscriber fell behind and events were dropped for it.
 				// Telling it to resync is the whole difference between a console
 				// that is stale and one that is wrong.
-				writeSSE(w, "resync", map[string]string{
+				writeSSE(w, httptransport.EventResync, map[string]string{
 					"reason": "stream fell behind and dropped events; re-read snapshots",
 				})
 			}

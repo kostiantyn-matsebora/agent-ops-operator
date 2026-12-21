@@ -69,6 +69,10 @@ func WriteSSEKeepAlive(w http.ResponseWriter) error {
 	return err
 }
 
+// EventResync is the SSE event telling a consumer its cursor is stale and it
+// must re-read snapshots. It is the library's own generic resync signal.
+const EventResync = "resync"
+
 // DefaultKeepAlive is the interval between keep-alive comments on an idle
 // stream.
 const DefaultKeepAlive = 20 * time.Second
@@ -109,7 +113,7 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 	w.WriteHeader(200)
 	flusher.Flush()
 	if resync {
-		WriteSSEFrame(w, Frame{Event: "resync", Data: []byte("{}")})
+		WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
 		flusher.Flush()
 	}
 	if keepAlive <= 0 {
@@ -122,12 +126,12 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
+			WriteSSEKeepAlive(w)
 			flusher.Flush()
 		case f, ok := <-frames:
 			if !ok {
 				if ctx.Err() == nil {
-					WriteSSEFrame(w, Frame{Event: "resync", Data: []byte("{}")})
+					WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
 					flusher.Flush()
 				}
 				return

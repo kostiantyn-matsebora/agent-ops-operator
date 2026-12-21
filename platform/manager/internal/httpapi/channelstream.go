@@ -14,6 +14,13 @@ import (
 // pushed: a read of the bus, never a write.
 const channelStreamPoll = 200 * time.Millisecond
 
+// The SSE events this stream carries: one offered op, and a vocabulary
+// revision change.
+const (
+	eventOp         = "op"
+	eventVocabulary = "vocabulary"
+)
+
 // vocabularyPoll is how often the stream looks for a changed vocabulary revision.
 const vocabularyPoll = time.Second
 
@@ -155,7 +162,7 @@ func writeOpFrame(w http.ResponseWriter, flusher http.Flusher, op *chat.Op) erro
 	if err != nil {
 		return err
 	}
-	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: "op", ID: op.ID, Data: data}); err != nil {
+	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: eventOp, ID: op.ID, Data: data}); err != nil {
 		return err
 	}
 	flusher.Flush()
@@ -165,7 +172,7 @@ func writeOpFrame(w http.ResponseWriter, flusher http.Flusher, op *chat.Op) erro
 // writeVocabularyFrame announces a vocabulary revision change.
 func writeVocabularyFrame(w http.ResponseWriter, flusher http.Flusher, revision string) error {
 	data, _ := json.Marshal(map[string]string{"revision": revision})
-	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: "vocabulary", Data: data}); err != nil {
+	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: eventVocabulary, Data: data}); err != nil {
 		return err
 	}
 	flusher.Flush()
