@@ -26,9 +26,10 @@ type StatePutCommand struct {
 	Value   string
 }
 
-// ensureCommands builds the command processor once, lazily. Sync commands run
-// with no transport; async ones bind the Transport to the conversation lane. The
-// queue is named here, at the transport boundary — never in a registration.
+// ensureCommands builds the processors once, lazily, and registers every
+// handler. Sync commands run with no transport; the fluent Plug binds the
+// Transport to the conversation lane (a library constant, never a raw queue
+// string in usage code).
 func (s *Server) ensureCommands() {
 	s.commandsOnce.Do(func() {
 		s.Commands = command.NewProcessor(nil)
