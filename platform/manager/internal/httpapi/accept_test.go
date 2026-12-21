@@ -5,16 +5,16 @@ import (
 	"testing"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 func TestAcceptCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 	s, _, _ := busServer(t)
 	resp, err := s.acceptCommands(context.Background(),
-		command.SubmitRequest{Queue: ConvQueue, CommandID: "c1", Key: "root",
-			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "a"}.Encode()},
-		command.SubmitRequest{Queue: ConvQueue, CommandID: "c2", Key: "root",
-			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "root"}.Encode()},
+		command.SubmitRequest{Queue: ConversationQueue, CommandID: "c1", Key: "root",
+			Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "a"}.Encode()},
+		command.SubmitRequest{Queue: ConversationQueue, CommandID: "c2", Key: "root",
+			Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "root"}.Encode()},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestAcceptCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 func TestAcceptCommandsPropagatesASubmitFailure(t *testing.T) {
 	s, _, _ := busServer(t)
 	if _, err := s.acceptCommands(context.Background(),
-		command.SubmitRequest{Queue: ConvQueue, Key: "root", Payload: []byte("{}")}); err == nil {
+		command.SubmitRequest{Queue: ConversationQueue, Key: "root", Payload: []byte("{}")}); err == nil {
 		t.Fatal("want an error for a request missing its CommandID")
 	}
 }

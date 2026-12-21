@@ -54,7 +54,7 @@ func acceptReq(s *Server, method, path string, body any) *httptest.ResponseRecor
 }
 
 // drainAllConvTasks claims and handles every task currently queued or
-// retry-eligible on ConvQueue, in a bounded number of rounds — the "run the
+// retry-eligible on ConversationQueue, in a bounded number of rounds — the "run the
 // registered consumer pool" half of this package's test guidance, for a
 // handler test that only cares about the eventual effect, not the code
 // classification (statetasks_test.go/convtasks_test.go cover that).

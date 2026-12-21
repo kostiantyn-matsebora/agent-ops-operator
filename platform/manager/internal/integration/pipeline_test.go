@@ -318,7 +318,7 @@ func mirroringAssertDispatchAfterFirstBinding(t *testing.T, srv *httpapi.Server,
 	PromptText string  `json:"promptText"`
 } {
 	t.Helper()
-	rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, convName)+"&wait=0", nil, "")
+	rec := adapterReq(srv, "GET", "/work?convo="+conversationID(t, convName)+"&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch after first binding: %d %s", rec.Code, rec.Body.String())
 	}
@@ -484,7 +484,7 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 		t.Fatalf("done: %d", rec.Code)
 	}
 	// one binding is enough — the dangling channel never blocks dispatch
-	bkID := convoID(t, "bk-conv")
+	bkID := conversationID(t, "bk-conv")
 	rec = adapterReq(srv, "GET", "/work?convo="+bkID+"&wait=0", nil, "")
 	if rec.Code != 200 {
 		t.Fatalf("dispatch with one broken channel: %d %s", rec.Code, rec.Body.String())

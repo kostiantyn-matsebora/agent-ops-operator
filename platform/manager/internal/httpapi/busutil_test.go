@@ -77,8 +77,8 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 	return s, c, bus
 }
 
-// drainOneConvTask claims exactly one task off ConvQueue and runs
-// HandleConvTask against it DIRECTLY, settling or failing it on the bus by
+// drainOneConvTask claims exactly one task off ConversationQueue and runs
+// HandleConversationTask against it DIRECTLY, settling or failing it on the bus by
 // hand — the "call the handler function directly against a memory bus"
 // half of the test guidance, for a test that only wants the handler's own
 // returned error, not the bus's derived ErrorCode (see
@@ -87,11 +87,11 @@ func drainOneConvTask(t *testing.T, s *Server, bus command.Transport) (command.T
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	task, err := bus.Claim(ctx, ConvQueue, "test")
+	task, err := bus.Claim(ctx, ConversationQueue, "test")
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	handleErr := s.HandleConvTask(context.Background(), task)
+	handleErr := s.HandleConversationTask(context.Background(), task)
 	leaseToken := ""
 	if task.Lease != nil {
 		leaseToken = task.Lease.Token
@@ -116,7 +116,7 @@ func drainOneConvTask(t *testing.T, s *Server, bus command.Transport) (command.T
 // reproduce it).
 func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus command.Transport, taskUID string) command.Task {
 	t.Helper()
-	pool, err := consumer.New(consumer.Config{Transport: bus, Queue: ConvQueue, Handler: s.HandleConvTask, Concurrency: 1})
+	pool, err := consumer.New(consumer.Config{Transport: bus, Queue: ConversationQueue, Handler: s.HandleConversationTask, Concurrency: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

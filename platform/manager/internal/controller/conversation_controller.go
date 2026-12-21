@@ -35,7 +35,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/mcpcompile"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -594,12 +594,12 @@ func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv
 		return r.Router.AutoCloseConversation(ctx, conv, idle)
 	}
 	rootReq := command.SubmitRequest{
-		Queue:     convtask.Queue,
+		Queue:     conversationtask.Queue,
 		CommandID: command.CommandID("auto-close:" + conv.Name),
 		Key:       command.Key(conv.Name),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbClose, Conversation: conv.Name,
-			CloseKind: convtask.CloseAuto, IdleForMS: idle.Milliseconds(),
+		Payload: conversationtask.Payload{
+			Verb: conversationtask.VerbClose, Conversation: conv.Name,
+			CloseKind: conversationtask.CloseAuto, IdleForMS: idle.Milliseconds(),
 		}.Encode(),
 	}
 	// A plain auto-close's cascade members carry no reason verbatim either
@@ -610,7 +610,7 @@ func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv
 
 // submitCloseCascade lists rootID's own causedBy subtree
 // (chat.Router.Descendants) and submits one CascadeMember task per LIVE
-// descendant (convtask.CloseMemberRequests) ahead of rootReq, in order —
+// descendant (conversationtask.CloseMemberRequests) ahead of rootReq, in order —
 // this reconciler's own analogue of httpapi's closeCascadeRequests, over
 // the same command.Transport.Submit loop since there is no accept-time
 // invocationId to mint here (nothing is reporting back to an HTTP caller).
@@ -622,7 +622,7 @@ func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID,
 	if err != nil {
 		return err
 	}
-	reqs := append(convtask.CloseMemberRequests(rootID, rootName, reason, descendants), rootReq)
+	reqs := append(conversationtask.CloseMemberRequests(rootID, rootName, reason, descendants), rootReq)
 	for _, req := range reqs {
 		if _, err := r.Transport.Submit(ctx, req); err != nil {
 			return err

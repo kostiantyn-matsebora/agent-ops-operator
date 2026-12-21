@@ -1,4 +1,4 @@
-package convtask
+package conversationtask
 
 import "testing"
 

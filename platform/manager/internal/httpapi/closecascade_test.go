@@ -1,6 +1,6 @@
 // async-command-bus design D-7, task 5.3: closeCascadeRequests' own
-// end-to-end effect, beyond the pure ordering convtask.CloseMemberRequests
-// already pins (internal/convtask/cascade_test.go).
+// end-to-end effect, beyond the pure ordering conversationtask.CloseMemberRequests
+// already pins (internal/conversationtask/cascade_test.go).
 package httpapi
 
 import (
@@ -9,7 +9,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 func closeCascadeMember(name, parent string) *agentopsv1alpha1.Conversation {
@@ -29,8 +29,8 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 	s, _, _ := busServer(t, convTestChannel("c1", "slack"), root, mid, leaf)
 
 	rootReq := command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "root-task", Key: command.Key("root-1"),
-		Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "root-1"}.Encode(),
+		Queue: ConversationQueue, CommandID: "root-task", Key: command.Key("root-1"),
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: "root-1"}.Encode(),
 	}
 	reqs, err := s.closeCascadeRequests(context.Background(), "root-1", "root-1", "because", rootReq)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 	}
 	names := make([]string, len(reqs))
 	for i, r := range reqs {
-		p, err := convtask.Decode(r.Payload)
+		p, err := conversationtask.Decode(r.Payload)
 		if err != nil {
 			t.Fatal(err)
 		}

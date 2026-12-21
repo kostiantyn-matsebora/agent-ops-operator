@@ -30,7 +30,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -262,11 +262,11 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// did before this change — one task, not a decomposed one, is correct
 	// here.
 	rootReq := command.SubmitRequest{
-		Queue:     ConvQueue,
+		Queue:     ConversationQueue,
 		CommandID: command.CommandID("coordinate-close:" + target),
 		Key:       command.Key(target),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbCloseCoordinated, Conversation: target,
+		Payload: conversationtask.Payload{
+			Verb: conversationtask.VerbCloseCoordinated, Conversation: target,
 			Caller: caller.Name, Reason: in.Reason,
 		}.Encode(),
 	}
@@ -312,10 +312,10 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	resp, err := s.acceptCommands(ctx, command.SubmitRequest{
-		Queue:     ConvQueue,
+		Queue:     ConversationQueue,
 		CommandID: command.CommandID("escalate:" + caller.Name),
 		Key:       command.Key(caller.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
+		Payload:   conversationtask.Payload{Verb: conversationtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})

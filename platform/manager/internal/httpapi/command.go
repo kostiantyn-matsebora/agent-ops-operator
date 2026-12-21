@@ -34,7 +34,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -143,10 +143,10 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConvQueue,
+		Queue:     ConversationQueue,
 		CommandID: command.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+		Payload:   conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
@@ -171,10 +171,10 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConvQueue,
+		Queue:     ConversationQueue,
 		CommandID: command.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+		Payload:   conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
@@ -240,10 +240,10 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConvQueue,
+		Queue:     ConversationQueue,
 		CommandID: command.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
 		Key:       command.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+		Payload:   conversationtask.Payload{Verb: conversationtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})

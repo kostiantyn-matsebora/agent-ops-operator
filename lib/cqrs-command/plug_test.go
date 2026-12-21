@@ -16,13 +16,13 @@ func TestPlugBindsTheTransportToTheLane(t *testing.T) {
 		t.Fatal(err)
 	}
 	tr := memory.Open()
-	command.Plug(proc).Transport(tr).Lane(command.QueueConv).Apply()
+	command.Plug(proc).Transport(tr).Lane(command.QueueConversation).Apply()
 
 	exec, err := command.Post(proc, plugCommand{Value: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	task, err := tr.Claim(context.Background(), command.QueueConv, "consumer")
+	task, err := tr.Claim(context.Background(), command.QueueConversation, "consumer")
 	if err != nil {
 		t.Fatalf("the plugged lane must hold the posted command: %v", err)
 	}
@@ -33,7 +33,7 @@ func TestPlugBindsTheTransportToTheLane(t *testing.T) {
 
 func TestPlugNilTransportLeavesTheProcessorSyncOnly(t *testing.T) {
 	proc := command.NewProcessor(nil)
-	command.Plug(proc).Transport(nil).Lane(command.QueueConv).Apply()
+	command.Plug(proc).Transport(nil).Lane(command.QueueConversation).Apply()
 	if _, err := command.Post(proc, plugCommand{Value: "x"}); err == nil {
 		t.Fatal("a processor with no async transport must refuse Post")
 	}

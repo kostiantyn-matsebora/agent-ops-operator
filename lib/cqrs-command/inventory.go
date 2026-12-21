@@ -60,7 +60,7 @@ type Declaration struct {
 // The named queues of the default inventory. Usage code refers to these
 // constants, never a raw queue string.
 const (
-	QueueConv   Queue = "conv"
+	QueueConversation   Queue = "conv"
 	QueueSignal Queue = "in.signal"
 )
 
@@ -117,7 +117,7 @@ func DefaultInventory() []Declaration {
 		{
 			// Key: the root conversation. In-flight cap paces a bulk batch
 			// (a console bulk close, a cascade) sharing one InvocationID.
-			Queue: QueueConv,
+			Queue: QueueConversation,
 			Kind:  KindDefault,
 			Policy: Policy{
 				Attempts:                 5,

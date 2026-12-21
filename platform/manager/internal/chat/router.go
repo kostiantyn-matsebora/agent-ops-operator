@@ -48,7 +48,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namewords"
@@ -430,7 +430,7 @@ func (r *Router) DeleteTree(ctx context.Context, name string) error {
 		for i := range descendants {
 			byName[descendants[i].Name] = &descendants[i]
 		}
-		for _, n := range convtask.CascadeOrder(rootID, name, descendants) {
+		for _, n := range conversationtask.CascadeOrder(rootID, name, descendants) {
 			m, ok := byName[n]
 			if !ok {
 				continue // the root itself, deleted last

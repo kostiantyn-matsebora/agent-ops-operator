@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 func stateTasksReq(s *Server, method, path string) *httptest.ResponseRecorder {
@@ -32,8 +32,8 @@ func TestStateTasksSurfaceRefusesWithoutABus(t *testing.T) {
 func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 	s, _, bus := busServer(t)
 	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,8 +67,8 @@ func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 func TestStateTaskGetServesOneTaskByID(t *testing.T) {
 	s, _, bus := busServer(t)
 	task, err := bus.Submit(context.Background(), command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -100,13 +100,13 @@ func TestStateTaskGetReports404ForAnUnknownID(t *testing.T) {
 func TestStateDeadLettersListsADeadTask(t *testing.T) {
 	s, _, bus := busServer(t)
 	task, err := bus.Submit(context.Background(), command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "nope"}.Encode(),
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: "nope"}.Encode(),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := bus.Claim(context.Background(), ConvQueue, "test")
+	claimed, err := bus.Claim(context.Background(), ConversationQueue, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +154,8 @@ func TestStateTasksStreamDeliversAPutFrameForANewSubmission(t *testing.T) {
 	frames := sseFrames(resp.Body)
 
 	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
 	}); err != nil {
 		t.Fatal(err)
 	}

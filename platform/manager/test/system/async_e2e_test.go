@@ -520,7 +520,7 @@ func TestAsyncCascadeDeleteSettlesMembersBeforeParent(t *testing.T) {
 
 	order := awaitSettleOrder(t, frames, accepted.TaskIDs)
 	// accepted.TaskIDs is already deepest-first, root last
-	// (deleteCascadeRequests/convtask.CascadeOrder) — the stream's own
+	// (deleteCascadeRequests/conversationtask.CascadeOrder) — the stream's own
 	// arrival order must match it exactly.
 	for i, uid := range accepted.TaskIDs {
 		if order[i] != uid {

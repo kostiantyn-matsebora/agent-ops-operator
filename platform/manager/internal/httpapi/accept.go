@@ -4,7 +4,7 @@
 // conversation, a refusal a plain read already settles — then mints one
 // invocationId, durably enqueues on the command bus and replies. The work
 // itself runs later, on whichever replica's consumer.Pool (cmd/manager)
-// next claims the task; HandleConvTask (convtasks.go) is that pool's
+// next claims the task; HandleConversationTask (convtasks.go) is that pool's
 // Handler.
 //
 // Queue and Key, by command (this package's own reading of design D-5,
@@ -72,15 +72,15 @@ import (
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
-// ConvQueue is the one Queue every handler in this file and convtasks.go
+// ConversationQueue is the one Queue every handler in this file and convtasks.go
 // enqueues onto — see this file's own doc comment for why a conversation
-// is always its own Key. Re-exported from internal/convtask, the package
+// is always its own Key. Re-exported from internal/conversationtask, the package
 // internal/controller's own two call sites (task 5.4) share it from —
 // one name, not two driftable literals.
-const ConvQueue = convtask.Queue
+const ConversationQueue = conversationtask.Queue
 
 // acceptedResponse is ADDED to whatever an endpoint's body already was
 // (design D-9's own "added to whatever the endpoint returned before") —

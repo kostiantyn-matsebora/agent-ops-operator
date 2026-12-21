@@ -20,7 +20,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 const cmdTestToken = "command-master-key"
@@ -213,7 +213,7 @@ func testCommandActorRecording(t *testing.T, tc actorRecordingCase, actor string
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := convtask.Decode(task.Payload)
+	p, err := conversationtask.Decode(task.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -90,7 +90,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
@@ -143,7 +143,7 @@ type Server struct {
 	// Transport is the command bus (async-command-bus design D-9) every accept
 	// handler durably enqueues onto instead of doing the work inline, and
 	// the registered consumer.Pool(s) (cmd/manager) claim from to run
-	// HandleConvTask. Required by every handler in accept.go/convtasks.go —
+	// HandleConversationTask. Required by every handler in accept.go/convtasks.go —
 	// a zero-valued Server built for a test that does not exercise one of
 	// them never dereferences it.
 	Transport command.Transport
@@ -452,19 +452,19 @@ func (s *Server) resolvePayload(ctx context.Context) dispatch.PayloadResolver {
 }
 
 func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	convoID := r.URL.Query().Get(queryConvo)
+	conversationID := r.URL.Query().Get(queryConvo)
 	podName := r.URL.Query().Get(queryPod)
 	wait, _ := strconv.Atoi(r.URL.Query().Get(queryWait))
 	if wait > 30 {
 		wait = 30
 	}
-	if convoID == "" {
+	if conversationID == "" {
 		httptransport.WriteJSON(w, 400, map[string]string{fieldError: "missing convo"})
 		return
 	}
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	for {
-		unit, served, err := s.tryDispatch(r.Context(), convoID, podName)
+		unit, served, err := s.tryDispatch(r.Context(), conversationID, podName)
 		if err != nil {
 			httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 			return
@@ -567,8 +567,8 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 	return false
 }
 
-func (s *Server) tryDispatch(ctx context.Context, convoID, podName string) (dispatch.WorkUnit, bool, error) {
-	conv, rev, err := s.conversationByID(ctx, convoID)
+func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string) (dispatch.WorkUnit, bool, error) {
+	conv, rev, err := s.conversationByID(ctx, conversationID)
 	if err != nil {
 		return dispatch.WorkUnit{}, false, err
 	}
@@ -1552,10 +1552,10 @@ func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, ac
 			id += ":" + ids[name]
 		}
 		reqs = append(reqs, command.SubmitRequest{
-			Queue:     ConvQueue,
+			Queue:     ConversationQueue,
 			CommandID: command.CommandID(id),
 			Key:       command.Key(rootName),
-			Payload:   convtask.Payload{Verb: convtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
+			Payload:   conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
 		})
 	}
 	return reqs, nil
@@ -1564,13 +1564,13 @@ func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, ac
 // deleteCascadeOrder turns a flat descendant list into deepest-first
 // post-order, rootName last — a child's own children are visited (and so
 // ordered) before it, and rootName is visited only once every other name
-// has been. The algorithm itself now lives in convtask.CascadeOrder — the
+// has been. The algorithm itself now lives in conversationtask.CascadeOrder — the
 // close cascade (closeCascadeRequests, task 5.3) needs the SAME ordering,
 // so it is written once and shared rather than kept as two copies that
 // could drift (this function stays, under its own name, only because
 // cascade_delete_test.go already pins it).
 func deleteCascadeOrder(rootID, rootName string, descendants []state.ConversationRecord) []string {
-	return convtask.CascadeOrder(rootID, rootName, descendants)
+	return conversationtask.CascadeOrder(rootID, rootName, descendants)
 }
 
 func phaseOrOpen(conv *state.ConversationRecord) string {

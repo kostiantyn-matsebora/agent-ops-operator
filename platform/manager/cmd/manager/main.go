@@ -26,6 +26,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
@@ -277,7 +278,7 @@ func main() {
 	// were already settled above, before mgr even existed. The returned Transport
 	// is captured and handed to both the HTTP API (its accept handlers'
 	// Submit side) and the "conv" queue's consumer.Pool (its own Claim/
-	// Settle/Fail side, registered once api.HandleConvTask exists below) —
+	// Settle/Fail side, registered once api.HandleConversationTask exists below) —
 	// task 5's wiring. The "in.signal" queue carries no producer or
 	// consumer yet: no accept handler in this change enqueues onto it — see
 	// this change's hand-back report for why.
@@ -286,6 +287,12 @@ func main() {
 		setupLog.Error(err, "command bus", "backend", commandTransportBackend)
 		os.Exit(1)
 	}
+	// The shared command processor: main plugs the transport once. The HTTP
+	// server and the reconcilers/sweeps register their handlers on it, and
+	// their triggers Send/Post by contract.
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(bus).Lane(command.QueueConversation).Apply()
+	queries := query.NewProcessor()
 	// Channel plumbing: built-in channel types register in-process providers
 	// here; every other type is served by an external adapter consuming the op
 	// queue over /channel/*. The manager reads no secrets — adapter auth
@@ -671,9 +678,13 @@ func main() {
 		// leader-gated reconciler never populated on this process.
 		ReplicaIdentity: replicaIdentity,
 		// async-command-bus (task 5.1): every accept handler's Submit side,
-		// and HandleConvTask below is the "conv" queue's own consumer.Pool
+		// and HandleConversationTask below is the "conv" queue's own consumer.Pool
 		// Handler.
 		Transport: bus,
+		// The shared processors main built and plugged; ensureCommands registers
+		// the HTTP handlers on them, the reconcilers/sweeps register theirs too.
+		Commands: commands,
+		Queries:  queries,
 		// channel-output-only design D-f: the retired /channel/* routes and
 		// wire contract 3 are served for one manager release, then refused.
 		// Off by default (grace active) — an operator flips it once that
@@ -690,7 +701,7 @@ func main() {
 	// process runs (cmd/manager/command.go, task 4.2's own wiring,
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
-		Transport: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
+		Transport: bus, Queue: httpapi.ConversationQueue, Handler: api.HandleConversationTask,
 		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	if err != nil {

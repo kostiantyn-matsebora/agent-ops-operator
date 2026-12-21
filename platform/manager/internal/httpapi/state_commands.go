@@ -38,7 +38,7 @@ func (s *Server) ensureCommands() {
 		// own here.
 		if s.Commands == nil {
 			s.Commands = command.NewProcessor(nil)
-			command.Plug(s.Commands).Transport(s.Transport).Lane(command.QueueConv).Apply()
+			command.Plug(s.Commands).Transport(s.Transport).Lane(command.QueueConversation).Apply()
 		}
 		if s.Queries == nil {
 			s.Queries = query.NewProcessor()

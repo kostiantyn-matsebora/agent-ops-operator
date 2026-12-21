@@ -117,7 +117,7 @@ func drainOneIngestTask(t *testing.T, s *Server) (command.Task, error) {
 // drainAllIngestTasks drains n tasks off SignalIngestQueue in submission
 // order, failing the test on the first handler error — the common case
 // where a test cares only about the eventual effect, matching
-// acceptendpoints_test.go's drainAllConvTasks for ConvQueue.
+// acceptendpoints_test.go's drainAllConvTasks for ConversationQueue.
 func drainAllIngestTasks(t *testing.T, s *Server, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {

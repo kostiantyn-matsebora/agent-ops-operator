@@ -16,7 +16,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -40,15 +40,15 @@ func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	if err := r.autoCloseConversation(context.Background(), conv, 90*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	task, err := bus.Claim(context.Background(), convtask.Queue, "test")
+	task, err := bus.Claim(context.Background(), conversationtask.Queue, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := convtask.Decode(task.Payload)
+	p, err := conversationtask.Decode(task.Payload)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Verb != convtask.VerbClose || p.CloseKind != convtask.CloseAuto || p.Conversation != "c-1" {
+	if p.Verb != conversationtask.VerbClose || p.CloseKind != conversationtask.CloseAuto || p.Conversation != "c-1" {
 		t.Fatalf("want a close/auto task for c-1, got %+v", p)
 	}
 	if time.Duration(p.IdleForMS)*time.Millisecond != 90*time.Minute {
@@ -86,7 +86,7 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	// Claim blocks on an empty queue: an expired context is the "nothing there" answer.
 	cctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if task, err := bus.Claim(cctx, convtask.Queue, "test"); err == nil {
+	if task, err := bus.Claim(cctx, conversationtask.Queue, "test"); err == nil {
 		t.Fatalf("a budget edge must submit no close task, got %+v", task)
 	}
 }

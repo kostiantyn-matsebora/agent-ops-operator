@@ -8,7 +8,7 @@
 // lives here rather than in either producer package — the same "both
 // depend inward on this one" reason Payload itself does (see this
 // package's own doc comment).
-package convtask
+package conversationtask
 
 import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"

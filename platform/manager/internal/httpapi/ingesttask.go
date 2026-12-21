@@ -6,7 +6,7 @@
 // answer an in-place chat command, through chat.Router, or create the
 // Signal CR.
 //
-// No separate package, unlike internal/convtask: nothing outside
+// No separate package, unlike internal/conversationtask: nothing outside
 // internal/httpapi builds one of these — design D-5's own "the task
 // payload IS the normalized signal plus the source name", decided entirely
 // from POST /signal/inbound's own body, with no second producer the way
@@ -37,7 +37,7 @@ import (
 
 // SignalIngestQueue is the one command.Queue handleSignalInbound submits
 // to and HandleIngestSignalTask claims from — "in.signal" literally, named
-// once here rather than spelled twice, matching accept.go's own ConvQueue
+// once here rather than spelled twice, matching accept.go's own ConversationQueue
 // for "conv".
 const SignalIngestQueue = command.QueueSignal
 
@@ -55,7 +55,7 @@ type ingestSignalPayload struct {
 // encode marshals p for command.SubmitRequest.Payload. Never fails — a
 // struct of strings/maps the accept handler already validated — so callers
 // compose it inline rather than carry an error only panic could ever reach,
-// matching convtask.Payload.Encode's own reasoning.
+// matching conversationtask.Payload.Encode's own reasoning.
 func (p ingestSignalPayload) encode() []byte {
 	b, _ := json.Marshal(p)
 	return b
@@ -73,8 +73,8 @@ func decodeIngestSignalPayload(raw []byte) (ingestSignalPayload, error) {
 // (async-signal-ingest task 2.2): the PROCESS half of what
 // handleSignalInbound used to do inline, now running on whichever replica
 // next claims the task — never gated on leader election, exactly like
-// HandleConvTask. An unreadable payload is command.CodeInvalidCommand (a
-// producer bug, never worth retrying, matching HandleConvTask's own
+// HandleConversationTask. An unreadable payload is command.CodeInvalidCommand (a
+// producer bug, never worth retrying, matching HandleConversationTask's own
 // reasoning); a SignalSource gone by the time this task runs is
 // command.CodeNotFound, also terminal — retrying would fail identically.
 func (s *Server) HandleIngestSignalTask(ctx context.Context, task command.Task) error {

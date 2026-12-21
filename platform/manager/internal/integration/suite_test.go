@@ -268,10 +268,10 @@ var pendingSignalRouteBefore map[string]bool
 // drainConvTasks is the "conv" queue's own analogue of postSignal's own
 // consumeNewSignals: an accept handler only ENQUEUES a task
 // (acceptCommands, internal/httpapi/accept.go) — the work itself runs on
-// whichever replica's consumer.Pool next claims it (HandleConvTask), and no
+// whichever replica's consumer.Pool next claims it (HandleConversationTask), and no
 // manager process runs in these tests to do that claiming. drainConvTasks
 // stands in for that pool, running every task currently pending or scheduled
-// on httpapi.ConvQueue (and anything draining them enqueues in turn, e.g. a
+// on httpapi.ConversationQueue (and anything draining them enqueues in turn, e.g. a
 // close cascade's own member tasks) to completion, against lastServer — the
 // same API server whose Transport the test just posted to.
 //
@@ -298,7 +298,7 @@ func drainConvTasks(t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
+		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.HandleConversationTask,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -312,7 +312,7 @@ func drainConvTasks(t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Transport.Stats(context.Background(), httpapi.ConvQueue, command.KindDefault)
+		stats, err := srv.Transport.Stats(context.Background(), httpapi.ConversationQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -337,7 +337,7 @@ func drainConvTasks(t *testing.T) {
 // D-1/D-5): handleSignalInbound (accept.go/publish.go) only ENQUEUES one
 // ingest-signal task per admitted signal now — the store itself
 // (HandleIngestSignalTask, ingesttask.go) runs later, on whichever
-// replica's consumer.Pool next claims it, same as HandleConvTask. No
+// replica's consumer.Pool next claims it, same as HandleConversationTask. No
 // manager process runs in these tests to do that claiming, so
 // drainIngestTasks stands in for it, running every task currently pending
 // or scheduled on httpapi.SignalIngestQueue to completion against
@@ -436,11 +436,11 @@ func reconcile(t *testing.T, name string) {
 	}
 }
 
-// convoID reads a Conversation's own backend-minted UID off the real API
+// conversationID reads a Conversation's own backend-minted UID off the real API
 // server — the value a runtime pod is actually handed as CONVO_ID and polls
 // /work and reports /work/done with, never the display Name a test fixture
 // is addressed by (conversation-identity Decision 1/7).
-func convoID(t *testing.T, name string) string {
+func conversationID(t *testing.T, name string) string {
 	t.Helper()
 	var conv agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {

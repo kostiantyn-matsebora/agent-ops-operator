@@ -34,7 +34,7 @@ func loadConversation(t *testing.T, name string) *agentopsv1alpha1.Conversation 
 func reportRun(t *testing.T, srv *httpapi.Server, convo, runID, contextID string) {
 	t.Helper()
 	rec := adapterReq(srv, "POST", "/work/done", map[string]any{
-		"convo": convoID(t, convo), "runId": runID, "status": "succeeded", "result": "ok",
+		"convo": conversationID(t, convo), "runId": runID, "status": "succeeded", "result": "ok",
 		"runtimeContextId": contextID,
 	}, testMasterToken)
 	if rec.Code != 200 {
@@ -170,7 +170,7 @@ func TestAMemberResultContinuesTheConversationsContextNotAFreshOne(t *testing.T)
 
 	dispatch := func() (handle, runID string) {
 		t.Helper()
-		rec := adapterReq(srv, "GET", "/work?convo="+convoID(t, conv.Name)+"&wait=0", nil, "")
+		rec := adapterReq(srv, "GET", "/work?convo="+conversationID(t, conv.Name)+"&wait=0", nil, "")
 		if rec.Code != 200 {
 			t.Fatalf("dispatch: %d %s", rec.Code, rec.Body.String())
 		}

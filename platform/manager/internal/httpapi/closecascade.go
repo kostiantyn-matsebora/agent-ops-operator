@@ -34,12 +34,12 @@ import (
 	"context"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 // closeCascadeRequests lists rootID's own causedBy subtree
 // (chat.Router.Descendants: current state, any depth) and returns one
-// CascadeMember request per LIVE descendant (convtask.CloseMemberRequests),
+// CascadeMember request per LIVE descendant (conversationtask.CloseMemberRequests),
 // deepest-first, with rootReq appended last — rootReq is the caller's own
 // top-level request, carrying whatever verb/payload that entry point's
 // unchanged Router call needs (CloseConversation, AutoCloseConversation,
@@ -57,6 +57,6 @@ func (s *Server) closeCascadeRequests(ctx context.Context, rootID, rootName, rea
 	if err != nil {
 		return nil, err
 	}
-	reqs := convtask.CloseMemberRequests(rootID, rootName, reason, descendants)
+	reqs := conversationtask.CloseMemberRequests(rootID, rootName, reason, descendants)
 	return append(reqs, rootReq), nil
 }

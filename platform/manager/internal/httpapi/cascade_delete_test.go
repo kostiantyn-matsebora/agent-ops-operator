@@ -16,7 +16,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -105,8 +105,8 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 		t.Fatalf("want one task per conversation in the subtree (3), got %d", len(reqs))
 	}
 	for _, r := range reqs {
-		if r.Queue != ConvQueue {
-			t.Fatalf("every cascade task must be on %q, got %q", ConvQueue, r.Queue)
+		if r.Queue != ConversationQueue {
+			t.Fatalf("every cascade task must be on %q, got %q", ConversationQueue, r.Queue)
 		}
 		if string(r.Key) != "root" {
 			t.Fatalf("every cascade task must share the root's own name as Key, got %q", r.Key)
@@ -115,7 +115,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 	// deepest-first, root last — "leaf" and "mid" strictly precede "root".
 	order := make([]string, len(reqs))
 	for i, r := range reqs {
-		var p convtask.Payload
+		var p conversationtask.Payload
 		if err := json.Unmarshal(r.Payload, &p); err != nil {
 			t.Fatal(err)
 		}
@@ -132,7 +132,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &convtask.Payload{Verb: convtask.VerbDelete, Conversation: "never-existed"}); err != nil {
+	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "never-existed"}); err != nil {
 		t.Fatalf("deleting an absent conversation must succeed, got %v", err)
 	}
 }
@@ -140,7 +140,7 @@ func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 func TestTaskDeleteRemovesTheNamedConversation(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(causedConv("m", "")).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &convtask.Payload{Verb: convtask.VerbDelete, Conversation: "m"}); err != nil {
+	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "m"}); err != nil {
 		t.Fatal(err)
 	}
 	if conversationExists(t, c, "m") {
@@ -155,7 +155,7 @@ func TestTaskDeleteReportsAnUnrecognizedStoreFailure(t *testing.T) {
 			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return boom },
 		}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &convtask.Payload{Verb: convtask.VerbDelete, Conversation: "m"}); !errors.Is(err, boom) {
+	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "m"}); !errors.Is(err, boom) {
 		t.Fatalf("a delete failure must surface, got %v", err)
 	}
 }

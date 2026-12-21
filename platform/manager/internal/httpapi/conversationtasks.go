@@ -1,4 +1,4 @@
-// HandleConvTask is the "conv" queue's consumer.HandlerFunc (async-command-
+// HandleConversationTask is the "conv" queue's consumer.HandlerFunc (async-command-
 // bus, task 5.2/5.3/5.5/5.6): the PROCESS half of every verb accept.go
 // enqueues, and of the two verbs internal/controller's reconciler enqueues
 // directly (task 5.4). Registered against a consumer.Pool from cmd/manager,
@@ -12,7 +12,7 @@
 // WHEN they run, never WHAT they do. The one exception is VerbClose's own
 // CascadeMember branch, which calls the NEW CloseConversationReason rather
 // than a recursive Router method — see that field's own doc comment
-// (internal/convtask.Payload). See accept.go's package doc for which verb
+// (internal/conversationtask.Payload). See accept.go's package doc for which verb
 // gets which Key and which close-shaped verb's cascade is decomposed per
 // design D-7 (task 5.3) versus left wholesale (plain chat `/close`).
 package httpapi
@@ -29,7 +29,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -53,30 +53,30 @@ func (s *Server) emitCommandActivity(ctx context.Context, kind, conversation, ac
 	log.FromContext(ctx).Info("command applied", "kind", kind, "conversation", conversation, "actor", actor)
 }
 
-// HandleConvTask decodes task.Payload (convtask.Decode) and dispatches on
+// HandleConversationTask decodes task.Payload (conversationtask.Decode) and dispatches on
 // its Verb. An unreadable payload or an unknown verb is
 // command.CodeInvalidCommand (design D-6: straight to dead — a producer
 // bug, never worth retrying).
-func (s *Server) HandleConvTask(ctx context.Context, task command.Task) error {
-	p, err := convtask.Decode(task.Payload)
+func (s *Server) HandleConversationTask(ctx context.Context, task command.Task) error {
+	p, err := conversationtask.Decode(task.Payload)
 	if err != nil {
 		return consumer.WithCode(command.CodeInvalidCommand,
 			fmt.Errorf("conv task %s: decode payload: %w", task.UID, err))
 	}
 	switch p.Verb {
-	case convtask.VerbClose:
+	case conversationtask.VerbClose:
 		return s.taskClose(ctx, &p)
-	case convtask.VerbExit:
+	case conversationtask.VerbExit:
 		return s.taskExit(ctx, &p)
-	case convtask.VerbReopen:
+	case conversationtask.VerbReopen:
 		return s.taskReopen(ctx, &p)
-	case convtask.VerbDelete:
+	case conversationtask.VerbDelete:
 		return s.taskDelete(ctx, &p)
-	case convtask.VerbResetContext:
+	case conversationtask.VerbResetContext:
 		return s.taskResetContext(ctx, &p)
-	case convtask.VerbCloseCoordinated:
+	case conversationtask.VerbCloseCoordinated:
 		return s.taskCloseCoordinated(ctx, &p)
-	case convtask.VerbEscalate:
+	case conversationtask.VerbEscalate:
 		return s.taskEscalate(ctx, &p)
 	default:
 		return consumer.WithCode(command.CodeInvalidCommand,
@@ -121,7 +121,7 @@ func codeForRouterErr(err error) error {
 	return err
 }
 
-func (s *Server) taskClose(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskClose(ctx context.Context, p *conversationtask.Payload) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -131,15 +131,15 @@ func (s *Server) taskClose(ctx context.Context, p *convtask.Payload) error {
 		// recursion closeWithCascade/cascadeCloseMembers used to perform
 		// already ran at accept time (or at the controller's own call
 		// site), as the ordered task list this task is one entry of — see
-		// convtask.CloseMemberRequests' own doc comment.
+		// conversationtask.CloseMemberRequests' own doc comment.
 		return codeForRouterErr(s.Router.CloseConversationReason(ctx, conv, p.Reason))
 	}
 	switch p.CloseKind {
-	case convtask.CloseAuto:
+	case conversationtask.CloseAuto:
 		return codeForRouterErr(s.Router.AutoCloseConversation(ctx, conv, time.Duration(p.IdleForMS)*time.Millisecond))
-	case convtask.CloseBudgetExceeded:
+	case conversationtask.CloseBudgetExceeded:
 		return codeForRouterErr(s.Router.EscalateBudgetExceeded(ctx, conv, p.Reason))
-	default: // convtask.CloseManual, and the empty default — a plain human close.
+	default: // conversationtask.CloseManual, and the empty default — a plain human close.
 		if err := s.Router.CloseConversation(ctx, conv); err != nil {
 			return codeForRouterErr(err)
 		}
@@ -148,7 +148,7 @@ func (s *Server) taskClose(ctx context.Context, p *convtask.Payload) error {
 	}
 }
 
-func (s *Server) taskExit(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskExit(ctx context.Context, p *conversationtask.Payload) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -156,7 +156,7 @@ func (s *Server) taskExit(ctx context.Context, p *convtask.Payload) error {
 	return codeForRouterErr(s.Router.ReleaseRuntime(ctx, conv))
 }
 
-func (s *Server) taskReopen(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskReopen(ctx context.Context, p *conversationtask.Payload) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -181,7 +181,7 @@ func (s *Server) taskReopen(ctx context.Context, p *convtask.Payload) error {
 // SUCCESS, not a failure — this is what lets both a top-level delete and
 // every cascade-member task it enqueues (handleConversationDelete,
 // deepest-first) tolerate a descendant another path already removed.
-func (s *Server) taskDelete(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskDelete(ctx context.Context, p *conversationtask.Payload) error {
 	if s.Router != nil {
 		// Leaves first, re-listed at run time: a member opened or created since
 		// accept is removed before its parent, never orphaned.
@@ -198,7 +198,7 @@ func (s *Server) taskDelete(ctx context.Context, p *convtask.Payload) error {
 	return nil
 }
 
-func (s *Server) taskResetContext(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskResetContext(ctx context.Context, p *conversationtask.Payload) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -237,7 +237,7 @@ func (s *Server) taskResetContext(ctx context.Context, p *convtask.Payload) erro
 // run time" step (design D-7): it re-lists caller's/target's live causedBy
 // members fresh when THIS task runs, closing any straggler invoked between
 // accept and now, exactly as it always has.
-func (s *Server) taskCloseCoordinated(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskCloseCoordinated(ctx context.Context, p *conversationtask.Payload) error {
 	caller, err := s.convByName(ctx, p.Caller)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -250,7 +250,7 @@ func (s *Server) taskCloseCoordinated(ctx context.Context, p *convtask.Payload) 
 // which has already closed, on the same root key, strictly before this
 // task is claimable. Conversation names the escalating conversation
 // itself; Reason carries the message/digest.
-func (s *Server) taskEscalate(ctx context.Context, p *convtask.Payload) error {
+func (s *Server) taskEscalate(ctx context.Context, p *conversationtask.Payload) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)

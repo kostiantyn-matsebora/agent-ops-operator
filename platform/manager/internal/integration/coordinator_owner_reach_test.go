@@ -173,7 +173,7 @@ func TestCoordinateCloseWidenedBoundOverTheRealAPI(t *testing.T) {
 
 // assertLastTaskForbidden reads back the LAST task of a close's own taskIDs
 // (closeCascadeRequests appends the top-level request last, after every
-// cascade-member task — convtask.CloseMemberRequests' own doc comment) and
+// cascade-member task — conversationtask.CloseMemberRequests' own doc comment) and
 // requires it to have gone dead as command.CodeForbidden — the widened-
 // scope refusal, now recorded on the task rather than in the HTTP response.
 func assertLastTaskForbidden(t *testing.T, srv *httpapi.Server, taskIDs []string) {

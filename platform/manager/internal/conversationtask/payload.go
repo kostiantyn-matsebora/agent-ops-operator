@@ -2,15 +2,15 @@
 // (async-command-bus design D-9/D-5): a producer (internal/httpapi's
 // accept handlers, internal/controller's reconciler) builds a Payload and
 // hands it to command.Transport.Submit as opaque bytes; the consumer
-// (internal/httpapi's HandleConvTask) decodes the same shape back.
+// (internal/httpapi's HandleConversationTask) decodes the same shape back.
 //
 // Its own package, rather than living in internal/httpapi where
-// HandleConvTask itself does, because internal/controller needs to build
+// HandleConversationTask itself does, because internal/controller needs to build
 // one too (the idle timer's auto-close, the deadline budget edge) and
 // internal/httpapi already imports internal/controller (CredentialEnvPrefix,
 // ConditionContextContinuity) — the reverse import would cycle. Neither
 // producer package depends on the other; both depend inward on this one.
-package convtask
+package conversationtask
 
 import (
 	"encoding/json"
@@ -19,10 +19,10 @@ import (
 )
 
 // Queue is the one command.Queue every Payload here travels on — named
-// once so internal/httpapi (the accept side and HandleConvTask) and
+// once so internal/httpapi (the accept side and HandleConversationTask) and
 // internal/controller (the two call sites task 5.4 moves) never spell
 // "conv" as a second, driftable literal.
-const Queue = command.QueueConv
+const Queue = command.QueueConversation
 
 // Verb is the closed set of operations the "conv" queue carries — never
 // read by the bus itself, which treats Payload.Encode's bytes as opaque.
@@ -108,7 +108,7 @@ func (p Payload) Encode() []byte {
 	return b
 }
 
-// Decode is Encode's inverse, HandleConvTask's own entry point.
+// Decode is Encode's inverse, HandleConversationTask's own entry point.
 func Decode(raw []byte) (Payload, error) {
 	var p Payload
 	err := json.Unmarshal(raw, &p)

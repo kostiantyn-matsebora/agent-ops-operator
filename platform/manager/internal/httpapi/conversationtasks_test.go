@@ -11,7 +11,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -33,8 +33,8 @@ func convTestBoundConv(name, channel, thread string) *agentopsv1alpha1.Conversat
 
 func TestHandleConvTaskDecodesAndDispatchesByVerb(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	task := command.Task{UID: "u1", Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "conv-1"}.Encode()}
-	if err := s.HandleConvTask(context.Background(), task); err != nil {
+	task := command.Task{UID: "u1", Payload: conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: "conv-1"}.Encode()}
+	if err := s.HandleConversationTask(context.Background(), task); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -48,7 +48,7 @@ func TestHandleConvTaskDecodesAndDispatchesByVerb(t *testing.T) {
 
 func TestHandleConvTaskRejectsAnUndecodablePayload(t *testing.T) {
 	s, _, _ := busServer(t)
-	err := s.HandleConvTask(context.Background(), command.Task{UID: "u1", Payload: []byte("not json")})
+	err := s.HandleConversationTask(context.Background(), command.Task{UID: "u1", Payload: []byte("not json")})
 	if err == nil {
 		t.Fatal("want an error for an undecodable payload")
 	}
@@ -56,15 +56,15 @@ func TestHandleConvTaskRejectsAnUndecodablePayload(t *testing.T) {
 
 func TestHandleConvTaskRejectsAnUnknownVerb(t *testing.T) {
 	s, _, _ := busServer(t)
-	task := command.Task{UID: "u1", Payload: convtask.Payload{Verb: "not-a-real-verb", Conversation: "x"}.Encode()}
-	if err := s.HandleConvTask(context.Background(), task); err == nil {
+	task := command.Task{UID: "u1", Payload: conversationtask.Payload{Verb: "not-a-real-verb", Conversation: "x"}.Encode()}
+	if err := s.HandleConversationTask(context.Background(), task); err == nil {
 		t.Fatal("want an error for an unknown verb")
 	}
 }
 
 func TestTaskCloseManualClosesAndSaysGoodbyeOnEveryThread(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	if err := s.taskClose(context.Background(), &convtask.Payload{Verb: convtask.VerbClose, Conversation: "conv-1"}); err != nil {
+	if err := s.taskClose(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -76,9 +76,9 @@ func TestTaskCloseManualClosesAndSaysGoodbyeOnEveryThread(t *testing.T) {
 
 func TestTaskCloseAutoUsesTheIdleFarewell(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	err := s.taskClose(context.Background(), &convtask.Payload{
-		Verb: convtask.VerbClose, Conversation: "conv-1",
-		CloseKind: convtask.CloseAuto, IdleForMS: (2 * time.Hour).Milliseconds(),
+	err := s.taskClose(context.Background(), &conversationtask.Payload{
+		Verb: conversationtask.VerbClose, Conversation: "conv-1",
+		CloseKind: conversationtask.CloseAuto, IdleForMS: (2 * time.Hour).Milliseconds(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -92,9 +92,9 @@ func TestTaskCloseAutoUsesTheIdleFarewell(t *testing.T) {
 
 func TestTaskCloseBudgetExceededEscalatesAnUncausedConversation(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	err := s.taskClose(context.Background(), &convtask.Payload{
-		Verb: convtask.VerbClose, Conversation: "conv-1",
-		CloseKind: convtask.CloseBudgetExceeded, Reason: "budget-exceeded: maxTurns (3) reached",
+	err := s.taskClose(context.Background(), &conversationtask.Payload{
+		Verb: conversationtask.VerbClose, Conversation: "conv-1",
+		CloseKind: conversationtask.CloseBudgetExceeded, Reason: "budget-exceeded: maxTurns (3) reached",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestTaskCloseBudgetExceededEscalatesAnUncausedConversation(t *testing.T) {
 
 func TestTaskCloseOfAnAbsentConversationIsNotFound(t *testing.T) {
 	s, _, _ := busServer(t)
-	err := s.taskClose(context.Background(), &convtask.Payload{Verb: convtask.VerbClose, Conversation: "nope"})
+	err := s.taskClose(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: "nope"})
 	if !errors.Is(err, state.ErrNotFound) {
 		t.Fatalf("want an error wrapping state.ErrNotFound, got %v", err)
 	}
@@ -119,7 +119,7 @@ func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 	pod := &corev1.Pod{}
 	pod.Name, pod.Namespace = runtimepod.PodName("conv-1"), "agent-ops"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv, pod)
-	if err := s.taskExit(context.Background(), &convtask.Payload{Verb: convtask.VerbExit, Conversation: "conv-1"}); err != nil {
+	if err := s.taskExit(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbExit, Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got corev1.Pod
@@ -132,8 +132,8 @@ func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 func TestTaskReopenFailsPreconditionWhenNotClosed(t *testing.T) {
 	s, _, bus := busServer(t, convTestBoundConv("conv-1", "c1", "t1")) // not Closed
 	resp, err := s.acceptCommands(context.Background(), command.SubmitRequest{
-		Queue: ConvQueue, CommandID: "reopen:conv-1", Key: "conv-1",
-		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "conv-1"}.Encode(),
+		Queue: ConversationQueue, CommandID: "reopen:conv-1", Key: "conv-1",
+		Payload: conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: "conv-1"}.Encode(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestTaskReopenBringsAClosedConversationBackToIdle(t *testing.T) {
 	profile := &agentopsv1alpha1.AgentProfile{}
 	profile.Name, profile.Namespace = "prof-1", "agent-ops"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv, profile)
-	if err := s.taskReopen(context.Background(), &convtask.Payload{Verb: convtask.VerbReopen, Conversation: "conv-1"}); err != nil {
+	if err := s.taskReopen(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -167,7 +167,7 @@ func TestTaskResetContextClearsTheHandleAndAnnounces(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	conv.Status.RuntimeContextID = "ctx-123"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv)
-	if err := s.taskResetContext(context.Background(), &convtask.Payload{Verb: convtask.VerbResetContext, Conversation: "conv-1"}); err != nil {
+	if err := s.taskResetContext(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbResetContext, Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -182,7 +182,7 @@ func TestTaskResetContextClearsTheHandleAndAnnounces(t *testing.T) {
 
 func TestTaskResetContextOfAConversationWithNoHandleIsANoOp(t *testing.T) {
 	s, _, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	if err := s.taskResetContext(context.Background(), &convtask.Payload{Verb: convtask.VerbResetContext, Conversation: "conv-1"}); err != nil {
+	if err := s.taskResetContext(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbResetContext, Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if claimOp(s.Ops, "slack") != nil {

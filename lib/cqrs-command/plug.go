@@ -14,7 +14,7 @@ func (p *Processor) Use(t Transport) {
 // the extension-method form: the processor is the receiver, the library does
 // the wiring. Usage:
 //
-//	command.Plug(proc).Transport(t).Lane(command.QueueConv).Apply()
+//	command.Plug(proc).Transport(t).Lane(command.QueueConversation).Apply()
 //
 // Apply binds the transport to the lane and plugs it in; the queue name never
 // appears in usage code as a raw string, and Bind never runs there.

@@ -24,7 +24,7 @@ import (
 func reportContinuity(t *testing.T, srv *httpapi.Server, convo, runID, status, contextID, continuity, reason string) {
 	t.Helper()
 	body := map[string]any{
-		"convo": convoID(t, convo), "runId": runID, "status": status, "result": "ok",
+		"convo": conversationID(t, convo), "runId": runID, "status": status, "result": "ok",
 		"runtimeContextId": contextID, "continuity": continuity,
 	}
 	if reason != "" {
