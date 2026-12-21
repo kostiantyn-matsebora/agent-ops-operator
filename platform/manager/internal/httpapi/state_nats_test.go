@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -182,7 +183,8 @@ func TestAStreamOpenedFromTheListedRevisionIsNotToldToResync(t *testing.T) {
 	eventually := time.Now().Add(10 * time.Second)
 	for rev == "" && time.Now().Before(eventually) {
 		rec := httptest.NewRecorder()
-		s.handleStateConversationsList(rec, httptest.NewRequest("GET", "/state/conversations", nil))
+		s.ensureCommands()
+		httptransport.Query(s.Queries, s.decodeConversationsList, s.encodeConversationsList)(rec, httptest.NewRequest("GET", "/state/conversations", nil))
 		var out struct {
 			Revision string `json:"revision"`
 		}

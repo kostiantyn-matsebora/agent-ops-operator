@@ -26,9 +26,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -391,9 +391,6 @@ type readReq struct {
 // conversation reading ONE conversation within its own subtree, at any depth,
 // and a channel-reader listing the projection of every conversation with a
 // thread on its channel.
-func (s *Server) handleCoordinateRead(w http.ResponseWriter, r *http.Request) {
-	s.coordinateReadBinding()(w, r)
-}
 
 // descendsFrom walks UP from a target conversation's `causedBy` chain,
 // reporting whether it reaches ancestorID — the "own subtree, at any depth"
@@ -436,10 +433,6 @@ type agentEntryView struct {
 	Description string `json:"description"`
 }
 
-func (s *Server) handleCoordinateAgents(w http.ResponseWriter, r *http.Request) {
-	s.coordinateAgentsBinding()(w, r)
-}
-
 // treeNode is `get_tree`'s answer: the same bounded projection `read` gives
 // one conversation, plus its own direct members, recursively — never a run,
 // an input or a transcript.
@@ -477,9 +470,6 @@ type treeReq struct {
 // depth, rooted at `target` (default: the caller itself). `target` must be
 // the caller or one of its own descendants — never an ancestor or a sibling
 // branch, the same bound handleCoordinateRead enforces for a single read.
-func (s *Server) handleCoordinateTree(w http.ResponseWriter, r *http.Request) {
-	s.coordinateTreeBinding()(w, r)
-}
 
 type openRootsReq struct {
 	Conversation string `json:"conversation"`
@@ -500,9 +490,6 @@ type openRootView struct {
 // reach): the Coordinator-owner reach class's own verb, reachable by any
 // caller that resolves to a Coordinator — a plain member (the reaper) as
 // much as a root — never by a caller that resolves to none.
-func (s *Server) handleCoordinateOpenRoots(w http.ResponseWriter, r *http.Request) {
-	s.coordinateOpenRootsBinding()(w, r)
-}
 
 func (s *Server) readChannelProjection(w http.ResponseWriter, r *http.Request, ch *agentopsv1alpha1.Channel) {
 	ctx := r.Context()

@@ -14,9 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -32,7 +32,7 @@ const coordTestMasterKey = "master-key"
 // coordServer builds a Server wired for /coordinate/*: a fake client seeded
 // with the given objects, a Router sharing the same client, the master key
 // every derived token in these tests is checked against, and a fresh
-// commandbus/memory Bus — close and escalate (async-command-bus task 5.2/
+// commandbus/memory Transport — close and escalate (async-command-bus task 5.2/
 // 5.5) accept onto it now; invoke and read stay fully synchronous (D-12)
 // and never touch it.
 func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
@@ -43,18 +43,18 @@ func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 		WithObjects(objs...).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	bus := memory.Open()
-	// async-command-bus task 6: shares the SAME Bus as the Server below.
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Bus: bus}
+	// async-command-bus task 6: shares the SAME Transport as the Server below.
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
-		AdapterToken: coordTestMasterKey, Router: router, Bus: bus,
+		AdapterToken: coordTestMasterKey, Router: router, Transport: bus,
 	}, c
 }
 
 // drainCoordinateTasks runs every taskId a /coordinate/close or
 // /coordinate/escalate accept returned to a terminal state, against s's own
-// Bus — coordinate_test.go's own use of the SAME drainAllConvTasks
+// Transport — coordinate_test.go's own use of the SAME drainAllConvTasks
 // acceptendpoints_test.go defines, since both live in package httpapi.
 func drainCoordinateTasks(t *testing.T, s *Server, rec *httptest.ResponseRecorder) {
 	t.Helper()
@@ -64,7 +64,7 @@ func drainCoordinateTasks(t *testing.T, s *Server, rec *httptest.ResponseRecorde
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
-	drainAllConvTasks(t, s, s.Bus, out.TaskIDs)
+	drainAllConvTasks(t, s, s.Transport, out.TaskIDs)
 }
 
 func postCoordinate(s *Server, path, token string, body map[string]any) *httptest.ResponseRecorder {

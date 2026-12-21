@@ -46,6 +46,3 @@ func (s *Server) vocabularyRevision(ctx context.Context) string {
 // The response is UNFILTERED. Which entries a surface can express is transport
 // knowledge and stays with the adapter, exactly as escaping, length limits and
 // thread naming already do.
-func (s *Server) handleVocabulary(w http.ResponseWriter, r *http.Request) {
-	s.vocabularyBinding()(w, r)
-}

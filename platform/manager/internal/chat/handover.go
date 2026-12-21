@@ -61,7 +61,7 @@ var (
 func (q *OpQueue) Read(ctx context.Context, adapter string, limit int) []*Op {
 	var all []*Op
 	for _, channel := range q.channelsOf(adapter) {
-		tasks, err := q.Bus.Peek(ctx, command.OutQueue(channel), limit)
+		tasks, err := q.Transport.Peek(ctx, command.OutQueue(channel), limit)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "read channel ops", "adapter", adapter, "channel", channel)
 			continue
@@ -130,7 +130,7 @@ func (q *OpQueue) Acknowledge(ctx context.Context, adapter, id string) (Receipt,
 func (q *OpQueue) acknowledgeOnABusQueue(ctx context.Context, adapter, id string) (command.Task, string, error) {
 	notOffered := false
 	for _, channel := range q.channelsOf(adapter) {
-		task, err := q.Bus.Acknowledge(ctx, command.OutQueue(channel), command.CommandID(id), channelOpsConsumerID)
+		task, err := q.Transport.Acknowledge(ctx, command.OutQueue(channel), command.CommandID(id), channelOpsConsumerID)
 		switch {
 		case err == nil && task.Lease != nil:
 			return task, channel, nil
@@ -170,14 +170,14 @@ func (q *OpQueue) consume(ctx context.Context, entry claimEntry) {
 		LatencyMs: time.Since(op.enqueuedAt).Milliseconds(),
 	})
 	if err := q.runSideEffects(ctx, op, res); err != nil {
-		if ferr := q.Bus.Fail(ctx, entry.uid, entry.token, command.CodeInternal, err.Error()); ferr != nil {
+		if ferr := q.Transport.Fail(ctx, entry.uid, entry.token, command.CodeInternal, err.Error()); ferr != nil {
 			log.FromContext(ctx).Error(ferr, "record a failed channel op", "op", op.ID)
 			return
 		}
 		q.markFromState(op.ID, command.StateDead)
 		return
 	}
-	if err := q.Bus.Settle(ctx, entry.uid, entry.token); err != nil {
+	if err := q.Transport.Settle(ctx, entry.uid, entry.token); err != nil {
 		log.FromContext(ctx).Error(err, "consume a channel op", "op", op.ID, "task", entry.uid)
 		return
 	}

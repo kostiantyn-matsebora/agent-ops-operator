@@ -205,7 +205,7 @@ func TestRunReplyFailureSurfacesUndeliveredReplyAndSuccessClearsIt(t *testing.T)
 	// than released for an immediate re-derive, so advancing the clock past
 	// that backoff is what stands in for "later" below.
 	backing := commandbusmemory.New()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Bus: backing.Transport()}
+	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: backing.Transport()}
 	var ch agentopsv1alpha1.Channel
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "chan-undelivered"}, &ch); err != nil {
 		t.Fatal(err)
@@ -261,7 +261,7 @@ func TestChannelOpsAnswers204RegardlessOfLease(t *testing.T) {
 }
 
 // Two Servers, each its own OpQueue, SHARING one bus — the relationship
-// nats gives two real replica processes (a bare memory.Bus would not:
+// nats gives two real replica processes (a bare memory.Transport would not:
 // design D-13 restricts it to one replica). The op one reconciler
 // dispatches through the "leader" OpQueue is claimable through the
 // "follower" Server's /channel/ops directly — no Lease, no pod lookup, no
@@ -277,7 +277,7 @@ func TestChannelOpsAnswersFromAnyReplicaSharingTheBus(t *testing.T) {
 	followerSrv, _ := apiServerWithActivity()
 	followerSrv.Ops = &chat.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs,
-		Registry: chat.NewRegistry(), Bus: leaderSrv.Ops.Bus,
+		Registry: chat.NewRegistry(), Transport: leaderSrv.Ops.Transport,
 		// One queue per Channel: the follower never enqueued onto this one, so it
 		// finds the adapter's channels the way a restarted replica does — from the
 		// Kubernetes cache (cmd/manager wires the same lookup).

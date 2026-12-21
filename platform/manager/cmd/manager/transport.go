@@ -24,5 +24,5 @@ var commandTransportNatsOptions []commandnats.Option
 // generic mechanics live in the library; only this release's replica count and
 // test hook are the manager's own.
 func newCommandTransport(mgr ctrl.Manager, namespace string) (command.Transport, error) {
-	return ctrlruntime.OpenAndRegister(mgr, namespace, managerReplicas(), commandTransportNatsOptions...)
+	return ctrlruntime.Open(mgr).Scope(namespace).Replicas(managerReplicas()).WithOptions(commandTransportNatsOptions...).Apply()
 }

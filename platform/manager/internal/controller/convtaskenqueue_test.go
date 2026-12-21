@@ -1,7 +1,7 @@
 // async-command-bus task 5.4: closeBudgetExceeded and autoCloseConversation
-// ENQUEUE a "conv" task when Bus is set, and fall back to calling
+// ENQUEUE a "conv" task when Transport is set, and fall back to calling
 // chat.Router directly, inline, when it is not — every OTHER reconciler
-// test in this package builds a ConversationReconciler with no Bus at all,
+// test in this package builds a ConversationReconciler with no Transport at all,
 // and must keep working unchanged.
 package controller
 
@@ -24,9 +24,9 @@ import (
 // lookups a farewell's eachBoundThread performs — none here, since
 // claimTestConv binds no channel) — enough for CloseBudgetExceeded/
 // AutoCloseConversation's own farewell+patch, the inline fallback path
-// these tests confirm is unchanged when Bus is nil.
+// these tests confirm is unchanged when Transport is nil.
 func routerOver(c client.Client, store state.Collection[state.ConversationRecord]) *chat.Router {
-	q := &chat.OpQueue{Conversations: store, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	q := &chat.OpQueue{Conversations: store, Registry: chat.NewRegistry(), Transport: memory.Open()}
 	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: q}
 }
 
@@ -34,7 +34,7 @@ func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	c := fakeClaimClient(t, claimTestConv("c-1")).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Bus: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Transport: bus, Router: routerOver(c, store)}
 	conv := claimRec(t, store, "c-1")
 
 	if err := r.autoCloseConversation(context.Background(), conv, 90*time.Minute); err != nil {
@@ -67,7 +67,7 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	c := fakeClaimClient(t, root, member).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Bus: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Transport: bus, Router: routerOver(c, store)}
 	conv := claimRec(t, store, "root-1")
 
 	if err := r.escalateBudgetExceeded(context.Background(), conv, "digest"); err != nil {
@@ -102,6 +102,6 @@ func TestAutoCloseConversationFallsBackToTheRouterWhenBusIsNil(t *testing.T) {
 	}
 	got := claimRec(t, store, "c-1")
 	if got.Phase != state.PhaseClosed {
-		t.Fatalf("with no Bus, the Router must close inline, got phase %q", got.Phase)
+		t.Fatalf("with no Transport, the Router must close inline, got phase %q", got.Phase)
 	}
 }

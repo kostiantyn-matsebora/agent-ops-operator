@@ -57,6 +57,13 @@ type Declaration struct {
 	Policy Policy
 }
 
+// The named queues of the default inventory. Usage code refers to these
+// constants, never a raw queue string.
+const (
+	QueueConv   Queue = "conv"
+	QueueSignal Queue = "in.signal"
+)
+
 // OutFamily is the Queue DefaultInventory declares the "out.<channel>"
 // queues' policies under (design D-5): one queue per Channel resource, named
 // for the Channel (out.console, out.home-telegram). A concrete queue never
@@ -110,7 +117,7 @@ func DefaultInventory() []Declaration {
 		{
 			// Key: the root conversation. In-flight cap paces a bulk batch
 			// (a console bulk close, a cascade) sharing one InvocationID.
-			Queue: "conv",
+			Queue: QueueConv,
 			Kind:  KindDefault,
 			Policy: Policy{
 				Attempts:                 5,
@@ -123,7 +130,7 @@ func DefaultInventory() []Declaration {
 		},
 		{
 			// Key: source + initiationId.
-			Queue: "in.signal",
+			Queue: QueueSignal,
 			Kind:  KindDefault,
 			Policy: Policy{
 				Attempts:    5,

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 )
 
@@ -33,12 +34,13 @@ type RouteInfo struct {
 // handler checks its per-conversation derived token itself, "none" means
 // unauthenticated.
 func (s *Server) routes() []route {
+	s.ensureCommands()
 	return []route{
 		{"GET", "/healthz", "none", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 200, map[string]any{"ok": true})
 		}},
 		{"GET", "/work", "none", s.handleWork},
-		{"POST", "/work/done", "none", s.handleWorkDone},
+		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone)},
 		{"POST", "/work/context", "none", s.handleContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
@@ -51,11 +53,11 @@ func (s *Server) routes() []route {
 		{"POST", "/channel/conversations/{name}/reopen", "adapterAuth", s.handleConversationReopen},
 		{"POST", "/channel/conversations/{name}/delete", "adapterAuth", s.handleConversationDelete},
 		{"POST", "/channel/conversations/{name}/reset-context", "adapterAuth", s.handleContextReset},
-		{"GET", "/channel/channels", "adapterAuth", s.handleChannelList},
-		{"GET", "/channel/vocabulary", "adapterAuth", s.handleVocabulary},
-		{"GET", "/channel/state/{channel}/{key}", "adapterAuth", s.handleStateGet},
-		{"PUT", "/channel/state/{channel}/{key}", "adapterAuth", s.handleStatePut},
-		{"POST", "/channel/channels/{name}/status", "adapterAuth", s.handleChannelStatus},
+		{"GET", "/channel/channels", "adapterAuth", httptransport.Query(s.Queries, s.decodeChannelList, s.encodeChannelList)},
+		{"GET", "/channel/vocabulary", "adapterAuth", httptransport.Query(s.Queries, s.decodeVocabulary, s.encodeVocabulary)},
+		{"GET", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Query(s.Queries, s.decodeStateGet, s.encodeStateGet)},
+		{"PUT", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Sync(s.Commands, s.decodeStatePut, s.encodeStatePut)},
+		{"POST", "/channel/channels/{name}/status", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelStatus, s.encodeChannelStatus)},
 		{"POST", "/channel/read", "adapterAuth", s.handleChannelRead}, // RETIRED, see above
 		// /command/*: conversation-commands' own surface, the fourth credential
 		// (commandAuth). Reach is the credential alone — see command.go.
@@ -63,21 +65,21 @@ func (s *Server) routes() []route {
 		{"POST", "/command/conversations/{name}/reopen", "commandAuth", s.handleCommandReopen},
 		{"POST", "/command/conversations/{name}/delete", "commandAuth", s.handleCommandDelete},
 		{"POST", "/command/conversations/{name}/reset-context", "commandAuth", s.handleCommandResetContext},
-		{"POST", "/command/conversations/read", "commandAuth", s.handleCommandRead},
+		{"POST", "/command/conversations/read", "commandAuth", httptransport.Sync(s.Commands, s.decodeCommandRead, s.encodeCommandRead)},
 		{"POST", "/signal/inbound", "signalAuth", s.handleSignalInbound},
-		{"GET", "/signal/sources", "signalAuth", s.handleSignalSources},
-		{"GET", "/signal/state/{source}/{key}", "signalAuth", s.handleSignalStateGet},
-		{"PUT", "/signal/state/{source}/{key}", "signalAuth", s.handleSignalStatePut},
-		{"POST", "/signal/sources/{name}/status", "signalAuth", s.handleSignalStatus},
+		{"GET", "/signal/sources", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalSources, s.encodeSignalSources)},
+		{"GET", "/signal/state/{source}/{key}", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalStateGet, s.encodeSignalStateGet)},
+		{"PUT", "/signal/state/{source}/{key}", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatePut, s.encodeSignalStatePut)},
+		{"POST", "/signal/sources/{name}/status", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatus, s.encodeSignalStatus)},
 		// GET /signal/threads (design D-d/D-i, channel-output-only): a signal
 		// adapter that carries replies learns a thread's ids without reading any
 		// conversation record — signalAuth already refuses a derived channel-
 		// adapter token, which never validates against the SignalAdapter list.
-		{"GET", "/signal/threads", "signalAuth", s.handleSignalThreads},
-		{"GET", "/state/conversations", "stateAuth", s.handleStateConversationsList},
+		{"GET", "/signal/threads", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalThreads, s.encodeSignalThreads)},
+		{"GET", "/state/conversations", "stateAuth", httptransport.Query(s.Queries, s.decodeConversationsList, s.encodeConversationsList)},
 		{"GET", "/state/conversations/stream", "stateAuth", s.handleStateConversationsStream},
-		{"GET", "/state/conversations/{name}", "stateAuth", s.handleStateConversationGet},
-		{"GET", "/state/signals", "stateAuth", s.handleStateSignalsList},
+		{"GET", "/state/conversations/{name}", "stateAuth", httptransport.Query(s.Queries, s.decodeStateConversationGet, s.encodeStateConversationGet)},
+		{"GET", "/state/signals", "stateAuth", httptransport.Query(s.Queries, s.decodeSignalsList, s.encodeSignalsList)},
 		{"GET", "/state/signals/stream", "stateAuth", s.handleStateSignalsStream},
 		// ?ref=, not a path segment: net/http's ServeMux cleans a request path
 		// before matching it against any pattern — including {ref...} — and
@@ -86,24 +88,24 @@ func (s *Server) routes() []route {
 		// path-cleaned.
 		{"GET", "/state/icons", "stateAuth", s.handleStateIconGet},
 		// async-command-bus task 5.8: read-only, same /state/* token scheme.
-		{"GET", "/state/tasks", "stateAuth", s.handleStateTasksList},
+		{"GET", "/state/tasks", "stateAuth", httptransport.Query(s.Queries, s.decodeTasksList, s.encodeTasksList)},
 		{"GET", "/state/tasks/stream", "stateAuth", s.handleStateTasksStream},
-		{"GET", "/state/tasks/{id}", "stateAuth", s.handleStateTaskGet},
-		{"GET", "/state/dead-letters", "stateAuth", s.handleStateDeadLetters},
-		{"GET", "/activity", "anyAdapterAuth", s.handleActivity},
+		{"GET", "/state/tasks/{id}", "stateAuth", httptransport.Query(s.Queries, s.decodeTaskGet, s.encodeTaskGet)},
+		{"GET", "/state/dead-letters", "stateAuth", httptransport.Query(s.Queries, s.decodeDeadLetters, s.encodeDeadLetters)},
+		{"GET", "/activity", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity)},
 		{"GET", "/activity/stream", "anyAdapterAuth", s.handleActivityStream},
-		{"POST", "/activity", "anyAdapterAuth", s.handleActivityReport},
-		{"GET", "/status", "anyAdapterAuth", s.handleStatus},
-		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", s.handlePipelineResolved},
+		{"POST", "/activity", "anyAdapterAuth", httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)},
+		{"GET", "/status", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)},
+		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodePipelineResolved, s.encodePipelineResolved)},
 		// /coordinate/*: the coordinator token is checked inside each handler
 		// (per-conversation derived, see coordinate.go), no wrapper here.
 		{"POST", "/coordinate/invoke", "coordinatorToken", s.handleCoordinateInvoke},
 		{"POST", "/coordinate/close", "coordinatorToken", s.handleCoordinateClose},
 		{"POST", "/coordinate/escalate", "coordinatorToken", s.handleCoordinateEscalate},
-		{"POST", "/coordinate/read", "coordinatorToken", s.handleCoordinateRead},
-		{"POST", "/coordinate/agents", "coordinatorToken", s.handleCoordinateAgents},
-		{"POST", "/coordinate/tree", "coordinatorToken", s.handleCoordinateTree},
-		{"POST", "/coordinate/open-roots", "coordinatorToken", s.handleCoordinateOpenRoots},
+		{"POST", "/coordinate/read", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateRead)},
+		{"POST", "/coordinate/agents", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateAgents)},
+		{"POST", "/coordinate/tree", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateTree)},
+		{"POST", "/coordinate/open-roots", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateOpenRoots)},
 	}
 }
 

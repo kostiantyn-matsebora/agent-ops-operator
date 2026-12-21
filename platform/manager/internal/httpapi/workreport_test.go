@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"strings"
@@ -41,7 +42,8 @@ func postWorkDone(t *testing.T, s *Server, body map[string]any) *httptest.Respon
 	t.Helper()
 	raw, _ := json.Marshal(body)
 	rec := httptest.NewRecorder()
-	s.handleWorkDone(rec, httptest.NewRequest("POST", "/work/done", strings.NewReader(string(raw))))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone)(rec, httptest.NewRequest("POST", "/work/done", strings.NewReader(string(raw))))
 	return rec
 }
 

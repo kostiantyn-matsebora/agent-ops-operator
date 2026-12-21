@@ -6,7 +6,6 @@ import (
 	"time"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 )
 
 // CommandReadCommand marks a batch of conversation threads read
@@ -40,19 +39,16 @@ func (s *Server) registerReadCommands() {
 	})
 }
 
-func (s *Server) commandReadBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (CommandReadCommand, error) {
-			in, err := parseCommandReadBody(r)
-			if err != nil {
-				return CommandReadCommand{}, err
-			}
-			return CommandReadCommand{Actor: in.Actor, Reads: in.Reads}, nil
-		},
-		func(w http.ResponseWriter, res CommandReadResult) {
-			writeJSON(w, 200, map[string]any{
-				"results": res.Results, "marked": res.Marked, "skipped": res.Skipped, "failed": res.Failed,
-			})
-		})
+func (s *Server) decodeCommandRead(r *http.Request) (CommandReadCommand, error) {
+	in, err := parseCommandReadBody(r)
+	if err != nil {
+		return CommandReadCommand{}, err
+	}
+	return CommandReadCommand{Actor: in.Actor, Reads: in.Reads}, nil
+}
+
+func (s *Server) encodeCommandRead(w http.ResponseWriter, res CommandReadResult) {
+	writeJSON(w, 200, map[string]any{
+		"results": res.Results, "marked": res.Marked, "skipped": res.Skipped, "failed": res.Failed,
+	})
 }

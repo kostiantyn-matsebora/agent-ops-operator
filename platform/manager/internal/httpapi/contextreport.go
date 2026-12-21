@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -60,10 +59,6 @@ var contextCodes = map[string]string{
 	activity.CodeContextInterval:     activity.CodeContextInterval,
 	activity.CodeContextShutdown:     activity.CodeContextShutdown,
 	activity.CodeContextStart:        activity.CodeContextStart,
-}
-
-func (s *Server) handleContextReport(w http.ResponseWriter, r *http.Request) {
-	s.contextReportBinding()(w, r)
 }
 
 func contextDetail(rep contextReport) string {

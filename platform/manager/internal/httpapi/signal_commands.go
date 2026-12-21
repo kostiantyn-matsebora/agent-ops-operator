@@ -15,7 +15,6 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -81,44 +80,42 @@ func (s *Server) decodeSignalSource(r *http.Request, name string) (string, error
 	return src.Name, nil
 }
 
-func (s *Server) signalStatePutBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (SignalStatePutCommand, error) {
-			name, err := s.decodeSignalSource(r, r.PathValue("source"))
-			if err != nil {
-				return SignalStatePutCommand{}, err
-			}
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1 << 10))
-			var in struct {
-				Value string `json:"value"`
-			}
-			if err := json.Unmarshal(body, &in); err != nil {
-				return SignalStatePutCommand{}, errors.New("invalid JSON")
-			}
-			return SignalStatePutCommand{Source: name, Key: r.PathValue("key"), Value: in.Value}, nil
-		},
-		func(w http.ResponseWriter, ok bool) { writeJSON(w, 200, map[string]bool{"ok": ok}) })
+func (s *Server) decodeSignalStatePut(r *http.Request) (SignalStatePutCommand, error) {
+	name, err := s.decodeSignalSource(r, r.PathValue("source"))
+	if err != nil {
+		return SignalStatePutCommand{}, err
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
+	var in struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return SignalStatePutCommand{}, errors.New("invalid JSON")
+	}
+	return SignalStatePutCommand{Source: name, Key: r.PathValue("key"), Value: in.Value}, nil
 }
 
-func (s *Server) signalStatusBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (SignalStatusCommand, error) {
-			name, err := s.decodeSignalSource(r, r.PathValue("name"))
-			if err != nil {
-				return SignalStatusCommand{}, err
-			}
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1 << 20))
-			var in struct {
-				Ready   bool   `json:"ready"`
-				Reason  string `json:"reason,omitempty"`
-				Message string `json:"message,omitempty"`
-			}
-			if err := json.Unmarshal(body, &in); err != nil {
-				return SignalStatusCommand{}, errors.New(errInvalidJSON)
-			}
-			return SignalStatusCommand{Source: name, Ready: in.Ready, Reason: in.Reason, Message: in.Message}, nil
-		},
-		func(w http.ResponseWriter, ok bool) { writeJSON(w, 200, map[string]bool{"ok": ok}) })
+func (s *Server) encodeSignalStatePut(w http.ResponseWriter, ok bool) {
+	writeJSON(w, 200, map[string]bool{"ok": ok})
+}
+
+func (s *Server) decodeSignalStatus(r *http.Request) (SignalStatusCommand, error) {
+	name, err := s.decodeSignalSource(r, r.PathValue("name"))
+	if err != nil {
+		return SignalStatusCommand{}, err
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	var in struct {
+		Ready   bool   `json:"ready"`
+		Reason  string `json:"reason,omitempty"`
+		Message string `json:"message,omitempty"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return SignalStatusCommand{}, errors.New(errInvalidJSON)
+	}
+	return SignalStatusCommand{Source: name, Ready: in.Ready, Reason: in.Reason, Message: in.Message}, nil
+}
+
+func (s *Server) encodeSignalStatus(w http.ResponseWriter, ok bool) {
+	writeJSON(w, 200, map[string]bool{"ok": ok})
 }

@@ -17,7 +17,7 @@ const madeUpAdapter = "zz-never-heard-of-it"
 func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	ctx := context.Background()
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport(), ReceiptAdapters: []string{"console"}}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport(), ReceiptAdapters: []string{"console"}}
 	ch := testChannel("zz-chan", madeUpAdapter)
 	tid := "t"
 	var ids []string
@@ -32,7 +32,7 @@ func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	if got := fmt.Sprint(readIDs(q, madeUpAdapter)); got != fmt.Sprint(ids) {
 		t.Fatalf("read = %s, want %v", got, ids)
 	}
-	reborn := &OpQueue{Registry: NewRegistry(), Bus: q.Bus, ChannelsFor: func(context.Context, string) []string { return []string{"zz-chan"} }}
+	reborn := &OpQueue{Registry: NewRegistry(), Transport: q.Transport, ChannelsFor: func(context.Context, string) []string { return []string{"zz-chan"} }}
 	if got := fmt.Sprint(readIDs(reborn, madeUpAdapter)); got != fmt.Sprint(ids) {
 		t.Fatalf("a new reader after a dead one reads %s, want %v", got, ids)
 	}
@@ -58,7 +58,7 @@ func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 		t.Fatal("done must settle")
 	}
 	backing.Advance(11 * time.Minute)
-	dead, err := q.Bus.DeadLetters(ctx, "out.zz-chan")
+	dead, err := q.Transport.DeadLetters(ctx, "out.zz-chan")
 	if err != nil || len(dead) != 2 {
 		t.Fatalf("the two unreported messages are failed by the backstop: %v %v", dead, err)
 	}
@@ -86,7 +86,7 @@ func TestTheReceiptExceptionIsPurelyConfigured(t *testing.T) {
 		{madeUpAdapter, []string{madeUpAdapter}, true},
 		{madeUpAdapter, []string{"console"}, false},
 	} {
-		q := &OpQueue{Registry: NewRegistry(), Bus: testBus(), ReceiptAdapters: tc.receipt}
+		q := &OpQueue{Registry: NewRegistry(), Transport: testBus(), ReceiptAdapters: tc.receipt}
 		tid := "t"
 		conv := crRec(testConv("c1"))
 		q.EnqueueInputDelivery(ctx, testChannel("ch", tc.adapter), conv, "in", &tid, Notice("x"))

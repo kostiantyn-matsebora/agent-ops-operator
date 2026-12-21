@@ -33,7 +33,7 @@ func TestAStalledCommandBusDoesNotStopAConversationFromStarting(t *testing.T) {
 	mkChanConv(t, "stall-one", "prof-stall", "chan-stall")
 
 	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs,
-		Registry: chat.NewRegistry(), Bus: stalledBus{memory.Open()}}
+		Registry: chat.NewRegistry(), Transport: stalledBus{memory.Open()}}
 	rc := reconcilerWithCap(ops, 100) // the suite leaves older waiting conversations ahead in FIFO order
 	rc.ReconcileTimeout = 5 * time.Second
 	rc.ChatBudget = 500 * time.Millisecond

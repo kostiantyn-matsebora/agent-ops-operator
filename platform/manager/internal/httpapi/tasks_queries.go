@@ -7,7 +7,6 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
@@ -37,7 +36,7 @@ type tasksListResponse struct {
 }
 
 func (s *Server) busConfigured() error {
-	if s.Bus == nil {
+	if s.Transport == nil {
 		return &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "command bus not configured"}
 	}
 	return nil
@@ -50,7 +49,7 @@ func (s *Server) registerTaskQueries() {
 		}
 		out := tasksListResponse{}
 		for _, decl := range command.DefaultInventory() {
-			st, err := s.Bus.Stats(context.Background(), decl.Queue, decl.Kind)
+			st, err := s.Transport.Stats(context.Background(), decl.Queue, decl.Kind)
 			if err != nil {
 				return tasksListResponse{}, err
 			}
@@ -69,7 +68,7 @@ func (s *Server) registerTaskQueries() {
 		if err := s.busConfigured(); err != nil {
 			return taskWire{}, err
 		}
-		task, err := s.Bus.GetTask(context.Background(), q.ID)
+		task, err := s.Transport.GetTask(context.Background(), q.ID)
 		if err != nil {
 			if errors.Is(err, command.ErrNotFound) {
 				return taskWire{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
@@ -82,7 +81,7 @@ func (s *Server) registerTaskQueries() {
 		if err := s.busConfigured(); err != nil {
 			return nil, err
 		}
-		tasks, err := s.Bus.DeadLetters(context.Background(), command.Queue(q.Queue))
+		tasks, err := s.Transport.DeadLetters(context.Background(), command.Queue(q.Queue))
 		if err != nil {
 			return nil, err
 		}
@@ -94,46 +93,37 @@ func (s *Server) registerTaskQueries() {
 	})
 }
 
-func (s *Server) tasksListBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (TasksListQuery, error) {
-			if err := noParams(r); err != nil {
-				return TasksListQuery{}, err
-			}
-			return TasksListQuery{}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[tasksListResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) decodeTasksList(r *http.Request) (TasksListQuery, error) {
+	if err := noParams(r); err != nil {
+		return TasksListQuery{}, err
+	}
+	return TasksListQuery{}, nil
 }
 
-func (s *Server) taskGetBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (TaskGetQuery, error) {
-			if err := noParams(r); err != nil {
-				return TaskGetQuery{}, err
-			}
-			return TaskGetQuery{ID: r.PathValue("id")}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[taskWire]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) encodeTasksList(w http.ResponseWriter, resp cqrs.QueryResponse[tasksListResponse]) {
+	writeJSON(w, 200, resp.Data)
 }
 
-func (s *Server) deadLettersBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (DeadLettersQuery, error) {
-			for k := range r.URL.Query() {
-				if k != "queue" {
-					return DeadLettersQuery{}, errUnknownQuery(k)
-				}
-			}
-			return DeadLettersQuery{Queue: r.URL.Query().Get("queue")}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[[]taskWire]) {
-			writeJSON(w, 200, map[string]any{"items": resp.Data})
-		})
+func (s *Server) decodeTaskGet(r *http.Request) (TaskGetQuery, error) {
+	if err := noParams(r); err != nil {
+		return TaskGetQuery{}, err
+	}
+	return TaskGetQuery{ID: r.PathValue("id")}, nil
+}
+
+func (s *Server) encodeTaskGet(w http.ResponseWriter, resp cqrs.QueryResponse[taskWire]) {
+	writeJSON(w, 200, resp.Data)
+}
+
+func (s *Server) decodeDeadLetters(r *http.Request) (DeadLettersQuery, error) {
+	for k := range r.URL.Query() {
+		if k != "queue" {
+			return DeadLettersQuery{}, errUnknownQuery(k)
+		}
+	}
+	return DeadLettersQuery{Queue: r.URL.Query().Get("queue")}, nil
+}
+
+func (s *Server) encodeDeadLetters(w http.ResponseWriter, resp cqrs.QueryResponse[[]taskWire]) {
+	writeJSON(w, 200, map[string]any{"items": resp.Data})
 }

@@ -19,7 +19,7 @@
 // chat.Router.HandleAddressedReply — which runs already INSIDE the
 // "in.signal" consumer's addressed-reply branch (handleReplySignal,
 // replysignal.go) that has no command.Transport of its own to reach
-// (chat.Router holds no Bus field, and giving it one would be the one
+// (chat.Router holds no Transport field, and giving it one would be the one
 // place this package's own dependency direction — httpapi/controller
 // depend into chat, never the reverse — would have to bend). Decomposing
 // it further would mean either chat importing commandbus directly, or

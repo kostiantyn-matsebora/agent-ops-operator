@@ -64,7 +64,7 @@ func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Bus: memory.Open()}
+	ops := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: memory.Open()}
 	e := &sigEnv{t: t, c: c, acts: acts, ops: ops, now: time.Now()}
 	e.r = &SignalReconciler{
 		Client: c, Reader: c, Namespace: sigNS, Activity: acts, Ops: ops, Cooldowns: ingest.NewCooldownBook(),

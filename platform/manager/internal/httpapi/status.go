@@ -24,7 +24,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -102,10 +101,6 @@ type cooldownStat struct {
 	// this is what tells them apart.
 	Suppressed int     `json:"suppressed"`
 	WindowSecs float64 `json:"windowSeconds"`
-}
-
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	s.statusBinding()(w, r)
 }
 
 // leaderIdentity reads the leader-election lease holder. Best effort: the
@@ -357,10 +352,6 @@ type resolvedResponse struct {
 	Unresolved []string `json:"unresolved,omitempty"`
 }
 
-func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) {
-	s.pipelineResolvedBinding()(w, r)
-}
-
 // processPipelineResolved resolves a pipeline's capability, profile, runtime,
 // toolsets and MCP servers into the console's resolved view.
 func (s *Server) processPipelineResolved(ctx context.Context, name string) (resolvedResponse, error) {
@@ -432,4 +423,3 @@ func (s *Server) processPipelineResolved(ctx context.Context, name string) (reso
 	}
 	return out, nil
 }
-

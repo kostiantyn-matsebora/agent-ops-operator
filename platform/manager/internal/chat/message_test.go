@@ -50,7 +50,7 @@ func TestManagerComposesNoTransportMarkup(t *testing.T) {
 // reading a `text` field would find nothing.
 func TestOpsCarryStructuredPayloads(t *testing.T) {
 	ctx := context.Background()
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 
 	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
@@ -74,7 +74,7 @@ func TestOpsCarryStructuredPayloads(t *testing.T) {
 // twice is owed two answers.
 func TestInputCardDedupsButOrdinarySendsDoNot(t *testing.T) {
 	ctx := context.Background()
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 	thread := "t-1"
 	card := SignalMessage("", "vm-alerts", "DiskFull", "", nil, "boom", agentopsv1alpha1.OriginSignal)

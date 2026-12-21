@@ -16,9 +16,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -51,13 +51,13 @@ func enqueueStreamOps(t *testing.T, q *chat.OpQueue, prefix string, n int) []str
 // what a reconnect landing on another manager replica meets.
 func secondReplica(s *Server, bus command.Transport) *Server {
 	q := &chat.OpQueue{
-		Registry: chat.NewRegistry(), Bus: bus, ReceiptAdapters: []string{streamAdapter},
+		Registry: chat.NewRegistry(), Transport: bus, ReceiptAdapters: []string{streamAdapter},
 		ChannelsFor:   func(context.Context, string) []string { return []string{"console-ui"} },
 		Conversations: s.Conversations, Runs: s.Runs,
 	}
 	return &Server{
 		Reader: s.Reader, Client: s.Client, Conversations: s.Conversations, Runs: s.Runs, Blobs: s.Blobs,
-		Namespaces: s.Namespaces, AdapterToken: s.AdapterToken, Ops: q, Router: s.Router, Bus: bus,
+		Namespaces: s.Namespaces, AdapterToken: s.AdapterToken, Ops: q, Router: s.Router, Transport: bus,
 	}
 }
 

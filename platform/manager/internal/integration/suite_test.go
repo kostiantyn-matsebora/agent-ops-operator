@@ -137,7 +137,7 @@ func TestMain(m *testing.M) {
 // testOps builds the channel plumbing against the envtest client; the queue's
 // registry is empty, so every channel type behaves as adapter-served.
 func testOps() *chat.OpQueue {
-	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
 }
 
 func reconciler() *controller.ConversationReconciler {
@@ -198,11 +198,11 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 	acts := activity.New(512)
 	rt := runtimepod.Config{ContextPVC: "test-context"}
 	// async-command-bus task 6: built BEFORE ops (and handed to it below) so
-	// OpQueue shares the exact same Bus the Server's own "conv" queue side
-	// carries — see the Bus field's own comment further down for why a
+	// OpQueue shares the exact same Transport the Server's own "conv" queue side
+	// carries — see the Transport field's own comment further down for why a
 	// fresh one per Server is the right model.
 	bus := memory.Open()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Bus: bus}
+	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
 	srv := &httpapi.Server{
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
@@ -234,13 +234,13 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// never nats, these are fast in-process envtest tests. Every accept
 		// handler in internal/httpapi (reopen, delete, reset-context,
 		// channel-inbound, coordinate/close, coordinate/escalate) calls
-		// s.Bus.Submit unconditionally, so this must never be nil here, exactly
+		// s.Transport.Submit unconditionally, so this must never be nil here, exactly
 		// as it is never nil in a real install. Fresh per Server, matching the
 		// Cooldowns/Ops pattern above: a test standing in for "a restart"
 		// builds a second apiServer() and gets a second, empty bus, which is
 		// the right model for memory's own "tests and local development only"
 		// backend.
-		Bus: bus,
+		Transport: bus,
 	}
 	lastServer = srv
 	return srv, acts
@@ -273,7 +273,7 @@ var pendingSignalRouteBefore map[string]bool
 // stands in for that pool, running every task currently pending or scheduled
 // on httpapi.ConvQueue (and anything draining them enqueues in turn, e.g. a
 // close cascade's own member tasks) to completion, against lastServer — the
-// same API server whose Bus the test just posted to.
+// same API server whose Transport the test just posted to.
 //
 // Built on the REAL consumer.Pool (internal/commandbus/consumer), not a
 // hand-rolled claim/handle/settle loop: Pool.settleOrFail's own mapping from
@@ -294,11 +294,11 @@ var pendingSignalRouteBefore map[string]bool
 func drainConvTasks(t *testing.T) {
 	t.Helper()
 	srv := lastServer
-	if srv == nil || srv.Bus == nil {
+	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Bus, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
+		Transport: srv.Transport, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -312,7 +312,7 @@ func drainConvTasks(t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(context.Background(), httpapi.ConvQueue, command.KindDefault)
+		stats, err := srv.Transport.Stats(context.Background(), httpapi.ConvQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -354,11 +354,11 @@ func drainIngestTasks(t *testing.T) {
 func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	t.Helper()
 	srv := lastServer
-	if srv == nil || srv.Bus == nil {
+	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Bus, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
+		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -372,7 +372,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
+		stats, err := srv.Transport.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done

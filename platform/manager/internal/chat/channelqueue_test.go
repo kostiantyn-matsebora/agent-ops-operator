@@ -30,7 +30,7 @@ func claimStuckFirst(t *testing.T, q *OpQueue, ctx context.Context) *Op {
 // adapter serves.
 func TestEachChannelHasItsOwnQueue(t *testing.T) {
 	bus := testBus()
-	q := &OpQueue{Registry: NewRegistry(), Bus: bus}
+	q := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	ctx := context.Background()
 	q.EnqueueMessage(ctx, testChannel("home-telegram", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
 	q.EnqueueMessage(ctx, testChannel("work-telegram", "telegram"), nil, nil, Notice("general"))
@@ -52,7 +52,7 @@ func TestEachChannelHasItsOwnQueue(t *testing.T) {
 // Two Channels of one adapter type: one never acknowledges, the other still
 // gets its entries, in order, and the adapter's one poll drains both.
 func TestAChannelThatNeverAcknowledgesDelaysNoOtherChannelOfTheAdapter(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	stuck, live := testChannel("stuck", "telegram"), testChannel("live", "telegram")
 	conv := crRec(testConv("conv-1"))
@@ -90,7 +90,7 @@ func TestAChannelThatNeverAcknowledgesDelaysNoOtherChannelOfTheAdapter(t *testin
 // The adapter's poll is fair across its channels: a deep backlog on one never
 // starves the next.
 func TestClaimRotatesAcrossAnAdaptersChannels(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	tid := "t"
 	for i, conv := range []string{"conv-a", "conv-b", "conv-c", "conv-d"} {
@@ -113,7 +113,7 @@ func TestClaimRotatesAcrossAnAdaptersChannels(t *testing.T) {
 
 // /api/queues stays per ADAPTER: the channels' queues aggregate.
 func TestStatsAggregateAnAdaptersChannelQueues(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	q.EnqueueMessage(ctx, testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, Notice("a"))
 	q.EnqueueMessage(ctx, testChannel("two", "telegram"), crRec(testConv("conv-2")), nil, Notice("b"))
@@ -133,8 +133,8 @@ func TestStatsAggregateAnAdaptersChannelQueues(t *testing.T) {
 // reaching it is served.
 func TestAReplicaLearnsAChannelFromTheFeed(t *testing.T) {
 	bus := testBus()
-	producer := &OpQueue{Registry: NewRegistry(), Bus: bus}
-	replica := &OpQueue{Registry: NewRegistry(), Bus: bus}
+	producer := &OpQueue{Registry: NewRegistry(), Transport: bus}
+	replica := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
@@ -162,10 +162,10 @@ func TestAReplicaLearnsAChannelFromTheFeed(t *testing.T) {
 // ChannelsFor lets a freshly restarted replica claim before any feed event.
 func TestClaimUsesTheChannelResolver(t *testing.T) {
 	bus := testBus()
-	producer := &OpQueue{Registry: NewRegistry(), Bus: bus}
+	producer := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	producer.EnqueueMessage(context.Background(), testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
 
-	fresh := &OpQueue{Registry: NewRegistry(), Bus: bus,
+	fresh := &OpQueue{Registry: NewRegistry(), Transport: bus,
 		ChannelsFor: func(_ context.Context, adapter string) []string {
 			if adapter == "telegram" {
 				return []string{"one"}

@@ -24,7 +24,7 @@ func fanOutFixture(t *testing.T, channels ...string) (Env, *OpQueue, *state.Conv
 	}
 	c := b.Build()
 	env := Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}
-	return env, &OpQueue{Registry: NewRegistry(), Bus: testBus()}, rec
+	return env, &OpQueue{Registry: NewRegistry(), Transport: testBus()}, rec
 }
 
 func input(id string, at time.Time, origin *state.InputOrigin) state.InputItem {

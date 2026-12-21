@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,9 +14,10 @@ import (
 // handler reads anything before the body parse.
 func TestMalformedBodyIsRefusedWithoutReadingAnything(t *testing.T) {
 	s := &Server{}
+	s.ensureCommands()
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"handleWorkDone":      s.handleWorkDone,
+		"handleWorkDone":      httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone),
 		"handleChannelOpDone": s.handleChannelOpDone,
 	} {
 		t.Run(name, func(t *testing.T) {

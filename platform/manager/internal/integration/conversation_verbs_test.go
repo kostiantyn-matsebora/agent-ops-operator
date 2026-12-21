@@ -160,7 +160,7 @@ func TestReopenFailsNamingAMissingProfile(t *testing.T) {
 	}
 	drainConvTasks(t)
 
-	task, err := srv.Bus.GetTask(context.Background(), taskIDs[0])
+	task, err := srv.Transport.GetTask(context.Background(), taskIDs[0])
 	if err != nil {
 		t.Fatalf("get reopen task: %v", err)
 	}

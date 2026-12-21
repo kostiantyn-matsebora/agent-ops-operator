@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -114,51 +113,39 @@ func errUnknownQuery(k string) error {
 	return fmt.Errorf("unknown query parameter %q", k)
 }
 
-func (s *Server) conversationsListBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (ConversationsListQuery, error) {
-			if err := noParams(r); err != nil {
-				return ConversationsListQuery{}, err
-			}
-			return ConversationsListQuery{}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[conversationsListResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) decodeConversationsList(r *http.Request) (ConversationsListQuery, error) {
+	if err := noParams(r); err != nil {
+		return ConversationsListQuery{}, err
+	}
+	return ConversationsListQuery{}, nil
 }
 
-func (s *Server) signalsListBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (SignalsListQuery, error) {
-			if err := noParams(r); err != nil {
-				return SignalsListQuery{}, err
-			}
-			return SignalsListQuery{}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[signalsListResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) encodeConversationsList(w http.ResponseWriter, resp cqrs.QueryResponse[conversationsListResponse]) {
+	writeJSON(w, 200, resp.Data)
 }
 
-func (s *Server) activityBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (ActivityQuery, error) {
-			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-			return ActivityQuery{Since: r.URL.Query().Get("since"), Limit: limit}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[activityResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) decodeSignalsList(r *http.Request) (SignalsListQuery, error) {
+	if err := noParams(r); err != nil {
+		return SignalsListQuery{}, err
+	}
+	return SignalsListQuery{}, nil
 }
 
-func (s *Server) statusBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (StatusQuery, error) { return StatusQuery{}, nil },
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[statusResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) encodeSignalsList(w http.ResponseWriter, resp cqrs.QueryResponse[signalsListResponse]) {
+	writeJSON(w, 200, resp.Data)
+}
+
+func (s *Server) decodeActivity(r *http.Request) (ActivityQuery, error) {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	return ActivityQuery{Since: r.URL.Query().Get("since"), Limit: limit}, nil
+}
+
+func (s *Server) encodeActivity(w http.ResponseWriter, resp cqrs.QueryResponse[activityResponse]) {
+	writeJSON(w, 200, resp.Data)
+}
+
+func (s *Server) decodeStatus(r *http.Request) (StatusQuery, error) { return StatusQuery{}, nil }
+
+func (s *Server) encodeStatus(w http.ResponseWriter, resp cqrs.QueryResponse[statusResponse]) {
+	writeJSON(w, 200, resp.Data)
 }

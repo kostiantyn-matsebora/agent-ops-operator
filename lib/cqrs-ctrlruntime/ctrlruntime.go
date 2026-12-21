@@ -2,7 +2,7 @@
 // manager. Opening the transport from the standard environment and registering
 // its readiness and sweep is the same glue in every operator that uses the
 // transport, so it lives here — an application supplies only its own replica
-// count and any test-narrowing options.
+// count and any test-narrowing options, through fluent configuration.
 package ctrlruntime
 
 import (
@@ -16,12 +16,37 @@ import (
 	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 )
 
-// OpenAndRegister opens the command transport from the standard environment
-// (the library owns the backend choice, connection config, inventory and open
-// mechanics) and registers its lifecycle into mgr. replicas is the
-// application's replica count; opts narrow the NATS Open.
-func OpenAndRegister(mgr ctrl.Manager, namespace string, replicas int, opts ...commandnats.Option) (command.Transport, error) {
-	setup, err := commandnats.OpenFromEnv(namespace, replicas, opts...)
+// Open begins fluent configuration opening the command transport from the
+// standard environment and registering its lifecycle into mgr. Usage:
+//
+//	ctrlruntime.Open(mgr).Scope(ns).Replicas(n).Apply()
+//
+// The backend choice, connection config, inventory and open mechanics are the
+// library's; Apply reads them from the environment.
+func Open(mgr ctrl.Manager) *OpenBuilder { return &OpenBuilder{mgr: mgr} }
+
+// OpenBuilder is the fluent open configuration.
+type OpenBuilder struct {
+	mgr      ctrl.Manager
+	scope    string
+	replicas int
+	opts     []commandnats.Option
+}
+
+// Scope sets the namespace the buckets are scoped to.
+func (b *OpenBuilder) Scope(s string) *OpenBuilder { b.scope = s; return b }
+
+// Replicas sets the application's replica count (the memory backend is refused
+// above one).
+func (b *OpenBuilder) Replicas(n int) *OpenBuilder { b.replicas = n; return b }
+
+// WithOptions narrows the NATS Open (a test uses WithReplicas(1) against a
+// single-node server).
+func (b *OpenBuilder) WithOptions(opts ...commandnats.Option) *OpenBuilder { b.opts = opts; return b }
+
+// Apply opens the transport from the environment and registers its lifecycle.
+func (b *OpenBuilder) Apply() (command.Transport, error) {
+	setup, err := commandnats.OpenFromEnv(b.scope, b.replicas, b.opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -31,11 +56,11 @@ func OpenAndRegister(mgr ctrl.Manager, namespace string, replicas int, opts ...c
 	if t, ok := setup.Transport.(*commandnats.Transport); ok && len(t.Retired) > 0 {
 		ctrl.Log.WithName("command-transport").Info("deleted the streams of the earlier log-based bus", "streams", t.Retired)
 	}
-	if err := mgr.AddReadyzCheck("command-transport", func(req *http.Request) error { return setup.Conn.Reachable(req.Context()) }); err != nil {
+	if err := b.mgr.AddReadyzCheck("command-transport", func(req *http.Request) error { return setup.Conn.Reachable(req.Context()) }); err != nil {
 		return nil, fmt.Errorf("registering the command transport's readiness check: %w", err)
 	}
 	if sweep := setup.Sweep(); sweep != nil {
-		if err := mgr.Add(nonLeaderRunnable(func(ctx context.Context) error { sweep(ctx); return nil })); err != nil {
+		if err := b.mgr.Add(nonLeaderRunnable(func(ctx context.Context) error { sweep(ctx); return nil })); err != nil {
 			return nil, fmt.Errorf("registering the command transport's sweep: %w", err)
 		}
 	}

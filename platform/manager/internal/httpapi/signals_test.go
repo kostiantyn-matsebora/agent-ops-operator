@@ -13,10 +13,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
 // sigTestNamespace is the namespace every fixture in this file shares.
@@ -33,16 +33,16 @@ func sigServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 		WithObjects(objs...).Build()
 	acts := activity.New(64)
 	store, runs, blobs := testConversations(t, c, sigTestNamespace), testRuns(t, c, sigTestNamespace), testBlobs(c, sigTestNamespace)
-	// One shared Bus, exactly as cmd/manager wires a single command.Transport
+	// One shared Transport, exactly as cmd/manager wires a single command.Transport
 	// into both the OpQueue and the Server's own accept step (busutil_test.go's
 	// busServer, the "conv" queue's own fixture, follows the same rule) — the
 	// in.signal queue handleSignalInbound now enqueues onto (async-signal-ingest)
-	// needs the SAME value on s.Bus or acceptCommands has nothing to submit to.
+	// needs the SAME value on s.Transport or acceptCommands has nothing to submit to.
 	bus := memory.Open()
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Activity: acts, Bus: bus}
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Ops: q, Activity: acts}
 	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Signals: testSignals(t, c, sigTestNamespace), Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
-		Ops: q, Router: router, Activity: acts, Bus: bus}, c
+		Ops: q, Router: router, Activity: acts, Transport: bus}, c
 }
 
 // sigTestSource is a minimal SignalSource fixture.

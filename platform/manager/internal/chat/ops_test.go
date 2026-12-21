@@ -242,7 +242,7 @@ func TestMarkUndeliveredReturnsANonConflictPatchError(t *testing.T) {
 				return boom
 			},
 		}).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry(), Transport: testBus()}
 
 	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	if err := q.markUndelivered(context.Background(), op); err == nil || !errors.Is(err, boom) {
@@ -282,7 +282,7 @@ func TestMarkUndeliveredGivesUpAfterRepeatedConflicts(t *testing.T) {
 }
 
 func TestEnsureTopicDedupsByConversation(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{})
@@ -315,7 +315,7 @@ func TestEnsureTopicDedupsByConversation(t *testing.T) {
 // test's own direct `q.recent[...] = true`) and showing the second
 // conversation's own, structurally distinct id is unaffected either way.
 func TestEnsureTopicDoesNotDedupAcrossDifferentConversationsSharingAName(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -348,7 +348,7 @@ func TestEnsureTopicDoesNotDedupAcrossDifferentConversationsSharingAName(t *test
 // queue's single FIFO list with no such rule. Completing between claims is
 // what proves FIFO order now, not a pair of claims held open at once.
 func TestClaimIsFIFOAndTypeScoped(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	slack := testChannel("s", "slack")
 	teams := testChannel("m", "teams")
@@ -386,7 +386,7 @@ func TestClaimIsFIFOAndTypeScoped(t *testing.T) {
 // lease-lapse scan the old in-memory queue hand-rolled into the bus
 // itself, which is what makes a short, bounded Claim correct now).
 func TestClaimIsNonBlockingOnAnEmptyQueue(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	start := time.Now()
 	if op := q.Claim("slack"); op != nil {
 		t.Fatalf("empty queue claimed something: %+v", op)
@@ -401,7 +401,7 @@ func TestClaimIsNonBlockingOnAnEmptyQueue(t *testing.T) {
 // claims it again. The clock stands in for the TTL.
 func TestAcknowledgedOpWithNoReportIsFailedNeverReclaimed(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ctx := context.Background()
 	q.EnqueueCloseTopic(ctx, testChannel("s", "slack"), "9876", crRec(testConv("conv-1")))
 	op := q.Claim("slack")
@@ -415,14 +415,14 @@ func TestAcknowledgedOpWithNoReportIsFailedNeverReclaimed(t *testing.T) {
 	if again := q.Claim("slack"); again != nil {
 		t.Fatalf("a lapsed delivery TTL must not redeliver: %+v", again)
 	}
-	dead, err := q.Bus.DeadLetters(ctx, "out.s")
+	dead, err := q.Transport.DeadLetters(ctx, "out.s")
 	if err != nil || len(dead) != 1 {
 		t.Fatalf("the unreported op is a dead letter: %v %v", dead, err)
 	}
 }
 
 func TestCompleteIsIdempotentForSends(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, Notice("hello"))
 	op := q.Claim("slack")
@@ -462,7 +462,7 @@ func TestRunReplyOpIDRoundTrips(t *testing.T) {
 // Unlike an ack, a reply is re-derived on every reconcile: it must dedup while
 // pending and after completion, or a conversation reposts its answer forever.
 func TestRunReplyDedupsWhilePendingAndAfterCompletion(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
@@ -489,7 +489,7 @@ func TestRunReplyDedupsWhilePendingAndAfterCompletion(t *testing.T) {
 }
 
 func TestCloseTopicOpIsEnqueuedPerChannelAndSettlesOnce(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	slack := testChannel("c1", "slack")
 	teams := testChannel("c2", "teams")
@@ -535,7 +535,7 @@ func TestCloseTopicOpIsEnqueuedPerChannelAndSettlesOnce(t *testing.T) {
 // re-derives what is still owed once the stable id's park cool-off has passed.
 func TestFailedCloseTopicIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	q.EnqueueCloseTopic(ctx, ch, "9876", crRec(testConv("conv-1")))
@@ -563,7 +563,7 @@ func TestFailedCloseTopicIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 // live incident it names). Without conv.ID in the id, the second
 // conversation's own farewell/deletion notice would be silently dropped.
 func TestCloseTopicAndDeleteConversationOpIDsDoNotCollideAcrossTwoLivesOfOneName(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -634,7 +634,7 @@ func TestInProcessProviderServesRegisteredType(t *testing.T) {
 	reg := NewRegistry()
 	fake := &fakeProvider{}
 	reg.Register("web", func(ctx context.Context, channelName string) (Provider, error) { return fake, nil })
-	q := &OpQueue{Registry: reg, Bus: testBus()}
+	q := &OpQueue{Registry: reg, Transport: testBus()}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -671,7 +671,7 @@ func TestInProcessProviderServesRegisteredType(t *testing.T) {
 // landed in one thread. The farewell still goes first — a thread that stops
 // with no word is indistinguishable from a fault — so the fix is a stable id.
 func TestFarewellIsPostedOncePerClose(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	conv := testConv("conv-1")
@@ -715,7 +715,7 @@ func settleClaimed(t *testing.T, q *OpQueue, id string) {
 	if !ok {
 		t.Fatalf("settleClaimed: %q is not currently claimed", id)
 	}
-	if err := q.Bus.Settle(context.Background(), entry.uid, entry.token); err != nil {
+	if err := q.Transport.Settle(context.Background(), entry.uid, entry.token); err != nil {
 		t.Fatalf("settleClaimed: %v", err)
 	}
 	q.markFromState(id, command.StateSucceeded)
@@ -742,7 +742,7 @@ func drainOps(q *OpQueue, adapter string) []*Op {
 // does for close-topic above.
 func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
@@ -782,7 +782,7 @@ func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 // the other is exactly the assumption that let this bug hide.
 func TestFailedInputCardIsReDerivable(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
@@ -817,7 +817,7 @@ func TestFailedInputCardIsReDerivable(t *testing.T) {
 // comment).
 func TestFailedDeleteConversationRetriesThenResubmitsImmediatelyOnceDead(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -851,7 +851,7 @@ func TestFailedDeleteConversationRetriesThenResubmitsImmediatelyOnceDead(t *test
 // conversation to source it from.
 func TestOpsCarryTheOwningIdentityAndCorrelationID(t *testing.T) {
 	ctx := context.Background()
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 
 	withID := testConv("conv-with-id")
@@ -915,7 +915,7 @@ func TestCompleteFailsTheTaskWhenTheHandlerWriteFailsDespiteAdapterSuccess(t *te
 				return boom
 			},
 		}).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -939,7 +939,7 @@ func TestCompleteFailsTheTaskWhenTheHandlerWriteFailsDespiteAdapterSuccess(t *te
 // the identities command.QueueStats gained for exactly this (task 6's
 // own extension to internal/commandbus/stats.go).
 func TestStatsReportsPerAdapterIdentities(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
@@ -982,7 +982,7 @@ func TestStatsReportsPerAdapterIdentities(t *testing.T) {
 // old in-memory map read the same way, and a reader of /api/queues should
 // not have to tell "quiet" from "unheard of" apart.
 func TestStatsOmitsAnAdapterWithNothingOutstanding(t *testing.T) {
-	q := &OpQueue{Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, Notice("hi"))
 	op := q.Claim("slack")

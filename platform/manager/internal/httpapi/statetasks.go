@@ -74,11 +74,11 @@ func newTaskWire(t command.Task) taskWire {
 	return w
 }
 
-// busUnavailable answers 503 for every handler below when no Bus was wired
+// busUnavailable answers 503 for every handler below when no Transport was wired
 // — the same "unconfigured is unauthorized/unavailable" posture
 // AdapterToken's own absence already gets, rather than a nil-pointer panic.
 func (s *Server) busUnavailable(w http.ResponseWriter) bool {
-	if s.Bus == nil {
+	if s.Transport == nil {
 		writeJSON(w, 503, map[string]string{"error": "command bus not configured"})
 		return true
 	}
@@ -88,9 +88,6 @@ func (s *Server) busUnavailable(w http.ResponseWriter) bool {
 // handleStateTaskGet serves GET /state/tasks/{id} — a direct
 // command.Transport.GetTask, same shape /state/conversations/{name} already
 // gives a single record.
-func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
-	s.taskGetBinding()(w, r)
-}
 
 // handleStateTasksList serves GET /state/tasks.
 //
@@ -102,16 +99,13 @@ func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
 // cannot replay history back to "every task that exists right now" either.
 //
 // This is a GENUINE INTERFACE GAP, not a shortcut taken here: a true flat
-// item list (what /state/conversations gives) needs a Bus method this
+// item list (what /state/conversations gives) needs a Transport method this
 // change's bus package does not carry yet. Reported in this change's
 // hand-back rather than added to internal/commandbus from this package,
 // per this role's own boundary. What IS buildable from the existing
 // contract — Stats, one call per (queue, kind) pair in DefaultInventory —
 // is served instead, so the endpoint exists and is useful (queue depth,
 // oldest-pending age) without pretending to be the list it is not.
-func (s *Server) handleStateTasksList(w http.ResponseWriter, r *http.Request) {
-	s.tasksListBinding()(w, r)
-}
 
 // handleStateTasksStream serves GET /state/tasks/stream?since= — the same
 // resumable-SSE shape state.go's streamSSE already gives the conversation
@@ -134,7 +128,7 @@ func (s *Server) handleStateTasksStream(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			return nil, err
 		}
-		feed, err := s.Bus.Feed(ctx, seq)
+		feed, err := s.Transport.Feed(ctx, seq)
 		if err != nil {
 			return nil, err
 		}
@@ -172,6 +166,3 @@ func translateTaskFeed(feed <-chan command.TaskEvent) <-chan sseFrame {
 // handleStateDeadLetters serves GET /state/dead-letters?queue= — a direct
 // command.Transport.DeadLetters, queue optional (empty = across every queue,
 // the same convention DeadLetters' own doc comment states).
-func (s *Server) handleStateDeadLetters(w http.ResponseWriter, r *http.Request) {
-	s.deadLettersBinding()(w, r)
-}

@@ -110,5 +110,5 @@ func toError(err error) *cqrs.Error {
 	if qe, ok := err.(*cqrs.Error); ok {
 		return qe
 	}
-	return &cqrs.Error{Code: cqrs.CodeInternal, Detail: err.Error()}
+	return cqrs.Wrap(cqrs.CodeInternal, err.Error(), err)
 }

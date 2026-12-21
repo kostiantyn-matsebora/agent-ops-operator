@@ -274,7 +274,7 @@ func main() {
 
 	// Opening the command bus itself needs mgr, for the nats backend's
 	// readiness check (task 4.3) — the backend name and the replica refusal
-	// were already settled above, before mgr even existed. The returned Bus
+	// were already settled above, before mgr even existed. The returned Transport
 	// is captured and handed to both the HTTP API (its accept handlers'
 	// Submit side) and the "conv" queue's consumer.Pool (its own Claim/
 	// Settle/Fail side, registered once api.HandleConvTask exists below) —
@@ -298,13 +298,13 @@ func main() {
 
 	registry := chat.NewRegistry()
 	// async-command-bus task 6: OpQueue's own Enqueue*/Claim/Complete are now
-	// thin wrappers over the SAME Bus the "conv" consumer.Pool below claims
+	// thin wrappers over the SAME Transport the "conv" consumer.Pool below claims
 	// from — Concurrency sizes OpQueue.Run's own in-process consumer.Pool(s)
 	// (registered below), reusing the one knob every pool in this process
 	// already shares.
 	ops := &chat.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs, Registry: registry, Activity: acts,
-		Bus: bus, Concurrency: consumer.ConcurrencyFromEnv(), ReceiptAdapters: command.ReceiptAdaptersFromEnv(),
+		Transport: bus, Concurrency: consumer.ConcurrencyFromEnv(), ReceiptAdapters: command.ReceiptAdaptersFromEnv(),
 	}
 	// One queue per Channel resource (design D-10): an adapter's poll drains the
 	// queue of every Channel naming it. The informer cache answers which, so a
@@ -473,7 +473,7 @@ func main() {
 		// Router directly when this is set — nil here only for a reconciler
 		// a test builds without one, which keeps calling the Router inline
 		// exactly as it always has.
-		Bus: bus,
+		Transport: bus,
 		// Retired (async-command-bus design D-11): the claim ReplicaIdentity
 		// used to let this reconciler write and reclaim is gone, and nothing
 		// here reads it any more. Still wired because os.Hostname() above is
@@ -673,7 +673,7 @@ func main() {
 		// async-command-bus (task 5.1): every accept handler's Submit side,
 		// and HandleConvTask below is the "conv" queue's own consumer.Pool
 		// Handler.
-		Bus: bus,
+		Transport: bus,
 		// channel-output-only design D-f: the retired /channel/* routes and
 		// wire contract 3 are served for one manager release, then refused.
 		// Off by default (grace active) — an operator flips it once that

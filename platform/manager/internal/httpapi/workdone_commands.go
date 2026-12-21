@@ -8,7 +8,6 @@ import (
 	"net/http"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 )
 
 func (s *Server) registerWorkDoneCommands() {
@@ -22,19 +21,18 @@ func (s *Server) registerWorkDoneCommands() {
 	})
 }
 
-func (s *Server) workDoneBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (workDone, error) {
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1 << 20))
-			var d workDone
-			if err := json.Unmarshal(body, &d); err != nil {
-				return workDone{}, errors.New(errInvalidJSON)
-			}
-			if err := validateReport(&d); err != nil {
-				return workDone{}, err
-			}
-			return d, nil
-		},
-		func(w http.ResponseWriter, ok bool) { writeJSON(w, 200, map[string]bool{"ok": ok}) })
+func (s *Server) decodeWorkDone(r *http.Request) (workDone, error) {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	var d workDone
+	if err := json.Unmarshal(body, &d); err != nil {
+		return workDone{}, errors.New(errInvalidJSON)
+	}
+	if err := validateReport(&d); err != nil {
+		return workDone{}, err
+	}
+	return d, nil
+}
+
+func (s *Server) encodeWorkDone(w http.ResponseWriter, ok bool) {
+	writeJSON(w, 200, map[string]bool{"ok": ok})
 }

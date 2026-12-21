@@ -22,7 +22,7 @@ import (
 // once so internal/httpapi (the accept side and HandleConvTask) and
 // internal/controller (the two call sites task 5.4 moves) never spell
 // "conv" as a second, driftable literal.
-const Queue = command.Queue("conv")
+const Queue = command.QueueConv
 
 // Verb is the closed set of operations the "conv" queue carries — never
 // read by the bus itself, which treats Payload.Encode's bytes as opaque.

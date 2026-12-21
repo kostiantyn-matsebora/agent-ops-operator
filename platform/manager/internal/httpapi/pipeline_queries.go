@@ -34,39 +34,33 @@ func (s *Server) registerPipelineQueries() {
 	})
 }
 
-func (s *Server) pipelineResolvedBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (PipelineResolvedQuery, error) {
-			return PipelineResolvedQuery{Name: r.PathValue("name")}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[resolvedResponse]) {
-			writeJSON(w, 200, resp.Data)
-		})
-}
-
 // iconGetBinding keeps /state/icons' own wire convention: the raw icon bytes
 // with their content type, not a JSON envelope.
-func (s *Server) iconGetBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return func(w http.ResponseWriter, r *http.Request) {
-		for k := range r.URL.Query() {
-			if k != "ref" {
-				writeJSON(w, 400, map[string]string{"error": errUnknownQuery(k).Error()})
-				return
-			}
-		}
-		resp, err := query.ExecuteWithContext[IconGetQuery, state.Icon](s.Queries, r.Context(), IconGetQuery{Ref: r.URL.Query().Get("ref")})
-		if err != nil {
-			if qe, ok := err.(*cqrs.Error); ok {
-				writeJSON(w, httptransport.StatusFor(qe.Code), map[string]string{"error": qe.Detail})
-				return
-			}
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
+func (s *Server) handleStateIconGet(w http.ResponseWriter, r *http.Request) {
+	for k := range r.URL.Query() {
+		if k != "ref" {
+			writeJSON(w, 400, map[string]string{"error": errUnknownQuery(k).Error()})
 			return
 		}
-		w.Header().Set("Content-Type", resp.Data.ContentType)
-		w.WriteHeader(200)
-		_, _ = w.Write(resp.Data.Data)
 	}
+	resp, err := query.ExecuteWithContext[IconGetQuery, state.Icon](s.Queries, r.Context(), IconGetQuery{Ref: r.URL.Query().Get("ref")})
+	if err != nil {
+		if qe, ok := err.(*cqrs.Error); ok {
+			writeJSON(w, httptransport.StatusFor(qe.Code), map[string]string{"error": qe.Detail})
+			return
+		}
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	w.Header().Set("Content-Type", resp.Data.ContentType)
+	w.WriteHeader(200)
+	_, _ = w.Write(resp.Data.Data)
+}
+
+func (s *Server) decodePipelineResolved(r *http.Request) (PipelineResolvedQuery, error) {
+	return PipelineResolvedQuery{Name: r.PathValue("name")}, nil
+}
+
+func (s *Server) encodePipelineResolved(w http.ResponseWriter, resp cqrs.QueryResponse[resolvedResponse]) {
+	writeJSON(w, 200, resp.Data)
 }

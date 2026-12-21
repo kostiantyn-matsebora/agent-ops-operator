@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -53,7 +55,7 @@ func (s *Server) registerCoordinateQueries() {
 		}
 		t, _, err := s.Conversations.Get(ctx, state.Key(target))
 		if err != nil || !t.Live() {
-			return nil, chat.ErrOutOfSubtree
+			return nil, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: chat.ErrOutOfSubtree.Error()}
 		}
 		inScope, err := s.descendsFrom(ctx, &t, caller.ID)
 		if err != nil {
@@ -90,7 +92,7 @@ func (s *Server) registerCoordinateQueries() {
 		if q.Target != "" && q.Target != caller.Name {
 			t, _, err := s.Conversations.Get(ctx, state.Key(q.Target))
 			if err != nil {
-				return nil, chat.ErrOutOfSubtree
+				return nil, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: chat.ErrOutOfSubtree.Error()}
 			}
 			inScope, err := s.descendsFrom(ctx, &t, caller.ID)
 			if err != nil {
@@ -131,7 +133,6 @@ func (s *Server) registerCoordinateQueries() {
 // coordinateQueryBinding keeps the coordinate reads' own error convention
 // (statusFor + writeCoordinateError) and per-conversation token auth.
 func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, error)) http.HandlerFunc {
-	s.ensureCommands()
 	return func(w http.ResponseWriter, r *http.Request) {
 		q, err := decode(r)
 		if err != nil {
@@ -140,6 +141,13 @@ func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, err
 		}
 		resp, err := query.ExecuteWithContext[Q, any](s.Queries, r.Context(), q)
 		if err != nil {
+			// A handler-chosen code maps straight to its status; an Internal
+			// wrap means the processor normalized a plain domain error, so the
+			// coordinate convention (statusFor) reaches the cause.
+			if qe, ok := err.(*cqrs.Error); ok && qe.Code != cqrs.CodeInternal {
+				writeCoordinateError(w, httptransport.StatusFor(qe.Code), errors.New(qe.Detail))
+				return
+			}
 			writeCoordinateError(w, statusFor(err), err)
 			return
 		}
@@ -147,42 +155,34 @@ func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, err
 	}
 }
 
-func (s *Server) coordinateReadBinding() http.HandlerFunc {
-	return coordinateQueryBinding(s, func(r *http.Request) (CoordinateReadQuery, error) {
-		var in readReq
-		if err := readJSON(r, &in); err != nil {
-			return CoordinateReadQuery{}, errors.New(`need {"conversation","target"} or {"channel"}`)
-		}
-		return CoordinateReadQuery{Conversation: in.Conversation, Target: in.Target, Channel: in.Channel, Token: bearerToken(r)}, nil
-	})
+func (s *Server) decodeCoordinateRead(r *http.Request) (CoordinateReadQuery, error) {
+	var in readReq
+	if err := readJSON(r, &in); err != nil {
+		return CoordinateReadQuery{}, errors.New(`need {"conversation","target"} or {"channel"}`)
+	}
+	return CoordinateReadQuery{Conversation: in.Conversation, Target: in.Target, Channel: in.Channel, Token: bearerToken(r)}, nil
 }
 
-func (s *Server) coordinateAgentsBinding() http.HandlerFunc {
-	return coordinateQueryBinding(s, func(r *http.Request) (CoordinateAgentsQuery, error) {
-		var in agentsReq
-		if err := readJSON(r, &in); err != nil {
-			return CoordinateAgentsQuery{}, errors.New(`need {"conversation"}`)
-		}
-		return CoordinateAgentsQuery{Conversation: in.Conversation, Token: bearerToken(r)}, nil
-	})
+func (s *Server) decodeCoordinateAgents(r *http.Request) (CoordinateAgentsQuery, error) {
+	var in agentsReq
+	if err := readJSON(r, &in); err != nil {
+		return CoordinateAgentsQuery{}, errors.New(`need {"conversation"}`)
+	}
+	return CoordinateAgentsQuery{Conversation: in.Conversation, Token: bearerToken(r)}, nil
 }
 
-func (s *Server) coordinateTreeBinding() http.HandlerFunc {
-	return coordinateQueryBinding(s, func(r *http.Request) (CoordinateTreeQuery, error) {
-		var in treeReq
-		if err := readJSON(r, &in); err != nil {
-			return CoordinateTreeQuery{}, errors.New(`need {"conversation","target"}`)
-		}
-		return CoordinateTreeQuery{Conversation: in.Conversation, Target: in.Target, Token: bearerToken(r)}, nil
-	})
+func (s *Server) decodeCoordinateTree(r *http.Request) (CoordinateTreeQuery, error) {
+	var in treeReq
+	if err := readJSON(r, &in); err != nil {
+		return CoordinateTreeQuery{}, errors.New(`need {"conversation","target"}`)
+	}
+	return CoordinateTreeQuery{Conversation: in.Conversation, Target: in.Target, Token: bearerToken(r)}, nil
 }
 
-func (s *Server) coordinateOpenRootsBinding() http.HandlerFunc {
-	return coordinateQueryBinding(s, func(r *http.Request) (CoordinateOpenRootsQuery, error) {
-		var in openRootsReq
-		if err := readJSON(r, &in); err != nil {
-			return CoordinateOpenRootsQuery{}, errors.New(`need {"conversation"}`)
-		}
-		return CoordinateOpenRootsQuery{Conversation: in.Conversation, Token: bearerToken(r)}, nil
-	})
+func (s *Server) decodeCoordinateOpenRoots(r *http.Request) (CoordinateOpenRootsQuery, error) {
+	var in openRootsReq
+	if err := readJSON(r, &in); err != nil {
+		return CoordinateOpenRootsQuery{}, errors.New(`need {"conversation"}`)
+	}
+	return CoordinateOpenRootsQuery{Conversation: in.Conversation, Token: bearerToken(r)}, nil
 }

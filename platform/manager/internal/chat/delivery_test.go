@@ -43,7 +43,7 @@ func TestFanOutThreadNeverFencesOnEscalatedAt(t *testing.T) {
 
 	ch := nsChannel("esc-desk", "esc-ta")
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).WithObjects(ch).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 
 	FanOutThread(context.Background(), Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}, q, crRec(conv), nil)
 
@@ -81,7 +81,7 @@ func TestFanOutThreadNeverFencesAChannelThatIsNotAnEscalationChannel(t *testing.
 
 	ch := nsChannel("ordinary", "some-ta")
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).WithObjects(ch).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 
 	FanOutThread(context.Background(), Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}, q, crRec(conv), nil)
 
@@ -115,7 +115,7 @@ func TestFanOutThreadCarriesOriginKindOnTheComposedSignal(t *testing.T) {
 
 	ch := nsChannel("console", "console-ta")
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).WithObjects(ch).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 
 	FanOutThread(context.Background(), Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}, q, crRec(conv), nil)
 
@@ -156,7 +156,7 @@ func TestFanOutThreadCarriesSeverityFromTheConversationInput(t *testing.T) {
 
 	ch := nsChannel("console", "console-ta")
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).WithObjects(ch, ci).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 
 	FanOutThread(context.Background(), Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}, q, crRec(conv), nil)
 
@@ -204,7 +204,7 @@ func TestFanOutThreadOmitsSeverityWhenTheInputCarriesNone(t *testing.T) {
 
 	ch := nsChannel("console", "console-ta")
 	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).WithObjects(ch, ci).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 
 	FanOutThread(context.Background(), Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}, q, crRec(conv), nil)
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,11 +18,12 @@ import (
 // receiver.
 func TestActivityHandlersAreDisabledWithNoLog(t *testing.T) {
 	s := &Server{}
+	s.ensureCommands()
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"handleActivity":       s.handleActivity,
+		"handleActivity":       httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity),
 		"handleActivityStream": s.handleActivityStream,
-		"handleActivityReport": s.handleActivityReport,
+		"handleActivityReport": httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport),
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/activity", nil)
@@ -46,7 +48,8 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 	s.Activity.Emit(activity.Event{Kind: activity.KindSignalClaimed})
 
 	rec := httptest.NewRecorder()
-	s.handleActivity(rec, httptest.NewRequest("GET", "/activity?limit=1", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity)(rec, httptest.NewRequest("GET", "/activity?limit=1", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -66,7 +69,8 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 	// An empty replay still carries the log's own latest cursor, so a client
 	// polling ahead of everything can still resume from the right place.
 	rec = httptest.NewRecorder()
-	s.handleActivity(rec, httptest.NewRequest("GET", "/activity?since="+s.Activity.Latest(), nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity)(rec, httptest.NewRequest("GET", "/activity?since="+s.Activity.Latest(), nil))
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -91,25 +95,29 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 	s := &Server{Activity: activity.New(10)}
 
 	rec := httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "", `not json`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `not json`))
 	if rec.Code != 400 {
 		t.Fatalf("malformed body: got %d, want 400", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "", `{"kind":""}`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":""}`))
 	if rec.Code != 400 {
 		t.Fatalf("empty kind: got %d, want 400", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "", `{"kind":"channel.op.completed"}`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":"channel.op.completed"}`))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "master token") {
 		t.Fatalf("master token naming no adapter: got %d %q", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"other"}`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"other"}`))
 	if rec.Code != 403 {
 		t.Fatalf("mismatched adapter identity: got %d, want 403", rec.Code)
 	}
@@ -117,7 +125,8 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 	// A scoped adapter naming ITSELF, or naming nothing (defaulting to its
 	// scope), both succeed and default from/to its own hop into the manager.
 	rec = httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"tg"}`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"tg"}`))
 	if rec.Code != 202 {
 		t.Fatalf("self-attributed report: got %d %q", rec.Code, rec.Body.String())
 	}
@@ -128,7 +137,8 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 	}
 
 	rec = httptest.NewRecorder()
-	s.handleActivityReport(rec, reportReq(t, "", `{"kind":"channel.op.completed","adapter":"master-named"}`))
+	s.ensureCommands()
+	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":"channel.op.completed","adapter":"master-named"}`))
 	if rec.Code != 202 {
 		t.Fatalf("master token naming an adapter: got %d %q", rec.Code, rec.Body.String())
 	}

@@ -181,7 +181,7 @@ func assertLastTaskForbidden(t *testing.T, srv *httpapi.Server, taskIDs []string
 	if len(taskIDs) == 0 {
 		t.Fatal("close must enqueue at least one task")
 	}
-	task, err := srv.Bus.GetTask(context.Background(), taskIDs[len(taskIDs)-1])
+	task, err := srv.Transport.GetTask(context.Background(), taskIDs[len(taskIDs)-1])
 	if err != nil {
 		t.Fatalf("get close task: %v", err)
 	}

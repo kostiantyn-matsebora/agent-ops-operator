@@ -93,7 +93,7 @@ func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, clien
 	// async-command-bus task 6: OpQueue is bus-backed now, even in a test
 	// that never touches the bus directly — a fresh, unshared memory bus per
 	// fixture, exactly like every other OpQueue test in this package.
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
 	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
 }
 

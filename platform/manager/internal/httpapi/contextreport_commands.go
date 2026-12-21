@@ -50,23 +50,20 @@ func (s *Server) registerContextReportCommands() {
 
 // contextReportBinding keeps /work/context's own wire convention: text/plain
 // http.Error refusals and a 204 on success, not the JSON envelope.
-func (s *Server) contextReportBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return func(w http.ResponseWriter, r *http.Request) {
-		var rep contextReport
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&rep); err != nil {
-			http.Error(w, "bad json", http.StatusBadRequest)
-			return
-		}
-		_, err := command.SendWithContext[contextReport, struct{}](s.Commands, r.Context(), rep)
-		if err != nil {
-			if qe, ok := err.(*cqrs.Error); ok {
-				http.Error(w, qe.Detail, httptransport.StatusFor(qe.Code))
-				return
-			}
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+func (s *Server) handleContextReport(w http.ResponseWriter, r *http.Request) {
+	var rep contextReport
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&rep); err != nil {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
 	}
+	_, err := command.SendWithContext[contextReport, struct{}](s.Commands, r.Context(), rep)
+	if err != nil {
+		if qe, ok := err.(*cqrs.Error); ok {
+			http.Error(w, qe.Detail, httptransport.StatusFor(qe.Code))
+			return
+		}
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -27,7 +27,7 @@ func TestAcceptCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 	}
 	// Submitted tasks actually carry that invocationId — verified by reading
 	// the first one back.
-	task, err := s.Bus.GetTask(context.Background(), resp.TaskIDs[0])
+	task, err := s.Transport.GetTask(context.Background(), resp.TaskIDs[0])
 	if err != nil {
 		t.Fatal(err)
 	}

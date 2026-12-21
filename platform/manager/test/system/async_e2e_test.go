@@ -59,7 +59,7 @@ type taskStateWire struct {
 // openTaskStream opens GET /state/tasks/stream, retrying until accepted —
 // the same idiom openStateStream (state_stream_restart_test.go) already
 // uses for /state/conversations/stream, over the new surface task 5.8
-// added. No `since`: a zero resume starts from now (Bus.Feed's own doc
+// added. No `since`: a zero resume starts from now (Transport.Feed's own doc
 // comment), exactly what every flow below wants — only events THIS test
 // causes.
 func openTaskStream(t *testing.T, ctx context.Context, e *Env, auth string) *http.Response {

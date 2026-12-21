@@ -82,12 +82,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
@@ -140,18 +140,18 @@ type Server struct {
 	Router       *chat.Router
 	AdapterToken string
 
-	// Bus is the command bus (async-command-bus design D-9) every accept
+	// Transport is the command bus (async-command-bus design D-9) every accept
 	// handler durably enqueues onto instead of doing the work inline, and
 	// the registered consumer.Pool(s) (cmd/manager) claim from to run
 	// HandleConvTask. Required by every handler in accept.go/convtasks.go —
 	// a zero-valued Server built for a test that does not exercise one of
 	// them never dereferences it.
-	Bus command.Transport
+	Transport command.Transport
 
 	// Commands is the command processor the converted routes run their
 	// handlers through (command-query-processor-library). It is built lazily
 	// on first use (ensureCommands) so the piecemeal test Servers need not
-	// wire it. Sync commands run with no transport; async ones bind Bus.
+	// wire it. Sync commands run with no transport; async ones bind Transport.
 	Commands     *command.Processor
 	commandsOnce sync.Once
 
@@ -787,10 +787,6 @@ const (
 	ContinuityUnavailable = "unavailable"
 )
 
-func (s *Server) handleWorkDone(w http.ResponseWriter, r *http.Request) {
-	s.workDoneBinding()(w, r)
-}
-
 // processWorkDone is /work/done's domain logic: resolve the conversation by
 // ID, record the run and its inputs, judge the turn, manage the phase, fan the
 // reply out and route a member result. The registered handler calls it; the
@@ -979,7 +975,7 @@ func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 	//
 	// async-command-bus task 5.4: this call lands AFTER s.recordRun above —
 	// confirmed, not just assumed, by reading the lines between them — so
-	// enqueuing it as a "conv" task here (when s.Bus is set) never races the
+	// enqueuing it as a "conv" task here (when s.Transport is set) never races the
 	// run being recorded; a retried /work/done redelivery re-enters this
 	// same block, recordRun's own de-duplication already makes THAT
 	// idempotent, and the close task is submitted under a CommandID stable
@@ -994,7 +990,6 @@ func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 	}
 	return nil
 }
-
 
 // maxRecordedResult bounds the result kept on a run; a longer one is cut, never
 // refused.
@@ -1635,10 +1630,6 @@ func phaseOrOpen(conv *state.ConversationRecord) string {
 	return conv.Phase
 }
 
-func (s *Server) handleChannelList(w http.ResponseWriter, r *http.Request) {
-	s.channelListBinding()(w, r)
-}
-
 func (s *Server) stateChannel(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.Channel {
 	var ch agentopsv1alpha1.Channel
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
@@ -1658,13 +1649,6 @@ func (s *Server) stateChannel(r *http.Request, w http.ResponseWriter, name strin
 // of a raw annotation patch. Under kube that collection IS the same
 // agentops.dev/adapter-state-<key> annotation on this same Channel (task
 // 3.3), so this is a call-site change, not a wire change.
-func (s *Server) handleStateGet(w http.ResponseWriter, r *http.Request) {
-	s.stateGetBinding()(w, r)
-}
-
-func (s *Server) handleStatePut(w http.ResponseWriter, r *http.Request) {
-	s.statePutBinding()(w, r)
-}
 
 // getAdapterState reads one adapter cursor, reporting "" for a key never
 // written — the same absent-reads-empty rule the old annotation read gave,
@@ -1695,8 +1679,4 @@ func putAdapterState(ctx context.Context, coll state.Collection[string], key sta
 		_, err = state.Mutate(ctx, coll, key, func(cur *string) error { *cur = v; return nil })
 	}
 	return err
-}
-
-func (s *Server) handleChannelStatus(w http.ResponseWriter, r *http.Request) {
-	s.channelStatusBinding()(w, r)
 }

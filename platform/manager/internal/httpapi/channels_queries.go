@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -129,46 +128,42 @@ func (s *Server) registerChannelQueries() {
 	})
 }
 
-func (s *Server) channelListBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (ChannelListQuery, error) {
-			a, err := decodeAdapter(r)
-			return ChannelListQuery{Adapter: a}, err
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[[]chanOut]) { writeJSON(w, 200, resp.Data) })
+func (s *Server) decodeChannelList(r *http.Request) (ChannelListQuery, error) {
+	a, err := decodeAdapter(r)
+	return ChannelListQuery{Adapter: a}, err
 }
 
-func (s *Server) signalSourcesBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (SignalSourcesQuery, error) {
-			a, err := decodeAdapter(r)
-			return SignalSourcesQuery{Adapter: a}, err
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[[]srcOut]) { writeJSON(w, 200, resp.Data) })
+func (s *Server) encodeChannelList(w http.ResponseWriter, resp cqrs.QueryResponse[[]chanOut]) {
+	writeJSON(w, 200, resp.Data)
 }
 
-func (s *Server) signalThreadsBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (SignalThreadsQuery, error) {
-			channel := strings.TrimSpace(r.URL.Query().Get("channel"))
-			threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
-			if channel == "" || threadID == "" {
-				return SignalThreadsQuery{}, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "channel and threadId query parameters are both required"}
-			}
-			return SignalThreadsQuery{Channel: channel, ThreadID: threadID}, nil
-		},
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[threadWire]) { writeJSON(w, 200, resp.Data) })
+func (s *Server) decodeSignalSources(r *http.Request) (SignalSourcesQuery, error) {
+	a, err := decodeAdapter(r)
+	return SignalSourcesQuery{Adapter: a}, err
 }
 
-func (s *Server) vocabularyBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Query(s.Queries,
-		func(r *http.Request) (VocabularyQuery, error) { return VocabularyQuery{}, nil },
-		func(w http.ResponseWriter, resp cqrs.QueryResponse[chat.Vocabulary]) {
-			w.Header().Set(VocabularyRevisionHeader, resp.Data.Revision)
-			writeJSON(w, 200, resp.Data)
-		})
+func (s *Server) encodeSignalSources(w http.ResponseWriter, resp cqrs.QueryResponse[[]srcOut]) {
+	writeJSON(w, 200, resp.Data)
+}
+
+func (s *Server) decodeSignalThreads(r *http.Request) (SignalThreadsQuery, error) {
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
+	if channel == "" || threadID == "" {
+		return SignalThreadsQuery{}, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "channel and threadId query parameters are both required"}
+	}
+	return SignalThreadsQuery{Channel: channel, ThreadID: threadID}, nil
+}
+
+func (s *Server) encodeSignalThreads(w http.ResponseWriter, resp cqrs.QueryResponse[threadWire]) {
+	writeJSON(w, 200, resp.Data)
+}
+
+func (s *Server) decodeVocabulary(r *http.Request) (VocabularyQuery, error) {
+	return VocabularyQuery{}, nil
+}
+
+func (s *Server) encodeVocabulary(w http.ResponseWriter, resp cqrs.QueryResponse[chat.Vocabulary]) {
+	w.Header().Set(VocabularyRevisionHeader, resp.Data.Revision)
+	writeJSON(w, 200, resp.Data)
 }

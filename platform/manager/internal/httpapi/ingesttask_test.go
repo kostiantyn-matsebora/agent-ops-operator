@@ -20,11 +20,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
 
 // isCoded reports whether a handler attached a commandbus error code (a
@@ -61,7 +61,7 @@ func TestHandleIngestSignalTaskSourceReadFailureIsRetryable(t *testing.T) {
 			return apierrors.NewInternalError(errors.New("apiserver down"))
 		}}).Build()
 	s := &Server{Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Signals: testSignals(t, c, sigTestNamespace),
-		Activity: activity.New(16), Bus: memory.Open()}
+		Activity: activity.New(16), Transport: memory.Open()}
 	p := ingestSignalPayload{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
 	err := s.HandleIngestSignalTask(context.Background(), command.Task{UID: "t-3", Payload: p.encode()})
 	if err == nil || isCoded(err) {
@@ -87,14 +87,14 @@ func TestChatChannelNilWhenUnnamedOrUnknown(t *testing.T) {
 // HandleIngestSignalTask against it DIRECTLY, settling or failing it on the
 // bus by hand — the in.signal counterpart of busutil_test.go's
 // drainOneConvTask, for a test that only wants the handler's own returned
-// error. Every sigServer-built Server shares its OpQueue's Bus with s.Bus
+// error. Every sigServer-built Server shares its OpQueue's Transport with s.Transport
 // (signals_test.go's own sigServer), so there is no separate bus parameter
 // to thread through.
 func drainOneIngestTask(t *testing.T, s *Server) (command.Task, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	task, err := s.Bus.Claim(ctx, SignalIngestQueue, "test")
+	task, err := s.Transport.Claim(ctx, SignalIngestQueue, "test")
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
@@ -104,10 +104,10 @@ func drainOneIngestTask(t *testing.T, s *Server) (command.Task, error) {
 		leaseToken = task.Lease.Token
 	}
 	if handleErr == nil {
-		if err := s.Bus.Settle(context.Background(), task.UID, leaseToken); err != nil {
+		if err := s.Transport.Settle(context.Background(), task.UID, leaseToken); err != nil {
 			t.Fatalf("settle: %v", err)
 		}
-	} else if err := s.Bus.Fail(context.Background(), task.UID, leaseToken,
+	} else if err := s.Transport.Fail(context.Background(), task.UID, leaseToken,
 		command.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestHandleIngestSignalTaskFailedStoreFailsTheTaskAndARetrySucceeds(t *testi
 	s := &Server{
 		Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
 		Conversations: testConversations(t, c, sigTestNamespace), Signals: testSignals(t, c, sigTestNamespace),
-		Activity: activity.New(16), Bus: memory.Open(),
+		Activity: activity.New(16), Transport: memory.Open(),
 	}
 
 	rec := postSig(s, source.Name, []map[string]any{{"initiationId": "i-1", "signalId": "m-1", "payload": "x"}})

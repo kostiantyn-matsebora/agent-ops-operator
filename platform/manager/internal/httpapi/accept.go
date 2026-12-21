@@ -95,7 +95,7 @@ type acceptedResponse struct {
 // command.Accept; this only adapts the executions to the response shape the
 // handlers embed. There is no per-endpoint accept code.
 func (s *Server) acceptCommands(ctx context.Context, reqs ...command.SubmitRequest) (acceptedResponse, error) {
-	execs, err := command.Accept(ctx, s.Bus, reqs...)
+	execs, err := command.Accept(ctx, s.Transport, reqs...)
 	return acceptedFrom(execs), err
 }
 

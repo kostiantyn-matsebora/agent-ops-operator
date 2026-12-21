@@ -11,14 +11,9 @@
 package httpapi
 
 import (
-	"net/http"
-
 )
 
 // handleStateIconGet serves a stored icon's bytes under its own
 // Content-Type. A reference this manager has never fetched, or fetched and
 // failed with no earlier good copy, answers 404 — the same "nothing to
 // draw" a caller treats a missing aops: name as, never a hard failure.
-func (s *Server) handleStateIconGet(w http.ResponseWriter, r *http.Request) {
-	s.iconGetBinding()(w, r)
-}

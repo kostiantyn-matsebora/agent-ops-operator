@@ -8,7 +8,6 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
 
@@ -42,26 +41,25 @@ func (s *Server) registerActivityCommands() {
 	})
 }
 
-func (s *Server) activityReportBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (ActivityReportCommand, error) {
-			if s.Activity == nil {
-				return ActivityReportCommand{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: errActivityDisabled}
-			}
-			scope, _ := r.Context().Value(adapterScopeKey{}).(string)
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1 << 20))
-			var in reportedEvent
-			if err := json.Unmarshal(body, &in); err != nil || in.Kind == "" {
-				return ActivityReportCommand{}, errors.New(`need {"kind",...}`)
-			}
-			switch {
-			case scope == "" && in.Adapter == "":
-				return ActivityReportCommand{}, errors.New("the master token must name the reporting adapter")
-			case scope != "" && in.Adapter != "" && in.Adapter != scope:
-				return ActivityReportCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "an adapter may only report events attributed to itself"}
-			}
-			return ActivityReportCommand{Report: in, Scope: scope}, nil
-		},
-		func(w http.ResponseWriter, ok bool) { writeJSON(w, 202, map[string]bool{"ok": ok}) })
+func (s *Server) decodeActivityReport(r *http.Request) (ActivityReportCommand, error) {
+	if s.Activity == nil {
+		return ActivityReportCommand{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: errActivityDisabled}
+	}
+	scope, _ := r.Context().Value(adapterScopeKey{}).(string)
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	var in reportedEvent
+	if err := json.Unmarshal(body, &in); err != nil || in.Kind == "" {
+		return ActivityReportCommand{}, errors.New(`need {"kind",...}`)
+	}
+	switch {
+	case scope == "" && in.Adapter == "":
+		return ActivityReportCommand{}, errors.New("the master token must name the reporting adapter")
+	case scope != "" && in.Adapter != "" && in.Adapter != scope:
+		return ActivityReportCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "an adapter may only report events attributed to itself"}
+	}
+	return ActivityReportCommand{Report: in, Scope: scope}, nil
+}
+
+func (s *Server) encodeActivityReport(w http.ResponseWriter, ok bool) {
+	writeJSON(w, 202, map[string]bool{"ok": ok})
 }

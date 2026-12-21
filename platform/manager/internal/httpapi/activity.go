@@ -39,10 +39,6 @@ type activityResponse struct {
 	Resync bool             `json:"resync"`
 }
 
-func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
-	s.activityBinding()(w, r)
-}
-
 func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	if s.Activity == nil {
 		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
@@ -142,6 +138,3 @@ type reportedEvent struct {
 //
 // Reporting is OPTIONAL. An adapter that reports nothing still appears on the
 // graph through manager-side events; it simply never confirms delivery.
-func (s *Server) handleActivityReport(w http.ResponseWriter, r *http.Request) {
-	s.activityReportBinding()(w, r)
-}

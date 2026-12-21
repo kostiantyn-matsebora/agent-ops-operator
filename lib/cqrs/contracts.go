@@ -45,10 +45,19 @@ type Paged interface {
 }
 
 // Error is a refusal: a code from the closed set of seven, and a detail.
-// A code OUTSIDE the closed set is refused, never silently rewritten.
+// A code OUTSIDE the closed set is refused, never silently rewritten. It may
+// carry the underlying cause so errors.Is still reaches the domain error a
+// handler returned.
 type Error struct {
 	Code   ErrorCode
 	Detail string
+	cause  error
+}
+
+// Wrap builds an Error that keeps the underlying cause reachable through
+// errors.Is/errors.As.
+func Wrap(code ErrorCode, detail string, cause error) *Error {
+	return &Error{Code: code, Detail: detail, cause: cause}
 }
 
 func (e *Error) Error() string {
@@ -56,6 +65,14 @@ func (e *Error) Error() string {
 		return ""
 	}
 	return string(e.Code) + ": " + e.Detail
+}
+
+// Unwrap exposes the underlying cause, if any.
+func (e *Error) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.cause
 }
 
 // Validate refuses a code outside the closed set of seven.

@@ -302,10 +302,6 @@ func validateSignals(sigs []NormalizedSignal) string {
 	return ""
 }
 
-func (s *Server) handleSignalSources(w http.ResponseWriter, r *http.Request) {
-	s.signalSourcesBinding()(w, r)
-}
-
 // signalSource resolves a SignalSource by name, enforcing the token scope.
 func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.SignalSource {
 	var src agentopsv1alpha1.SignalSource
@@ -325,17 +321,6 @@ func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name strin
 // resolves and scopes exactly as it always has, and the value moves through
 // Stores.AdapterState (design D-4) keyed by SurfaceSignalSource rather than a
 // raw annotation patch.
-func (s *Server) handleSignalStateGet(w http.ResponseWriter, r *http.Request) {
-	s.signalStateGetBinding()(w, r)
-}
-
-func (s *Server) handleSignalStatePut(w http.ResponseWriter, r *http.Request) {
-	s.signalStatePutBinding()(w, r)
-}
-
-func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
-	s.signalStatusBinding()(w, r)
-}
 
 // handleSignalThreads answers GET /signal/threads?channel=&threadId=
 // (design D-d/D-i, signal-adapter-contract): a signal adapter that carries
@@ -347,9 +332,6 @@ func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
 // collapses them) — the spec is deliberate that neither tells an adapter
 // apart from the other, so no probe can distinguish "no such thread" from
 // "a thread this channel sees but isn't bound to".
-func (s *Server) handleSignalThreads(w http.ResponseWriter, r *http.Request) {
-	s.signalThreadsBinding()(w, r)
-}
 
 // boundedLabels copies a signal's labels for durable storage, capped.
 //

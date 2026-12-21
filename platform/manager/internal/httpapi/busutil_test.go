@@ -11,11 +11,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 )
 
 // assignUIDs gives every pre-seeded fixture a UID derived from its own Name
@@ -54,7 +54,7 @@ func withAutoUID(funcs interceptor.Funcs) interceptor.Funcs {
 
 // busServer builds a Server wired for the "conv" queue's accept-then-
 // process split: a fake client, the real Router over it, and a fresh
-// commandbus/memory Bus — the shape the hand-back report's own test
+// commandbus/memory Transport — the shape the hand-back report's own test
 // guidance names ("run the registered consumer pool or call the handler
 // function directly against a memory bus").
 func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, command.Transport) {
@@ -65,14 +65,14 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 		WithObjects(objs...).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	bus := memory.Open()
-	// async-command-bus task 6: OpQueue shares the SAME Bus as the Server's
-	// own "conv" queue side, exactly as cmd/manager wires one Bus value
+	// async-command-bus task 6: OpQueue shares the SAME Transport as the Server's
+	// own "conv" queue side, exactly as cmd/manager wires one Transport value
 	// into both.
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Bus: bus}
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs,
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Bus: bus,
+		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Transport: bus,
 	}
 	return s, c, bus
 }

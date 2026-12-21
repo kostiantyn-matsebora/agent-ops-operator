@@ -19,7 +19,7 @@ import (
 // receipt, and the manager consumes the message at it.
 
 func newReceiptQueue() *OpQueue {
-	return &OpQueue{Registry: NewRegistry(), Bus: testBus(), ReceiptAdapters: []string{"console"}}
+	return &OpQueue{Registry: NewRegistry(), Transport: testBus(), ReceiptAdapters: []string{"console"}}
 }
 
 func enqueueNotices(q *OpQueue, adapter string, n int) []string {
@@ -50,7 +50,7 @@ func TestReadChangesNothingAndAReadMessageIsOfferedAgain(t *testing.T) {
 		}
 	}
 	// An adapter that died after reading, a new one reads the same.
-	restarted := &OpQueue{Registry: NewRegistry(), Bus: q.Bus, ChannelsFor: func(context.Context, string) []string { return []string{"ui"} }}
+	restarted := &OpQueue{Registry: NewRegistry(), Transport: q.Transport, ChannelsFor: func(context.Context, string) []string { return []string{"ui"} }}
 	if got := fmt.Sprint(readIDs(restarted, "telegram")); got != fmt.Sprint(ids) {
 		t.Fatalf("a restarted adapter reads %s, want everything unacknowledged %v", got, ids)
 	}
@@ -61,7 +61,7 @@ func TestReadChangesNothingAndAReadMessageIsOfferedAgain(t *testing.T) {
 
 func TestAcknowledgedMessageIsNeverSentAgain(t *testing.T) {
 	backing := commandbusmemory.New()
-	q := &OpQueue{Registry: NewRegistry(), Bus: backing.Transport()}
+	q := &OpQueue{Registry: NewRegistry(), Transport: backing.Transport()}
 	ids := enqueueNotices(q, "telegram", 2)
 	ctx := context.Background()
 	receipt, err := q.Acknowledge(ctx, "telegram", ids[0])
@@ -125,7 +125,7 @@ func TestDoneReportSettlesAndFailedIsFinal(t *testing.T) {
 func TestNoReportByTheDeliveryTTLFailsTheMessage(t *testing.T) {
 	backing := commandbusmemory.New()
 	bus := backing.Transport()
-	q := &OpQueue{Registry: NewRegistry(), Bus: bus}
+	q := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	ids := enqueueNotices(q, "telegram", 1)
 	ctx := context.Background()
 	if _, err := q.Acknowledge(ctx, "telegram", ids[0]); err != nil {
@@ -149,13 +149,13 @@ func TestNoReportByTheDeliveryTTLFailsTheMessage(t *testing.T) {
 // reads nothing, and still reports done through the lease the bus holds.
 func TestAdapterRestartAfterAckDoesNotDuplicateAndStillReports(t *testing.T) {
 	bus := testBus()
-	first := &OpQueue{Registry: NewRegistry(), Bus: bus}
+	first := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	ids := enqueueNotices(first, "telegram", 1)
 	ctx := context.Background()
 	if _, err := first.Acknowledge(ctx, "telegram", ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	second := &OpQueue{Registry: NewRegistry(), Bus: bus, ChannelsFor: func(context.Context, string) []string { return []string{"ui"} }}
+	second := &OpQueue{Registry: NewRegistry(), Transport: bus, ChannelsFor: func(context.Context, string) []string { return []string{"ui"} }}
 	if got := readIDs(second, "telegram"); len(got) != 0 {
 		t.Fatalf("a replica that did not acknowledge offers an acknowledged message: %v", got)
 	}

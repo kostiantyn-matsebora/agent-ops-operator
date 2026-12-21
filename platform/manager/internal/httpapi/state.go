@@ -27,8 +27,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -348,13 +348,6 @@ type conversationsListResponse struct {
 
 // handleStateConversationsList serves the whole set, phase-blind — no filter
 // by design (housekeeping's own listing must see a Closed conversation too).
-func (s *Server) handleStateConversationsList(w http.ResponseWriter, r *http.Request) {
-	s.conversationsListBinding()(w, r)
-}
-
-func (s *Server) handleStateConversationGet(w http.ResponseWriter, r *http.Request) {
-	s.stateConversationGetBinding()(w, r)
-}
 
 // ---- signals: list --------------------------------------------------------
 //
@@ -373,10 +366,6 @@ type signalsListResponse struct {
 	// strictly needed is accepted rather than invented around).
 	Revision string       `json:"revision"`
 	Items    []signalWire `json:"items"`
-}
-
-func (s *Server) handleStateSignalsList(w http.ResponseWriter, r *http.Request) {
-	s.signalsListBinding()(w, r)
 }
 
 // ---- resumable feeds (SSE) ---------------------------------------------------
@@ -485,4 +474,3 @@ func (s *Server) streamSSE(w http.ResponseWriter, r *http.Request, open func(con
 		return out, nil
 	})
 }
-

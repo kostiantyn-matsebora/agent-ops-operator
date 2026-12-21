@@ -24,7 +24,7 @@ func TestStateTasksSurfaceRefusesWithoutABus(t *testing.T) {
 	s := &Server{AdapterToken: "master"}
 	for _, path := range []string{"/state/tasks", "/state/tasks/x", "/state/dead-letters"} {
 		if rec := stateTasksReq(s, "GET", path); rec.Code != 503 {
-			t.Fatalf("%s: want 503 with no Bus configured, got %d: %s", path, rec.Code, rec.Body.String())
+			t.Fatalf("%s: want 503 with no Transport configured, got %d: %s", path, rec.Code, rec.Body.String())
 		}
 	}
 }

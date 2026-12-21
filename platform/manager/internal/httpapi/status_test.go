@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"testing"
@@ -44,7 +45,8 @@ func TestHandleStatusCountsSlotsFromLivePodsNotStatus(t *testing.T) {
 	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -92,12 +94,13 @@ func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(memberPod, memberA, memberB, plain).Build()
 	s := &Server{
 		Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c,
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Namespaces:             namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		MaxActiveConversations: 5, MaxActiveMembers: 2, Version: "test",
 	}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -127,7 +130,8 @@ func TestHandleStatusExcludesClosedConversationsFromWaiting(t *testing.T) {
 	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.RuntimeSlots.Waiting != 0 {
@@ -146,7 +150,8 @@ func TestHandleStatusReportsAnOpenStorageBreaker(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.StorageOutage == nil || out.StorageOutage.Since == "" || out.StorageOutage.ForSeconds < 0 {
@@ -226,7 +231,8 @@ func TestHandlePipelineResolvedUnknownPipeline(t *testing.T) {
 	req := httptest.NewRequest("GET", "/pipelines/nope/resolved", nil)
 	req.SetPathValue("name", "nope")
 	rec := httptest.NewRecorder()
-	s.handlePipelineResolved(rec, req)
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodePipelineResolved, s.encodePipelineResolved)(rec, req)
 	if rec.Code != 404 {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
@@ -306,7 +312,8 @@ func decodeResolved(t *testing.T, s *Server, name string) *httptest.ResponseReco
 	req := httptest.NewRequest("GET", "/pipelines/"+name+"/resolved", nil)
 	req.SetPathValue("name", name)
 	rec := httptest.NewRecorder()
-	s.handlePipelineResolved(rec, req)
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodePipelineResolved, s.encodePipelineResolved)(rec, req)
 	return rec
 }
 

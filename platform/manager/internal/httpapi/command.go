@@ -31,8 +31,8 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -399,10 +399,6 @@ func tallyReadOutcomes(results []commandReadOutcome) (marked, skipped, failed in
 		}
 	}
 	return marked, skipped, failed
-}
-
-func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
-	s.commandReadBinding()(w, r)
 }
 
 // emitCommandReadActivity records one read batch's attribution (design

@@ -19,8 +19,14 @@ type Processors struct {
 
 // NewProcessors constructs both processors with the given middleware (the
 // default Recover+Log pair when none is given). The command processor is bound
-// to the transport; the query processor needs none.
-func NewProcessors(t command.Transport, mw ...cqrs.Middleware) *Processors {
+// to the transport narrowed to lane — the nil check and the Bind are the same
+// plumbing in every application, so they live here; an application passes only
+// its own transport and queue name. A nil transport yields a processor with no
+// async backend (sync commands and queries still work).
+func NewProcessors(t command.Transport, lane command.Queue, mw ...cqrs.Middleware) *Processors {
+	if t != nil {
+		t = command.Bind(t, lane)
+	}
 	return &Processors{
 		Commands: command.NewProcessor(t, mw...),
 		Queries:  query.NewProcessor(mw...),

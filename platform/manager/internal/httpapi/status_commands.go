@@ -15,7 +15,6 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
 
@@ -52,28 +51,27 @@ func (s *Server) registerStatusCommands() {
 	})
 }
 
-func (s *Server) channelStatusBinding() http.HandlerFunc {
-	s.ensureCommands()
-	return httptransport.Sync(s.Commands,
-		func(r *http.Request) (ChannelStatusCommand, error) {
-			name := r.PathValue("name")
-			var ch agentopsv1alpha1.Channel
-			if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
-				return ChannelStatusCommand{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
-			}
-			if !scopeAllows(r, ch.Spec.Adapter) {
-				return ChannelStatusCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "token is scoped to another channel type"}
-			}
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 1 << 20))
-			var in struct {
-				Ready   bool   `json:"ready"`
-				Reason  string `json:"reason,omitempty"`
-				Message string `json:"message,omitempty"`
-			}
-			if err := json.Unmarshal(body, &in); err != nil {
-				return ChannelStatusCommand{}, errors.New(errInvalidJSON)
-			}
-			return ChannelStatusCommand{Channel: ch.Name, Ready: in.Ready, Reason: in.Reason, Message: in.Message}, nil
-		},
-		func(w http.ResponseWriter, ok bool) { writeJSON(w, 200, map[string]bool{"ok": ok}) })
+func (s *Server) decodeChannelStatus(r *http.Request) (ChannelStatusCommand, error) {
+	name := r.PathValue("name")
+	var ch agentopsv1alpha1.Channel
+	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
+		return ChannelStatusCommand{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
+	}
+	if !scopeAllows(r, ch.Spec.Adapter) {
+		return ChannelStatusCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "token is scoped to another channel type"}
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	var in struct {
+		Ready   bool   `json:"ready"`
+		Reason  string `json:"reason,omitempty"`
+		Message string `json:"message,omitempty"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return ChannelStatusCommand{}, errors.New(errInvalidJSON)
+	}
+	return ChannelStatusCommand{Channel: ch.Name, Ready: in.Ready, Reason: in.Reason, Message: in.Message}, nil
+}
+
+func (s *Server) encodeChannelStatus(w http.ResponseWriter, ok bool) {
+	writeJSON(w, 200, map[string]bool{"ok": ok})
 }

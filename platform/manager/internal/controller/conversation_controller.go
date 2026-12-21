@@ -230,13 +230,13 @@ type ConversationReconciler struct {
 	// change follows from it; section 8/12 decide whether the now-inert
 	// chart value should be deprecated or kept.
 	ClaimStaleness time.Duration
-	// Bus is the command bus (async-command-bus task 5.4): when set, the
+	// Transport is the command bus (async-command-bus task 5.4): when set, the
 	// idle timer's auto-close and the deadline budget edge ENQUEUE a "conv"
 	// task instead of calling Router.AutoCloseConversation/
 	// CloseBudgetExceeded inline. Nil (tests, a reconciler built without
 	// one) keeps today's exact inline behaviour — this field only adds a
 	// path, it never removes the old one.
-	Bus command.Transport
+	Transport command.Transport
 }
 
 // DefaultClaimStalenessSeconds was the fallback claim staleness bound when
@@ -590,7 +590,7 @@ func (r *ConversationReconciler) escalateBudgetExceeded(ctx context.Context, con
 }
 
 func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv *state.ConversationRecord, idle time.Duration) error {
-	if r.Bus == nil {
+	if r.Transport == nil {
 		return r.Router.AutoCloseConversation(ctx, conv, idle)
 	}
 	rootReq := command.SubmitRequest{
@@ -624,7 +624,7 @@ func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID,
 	}
 	reqs := append(convtask.CloseMemberRequests(rootID, rootName, reason, descendants), rootReq)
 	for _, req := range reqs {
-		if _, err := r.Bus.Submit(ctx, req); err != nil {
+		if _, err := r.Transport.Submit(ctx, req); err != nil {
 			return err
 		}
 	}

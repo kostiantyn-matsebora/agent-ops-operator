@@ -162,7 +162,7 @@ var outKinds = []command.Kind{command.KindOutStable, command.KindOutEphemeral, c
 // OpQueue is the channel-adapter-facing outbound surface: Enqueue* submits
 // one task per op onto the command bus's "out.<channel>" queue family
 // (design D-5), Claim/Complete are GET /channel/ops and POST /channel/ops/
-// {id}/done's thin, direct wrappers over Bus.Claim/Settle/Fail, and
+// {id}/done's thin, direct wrappers over Transport.Claim/Settle/Fail, and
 // Pending/Settled/Stats read a local mirror rather than the bus itself
 // (design D-10) — the exact public surface this type carried before the
 // command bus existed, kept byte-for-byte so the router, the reconciler and
@@ -192,13 +192,13 @@ type OpQueue struct {
 	// Activity records enqueue and completion hops. Nil is inert.
 	Activity *activity.Log
 
-	// Bus is every Enqueue*/Claim/Complete call's own backend (async-command-
-	// bus task 6). Required: a nil Bus fails the first real call it reaches,
+	// Transport is every Enqueue*/Claim/Complete call's own backend (async-command-
+	// bus task 6). Required: a nil Transport fails the first real call it reaches,
 	// exactly as every other command-bus-backed surface in this module does
 	// (internal/httpapi's own accept handlers) — cmd/manager wires the same
-	// Bus value here that every other producer and consumer in the process
+	// Transport value here that every other producer and consumer in the process
 	// shares.
-	Bus command.Transport
+	Transport command.Transport
 	// ChannelsFor lists the names of every Channel whose spec.adapter names the
 	// adapter. Optional: a replica that restarted knows no channel queue until
 	// the feed or an enqueue shows it one, and this closes that window from the
@@ -562,7 +562,7 @@ func outKindFor(op *Op) command.Kind {
 }
 
 // generalKey is the ordering key of an op bound to no conversation (a
-// general-surface notice). Bus keys must be non-empty, and a Kubernetes
+// general-surface notice). Transport keys must be non-empty, and a Kubernetes
 // object name cannot start with an underscore, so it never collides with a
 // conversation.
 const generalKey = "_general"
@@ -668,7 +668,7 @@ func (q *OpQueue) enqueue(ctx context.Context, op *Op) {
 	}
 
 	before := time.Now()
-	task, err := q.Bus.Submit(ctx, command.SubmitRequest{
+	task, err := q.Transport.Submit(ctx, command.SubmitRequest{
 		Queue:     op.queue(),
 		Kind:      outKindFor(op),
 		CommandID: command.CommandID(op.ID),
@@ -790,7 +790,7 @@ func (q *OpQueue) markSettledLocked(id string) {
 }
 
 // resultingStateAfterFail infers a task's state immediately after a Fail
-// call from information already in hand — Bus.Fail's own documented
+// call from information already in hand — Transport.Fail's own documented
 // contract (commandbus/command.go): "exhausting the queue's declared
 // attempts, or a non-retryable code on any attempt, moves the task to Dead
 // instead of back to Retrying." A GetTask round trip to learn this is
@@ -803,7 +803,7 @@ func resultingStateAfterFail(code command.ErrorCode, attempt, maxAttempts int) c
 }
 
 // adopt records a Running task's claim in this process, as claimFrom does for
-// one it claimed itself. task.Lease must be non-nil (Bus.Running guarantees it).
+// one it claimed itself. task.Lease must be non-nil (Transport.Running guarantees it).
 func (q *OpQueue) adopt(task command.Task, adapter string) (*Op, bool) {
 	op, err := decodeOp(string(task.CommandID), task.Payload)
 	if err != nil {
@@ -836,7 +836,7 @@ func (q *OpQueue) adoptRunning(ctx context.Context, id string) (claimEntry, bool
 	}
 	q.mu.Unlock()
 	for channel, adapter := range channels {
-		tasks, err := q.Bus.Running(ctx, []command.Queue{command.OutQueue(channel)}, "")
+		tasks, err := q.Transport.Running(ctx, []command.Queue{command.OutQueue(channel)}, "")
 		if err != nil {
 			continue
 		}
@@ -954,7 +954,7 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 		if detail == "" && handlerErr != nil {
 			detail = handlerErr.Error()
 		}
-		if err := q.Bus.Fail(ctx, entry.uid, entry.token, code, detail); err != nil {
+		if err := q.Transport.Fail(ctx, entry.uid, entry.token, code, detail); err != nil {
 			// The op stays leased and is redelivered when the lease lapses: say so.
 			log.FromContext(ctx).Error(err, "record a failed channel op; it will be redelivered when its lease lapses", "op", id, "task", entry.uid)
 			return
@@ -962,7 +962,7 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 		q.markFromState(id, resultingStateAfterFail(code, entry.attempt, entry.maxAttempts))
 		return
 	}
-	if err := q.Bus.Settle(ctx, entry.uid, entry.token); err != nil {
+	if err := q.Transport.Settle(ctx, entry.uid, entry.token); err != nil {
 		log.FromContext(ctx).Error(err, "acknowledge a channel op; it will be redelivered when its lease lapses", "op", id, "task", entry.uid)
 		return
 	}
@@ -1312,9 +1312,9 @@ func opOriginNode(op *Op) *activity.NodeRef {
 // Registered once from cmd/manager as a manager.RunnableFunc, on EVERY
 // replica — never gated on leader election, the same posture every other
 // consumer.Pool in this process already has. Blocks until ctx ends. A nil
-// Bus runs nothing.
+// Transport runs nothing.
 func (q *OpQueue) Run(ctx context.Context) error {
-	if q.Bus == nil {
+	if q.Transport == nil {
 		return nil
 	}
 	var wg sync.WaitGroup
@@ -1367,7 +1367,7 @@ func (q *OpQueue) startInProcessPools(ctx context.Context, wg *sync.WaitGroup, s
 			continue
 		}
 		pool, err := consumer.New(consumer.Config{
-			Transport: q.Bus, Queue: command.OutQueue(channel),
+			Transport: q.Transport, Queue: command.OutQueue(channel),
 			Handler:     q.inProcessHandler(adapter, factory),
 			Concurrency: concurrency,
 			ConsumerID:  "in-process-" + channel,
@@ -1385,7 +1385,7 @@ func (q *OpQueue) startInProcessPools(ctx context.Context, wg *sync.WaitGroup, s
 	return nil
 }
 
-// watchMirror consumes Bus.Feed for the lifetime of ctx, applying every
+// watchMirror consumes Transport.Feed for the lifetime of ctx, applying every
 // transition to the local pending/settled mirror and learning every
 // "out.<channel>" queue it sees — the cross-replica half of the channel->
 // adapter map (this process's own Enqueue/Claim calls are the single-process
@@ -1393,7 +1393,7 @@ func (q *OpQueue) startInProcessPools(ctx context.Context, wg *sync.WaitGroup, s
 // event of an unknown channel reads the task once for the adapter its payload
 // carries.
 func (q *OpQueue) watchMirror(ctx context.Context) {
-	events, err := q.Bus.Feed(ctx, 0)
+	events, err := q.Transport.Feed(ctx, 0)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "open command bus feed for the out-queue mirror")
 		return
@@ -1408,7 +1408,7 @@ func (q *OpQueue) watchMirror(ctx context.Context) {
 
 // learnChannel resolves a channel's adapter from one of its tasks' payloads.
 func (q *OpQueue) learnChannel(ctx context.Context, channel, taskUID string) {
-	task, err := q.Bus.GetTask(ctx, taskUID)
+	task, err := q.Transport.GetTask(ctx, taskUID)
 	if err != nil {
 		return // the next event of this channel tries again
 	}
@@ -1552,7 +1552,7 @@ func (q *OpQueue) Stats() []QueueStat {
 func (q *OpQueue) addChannelStats(ctx context.Context, st *QueueStat, channel string) {
 	queue := command.OutQueue(channel)
 	for _, kind := range outKinds {
-		bs, err := q.Bus.Stats(ctx, queue, kind)
+		bs, err := q.Transport.Stats(ctx, queue, kind)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "channel op stats", "channel", channel, "kind", kind)
 			continue
