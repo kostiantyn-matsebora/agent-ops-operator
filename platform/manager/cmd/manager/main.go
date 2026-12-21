@@ -581,14 +581,17 @@ func main() {
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
 	if backend == backendNats {
-		if err := mgr.Add(&controller.OrphanSweeper{
+		sweeper := &controller.OrphanSweeper{
 			Client:        mgr.GetClient(),
 			Conversations: stores.Conversations,
 			// Pods and MCP ConfigMaps both render in CONVERSATIONS.
 			Namespace: namespaces.Conversations,
 			// A release from before the split left ConfigMaps in CONTROL.
 			LegacyConfigMapNamespaces: legacyConfigMapNamespaces(namespaces),
-		}); err != nil {
+			Commands:      commands,
+		}
+		sweeper.RegisterCommands()
+		if err := mgr.Add(sweeper); err != nil {
 			setupLog.Error(err, "orphan sweeper")
 			os.Exit(1)
 		}

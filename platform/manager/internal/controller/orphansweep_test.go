@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -262,4 +263,31 @@ var errDeleteBoom = errors.New("delete boom")
 
 func (deleteFailingClient) Delete(context.Context, client.Object, ...client.DeleteOption) error {
 	return errDeleteBoom
+}
+
+// The sweep runs behind its command: the trigger sends OrphanSweepCommand and
+// the registered handler is the pure domain Sweep.
+func TestOrphanSweepRunsBehindItsCommand(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := agentopsv1alpha1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	if err := clientgoscheme.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	old := metav1.NewTime(time.Now().Add(-time.Hour))
+	gone := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: runtimepod.PodName("gone"), Namespace: claimTestNS, CreationTimestamp: old,
+		Labels: map[string]string{runtimepod.LabelConversationID: "gone"},
+	}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(gone).Build()
+	s := &OrphanSweeper{Client: c, Conversations: claimStore(c), Namespace: claimTestNS, Commands: command.NewProcessor(nil)}
+	s.RegisterCommands()
+	n, err := command.Send[OrphanSweepCommand, int](s.Commands, OrphanSweepCommand{})
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("the command-driven sweep deleted %d objects, want 1", n)
+	}
 }
