@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -60,6 +61,9 @@ type PipelineReconciler struct {
 	// referenced AgentCapability gets its own fetch through its own
 	// reconciler. Nil in a test building this reconciler without one.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // conversationsNamespace is where ensureClaim renders: the configured value,
@@ -93,6 +97,14 @@ func (r *PipelineReconciler) missingSourcesAndChannels(ctx context.Context, p *a
 
 // Reconcile validates one Pipeline.
 func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcilePipeline(ctx, req)
+	}
+	return command.Send[PipelineReconcilerCommand, ctrl.Result](r.Commands, PipelineReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcilePipeline is the domain pass behind the Reconcile trigger, unchanged.
+func (r *PipelineReconciler) reconcilePipeline(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var p agentopsv1alpha1.Pipeline
 	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -162,6 +174,16 @@ func (r *PipelineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	apimeta.SetStatusCondition(&p.Status.Conditions, ready)
 	applyIcon(&p.Status.Conditions, r.IconSync.Sync(ctx, p.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &p, patch)
+}
+
+// PipelineReconcilerCommand reconciles one PipelineReconciler subject by name.
+type PipelineReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *PipelineReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c PipelineReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcilePipeline(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // ensureBoundClaims renders a claim for each binding that names a

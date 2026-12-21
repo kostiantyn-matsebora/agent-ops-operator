@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -125,6 +126,9 @@ type SignalReconciler struct {
 	mu   sync.Mutex
 	held map[string]struct{} // (source, initiationId) keys a pass is working on
 	kick chan event.GenericEvent
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 func (r *SignalReconciler) reader() client.Reader {
@@ -223,6 +227,14 @@ func (r *SignalReconciler) write(ctx context.Context, p *signalPass) error {
 // retry deadline), then — in arrival order within its conversation — the
 // consumer.
 func (r *SignalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileSignal(ctx, req)
+	}
+	return command.Send[SignalReconcilerCommand, ctrl.Result](r.Commands, SignalReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileSignal is the domain pass behind the Reconcile trigger, unchanged.
+func (r *SignalReconciler) reconcileSignal(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	key := state.Key(req.Name)
 	rec, rev, err := r.Signals.Get(ctx, key)
 	if err != nil {
@@ -239,6 +251,16 @@ func (r *SignalReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctr
 	logger.Info("signal pass", "signal", string(key), "source", p.rec.SourceRef, "phase", string(p.rec.Phase),
 		"attempts", p.rec.Attempts, "requeueAfter", res.RequeueAfter.String(), "error", errText(err))
 	return res, err
+}
+
+// SignalReconcilerCommand reconciles one SignalReconciler subject by name.
+type SignalReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *SignalReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c SignalReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileSignal(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 func errText(err error) string {

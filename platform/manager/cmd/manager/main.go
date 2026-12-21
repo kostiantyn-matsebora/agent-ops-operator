@@ -20,14 +20,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
@@ -367,19 +367,22 @@ func main() {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
 	}
-	if err := (&controller.ChannelReconciler{
+	channelReconciler := &controller.ChannelReconciler{
 		Client:       mgr.GetClient(),
 		Registry:     registry,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:     commands,
+	}
+	channelReconciler.RegisterCommands()
+	if err := channelReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
 		os.Exit(1)
 	}
 
 	// SignalAdapter lifecycle: the signal sibling of the channel adapter stack
 	// (inbound-only contract; same workload machinery and security posture).
-	if err := (&controller.SignalAdapterReconciler{
+	signalAdapterReconciler := &controller.SignalAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
@@ -391,39 +394,51 @@ func main() {
 		// adapters get no such field — they carry no runtime-pod concern.
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:              commands,
+	}
+	signalAdapterReconciler.RegisterCommands()
+	if err := signalAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signaladapter controller")
 		os.Exit(1)
 	}
-	if err := (&controller.SignalSourceReconciler{
+	signalSourceReconciler := &controller.SignalSourceReconciler{
 		Client:       mgr.GetClient(),
 		Signals:      stores.Signals,
 		Cooldowns:    stores.Cooldowns,
 		Receipts:     stores.Receipts,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:     commands,
+	}
+	signalSourceReconciler.RegisterCommands()
+	if err := signalSourceReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
 	}
 
 	// Pipeline wiring: validation-only reconciler; routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
-	exitOnSetupError("pipeline controller", (&controller.PipelineReconciler{
+	pipelineReconciler := &controller.PipelineReconciler{
 		Client: mgr.GetClient(),
 		// A bound claim is a workload sharing a runtime pod's claims (the
 		// placement rule), so it renders in CONVERSATIONS even though the
 		// Pipeline naming it is control-plane wiring.
 		ConversationsNamespace: namespaces.Conversations,
 		IconSync:               iconSync,
-	}).SetupWithManager(mgr))
+		Commands:               commands,
+	}
+	pipelineReconciler.RegisterCommands()
+	exitOnSetupError("pipeline controller", pipelineReconciler.SetupWithManager(mgr))
 
 	// AgentCapability: validation-only, exactly like Pipeline's own inline
 	// capability. Unwired by construction — it carries no sources, no
 	// channels, nothing to route.
-	exitOnSetupError("agentcapability controller", (&controller.AgentCapabilityReconciler{
-		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr))
+	agentCapabilityReconciler := &controller.AgentCapabilityReconciler{
+		Client:   mgr.GetClient(),
+		Commands: commands,
+	}
+	agentCapabilityReconciler.RegisterCommands()
+	exitOnSetupError("agentcapability controller", agentCapabilityReconciler.SetupWithManager(mgr))
 
 	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
 	// otherwise, so one small icon-only reconciler each, sharing iconSync
@@ -556,12 +571,14 @@ func main() {
 			// release, so an unset value means an install that has not upgraded.
 			WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
 		},
+		Commands: commands,
 	}
 	// Assigned rather than passed at construction: the router is built before the
 	// reconciler that owns this value, and copying the literal into both would be
 	// two spellings of one fact. /exit uses it for exactly one question — whether
 	// a released conversation keeps its context.
 	router.Runtime = reconciler.Runtime
+	reconciler.RegisterCommands()
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "conversation controller")
 		os.Exit(1)
@@ -575,11 +592,14 @@ func main() {
 	// against (member-workspace-sharing design D3: a `shared` entry needs
 	// its own root to resolve a workspace claim) — the one copy router.Runtime
 	// above already reuses rather than building its own.
-	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
+	coordinatorReconciler := &controller.CoordinatorReconciler{
 		Client:   mgr.GetClient(),
 		Runtime:  reconciler.Runtime,
 		IconSync: iconSync,
-	}).SetupWithManager(mgr))
+		Commands: commands,
+	}
+	coordinatorReconciler.RegisterCommands()
+	exitOnSetupError("coordinator controller", coordinatorReconciler.SetupWithManager(mgr))
 
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
@@ -591,7 +611,7 @@ func main() {
 			Namespace: namespaces.Conversations,
 			// A release from before the split left ConfigMaps in CONTROL.
 			LegacyConfigMapNamespaces: legacyConfigMapNamespaces(namespaces),
-			Commands:      commands,
+			Commands:                  commands,
 		}
 		sweeper.RegisterCommands()
 		if err := mgr.Add(sweeper); err != nil {
@@ -608,7 +628,7 @@ func main() {
 	// conversation reconciler resolves against, so a consumer can never
 	// disagree with it about what a claimant's conversation looks like.
 	cooldowns := ingest.NewCooldownBook()
-	if err := (&controller.SignalReconciler{
+	signalReconciler := &controller.SignalReconciler{
 		Client:          mgr.GetClient(),
 		Reader:          mgr.GetAPIReader(),
 		Conversations:   stores.Conversations,
@@ -635,7 +655,10 @@ func main() {
 		TTLRouted:     envDurationOr("SIGNAL_TTL_ROUTED", controller.DefaultSignalTTLRouted),
 		TTLDropped:    envDurationOr("SIGNAL_TTL_DROPPED", controller.DefaultSignalTTLDropped),
 		TTLFailed:     envDurationOr("SIGNAL_TTL_FAILED", controller.DefaultSignalTTLFailed),
-	}).SetupWithManager(mgr); err != nil {
+		Commands:      commands,
+	}
+	signalReconciler.RegisterCommands()
+	if err := signalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signal controller")
 		os.Exit(1)
 	}

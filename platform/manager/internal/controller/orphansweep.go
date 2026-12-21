@@ -41,7 +41,7 @@ type OrphanSweeper struct {
 	Namespace     string
 	// Commands is the shared processor the sweep runs behind its ticker
 	// trigger. main plugs it and calls RegisterCommands.
-	Commands      *command.Processor
+	Commands *command.Processor
 	// LegacyConfigMapNamespaces are further namespaces whose MCP ConfigMaps are
 	// swept too, and nothing else in them: an earlier release built them in the
 	// control namespace, before runtime workloads moved to their own, and no

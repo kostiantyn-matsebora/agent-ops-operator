@@ -6,10 +6,12 @@ import (
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
 
@@ -24,10 +26,21 @@ import (
 // one meant to be shared.
 type AgentCapabilityReconciler struct {
 	client.Client
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile validates one AgentCapability.
 func (r *AgentCapabilityReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileAgentCapability(ctx, req)
+	}
+	return command.Send[AgentCapabilityReconcilerCommand, ctrl.Result](r.Commands, AgentCapabilityReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileAgentCapability is the domain pass behind the Reconcile trigger, unchanged.
+func (r *AgentCapabilityReconciler) reconcileAgentCapability(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var capability agentopsv1alpha1.AgentCapability
 	if err := r.Get(ctx, req.NamespacedName, &capability); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -44,6 +57,16 @@ func (r *AgentCapabilityReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 	apimeta.SetStatusCondition(&capability.Status.Conditions, ready)
 	return ctrl.Result{}, r.Status().Patch(ctx, &capability, patch)
+}
+
+// AgentCapabilityReconcilerCommand reconciles one AgentCapabilityReconciler subject by name.
+type AgentCapabilityReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *AgentCapabilityReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c AgentCapabilityReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileAgentCapability(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // SetupWithManager wires the controller: capabilities, plus referenced-kind

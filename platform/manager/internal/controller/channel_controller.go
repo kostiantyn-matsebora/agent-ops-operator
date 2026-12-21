@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -36,10 +37,21 @@ type ChannelReconciler struct {
 	// (entity-icons design D-11). Nil in a test building this reconciler
 	// without one — icon fetching is cosmetic.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile sets Served on one Channel.
 func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileChannel(ctx, req)
+	}
+	return command.Send[ChannelReconcilerCommand, ctrl.Result](r.Commands, ChannelReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileChannel is the domain pass behind the Reconcile trigger, unchanged.
+func (r *ChannelReconciler) reconcileChannel(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var ch agentopsv1alpha1.Channel
 	if err := r.Get(ctx, req.NamespacedName, &ch); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -88,6 +100,16 @@ func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	applyConfigValid(&ch.Status.Conditions, configCond)
 	applyIcon(&ch.Status.Conditions, iconOutcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, &ch, patch)
+}
+
+// ChannelReconcilerCommand reconciles one ChannelReconciler subject by name.
+type ChannelReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *ChannelReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c ChannelReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileChannel(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // servedUnchanged reports whether the Served condition already says this.

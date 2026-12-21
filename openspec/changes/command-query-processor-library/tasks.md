@@ -40,8 +40,8 @@
 - [x] 5.7 Move the queries onto bindings and name each one's read model or source of truth in the action table. Verify: the action table test fails on a query with neither.
 - [x] 5.8 Remove `acceptAndEnqueue` and the per-endpoint accept code. Verify: a grep finds neither.
 - [x] 5.9 Move `GET /work` and the ack and done ends of `/channel/ops` to commands, keeping the long poll in the HTTP trigger. Verify: the recorded responses are unchanged and a poll still waits up to 30 seconds.
-- [ ] 5.10 Move the sweeps and timers to commands behind their triggers. Verify: each sweep's tests pass unchanged.
-- [ ] 5.11 Move the nine reconcilers to commands behind their `Reconcile`, one kind at a time, with the requeue mapped from the result and leader election still gating the trigger. Verify: each reconciler's envtest passes unchanged and a non-leader sends no command.
+- [x] 5.10 Move the sweeps and timers to commands behind their triggers. Verify: each sweep's tests pass unchanged.
+- [x] 5.11 Move the nine reconcilers to commands behind their `Reconcile`, one kind at a time, with the requeue mapped from the result and leader election still gating the trigger. Verify: each reconciler's envtest passes unchanged and a non-leader sends no command.
 - [x] 5.12 Add the streaming-query contract to `cqrs-query` (`RegisterStream`/`ExecuteStream`, a handler opening a feed) and the generic SSE binding to `cqrs-http` (headers + flush, resync-on-open-error, keep-alive, pump, resync-on-close), generalizing the manager's `streamSSE` (design D17). Verify: unit tests serve a feed, a resync on a stale cursor, and a keep-alive.
 - [x] 5.13 Convert the five SSE streams to streaming-query bindings: `/activity/stream`, `/state/conversations/stream`, `/state/signals/stream`, `/state/tasks/stream`, `/channel/ops/stream`. Verify: the recorded framing, resync and keep-alive are unchanged and the leader-proxy fallback still serves a non-leader's own buffer.
 

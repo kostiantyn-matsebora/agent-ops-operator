@@ -16,8 +16,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 )
@@ -64,54 +64,52 @@ type ChannelAdapterReconciler struct {
 	Commands *command.Processor
 }
 
-// ChannelAdapterReconcileCommand reconciles one ChannelAdapter by name.
-type ChannelAdapterReconcileCommand struct{ Name, Namespace string }
-
-// RegisterCommands registers the reconcile handler on the shared processor.
-func (r *ChannelAdapterReconciler) RegisterCommands() {
-	_ = command.Register(r.Commands, func(c ChannelAdapterReconcileCommand) (struct{}, error) {
-		return struct{}{}, r.reconcileAdapter(context.Background(), types.NamespacedName{Name: c.Name, Namespace: c.Namespace})
-	})
-}
-
 // Reconcile renders the adapter workload for one ChannelAdapter. Each step
 // below is a single named call — the "why" behind any one of them lives on
 // that step's own function, not here.
 func (r *ChannelAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	if r.Commands == nil {
-		return ctrl.Result{}, r.reconcileAdapter(ctx, req.NamespacedName)
+		return r.reconcileAdapter(ctx, req)
 	}
-	_, err := command.Send[ChannelAdapterReconcileCommand, struct{}](r.Commands, ChannelAdapterReconcileCommand{Name: req.Name, Namespace: req.Namespace})
-	return ctrl.Result{}, err
+	return command.Send[ChannelAdapterReconcilerCommand, ctrl.Result](r.Commands, ChannelAdapterReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
 }
 
-// reconcileAdapter is the pure domain pass: render the adapter workload for
-// one ChannelAdapter. Each step is a single named call.
-func (r *ChannelAdapterReconciler) reconcileAdapter(ctx context.Context, nn types.NamespacedName) error {
+// reconcileAdapter is the domain pass behind the Reconcile trigger, unchanged.
+func (r *ChannelAdapterReconciler) reconcileAdapter(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var adapter agentopsv1alpha1.ChannelAdapter
-	if err := r.Get(ctx, nn, &adapter); err != nil {
-		return client.IgnoreNotFound(err)
+	if err := r.Get(ctx, req.NamespacedName, &adapter); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
 	served, envFrom, collisions, err := r.projectServedChannelCredentials(ctx, &adapter)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 	// Looked up every reconcile, never cached: absence must remove the second
 	// identity, not leave a token behind in a pod nobody re-rendered.
 	signalIdentity, err := r.servedSignalAdapter(ctx, &adapter)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 	env := r.buildAdapterEnv(&adapter, signalIdentity)
 	labels := buildAdapterLabels(&adapter)
 
 	deploy, err := r.reconcileWorkload(ctx, &adapter, labels, env, envFrom)
 	if err != nil {
-		return err
+		return ctrl.Result{}, err
 	}
 
-	return r.patchStatus(ctx, &adapter, served, collisions, deploy)
+	return ctrl.Result{}, r.patchStatus(ctx, &adapter, served, collisions, deploy)
+}
+
+// ChannelAdapterReconcilerCommand reconciles one ChannelAdapterReconciler subject by name.
+type ChannelAdapterReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *ChannelAdapterReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c ChannelAdapterReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileAdapter(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // projectServedChannelCredentials counts the Channels served by this adapter

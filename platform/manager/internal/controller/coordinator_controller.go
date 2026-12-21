@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -55,10 +56,21 @@ type CoordinatorReconciler struct {
 	// that gap, not a literal reading of the six names. Nil in a test
 	// building this reconciler without one.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile validates one Coordinator.
 func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileCoordinator(ctx, req)
+	}
+	return command.Send[CoordinatorReconcilerCommand, ctrl.Result](r.Commands, CoordinatorReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileCoordinator is the domain pass behind the Reconcile trigger, unchanged.
+func (r *CoordinatorReconciler) reconcileCoordinator(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var co agentopsv1alpha1.Coordinator
 	if err := r.Get(ctx, req.NamespacedName, &co); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -100,6 +112,16 @@ func (r *CoordinatorReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	apimeta.SetStatusCondition(&co.Status.Conditions, ready)
 	applyIcon(&co.Status.Conditions, r.IconSync.Sync(ctx, co.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &co, patch)
+}
+
+// CoordinatorReconcilerCommand reconciles one CoordinatorReconciler subject by name.
+type CoordinatorReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *CoordinatorReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c CoordinatorReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileCoordinator(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // coordinatorProblems computes the reachable-Ready problems for one

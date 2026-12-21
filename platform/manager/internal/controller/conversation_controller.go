@@ -31,10 +31,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/mcpcompile"
@@ -237,6 +237,9 @@ type ConversationReconciler struct {
 	// one) keeps today's exact inline behaviour — this field only adds a
 	// path, it never removes the old one.
 	Transport command.Transport
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // DefaultClaimStalenessSeconds was the fallback claim staleness bound when
@@ -248,6 +251,14 @@ const DefaultClaimStalenessSeconds = 90
 
 // Reconcile implements the reconciliation loop.
 func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileConversation(ctx, req)
+	}
+	return command.Send[ConversationReconcilerCommand, ctrl.Result](r.Commands, ConversationReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileConversation is the domain pass behind the Reconcile trigger, unchanged.
+func (r *ConversationReconciler) reconcileConversation(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	timeout := r.ReconcileTimeout
 	if timeout <= 0 {
 		timeout = DefaultConversationReconcileTimeout
@@ -257,6 +268,16 @@ func (r *ConversationReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return r.reconcile(ctx, req)
+}
+
+// ConversationReconcilerCommand reconciles one ConversationReconciler subject by name.
+type ConversationReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *ConversationReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c ConversationReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileConversation(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

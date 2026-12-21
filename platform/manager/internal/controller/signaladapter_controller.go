@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -61,10 +62,21 @@ type SignalAdapterReconciler struct {
 	// (entity-icons design D-11). Nil in a test building this reconciler
 	// without one — icon fetching is cosmetic.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile renders the adapter workload for one SignalAdapter.
 func (r *SignalAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileSignalAdapter(ctx, req)
+	}
+	return command.Send[SignalAdapterReconcilerCommand, ctrl.Result](r.Commands, SignalAdapterReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileSignalAdapter is the domain pass behind the Reconcile trigger, unchanged.
+func (r *SignalAdapterReconciler) reconcileSignalAdapter(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := log.FromContext(ctx)
 
 	var adapter agentopsv1alpha1.SignalAdapter
@@ -165,6 +177,16 @@ func (r *SignalAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
 	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
 	return ctrl.Result{}, r.Status().Patch(ctx, &adapter, patch)
+}
+
+// SignalAdapterReconcilerCommand reconciles one SignalAdapterReconciler subject by name.
+type SignalAdapterReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *SignalAdapterReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c SignalAdapterReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileSignalAdapter(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // reconcileExternallyServed writes status for an adapter whose process belongs
