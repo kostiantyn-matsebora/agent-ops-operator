@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,7 +18,7 @@ import (
 
 func TestLongBodyIsSplitAndEveryPartFits(t *testing.T) {
 	body := strings.TrimSpace(strings.Repeat("line of investigation output\n", 400)) // ~11k
-	parts := splitHTML(renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: body}))
+	parts := splitHTML(renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: body}))
 	if len(parts) < 2 {
 		t.Fatalf("a 10k body must split, got %d part(s)", len(parts))
 	}
@@ -38,7 +39,7 @@ func TestLongBodyIsSplitAndEveryPartFits(t *testing.T) {
 
 func TestPayloadWithMarkupCharactersSurvives(t *testing.T) {
 	payload := `image: <none>, cmd: a && b, cond: x > 1 && y < 2`
-	out := renderMessage(newMenu(), Message{Kind: MsgSignal, Title: "Broken pod", Body: payload})
+	out := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgSignal, Title: "Broken pod", Body: payload})
 	if strings.Contains(out, "<none>") {
 		t.Fatalf("unescaped payload would break HTML parsing: %q", out)
 	}
@@ -151,7 +152,7 @@ func wellNested(html string) error {
 }
 
 func TestTopicNameFitsTelegramsLimit(t *testing.T) {
-	long := TopicDescriptor{
+	long := channelclient.TopicDescriptor{
 		Conversation: "alert-abcde",
 		Source:       "vm-alerts",
 		Title:        strings.Repeat("HighMemoryUsage on a very chatty workload ", 8),
@@ -165,13 +166,13 @@ func TestTopicNameFitsTelegramsLimit(t *testing.T) {
 	}
 
 	// multi-byte input must not be cut mid-character — Telegram rejects that
-	cyrillic := renderTopicName(TopicDescriptor{Title: strings.Repeat("почему", 60)})
+	cyrillic := renderTopicName(channelclient.TopicDescriptor{Title: strings.Repeat("почему", 60)})
 	if !utf8.ValidString(cyrillic) {
 		t.Fatalf("topic name cut mid-character: %q", cyrillic)
 	}
 
 	// an empty descriptor still names something addressable
-	if got := renderTopicName(TopicDescriptor{Conversation: "conv-1"}); got != "conv-1" {
+	if got := renderTopicName(channelclient.TopicDescriptor{Conversation: "conv-1"}); got != "conv-1" {
 		t.Fatalf("fallback topic name: %q", got)
 	}
 }
@@ -179,14 +180,14 @@ func TestTopicNameFitsTelegramsLimit(t *testing.T) {
 // The pipeline is INFERRED by the manager and blank when ambiguous. A card must
 // omit it rather than print an empty "via".
 func TestSignalCardOmitsWhatItDoesNotKnow(t *testing.T) {
-	out := renderSignal(Message{Kind: MsgSignal, Title: "DiskFull", Source: "vm-alerts", Body: "boom"})
+	out := renderSignal(channelclient.Message{Kind: channelclient.MsgSignal, Title: "DiskFull", Source: "vm-alerts", Body: "boom"})
 	if strings.Contains(out, "via") {
 		t.Fatalf("no pipeline was inferred, so none may be shown: %q", out)
 	}
 	if !strings.Contains(out, "source vm-alerts") {
 		t.Fatalf("the source is known and must be shown: %q", out)
 	}
-	with := renderSignal(Message{Kind: MsgSignal, Source: "vm-alerts", Pipeline: "prod-oncall"})
+	with := renderSignal(channelclient.Message{Kind: channelclient.MsgSignal, Source: "vm-alerts", Pipeline: "prod-oncall"})
 	if !strings.Contains(with, "via prod-oncall") {
 		t.Fatalf("an inferred pipeline must be shown: %q", with)
 	}
@@ -195,7 +196,7 @@ func TestSignalCardOmitsWhatItDoesNotKnow(t *testing.T) {
 // Labels render in a stable order: a card that reshuffles its own labels
 // between renders reads as a different card.
 func TestLabelsRenderInStableOrder(t *testing.T) {
-	m := Message{Kind: MsgSignal, Labels: map[string]string{"namespace": "prod", "alertname": "DiskFull"}}
+	m := channelclient.Message{Kind: channelclient.MsgSignal, Labels: map[string]string{"namespace": "prod", "alertname": "DiskFull"}}
 	first := renderSignal(m)
 	for i := 0; i < 20; i++ {
 		if renderSignal(m) != first {
@@ -210,7 +211,7 @@ func TestLabelsRenderInStableOrder(t *testing.T) {
 // An unknown kind renders its prose rather than nothing: a manager that adds a
 // fifth kind must degrade to plain text, not to an empty message.
 func TestUnknownKindStillRendersItsBody(t *testing.T) {
-	if got := renderMessage(newMenu(), Message{Kind: "something-new", Body: "still says this"}); got != "still says this" {
+	if got := renderMessage(newMenu(), channelclient.Message{Kind: "something-new", Body: "still says this"}); got != "still says this" {
 		t.Fatalf("unknown kind rendered %q", got)
 	}
 }
@@ -223,7 +224,7 @@ func TestUnknownKindStillRendersItsBody(t *testing.T) {
 
 func TestTableBecomesAnAlignedPreBlock(t *testing.T) {
 	md := "Here they are:\n\n| Name | Status | Age |\n|---|---|---|\n| agent-ops | Active | 40h |\n| b2-backup | Active | 188d |\n\ndone"
-	out := renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: md})
+	out := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: md})
 
 	if strings.Contains(out, "|---|") {
 		t.Fatalf("the divider row reached the reader:\n%s", out)
@@ -243,7 +244,7 @@ func TestTableBecomesAnAlignedPreBlock(t *testing.T) {
 
 // A lone pipe line is somebody's text, not a table.
 func TestPipesWithoutADividerAreLeftAlone(t *testing.T) {
-	out := renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: "run a | b | c to see"})
+	out := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: "run a | b | c to see"})
 	if strings.Contains(out, "<pre>") {
 		t.Fatalf("ordinary pipes were treated as a table:\n%s", out)
 	}
@@ -253,7 +254,7 @@ func TestPipesWithoutADividerAreLeftAlone(t *testing.T) {
 // markup past the renderer.
 func TestTableCellsAreEscaped(t *testing.T) {
 	md := "| Name | Note |\n|---|---|\n| a | <b>x</b> |"
-	out := renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: md})
+	out := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: md})
 	if strings.Contains(out, "<b>x</b>") {
 		t.Fatalf("cell markup reached the transport:\n%s", out)
 	}
@@ -263,7 +264,7 @@ func TestTableCellsAreEscaped(t *testing.T) {
 // it.
 func TestAlignmentCountsRunesNotBytes(t *testing.T) {
 	md := "| Name | S |\n|---|---|\n| über | x |\n| ab | y |"
-	out := renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: md})
+	out := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: md})
 	if !strings.Contains(out, "über  x") {
 		t.Fatalf("multi-byte cell padded wrong:\n%s", out)
 	}
@@ -293,7 +294,7 @@ func TestTopicLink(t *testing.T) {
 
 // blockMsg builds a message the way the manager now sends one: the agent's TEXT,
 // tags and all. The adapter parses it — nothing upstream has.
-func blockMsg(kind MessageKind, bs ...Block) Message {
+func blockMsg(kind channelclient.MessageKind, bs ...Block) channelclient.Message {
 	var b strings.Builder
 	for _, blk := range bs {
 		name := blk.Label
@@ -309,14 +310,14 @@ func blockMsg(kind MessageKind, bs ...Block) Message {
 		}
 		b.WriteString("<" + name + ">\n" + blk.Text + "\n</" + name + ">\n")
 	}
-	return Message{Kind: kind, Body: b.String()}
+	return channelclient.Message{Kind: kind, Body: b.String()}
 }
 
 // The adapter renders what the manager parsed: title first, sections labelled
 // and in order, the fold collapsed.
 func TestRenderBlocks(t *testing.T) {
 	expandableQuotes.Store(true)
-	html := renderMessage(newMenu(), blockMsg(MsgAnswer,
+	html := renderMessage(newMenu(), blockMsg(channelclient.MsgAnswer,
 		Block{Role: RoleTitle, Text: "Pod is looping"},
 		Block{Role: RoleSection, Label: "root-cause", Text: "OOM at **512Mi**."},
 		Block{Role: RoleSection, Label: "fix", Text: "Raise the limit."},
@@ -348,11 +349,11 @@ func TestRenderBlocks(t *testing.T) {
 // NO BLOCKS, NO CHANGE. This is the whole backward-compatibility story on this
 // surface: a manager older than contract 3, or any manager-composed text.
 func TestUnstructuredMessageRendersFromBody(t *testing.T) {
-	m := Message{Kind: MsgAnswer, Body: "**done** — restarted `api`"}
+	m := channelclient.Message{Kind: channelclient.MsgAnswer, Body: "**done** — restarted `api`"}
 	if got, want := renderMessage(newMenu(), m), markdownToHTML(m.Body); got != want {
 		t.Fatalf("blockless answer changed:\n got  %q\n want %q", got, want)
 	}
-	notice := Message{Kind: MsgNotice, Body: "⚠️ nothing to do"}
+	notice := channelclient.Message{Kind: channelclient.MsgNotice, Body: "⚠️ nothing to do"}
 	if !strings.Contains(renderMessage(newMenu(), notice), "nothing to do") {
 		t.Fatal("a blockless notice must render its body")
 	}
@@ -361,7 +362,7 @@ func TestUnstructuredMessageRendersFromBody(t *testing.T) {
 // A notice MAY carry blocks — a failed run that explained itself.
 func TestNoticeWithBlocksIsFolded(t *testing.T) {
 	expandableQuotes.Store(true)
-	html := renderMessage(newMenu(), blockMsg(MsgNotice,
+	html := renderMessage(newMenu(), blockMsg(channelclient.MsgNotice,
 		Block{Role: RoleTitle, Text: "Could not continue"},
 		Block{Role: RoleDetails, Text: "stack trace"},
 	))
@@ -377,7 +378,7 @@ func TestNoticeWithBlocksIsFolded(t *testing.T) {
 // still sees the answer.
 func TestSplitPrefersBlockBoundaries(t *testing.T) {
 	expandableQuotes.Store(true)
-	chunks := renderChunks(newMenu(), blockMsg(MsgAnswer,
+	chunks := renderChunks(newMenu(), blockMsg(channelclient.MsgAnswer,
 		Block{Role: RoleTitle, Text: "Big answer"},
 		Block{Role: RoleSection, Label: "fix", Text: "restart it"},
 		Block{Role: RoleDetails, Text: strings.Repeat("log line\n", 2000)},
@@ -408,7 +409,7 @@ func TestOversizedAboveTheFoldContentStillLeads(t *testing.T) {
 	expandableQuotes.Store(true)
 	title := strings.Repeat("Big answer. ", 400)          // alone over telegramMessageLimit
 	section := strings.Repeat("Root cause detail. ", 400) // alone over telegramMessageLimit too
-	chunks := renderChunks(newMenu(), blockMsg(MsgAnswer,
+	chunks := renderChunks(newMenu(), blockMsg(channelclient.MsgAnswer,
 		Block{Role: RoleTitle, Text: title},
 		Block{Role: RoleSection, Label: "cause", Text: section},
 		Block{Role: RoleDetails, Text: "the short tail"},
@@ -453,7 +454,7 @@ func TestOversizedAboveTheFoldContentStillLeads(t *testing.T) {
 func TestQuoteDegradesWithAVisibleMarker(t *testing.T) {
 	expandableQuotes.Store(false)
 	defer expandableQuotes.Store(true)
-	html := renderMessage(newMenu(), blockMsg(MsgAnswer, Block{Role: RoleDetails, Text: "tail"}))
+	html := renderMessage(newMenu(), blockMsg(channelclient.MsgAnswer, Block{Role: RoleDetails, Text: "tail"}))
 	if strings.Contains(html, "expandable") {
 		t.Fatalf("the latch did not take: %s", html)
 	}
@@ -492,7 +493,7 @@ func TestOnlyQuoteErrorsLatchTheFeatureOff(t *testing.T) {
 // read the markdown. The contract has since moved twice for reasons that have
 // nothing to do with it — 3 for conversation-identity's correlationId rename,
 // 4 for channel-output-only's removed write routes (manager.go's own
-// ContractVersion comment) — this test pins only that the grammar itself
+// channelclient.ContractVersion comment) — this test pins only that the grammar itself
 // never forced a bump, not a frozen version number.
 //
 // A version bump for the grammar alone would only mean something if the
@@ -501,15 +502,15 @@ func TestOnlyQuoteErrorsLatchTheFeatureOff(t *testing.T) {
 // `AgentProfile.spec.outputFormat`, a required field with no default — a
 // profile declares `none` until its adapters understand the grammar.
 func TestTheGrammarIsNotAWireVersion(t *testing.T) {
-	if ContractVersion != "4" {
-		t.Fatalf("contract is %q — the grammar itself owes no version bump; it moved to 4 for channel-output-only, an unrelated reason", ContractVersion)
+	if channelclient.ContractVersion != "4" {
+		t.Fatalf("contract is %q — the grammar itself owes no version bump; it moved to 4 for channel-output-only, an unrelated reason", channelclient.ContractVersion)
 	}
 }
 
 // THE ADAPTER PARSES. Nothing upstream did, and the body arrives with its tags.
 func TestTheAdapterParsesTheBodyItself(t *testing.T) {
 	raw := "<title>\nDisk filling\n</title>\n<fix>\nrotate the logs\n</fix>"
-	got := renderMessage(newMenu(), Message{Kind: MsgAnswer, Body: raw})
+	got := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgAnswer, Body: raw})
 	if !strings.Contains(got, "<b>Disk filling</b>") || !strings.Contains(got, "<b>Fix</b>") {
 		t.Fatalf("the adapter did not parse the body it was given:\n%s", got)
 	}
@@ -522,7 +523,7 @@ func TestTheAdapterParsesTheBodyItself(t *testing.T) {
 // `<details>` will not render in their docs must see their own characters.
 func TestARelayIsNotParsed(t *testing.T) {
 	typed := "why won't\n<details>\nwork in my docs?\n</details>"
-	got := renderMessage(newMenu(), Message{Kind: MsgRelay, Origin: "telegram", Sender: "kim", Body: typed})
+	got := renderMessage(newMenu(), channelclient.Message{Kind: channelclient.MsgRelay, Origin: "telegram", Sender: "kim", Body: typed})
 	if !strings.Contains(got, "&lt;details&gt;") {
 		t.Fatalf("a person's typed tags were consumed:\n%s", got)
 	}
@@ -600,7 +601,7 @@ func TestFencedCodeCarriesItsLanguage(t *testing.T) {
 // unfolded it is the tallest thing in the thread.
 func TestSignalPayloadFoldsWhenTall(t *testing.T) {
 	expandableQuotes.Store(true)
-	tall := Message{Kind: MsgSignal, Title: "Unhealthy: share-manager",
+	tall := channelclient.Message{Kind: channelclient.MsgSignal, Title: "Unhealthy: share-manager",
 		Body: strings.Repeat("\"field\": \"value\",\n", 12)}
 	got := renderSignal(tall)
 	// FOLDED, AND WITHOUT A NESTED `<pre>`. Telegram rejects that nesting with
@@ -620,7 +621,7 @@ func TestSignalPayloadFoldsWhenTall(t *testing.T) {
 
 	// A SHORT one stays open: a tap to read three lines that would have fitted
 	// is worse than showing them.
-	short := Message{Kind: MsgSignal, Title: "t", Body: "reason: Unhealthy\ncount: 1"}
+	short := channelclient.Message{Kind: channelclient.MsgSignal, Title: "t", Body: "reason: Unhealthy\ncount: 1"}
 	if got := renderSignal(short); strings.Contains(got, "blockquote") {
 		t.Errorf("a short payload must not be folded:\n%s", got)
 	}
@@ -644,8 +645,8 @@ func TestSignalCardSplitsWithBalancedQuoteTags(t *testing.T) {
 	// Tall enough to fold, long enough to split, under documentThreshold so it
 	// stays a message rather than becoming an upload.
 	payload := strings.Repeat("2026-08-24T11:57:42Z coordinator timeout\n", 150)
-	chunks := renderChunks(newMenu(), Message{
-		Kind:   MsgSignal,
+	chunks := renderChunks(newMenu(), channelclient.Message{
+		Kind:   channelclient.MsgSignal,
 		Title:  "asusrouter — transient timeout",
 		Source: "ha-logs",
 		Body:   payload,

@@ -50,6 +50,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"io"
 	"log"
 	"net/http"
@@ -122,7 +123,7 @@ type servedChannel struct {
 }
 
 type adapter struct {
-	mgr         *Manager
+	mgr         *channelclient.Manager
 	channelType string
 	listen      string
 	// fallbackGatewayURL/Token are TELEGRAM_GATEWAY_URL/TELEGRAM_GATEWAY_TOKEN,
@@ -241,7 +242,7 @@ func main() {
 		listen = ":8080"
 	}
 	a := &adapter{
-		mgr:                  NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:                  channelclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
 		channelType:          channelType,
 		fallbackGatewayURL:   os.Getenv("TELEGRAM_GATEWAY_URL"),
 		fallbackGatewayToken: os.Getenv("TELEGRAM_GATEWAY_TOKEN"),
@@ -407,10 +408,10 @@ func (a *adapter) pollOnce(ctx context.Context) {
 // hands it over and starts its delivery TTL; deliver it to the surface, retrying
 // until that TTL; then report DONE or FAILED. The adapter reports; nothing about
 // the surface is ever inferred by the manager.
-func (a *adapter) deliver(ctx context.Context, op *Op) {
+func (a *adapter) deliver(ctx context.Context, op *channelclient.Op) {
 	ttl, err := a.mgr.AckOp(ctx, a.channelType, op.ID)
 	switch {
-	case errors.Is(err, errOpNotOffered):
+	case errors.Is(err, channelclient.ErrOpNotOffered):
 		return // another replica of this adapter, or an earlier pass, has it
 	case err != nil:
 		// Not handed over: the manager still holds it and offers it again.
@@ -420,7 +421,7 @@ func (a *adapter) deliver(ctx context.Context, op *Op) {
 		}
 		return
 	}
-	op.deliveryTTL = ttl
+	op.SetDeliveryTTL(ttl)
 	// An op already delivered by this process (its done report was lost) is not
 	// delivered again: the effect happened once.
 	if tid, done := a.completed.seen(op.ID); done {
@@ -476,7 +477,7 @@ func (a *adapter) refreshLoop(ctx context.Context) {
 	}
 }
 
-func (a *adapter) execute(ctx context.Context, op *Op) (threadID, opErr string) {
+func (a *adapter) execute(ctx context.Context, op *channelclient.Op) (threadID, opErr string) {
 	sc, ok := a.channel(op.Channel)
 	if !ok {
 		a.refreshChannels(ctx)

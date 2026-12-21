@@ -9,6 +9,7 @@ use (
 	./lib/cqrs-command-nats
 	./lib/cqrs-ctrlruntime
 	./lib/managerclient
+	./lib/channelclient
 	./platform/manager
 	./signals/cron
 	./signals/ha
@@ -16,4 +17,5 @@ use (
 	./signals/pulse
 	./signals/alertmanager
 	./signals/telegram
+	./channels/telegram
 )

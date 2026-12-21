@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -181,7 +182,7 @@ func TestChannelConfigCannotRedirectTheGatewayBinding(t *testing.T) {
 	}))
 	defer srv.Close()
 	a := &adapter{
-		mgr:                  NewManager(srv.URL, "test-token"),
+		mgr:                  channelclient.NewManager(srv.URL, "test-token"),
 		channelType:          "telegram",
 		fallbackGatewayURL:   "http://fallback-gateway.test",
 		fallbackGatewayToken: "fallback-token",

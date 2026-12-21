@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -16,13 +17,13 @@ import (
 // %v -> %s, sanitizeLog(err) edit made "new" without a test ever having
 // reached it. The call must not panic or hide the failure.
 
-func failingManager(t *testing.T) *Manager {
+func failingManager(t *testing.T) *channelclient.Manager {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	return NewManager(srv.URL, "tok")
+	return channelclient.NewManager(srv.URL, "tok")
 }
 
 func TestOffsetPutReturnsBadGatewayOnAFailedWrite(t *testing.T) {
@@ -67,11 +68,11 @@ func TestOffsetGetReturnsBadGatewayOnAFailedRead(t *testing.T) {
 	}
 }
 
-// opAndFailingComplete returns a Manager whose NextOp and AckOp succeed with op
+// opAndFailingComplete returns a channelclient.Manager whose NextOp and AckOp succeed with op
 // and whose CompleteOp always fails -- exercises pollOnce's two "complete
 // op" error branches (the ordinary path and the redelivered one), neither
 // reachable from opsLoop's own tests since the loop never returns.
-func opAndFailingComplete(t *testing.T, op Op) *Manager {
+func opAndFailingComplete(t *testing.T, op channelclient.Op) *channelclient.Manager {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/channel/ops") {
@@ -86,7 +87,7 @@ func opAndFailingComplete(t *testing.T, op Op) *Manager {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	t.Cleanup(srv.Close)
-	return NewManager(srv.URL, "tok")
+	return channelclient.NewManager(srv.URL, "tok")
 }
 
 func TestPollOnceLogsAndSleepsOnAFailedPoll(t *testing.T) {
@@ -104,22 +105,22 @@ func TestPollOnceLogsAndSleepsOnAFailedPoll(t *testing.T) {
 // nonLeaderManager answers every ops poll with 503, as a manager replica
 // that is not the current leader does (durable-chat-ops-broker). NextOp
 // must treat it exactly like an empty 204, never as a failure.
-func nonLeaderManager(t *testing.T) *Manager {
+func nonLeaderManager(t *testing.T) *channelclient.Manager {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	t.Cleanup(srv.Close)
-	return NewManager(srv.URL, "tok")
+	return channelclient.NewManager(srv.URL, "tok")
 }
 
 // TestNextOpCarriesCorrelationIDVerbatim pins the wire round-trip for
 // channel-adapter.md's OPS-9/MGR-12: the manager-issued correlationId
 // reaches this adapter attached to the op, unparsed, and this adapter does
 // not mint, derive or substitute anything in its place -- the thread mapping
-// stays keyed on ThreadID alone (see Op.CorrelationID's own comment).
+// stays keyed on ThreadID alone (see channelclient.Op.CorrelationID's own comment).
 func TestNextOpCarriesCorrelationIDVerbatim(t *testing.T) {
-	mgr := opAndFailingComplete(t, Op{
+	mgr := opAndFailingComplete(t, channelclient.Op{
 		ID: "op-1", Channel: "telegram-ops", Conversation: "conv-a",
 		CorrelationID: "alertmanager/group-key-123", Kind: "send",
 	})
@@ -193,7 +194,7 @@ func TestPollOnceDoesNotSleepOnANonLeaderRejection(t *testing.T) {
 
 func TestPollOnceLogsAndSwallowsAFailedCompleteOp(t *testing.T) {
 	fastReports(t)
-	op := Op{ID: "op-2", Channel: "not-served", Kind: "send"}
+	op := channelclient.Op{ID: "op-2", Channel: "not-served", Kind: "send"}
 	a := &adapter{
 		mgr: opAndFailingComplete(t, op), pace: newPacer(), completed: newCompletedOps(16),
 		channels: map[string]servedChannel{}, reported: map[string]string{},
@@ -205,7 +206,7 @@ func TestPollOnceLogsAndSwallowsAFailedCompleteOp(t *testing.T) {
 
 func TestPollOnceLogsAndSwallowsAFailedCompleteOnARedeliveredOp(t *testing.T) {
 	fastReports(t)
-	op := Op{ID: "op-1", Channel: "not-served", Kind: "send"}
+	op := channelclient.Op{ID: "op-1", Channel: "not-served", Kind: "send"}
 	a := &adapter{
 		mgr: opAndFailingComplete(t, op), pace: newPacer(), completed: newCompletedOps(16),
 		channels: map[string]servedChannel{}, reported: map[string]string{},
@@ -246,7 +247,7 @@ func TestExecuteLogsAndSwallowsAFailedPointAtTopicSend(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	op := &Op{Channel: "telegram-ops", Kind: "ensure-topic", Topic: &TopicDescriptor{
+	op := &channelclient.Op{Channel: "telegram-ops", Kind: "ensure-topic", Topic: &channelclient.TopicDescriptor{
 		Conversation: "conv-1", Kind: "chat", Title: "t",
 	}}
 	// CreateTopic succeeds (the fake only fails sendMessage); the pointer
@@ -275,7 +276,7 @@ func TestExecuteLogsAndSwallowsAFailedDeleteConversationNote(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	tid := "7"
-	op := &Op{Channel: "telegram-ops", Kind: "delete-conversation", Conversation: "conv-1", ThreadID: &tid}
+	op := &channelclient.Op{Channel: "telegram-ops", Kind: "delete-conversation", Conversation: "conv-1", ThreadID: &tid}
 	// DeleteTopic succeeds; the tombstone note is what fails, and must not
 	// fail the op -- the deletion itself already succeeded.
 	threadID, opErr := a.execute(context.Background(), op)

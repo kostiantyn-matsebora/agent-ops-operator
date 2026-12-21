@@ -1,4 +1,4 @@
-package main
+package channelclient
 
 import (
 	"bytes"
@@ -162,7 +162,7 @@ type Op struct {
 // D-17). A manager that stated no TTL gets a conservative default.
 func (o *Op) RetryBudget() time.Duration {
 	if o.deliveryTTL <= 0 {
-		return defaultRetryBudget
+		return DefaultRetryBudget
 	}
 	margin := min(maxReportMargin, o.deliveryTTL/10)
 	return o.deliveryTTL - margin
@@ -170,6 +170,10 @@ func (o *Op) RetryBudget() time.Duration {
 
 // maxReportMargin is the most of the delivery TTL held back for the report.
 const maxReportMargin = 15 * time.Second
+
+// SetDeliveryTTL records the delivery TTL the manager's acknowledgement
+// started, so RetryBudget can pace the adapter's retries against it.
+func (o *Op) SetDeliveryTTL(d time.Duration) { o.deliveryTTL = d }
 
 // ChannelInfo is one channel served by this adapter, with its opaque config.
 // CredentialEnvPrefix (set when the Channel declares credentialsSecretRef)
@@ -303,10 +307,10 @@ type VocabularyEntry struct {
 	Profile string `json:"profile,omitempty"`
 }
 
-// errOpNotOffered is an acknowledgement the manager refused because the op is
+// ErrOpNotOffered is an acknowledgement the manager refused because the op is
 // gone (consumed, failed by its TTL) or is held back behind an earlier op of its
 // conversation: nothing to deliver now, and nothing to report.
-var errOpNotOffered = errors.New("op is not offered")
+var ErrOpNotOffered = errors.New("op is not offered")
 
 // AckOp acknowledges an op: the hand-over. From it the manager never sends the op
 // again, and the delivery TTL it answers starts. The caller then delivers and
@@ -318,7 +322,7 @@ func (m *Manager) AckOp(ctx context.Context, channelType, opID string) (time.Dur
 	code, err := m.do(ctx, "POST",
 		fmt.Sprintf("/channel/ops/%s/ack?adapter=%s", url.PathEscape(opID), url.QueryEscape(channelType)), nil, &reply)
 	if code == http.StatusNotFound || code == http.StatusConflict {
-		return 0, errOpNotOffered
+		return 0, ErrOpNotOffered
 	}
 	if err != nil {
 		return 0, err
@@ -377,3 +381,7 @@ func (m *Manager) ReportStatus(ctx context.Context, channel string, ready bool, 
 		map[string]any{"ready": ready, "reason": reason, "message": message}, nil)
 	return err
 }
+
+// DefaultRetryBudget applies when the manager advertised no delivery TTL — a
+// conservative window for absorbing transport backpressure before reporting.
+const DefaultRetryBudget = 60 * time.Second

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,7 +38,7 @@ func TestExecuteReopensTopicFromPreviousThreadID(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	op := &Op{Channel: "tg", Kind: "ensure-topic", Topic: &TopicDescriptor{
+	op := &channelclient.Op{Channel: "tg", Kind: "ensure-topic", Topic: &channelclient.TopicDescriptor{
 		Conversation: "conv-1", PreviousThreadID: "99",
 	}}
 	threadID, opErr := a.execute(context.Background(), op)
@@ -60,7 +61,7 @@ func TestExecuteEnsureTopicWithoutADescriptorIsReported(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "ensure-topic"})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "ensure-topic"})
 	if opErr == "" {
 		t.Fatal("an ensure-topic with no topic descriptor must be reported, not silently dropped")
 	}
@@ -89,8 +90,8 @@ func TestExecuteSendsAnOrdinaryMessage(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	tid := "5"
-	msg := Message{Kind: MsgAnswer, Body: "the fix landed"}
-	threadID, opErr := a.execute(context.Background(), &Op{
+	msg := channelclient.Message{Kind: channelclient.MsgAnswer, Body: "the fix landed"}
+	threadID, opErr := a.execute(context.Background(), &channelclient.Op{
 		Channel: "tg", Kind: "send", ThreadID: &tid, Message: &msg,
 	})
 	if opErr != "" {
@@ -126,11 +127,11 @@ func TestExecuteFoldsAnOversizedChoiceIntoTheSentText(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	long := strings.Repeat("a", telegramMaxCallbackData)
-	msg := Message{Kind: MsgAnswer, Body: "pick one", Choices: []Choice{
+	msg := channelclient.Message{Kind: channelclient.MsgAnswer, Body: "pick one", Choices: []channelclient.Choice{
 		{Label: "fits", Command: "/approve"},
 		{Label: long, Command: "/" + long},
 	}}
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "send", Message: &msg})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "send", Message: &msg})
 	if opErr != "" {
 		t.Fatalf("opErr = %q, want empty", opErr)
 	}
@@ -153,7 +154,7 @@ func TestExecuteSendWithoutAMessageIsReported(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "send"})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "send"})
 	if opErr == "" {
 		t.Fatal("a send with no message must be reported, not silently ignored")
 	}
@@ -186,8 +187,8 @@ func TestExecuteSendsAnOversizedSignalAsADocument(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	big := strings.Repeat("line\n", 3000) // well past documentThreshold (3*4096)
-	msg := Message{Kind: MsgSignal, Source: "prom", Title: "PodCrashLooping", Body: big}
-	threadID, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "send", Message: &msg})
+	msg := channelclient.Message{Kind: channelclient.MsgSignal, Source: "prom", Title: "PodCrashLooping", Body: big}
+	threadID, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "send", Message: &msg})
 	if opErr != "" {
 		t.Fatalf("opErr = %q, want empty", opErr)
 	}
@@ -220,7 +221,7 @@ func TestExecuteClosesATopic(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	tid := "42"
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	if opErr != "" {
 		t.Fatalf("opErr = %q, want empty", opErr)
 	}
@@ -236,7 +237,7 @@ func TestExecuteCloseTopicWithoutAThreadIsReported(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "close-topic"})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "close-topic"})
 	if opErr == "" {
 		t.Fatal("a close-topic with no thread id must be reported")
 	}
@@ -251,7 +252,7 @@ func TestExecuteCloseTopicWithAnUnparsableThreadIsReported(t *testing.T) {
 		clients:  map[string]*Telegram{},
 	}
 	tid := "not-a-number"
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	if opErr == "" || !strings.Contains(opErr, "not a telegram topic id") {
 		t.Fatalf("opErr = %q, want a parse-failure message", opErr)
 	}
@@ -268,7 +269,7 @@ func TestExecuteReportsAnUnknownOpKind(t *testing.T) {
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
 	}
-	_, opErr := a.execute(context.Background(), &Op{Channel: "tg", Kind: "reticulate-splines"})
+	_, opErr := a.execute(context.Background(), &channelclient.Op{Channel: "tg", Kind: "reticulate-splines"})
 	if !strings.Contains(opErr, "reticulate-splines") {
 		t.Fatalf("opErr = %q, want it to name the unknown kind", opErr)
 	}
@@ -337,10 +338,10 @@ func TestUtf8BoundaryFindsWhereARuneStarts(t *testing.T) {
 // documentName falls back to a generic name when the signal carries no
 // source — a manager older than the source label, or a hand-built signal.
 func TestDocumentNameFallsBackWithNoSource(t *testing.T) {
-	if got := documentName(Message{}); got != "signal.txt" {
+	if got := documentName(channelclient.Message{}); got != "signal.txt" {
 		t.Fatalf("documentName({}) = %q, want signal.txt", got)
 	}
-	if got := documentName(Message{Source: "ha"}); got != "ha.txt" {
+	if got := documentName(channelclient.Message{Source: "ha"}); got != "ha.txt" {
 		t.Fatalf("documentName(source=ha) = %q, want ha.txt", got)
 	}
 }
@@ -348,13 +349,13 @@ func TestDocumentNameFallsBackWithNoSource(t *testing.T) {
 // asDocument only ever applies to a signal past the threshold — an answer, or
 // a short signal, must never be pulled out of the thread as a file.
 func TestAsDocumentOnlyAppliesToOversizedSignals(t *testing.T) {
-	if _, _, ok := asDocument(Message{Kind: MsgAnswer, Body: strings.Repeat("x", documentThreshold+1)}); ok {
+	if _, _, ok := asDocument(channelclient.Message{Kind: channelclient.MsgAnswer, Body: strings.Repeat("x", documentThreshold+1)}); ok {
 		t.Fatal("an answer, however long, must never become a document")
 	}
-	if _, _, ok := asDocument(Message{Kind: MsgSignal, Body: "short"}); ok {
+	if _, _, ok := asDocument(channelclient.Message{Kind: channelclient.MsgSignal, Body: "short"}); ok {
 		t.Fatal("a short signal must stay in the thread")
 	}
-	caption, content, ok := asDocument(Message{Kind: MsgSignal, Title: "Big", Body: strings.Repeat("x", documentThreshold+1)})
+	caption, content, ok := asDocument(channelclient.Message{Kind: channelclient.MsgSignal, Title: "Big", Body: strings.Repeat("x", documentThreshold+1)})
 	if !ok {
 		t.Fatal("an oversized signal must qualify")
 	}
@@ -375,8 +376,8 @@ func TestAsDocumentCaptionTruncationNeverSplitsAnEntity(t *testing.T) {
 	// to "&amp;" (5 bytes each) — a naive post-render byte/rune cut at 1024
 	// lands inside one of those almost certainly.
 	hugeTitle := strings.Repeat("&", 2000)
-	caption, _, ok := asDocument(Message{
-		Kind: MsgSignal, Title: hugeTitle, Body: strings.Repeat("x", documentThreshold+1),
+	caption, _, ok := asDocument(channelclient.Message{
+		Kind: channelclient.MsgSignal, Title: hugeTitle, Body: strings.Repeat("x", documentThreshold+1),
 	})
 	if !ok {
 		t.Fatal("an oversized signal must qualify")
