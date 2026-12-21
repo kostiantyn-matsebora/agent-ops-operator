@@ -351,7 +351,7 @@ func main() {
 	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
 	// owns their Deployments (zero-RBAC SA, derived contract token, projected
 	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
-	if err := (&controller.ChannelAdapterReconciler{
+	channelAdapterReconciler := &controller.ChannelAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
@@ -360,7 +360,10 @@ func main() {
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:              commands,
+	}
+	channelAdapterReconciler.RegisterCommands()
+	if err := channelAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
 	}
