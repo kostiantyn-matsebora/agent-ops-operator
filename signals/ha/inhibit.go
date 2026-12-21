@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"sync"
 	"time"
 )
@@ -40,7 +41,7 @@ func newInhibitor() *inhibitor {
 // Observe records a signal as a potential cause when it matches any rule's
 // sourceMatchers. Every signal is offered: a cause is only a cause relative to
 // a rule.
-func (in *inhibitor) Observe(source string, rs *ruleSet, sig *Signal) {
+func (in *inhibitor) Observe(source string, rs *ruleSet, sig *managerclient.Signal) {
 	if rs == nil || len(rs.inhibits) == 0 {
 		return
 	}
@@ -56,7 +57,7 @@ func (in *inhibitor) Observe(source string, rs *ruleSet, sig *Signal) {
 }
 
 // Inhibited reports whether this signal is a consequence of an active cause.
-func (in *inhibitor) Inhibited(source string, rs *ruleSet, sig *Signal) bool {
+func (in *inhibitor) Inhibited(source string, rs *ruleSet, sig *managerclient.Signal) bool {
 	if rs == nil || len(rs.inhibits) == 0 {
 		return false
 	}

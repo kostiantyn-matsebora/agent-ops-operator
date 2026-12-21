@@ -230,7 +230,7 @@ func (a *adapter) evaluate(ctx context.Context, name string, now time.Time) erro
 	}
 
 	tick := latest.UTC().Format(time.RFC3339)
-	err = a.mgr.Inbound(ctx, name, []managerclient.Signal{{
+	_, err = a.mgr.Inbound(ctx, name, []managerclient.Signal{{
 		// The source's own job identity — every tick of this job shares it,
 		// so all of them correlate to the one recurring conversation.
 		InitiationID: name,

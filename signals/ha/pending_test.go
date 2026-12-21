@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
 	"time"
@@ -9,22 +10,22 @@ import (
 
 type emitted struct {
 	source string
-	sigs   []Signal
+	sigs   []managerclient.Signal
 }
 
 // queueFixture wires a pending queue to a scripted verdict and a recorder.
 func queueFixture(v func(recordRef, time.Time) verdict) (*pendingQueue, *[]emitted, *time.Time) {
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
 	var got []emitted
-	q := newPendingQueue(v, func(source string, sigs []Signal) {
+	q := newPendingQueue(v, func(source string, sigs []managerclient.Signal) {
 		got = append(got, emitted{source, sigs})
 	})
 	q.now = func() time.Time { return now }
 	return q, &got, &now
 }
 
-func haSignal(integration, location, level string) Signal {
-	return Signal{
+func haSignal(integration, location, level string) managerclient.Signal {
+	return managerclient.Signal{
 		InitiationID: "ha-logs@" + integration + "@" + location,
 		Title:        integration + ": something failed",
 		Labels: map[string]string{

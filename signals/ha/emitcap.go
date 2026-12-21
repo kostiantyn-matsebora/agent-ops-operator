@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"sync"
 	"time"
 )
@@ -44,7 +45,7 @@ func newEmitCap(limit int) *emitCap {
 
 // Allow returns the prefix of sigs that may be emitted and how many were
 // clipped in this window so far. A source under its cap is untouched.
-func (c *emitCap) Allow(source string, sigs []Signal) ([]Signal, int) {
+func (c *emitCap) Allow(source string, sigs []managerclient.Signal) ([]managerclient.Signal, int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()

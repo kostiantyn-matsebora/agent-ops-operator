@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,9 +32,9 @@ type fakeManager struct {
 	srv *httptest.Server
 
 	mu          sync.Mutex
-	sources     []SourceInfo
+	sources     []managerclient.SourceInfo
 	state       map[string]string
-	posted      []Signal
+	posted      []managerclient.Signal
 	status      []statusReport
 	failInbound bool
 }
@@ -47,7 +48,7 @@ func (m *fakeManager) SetFailInbound(v bool) {
 	m.failInbound = v
 }
 
-func newFakeManager(t *testing.T, sources ...SourceInfo) *fakeManager {
+func newFakeManager(t *testing.T, sources ...managerclient.SourceInfo) *fakeManager {
 	t.Helper()
 	m := &fakeManager{sources: sources, state: map[string]string{}}
 	mux := http.NewServeMux()
@@ -65,8 +66,8 @@ func newFakeManager(t *testing.T, sources ...SourceInfo) *fakeManager {
 			return
 		}
 		var in struct {
-			Source  string   `json:"source"`
-			Signals []Signal `json:"signals"`
+			Source  string                 `json:"source"`
+			Signals []managerclient.Signal `json:"signals"`
 		}
 		// The contract's inbound body bound, enforced as the manager does: a
 		// batch over it is refused whole.
@@ -112,10 +113,10 @@ func newFakeManager(t *testing.T, sources ...SourceInfo) *fakeManager {
 	return m
 }
 
-func (m *fakeManager) Posted() []Signal {
+func (m *fakeManager) Posted() []managerclient.Signal {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return append([]Signal(nil), m.posted...)
+	return append([]managerclient.Signal(nil), m.posted...)
 }
 
 func (m *fakeManager) Status() []statusReport {
@@ -140,7 +141,7 @@ func (m *fakeManager) SetState(source, key, value string) {
 
 func newTestAdapter(m *fakeManager) *adapter {
 	a := &adapter{
-		mgr:      NewManager(m.srv.URL, "adapter-token"),
+		mgr:      managerclient.NewManager(m.srv.URL, "adapter-token"),
 		name:     "home-assistant",
 		self:     newSelfExcluder(),
 		sources:  map[string]*servedSource{},
@@ -152,13 +153,13 @@ func newTestAdapter(m *fakeManager) *adapter {
 	return a
 }
 
-func sourceInfo(name, endpoint string, extra map[string]any) SourceInfo {
+func sourceInfo(name, endpoint string, extra map[string]any) managerclient.SourceInfo {
 	cfg := map[string]any{"endpoint": endpoint}
 	for k, v := range extra {
 		cfg[k] = v
 	}
 	raw, _ := json.Marshal(cfg)
-	return SourceInfo{
+	return managerclient.SourceInfo{
 		Name:                name,
 		Config:              raw,
 		CredentialEnvPrefix: "AGENTOPS_CRED_HA_LOGS_",
@@ -195,7 +196,7 @@ func runAdapter(t *testing.T, a *adapter) context.Context {
 		cancel()
 		a.stopAll()
 	})
-	a.pending = newPendingQueue(a.health, func(source string, sigs []Signal) { a.post(ctx, source, sigs) })
+	a.pending = newPendingQueue(a.health, func(source string, sigs []managerclient.Signal) { a.post(ctx, source, sigs) })
 	a.refreshSources(ctx)
 	return ctx
 }
@@ -293,7 +294,7 @@ func TestMissingCredentialIsReported(t *testing.T) {
 func TestInvalidConfigIsReported(t *testing.T) {
 	t.Setenv("AGENTOPS_CRED_HA_LOGS_token", "secret")
 	raw, _ := json.Marshal(map[string]any{"levels": []string{"ERROR"}}) // no endpoint
-	fm := newFakeManager(t, SourceInfo{
+	fm := newFakeManager(t, managerclient.SourceInfo{
 		Name: "ha-logs", Config: raw, CredentialEnvPrefix: "AGENTOPS_CRED_HA_LOGS_",
 	})
 	a := newTestAdapter(fm)
@@ -462,10 +463,10 @@ func TestStaleSnapshotFailsOpen(t *testing.T) {
 				entries: map[string][]string{},
 				at:      tc.takenAt,
 			})
-			var got []Signal
-			q := newPendingQueue(a.health, func(_ string, sigs []Signal) { got = append(got, sigs...) })
+			var got []managerclient.Signal
+			q := newPendingQueue(a.health, func(_ string, sigs []managerclient.Signal) { got = append(got, sigs...) })
 			q.now = func() time.Time { return opened }
-			q.Add("ha-logs", Signal{
+			q.Add("ha-logs", managerclient.Signal{
 				InitiationID: "ha-logs@" + logger + "@" + location,
 				Labels:       map[string]string{"integration": logger, "logger": logger, "location": location, "level": "ERROR"},
 			}, compiledRule{dwell: dwell, escalate: 99}, 1)
@@ -522,7 +523,7 @@ func TestReadListingMarksTheLogUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &adapter{sources: map[string]*servedSource{"ha-logs": {filter: f}}}
-	a.pending = newPendingQueue(a.health, func(string, []Signal) {})
+	a.pending = newPendingQueue(a.health, func(string, []managerclient.Signal) {})
 	unreadable := func() (bool, *healthSnapshot) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -572,9 +573,9 @@ func TestPostSplitsMoreThanOneBatch(t *testing.T) {
 	a := newTestAdapter(fm)
 	a.cap = newEmitCap(10 * maxBatchPerSrc)
 	total := 2*maxBatchPerSrc + 7
-	sigs := make([]Signal, total)
+	sigs := make([]managerclient.Signal, total)
 	for i := range sigs {
-		sigs[i] = Signal{InitiationID: fmt.Sprintf("ha-logs@integration-%d", i)}
+		sigs[i] = managerclient.Signal{InitiationID: fmt.Sprintf("ha-logs@integration-%d", i)}
 	}
 	if !a.post(context.Background(), "ha-logs", sigs) {
 		t.Fatalf("post reported a failure: %+v", fm.Status())
@@ -591,16 +592,16 @@ func TestPostSplitsMoreThanOneBatch(t *testing.T) {
 }
 
 func TestCredentialTokenErrors(t *testing.T) {
-	if _, err := credentialToken(SourceInfo{Name: "ha-logs"}); err == nil ||
+	if _, err := credentialToken(managerclient.SourceInfo{Name: "ha-logs"}); err == nil ||
 		!strings.Contains(err.Error(), "credentialsSecretRef") {
 		t.Fatalf("expected an error naming credentialsSecretRef, got %v", err)
 	}
-	if _, err := credentialToken(SourceInfo{Name: "ha-logs", CredentialEnvPrefix: "NOPE_"}); err == nil ||
+	if _, err := credentialToken(managerclient.SourceInfo{Name: "ha-logs", CredentialEnvPrefix: "NOPE_"}); err == nil ||
 		!strings.Contains(err.Error(), "NOPE_token") {
 		t.Fatalf("expected an error naming the expected env var, got %v", err)
 	}
 	t.Setenv("NOPE_TOKEN", "x")
-	if got, err := credentialToken(SourceInfo{CredentialEnvPrefix: "NOPE_"}); err != nil || got != "x" {
+	if got, err := credentialToken(managerclient.SourceInfo{CredentialEnvPrefix: "NOPE_"}); err != nil || got != "x" {
 		t.Fatalf("uppercase TOKEN should be accepted, got %q %v", got, err)
 	}
 }
@@ -703,7 +704,7 @@ func TestPostReportsClippingOnceAndTakesTheZeroAllowedExit(t *testing.T) {
 	a.cap = newEmitCap(1)
 	ctx := context.Background()
 
-	sigs := []Signal{{InitiationID: "a"}, {InitiationID: "b"}}
+	sigs := []managerclient.Signal{{InitiationID: "a"}, {InitiationID: "b"}}
 	if !a.post(ctx, "src", sigs) {
 		t.Fatal("expected the signal within the cap to post")
 	}
@@ -744,7 +745,7 @@ func TestPostReportsFailureOnceThenRecovers(t *testing.T) {
 	a := newTestAdapter(fm)
 	ctx := context.Background()
 
-	if a.post(ctx, "src", []Signal{{InitiationID: "x"}}) {
+	if a.post(ctx, "src", []managerclient.Signal{{InitiationID: "x"}}) {
 		t.Fatal("expected the post to fail while the manager is down")
 	}
 	failReports := func() int {
@@ -761,7 +762,7 @@ func TestPostReportsFailureOnceThenRecovers(t *testing.T) {
 	}
 
 	// Still down: reportPostFailure's LoadOrStore guard must keep this quiet.
-	if a.post(ctx, "src", []Signal{{InitiationID: "x"}}) {
+	if a.post(ctx, "src", []managerclient.Signal{{InitiationID: "x"}}) {
 		t.Fatal("expected the post to keep failing")
 	}
 	if failReports() != 1 {
@@ -769,7 +770,7 @@ func TestPostReportsFailureOnceThenRecovers(t *testing.T) {
 	}
 
 	fm.SetFailInbound(false)
-	if !a.post(ctx, "src", []Signal{{InitiationID: "x"}}) {
+	if !a.post(ctx, "src", []managerclient.Signal{{InitiationID: "x"}}) {
 		t.Fatal("expected the post to succeed once the manager recovers")
 	}
 	recovered := false

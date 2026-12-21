@@ -11,4 +11,5 @@ use (
 	./lib/managerclient
 	./platform/manager
 	./signals/cron
+	./signals/ha
 )

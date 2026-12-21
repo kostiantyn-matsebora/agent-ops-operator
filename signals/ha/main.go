@@ -39,6 +39,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"log"
 	"os"
 	"os/signal"
@@ -154,7 +155,7 @@ type servedSource struct {
 }
 
 type adapter struct {
-	mgr  *Manager
+	mgr  *managerclient.Manager
 	name string
 	// self drops records about agent-ops' own machinery before anything else
 	// looks at them. See selfexclude.go for why this is an invariant rather
@@ -214,7 +215,7 @@ func main() {
 		name = "home-assistant"
 	}
 	a := &adapter{
-		mgr:      NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:      managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
 		name:     name,
 		self:     newSelfExcluder(),
 		sources:  map[string]*servedSource{},
@@ -225,7 +226,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	a.pending = newPendingQueue(a.health, func(source string, sigs []Signal) {
+	a.pending = newPendingQueue(a.health, func(source string, sigs []managerclient.Signal) {
 		a.post(ctx, source, sigs)
 	})
 	go a.runDwellFlusher(ctx)
@@ -305,7 +306,7 @@ func (a *adapter) refreshSources(ctx context.Context) {
 // credentialToken finds the long-lived access token the reconciler projected
 // for this source. Secret key `token`; `TOKEN` is accepted because Secrets
 // written by hand often use it.
-func credentialToken(info SourceInfo) (string, error) {
+func credentialToken(info managerclient.SourceInfo) (string, error) {
 	if info.CredentialEnvPrefix == "" {
 		return "", fmt.Errorf("no credentialsSecretRef on this SignalSource — set one holding a Home Assistant " +
 			"long-lived access token under the key `token` (the manager reads no Secrets; the reconciler " +
@@ -804,7 +805,7 @@ func (a *adapter) consider(ctx context.Context, source string, rec *logRecord) {
 		advance()
 		return
 	}
-	if a.post(ctx, source, []Signal{sig}) {
+	if a.post(ctx, source, []managerclient.Signal{sig}) {
 		advance()
 	}
 }
@@ -868,7 +869,7 @@ func (a *adapter) connectionFor(source string) (endpoint, token string, ok bool)
 // the batch size would otherwise vanish with nothing reporting it, where the
 // cap reports every signal it clips. It reports true only if every batch was
 // handed over.
-func (a *adapter) post(ctx context.Context, source string, sigs []Signal) bool {
+func (a *adapter) post(ctx context.Context, source string, sigs []managerclient.Signal) bool {
 	if len(sigs) == 0 {
 		return false
 	}
@@ -883,14 +884,14 @@ func (a *adapter) post(ctx context.Context, source string, sigs []Signal) bool {
 
 // postBatch sends one batch of at most maxBatchPerSrc signals — the size the
 // payload clamp's per-signal share is computed for.
-func (a *adapter) postBatch(ctx context.Context, source string, sigs []Signal) bool {
+func (a *adapter) postBatch(ctx context.Context, source string, sigs []managerclient.Signal) bool {
 	allowed, clipped := a.cap.Allow(source, sigs)
 	if len(allowed) == 0 {
 		a.reportClipping(ctx, source, clipped)
 		return false
 	}
 	allowed = clampBatch(allowed)
-	if err := a.mgr.Inbound(ctx, source, allowed); err != nil {
+	if _, err := a.mgr.Inbound(ctx, source, allowed); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("posting %d signals for %s: %v", len(allowed), source, err)
 			// The clip first, the lost post LAST: both write the same Ready

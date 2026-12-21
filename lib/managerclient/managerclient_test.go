@@ -87,7 +87,7 @@ func TestManagerInboundPostsBody(t *testing.T) {
 	defer srv.Close()
 
 	m := NewManager(srv.URL, "t")
-	err := m.Inbound(context.Background(), "src1", []Signal{{InitiationID: "src1", Kind: "job"}})
+	_, err := m.Inbound(context.Background(), "src1", []Signal{{InitiationID: "src1", Kind: "job"}})
 	if err != nil {
 		t.Fatalf("Inbound: %v", err)
 	}

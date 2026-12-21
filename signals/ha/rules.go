@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"regexp"
 	"strings"
 	"time"
@@ -311,7 +312,7 @@ func (rs *ruleSet) Match(labels map[string]string) (compiledRule, bool) {
 // able to read it: Home Assistant records carry no `reason` field, so level and
 // logger alone cannot tell "failed to set up, will retry" apart from "invalid
 // credentials", and those two want opposite dwells.
-func matchLabels(sig *Signal) map[string]string {
+func matchLabels(sig *managerclient.Signal) map[string]string {
 	out := make(map[string]string, len(sig.Labels)+1)
 	for k, v := range sig.Labels {
 		out[k] = v

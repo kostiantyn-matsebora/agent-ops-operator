@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"log"
 	"sort"
 	"strings"
@@ -62,7 +63,7 @@ type pendingEntry struct {
 	// labels and title stay exactly as normalize built them. Its
 	// InitiationID is overridden at decide() time with the entry's own
 	// stable id — see initiationID().
-	sample Signal
+	sample managerclient.Signal
 }
 
 // recordRef identifies one recurring log record and remembers how many times
@@ -140,11 +141,11 @@ type pendingQueue struct {
 	// rose early in the window and then stopped rising is not "still broken".
 	health func(ref recordRef, since time.Time) verdict
 	// emit posts a batch for one source.
-	emit func(source string, sigs []Signal)
+	emit func(source string, sigs []managerclient.Signal)
 	now  func() time.Time
 }
 
-func newPendingQueue(health func(recordRef, time.Time) verdict, emit func(string, []Signal)) *pendingQueue {
+func newPendingQueue(health func(recordRef, time.Time) verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
 	return &pendingQueue{
 		entries: map[string]*pendingEntry{},
 		emitted: map[string]time.Time{},
@@ -156,7 +157,7 @@ func newPendingQueue(health func(recordRef, time.Time) verdict, emit func(string
 
 // Add places a matched signal in the queue, coalescing into the integration's
 // existing entry when there is one.
-func (q *pendingQueue) Add(source string, sig Signal, rule compiledRule, count int) {
+func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compiledRule, count int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -259,7 +260,7 @@ func (q *pendingQueue) due(now time.Time) []*pendingEntry {
 
 // Flush decides every due entry and emits the survivors.
 func (q *pendingQueue) Flush(now time.Time) {
-	bySource := map[string][]Signal{}
+	bySource := map[string][]managerclient.Signal{}
 	for _, e := range q.due(now) {
 		sig, ok := q.decide(e, now)
 		if !ok {
@@ -292,7 +293,7 @@ func (q *pendingQueue) Flush(now time.Time) {
 // broken code path is a broken integration. Rung 3 is unconditional — an
 // unreadable Home Assistant is itself an incident, never quiet churn, so no
 // other member's verdict and no recurrence test may swallow it.
-func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (Signal, bool) {
+func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Signal, bool) {
 	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
 	since := e.closingSince(now)
 	for _, ref := range e.members {
@@ -322,10 +323,10 @@ func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (Signal, bool) {
 		// timeline is on the record.
 		log.Printf("dwell: %s dropped as quiet — last record %s before the window closed (waited %s)",
 			e.integration, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
-		return Signal{}, false
+		return managerclient.Signal{}, false
 	default:
 		// every member recovered: churn
-		return Signal{}, false
+		return managerclient.Signal{}, false
 	}
 
 	sig := e.sample

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"regexp"
 	"sort"
 	"strings"
@@ -262,7 +263,7 @@ func (f *filter) Matches(rec *logRecord) bool {
 
 // Rule returns the policy for a normalized signal: the first matching rule, or
 // false when no rule applies (which callers treat as emit-immediately).
-func (f *filter) Rule(sig *Signal) (compiledRule, bool) {
+func (f *filter) Rule(sig *managerclient.Signal) (compiledRule, bool) {
 	if f.rules == nil {
 		return compiledRule{}, false
 	}
@@ -358,7 +359,7 @@ const maxTitleText = 120
 // (pending.go) and aggregates several records under one integration mints
 // its OWN, broader id there instead — the point where that same-problem
 // decision is actually made.
-func normalize(source string, rec *logRecord) Signal {
+func normalize(source string, rec *logRecord) managerclient.Signal {
 	integration := integrationOf(rec.Name)
 	text := rec.Text()
 	if rec.Name == configEntriesLogger {
@@ -402,7 +403,7 @@ func normalize(source string, rec *logRecord) Signal {
 	}
 
 	initiationID := fmt.Sprintf("%s@%s", source, rec.Key())
-	return Signal{
+	return managerclient.Signal{
 		InitiationID: initiationID,
 		// An immediate (no dwell) emission is identified by the record's own
 		// timestamp, so a re-post of an unadvanced cursor repeats it. A
