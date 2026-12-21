@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
 	"time"
@@ -18,14 +19,14 @@ func (f fakeHealth) verdict(ref objectRef) verdict {
 
 type captured struct {
 	source string
-	sigs   []Signal
+	sigs   []managerclient.Signal
 }
 
 // testQueue builds a queue with a controllable clock and a capture sink.
 func testQueue(t *testing.T, health fakeHealth, base time.Time) (*pendingQueue, *[]captured) {
 	t.Helper()
 	var got []captured
-	q := newPendingQueue(health.verdict, func(source string, sigs []Signal) {
+	q := newPendingQueue(health.verdict, func(source string, sigs []managerclient.Signal) {
 		got = append(got, captured{source, sigs})
 	})
 	q.now = func() time.Time { return base }
@@ -33,7 +34,7 @@ func testQueue(t *testing.T, health fakeHealth, base time.Time) (*pendingQueue, 
 }
 
 // sigFor builds a normalized signal as deliver() would.
-func sigFor(ns, workload, kind, name, reason string) Signal {
+func sigFor(ns, workload, kind, name, reason string) managerclient.Signal {
 	e := evt("Warning", ns, kind, name, reason)
 	enr := enrichment{Workload: workload}
 	return normalize("src", &e, enr)
@@ -416,7 +417,7 @@ func TestTrackedNonPodKindStillHasNoHealthPredicate(t *testing.T) {
 func TestNewEmitCapFallsBackOnANonPositiveLimit(t *testing.T) {
 	for _, limit := range []int{0, -5} {
 		c := newEmitCap(limit)
-		allowed, clipped := c.Allow("src", make([]Signal, 3))
+		allowed, clipped := c.Allow("src", make([]managerclient.Signal, 3))
 		if len(allowed) != 3 || clipped != 0 {
 			t.Fatalf("limit=%d: expected the default cap to apply, got allowed=%d clipped=%d", limit, len(allowed), clipped)
 		}
@@ -425,7 +426,7 @@ func TestNewEmitCapFallsBackOnANonPositiveLimit(t *testing.T) {
 
 func TestEmitCapPassesNormalVolume(t *testing.T) {
 	c := newEmitCap(10)
-	sigs := make([]Signal, 5)
+	sigs := make([]managerclient.Signal, 5)
 	allowed, clipped := c.Allow("src", sigs)
 	if len(allowed) != 5 || clipped != 0 {
 		t.Fatalf("under the cap nothing may be clipped: allowed=%d clipped=%d", len(allowed), clipped)
@@ -437,18 +438,18 @@ func TestEmitCapClipsAndReportsCount(t *testing.T) {
 	c := newEmitCap(3)
 	c.now = func() time.Time { return base }
 
-	allowed, clipped := c.Allow("src", make([]Signal, 5))
+	allowed, clipped := c.Allow("src", make([]managerclient.Signal, 5))
 	if len(allowed) != 3 || clipped != 2 {
 		t.Fatalf("expected 3 allowed / 2 clipped, got %d/%d", len(allowed), clipped)
 	}
-	allowed, clipped = c.Allow("src", make([]Signal, 2))
+	allowed, clipped = c.Allow("src", make([]managerclient.Signal, 2))
 	if len(allowed) != 0 || clipped != 4 {
 		t.Fatalf("a full window must clip everything and accumulate: %d/%d", len(allowed), clipped)
 	}
 
 	// next window starts clean
 	c.now = func() time.Time { return base.Add(2 * time.Minute) }
-	allowed, clipped = c.Allow("src", make([]Signal, 2))
+	allowed, clipped = c.Allow("src", make([]managerclient.Signal, 2))
 	if len(allowed) != 2 || clipped != 0 {
 		t.Fatalf("a new window must start clean: %d/%d", len(allowed), clipped)
 	}
@@ -456,10 +457,10 @@ func TestEmitCapClipsAndReportsCount(t *testing.T) {
 
 func TestEmitCapIsPerSource(t *testing.T) {
 	c := newEmitCap(2)
-	if allowed, _ := c.Allow("a", make([]Signal, 2)); len(allowed) != 2 {
+	if allowed, _ := c.Allow("a", make([]managerclient.Signal, 2)); len(allowed) != 2 {
 		t.Fatal("source a should fill its own window")
 	}
-	if allowed, _ := c.Allow("b", make([]Signal, 2)); len(allowed) != 2 {
+	if allowed, _ := c.Allow("b", make([]managerclient.Signal, 2)); len(allowed) != 2 {
 		t.Fatal("source b must have its own budget")
 	}
 }
@@ -709,7 +710,7 @@ func TestUnreadableOwnStateFailsOpen(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	a := adapterWithCache(newObjectCache()) // never synced
 	var got []captured
-	q := newPendingQueue(a.health, func(source string, sigs []Signal) {
+	q := newPendingQueue(a.health, func(source string, sigs []managerclient.Signal) {
 		got = append(got, captured{source, sigs})
 	})
 	q.now = func() time.Time { return base }
@@ -741,7 +742,7 @@ func TestTrackedKindAbsentFromASyncedCacheStaysRecurrenceGated(t *testing.T) {
 
 	run := func(arrivals ...time.Duration) int {
 		var got []captured
-		q := newPendingQueue(a.health, func(source string, sigs []Signal) {
+		q := newPendingQueue(a.health, func(source string, sigs []managerclient.Signal) {
 			got = append(got, captured{source, sigs})
 		})
 		for _, at := range arrivals {

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"sort"
 	"strings"
 )
@@ -113,7 +114,7 @@ func (f *filter) Matches(ev *Event) bool {
 
 // Rule returns the policy for a normalized signal: the first matching rule, or
 // false when no rule applies (which callers treat as emit-immediately).
-func (f *filter) Rule(sig *Signal) (compiledRule, bool) {
+func (f *filter) Rule(sig *managerclient.Signal) (compiledRule, bool) {
 	if f.rules == nil {
 		return compiledRule{}, false
 	}
@@ -138,7 +139,7 @@ func (f *filter) Scopes() []string {
 // WORKLOAD alone, every failure of one workload — whichever reason, however
 // many pods and rollouts — correlates to one conversation. Minting this id IS
 // the correlation decision; the manager only equality-matches it.
-func normalize(source string, ev *Event, enr enrichment) Signal {
+func normalize(source string, ev *Event, enr enrichment) managerclient.Signal {
 	ns := ev.Namespace()
 	kind, name := ev.InvolvedObject.Kind, ev.InvolvedObject.Name
 
@@ -172,7 +173,7 @@ func normalize(source string, ev *Event, enr enrichment) Signal {
 		subject = enr.Workload
 	}
 
-	return Signal{
+	return managerclient.Signal{
 		InitiationID: fmt.Sprintf("%s@%s/%s", source, ns, subject),
 		// One observation of one Event at one count: a resync replaying an
 		// unchanged Event repeats it, an aggregated update increments count.

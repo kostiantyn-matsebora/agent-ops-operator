@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +19,7 @@ import (
 // only cached state before it would ever dial out — a non-nil Manager
 // pointed at an address nothing serves is enough for both.
 func testAdapter(sources map[string]sourceConfig) *adapter {
-	a := &adapter{sources: map[string]servedSource{}, reported: map[string]string{}, mgr: NewManager("http://unused.invalid", "tok")}
+	a := &adapter{sources: map[string]servedSource{}, reported: map[string]string{}, mgr: managerclient.NewManager("http://unused.invalid", "tok")}
 	for name, cfg := range sources {
 		a.sources[name] = servedSource{cfg: cfg}
 	}
@@ -388,16 +389,16 @@ func TestSelectionRespectsApprovers(t *testing.T) {
 
 // postedSignal runs one update through the adapter's HTTP handler and returns
 // what reached the manager.
-func postedSignal(t *testing.T, cfg map[string]sourceConfig, update string) (string, []Signal, bool) {
+func postedSignal(t *testing.T, cfg map[string]sourceConfig, update string) (string, []managerclient.Signal, bool) {
 	t.Helper()
 	var gotSource string
-	var gotSignals []Signal
+	var gotSignals []managerclient.Signal
 	var reached bool
 
 	mgr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Source  string   `json:"source"`
-			Signals []Signal `json:"signals"`
+			Source  string                 `json:"source"`
+			Signals []managerclient.Signal `json:"signals"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		if err := json.Unmarshal(body, &in); err != nil {
@@ -410,7 +411,7 @@ func postedSignal(t *testing.T, cfg map[string]sourceConfig, update string) (str
 	defer mgr.Close()
 
 	a := testAdapter(cfg)
-	a.mgr = NewManager(mgr.URL, "tok")
+	a.mgr = managerclient.NewManager(mgr.URL, "tok")
 
 	rec := httptest.NewRecorder()
 	a.handleUpdate(rec, httptest.NewRequest("POST", "/updates", strings.NewReader(update)))

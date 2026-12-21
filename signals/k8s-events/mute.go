@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strconv"
 	"strings"
 	"time"
@@ -345,7 +346,7 @@ func (rs *ruleSet) WindowOpen(name string, t time.Time) bool {
 // Overlapping intervals UNION: muted when any referenced interval matches, which
 // is Alertmanager's behaviour and the only one that does not require an operator
 // to reason about ordering.
-func (rs *ruleSet) MutedBy(sig *Signal, t time.Time) string {
+func (rs *ruleSet) MutedBy(sig *managerclient.Signal, t time.Time) string {
 	for _, m := range rs.mutes {
 		if !m.interval.Matches(t) {
 			continue

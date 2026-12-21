@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"regexp"
 	"strings"
 	"time"
@@ -350,7 +351,7 @@ func (rs *ruleSet) Match(labels map[string]string) (compiledRule, bool) {
 // own labels plus `reason` as a readable alias for `alertname`. The alias is
 // match-only and never emitted — the signal's label vocabulary is unchanged,
 // while rules read the way an operator thinks about Kubernetes events.
-func matchLabels(sig *Signal) map[string]string {
+func matchLabels(sig *managerclient.Signal) map[string]string {
 	out := make(map[string]string, len(sig.Labels)+1)
 	for k, v := range sig.Labels {
 		out[k] = v

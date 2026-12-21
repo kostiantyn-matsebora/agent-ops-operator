@@ -1,4 +1,4 @@
-package main
+package managerclient
 
 import (
 	"context"
@@ -132,7 +132,7 @@ func TestLookupThreadBuildsTheRequestAndDecodesTheIDs(t *testing.T) {
 	}
 }
 
-// LookupThread's two negative answers, both collapsed to errThreadUnknown —
+// LookupThread's two negative answers, both collapsed to ErrThreadUnknown —
 // the contract is deliberate that neither tells an adapter apart from the
 // other.
 func TestLookupThreadCollapsesNotFoundAndConflict(t *testing.T) {
@@ -144,18 +144,18 @@ func TestLookupThreadCollapsesNotFoundAndConflict(t *testing.T) {
 		m := NewManager(srv.URL, "tok")
 		_, err := m.LookupThread(context.Background(), "c", "1")
 		srv.Close()
-		if !errors.Is(err, errThreadUnknown) {
-			t.Fatalf("status %d: err = %v, want errThreadUnknown", status, err)
+		if !errors.Is(err, ErrThreadUnknown) {
+			t.Fatalf("status %d: err = %v, want ErrThreadUnknown", status, err)
 		}
 	}
 }
 
-// A genuine transport failure is a real error, not errThreadUnknown.
+// A genuine transport failure is a real error, not ErrThreadUnknown.
 func TestLookupThreadSurfacesATransportError(t *testing.T) {
 	m := NewManager("http://127.0.0.1:1", "tok")
 	_, err := m.LookupThread(context.Background(), "c", "1")
-	if err == nil || errors.Is(err, errThreadUnknown) {
-		t.Fatalf("err = %v, want a transport error distinct from errThreadUnknown", err)
+	if err == nil || errors.Is(err, ErrThreadUnknown) {
+		t.Fatalf("err = %v, want a transport error distinct from ErrThreadUnknown", err)
 	}
 }
 

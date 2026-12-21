@@ -12,4 +12,8 @@ use (
 	./platform/manager
 	./signals/cron
 	./signals/ha
+	./signals/k8s-events
+	./signals/pulse
+	./signals/alertmanager
+	./signals/telegram
 )

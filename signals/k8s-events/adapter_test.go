@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,9 +22,9 @@ import (
 // fakeManager stands in for the operator's /signal/* contract surface.
 type fakeManager struct {
 	mu       sync.Mutex
-	sources  []SourceInfo
+	sources  []managerclient.SourceInfo
 	state    map[string]string
-	posted   map[string][]Signal
+	posted   map[string][]managerclient.Signal
 	statuses []reportedStatus
 }
 
@@ -34,11 +35,11 @@ type reportedStatus struct {
 	Message string
 }
 
-func newFakeManager(sources ...SourceInfo) *fakeManager {
-	return &fakeManager{sources: sources, state: map[string]string{}, posted: map[string][]Signal{}}
+func newFakeManager(sources ...managerclient.SourceInfo) *fakeManager {
+	return &fakeManager{sources: sources, state: map[string]string{}, posted: map[string][]managerclient.Signal{}}
 }
 
-func (f *fakeManager) start(t *testing.T) *Manager {
+func (f *fakeManager) start(t *testing.T) *managerclient.Manager {
 	t.Helper()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /signal/sources", func(w http.ResponseWriter, r *http.Request) {
@@ -48,8 +49,8 @@ func (f *fakeManager) start(t *testing.T) *Manager {
 	})
 	mux.HandleFunc("POST /signal/inbound", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
-			Source  string   `json:"source"`
-			Signals []Signal `json:"signals"`
+			Source  string                 `json:"source"`
+			Signals []managerclient.Signal `json:"signals"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.mu.Lock()
@@ -86,13 +87,13 @@ func (f *fakeManager) start(t *testing.T) *Manager {
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return NewManager(srv.URL, "test-token")
+	return managerclient.NewManager(srv.URL, "test-token")
 }
 
-func (f *fakeManager) signalsFor(source string) []Signal {
+func (f *fakeManager) signalsFor(source string) []managerclient.Signal {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]Signal(nil), f.posted[source]...)
+	return append([]managerclient.Signal(nil), f.posted[source]...)
 }
 
 func (f *fakeManager) allStatuses() []reportedStatus {
@@ -279,7 +280,7 @@ func TestWatchScopeRelistsAfterExpiry(t *testing.T) {
 
 // ---- adapter behavior --------------------------------------------------------
 
-func newTestAdapter(m *Manager, k *Kube, source string, f *filter) *adapter {
+func newTestAdapter(m *managerclient.Manager, k *Kube, source string, f *filter) *adapter {
 	a := &adapter{
 		mgr: m, kube: k, name: "k8s-events",
 		// no POD_NAMESPACE in tests: mechanisms 1 and 2 apply, 3 is inert
@@ -296,7 +297,7 @@ func newTestAdapter(m *Manager, k *Kube, source string, f *filter) *adapter {
 		drain:         newDrainTracker(),
 		cap:           newEmitCap(defaultEmitPerMin),
 	}
-	a.pending = newPendingQueue(a.health, func(src string, sigs []Signal) {
+	a.pending = newPendingQueue(a.health, func(src string, sigs []managerclient.Signal) {
 		a.post(context.Background(), src, sigs)
 	})
 	return a
@@ -369,7 +370,7 @@ func TestFailedPostLeavesCursorAlone(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
-	a := newTestAdapter(NewManager(srv.URL, "t"), nil, "src", mustFilter(t, `{}`))
+	a := newTestAdapter(managerclient.NewManager(srv.URL, "t"), nil, "src", mustFilter(t, `{}`))
 	before := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = before
 
@@ -385,8 +386,8 @@ func TestFailedPostLeavesCursorAlone(t *testing.T) {
 // One bad source must not take the others down with it.
 func TestInvalidConfigReportsNotReadyAndOthersKeepServing(t *testing.T) {
 	mgr := newFakeManager(
-		SourceInfo{Name: "broken", Config: json.RawMessage(`{"severities":["Critical"]}`)},
-		SourceInfo{Name: "healthy", Config: json.RawMessage(`{"severities":["Warning"]}`)},
+		managerclient.SourceInfo{Name: "broken", Config: json.RawMessage(`{"severities":["Critical"]}`)},
+		managerclient.SourceInfo{Name: "healthy", Config: json.RawMessage(`{"severities":["Warning"]}`)},
 	)
 	a := newTestAdapter(mgr.start(t), nil, "unused", mustFilter(t, `{}`))
 	a.sources = map[string]*servedSource{}
@@ -420,7 +421,7 @@ func TestInvalidConfigReportsNotReadyAndOthersKeepServing(t *testing.T) {
 
 // Editing a source's config must not replay its history.
 func TestConfigEditPreservesCursor(t *testing.T) {
-	mgr := newFakeManager(SourceInfo{Name: "src", Config: json.RawMessage(`{"severities":["Warning"]}`)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "src", Config: json.RawMessage(`{"severities":["Warning"]}`)})
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
 	cursor := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = cursor

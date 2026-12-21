@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"testing"
 	"time"
 )
@@ -84,7 +85,7 @@ func TestDrainTrackerSuppressesEventsOnADrainingNode(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	if !dt.Suppress("src", "node-a", rs, c, sig, time.Now()) {
 		t.Fatal("an event on a draining node must be suppressed by default")
 	}
@@ -95,7 +96,7 @@ func TestDrainTrackerDoesNotSuppressOnANonDrainingNode(t *testing.T) {
 	c := syncedCache()
 	c.put(&objectInfo{Kind: "Node", Name: "node-a"})
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	if dt.Suppress("src", "node-a", rs, c, sig, time.Now()) {
 		t.Fatal("an event on an ordinary node must not be suppressed")
 	}
@@ -107,7 +108,7 @@ func TestDrainTrackerDoesNotSuppressAnUnknownNode(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := newObjectCache() // unsynced
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	if dt.Suppress("src", "node-a", rs, c, sig, time.Now()) {
 		t.Fatal("an unconfirmable node must not be suppressed")
 	}
@@ -117,7 +118,7 @@ func TestDrainTrackerEmptyNodeIsNeverSuppressed(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	if dt.Suppress("src", "", rs, c, sig, time.Now()) {
 		t.Fatal("an event resolving to no node at all must not be suppressed")
 	}
@@ -128,7 +129,7 @@ func TestDrainTrackerReportModeDoesNotSuppress(t *testing.T) {
 	rs := mustRules(t, Route{DrainingNodes: "report"})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	if dt.Suppress("src", "node-a", rs, c, sig, time.Now()) {
 		t.Fatal("report mode must evaluate events on a draining node exactly as before")
 	}
@@ -147,11 +148,11 @@ func TestDrainTrackerMatchersNarrowSuppression(t *testing.T) {
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
 
-	matching := &Signal{Labels: map[string]string{"alertname": "NodeNotReady"}}
+	matching := &managerclient.Signal{Labels: map[string]string{"alertname": "NodeNotReady"}}
 	if !dt.Suppress("src", "node-a", rs, c, matching, time.Now()) {
 		t.Fatal("a matching reason on a draining node must be suppressed")
 	}
-	other := &Signal{Labels: map[string]string{"alertname": "BackOff"}}
+	other := &managerclient.Signal{Labels: map[string]string{"alertname": "BackOff"}}
 	if dt.Suppress("src", "node-a", rs, c, other, time.Now()) {
 		t.Fatal("a non-matching reason must not be suppressed by the matcher")
 	}
@@ -189,7 +190,7 @@ func TestDrainTrackerSweepEscalatesExactlyOnceAcrossRepeatedTicks(t *testing.T) 
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	start := time.Now()
 	dt.Suppress("src", "node-a", rs, c, sig, start)
 
@@ -216,7 +217,7 @@ func TestDrainTrackerSweepReleasesAndReArms(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	start := time.Now()
 	dt.Suppress("src", "node-a", rs, c, sig, start)
 	dt.Suppress("src", "node-a", rs, c, sig, start)
@@ -246,7 +247,7 @@ func TestDrainTrackerActiveExcludesExceededNodes(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	start := time.Now()
 	dt.Suppress("src", "node-a", rs, c, sig, start)
 	dt.Sweep("src", c, time.Hour, start.Add(90*time.Minute))
@@ -262,7 +263,7 @@ func TestDrainTrackerIsPerSource(t *testing.T) {
 	rs := mustRules(t, Route{})
 	c := draining(t, "node-a")
 	dt := newDrainTracker()
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	dt.Suppress("a", "node-a", rs, c, sig, time.Now())
 	dt.Suppress("a", "node-a", rs, c, sig, time.Now())
 	dt.Suppress("b", "node-a", rs, c, sig, time.Now())

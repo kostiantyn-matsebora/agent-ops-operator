@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,7 +20,7 @@ import (
 // a real HTTP failure without a second, mocked implementation standing in.
 type fakeManager struct {
 	mu          sync.Mutex
-	sources     []SourceInfo
+	sources     []managerclient.SourceInfo
 	inbounds    []map[string]any
 	statuses    []string
 	failList    bool
@@ -96,7 +97,7 @@ func testAdapter(t *testing.T, f *fakeManager) *adapter {
 	t.Helper()
 	mgrSrv := f.server(t)
 	a := &adapter{
-		mgr:        NewManager(mgrSrv.URL, "tok"),
+		mgr:        managerclient.NewManager(mgrSrv.URL, "tok"),
 		sourceType: "vm-alertmanager",
 		sources:    map[string]string{},
 		reported:   map[string]string{},
@@ -131,7 +132,7 @@ func twoFiringOneResolved(t *testing.T) string {
 }
 
 func TestWebhookRoutingAndFiringFilter(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}}
 	a := testAdapter(t, f)
 	h := a.handler()
 
@@ -214,7 +215,7 @@ func TestGroupKeyWinsOverFallback(t *testing.T) {
 }
 
 func TestOptInBearerAuth(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{
+	f := &fakeManager{sources: []managerclient.SourceInfo{
 		{Name: "locked", CredentialEnvPrefix: "AGENTOPS_CRED_LOCKED_"},
 		{Name: "open"},
 	}}
@@ -238,7 +239,7 @@ func TestOptInBearerAuth(t *testing.T) {
 	}
 	// credentialed but projection missing → fail closed
 	f.mu.Lock()
-	f.sources = []SourceInfo{{Name: "locked", CredentialEnvPrefix: "AGENTOPS_CRED_MISSING_"}}
+	f.sources = []managerclient.SourceInfo{{Name: "locked", CredentialEnvPrefix: "AGENTOPS_CRED_MISSING_"}}
 	f.mu.Unlock()
 	a.refreshSources(context.Background())
 	if rec := post(t, h, "/webhook/locked", "anything", body); rec.Code != 401 {
@@ -256,7 +257,7 @@ func TestSourceListRefresh(t *testing.T) {
 		t.Fatalf("before refresh: %d", rec.Code)
 	}
 	f.mu.Lock()
-	f.sources = []SourceInfo{{Name: "late"}}
+	f.sources = []managerclient.SourceInfo{{Name: "late"}}
 	f.mu.Unlock()
 	a.refreshSources(context.Background())
 	if rec := post(t, h, "/webhook/late", "", body); rec.Code != 200 {
@@ -291,7 +292,7 @@ func TestHealthzOK(t *testing.T) {
 // branch with a body that genuinely fails to read, rather than a size limit
 // or a closed connection standing in for it.
 func TestHandleWebhookReadBodyError(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}}
 	a := testAdapter(t, f)
 	req := httptest.NewRequest("POST", "/webhook/vm-alerts", errReader{})
 	rec := httptest.NewRecorder()
@@ -304,7 +305,7 @@ func TestHandleWebhookReadBodyError(t *testing.T) {
 // TestHandleWebhookInvalidJSON closes handleWebhook's json.Unmarshal error
 // branch with a real malformed payload.
 func TestHandleWebhookInvalidJSON(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}}
 	a := testAdapter(t, f)
 	rec := post(t, a.handler(), "/webhook/vm-alerts", "", "{not-json")
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "invalid Alertmanager webhook JSON") {
@@ -315,7 +316,7 @@ func TestHandleWebhookInvalidJSON(t *testing.T) {
 // TestHandleWebhookInboundFailureIs502 closes handleWebhook's a.mgr.Inbound
 // error branch against a manager double that genuinely refuses the push.
 func TestHandleWebhookInboundFailureIs502(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}, failInbound: true}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}, failInbound: true}
 	a := testAdapter(t, f)
 	body := `{"alerts":[{"status":"firing","fingerprint":"f1","labels":{"alertname":"X"}}]}`
 	rec := post(t, a.handler(), "/webhook/vm-alerts", "", body)
@@ -328,7 +329,7 @@ func TestHandleWebhookInboundFailureIs502(t *testing.T) {
 // status POST must not be recorded as reported, so the next refresh retries
 // it rather than believing the source's Ready state reached the manager.
 func TestReportSkipsRecordingOnFailure(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}, failStatus: true}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}, failStatus: true}
 	a := testAdapter(t, f)
 	if got := a.reported["vm-alerts"]; got != "" {
 		t.Fatalf("a failed status post must not be recorded as reported: %q", got)
@@ -347,7 +348,7 @@ func TestReportSkipsRecordingOnFailure(t *testing.T) {
 // branch: a transient listing failure must not drop sources already known
 // to be served, or every hiccup would 404 every in-flight webhook.
 func TestRefreshSourcesKeepsPreviousOnListError(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}}
 	a := testAdapter(t, f)
 
 	f.mu.Lock()
@@ -372,7 +373,7 @@ func TestReconcileRegistrationURLUnknownRegistersNothing(t *testing.T) {
 	a.kube = api.client(t) // token mounted
 	cfg := json.RawMessage(`{"register":{"namespace":"monitoring"}}`)
 
-	reason, msg := a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	reason, msg := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if reason != "RegistrationManual" {
 		t.Fatalf("expected manual degradation, got %s: %s", reason, msg)
 	}
@@ -401,7 +402,7 @@ func TestReconcileRegistrationURLUnknownWithoutTokenNamesBoth(t *testing.T) {
 	a.kube, a.kubeReason = nil, "not running in a cluster (KUBERNETES_SERVICE_HOST unset)"
 
 	reason, msg := a.reconcileRegistration(context.Background(),
-		SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{}}`)})
+		managerclient.SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{}}`)})
 	if reason != "RegistrationManual" {
 		t.Fatalf("expected manual degradation, got %s: %s", reason, msg)
 	}
@@ -427,7 +428,7 @@ func TestReconcileRegistrationMalformedBlockIsNamed(t *testing.T) {
 	a.kube = api.client(t)
 
 	cfg := json.RawMessage(`{"register":{"namespace":"monitoring","maxAlerts":"ten"}}`)
-	reason, msg := a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	reason, msg := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if reason != "RegistrationManual" {
 		t.Fatalf("a malformed block must not read as absent: %s %s", reason, msg)
 	}
@@ -442,7 +443,7 @@ func TestReconcileRegistrationMalformedBlockIsNamed(t *testing.T) {
 
 	// correcting the block heals on the next pass
 	reason, msg = a.reconcileRegistration(context.Background(),
-		SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{"namespace":"monitoring","maxAlerts":10}}`)})
+		managerclient.SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{"namespace":"monitoring","maxAlerts":10}}`)})
 	if reason != "AdapterReady" || !strings.Contains(msg, "monitoring/agentops-vm-alerts") {
 		t.Fatalf("corrected block should register: %s %s", reason, msg)
 	}
@@ -458,7 +459,7 @@ func TestReconcileRegistrationEnsureRegistrationErrorDegradesToManual(t *testing
 	api := &fakeAPI{forbid: true}
 	a.kube = api.client(t)
 	cfg := json.RawMessage(`{"register":{}}`)
-	reason, msg := a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	reason, msg := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if reason != "RegistrationManual" || !strings.Contains(msg, "forbidden") {
 		t.Fatalf("ensureRegistration failure should degrade to manual instructions: %s %s", reason, msg)
 	}
@@ -467,7 +468,7 @@ func TestReconcileRegistrationEnsureRegistrationErrorDegradesToManual(t *testing
 	// a non-permission failure names no account: binding one would not help
 	missing := &fakeAPI{noCRD: true}
 	a.kube = missing.client(t)
-	_, msg = a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	_, msg = a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if !strings.Contains(msg, "CRD") || strings.Contains(msg, "serviceAccountName") {
 		t.Fatalf("a missing CRD should be named without an account remediation: %s", msg)
 	}
@@ -512,7 +513,7 @@ func TestMustEnvMissingExits(t *testing.T) {
 // so this stops main() exactly as a real SIGTERM would, without sending any
 // OS signal that could also reach other tests sharing this process.
 func TestMainRunsUntilSignaled(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "vm-alerts"}}, statusHit: make(chan string, 4)}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "vm-alerts"}}, statusHit: make(chan string, 4)}
 	mgrSrv := f.server(t)
 
 	prevURL, hadURL := os.LookupEnv("MANAGER_URL")

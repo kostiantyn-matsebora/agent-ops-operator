@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"log"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +33,7 @@ func TestSanitizeLogLeavesOrdinaryTextUnchanged(t *testing.T) {
 	}
 }
 
-// handleUpdate logs a non-empty InboundResult.Reason through sanitizeLogText
+// handleUpdate logs a non-empty managerclient.InboundResult.Reason through sanitizeLogText
 // too -- it is manager-derived text that can itself carry Telegram-relayed
 // content, exactly like the error path sanitizeLog already covers.
 func TestHandleUpdateSanitizesTheManagersReason(t *testing.T) {
@@ -45,7 +46,7 @@ func TestHandleUpdateSanitizesTheManagersReason(t *testing.T) {
 	a := testAdapter(map[string]sourceConfig{
 		"tg-chat": {ChatID: "-1001234567890", Channel: "telegram-ops"},
 	})
-	a.mgr = NewManager(mgr.URL, "tok")
+	a.mgr = managerclient.NewManager(mgr.URL, "tok")
 
 	raw, err := os.ReadFile("../../test/fixtures/telegram-update-message.json")
 	if err != nil {

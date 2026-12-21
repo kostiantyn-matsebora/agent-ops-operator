@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"log"
 	"sort"
 	"strings"
@@ -75,7 +76,7 @@ type pendingEntry struct {
 	// stable across members because every member of this entry shares one
 	// (source, namespace, workload), which is what normalize's initiationId
 	// is keyed on.
-	sample Signal
+	sample managerclient.Signal
 }
 
 type objectRef struct {
@@ -152,11 +153,11 @@ type pendingQueue struct {
 	// health answers the verification ladder.
 	health func(objectRef) verdict
 	// emit posts a batch for one source.
-	emit func(source string, sigs []Signal)
+	emit func(source string, sigs []managerclient.Signal)
 	now  func() time.Time
 }
 
-func newPendingQueue(health func(objectRef) verdict, emit func(string, []Signal)) *pendingQueue {
+func newPendingQueue(health func(objectRef) verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
 	return &pendingQueue{
 		entries: map[string]*pendingEntry{},
 		emitted: map[string]time.Time{},
@@ -168,7 +169,7 @@ func newPendingQueue(health func(objectRef) verdict, emit func(string, []Signal)
 
 // Add places a matched signal in the queue, coalescing into the workload's
 // existing entry when there is one.
-func (q *pendingQueue) Add(source string, sig Signal, rule compiledRule) {
+func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compiledRule) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 
@@ -268,7 +269,7 @@ func (q *pendingQueue) due(now time.Time) []*pendingEntry {
 
 // Flush decides every due entry and emits the survivors.
 func (q *pendingQueue) Flush(now time.Time) {
-	bySource := map[string][]Signal{}
+	bySource := map[string][]managerclient.Signal{}
 	for _, e := range q.due(now) {
 		sig, ok := q.decide(e, now)
 		if !ok {
@@ -304,7 +305,7 @@ func (q *pendingQueue) Flush(now time.Time) {
 //
 // An entry survives if ANY member is still unhealthy: a Deployment with one
 // broken pod out of three is a broken Deployment.
-func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (Signal, bool) {
+func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Signal, bool) {
 	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
 	for _, ref := range e.members {
 		switch q.health(ref) {
@@ -336,10 +337,10 @@ func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (Signal, bool) {
 		// is on the record.
 		log.Printf("dwell: %s dropped as quiet — last event %s before the window closed (waited %s)",
 			e.workload, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
-		return Signal{}, false
+		return managerclient.Signal{}, false
 	default:
 		// every member is gone or healthy: churn
-		return Signal{}, false
+		return managerclient.Signal{}, false
 	}
 
 	sig := e.sample

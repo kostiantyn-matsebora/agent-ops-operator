@@ -27,6 +27,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"log"
 	"os"
 	"os/signal"
@@ -106,7 +107,7 @@ type pass struct {
 }
 
 type adapter struct {
-	mgr  *Manager
+	mgr  *managerclient.Manager
 	kube *Kube
 	name string
 	// self drops events about agent-ops' own machinery before anything else
@@ -185,7 +186,7 @@ func main() {
 	}
 	cache := newObjectCache()
 	a := &adapter{
-		mgr:           NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:           managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
 		kube:          kube,
 		name:          name,
 		cache:         cache,
@@ -201,7 +202,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	a.pending = newPendingQueue(a.health, func(source string, sigs []Signal) {
+	a.pending = newPendingQueue(a.health, func(source string, sigs []managerclient.Signal) {
 		a.post(ctx, source, sigs)
 	})
 	go a.runDwellFlusher(ctx)
@@ -563,7 +564,7 @@ func (a *adapter) deliver(ctx context.Context, events []Event, p pass) {
 
 // sourceBatch is what one pass decided for one source.
 type sourceBatch struct {
-	signals []Signal
+	signals []managerclient.Signal
 	// newest is the read position this pass earned: the newest examined event
 	// that was admitted (deferred or immediate).
 	newest time.Time
@@ -654,11 +655,11 @@ const (
 
 // admit normalizes one event and runs it through the suppression axes in
 // their fixed order: rule drop, node drain, inhibition, then dwell.
-func (a *adapter) admit(name string, src *servedSource, ev *Event, now time.Time) (Signal, admitOutcome) {
+func (a *adapter) admit(name string, src *servedSource, ev *Event, now time.Time) (managerclient.Signal, admitOutcome) {
 	sig := normalize(name, ev, a.enrich(ev))
 	rule, hasRule := src.filter.Rule(&sig)
 	if hasRule && rule.drop {
-		return Signal{}, admitSkipped
+		return managerclient.Signal{}, admitSkipped
 	}
 	// Node-state suppression BEFORE inhibition and the dwell queue: a
 	// rolling reboot's events describe the drain, not a fault, and the two
@@ -666,13 +667,13 @@ func (a *adapter) admit(name string, src *servedSource, ev *Event, now time.Time
 	// not the event's own (sometimes unparsable, zero) timestamp — the
 	// episode tracks how long WE have been suppressing.
 	if a.drain.Suppress(name, sig.Labels["node"], src.filter.rules, a.cache, &sig, now) {
-		return Signal{}, admitSkipped
+		return managerclient.Signal{}, admitSkipped
 	}
 	// Inhibition before the dwell queue: a consequence of an already
 	// reported cause must not even occupy a window.
 	a.inhibit.Observe(name, src.filter.rules, &sig)
 	if a.inhibit.Inhibited(name, src.filter.rules, &sig) {
-		return Signal{}, admitSkipped
+		return managerclient.Signal{}, admitSkipped
 	}
 	if hasRule && rule.dwell > 0 {
 		a.pending.Add(name, sig, rule)
@@ -748,7 +749,7 @@ func (a *adapter) releaseHeld(ctx context.Context, now time.Time) {
 	ready := a.held.Release(now, func(ev *Event) bool {
 		return a.cache.Settled(ev.Namespace(), ev.InvolvedObject.Kind, ev.InvolvedObject.Name)
 	})
-	bySource := map[string][]Signal{}
+	bySource := map[string][]managerclient.Signal{}
 	a.mu.Lock()
 	for i := range ready {
 		it := &ready[i]
@@ -775,7 +776,7 @@ func (a *adapter) releaseHeld(ctx context.Context, now time.Time) {
 // exit for every event-derived signal: the immediate path, the owner hold and
 // the dwell queue all go through it, so the cap cannot be bypassed by one of
 // them. The one signal that does not — emitDrainExceeded — says why.
-func (a *adapter) post(ctx context.Context, source string, sigs []Signal) bool {
+func (a *adapter) post(ctx context.Context, source string, sigs []managerclient.Signal) bool {
 	// MUTE FIRST, and note WHERE this sits: after the dwell queue (both callers
 	// have already been through it) and before the emit cap.
 	//
@@ -798,7 +799,7 @@ func (a *adapter) post(ctx context.Context, source string, sigs []Signal) bool {
 		a.reportClipping(ctx, source, clipped)
 		return false
 	}
-	if err := a.mgr.Inbound(ctx, source, allowed); err != nil {
+	if _, err := a.mgr.Inbound(ctx, source, allowed); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("posting %d signals for %s: %v", len(allowed), source, err)
 			// The clip first, the lost post LAST: both write the same Ready
@@ -818,7 +819,7 @@ func (a *adapter) post(ctx context.Context, source string, sigs []Signal) bool {
 
 // applyMute drops the signals a time window silences, returning what survives,
 // how many were muted, and the window that did it.
-func (a *adapter) applyMute(source string, sigs []Signal, now time.Time) ([]Signal, int, string) {
+func (a *adapter) applyMute(source string, sigs []managerclient.Signal, now time.Time) ([]managerclient.Signal, int, string) {
 	a.mu.Lock()
 	src, ok := a.sources[source]
 	a.mu.Unlock()
@@ -1080,7 +1081,7 @@ func (a *adapter) reportDrainReleased(ctx context.Context, source, node string, 
 // through the cap, a source already clipping would silence exactly the one
 // signal this bound exists to deliver.
 func (a *adapter) emitDrainExceeded(ctx context.Context, source, node string, start time.Time, suppressed int) {
-	sig := Signal{
+	sig := managerclient.Signal{
 		// Deliberately NOT the plain workload-keyed shape: this is a one-shot
 		// per-INCIDENT signal, not a recurring workload failure, and the
 		// start time keeps a second forgotten cordon on the same node from
@@ -1105,7 +1106,7 @@ func (a *adapter) emitDrainExceeded(ctx context.Context, source, node string, st
 			node, start.UTC().Format(time.RFC3339), time.Since(start).Round(time.Minute), suppressed),
 		Kind: "alert",
 	}
-	if err := a.mgr.Inbound(ctx, source, []Signal{sig}); err != nil && ctx.Err() == nil {
+	if _, err := a.mgr.Inbound(ctx, source, []managerclient.Signal{sig}); err != nil && ctx.Err() == nil {
 		log.Printf("posting NodeDrainExceeded for %s/%s: %v", source, node, err)
 		return
 	}

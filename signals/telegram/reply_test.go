@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,17 +18,17 @@ import (
 // adapter looks the topic up through GET /signal/threads and, found, posts a
 // chat signal carrying both ids. replyManagerStub plays the manager's part
 // of that exchange — the thread lookup, the inbound push, and the
-// X-Agentops-Signal-Contract header every /signal/* response carries, which
+// X-Agentops-managerclient.Signal-Contract header every /signal/* response carries, which
 // is also how this adapter learns whether it may send a reply at all
 // (design D-f).
 
 type replyManagerStub struct {
 	mu          sync.Mutex
 	contract    string // "" sends no header at all — an "older manager"
-	threads     map[string]ThreadResult
+	threads     map[string]managerclient.ThreadResult
 	threadCalls int
 	inboundSrc  string
-	inbound     []Signal
+	inbound     []managerclient.Signal
 }
 
 func (s *replyManagerStub) handler() http.Handler {
@@ -35,7 +36,7 @@ func (s *replyManagerStub) handler() http.Handler {
 	mux.HandleFunc("GET /signal/sources", func(w http.ResponseWriter, _ *http.Request) {
 		s.setHeader(w)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]SourceInfo{})
+		_ = json.NewEncoder(w).Encode([]managerclient.SourceInfo{})
 	})
 	mux.HandleFunc("GET /signal/threads", func(w http.ResponseWriter, r *http.Request) {
 		s.setHeader(w)
@@ -55,8 +56,8 @@ func (s *replyManagerStub) handler() http.Handler {
 	mux.HandleFunc("POST /signal/inbound", func(w http.ResponseWriter, r *http.Request) {
 		s.setHeader(w)
 		var in struct {
-			Source  string   `json:"source"`
-			Signals []Signal `json:"signals"`
+			Source  string                 `json:"source"`
+			Signals []managerclient.Signal `json:"signals"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &in)
@@ -75,23 +76,23 @@ func (s *replyManagerStub) setHeader(w http.ResponseWriter) {
 	v := s.contract
 	s.mu.Unlock()
 	if v != "" {
-		w.Header().Set(SignalContractHeader, v)
+		w.Header().Set(managerclient.SignalContractHeader, v)
 	}
 }
 
-func (s *replyManagerStub) setThread(channel, threadID string, res ThreadResult) {
+func (s *replyManagerStub) setThread(channel, threadID string, res managerclient.ThreadResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.threads == nil {
-		s.threads = map[string]ThreadResult{}
+		s.threads = map[string]managerclient.ThreadResult{}
 	}
 	s.threads[channel+"|"+threadID] = res
 }
 
-func (s *replyManagerStub) posted() (string, []Signal) {
+func (s *replyManagerStub) posted() (string, []managerclient.Signal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inboundSrc, append([]Signal(nil), s.inbound...)
+	return s.inboundSrc, append([]managerclient.Signal(nil), s.inbound...)
 }
 
 func (s *replyManagerStub) lookups() int {
@@ -120,7 +121,7 @@ func coldReplyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig) (*
 	srv := httptest.NewServer(stub.handler())
 	t.Cleanup(srv.Close)
 	a := &adapter{
-		mgr:      NewManager(srv.URL, "tok"),
+		mgr:      managerclient.NewManager(srv.URL, "tok"),
 		sources:  map[string]servedSource{"tg-chat": {cfg: cfg}},
 		reported: map[string]string{},
 	}
@@ -141,7 +142,7 @@ const topicReply = `{"update_id":100,"message":{"message_id":55,"text":"status p
 // signal, scoped to the channel the lookup used.
 func TestReplyInATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -175,7 +176,7 @@ func TestReplyInATopicReachesItsConversation(t *testing.T) {
 // messages, both delivered).
 func TestTwoRepliesAreTwoMessages(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -198,10 +199,10 @@ func TestTwoRepliesAreTwoMessages(t *testing.T) {
 
 // A re-delivered update (the router replaying it after a crash) is one
 // message: the same update_id must mint the same signalId both times, so the
-// manager's own dedup collapses it to one Signal.
+// manager's own dedup collapses it to one managerclient.Signal.
 func TestARedeliveredUpdateIsOneMessage(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -238,7 +239,7 @@ func TestMessageInAnUnknownTopicIsDropped(t *testing.T) {
 // even asked about the topic.
 func TestReplyUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -260,7 +261,7 @@ func TestReplyUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
 // extra either way.
 func TestReplyToAClosedConversationStillJustPostsTheSignal(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-closed", CorrelationID: "corr-closed"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-closed", CorrelationID: "corr-closed"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -277,12 +278,12 @@ func TestReplyToAClosedConversationStillJustPostsTheSignal(t *testing.T) {
 // ---- the version gate (design D-f) -----------------------------------------
 
 // An older manager — one whose every response carries no
-// X-Agentops-Signal-Contract header at all — gets no reply: this adapter
+// X-Agentops-managerclient.Signal-Contract header at all — gets no reply: this adapter
 // never even calls the thread lookup, since it has never seen a contract
 // recent enough to carry conversationId.
 func TestOlderManagerProducesNoReply(t *testing.T) {
 	stub := &replyManagerStub{} // no contract header, ever
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg) // the warm-up call itself sees no header
 
@@ -324,7 +325,7 @@ func TestOlderManagerStillAcceptsANewRequest(t *testing.T) {
 // yet, which must read exactly like an older manager, not like readiness.
 func TestNoPriorContractSeenHoldsBackAReply(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := coldReplyAdapter(t, stub, cfg)
 
@@ -343,7 +344,7 @@ func TestNoPriorContractSeenHoldsBackAReply(t *testing.T) {
 // message, carrying the command the control stands for as the signal's text.
 func TestSelectionInsideATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 

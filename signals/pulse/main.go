@@ -43,6 +43,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
@@ -73,7 +74,7 @@ type sourceState struct {
 }
 
 type adapter struct {
-	mgr        *Manager
+	mgr        *managerclient.Manager
 	sourceType string // ADAPTER_NAME
 	listen     string
 
@@ -115,7 +116,7 @@ func main() {
 	sourceType := envOr("ADAPTER_NAME", "pulse")
 	listen := envOr("LISTEN_ADDR", ":8080")
 	a := &adapter{
-		mgr:        NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		listen:     listen,
 		sources:    map[string]sourceState{},
@@ -176,7 +177,7 @@ func (a *adapter) refreshSources(ctx context.Context) {
 // outlives the object, so a recreation under the same name reaching the same
 // reason and message would match the stale entry and never get its Ready
 // condition — and the map would grow with every source ever seen.
-func (a *adapter) pruneReported(infos []SourceInfo) {
+func (a *adapter) pruneReported(infos []managerclient.SourceInfo) {
 	served := make(map[string]struct{}, len(infos))
 	for _, info := range infos {
 		served[info.Name] = struct{}{}
@@ -311,7 +312,7 @@ func bodyDigest(body []byte) string {
 // digest is the SHA-256 of the verified request body: Pulse retries a failed
 // delivery with the identical body, so the signalId repeats on a retry and
 // differs for any other message. No time bucket (decided).
-func normalize(e pulseEvent, strategy, digest string) []Signal {
+func normalize(e pulseEvent, strategy, digest string) []managerclient.Signal {
 	if e.Event != "alert" {
 		return nil
 	}
@@ -332,7 +333,7 @@ func normalize(e pulseEvent, strategy, digest string) []Signal {
 		title = "🔍 " + e.Resource
 	}
 	payloadJSON, _ := json.MarshalIndent(e, "", "  ")
-	return []Signal{{
+	return []managerclient.Signal{{
 		InitiationID: e.initiationID(strategy),
 		SignalID:     "pulse:" + digest,
 		Labels: map[string]string{

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"strings"
 	"testing"
@@ -229,7 +230,7 @@ func TestReportNodeAccessErrorDoesNotFailTheSource(t *testing.T) {
 		}
 		<-r.Context().Done()
 	}))
-	mgr := newFakeManager(SourceInfo{Name: "src", Config: json.RawMessage(`{}`)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "src", Config: json.RawMessage(`{}`)})
 	a := newTestAdapter(mgr.start(t), k, "src", mustFilter(t, `{}`))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -361,7 +362,7 @@ func TestReportDrainActiveAndReleased(t *testing.T) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
 	c := draining(t, "node-a")
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	a.drain.Suppress("src", "node-a", mustRules(t, Route{}), c, sig, time.Now())
 	a.drain.Suppress("src", "node-a", mustRules(t, Route{}), c, sig, time.Now())
 
@@ -467,7 +468,7 @@ func TestRunDrainSweepEscalatesOnItsOwnTimer(t *testing.T) {
 	a := newTestAdapter(mgr.start(t), nil, "src", f)
 	a.cache.put(&objectInfo{Kind: "Node", Name: "node-a", Unschedulable: true})
 	a.cache.markSynced()
-	a.drain.Suppress("src", "node-a", f.rules, a.cache, &Signal{Labels: map[string]string{}}, time.Now())
+	a.drain.Suppress("src", "node-a", f.rules, a.cache, &managerclient.Signal{Labels: map[string]string{}}, time.Now())
 	// The next tick is dwellTick (5s) away, well past waitFor's 3s budget, so
 	// this must already be past the 1ms bound by the FIRST tick.
 	time.Sleep(10 * time.Millisecond)
@@ -567,7 +568,7 @@ func (e errTest) Error() string { return string(e) }
 // warning compileRules already detects must reach the source's Ready report.
 func TestShadowedRuleWarningIsReportedOnReady(t *testing.T) {
 	cfg := `{"rules":[{"for":"3m"},{"matchers":["reason=\"BackOff\""],"for":"5m"}]}`
-	mgr := newFakeManager(SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
 	a := newTestAdapter(mgr.start(t), nil, "unused", mustFilter(t, `{}`))
 	a.sources = map[string]*servedSource{}
 
@@ -591,7 +592,7 @@ func TestShadowedRuleWarningIsReportedOnReady(t *testing.T) {
 // A well-ordered rule set adds nothing to the Ready report.
 func TestNoRuleWarningLeavesTheReadyMessagePlain(t *testing.T) {
 	cfg := `{"rules":[{"matchers":["reason=\"BackOff\""],"for":"5m"},{"for":"3m"}]}`
-	mgr := newFakeManager(SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
 	a := newTestAdapter(mgr.start(t), nil, "unused", mustFilter(t, `{}`))
 	a.sources = map[string]*servedSource{}
 

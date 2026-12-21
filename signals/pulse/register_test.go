@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -219,12 +220,12 @@ func TestReconcileRegistrationResolvesCorrelationStrategy(t *testing.T) {
 			pulse := &fakePulse{webhooks: map[string]pulseWebhookConfig{}}
 			pulseSrv := pulse.server(t)
 			a := &adapter{
-				mgr:      NewManager(mgrSrv.URL, "tok"),
+				mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 				sources:  map[string]sourceState{},
 				reported: map[string]string{},
 			}
 			cfg := strings.Replace(tc.config, "https://pulse.example.org", pulseSrv.URL, 1)
-			info := SourceInfo{
+			info := managerclient.SourceInfo{
 				Name:                "pulse-default",
 				Config:              json.RawMessage(cfg),
 				CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
@@ -351,13 +352,13 @@ func TestReconcileRegistrationInitialFailureThenSuccessHeals(t *testing.T) {
 	pulseSrv := pulse.server(t)
 
 	a := &adapter{
-		mgr:        NewManager(mgrSrv.URL, "tok"),
+		mgr:        managerclient.NewManager(mgrSrv.URL, "tok"),
 		sourceType: "pulse",
 		listen:     ":8080",
 		sources:    map[string]sourceState{},
 		reported:   map[string]string{},
 	}
-	info := SourceInfo{
+	info := managerclient.SourceInfo{
 		Name:                "pulse-default",
 		Config:              json.RawMessage(`{"baseUrl":"` + pulseSrv.URL + `","webhookUrl":"http://agentops-signal-pulse.agent-ops.svc:8080/webhook/pulse-default"}`),
 		CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
@@ -402,11 +403,11 @@ func TestReconcileRegistrationNotConfiguredReportsOnce(t *testing.T) {
 	mgr := &fakeManager{}
 	mgrSrv := mgr.server(t)
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
-	a.reconcileRegistration(context.Background(), SourceInfo{Name: "pulse-default"})
+	a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "pulse-default"})
 	mgr.mu.Lock()
 	defer mgr.mu.Unlock()
 	if len(mgr.statuses) != 1 || mgr.statuses[0]["reason"] != "RegistrationNotConfigured" {
@@ -426,11 +427,11 @@ func TestReconcileRegistrationInvalidConfigReportsOnce(t *testing.T) {
 	mgr := &fakeManager{}
 	mgrSrv := mgr.server(t)
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
-	_, strategy := a.reconcileRegistration(context.Background(), SourceInfo{Name: "pulse-default", Config: json.RawMessage(`{not-json`)})
+	_, strategy := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "pulse-default", Config: json.RawMessage(`{not-json`)})
 	if strategy != correlationStrategyIDStartTime {
 		t.Fatalf("an unparseable config must still resolve correlationStrategy to the default, got %q", strategy)
 	}
@@ -461,13 +462,13 @@ func TestReconcileRegistrationUsesConfiguredWebhookURL(t *testing.T) {
 			pulseSrv := pulse.server(t)
 
 			a := &adapter{
-				mgr:        NewManager(mgrSrv.URL, "tok"),
+				mgr:        managerclient.NewManager(mgrSrv.URL, "tok"),
 				sourceType: "pulse",
 				listen:     ":8080",
 				sources:    map[string]sourceState{},
 				reported:   map[string]string{},
 			}
-			info := SourceInfo{
+			info := managerclient.SourceInfo{
 				Name:                "pulse-default",
 				Config:              json.RawMessage(`{"baseUrl":"` + pulseSrv.URL + `","webhookUrl":"` + webhookURL + `"}`),
 				CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
@@ -500,11 +501,11 @@ func TestReconcileRegistrationNotConfiguredWithoutWebhookURL(t *testing.T) {
 	pulseSrv := pulse.server(t)
 
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
-	info := SourceInfo{
+	info := managerclient.SourceInfo{
 		Name:                "pulse-default",
 		Config:              json.RawMessage(`{"baseUrl":"` + pulseSrv.URL + `"}`),
 		CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
@@ -538,7 +539,7 @@ func TestReconcileRegistrationNotConfiguredWithoutWebhookURL(t *testing.T) {
 // that chain would show up here as a wrongly-accepted or wrongly-rejected
 // request, not just a missing map entry.
 func TestSigningSecretFlowsFromCredentialToVerification(t *testing.T) {
-	mgr := &fakeManager{sources: []SourceInfo{{
+	mgr := &fakeManager{sources: []managerclient.SourceInfo{{
 		Name:                "pulse-default",
 		CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
 	}}}
@@ -551,7 +552,7 @@ func TestSigningSecretFlowsFromCredentialToVerification(t *testing.T) {
 	t.Setenv("AGENTOPS_CRED_PULSE_DEFAULT_signingSecret", "s3cret")
 
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
@@ -600,11 +601,11 @@ func TestRotatedSigningSecretRepairsDespiteRedaction(t *testing.T) {
 	pulse := &fakePulse{webhooks: map[string]pulseWebhookConfig{}}
 	pulseSrv := pulse.server(t)
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
-	info := SourceInfo{
+	info := managerclient.SourceInfo{
 		Name:                "pulse-default",
 		Config:              json.RawMessage(`{"baseUrl":"` + pulseSrv.URL + `","webhookUrl":"https://pulse-adapter.example.org/webhook/pulse-default"}`),
 		CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",
@@ -693,9 +694,9 @@ func TestSignedWebhookURLCarriesDigestInQuery(t *testing.T) {
 // and all, and the inbound mux must still route it by path to the source
 // and verify it.
 func TestSignedWebhookURLStillRoutesToTheSource(t *testing.T) {
-	src := SourceInfo{Name: "pulse-default", CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_"}
+	src := managerclient.SourceInfo{Name: "pulse-default", CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_"}
 	t.Setenv("AGENTOPS_CRED_PULSE_DEFAULT_signingSecret", "s3cret")
-	f := &fakeManager{sources: []SourceInfo{src}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{src}}
 	h := testAdapter(t, f).handler()
 
 	signed, err := url.Parse(signedWebhookURL("http://adapter/webhook/pulse-default", "s3cret"))
@@ -777,12 +778,12 @@ func TestSigningSecretEnforcedWithoutRegistration(t *testing.T) {
 // assertSigningSecretEnforced posts unsigned, wrongly signed and correctly
 // signed bodies at a source carrying config, and expects only the last to push.
 func assertSigningSecretEnforced(t *testing.T, config string) {
-	src := SourceInfo{Name: "pulse-default", CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_"}
+	src := managerclient.SourceInfo{Name: "pulse-default", CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_"}
 	if config != "" {
 		src.Config = json.RawMessage(config)
 	}
 	t.Setenv("AGENTOPS_CRED_PULSE_DEFAULT_signingSecret", "s3cret")
-	f := &fakeManager{sources: []SourceInfo{src}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{src}}
 	h := testAdapter(t, f).handler()
 	body := firingBody("hand-registered")
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
@@ -818,12 +819,12 @@ func TestReconcileRegistrationInvalidConfigKeepsSecret(t *testing.T) {
 	mgr := &fakeManager{}
 	mgrSrv := mgr.server(t)
 	a := &adapter{
-		mgr:      NewManager(mgrSrv.URL, "tok"),
+		mgr:      managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]sourceState{},
 		reported: map[string]string{},
 	}
 	t.Setenv("AGENTOPS_CRED_PULSE_DEFAULT_signingSecret", "s3cret")
-	secret, _ := a.reconcileRegistration(context.Background(), SourceInfo{
+	secret, _ := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{
 		Name:                "pulse-default",
 		Config:              json.RawMessage(`{not-json`),
 		CredentialEnvPrefix: "AGENTOPS_CRED_PULSE_DEFAULT_",

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -108,7 +109,7 @@ func TestVerifySignatureStaleTimestampIsRejected(t *testing.T) {
 // secret is configured, and unsigned mode accepting a bare post when no
 // secret is configured at all.
 func TestHandleWebhookSignatureEndToEnd(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	a.sources["pulse-default"] = sourceState{signingSecret: "s3cret"}
 	h := a.handler()

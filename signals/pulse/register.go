@@ -38,6 +38,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
@@ -161,7 +162,7 @@ func validHTTPURL(raw string) error {
 // API token (required to register) and the optional HMAC signing secret,
 // both keys of the one Secret credentialsSecretRef names. One documented
 // shape: `token` and `signingSecret`, exactly as the chart renders them.
-func pulseCredential(info SourceInfo) (token, signingSecret string) {
+func pulseCredential(info managerclient.SourceInfo) (token, signingSecret string) {
 	if info.CredentialEnvPrefix == "" {
 		return "", ""
 	}
@@ -184,7 +185,7 @@ func pulseCredential(info SourceInfo) (token, signingSecret string) {
 // or invalid still enforces its configured secret, so a hand-registered
 // Pulse presenting that secret verifies exactly as an adapter-registered
 // one does, and an unsigned post is refused rather than accepted.
-func (a *adapter) reconcileRegistration(ctx context.Context, info SourceInfo) (signingSecret, correlationStrategy string) {
+func (a *adapter) reconcileRegistration(ctx context.Context, info managerclient.SourceInfo) (signingSecret, correlationStrategy string) {
 	token, signingSecret := pulseCredential(info)
 	cfg, err := parseRegisterConfig(info.Config)
 	if err != nil {
