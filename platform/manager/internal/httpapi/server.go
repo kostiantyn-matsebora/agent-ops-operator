@@ -1453,50 +1453,7 @@ func (s *Server) proxyToLeader(w http.ResponseWriter, r *http.Request) bool {
 // the adapter reports done or failed within it. Idempotent: a repeat answers the
 // same reply. 404 when the message is gone (consumed, expired), 409 when it is
 // held but not being offered.
-func (s *Server) handleChannelOpAck(w http.ResponseWriter, r *http.Request) {
-	adapter, ok := adapterParam(w, r)
-	if !ok {
-		return
-	}
-	if !scopeAllows(r, adapter) {
-		forbidScope(w)
-		return
-	}
-	if !onlyParams(w, r, "adapter", "contract") {
-		return
-	}
-	receipt, err := s.Ops.Acknowledge(r.Context(), adapter, r.PathValue("id"))
-	switch {
-	case errors.Is(err, chat.ErrOpGone):
-		writeJSON(w, 404, map[string]string{"error": err.Error()})
-	case errors.Is(err, chat.ErrOpNotOffered):
-		writeJSON(w, 409, map[string]string{"error": err.Error()})
-	case err != nil:
-		writeJSON(w, 503, map[string]string{"error": err.Error()})
-	default:
-		reply := ackReply{OK: true, Consumed: receipt.Consumed}
-		if !receipt.Consumed {
-			reply.DeliveryTTLSeconds = int(receipt.TTL.Round(time.Second).Seconds())
-		}
-		writeJSON(w, 200, reply)
-	}
-}
 
-func (s *Server) handleChannelOpDone(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var res chat.OpResult
-	// An EMPTY body is a valid completion: it is how close-topic reports
-	// success, and how any op says "done, nothing to report".
-	if len(bytes.TrimSpace(body)) > 0 {
-		if err := json.Unmarshal(body, &res); err != nil {
-			writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-			return
-		}
-	}
-	// duplicate completions are legal (at-least-once) — always 200
-	s.Ops.Complete(r.Context(), r.PathValue("id"), res)
-	writeJSON(w, 200, map[string]bool{"ok": true})
-}
 
 // retiredReply is one retired /channel/* route's 410 body (design D-f): the
 // reason it no longer does anything, plus the exact replacement route to

@@ -18,7 +18,7 @@ func TestMalformedBodyIsRefusedWithoutReadingAnything(t *testing.T) {
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
 		"handleWorkDone":      httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone),
-		"handleChannelOpDone": s.handleChannelOpDone,
+		"handleChannelOpDone": httptransport.Sync(s.Commands, s.decodeChannelOpDone, s.encodeChannelOpDone),
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("POST", "/work/done", strings.NewReader("{not json"))

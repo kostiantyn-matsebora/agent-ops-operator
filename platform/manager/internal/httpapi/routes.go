@@ -44,8 +44,8 @@ func (s *Server) routes() []route {
 		{"POST", "/work/context", "none", s.handleContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
-		{"POST", "/channel/ops/{id}/ack", "adapterAuth", s.handleChannelOpAck},
-		{"POST", "/channel/ops/{id}/done", "adapterAuth", s.handleChannelOpDone},
+		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpAck, s.encodeChannelOpAck)},
+		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpDone, s.encodeChannelOpDone)},
 		// RETIRED (design D-f): kept registered, still behind adapterAuth so an
 		// unauthenticated caller still sees 401, but every handler now answers
 		// 410 (then 404 past RetiredRoutesGraceOver) and performs nothing.
