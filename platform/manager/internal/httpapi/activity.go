@@ -43,7 +43,7 @@ type activityResponse struct {
 
 func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	if s.Activity == nil {
-		httptransport.WriteJSON(w, 503, map[string]string{"error": errActivityDisabled})
+		httptransport.WriteJSON(w, 503, map[string]string{fieldError: errActivityDisabled})
 		return
 	}
 	// Same reasoning as handleActivity: leaderProxyMiddleware already tried
@@ -55,7 +55,7 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	// its own buffer instead.
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		httptransport.WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: "streaming unsupported"})
 		return
 	}
 	// Subscribe BEFORE replaying, so an event landing between the two is
@@ -73,7 +73,7 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 	flusher.Flush()
 
-	backlog, resync := s.Activity.Since(r.URL.Query().Get("since"), 0)
+	backlog, resync := s.Activity.Since(r.URL.Query().Get(querySince), 0)
 	if resync {
 		writeSSE(w, httptransport.EventResync, map[string]string{
 			"reason": "requested cursor is older than the buffer holds; re-read snapshots",

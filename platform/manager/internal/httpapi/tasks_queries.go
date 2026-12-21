@@ -109,7 +109,7 @@ func (s *Server) decodeTaskGet(r *http.Request) (TaskGetQuery, error) {
 	if err := noParams(r); err != nil {
 		return TaskGetQuery{}, err
 	}
-	return TaskGetQuery{ID: r.PathValue("id")}, nil
+	return TaskGetQuery{ID: r.PathValue(pathID)}, nil
 }
 
 func (s *Server) encodeTaskGet(w http.ResponseWriter, resp cqrs.QueryResponse[taskWire]) {
@@ -122,9 +122,9 @@ func (s *Server) decodeDeadLetters(r *http.Request) (DeadLettersQuery, error) {
 			return DeadLettersQuery{}, errUnknownQuery(k)
 		}
 	}
-	return DeadLettersQuery{Queue: r.URL.Query().Get("queue")}, nil
+	return DeadLettersQuery{Queue: r.URL.Query().Get(queryQueue)}, nil
 }
 
 func (s *Server) encodeDeadLetters(w http.ResponseWriter, resp cqrs.QueryResponse[[]taskWire]) {
-	httptransport.WriteJSON(w, 200, map[string]any{"items": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]any{fieldItems: resp.Data})
 }

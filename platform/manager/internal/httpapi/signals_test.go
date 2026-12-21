@@ -76,7 +76,7 @@ func sigTestPipeline(name, source string) *agentopsv1alpha1.Pipeline {
 }
 
 func postSig(s *Server, source string, signals []map[string]any) *httptest.ResponseRecorder {
-	body, _ := json.Marshal(map[string]any{"source": source, "signals": signals})
+	body, _ := json.Marshal(map[string]any{fieldSource: source, "signals": signals})
 	req := httptest.NewRequest("POST", "/signal/inbound", strings.NewReader(string(body)))
 	req.Header.Set("Authorization", "Bearer "+s.AdapterToken)
 	rec := httptest.NewRecorder()
@@ -90,7 +90,7 @@ func postSig(s *Server, source string, signals []map[string]any) *httptest.Respo
 // same style as TestMalformedBodyIsRefusedWithoutReadingAnything.
 func TestSignalInboundRefusesUnknownSeverityNamingAcceptedValues(t *testing.T) {
 	s := &Server{}
-	reqBody, _ := json.Marshal(map[string]any{"source": "any-source", "signals": []map[string]any{
+	reqBody, _ := json.Marshal(map[string]any{fieldSource: "any-source", "signals": []map[string]any{
 		{"initiationId": "sev-1", "payload": "boom", "severity": "fatal"},
 	}})
 	req := httptest.NewRequest("POST", "/signal/inbound", strings.NewReader(string(reqBody)))

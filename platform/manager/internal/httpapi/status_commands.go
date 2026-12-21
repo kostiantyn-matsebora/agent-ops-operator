@@ -53,7 +53,7 @@ func (s *Server) registerStatusCommands() {
 }
 
 func (s *Server) decodeChannelStatus(r *http.Request) (ChannelStatusCommand, error) {
-	name := r.PathValue("name")
+	name := r.PathValue(pathName)
 	var ch agentopsv1alpha1.Channel
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
 		return ChannelStatusCommand{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
@@ -74,5 +74,5 @@ func (s *Server) decodeChannelStatus(r *http.Request) (ChannelStatusCommand, err
 }
 
 func (s *Server) encodeChannelStatus(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }

@@ -130,7 +130,7 @@ func (s *Server) decodeChannel(r *http.Request, name string) (string, error) {
 }
 
 func (s *Server) decodeStatePut(r *http.Request) (StatePutCommand, error) {
-	name := r.PathValue("channel")
+	name := r.PathValue(pathChannel)
 	var ch agentopsv1alpha1.Channel
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
 		return StatePutCommand{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
@@ -145,18 +145,18 @@ func (s *Server) decodeStatePut(r *http.Request) (StatePutCommand, error) {
 	if err := json.Unmarshal(body, &in); err != nil {
 		return StatePutCommand{}, errors.New(errInvalidJSON)
 	}
-	return StatePutCommand{Channel: ch.Name, Key: r.PathValue("key"), Value: in.Value}, nil
+	return StatePutCommand{Channel: ch.Name, Key: r.PathValue(pathKey), Value: in.Value}, nil
 }
 
 func (s *Server) encodeStatePut(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }
 
 func (s *Server) decodeStateConversationGet(r *http.Request) (ConversationGetQuery, error) {
 	for k := range r.URL.Query() {
 		return ConversationGetQuery{}, fmt.Errorf("unknown query parameter %q", k)
 	}
-	return ConversationGetQuery{Name: r.PathValue("name")}, nil
+	return ConversationGetQuery{Name: r.PathValue(pathName)}, nil
 }
 
 func (s *Server) encodeStateConversationGet(w http.ResponseWriter, resp cqrs.QueryResponse[conversationWire]) {
@@ -164,25 +164,25 @@ func (s *Server) encodeStateConversationGet(w http.ResponseWriter, resp cqrs.Que
 }
 
 func (s *Server) decodeStateGet(r *http.Request) (StateGetQuery, error) {
-	name, err := s.decodeChannel(r, r.PathValue("channel"))
+	name, err := s.decodeChannel(r, r.PathValue(pathChannel))
 	if err != nil {
 		return StateGetQuery{}, err
 	}
-	return StateGetQuery{Channel: name, Key: r.PathValue("key")}, nil
+	return StateGetQuery{Channel: name, Key: r.PathValue(pathKey)}, nil
 }
 
 func (s *Server) encodeStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	httptransport.WriteJSON(w, 200, map[string]string{"value": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]string{fieldValue: resp.Data})
 }
 
 func (s *Server) decodeSignalStateGet(r *http.Request) (SignalStateGetQuery, error) {
-	name, err := s.decodeSignalSource(r, r.PathValue("source"))
+	name, err := s.decodeSignalSource(r, r.PathValue(pathSource))
 	if err != nil {
 		return SignalStateGetQuery{}, err
 	}
-	return SignalStateGetQuery{Source: name, Key: r.PathValue("key")}, nil
+	return SignalStateGetQuery{Source: name, Key: r.PathValue(pathKey)}, nil
 }
 
 func (s *Server) encodeSignalStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	httptransport.WriteJSON(w, 200, map[string]string{"value": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]string{fieldValue: resp.Data})
 }

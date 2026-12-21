@@ -46,9 +46,9 @@ type threadWire struct {
 // decodeAdapter reads the adapter parameter, refusing the retired 'type'
 // spelling and a missing adapter, then scopes the caller to it.
 func decodeAdapter(r *http.Request) (string, error) {
-	name := r.URL.Query().Get("adapter")
+	name := r.URL.Query().Get(queryAdapter)
 	if name == "" {
-		if r.URL.Query().Get("type") != "" {
+		if r.URL.Query().Get(queryType) != "" {
 			return "", &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "the 'type' parameter was renamed to 'adapter' (it names the adapter CR)"}
 		}
 		return "", &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "missing adapter"}
@@ -148,8 +148,8 @@ func (s *Server) encodeSignalSources(w http.ResponseWriter, resp cqrs.QueryRespo
 }
 
 func (s *Server) decodeSignalThreads(r *http.Request) (SignalThreadsQuery, error) {
-	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
-	threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
+	channel := strings.TrimSpace(r.URL.Query().Get(queryChannel))
+	threadID := strings.TrimSpace(r.URL.Query().Get(queryThreadID))
 	if channel == "" || threadID == "" {
 		return SignalThreadsQuery{}, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "channel and threadId query parameters are both required"}
 	}

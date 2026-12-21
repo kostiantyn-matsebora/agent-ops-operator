@@ -119,5 +119,5 @@ func writeAccepted(w http.ResponseWriter, resp acceptedResponse) {
 	if len(resp.TaskIDs) > 0 {
 		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
 	}
-	httptransport.WriteJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 202, map[string]any{fieldOK: true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }

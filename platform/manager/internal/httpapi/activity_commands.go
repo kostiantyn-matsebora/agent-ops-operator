@@ -62,5 +62,5 @@ func (s *Server) decodeActivityReport(r *http.Request) (ActivityReportCommand, e
 }
 
 func (s *Server) encodeActivityReport(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 202, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 202, map[string]bool{fieldOK: ok})
 }

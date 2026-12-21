@@ -124,7 +124,7 @@ func TestWorkResultTurnsAndToolCallsBecomeHops(t *testing.T) {
 
 func TestWorkResultWithoutTurnsDrawsNothingNew(t *testing.T) {
 	s, log := workReportServer(t)
-	rec := postWorkDone(t, s, map[string]any{"convo": "conv-a", "runId": "r1", "status": "succeeded"})
+	rec := postWorkDone(t, s, map[string]any{fieldConvo: "conv-a", "runId": "r1", "status": "succeeded"})
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -139,11 +139,11 @@ func TestWorkResultWithoutTurnsDrawsNothingNew(t *testing.T) {
 func TestOversizedWorkResultIsRefused(t *testing.T) {
 	turns := make([]map[string]any, MaxReportedTurns+1)
 	for i := range turns {
-		turns[i] = map[string]any{"model": "m"}
+		turns[i] = map[string]any{fieldModel: "m"}
 	}
 	calls := make([]map[string]any, MaxReportedToolCalls+1)
 	for i := range calls {
-		calls[i] = map[string]any{"tool": "Read"}
+		calls[i] = map[string]any{fieldTool: "Read"}
 	}
 	for name, extra := range map[string]map[string]any{
 		"too many turns":      {"turns": turns},
@@ -154,7 +154,7 @@ func TestOversizedWorkResultIsRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, log := workReportServer(t)
-			body := map[string]any{"convo": "conv-a", "runId": "r1", "status": "succeeded"}
+			body := map[string]any{fieldConvo: "conv-a", "runId": "r1", "status": "succeeded"}
 			for k, v := range extra {
 				body[k] = v
 			}
@@ -179,7 +179,7 @@ func TestWorkResultFallsBackToTheRuntimeWhenNoImageResolves(t *testing.T) {
 	if err := s.Client.Update(t.Context(), conv); err != nil {
 		t.Fatal(err)
 	}
-	postWorkDone(t, s, map[string]any{"convo": "conv-a", "runId": "r1", "status": "succeeded",
+	postWorkDone(t, s, map[string]any{fieldConvo: "conv-a", "runId": "r1", "status": "succeeded",
 		"turns": []map[string]any{{"model": "m"}}})
 	models := eventsOfKind(log, activity.KindModelCall)
 	if len(models) != 1 || models[0].From.Kind != activity.NodeRuntime || models[0].From.Name != "gone" {
@@ -207,7 +207,7 @@ func TestWorkDoneNeverReopensAClosedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := postWorkDone(t, s, map[string]any{"convo": "conv-a", "runId": "r1", "status": "succeeded", "result": "done"})
+	rec := postWorkDone(t, s, map[string]any{fieldConvo: "conv-a", "runId": "r1", "status": "succeeded", "result": "done"})
 	if rec.Code != 200 {
 		t.Fatalf("a belated report for a closed conversation is still accepted: %d %s", rec.Code, rec.Body.String())
 	}

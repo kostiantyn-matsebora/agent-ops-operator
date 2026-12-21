@@ -383,7 +383,7 @@ func holdBody(r *http.Request) ([]byte, func([]byte)) {
 func (s *Server) anyAdapterAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{"error": errAdapterAuthUnset})
+			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
@@ -411,7 +411,7 @@ func (s *Server) anyAdapterAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 			}
 		}
-		httptransport.WriteJSON(w, 401, map[string]string{"error": "unauthorized"})
+		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
 	}
 }
 
@@ -452,21 +452,21 @@ func (s *Server) resolvePayload(ctx context.Context) dispatch.PayloadResolver {
 }
 
 func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
-	convoID := r.URL.Query().Get("convo")
-	podName := r.URL.Query().Get("pod")
-	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	convoID := r.URL.Query().Get(queryConvo)
+	podName := r.URL.Query().Get(queryPod)
+	wait, _ := strconv.Atoi(r.URL.Query().Get(queryWait))
 	if wait > 30 {
 		wait = 30
 	}
 	if convoID == "" {
-		httptransport.WriteJSON(w, 400, map[string]string{"error": "missing convo"})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: "missing convo"})
 		return
 	}
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	for {
 		unit, served, err := s.tryDispatch(r.Context(), convoID, podName)
 		if err != nil {
-			httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
+			httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 			return
 		}
 		if served {
@@ -1153,7 +1153,7 @@ type adapterScopeKey struct{}
 func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{"error": errAdapterAuthUnset})
+			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
@@ -1172,7 +1172,7 @@ func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 			}
 		}
-		httptransport.WriteJSON(w, 401, map[string]string{"error": "unauthorized"})
+		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
 	}
 }
 
@@ -1190,7 +1190,7 @@ const errCommandAuthUnset = "command auth not configured"
 func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.CommandToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{"error": errCommandAuthUnset})
+			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errCommandAuthUnset})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
@@ -1198,7 +1198,7 @@ func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
 			next(w, r)
 			return
 		}
-		httptransport.WriteJSON(w, 401, map[string]string{"error": "unauthorized"})
+		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
 	}
 }
 
@@ -1222,7 +1222,7 @@ func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
 func (s *Server) stateAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{"error": errAdapterAuthUnset})
+			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
@@ -1236,11 +1236,11 @@ func (s *Server) stateAuth(next http.HandlerFunc) http.HandlerFunc {
 		}
 		name, granted, found := s.stateAdapterFor(r.Context(), got)
 		if !found {
-			httptransport.WriteJSON(w, 401, map[string]string{"error": "unauthorized"})
+			httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
 			return
 		}
 		if !granted {
-			httptransport.WriteJSON(w, 403, map[string]string{"error": fmt.Sprintf(
+			httptransport.WriteJSON(w, 403, map[string]string{fieldError: fmt.Sprintf(
 				"adapter %q does not declare spec.stateAccess", name)})
 			return
 		}
@@ -1278,14 +1278,14 @@ func (s *Server) stateAdapterFor(ctx context.Context, got string) (name string, 
 // adapter must fail visibly instead of being served an empty list and looking
 // healthy while delivering nothing.
 func adapterParam(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if name := r.URL.Query().Get("adapter"); name != "" {
+	if name := r.URL.Query().Get(queryAdapter); name != "" {
 		return name, true
 	}
-	if r.URL.Query().Get("type") != "" {
-		httptransport.WriteJSON(w, 400, map[string]string{"error": "the 'type' parameter was renamed to 'adapter' (it names the adapter CR)"})
+	if r.URL.Query().Get(queryType) != "" {
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: "the 'type' parameter was renamed to 'adapter' (it names the adapter CR)"})
 		return "", false
 	}
-	httptransport.WriteJSON(w, 400, map[string]string{"error": "missing adapter"})
+	httptransport.WriteJSON(w, 400, map[string]string{fieldError: "missing adapter"})
 	return "", false
 }
 
@@ -1303,7 +1303,7 @@ func adapterParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 // identically to chat.ContractVersion; once true, "3" is refused with this
 // same 400, naming "4" as the version to build against.
 func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
-	got := r.URL.Query().Get("contract")
+	got := r.URL.Query().Get(queryContract)
 	if got == chat.ContractVersion {
 		return true
 	}
@@ -1314,7 +1314,7 @@ func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
 	if got != "" {
 		detail = fmt.Sprintf("this adapter speaks contract %q", got)
 	}
-	httptransport.WriteJSON(w, 400, map[string]string{"error": fmt.Sprintf(
+	httptransport.WriteJSON(w, 400, map[string]string{fieldError: fmt.Sprintf(
 		"%s; the manager serves %q. Ops carry a TYPED message (op.message{kind,body,…}) and a topic "+
 			"descriptor (op.topic{…}), never rendered text — an adapter reading op.text would post empty "+
 			"messages. Render the message kinds and request /channel/ops?adapter=…&contract=%s",
@@ -1330,7 +1330,7 @@ func scopeAllows(r *http.Request, channelType string) bool {
 }
 
 func forbidScope(w http.ResponseWriter) {
-	httptransport.WriteJSON(w, 403, map[string]string{"error": "token is scoped to another channel type"})
+	httptransport.WriteJSON(w, 403, map[string]string{fieldError: "token is scoped to another channel type"})
 }
 
 // opReadLimit is how many messages GET /channel/ops lists: the next one. An
@@ -1362,7 +1362,7 @@ func (s *Server) handleChannelOps(w http.ResponseWriter, r *http.Request) {
 	if !s.contractOK(w, r) {
 		return
 	}
-	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	wait, _ := strconv.Atoi(r.URL.Query().Get(queryWait))
 	if wait > 30 {
 		wait = 30
 	}
@@ -1583,7 +1583,7 @@ func phaseOrOpen(conv *state.ConversationRecord) string {
 func (s *Server) stateChannel(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.Channel {
 	var ch agentopsv1alpha1.Channel
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
-		httptransport.WriteJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown channel %q", name)})
+		httptransport.WriteJSON(w, 404, map[string]string{fieldError: fmt.Sprintf("unknown channel %q", name)})
 		return nil
 	}
 	if !scopeAllows(r, ch.Spec.Adapter) {

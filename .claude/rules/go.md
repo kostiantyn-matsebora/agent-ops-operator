@@ -32,6 +32,14 @@ paths:
 
 ### Design
 
+- **DRY — every piece of knowledge lives in one place.** Generic mechanics live
+  in the libs. An application holds only its domain. A helper identical to a
+  library function is deleted, not kept beside it. The same rule spelled into
+  two handlers is one constant or one function, never two copies.
+- **KISS — the plain version wins.** No clever one-liner, no abstraction the
+  problem does not force. The simplest code that satisfies the contract.
+- **YAGNI — build what is needed now.** No speculative API, no unused helper, no
+  wrapper kept for a caller that does not exist. Delete it. Git keeps history.
 - **Accept interfaces, return structs.** The interface is declared by the consumer, small, and named for the behaviour.
 - **A package is a layer or a concept, never `util`, `common` or `helpers`.** A helper lives with the code that owns its concept.
 - **Dependencies are injected through the constructor.** No package-level state, no `init()` side effects, no singletons.
@@ -60,7 +68,11 @@ paths:
 
 - **One job per function.** Early returns, guard clauses, nesting no deeper than four.
 - **No boolean flag arguments.** Two behaviours are two functions.
-- **No magic strings.** A typed constant with `iota`, or a named constant, for anything compared more than once.
+- **No magic strings — anywhere, even used once.** A named constant for every
+  wire and protocol string: JSON field names, path and query parameter names,
+  SSE event names, queue names, env var names. A typed constant with `iota` for
+  a closed enum. The wire contract is named in one place, never spelled at each
+  use — a field renamed in one handler and missed in another is the failure.
 - **A named type for a domain value.** `type ConversationID string` beats a bare `string`.
 - **Check every type assertion with the comma-ok form.**
 - **Preallocate a slice or map whose size is known.**
@@ -95,6 +107,7 @@ paths:
 | interface declared beside its only implementation | declare it where it is consumed |
 | `interface{}` or `any` carrying a known shape | a type or a generic |
 | stringly-typed code | a named type with constants |
+| a wire string spelled at each use (`"value"`, `r.PathValue("key")`) | one named constant per field/param/event |
 | `init()` doing work | an explicit constructor called from `main` |
 | goroutine with no stop | a context or an `errgroup` |
 | `if err != nil { log; return err }` | return it once, log at the edge |

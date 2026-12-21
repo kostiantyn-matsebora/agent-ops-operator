@@ -398,7 +398,7 @@ func TestHandleWorkDoneSecondMissEscalatesWithTheDigest(t *testing.T) {
 // escalated.
 func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	s := rootWorkReportServer(t, judgedRoot(false, inputOf("i1", agentopsv1alpha1.OriginMember)))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r1", "status": "succeeded", "result": "hm"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r1", "status": "succeeded", "result": "hm"}); rec.Code != 200 {
 		t.Fatalf("first run: %d %s", rec.Code, rec.Body.String())
 	}
 	if n := len(managerInputs(getRoot(t, s))); n != 1 {
@@ -408,7 +408,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	// The person replies before the corrective turn runs; the next run
 	// consumes BOTH the corrective input and the reply.
 	dispatchNextRun(t, s, "r2", inputOf("c1", agentopsv1alpha1.OriginChannel))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r2", "status": "succeeded", "result": "here is my answer"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r2", "status": "succeeded", "result": "here is my answer"}); rec.Code != 200 {
 		t.Fatalf("second run: %d %s", rec.Code, rec.Body.String())
 	}
 	got := getRoot(t, s)
@@ -422,7 +422,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	// A member's result arrives, the root concludes again without a move: a
 	// first miss, since the person's reply sat between the two.
 	dispatchNextRun(t, s, "r3", inputOf("i3", agentopsv1alpha1.OriginMember))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r3", "status": "succeeded", "result": "hm again"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r3", "status": "succeeded", "result": "hm again"}); rec.Code != 200 {
 		t.Fatalf("third run: %d %s", rec.Code, rec.Body.String())
 	}
 	got = getRoot(t, s)
@@ -562,7 +562,7 @@ func TestHandleWorkDoneDoesNotJudgeTheRunThatReachesMaxTurns(t *testing.T) {
 	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxTurns: 2, Turns: 1}
 	s := rootWorkReportServer(t, root)
 
-	rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r1", "status": "succeeded", "result": "a verdict"})
+	rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r1", "status": "succeeded", "result": "a verdict"})
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}

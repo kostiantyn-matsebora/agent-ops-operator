@@ -52,12 +52,12 @@ func (s *Server) channelStreamPreflight(w http.ResponseWriter, r *http.Request) 
 		return "", nil, false
 	}
 	if !s.Ops.IsReceipt(adapter) {
-		httptransport.WriteJSON(w, 404, map[string]string{"error": "adapter " + adapter + " reads its ops from GET /channel/ops, not a stream"})
+		httptransport.WriteJSON(w, 404, map[string]string{fieldError: "adapter " + adapter + " reads its ops from GET /channel/ops, not a stream"})
 		return "", nil, false
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		httptransport.WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: "streaming unsupported"})
 		return "", nil, false
 	}
 	return adapter, flusher, true
@@ -171,7 +171,7 @@ func writeOpFrame(w http.ResponseWriter, flusher http.Flusher, op *chat.Op) erro
 
 // writeVocabularyFrame announces a vocabulary revision change.
 func writeVocabularyFrame(w http.ResponseWriter, flusher http.Flusher, revision string) error {
-	data, _ := json.Marshal(map[string]string{"revision": revision})
+	data, _ := json.Marshal(map[string]string{fieldRevision: revision})
 	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: eventVocabulary, Data: data}); err != nil {
 		return err
 	}

@@ -25,10 +25,10 @@ type ChannelOpDoneCommand struct {
 // decodeAdapterName reads the adapter parameter, refusing the retired 'type'
 // spelling and a missing adapter. The scope check is the caller's.
 func decodeAdapterName(r *http.Request) (string, error) {
-	if name := r.URL.Query().Get("adapter"); name != "" {
+	if name := r.URL.Query().Get(queryAdapter); name != "" {
 		return name, nil
 	}
-	if r.URL.Query().Get("type") != "" {
+	if r.URL.Query().Get(queryType) != "" {
 		return "", &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "the 'type' parameter was renamed to 'adapter' (it names the adapter CR)"}
 	}
 	return "", &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "missing adapter"}
@@ -71,7 +71,7 @@ func (s *Server) decodeChannelOpAck(r *http.Request) (ChannelOpAckCommand, error
 			return ChannelOpAckCommand{}, errUnknownQuery(k)
 		}
 	}
-	return ChannelOpAckCommand{Adapter: adapter, ID: r.PathValue("id")}, nil
+	return ChannelOpAckCommand{Adapter: adapter, ID: r.PathValue(pathID)}, nil
 }
 
 func (s *Server) encodeChannelOpAck(w http.ResponseWriter, reply ackReply) {
@@ -88,9 +88,9 @@ func (s *Server) decodeChannelOpDone(r *http.Request) (ChannelOpDoneCommand, err
 			return ChannelOpDoneCommand{}, errors.New(errInvalidJSON)
 		}
 	}
-	return ChannelOpDoneCommand{ID: r.PathValue("id"), Result: res}, nil
+	return ChannelOpDoneCommand{ID: r.PathValue(pathID), Result: res}, nil
 }
 
 func (s *Server) encodeChannelOpDone(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }

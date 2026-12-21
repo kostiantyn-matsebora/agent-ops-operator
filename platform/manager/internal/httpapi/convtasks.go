@@ -48,7 +48,7 @@ func (s *Server) emitCommandActivity(ctx context.Context, kind, conversation, ac
 		From:         activity.Node(activity.NodeManager, activity.NodeManager),
 		To:           activity.Node(activity.NodeConversation, conversation),
 		Conversation: conversation,
-		Data:         map[string]string{"actor": actor},
+		Data:         map[string]string{fieldActor: actor},
 	})
 	log.FromContext(ctx).Info("command applied", "kind", kind, "conversation", conversation, "actor", actor)
 }

@@ -325,7 +325,7 @@ func onlyParams(w http.ResponseWriter, r *http.Request, allowed ...string) bool 
 	}
 	for k := range r.URL.Query() {
 		if !ok[k] {
-			httptransport.WriteJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", k)})
+			httptransport.WriteJSON(w, 400, map[string]string{fieldError: fmt.Sprintf("unknown query parameter %q", k)})
 			return false
 		}
 	}
@@ -419,7 +419,7 @@ func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.Con
 				data, _ := json.Marshal(newConversationWire(&rec, ev.Record.Revision, ev.Record.Items))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
-				data, _ := json.Marshal(map[string]string{"name": string(ev.Key)})
+				data, _ := json.Marshal(map[string]string{fieldName: string(ev.Key)})
 				out <- sseFrame{event: "delete", id: ev.Resume, data: data}
 			case state.EventBookmark:
 				out <- sseFrame{event: "bookmark", id: ev.Resume, data: []byte("{}")}
@@ -440,7 +440,7 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 				data, _ := json.Marshal(newSignalWire(&rec, ev.Resume))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
-				data, _ := json.Marshal(map[string]string{"name": string(ev.Key)})
+				data, _ := json.Marshal(map[string]string{fieldName: string(ev.Key)})
 				out <- sseFrame{event: "delete", id: ev.Resume, data: data}
 			case state.EventBookmark:
 				out <- sseFrame{event: "bookmark", id: ev.Resume, data: []byte("{}")}

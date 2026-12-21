@@ -35,5 +35,5 @@ func (s *Server) decodeWorkDone(r *http.Request) (workDone, error) {
 }
 
 func (s *Server) encodeWorkDone(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }

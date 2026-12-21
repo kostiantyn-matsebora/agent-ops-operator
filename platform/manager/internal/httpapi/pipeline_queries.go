@@ -39,17 +39,17 @@ func (s *Server) registerPipelineQueries() {
 func (s *Server) handleStateIconGet(w http.ResponseWriter, r *http.Request) {
 	for k := range r.URL.Query() {
 		if k != "ref" {
-			httptransport.WriteJSON(w, 400, map[string]string{"error": errUnknownQuery(k).Error()})
+			httptransport.WriteJSON(w, 400, map[string]string{fieldError: errUnknownQuery(k).Error()})
 			return
 		}
 	}
-	resp, err := query.ExecuteWithContext[IconGetQuery, state.Icon](s.Queries, r.Context(), IconGetQuery{Ref: r.URL.Query().Get("ref")})
+	resp, err := query.ExecuteWithContext[IconGetQuery, state.Icon](s.Queries, r.Context(), IconGetQuery{Ref: r.URL.Query().Get(queryRef)})
 	if err != nil {
 		if qe, ok := err.(*cqrs.Error); ok {
-			httptransport.WriteJSON(w, httptransport.StatusFor(qe.Code), map[string]string{"error": qe.Detail})
+			httptransport.WriteJSON(w, httptransport.StatusFor(qe.Code), map[string]string{fieldError: qe.Detail})
 			return
 		}
-		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	w.Header().Set("Content-Type", resp.Data.ContentType)
@@ -58,7 +58,7 @@ func (s *Server) handleStateIconGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) decodePipelineResolved(r *http.Request) (PipelineResolvedQuery, error) {
-	return PipelineResolvedQuery{Name: r.PathValue("name")}, nil
+	return PipelineResolvedQuery{Name: r.PathValue(pathName)}, nil
 }
 
 func (s *Server) encodePipelineResolved(w http.ResponseWriter, resp cqrs.QueryResponse[resolvedResponse]) {

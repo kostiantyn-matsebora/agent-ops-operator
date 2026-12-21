@@ -31,11 +31,11 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var in signalInboundReq
 	if err := json.Unmarshal(body, &in); err != nil || in.Source == "" || len(in.Signals) == 0 {
-		httptransport.WriteJSON(w, 400, map[string]string{"error": `need {"source","signals":[...]}`})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: `need {"source","signals":[...]}`})
 		return
 	}
 	if msg := validateSignals(in.Signals); msg != "" {
-		httptransport.WriteJSON(w, 400, map[string]string{"error": msg})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: msg})
 		return
 	}
 	source := s.signalSource(r, w, in.Source)
@@ -72,7 +72,7 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.acceptCommands(r.Context(), reqs...)
 	if err != nil {
-		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	out := map[string]any{

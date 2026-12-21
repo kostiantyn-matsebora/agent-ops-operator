@@ -137,8 +137,8 @@ func (s *Server) encodeSignalsList(w http.ResponseWriter, resp cqrs.QueryRespons
 }
 
 func (s *Server) decodeActivity(r *http.Request) (ActivityQuery, error) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	return ActivityQuery{Since: r.URL.Query().Get("since"), Limit: limit}, nil
+	limit, _ := strconv.Atoi(r.URL.Query().Get(queryLimit))
+	return ActivityQuery{Since: r.URL.Query().Get(querySince), Limit: limit}, nil
 }
 
 func (s *Server) encodeActivity(w http.ResponseWriter, resp cqrs.QueryResponse[activityResponse]) {

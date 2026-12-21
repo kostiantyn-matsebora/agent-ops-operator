@@ -40,7 +40,7 @@ func (s *Server) registerCoordinateQueries() {
 				}
 				out = append(out, projectConversation(c))
 			}
-			return map[string]any{"conversations": out}, nil
+			return map[string]any{fieldConversations: out}, nil
 		}
 		caller, err := s.callerConversation(ctx, q.Conversation, q.Token)
 		if err != nil {
@@ -80,7 +80,7 @@ func (s *Server) registerCoordinateQueries() {
 		for _, e := range entries {
 			out = append(out, agentEntryView{Name: e.Name, Description: e.Description})
 		}
-		return map[string]any{"agents": out}, nil
+		return map[string]any{fieldAgents: out}, nil
 	})
 	_ = query.Register(s.Queries, func(q CoordinateTreeQuery) (any, error) {
 		ctx := context.Background()
@@ -126,7 +126,7 @@ func (s *Server) registerCoordinateQueries() {
 				Phase: root.Phase, Members: root.Members,
 			})
 		}
-		return map[string]any{"roots": out}, nil
+		return map[string]any{fieldRoots: out}, nil
 	})
 }
 
@@ -136,7 +136,7 @@ func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, err
 	return func(w http.ResponseWriter, r *http.Request) {
 		q, err := decode(r)
 		if err != nil {
-			httptransport.WriteJSON(w, 400, map[string]string{"error": err.Error()})
+			httptransport.WriteJSON(w, 400, map[string]string{fieldError: err.Error()})
 			return
 		}
 		resp, err := query.ExecuteWithContext[Q, any](s.Queries, r.Context(), q)

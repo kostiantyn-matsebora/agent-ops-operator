@@ -82,7 +82,7 @@ func (s *Server) decodeSignalSource(r *http.Request, name string) (string, error
 }
 
 func (s *Server) decodeSignalStatePut(r *http.Request) (SignalStatePutCommand, error) {
-	name, err := s.decodeSignalSource(r, r.PathValue("source"))
+	name, err := s.decodeSignalSource(r, r.PathValue(pathSource))
 	if err != nil {
 		return SignalStatePutCommand{}, err
 	}
@@ -93,15 +93,15 @@ func (s *Server) decodeSignalStatePut(r *http.Request) (SignalStatePutCommand, e
 	if err := json.Unmarshal(body, &in); err != nil {
 		return SignalStatePutCommand{}, errors.New("invalid JSON")
 	}
-	return SignalStatePutCommand{Source: name, Key: r.PathValue("key"), Value: in.Value}, nil
+	return SignalStatePutCommand{Source: name, Key: r.PathValue(pathKey), Value: in.Value}, nil
 }
 
 func (s *Server) encodeSignalStatePut(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }
 
 func (s *Server) decodeSignalStatus(r *http.Request) (SignalStatusCommand, error) {
-	name, err := s.decodeSignalSource(r, r.PathValue("name"))
+	name, err := s.decodeSignalSource(r, r.PathValue(pathName))
 	if err != nil {
 		return SignalStatusCommand{}, err
 	}
@@ -118,5 +118,5 @@ func (s *Server) decodeSignalStatus(r *http.Request) (SignalStatusCommand, error
 }
 
 func (s *Server) encodeSignalStatus(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
 }
