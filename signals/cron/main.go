@@ -36,6 +36,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // sourceConfig is this adapter's interpretation of SignalSource spec.config.
@@ -52,7 +54,7 @@ type servedSource struct {
 }
 
 type adapter struct {
-	mgr        *Manager
+	mgr        *managerclient.Manager
 	sourceType string
 
 	mu       sync.Mutex
@@ -81,7 +83,7 @@ func main() {
 		sourceType = "cron"
 	}
 	a := &adapter{
-		mgr:        NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -180,7 +182,7 @@ func (a *adapter) reportOnce(ctx context.Context, name string, ready bool, reaso
 // Called only after a successful list. A failed list prunes nothing, as it
 // keeps `sources`: entries are written only for listed names, so the map
 // cannot grow during an outage, and the first successful list prunes it.
-func (a *adapter) pruneReported(infos []SourceInfo) {
+func (a *adapter) pruneReported(infos []managerclient.SourceInfo) {
 	served := make(map[string]struct{}, len(infos))
 	for _, info := range infos {
 		served[info.Name] = struct{}{}
@@ -228,7 +230,7 @@ func (a *adapter) evaluate(ctx context.Context, name string, now time.Time) erro
 	}
 
 	tick := latest.UTC().Format(time.RFC3339)
-	err = a.mgr.Inbound(ctx, name, []Signal{{
+	err = a.mgr.Inbound(ctx, name, []managerclient.Signal{{
 		// The source's own job identity — every tick of this job shares it,
 		// so all of them correlate to the one recurring conversation.
 		InitiationID: name,

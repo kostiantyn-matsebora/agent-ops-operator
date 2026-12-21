@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // statusCall records one ReportStatus POST as observed by a test server.
@@ -26,7 +28,7 @@ type statusCall struct {
 // returns whatever `list` currently points at (so a test can mutate it
 // between refreshSources calls), and every status POST is appended to
 // `calls` under a mutex.
-func newSourcesServer(t *testing.T, list *[]SourceInfo, calls *[]statusCall, mu *sync.Mutex) *httptest.Server {
+func newSourcesServer(t *testing.T, list *[]managerclient.SourceInfo, calls *[]statusCall, mu *sync.Mutex) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -91,7 +93,7 @@ func rawConfig(t *testing.T, v any) json.RawMessage {
 func TestRefreshSourcesClassifiesEveryProblem(t *testing.T) {
 	var mu sync.Mutex
 	var calls []statusCall
-	list := []SourceInfo{
+	list := []managerclient.SourceInfo{
 		{Name: "missing-config"},
 		// A syntactically valid JSON scalar (not an object) still fails
 		// json.Unmarshal into sourceConfig with a real type-mismatch error —
@@ -107,7 +109,7 @@ func TestRefreshSourcesClassifiesEveryProblem(t *testing.T) {
 	defer srv.Close()
 
 	a := &adapter{
-		mgr:        NewManager(srv.URL, "t"),
+		mgr:        managerclient.NewManager(srv.URL, "t"),
 		sourceType: "cron",
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -157,14 +159,14 @@ func TestRefreshSourcesClassifiesEveryProblem(t *testing.T) {
 func TestRefreshSourcesIsIdempotentAndTracksTransitions(t *testing.T) {
 	var mu sync.Mutex
 	var calls []statusCall
-	list := []SourceInfo{
+	list := []managerclient.SourceInfo{
 		{Name: "flaky", Config: rawConfig(t, sourceConfig{Schedule: "* * * * *", Input: "hi"})},
 	}
 	srv := newSourcesServer(t, &list, &calls, &mu)
 	defer srv.Close()
 
 	a := &adapter{
-		mgr:        NewManager(srv.URL, "t"),
+		mgr:        managerclient.NewManager(srv.URL, "t"),
 		sourceType: "cron",
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -209,13 +211,13 @@ func TestRefreshSourcesIsIdempotentAndTracksTransitions(t *testing.T) {
 func TestRefreshSourcesReReportsRecreatedSource(t *testing.T) {
 	var mu sync.Mutex
 	var calls []statusCall
-	invalid := SourceInfo{Name: "job", Config: rawConfig(t, sourceConfig{Schedule: "nope", Input: "x"})}
-	list := []SourceInfo{invalid}
+	invalid := managerclient.SourceInfo{Name: "job", Config: rawConfig(t, sourceConfig{Schedule: "nope", Input: "x"})}
+	list := []managerclient.SourceInfo{invalid}
 	srv := newSourcesServer(t, &list, &calls, &mu)
 	defer srv.Close()
 
 	a := &adapter{
-		mgr:        NewManager(srv.URL, "t"),
+		mgr:        managerclient.NewManager(srv.URL, "t"),
 		sourceType: "cron",
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -235,7 +237,7 @@ func TestRefreshSourcesReReportsRecreatedSource(t *testing.T) {
 	a.mu.Unlock()
 
 	mu.Lock()
-	list = []SourceInfo{invalid} // recreated, identical config
+	list = []managerclient.SourceInfo{invalid} // recreated, identical config
 	mu.Unlock()
 	a.refreshSources(context.Background())
 
@@ -259,7 +261,7 @@ func TestRefreshSourcesRetriesAFailedStatusReport(t *testing.T) {
 	var mu sync.Mutex
 	var attempts []statusCall
 	failStatus := true
-	list := []SourceInfo{
+	list := []managerclient.SourceInfo{
 		{Name: "job", Config: rawConfig(t, sourceConfig{Schedule: "nope", Input: "x"})},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -289,7 +291,7 @@ func TestRefreshSourcesRetriesAFailedStatusReport(t *testing.T) {
 	defer srv.Close()
 
 	a := &adapter{
-		mgr:        NewManager(srv.URL, "t"),
+		mgr:        managerclient.NewManager(srv.URL, "t"),
 		sourceType: "cron",
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -332,7 +334,7 @@ func TestRefreshSourcesKeepsPreviousOnListError(t *testing.T) {
 
 	existing := map[string]servedSource{"kept": {}}
 	a := &adapter{
-		mgr:        NewManager(srv.URL, "t"),
+		mgr:        managerclient.NewManager(srv.URL, "t"),
 		sourceType: "cron",
 		sources:    existing,
 		reported:   map[string]string{"kept": reportedReady},
@@ -360,7 +362,7 @@ type evalServer struct {
 	getStateErr bool
 	inboundErr  bool
 	puts        []string
-	inbound     []Signal
+	inbound     []managerclient.Signal
 }
 
 func newEvalServer(t *testing.T, es *evalServer) *httptest.Server {
@@ -392,8 +394,8 @@ func newEvalServer(t *testing.T, es *evalServer) *httptest.Server {
 				return
 			}
 			var body struct {
-				Source  string   `json:"source"`
-				Signals []Signal `json:"signals"`
+				Source  string                 `json:"source"`
+				Signals []managerclient.Signal `json:"signals"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			es.inbound = append(es.inbound, body.Signals...)
@@ -421,7 +423,7 @@ func TestEvaluateUnknownSourceIsNoop(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{}}
 	if err := a.evaluate(context.Background(), "ghost", time.Now()); err != nil {
 		t.Fatalf("evaluate: %v", err)
 	}
@@ -435,7 +437,7 @@ func TestEvaluateFirstSightSeedsCursorWithoutFiring(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T06:00:00Z")
 	if err := a.evaluate(context.Background(), "s", now); err != nil {
 		t.Fatalf("evaluate: %v", err)
@@ -458,7 +460,7 @@ func TestEvaluateResetsUnparsableCursor(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T06:00:00Z")
 	if err := a.evaluate(context.Background(), "s", now); err != nil {
 		t.Fatalf("evaluate: %v", err)
@@ -481,7 +483,7 @@ func TestEvaluateNoTickDueIsNoop(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T06:30:00Z") // next tick (08-07T06:00) is still ahead
 	if err := a.evaluate(context.Background(), "s", now); err != nil {
 		t.Fatalf("evaluate: %v", err)
@@ -502,7 +504,7 @@ func TestEvaluateFiresElapsedTickThenPersistsCursor(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T12:00:00Z") // one tick (08-06T06:00) has elapsed
 	if err := a.evaluate(context.Background(), "s", now); err != nil {
 		t.Fatalf("evaluate: %v", err)
@@ -540,7 +542,7 @@ func TestEvaluateAllTicksShareOneInitiationID(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 
 	if err := a.evaluate(context.Background(), "s", at("2026-08-05T12:00:00Z")); err != nil {
 		t.Fatalf("first evaluate: %v", err)
@@ -571,7 +573,7 @@ func TestEvaluateGetStateErrorPropagates(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	if err := a.evaluate(context.Background(), "s", time.Now()); err == nil {
 		t.Fatal("expected an error from a failing GetState")
 	}
@@ -584,7 +586,7 @@ func TestEvaluateInboundErrorSkipsPersist(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T12:00:00Z")
 	if err := a.evaluate(context.Background(), "s", now); err == nil {
 		t.Fatal("expected an error from a failing Inbound")
@@ -669,7 +671,7 @@ func TestMainRunsUntilSignaled(t *testing.T) {
 	var mu sync.Mutex
 	var calls []statusCall
 	iterated := make(chan struct{}, 1)
-	list := []SourceInfo{
+	list := []managerclient.SourceInfo{
 		{Name: "s", Config: rawConfig(t, sourceConfig{Schedule: "* * * * *", Input: "hi"})},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -757,7 +759,7 @@ func TestEvaluateRefireOfTheSameTickRepeatsSignalID(t *testing.T) {
 	srv := newEvalServer(t, es)
 	defer srv.Close()
 
-	a := &adapter{mgr: NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "t"), sources: map[string]servedSource{"s": dailySource(t)}}
 	now := at("2026-08-06T12:00:00Z")
 	for i := 0; i < 2; i++ { // cursor never advanced: getStateVal is unchanged
 		if err := a.evaluate(context.Background(), "s", now); err != nil {

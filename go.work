@@ -8,5 +8,7 @@ use (
 	./lib/cqrs-test
 	./lib/cqrs-command-nats
 	./lib/cqrs-ctrlruntime
+	./lib/managerclient
 	./platform/manager
+	./signals/cron
 )
