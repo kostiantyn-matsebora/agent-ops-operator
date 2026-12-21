@@ -52,12 +52,12 @@ func (s *Server) channelStreamPreflight(w http.ResponseWriter, r *http.Request) 
 		return "", nil, false
 	}
 	if !s.Ops.IsReceipt(adapter) {
-		writeJSON(w, 404, map[string]string{"error": "adapter " + adapter + " reads its ops from GET /channel/ops, not a stream"})
+		httptransport.WriteJSON(w, 404, map[string]string{"error": "adapter " + adapter + " reads its ops from GET /channel/ops, not a stream"})
 		return "", nil, false
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
 		return "", nil, false
 	}
 	return adapter, flusher, true

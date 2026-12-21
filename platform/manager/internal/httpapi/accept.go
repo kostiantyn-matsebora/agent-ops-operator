@@ -68,6 +68,7 @@ package httpapi
 
 import (
 	"context"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
@@ -118,5 +119,5 @@ func writeAccepted(w http.ResponseWriter, resp acceptedResponse) {
 	if len(resp.TaskIDs) > 0 {
 		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }

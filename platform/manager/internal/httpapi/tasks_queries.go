@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
@@ -101,7 +102,7 @@ func (s *Server) decodeTasksList(r *http.Request) (TasksListQuery, error) {
 }
 
 func (s *Server) encodeTasksList(w http.ResponseWriter, resp cqrs.QueryResponse[tasksListResponse]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeTaskGet(r *http.Request) (TaskGetQuery, error) {
@@ -112,7 +113,7 @@ func (s *Server) decodeTaskGet(r *http.Request) (TaskGetQuery, error) {
 }
 
 func (s *Server) encodeTaskGet(w http.ResponseWriter, resp cqrs.QueryResponse[taskWire]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeDeadLetters(r *http.Request) (DeadLettersQuery, error) {
@@ -125,5 +126,5 @@ func (s *Server) decodeDeadLetters(r *http.Request) (DeadLettersQuery, error) {
 }
 
 func (s *Server) encodeDeadLetters(w http.ResponseWriter, resp cqrs.QueryResponse[[]taskWire]) {
-	writeJSON(w, 200, map[string]any{"items": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]any{"items": resp.Data})
 }

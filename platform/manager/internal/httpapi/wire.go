@@ -1,0 +1,52 @@
+package httpapi
+
+// The manager's HTTP wire contract, named in one place. A field or parameter
+// renamed here changes every handler at once; spelling it at each use is the
+// failure this avoids (go.md: no magic strings, even used once).
+
+// Path parameters (mux pattern placeholders).
+const (
+	pathChannel = "channel"
+	pathID      = "id"
+	pathKey     = "key"
+	pathName    = "name"
+	pathSource  = "source"
+)
+
+// Query parameters.
+const (
+	queryAdapter  = "adapter"
+	queryType     = "type"
+	queryChannel  = "channel"
+	queryContract = "contract"
+	queryConvo    = "convo"
+	queryPod      = "pod"
+	queryWait     = "wait"
+	querySince    = "since"
+	queryRef      = "ref"
+	queryQueue    = "queue"
+	queryThreadID = "threadId"
+	queryLimit    = "limit"
+)
+
+// JSON response fields.
+const (
+	fieldError         = "error"
+	fieldOK            = "ok"
+	fieldValue         = "value"
+	fieldConversation  = "conversation"
+	fieldConversations = "conversations"
+	fieldConvo         = "convo"
+	fieldInitiationID  = "initiationId"
+	fieldItems         = "items"
+	fieldAgents        = "agents"
+	fieldRoots         = "roots"
+	fieldRevision      = "revision"
+	fieldChannel       = "channel"
+	fieldSource        = "source"
+	fieldName          = "name"
+	fieldModel         = "model"
+	fieldTool          = "tool"
+	fieldMember        = "member"
+	fieldActor         = "actor"
+)

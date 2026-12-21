@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -61,5 +62,5 @@ func (s *Server) decodeActivityReport(r *http.Request) (ActivityReportCommand, e
 }
 
 func (s *Server) encodeActivityReport(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 202, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 202, map[string]bool{"ok": ok})
 }

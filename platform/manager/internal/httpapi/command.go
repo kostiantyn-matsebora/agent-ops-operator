@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 	"strconv"
@@ -77,12 +78,12 @@ func parseCommandBody(w http.ResponseWriter, r *http.Request) (commandBody, bool
 	var in commandBody
 	if len(bytes.TrimSpace(body)) > 0 {
 		if err := json.Unmarshal(body, &in); err != nil {
-			writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
+			httptransport.WriteJSON(w, 400, map[string]string{"error": errInvalidJSON})
 			return commandBody{}, false
 		}
 	}
 	if !validActor(in.Actor) {
-		writeJSON(w, 400, map[string]string{"error": errActorInvalid})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": errActorInvalid})
 		return commandBody{}, false
 	}
 	return in, true
@@ -95,7 +96,7 @@ func staleConversationID(w http.ResponseWriter, name, gotID, wantID string) bool
 	if wantID == "" || wantID == gotID {
 		return false
 	}
-	writeJSON(w, 409, map[string]string{"error": fmt.Sprintf(
+	httptransport.WriteJSON(w, 409, map[string]string{"error": fmt.Sprintf(
 		"conversation %q is now %q, not %q — the name was reused since this caller last saw it",
 		name, gotID, wantID)})
 	return true
@@ -111,7 +112,7 @@ func staleConversationID(w http.ResponseWriter, name, gotID, wantID string) bool
 func (s *Server) commandConversation(w http.ResponseWriter, r *http.Request, name, wantID string) (*state.ConversationRecord, bool) {
 	conv, _, err := s.Conversations.Get(r.Context(), state.Key(name))
 	if err != nil || !conv.Live() {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown conversation %q", name)})
+		httptransport.WriteJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown conversation %q", name)})
 		return nil, false
 	}
 	if staleConversationID(w, name, conv.ID, wantID) {
@@ -138,7 +139,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conv.Phase == state.PhaseClosed {
-		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf("conversation %q is already Closed", conv.Name)})
+		httptransport.WriteJSON(w, 409, map[string]string{"error": fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
 	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
@@ -148,7 +149,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		Payload:   convtask.Payload{Verb: convtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	writeAccepted(w, resp)
@@ -176,7 +177,7 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	writeAccepted(w, resp)
@@ -196,30 +197,30 @@ func (s *Server) handleCommandDelete(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	pre, _, err := s.Conversations.Get(r.Context(), state.Key(name))
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	if errors.Is(err, state.ErrNotFound) || !pre.Live() {
-		writeJSON(w, 202, map[string]any{"ok": true, "invocationId": "", "taskIds": []string{}})
+		httptransport.WriteJSON(w, 202, map[string]any{"ok": true, "invocationId": "", "taskIds": []string{}})
 		return
 	}
 	if staleConversationID(w, name, pre.ID, in.ConversationID) {
 		return
 	}
 	if pre.Phase != state.PhaseClosed {
-		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf(
+		httptransport.WriteJSON(w, 409, map[string]string{"error": fmt.Sprintf(
 			"conversation %q is %s, not Closed — close it first. Deleting removes its recorded results, "+
 				"which are the only durable copy of what the agent answered", pre.Name, phaseOrOpen(&pre))})
 		return
 	}
 	reqs, err := s.deleteCascadeRequestsForActor(r.Context(), pre.Name, in.Actor)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	resp, err := s.acceptCommands(r.Context(), reqs...)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	writeAccepted(w, resp)
@@ -245,7 +246,7 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 		Payload:   convtask.Payload{Verb: convtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	writeAccepted(w, resp)

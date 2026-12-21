@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"sort"
 	"strings"
@@ -219,7 +220,7 @@ func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Agentops-Signal-Contract", SignalAdapterContractVersion)
 		if s.AdapterToken == "" {
-			writeJSON(w, 503, map[string]string{"error": "adapter auth not configured"})
+			httptransport.WriteJSON(w, 503, map[string]string{"error": "adapter auth not configured"})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -238,7 +239,7 @@ func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 			}
 		}
-		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
+		httptransport.WriteJSON(w, 401, map[string]string{"error": "unauthorized"})
 	}
 }
 
@@ -306,7 +307,7 @@ func validateSignals(sigs []NormalizedSignal) string {
 func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.SignalSource {
 	var src agentopsv1alpha1.SignalSource
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &src); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown signal source %q", name)})
+		httptransport.WriteJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown signal source %q", name)})
 		return nil
 	}
 	if !scopeAllows(r, src.Spec.Adapter) {

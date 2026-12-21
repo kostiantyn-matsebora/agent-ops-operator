@@ -325,7 +325,7 @@ func onlyParams(w http.ResponseWriter, r *http.Request, allowed ...string) bool 
 	}
 	for k := range r.URL.Query() {
 		if !ok[k] {
-			writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", k)})
+			httptransport.WriteJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", k)})
 			return false
 		}
 	}

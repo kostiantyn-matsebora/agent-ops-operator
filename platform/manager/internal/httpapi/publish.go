@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -30,11 +31,11 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var in signalInboundReq
 	if err := json.Unmarshal(body, &in); err != nil || in.Source == "" || len(in.Signals) == 0 {
-		writeJSON(w, 400, map[string]string{"error": `need {"source","signals":[...]}`})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": `need {"source","signals":[...]}`})
 		return
 	}
 	if msg := validateSignals(in.Signals); msg != "" {
-		writeJSON(w, 400, map[string]string{"error": msg})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": msg})
 		return
 	}
 	source := s.signalSource(r, w, in.Source)
@@ -71,7 +72,7 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.acceptCommands(r.Context(), reqs...)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	out := map[string]any{
@@ -85,7 +86,7 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	if len(resp.TaskIDs) > 0 {
 		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
 	}
-	writeJSON(w, 202, out)
+	httptransport.WriteJSON(w, 202, out)
 }
 
 // ingestSignalCommandID is the Submit-level dedup key for one admitted

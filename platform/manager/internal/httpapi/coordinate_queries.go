@@ -136,7 +136,7 @@ func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, err
 	return func(w http.ResponseWriter, r *http.Request) {
 		q, err := decode(r)
 		if err != nil {
-			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			httptransport.WriteJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}
 		resp, err := query.ExecuteWithContext[Q, any](s.Queries, r.Context(), q)
@@ -151,7 +151,7 @@ func coordinateQueryBinding[Q any](s *Server, decode func(*http.Request) (Q, err
 			writeCoordinateError(w, statusFor(err), err)
 			return
 		}
-		writeJSON(w, 200, resp.Data)
+		httptransport.WriteJSON(w, 200, resp.Data)
 	}
 }
 

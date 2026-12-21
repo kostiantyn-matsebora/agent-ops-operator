@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"time"
 
@@ -48,7 +49,7 @@ func (s *Server) decodeCommandRead(r *http.Request) (CommandReadCommand, error) 
 }
 
 func (s *Server) encodeCommandRead(w http.ResponseWriter, res CommandReadResult) {
-	writeJSON(w, 200, map[string]any{
+	httptransport.WriteJSON(w, 200, map[string]any{
 		"results": res.Results, "marked": res.Marked, "skipped": res.Skipped, "failed": res.Failed,
 	})
 }

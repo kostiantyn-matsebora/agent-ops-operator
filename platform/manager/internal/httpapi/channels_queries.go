@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"strings"
 
@@ -134,7 +135,7 @@ func (s *Server) decodeChannelList(r *http.Request) (ChannelListQuery, error) {
 }
 
 func (s *Server) encodeChannelList(w http.ResponseWriter, resp cqrs.QueryResponse[[]chanOut]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeSignalSources(r *http.Request) (SignalSourcesQuery, error) {
@@ -143,7 +144,7 @@ func (s *Server) decodeSignalSources(r *http.Request) (SignalSourcesQuery, error
 }
 
 func (s *Server) encodeSignalSources(w http.ResponseWriter, resp cqrs.QueryResponse[[]srcOut]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeSignalThreads(r *http.Request) (SignalThreadsQuery, error) {
@@ -156,7 +157,7 @@ func (s *Server) decodeSignalThreads(r *http.Request) (SignalThreadsQuery, error
 }
 
 func (s *Server) encodeSignalThreads(w http.ResponseWriter, resp cqrs.QueryResponse[threadWire]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeVocabulary(r *http.Request) (VocabularyQuery, error) {
@@ -165,5 +166,5 @@ func (s *Server) decodeVocabulary(r *http.Request) (VocabularyQuery, error) {
 
 func (s *Server) encodeVocabulary(w http.ResponseWriter, resp cqrs.QueryResponse[chat.Vocabulary]) {
 	w.Header().Set(VocabularyRevisionHeader, resp.Data.Revision)
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }

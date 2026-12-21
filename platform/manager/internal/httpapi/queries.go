@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"strconv"
 	"time"
@@ -121,7 +122,7 @@ func (s *Server) decodeConversationsList(r *http.Request) (ConversationsListQuer
 }
 
 func (s *Server) encodeConversationsList(w http.ResponseWriter, resp cqrs.QueryResponse[conversationsListResponse]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeSignalsList(r *http.Request) (SignalsListQuery, error) {
@@ -132,7 +133,7 @@ func (s *Server) decodeSignalsList(r *http.Request) (SignalsListQuery, error) {
 }
 
 func (s *Server) encodeSignalsList(w http.ResponseWriter, resp cqrs.QueryResponse[signalsListResponse]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeActivity(r *http.Request) (ActivityQuery, error) {
@@ -141,11 +142,11 @@ func (s *Server) decodeActivity(r *http.Request) (ActivityQuery, error) {
 }
 
 func (s *Server) encodeActivity(w http.ResponseWriter, resp cqrs.QueryResponse[activityResponse]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeStatus(r *http.Request) (StatusQuery, error) { return StatusQuery{}, nil }
 
 func (s *Server) encodeStatus(w http.ResponseWriter, resp cqrs.QueryResponse[statusResponse]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }

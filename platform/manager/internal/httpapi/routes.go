@@ -37,7 +37,7 @@ func (s *Server) routes() []route {
 	s.ensureCommands()
 	return []route{
 		{"GET", "/healthz", "none", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, 200, map[string]any{"ok": true})
+			httptransport.WriteJSON(w, 200, map[string]any{"ok": true})
 		}},
 		{"GET", "/work", "none", s.handleWork},
 		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone)},

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -96,7 +97,7 @@ func (s *Server) decodeSignalStatePut(r *http.Request) (SignalStatePutCommand, e
 }
 
 func (s *Server) encodeSignalStatePut(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
 }
 
 func (s *Server) decodeSignalStatus(r *http.Request) (SignalStatusCommand, error) {
@@ -117,5 +118,5 @@ func (s *Server) decodeSignalStatus(r *http.Request) (SignalStatusCommand, error
 }
 
 func (s *Server) encodeSignalStatus(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
 }

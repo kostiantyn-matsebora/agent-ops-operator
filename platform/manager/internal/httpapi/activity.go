@@ -43,7 +43,7 @@ type activityResponse struct {
 
 func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
+		httptransport.WriteJSON(w, 503, map[string]string{"error": errActivityDisabled})
 		return
 	}
 	// Same reasoning as handleActivity: leaderProxyMiddleware already tried
@@ -55,7 +55,7 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	// its own buffer instead.
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
 		return
 	}
 	// Subscribe BEFORE replaying, so an event landing between the two is

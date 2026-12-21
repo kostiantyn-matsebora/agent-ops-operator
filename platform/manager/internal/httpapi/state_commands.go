@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -32,9 +33,16 @@ type StatePutCommand struct {
 // string in usage code).
 func (s *Server) ensureCommands() {
 	s.commandsOnce.Do(func() {
-		s.Commands = command.NewProcessor(nil)
-		s.Queries = query.NewProcessor()
-		command.Plug(s.Commands).Transport(s.Transport).Lane(command.QueueConv).Apply()
+		// main wires the shared processor (plugged) and the reconcilers/sweeps
+		// register on it too; a Server built without one (tests) constructs its
+		// own here.
+		if s.Commands == nil {
+			s.Commands = command.NewProcessor(nil)
+			command.Plug(s.Commands).Transport(s.Transport).Lane(command.QueueConv).Apply()
+		}
+		if s.Queries == nil {
+			s.Queries = query.NewProcessor()
+		}
 		s.registerStateCommands()
 		s.registerStatusCommands()
 		s.registerSignalCommands()
@@ -141,7 +149,7 @@ func (s *Server) decodeStatePut(r *http.Request) (StatePutCommand, error) {
 }
 
 func (s *Server) encodeStatePut(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
 }
 
 func (s *Server) decodeStateConversationGet(r *http.Request) (ConversationGetQuery, error) {
@@ -152,7 +160,7 @@ func (s *Server) decodeStateConversationGet(r *http.Request) (ConversationGetQue
 }
 
 func (s *Server) encodeStateConversationGet(w http.ResponseWriter, resp cqrs.QueryResponse[conversationWire]) {
-	writeJSON(w, 200, resp.Data)
+	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeStateGet(r *http.Request) (StateGetQuery, error) {
@@ -164,7 +172,7 @@ func (s *Server) decodeStateGet(r *http.Request) (StateGetQuery, error) {
 }
 
 func (s *Server) encodeStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	writeJSON(w, 200, map[string]string{"value": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]string{"value": resp.Data})
 }
 
 func (s *Server) decodeSignalStateGet(r *http.Request) (SignalStateGetQuery, error) {
@@ -176,5 +184,5 @@ func (s *Server) decodeSignalStateGet(r *http.Request) (SignalStateGetQuery, err
 }
 
 func (s *Server) encodeSignalStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	writeJSON(w, 200, map[string]string{"value": resp.Data})
+	httptransport.WriteJSON(w, 200, map[string]string{"value": resp.Data})
 }

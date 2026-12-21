@@ -11,6 +11,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"strconv"
 	"time"
@@ -79,7 +80,7 @@ func newTaskWire(t command.Task) taskWire {
 // AdapterToken's own absence already gets, rather than a nil-pointer panic.
 func (s *Server) busUnavailable(w http.ResponseWriter) bool {
 	if s.Transport == nil {
-		writeJSON(w, 503, map[string]string{"error": "command bus not configured"})
+		httptransport.WriteJSON(w, 503, map[string]string{"error": "command bus not configured"})
 		return true
 	}
 	return false

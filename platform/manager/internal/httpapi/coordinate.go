@@ -19,6 +19,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 	"strings"
@@ -136,7 +137,7 @@ func readJSON(r *http.Request, v any) error {
 }
 
 func writeCoordinateError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	httptransport.WriteJSON(w, status, map[string]string{"error": err.Error()})
 }
 
 // statusFor maps a coordination refusal to the HTTP status a caller can act
@@ -172,7 +173,7 @@ type invokeReq struct {
 func (s *Server) handleCoordinateInvoke(w http.ResponseWriter, r *http.Request) {
 	var in invokeReq
 	if err := readJSON(r, &in); err != nil || in.Agent == "" || in.Task == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","agent","task"}`})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": `need {"conversation","agent","task"}`})
 		return
 	}
 	ctx := r.Context()
@@ -197,7 +198,7 @@ func (s *Server) handleCoordinateInvoke(w http.ResponseWriter, r *http.Request) 
 	if !result.Created {
 		status = "attached"
 	}
-	writeJSON(w, 200, map[string]string{"member": result.Member, "status": status})
+	httptransport.WriteJSON(w, 200, map[string]string{"member": result.Member, "status": status})
 }
 
 type closeReq struct {
@@ -232,7 +233,7 @@ type closeReq struct {
 func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	var in closeReq
 	if err := readJSON(r, &in); err != nil || in.Reason == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target","reason"} — a coordinator's close requires a reason`})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": `need {"conversation","target","reason"} — a coordinator's close requires a reason`})
 		return
 	}
 	ctx := r.Context()
@@ -271,7 +272,7 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := s.acceptCommands(ctx, rootReq)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	// Stamped at ACCEPT, unconditionally on a successful Submit — not
@@ -280,7 +281,7 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// counts as a move" (design D-A): the verb was accepted, whatever the
 	// eventual task outcome.
 	s.stampMove(ctx, caller.Name)
-	writeJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
 type escalateReq struct {
@@ -298,7 +299,7 @@ type escalateReq struct {
 func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request) {
 	var in escalateReq
 	if err := readJSON(r, &in); err != nil || in.Message == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","message"}`})
+		httptransport.WriteJSON(w, 400, map[string]string{"error": `need {"conversation","message"}`})
 		return
 	}
 	ctx := r.Context()
@@ -317,14 +318,14 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		Payload:   convtask.Payload{Verb: convtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
 	// An escalate on an already-escalated root replays no digest but is
 	// still a decision, so it is still a move (design D-A) — stamped at
 	// ACCEPT, same reasoning as handleCoordinateClose's own stamp.
 	s.stampMove(ctx, caller.Name)
-	writeJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
 // stampMove records on the CALLER's inflight run that the verb just accepted
@@ -506,5 +507,5 @@ func (s *Server) readChannelProjection(w http.ResponseWriter, r *http.Request, c
 		}
 		out = append(out, projectConversation(c))
 	}
-	writeJSON(w, 200, map[string]any{"conversations": out})
+	httptransport.WriteJSON(w, 200, map[string]any{"conversations": out})
 }

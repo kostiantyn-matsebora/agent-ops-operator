@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -34,5 +35,5 @@ func (s *Server) decodeWorkDone(r *http.Request) (workDone, error) {
 }
 
 func (s *Server) encodeWorkDone(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
 }

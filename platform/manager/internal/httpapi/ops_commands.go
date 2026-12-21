@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 	"time"
@@ -74,7 +75,7 @@ func (s *Server) decodeChannelOpAck(r *http.Request) (ChannelOpAckCommand, error
 }
 
 func (s *Server) encodeChannelOpAck(w http.ResponseWriter, reply ackReply) {
-	writeJSON(w, 200, reply)
+	httptransport.WriteJSON(w, 200, reply)
 }
 
 func (s *Server) decodeChannelOpDone(r *http.Request) (ChannelOpDoneCommand, error) {
@@ -91,5 +92,5 @@ func (s *Server) decodeChannelOpDone(r *http.Request) (ChannelOpDoneCommand, err
 }
 
 func (s *Server) encodeChannelOpDone(w http.ResponseWriter, ok bool) {
-	writeJSON(w, 200, map[string]bool{"ok": ok})
+	httptransport.WriteJSON(w, 200, map[string]bool{"ok": ok})
 }
