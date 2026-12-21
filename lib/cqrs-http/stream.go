@@ -50,12 +50,23 @@ type Frame struct {
 }
 
 // WriteSSEFrame writes one frame in the text/event-stream grammar.
-func WriteSSEFrame(w http.ResponseWriter, f Frame) {
+// WriteSSEFrame writes one frame in the text/event-stream grammar, returning
+// the write error so a caller pumping its own loop can detect a dead
+// connection. The caller flushes.
+func WriteSSEFrame(w http.ResponseWriter, f Frame) error {
 	if f.ID != "" {
-		_, _ = fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.Event, f.ID, f.Data)
-		return
+		_, err := fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.Event, f.ID, f.Data)
+		return err
 	}
-	_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data)
+	_, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data)
+	return err
+}
+
+// WriteSSEKeepAlive writes the SSE comment line that keeps an idle connection
+// open, returning the write error. The caller flushes.
+func WriteSSEKeepAlive(w http.ResponseWriter) error {
+	_, err := fmt.Fprint(w, ": keep-alive\n\n")
+	return err
 }
 
 // DefaultKeepAlive is the interval between keep-alive comments on an idle

@@ -15,7 +15,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"io"
 	"net/http"
 	"time"
 
@@ -100,7 +99,7 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 					"reason": "stream fell behind and dropped events; re-read snapshots",
 				})
 			}
-			_, _ = io.WriteString(w, ": keep-alive\n\n")
+			httptransport.WriteSSEKeepAlive(w)
 			flusher.Flush()
 		}
 	}

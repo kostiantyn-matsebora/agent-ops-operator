@@ -43,7 +43,7 @@
 - [ ] 5.10 Move the sweeps and timers to commands behind their triggers. Verify: each sweep's tests pass unchanged.
 - [ ] 5.11 Move the nine reconcilers to commands behind their `Reconcile`, one kind at a time, with the requeue mapped from the result and leader election still gating the trigger. Verify: each reconciler's envtest passes unchanged and a non-leader sends no command.
 - [x] 5.12 Add the streaming-query contract to `cqrs-query` (`RegisterStream`/`ExecuteStream`, a handler opening a feed) and the generic SSE binding to `cqrs-http` (headers + flush, resync-on-open-error, keep-alive, pump, resync-on-close), generalizing the manager's `streamSSE` (design D17). Verify: unit tests serve a feed, a resync on a stale cursor, and a keep-alive.
-- [ ] 5.13 Convert the five SSE streams to streaming-query bindings: `/activity/stream`, `/state/conversations/stream`, `/state/signals/stream`, `/state/tasks/stream`, `/channel/ops/stream`. Verify: the recorded framing, resync and keep-alive are unchanged and the leader-proxy fallback still serves a non-leader's own buffer.
+- [x] 5.13 Convert the five SSE streams to streaming-query bindings: `/activity/stream`, `/state/conversations/stream`, `/state/signals/stream`, `/state/tasks/stream`, `/channel/ops/stream`. Verify: the recorded framing, resync and keep-alive are unchanged and the leader-proxy fallback still serves a non-leader's own buffer.
 
 ## 6. The other components
 

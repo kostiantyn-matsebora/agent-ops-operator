@@ -3,10 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"time"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 )
 
@@ -104,7 +104,7 @@ func (s *Server) handleChannelOpsStream(w http.ResponseWriter, r *http.Request) 
 			}
 		case <-keepAlive.C:
 			if !write(func() error {
-				if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+				if err := httptransport.WriteSSEKeepAlive(w); err != nil {
 					return err
 				}
 				flusher.Flush()
@@ -155,7 +155,7 @@ func writeOpFrame(w http.ResponseWriter, flusher http.Flusher, op *chat.Op) erro
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "event: op\nid: %s\ndata: %s\n\n", op.ID, data); err != nil {
+	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: "op", ID: op.ID, Data: data}); err != nil {
 		return err
 	}
 	flusher.Flush()
@@ -165,7 +165,7 @@ func writeOpFrame(w http.ResponseWriter, flusher http.Flusher, op *chat.Op) erro
 // writeVocabularyFrame announces a vocabulary revision change.
 func writeVocabularyFrame(w http.ResponseWriter, flusher http.Flusher, revision string) error {
 	data, _ := json.Marshal(map[string]string{"revision": revision})
-	if _, err := fmt.Fprintf(w, "event: vocabulary\ndata: %s\n\n", data); err != nil {
+	if err := httptransport.WriteSSEFrame(w, httptransport.Frame{Event: "vocabulary", Data: data}); err != nil {
 		return err
 	}
 	flusher.Flush()
