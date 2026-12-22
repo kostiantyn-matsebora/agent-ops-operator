@@ -43,7 +43,7 @@ func postWorkDone(t *testing.T, s *Server, body map[string]any) *httptest.Respon
 	raw, _ := json.Marshal(body)
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone)(rec, httptest.NewRequest("POST", "/work/done", strings.NewReader(string(raw))))
+	httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])(rec, httptest.NewRequest("POST", "/work/done", strings.NewReader(string(raw))))
 	return rec
 }
 

@@ -40,12 +40,12 @@ func (s *Server) routes() []route {
 			httptransport.WriteJSON(w, 200, map[string]any{fieldOK: true})
 		}},
 		{"GET", "/work", "none", s.handleWork},
-		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, s.decodeWorkDone, s.encodeWorkDone)},
+		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])},
 		{"POST", "/work/context", "none", s.handleContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
-		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpAck, s.encodeChannelOpAck)},
-		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpDone, s.encodeChannelOpDone)},
+		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpAck, encodeSyncJSON[ackReply])},
+		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpDone, encodeSyncJSON[okReply])},
 		// RETIRED (design D-f): kept registered, still behind adapterAuth so an
 		// unauthenticated caller still sees 401, but every handler now answers
 		// 410 (then 404 past RetiredRoutesGraceOver) and performs nothing.
@@ -55,9 +55,9 @@ func (s *Server) routes() []route {
 		{"POST", "/channel/conversations/{name}/reset-context", "adapterAuth", s.handleContextReset},
 		{"GET", "/channel/channels", "adapterAuth", httptransport.Query(s.Queries, s.decodeChannelList, httptransport.EncodeJSON[[]adapterBoundOut])},
 		{"GET", "/channel/vocabulary", "adapterAuth", httptransport.Query(s.Queries, decodeIgnoringParams[VocabularyQuery], s.encodeVocabulary)},
-		{"GET", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Query(s.Queries, s.decodeStateGet, s.encodeStateGet)},
-		{"PUT", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Sync(s.Commands, s.decodeStatePut, s.encodeStatePut)},
-		{"POST", "/channel/channels/{name}/status", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelStatus, s.encodeChannelStatus)},
+		{"GET", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Query(s.Queries, s.decodeStateGet, httptransport.EncodeJSON[adapterStateValue])},
+		{"PUT", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Sync(s.Commands, s.decodeStatePut, encodeSyncJSON[okReply])},
+		{"POST", "/channel/channels/{name}/status", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelStatus, encodeSyncJSON[okReply])},
 		{"POST", "/channel/read", "adapterAuth", s.handleChannelRead}, // RETIRED, see above
 		// /command/*: conversation-commands' own surface, the fourth credential
 		// (commandAuth). Reach is the credential alone — see command.go.
@@ -65,12 +65,12 @@ func (s *Server) routes() []route {
 		{"POST", "/command/conversations/{name}/reopen", "commandAuth", s.handleCommandReopen},
 		{"POST", "/command/conversations/{name}/delete", "commandAuth", s.handleCommandDelete},
 		{"POST", "/command/conversations/{name}/reset-context", "commandAuth", s.handleCommandResetContext},
-		{"POST", "/command/conversations/read", "commandAuth", httptransport.Sync(s.Commands, s.decodeCommandRead, s.encodeCommandRead)},
+		{"POST", "/command/conversations/read", "commandAuth", httptransport.Sync(s.Commands, s.decodeCommandRead, encodeSyncJSON[CommandReadResult])},
 		{"POST", "/signal/inbound", "signalAuth", s.handleSignalInbound},
 		{"GET", "/signal/sources", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalSources, httptransport.EncodeJSON[[]adapterBoundOut])},
-		{"GET", "/signal/state/{source}/{key}", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalStateGet, s.encodeSignalStateGet)},
-		{"PUT", "/signal/state/{source}/{key}", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatePut, s.encodeSignalStatePut)},
-		{"POST", "/signal/sources/{name}/status", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatus, s.encodeSignalStatus)},
+		{"GET", "/signal/state/{source}/{key}", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalStateGet, httptransport.EncodeJSON[adapterStateValue])},
+		{"PUT", "/signal/state/{source}/{key}", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatePut, encodeSyncJSON[okReply])},
+		{"POST", "/signal/sources/{name}/status", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatus, encodeSyncJSON[okReply])},
 		// GET /signal/threads (design D-d/D-i, channel-output-only): a signal
 		// adapter that carries replies learns a thread's ids without reading any
 		// conversation record — signalAuth already refuses a derived channel-
@@ -78,7 +78,7 @@ func (s *Server) routes() []route {
 		{"GET", "/signal/threads", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalThreads, httptransport.EncodeJSON[threadWire])},
 		{"GET", "/state/conversations", "stateAuth", httptransport.Query(s.Queries, decodeNoParams[ConversationsListQuery], httptransport.EncodeJSON[conversationsListResponse])},
 		{"GET", "/state/conversations/stream", "stateAuth", s.handleStateConversationsStream},
-		{"GET", "/state/conversations/{name}", "stateAuth", httptransport.Query(s.Queries, s.decodeStateConversationGet, s.encodeStateConversationGet)},
+		{"GET", "/state/conversations/{name}", "stateAuth", httptransport.Query(s.Queries, s.decodeStateConversationGet, httptransport.EncodeJSON[conversationWire])},
 		{"GET", "/state/signals", "stateAuth", httptransport.Query(s.Queries, decodeNoParams[SignalsListQuery], httptransport.EncodeJSON[signalsListResponse])},
 		{"GET", "/state/signals/stream", "stateAuth", s.handleStateSignalsStream},
 		// ?ref=, not a path segment: net/http's ServeMux cleans a request path
@@ -94,7 +94,7 @@ func (s *Server) routes() []route {
 		{"GET", "/state/dead-letters", "stateAuth", httptransport.Query(s.Queries, s.decodeDeadLetters, s.encodeDeadLetters)},
 		{"GET", "/activity", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])},
 		{"GET", "/activity/stream", "anyAdapterAuth", s.handleActivityStream},
-		{"POST", "/activity", "anyAdapterAuth", httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)},
+		{"POST", "/activity", "anyAdapterAuth", httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)},
 		{"GET", "/status", "anyAdapterAuth", httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])},
 		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])},
 		// /coordinate/*: the coordinator token is checked inside each handler

@@ -2,10 +2,8 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 
@@ -13,6 +11,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -61,20 +60,18 @@ func (s *Server) ensureCommands() {
 }
 
 func (s *Server) registerStateCommands() {
-	// The handler is pure business logic closing over its dependency. It
-	// receives the payload only; its I/O uses context.Background().
-	_ = command.Register(s.Commands, func(c StatePutCommand) (bool, error) {
-		key := state.AdapterStateKey(state.SurfaceChannel, c.Channel, c.Key)
-		if err := putAdapterState(context.Background(), s.AdapterState, key, c.Value); err != nil {
-			return false, err
-		}
-		return true, nil
-	})
+	_ = command.Register(s.Commands, s.putChannelState)
 }
 
-// statePutBinding is the PUT /channel/state binding: decode validates the
-// channel and reads the body, the processor runs the handler, encode writes
-// the recorded {"ok":true} shape. Refusals map to the recorded statuses.
+// putChannelState is pure business logic over its payload; its I/O uses
+// context.Background() because a pure handler has no ctx to propagate.
+func (s *Server) putChannelState(c StatePutCommand) (okReply, error) {
+	key := state.AdapterStateKey(state.SurfaceChannel, c.Channel, c.Key)
+	if err := putAdapterState(context.Background(), s.AdapterState, key, c.Value); err != nil {
+		return okReply{}, err
+	}
+	return acknowledged, nil
+}
 
 // StateGetQuery reads a channel's adapter cursor value
 // (GET /channel/state/{channel}/{key}).
@@ -90,31 +87,45 @@ type SignalStateGetQuery struct {
 	Key    string
 }
 
-func (s *Server) registerStateQueries() {
-	_ = query.Register(s.Queries, func(q StateGetQuery) (string, error) {
-		key := state.AdapterStateKey(state.SurfaceChannel, q.Channel, q.Key)
-		return getAdapterState(context.Background(), s.AdapterState, key)
-	})
-	_ = query.Register(s.Queries, func(q SignalStateGetQuery) (string, error) {
-		key := state.AdapterStateKey(state.SurfaceSignalSource, q.Source, q.Key)
-		return getAdapterState(context.Background(), s.AdapterState, key)
-	})
-	_ = query.Register(s.Queries, func(q ConversationGetQuery) (conversationWire, error) {
-		rec, rev, runs, err := s.Runs.GetWithItems(context.Background(), state.Key(q.Name))
-		if err != nil {
-			if errors.Is(err, state.ErrNotFound) {
-				return conversationWire{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
-			}
-			return conversationWire{}, err
-		}
-		return newConversationWire(&rec, rev, runs), nil
-	})
-}
-
 // ConversationGetQuery reads one conversation record with its runs
 // (GET /state/conversations/{name}).
 type ConversationGetQuery struct {
 	Name string
+}
+
+// adapterStateValue is an adapter cursor read, wrapped as {"value":...}.
+type adapterStateValue struct {
+	Value string `json:"value"`
+}
+
+func (s *Server) registerStateQueries() {
+	_ = query.Register(s.Queries, s.getChannelState)
+	_ = query.Register(s.Queries, s.getSignalState)
+	_ = query.Register(s.Queries, s.getConversation)
+}
+
+func (s *Server) getChannelState(q StateGetQuery) (adapterStateValue, error) {
+	return s.readAdapterState(state.AdapterStateKey(state.SurfaceChannel, q.Channel, q.Key))
+}
+
+func (s *Server) getSignalState(q SignalStateGetQuery) (adapterStateValue, error) {
+	return s.readAdapterState(state.AdapterStateKey(state.SurfaceSignalSource, q.Source, q.Key))
+}
+
+func (s *Server) readAdapterState(key state.Key) (adapterStateValue, error) {
+	v, err := getAdapterState(context.Background(), s.AdapterState, key)
+	return adapterStateValue{Value: v}, err
+}
+
+func (s *Server) getConversation(q ConversationGetQuery) (conversationWire, error) {
+	rec, rev, runs, err := s.Runs.GetWithItems(context.Background(), state.Key(q.Name))
+	if errors.Is(err, state.ErrNotFound) {
+		return conversationWire{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
+	}
+	if err != nil {
+		return conversationWire{}, err
+	}
+	return newConversationWire(&rec, rev, runs), nil
 }
 
 // decodeChannel resolves and scopes a channel for a binding's decode step.
@@ -124,32 +135,33 @@ func (s *Server) decodeChannel(r *http.Request, name string) (string, error) {
 		return "", &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
 	}
 	if !scopeAllows(r, ch.Spec.Adapter) {
-		return "", &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "token is scoped to another channel type"}
+		return "", &cqrs.Error{Code: cqrs.CodeForbidden, Detail: errScopeOtherAdapter}
 	}
 	return ch.Name, nil
 }
 
-func (s *Server) decodeStatePut(r *http.Request) (StatePutCommand, error) {
-	name := r.PathValue(pathChannel)
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
-		return StatePutCommand{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: fmt.Sprintf("unknown channel %q", name)}
+// decodeAdapterStateValue reads a cursor write's body, bounded to the value
+// limit as the original body cap was: an over-long body truncates and fails
+// to parse, refused as unreadable JSON.
+func decodeAdapterStateValue(r *http.Request) (string, error) {
+	r.Body = io.NopCloser(io.LimitReader(r.Body, maxAdapterStateValueBytes))
+	in, err := httptransport.DecodeJSON[adapterStateValue](r)
+	if err != nil {
+		return "", errors.New(errInvalidJSON)
 	}
-	if !scopeAllows(r, ch.Spec.Adapter) {
-		return StatePutCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: "token is scoped to another channel type"}
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
-	var in struct {
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		return StatePutCommand{}, errors.New(errInvalidJSON)
-	}
-	return StatePutCommand{Channel: ch.Name, Key: r.PathValue(pathKey), Value: in.Value}, nil
+	return in.Value, nil
 }
 
-func (s *Server) encodeStatePut(w http.ResponseWriter, ok bool) {
-	httptransport.WriteJSON(w, 200, map[string]bool{fieldOK: ok})
+func (s *Server) decodeStatePut(r *http.Request) (StatePutCommand, error) {
+	name, err := s.decodeChannel(r, r.PathValue(pathChannel))
+	if err != nil {
+		return StatePutCommand{}, err
+	}
+	value, err := decodeAdapterStateValue(r)
+	if err != nil {
+		return StatePutCommand{}, err
+	}
+	return StatePutCommand{Channel: name, Key: r.PathValue(pathKey), Value: value}, nil
 }
 
 func (s *Server) decodeStateConversationGet(r *http.Request) (ConversationGetQuery, error) {
@@ -157,10 +169,6 @@ func (s *Server) decodeStateConversationGet(r *http.Request) (ConversationGetQue
 		return ConversationGetQuery{}, fmt.Errorf("unknown query parameter %q", k)
 	}
 	return ConversationGetQuery{Name: r.PathValue(pathName)}, nil
-}
-
-func (s *Server) encodeStateConversationGet(w http.ResponseWriter, resp cqrs.QueryResponse[conversationWire]) {
-	httptransport.WriteJSON(w, 200, resp.Data)
 }
 
 func (s *Server) decodeStateGet(r *http.Request) (StateGetQuery, error) {
@@ -171,18 +179,10 @@ func (s *Server) decodeStateGet(r *http.Request) (StateGetQuery, error) {
 	return StateGetQuery{Channel: name, Key: r.PathValue(pathKey)}, nil
 }
 
-func (s *Server) encodeStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	httptransport.WriteJSON(w, 200, map[string]string{fieldValue: resp.Data})
-}
-
 func (s *Server) decodeSignalStateGet(r *http.Request) (SignalStateGetQuery, error) {
 	name, err := s.decodeSignalSource(r, r.PathValue(pathSource))
 	if err != nil {
 		return SignalStateGetQuery{}, err
 	}
 	return SignalStateGetQuery{Source: name, Key: r.PathValue(pathKey)}, nil
-}
-
-func (s *Server) encodeSignalStateGet(w http.ResponseWriter, resp cqrs.QueryResponse[string]) {
-	httptransport.WriteJSON(w, 200, map[string]string{fieldValue: resp.Data})
 }

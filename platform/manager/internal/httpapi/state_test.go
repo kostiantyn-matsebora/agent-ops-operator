@@ -87,7 +87,7 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 		req.SetPathValue("key", "key")
 		rec := httptest.NewRecorder()
 		s.ensureCommands()
-		httptransport.Sync(s.Commands, s.decodeStatePut, s.encodeStatePut)(rec, req)
+		httptransport.Sync(s.Commands, s.decodeStatePut, encodeSyncJSON[okReply])(rec, req)
 		if rec.Code != 400 {
 			t.Fatalf("status = %d, want 400", rec.Code)
 		}
@@ -101,7 +101,7 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 		req.SetPathValue("name", "c1")
 		rec := httptest.NewRecorder()
 		s.ensureCommands()
-		httptransport.Sync(s.Commands, s.decodeChannelStatus, s.encodeChannelStatus)(rec, req)
+		httptransport.Sync(s.Commands, s.decodeChannelStatus, encodeSyncJSON[okReply])(rec, req)
 		if rec.Code != 400 {
 			t.Fatalf("status = %d, want 400", rec.Code)
 		}

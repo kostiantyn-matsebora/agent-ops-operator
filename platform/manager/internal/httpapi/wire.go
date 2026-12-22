@@ -55,3 +55,28 @@ const (
 	fieldMember        = "member"
 	fieldActor         = "actor"
 )
+
+// Status conditions an adapter reports for the object it serves.
+const (
+	conditionReady     = "Ready"
+	reasonAdapterReady = "AdapterReady"
+	reasonAdapterError = "AdapterError"
+)
+
+// Request bounds.
+const (
+	// maxContextReportBytes bounds /work/context's body; the sidecar's report
+	// is a few counters, never a payload.
+	maxContextReportBytes = 16 << 10
+	// maxAdapterStateValueBytes bounds one adapter cursor value.
+	maxAdapterStateValueBytes = 1 << 10
+)
+
+// Refusal details shared by every route that scopes a token to an adapter.
+const (
+	errScopeOtherAdapter = "token is scoped to another channel type"
+	errBadJSONPlain      = "bad json"
+)
+
+// Query parameter values a channel-ops request may carry besides its own.
+var opsQueryParams = map[string]bool{queryAdapter: true, queryContract: true}

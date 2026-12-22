@@ -23,7 +23,7 @@ func TestActivityHandlersAreDisabledWithNoLog(t *testing.T) {
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
 		"handleActivity":       httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse]),
 		"handleActivityStream": s.handleActivityStream,
-		"handleActivityReport": httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport),
+		"handleActivityReport": httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted),
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", "/activity", nil)
@@ -96,28 +96,28 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `not json`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "", `not json`))
 	if rec.Code != 400 {
 		t.Fatalf("malformed body: got %d, want 400", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":""}`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "", `{"kind":""}`))
 	if rec.Code != 400 {
 		t.Fatalf("empty kind: got %d, want 400", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":"channel.op.completed"}`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "", `{"kind":"channel.op.completed"}`))
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "master token") {
 		t.Fatalf("master token naming no adapter: got %d %q", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"other"}`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"other"}`))
 	if rec.Code != 403 {
 		t.Fatalf("mismatched adapter identity: got %d, want 403", rec.Code)
 	}
@@ -126,7 +126,7 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 	// scope), both succeed and default from/to its own hop into the manager.
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"tg"}`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "tg", `{"kind":"channel.op.completed","adapter":"tg"}`))
 	if rec.Code != 202 {
 		t.Fatalf("self-attributed report: got %d %q", rec.Code, rec.Body.String())
 	}
@@ -138,7 +138,7 @@ func TestHandleActivityReportAttribution(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport)(rec, reportReq(t, "", `{"kind":"channel.op.completed","adapter":"master-named"}`))
+	httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)(rec, reportReq(t, "", `{"kind":"channel.op.completed","adapter":"master-named"}`))
 	if rec.Code != 202 {
 		t.Fatalf("master token naming an adapter: got %d %q", rec.Code, rec.Body.String())
 	}
