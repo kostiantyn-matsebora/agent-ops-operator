@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -148,7 +149,7 @@ func newTestAdapter(m *fakeManager) *adapter {
 		reported: map[string]string{},
 		sessions: map[string]*haSession{},
 		inhibit:  newInhibitor(),
-		cap:      newEmitCap(defaultEmitPerMin),
+		cap:      emitcap.New(emitcap.DefaultPerMin),
 	}
 	return a
 }
@@ -371,57 +372,57 @@ func TestHealthLadder(t *testing.T) {
 	cases := []struct {
 		name string
 		snap *healthSnapshot
-		want verdict
+		want pending.Verdict
 	}{
-		{"no snapshot at all", nil, verdictUnreadable},
+		{"no snapshot at all", nil, pending.Unreadable},
 		// A read failed through the close and left an older view in place:
 		// nothing about the closing part was observed, whatever it records.
 		{"stale snapshot", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 3}},
 			entries: map[string][]string{},
 			at:      since.Add(-time.Second),
-		}, verdictUnreadable},
+		}, pending.Unreadable},
 		{"config entry still failing", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 3}},
 			entries: map[string][]string{"hue": {"setup_retry"}},
-		}, verdictUnhealthy},
+		}, pending.Unhealthy},
 		{"count rose, still rising at the close", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 5, Timestamp: after}},
 			entries: map[string][]string{"hue": {"loaded"}},
-		}, verdictUnhealthy},
+		}, pending.Unhealthy},
 		// It recurred, and then it stopped: a blip that healed. The loaded
 		// entry says recovered.
 		{"count rose early, quiet at the close, loaded", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 5, Timestamp: before}},
 			entries: map[string][]string{"hue": {"loaded"}},
-		}, verdictHealthy},
+		}, pending.Healthy},
 		// Same blip, no predicate: the log alone cannot say, so rung 2 decides
 		// from the arrival timeline.
 		{"count rose early, quiet at the close, no predicate", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 5, Timestamp: before}},
 			entries: map[string][]string{},
-		}, verdictUnknown},
+		}, pending.Unknown},
 		{"loaded and quiet", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 3}},
 			entries: map[string][]string{"hue": {"loaded"}},
-		}, verdictHealthy},
+		}, pending.Healthy},
 		{"no predicate, quiet", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 3}},
 			entries: map[string][]string{},
-		}, verdictUnknown},
+		}, pending.Unknown},
 		{"record gone, integration loaded", &healthSnapshot{
 			records: map[string]logRecord{},
 			entries: map[string][]string{"hue": {"loaded"}},
-		}, verdictGone},
+		}, pending.Gone},
 		{"record gone, no predicate", &healthSnapshot{
 			records: map[string]logRecord{},
 			entries: map[string][]string{},
-		}, verdictUnknown},
+		}, pending.Unknown},
 		// A disabled integration is a choice, not an incident.
 		{"not_loaded is not a failure", &healthSnapshot{
 			records: map[string]logRecord{key: {Count: 3}},
 			entries: map[string][]string{"hue": {"not_loaded"}},
-		}, verdictHealthy},
+		}, pending.Healthy},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -498,8 +499,8 @@ func TestUnreadableAtTheCloseOutranksAFreshSnapshot(t *testing.T) {
 			at:      since.Add(time.Second),
 		})
 		a.sources["ha-logs"].unreadable = true
-		if got := a.health(ref, since); got != verdictUnreadable {
-			t.Fatalf("entries %v: health = %v, want verdictUnreadable", entries, got)
+		if got := a.health(ref, since); got != pending.Unreadable {
+			t.Fatalf("entries %v: health = %v, want pending.Unreadable", entries, got)
 		}
 	}
 }
@@ -509,8 +510,8 @@ func TestUnreadableAtTheCloseOutranksAFreshSnapshot(t *testing.T) {
 func TestWithdrawnSourceIsGoneNotUnreadable(t *testing.T) {
 	a := &adapter{sources: map[string]*servedSource{}}
 	ref := recordRef{source: "ha-logs", integration: "hue", logger: "homeassistant.components.hue", location: "light.py:88"}
-	if got := a.health(ref, time.Now()); got != verdictGone {
-		t.Fatalf("health = %v, want verdictGone", got)
+	if got := a.health(ref, time.Now()); got != pending.Gone {
+		t.Fatalf("health = %v, want pending.Gone", got)
 	}
 }
 
@@ -571,7 +572,7 @@ func TestReadListingMarksTheLogUnreadable(t *testing.T) {
 func TestPostSplitsMoreThanOneBatch(t *testing.T) {
 	fm := newFakeManager(t)
 	a := newTestAdapter(fm)
-	a.cap = newEmitCap(10 * maxBatchPerSrc)
+	a.cap = emitcap.New(10 * maxBatchPerSrc)
 	total := 2*maxBatchPerSrc + 7
 	sigs := make([]managerclient.Signal, total)
 	for i := range sigs {
@@ -701,7 +702,7 @@ func TestDwellVerificationLadderConfigEntryNeverRecurring(t *testing.T) {
 func TestPostReportsClippingOnceAndTakesTheZeroAllowedExit(t *testing.T) {
 	fm := newFakeManager(t)
 	a := newTestAdapter(fm)
-	a.cap = newEmitCap(1)
+	a.cap = emitcap.New(1)
 	ctx := context.Background()
 
 	sigs := []managerclient.Signal{{InitiationID: "a"}, {InitiationID: "b"}}
@@ -781,30 +782,6 @@ func TestPostReportsFailureOnceThenRecovers(t *testing.T) {
 	}
 	if !recovered {
 		t.Fatal("expected the recovery to be reported")
-	}
-}
-
-// ---- small env-reading helpers ----------------------------------------------
-
-func TestMustEnvReturnsTheSetValue(t *testing.T) {
-	t.Setenv("HA_TEST_MUST_ENV", "configured")
-	if got := mustEnv("HA_TEST_MUST_ENV"); got != "configured" {
-		t.Fatalf("mustEnv = %q, want %q", got, "configured")
-	}
-}
-
-func TestEnvIntFallsBackOnUnsetOrUnparsable(t *testing.T) {
-	os.Unsetenv("HA_TEST_ENV_INT")
-	if got := envInt("HA_TEST_ENV_INT", 42); got != 42 {
-		t.Fatalf("unset: envInt = %d, want the fallback 42", got)
-	}
-	t.Setenv("HA_TEST_ENV_INT", "not-a-number")
-	if got := envInt("HA_TEST_ENV_INT", 42); got != 42 {
-		t.Fatalf("unparsable: envInt = %d, want the fallback 42", got)
-	}
-	t.Setenv("HA_TEST_ENV_INT", "7")
-	if got := envInt("HA_TEST_ENV_INT", 42); got != 7 {
-		t.Fatalf("envInt = %d, want the parsed value 7", got)
 	}
 }
 

@@ -27,12 +27,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"log"
 	"os"
 	"os/signal"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -126,7 +128,7 @@ type adapter struct {
 	// See drain.go.
 	drain *drainTracker
 	// cap bounds signals per source per minute, reporting what it clips.
-	cap *emitCap
+	cap *emitcap.Cap
 	// clipped records the last reported clip count per source, so the
 	// condition is only rewritten when it changes.
 	clipped sync.Map
@@ -167,14 +169,6 @@ type adapter struct {
 	nodeAccessErr atomic.Pointer[string]
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 func main() {
 	name := os.Getenv("ADAPTER_NAME")
 	if name == "" {
@@ -186,7 +180,7 @@ func main() {
 	}
 	cache := newObjectCache()
 	a := &adapter{
-		mgr:           managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:           managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		kube:          kube,
 		name:          name,
 		cache:         cache,
@@ -197,7 +191,7 @@ func main() {
 		cacheWatchers: map[string]context.CancelFunc{},
 		inhibit:       newInhibitor(),
 		drain:         newDrainTracker(),
-		cap:           newEmitCap(envInt("EMIT_PER_MINUTE", defaultEmitPerMin)),
+		cap:           emitcap.New(env.Int("EMIT_PER_MINUTE", emitcap.DefaultPerMin)),
 		held:          newOwnerHold(ownerResolveWait),
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -213,7 +207,7 @@ func main() {
 		a.refreshSources(ctx)
 		a.reconcileWatchers(ctx)
 		a.reconcileCacheWatchers(ctx)
-		sleepCtx(ctx, refreshEvery)
+		sleep.Ctx(ctx, refreshEvery)
 	}
 	a.stopAllWatchers()
 }
@@ -502,7 +496,7 @@ func (a *adapter) watchScope(ctx context.Context, scope string) {
 		if err != nil {
 			if ctx.Err() == nil {
 				log.Printf("listing events in %q: %v", scopeName(scope), err)
-				sleepCtx(ctx, relistBackoff)
+				sleep.Ctx(ctx, relistBackoff)
 			}
 			continue
 		}
@@ -520,7 +514,7 @@ func (a *adapter) watchScope(ctx context.Context, scope string) {
 			log.Printf("watch expired for %q — relisting", scopeName(scope))
 		case err != nil:
 			log.Printf("watch %q: %v — relisting", scopeName(scope), err)
-			sleepCtx(ctx, relistBackoff)
+			sleep.Ctx(ctx, relistBackoff)
 		}
 	}
 }
@@ -794,11 +788,12 @@ func (a *adapter) post(ctx context.Context, source string, sigs []managerclient.
 	if len(sigs) == 0 {
 		return false
 	}
-	allowed, clipped := a.cap.Allow(source, sigs)
-	if len(allowed) == 0 {
+	n, clipped := a.cap.Allow(source, len(sigs))
+	if n == 0 {
 		a.reportClipping(ctx, source, clipped)
 		return false
 	}
+	allowed := sigs[:n]
 	if _, err := a.mgr.Inbound(ctx, source, allowed); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("posting %d signals for %s: %v", len(allowed), source, err)
@@ -988,7 +983,7 @@ func (a *adapter) runDwellFlusher(ctx context.Context) {
 	for ctx.Err() == nil {
 		a.releaseHeld(ctx, time.Now())
 		a.pending.Flush(time.Now())
-		sleepCtx(ctx, dwellTick)
+		sleep.Ctx(ctx, dwellTick)
 	}
 }
 
@@ -1026,7 +1021,7 @@ func (a *adapter) runDrainSweep(ctx context.Context) {
 			a.reportDrainActive(ctx, name)
 			a.sweepMute(ctx, name, rules[name], now)
 		}
-		sleepCtx(ctx, dwellTick)
+		sleep.Ctx(ctx, dwellTick)
 	}
 }
 
@@ -1113,26 +1108,9 @@ func (a *adapter) emitDrainExceeded(ctx context.Context, source, node string, st
 	log.Printf("%s: node %s exceeded its drain bound — reported once, suppression released", source, node)
 }
 
-// envInt reads an integer env var, falling back when unset or unparsable.
-func envInt(key string, fallback int) int {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
-	}
-	return fallback
-}
-
 func scopeName(scope string) string {
 	if scope == "" {
 		return "all namespaces"
 	}
 	return scope
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }

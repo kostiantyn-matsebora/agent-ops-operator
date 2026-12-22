@@ -2,7 +2,8 @@ package main
 
 import (
 	"os"
-	"strings"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
 )
 
 // Self-exclusion: agent-ops never ingests its own machinery as a signal.
@@ -50,53 +51,6 @@ import (
 // cluster. Mechanism 4 cannot be the same deny-list risk: it is a single
 // namespace name the manager itself resolved at startup, never a pattern an
 // adopter edits.
-
-// ownedNamePrefixes are the workload names agent-ops gives its own pods:
-// runtime pods (runtimepod.PodName), their MCP ConfigMaps
-// (ConversationReconciler.MCPConfigMapName), channel adapter workloads,
-// signal adapter workloads, and the housekeeping CronJob's pods. Matching on
-// the name alone requires no API read.
-//
-// The housekeeping entry matters more than its size suggests: a CronJob fails
-// on a SCHEDULE, so without it every failed cleanup run emits a Warning event,
-// that event becomes a signal, and the signal wakes an agent about agent-ops'
-// own maintenance — repeatedly. agent-ops' own health is STATUS, not SIGNAL.
-//
-// agentops-mcp-conv- (split-conversation-namespace task 5.3) is what excludes
-// an MCP ConfigMap under the nats backend, where it carries no owner
-// reference back to a Conversation for mechanism 1 to follow — mechanism 2
-// is the only one of the four that catches it there.
-//
-// agentops-context-probe- (split-conversation-namespace) is the same gap for
-// the context-probe CronJob's pods in a SINGLE-namespace release, where
-// mechanism 4 never applies: the chart gives it an `app.kubernetes.io/name`
-// (mechanism 1), but a Job's pod carries no owner reference to a Conversation
-// for that mechanism to follow, so the name alone must catch it, exactly like
-// housekeeping.
-var ownedNamePrefixes = []string{
-	"agentops-conv-",
-	"agentops-mcp-conv-",
-	"agentops-adapter-",
-	"agentops-signal-",
-	"agentops-housekeeping-",
-	"agentops-context-probe-",
-}
-
-// ownedAppLabels are the `app.kubernetes.io/name` values agent-ops stamps on
-// its own workloads.
-var ownedAppLabels = map[string]bool{
-	"agentops-runtime":        true,
-	"agentops-manager":        true,
-	"agentops-adapter":        true,
-	"agentops-signal-adapter": true,
-	"agentops-context-probe":  true,
-}
-
-// ownLabelPrefix marks any object carrying an agent-ops label key
-// (agentops.dev/conversation, agentops.dev/adapter, agentops.dev/signal-adapter).
-// Prefix-matching the KEY rather than enumerating keys keeps a future label
-// from silently escaping the rule.
-const ownLabelPrefix = "agentops.dev/"
 
 // selfExcluder decides whether an event's involved object belongs to agent-ops.
 //
@@ -158,10 +112,8 @@ func (s *selfExcluder) Excludes(ev *Event, includeOwnNamespace bool) (bool, stri
 
 	// 2. name prefix — no read, works with a cold cache or no excluder at
 	// all, so it is checked FIRST even though the spec numbers it second.
-	for _, p := range ownedNamePrefixes {
-		if strings.HasPrefix(name, p) {
-			return true, "agent-ops workload name prefix " + p
-		}
+	if p, ok := selfexclude.OwnedName(name); ok {
+		return true, "agent-ops workload name prefix " + p
 	}
 	if s == nil {
 		return false, ""
@@ -171,7 +123,7 @@ func (s *selfExcluder) Excludes(ev *Event, includeOwnNamespace bool) (bool, stri
 	// includeOwnNamespace: that flag names an installation co-locating its
 	// OWN workloads beside the operator, and the conversations namespace
 	// never holds anything but agent-ops machinery.
-	if s.conversationsNamespace != "" && s.conversationsNamespace != s.ownNamespace && ev.Namespace() == s.conversationsNamespace {
+	if selfexclude.InConversationsNamespace(ev.Namespace(), s.conversationsNamespace, s.ownNamespace) {
 		return true, "event is in the conversations namespace " + s.conversationsNamespace
 	}
 
@@ -183,23 +135,9 @@ func (s *selfExcluder) Excludes(ev *Event, includeOwnNamespace bool) (bool, stri
 	}
 
 	// 3. release-namespace exclusion — the configurable one
-	if !includeOwnNamespace && s.ownNamespace != "" && ev.Namespace() == s.ownNamespace {
+	if !includeOwnNamespace && selfexclude.InOwnNamespace(ev.Namespace(), s.ownNamespace) {
 		return true, "event is in the operator's own namespace " + s.ownNamespace
 	}
 
 	return false, ""
-}
-
-// isOwnedLabels reports whether a label set marks an agent-ops workload. Shared
-// by the object cache so the vocabulary lives in one place.
-func isOwnedLabels(labels map[string]string) bool {
-	if ownedAppLabels[labels["app.kubernetes.io/name"]] {
-		return true
-	}
-	for k := range labels {
-		if strings.HasPrefix(k, ownLabelPrefix) {
-			return true
-		}
-	}
-	return false
 }

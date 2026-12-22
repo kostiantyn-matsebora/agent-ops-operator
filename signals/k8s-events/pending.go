@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"log"
 	"sort"
 	"strings"
@@ -23,22 +24,6 @@ import (
 // warnings on several pods for one underlying problem, and the useful output is
 // one signal saying "three pods of Deployment/api are unhealthy" rather than
 // three signals nobody can correlate.
-
-// verdict is the outcome of re-checking an object at the end of its window.
-type verdict int
-
-const (
-	verdictGone      verdict = iota // the object no longer exists
-	verdictHealthy                  // it exists and recovered
-	verdictUnhealthy                // it exists and is still broken
-	// verdictUnknown: the kind has no health predicate, so the object cannot
-	// be evaluated — rung 2 decides, on recurrence alone.
-	verdictUnknown
-	// verdictUnreadable: the adapter's OWN view is unreadable — the object
-	// cache has not synced, or its reads are denied — so nothing about the
-	// object can be evaluated at all. Rung 3: emit, failing open.
-	verdictUnreadable
-)
 
 // badWaitingReasons are container waiting states that mean broken rather than
 // starting. A container merely "ContainerCreating" is not a problem.
@@ -83,60 +68,6 @@ type objectRef struct {
 	ns, kind, name string
 }
 
-// minRefractory floors the quiet period after an entry emits. Without a floor,
-// a rule with a short dwell would re-report a persistent problem at the tick
-// rate.
-const minRefractory = time.Minute
-
-// minEscalationDwell floors how quickly breadth may report.
-//
-// Escalation SHORTENS the dwell; it does not remove it. An earlier version made
-// a broad entry due immediately, and that fires on every ordinary slow rollout:
-// three replicas starting together are all legitimately not-Ready for the first
-// minute, so "three objects failing" is true and premature at the same time.
-// Verified against a real 45-second start — it opened a conversation about a
-// deployment that was fine.
-const minEscalationDwell = time.Minute
-
-// escalationDivisor sets how much breadth shortens the wait. A tenth of the
-// full dwell would be indistinguishable from firing immediately; a half would
-// barely help. A quarter turns the default 10m Unhealthy rule into 2m30s —
-// four times faster for a real outage, and still long enough that a slow start
-// resolves first.
-const escalationDivisor = 4
-
-// closingWindowDivisor and minClosingWindow define the CLOSING part of a dwell
-// — the tail of the window an event must still be arriving in for rung 2 to
-// believe it. A third of the window actually waited, floored at thirty
-// seconds: a 3m catch-all believes an event seen in its last minute, a window
-// shortened to 1m believes one seen in its last 30s. Derived rather than
-// configured, for the same reason escalation's quarter is: the only sensible
-// setting is a fraction of `for`, and a knob would document itself as a
-// decision an adopter must make. signals/ha/pending.go carries the same two
-// numbers, and they are changed together.
-const closingWindowDivisor = 3
-const minClosingWindow = 30 * time.Second
-
-// closingWindow is how long before `now` the closing part of the window began.
-func closingWindow(waited time.Duration) time.Duration {
-	w := waited / closingWindowDivisor
-	if w < minClosingWindow {
-		w = minClosingWindow
-	}
-	return w
-}
-
-// stillRecurring is rung 2: was the event still arriving as the window closed?
-// A controller with a live problem keeps re-emitting right up to the deadline;
-// a burst that retried for thirty seconds and healed has recurred, and is the
-// transient this rung exists to drop.
-func (e *pendingEntry) stillRecurring(now time.Time) bool {
-	if e.lastSeen.Equal(e.firstSeen) {
-		return false // never recurred at all
-	}
-	return now.Sub(e.lastSeen) <= closingWindow(now.Sub(e.firstSeen))
-}
-
 type pendingQueue struct {
 	mu      sync.Mutex
 	entries map[string]*pendingEntry // key: source + "\x00" + workload
@@ -148,19 +79,19 @@ type pendingQueue struct {
 	// still failing — so escalation, which exists to report an outage FASTER,
 	// turns a persistent outage into a stream. Found in a live smoke test, not
 	// in a unit test: it needs a real workload that keeps emitting.
-	emitted map[string]time.Time
+	emitted pending.Refractory
 
 	// health answers the verification ladder.
-	health func(objectRef) verdict
+	health func(objectRef) pending.Verdict
 	// emit posts a batch for one source.
 	emit func(source string, sigs []managerclient.Signal)
 	now  func() time.Time
 }
 
-func newPendingQueue(health func(objectRef) verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
+func newPendingQueue(health func(objectRef) pending.Verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
 	return &pendingQueue{
 		entries: map[string]*pendingEntry{},
-		emitted: map[string]time.Time{},
+		emitted: pending.Refractory{},
 		health:  health,
 		emit:    emit,
 		now:     time.Now,
@@ -185,15 +116,8 @@ func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compile
 	// Refractory: this workload was reported recently, so there is nothing to
 	// add by reporting it again. The manager already collapses repeats
 	// (initiationId cooldown) — re-posting only spends round trips.
-	if last, ok := q.emitted[key]; ok {
-		quiet := rule.dwell
-		if quiet < minRefractory {
-			quiet = minRefractory
-		}
-		if now.Sub(last) < quiet {
-			return
-		}
-		delete(q.emitted, key)
+	if q.emitted.Suppressed(key, now, rule.dwell) {
+		return
 	}
 
 	e, ok := q.entries[key]
@@ -236,20 +160,7 @@ func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compile
 // it, and the shortened wait still has to be long enough for a normal start to
 // finish.
 func (e *pendingEntry) dueAt() time.Time {
-	if len(e.members) < e.rule.escalate {
-		return e.deadline
-	}
-	esc := e.rule.dwell / escalationDivisor
-	if esc < minEscalationDwell {
-		esc = minEscalationDwell
-	}
-	if esc > e.rule.dwell {
-		esc = e.rule.dwell // never delay a rule that is already stricter
-	}
-	if d := e.firstSeen.Add(esc); d.Before(e.deadline) {
-		return d
-	}
-	return e.deadline
+	return pending.DueAt(e.firstSeen, e.deadline, e.rule.dwell, len(e.members), e.rule.escalate)
 }
 
 // due returns the entries ready to be decided.
@@ -278,12 +189,7 @@ func (q *pendingQueue) Flush(now time.Time) {
 		// Start this key's refractory window. An entry that DROPPED starts
 		// none: it reported nothing, so there is nothing to be quiet about.
 		q.mu.Lock()
-		q.emitted[e.source+"\x00"+e.workload] = now
-		for k, t := range q.emitted {
-			if now.Sub(t) > time.Hour {
-				delete(q.emitted, k)
-			}
-		}
+		q.emitted.Mark(e.source+"\x00"+e.workload, now)
 		q.mu.Unlock()
 		bySource[e.source] = append(bySource[e.source], sig)
 	}
@@ -309,13 +215,13 @@ func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Sig
 	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
 	for _, ref := range e.members {
 		switch q.health(ref) {
-		case verdictUnhealthy:
+		case pending.Unhealthy:
 			anyUnhealthy = true
-		case verdictUnknown:
+		case pending.Unknown:
 			anyUnknown = true
-		case verdictUnreadable:
+		case pending.Unreadable:
 			anyUnreadable = true
-		case verdictGone, verdictHealthy:
+		case pending.Gone, pending.Healthy:
 			// this member resolved itself — the rollout case
 		}
 	}
@@ -328,7 +234,7 @@ func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Sig
 		// rung 3: the object cache could not be consulted at the close
 		note = "the object cache was unreadable at the close — emitted unverified, failing open"
 		log.Printf("dwell: %s emitted unverified — object cache unreadable at the close", e.workload)
-	case anyUnknown && e.stillRecurring(now):
+	case anyUnknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
 		// rung 2: no predicate, but it was still happening at the close — live
 	case anyUnknown:
 		// rung 2: no predicate and it went quiet before the close — it stopped.
@@ -409,33 +315,33 @@ func (e *pendingEntry) evidence(now time.Time, note string) string {
 // grant found missing, or no landed pod list covering the pod's namespace all
 // answer unreadable (rung 3) — a pod absent from a cache that could not have
 // listed it is not gone.
-func (a *adapter) health(ref objectRef) verdict {
+func (a *adapter) health(ref objectRef) pending.Verdict {
 	if ref.kind != "Pod" {
-		return verdictUnknown
+		return pending.Unknown
 	}
 	if a.cache == nil || a.accessErr.Load() != nil {
-		return verdictUnreadable
+		return pending.Unreadable
 	}
 	oi, known := a.cache.Get(ref.ns, ref.kind, ref.name)
 	if !known {
-		return verdictUnreadable
+		return pending.Unreadable
 	}
 	if oi == nil {
-		return verdictGone
+		return pending.Gone
 	}
 	switch oi.Phase {
 	case "Failed":
-		return verdictUnhealthy
+		return pending.Unhealthy
 	case "Succeeded":
-		return verdictHealthy
+		return pending.Healthy
 	}
 	for _, w := range oi.WaitingReasons {
 		if badWaitingReasons[w] {
-			return verdictUnhealthy
+			return pending.Unhealthy
 		}
 	}
 	if !oi.Ready {
-		return verdictUnhealthy
+		return pending.Unhealthy
 	}
-	return verdictHealthy
+	return pending.Healthy
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"log"
 	"sort"
 	"strings"
@@ -23,21 +24,6 @@ import (
 // from several code paths for one underlying problem, and the useful output is
 // one signal saying "zwave_js is failing in three places" rather than three
 // signals nobody can correlate.
-
-// verdict is the outcome of re-checking a condition at the end of its window.
-type verdict int
-
-const (
-	verdictGone      verdict = iota // the condition's subject no longer exists
-	verdictHealthy                  // it exists and recovered
-	verdictUnhealthy                // it exists and is still broken
-	verdictUnknown                  // it was observed, but no predicate says whether it is broken
-	// verdictUnreadable: the adapter's own view is unreadable — no snapshot,
-	// none taken within the window's closing part, or the latest read failed —
-	// so the close was not observed. Distinct from verdictUnknown: recurrence
-	// can only be judged from a log that was actually read.
-	verdictUnreadable
-)
 
 // pendingEntry is one integration's accumulating evidence.
 type pendingEntry struct {
@@ -81,51 +67,6 @@ type recordRef struct {
 
 func (r recordRef) key() string { return r.logger + "@" + r.location }
 
-// minRefractory floors the quiet period after an entry emits. Without a floor,
-// a rule with a short dwell would re-report a persistent problem at the tick
-// rate.
-const minRefractory = time.Minute
-
-// minEscalationDwell floors how quickly breadth may report. Escalation SHORTENS
-// the dwell; it does not remove it. Home Assistant logs a burst from several
-// code paths during an ordinary restart, and every one of them recovers.
-const minEscalationDwell = time.Minute
-
-// escalationDivisor sets how much breadth shortens the wait — a quarter, so a
-// 10m rule reports a real outage in 2m30s and still outlasts a restart.
-const escalationDivisor = 4
-
-// closingWindowDivisor and minClosingWindow define the CLOSING part of a dwell
-// — the tail of the window a record must still be arriving in for the re-check
-// to believe it. A third of the window actually waited, floored at thirty
-// seconds, derived rather than configured. signals/k8s-events/pending.go
-// carries the same two numbers, and they are changed together.
-const closingWindowDivisor = 3
-const minClosingWindow = 30 * time.Second
-
-// closingWindow is how long before `now` the closing part of the window began.
-func closingWindow(waited time.Duration) time.Duration {
-	w := waited / closingWindowDivisor
-	if w < minClosingWindow {
-		w = minClosingWindow
-	}
-	return w
-}
-
-// closingSince is the instant the closing part of this entry's window began —
-// the `since` the health predicate is asked about.
-func (e *pendingEntry) closingSince(now time.Time) time.Time {
-	return now.Add(-closingWindow(now.Sub(e.firstSeen)))
-}
-
-// stillRecurring is rung 2: was the record still arriving as the window closed?
-func (e *pendingEntry) stillRecurring(now time.Time) bool {
-	if e.lastSeen.Equal(e.firstSeen) {
-		return false // never recurred at all
-	}
-	return !e.lastSeen.Before(e.closingSince(now))
-}
-
 type pendingQueue struct {
 	mu      sync.Mutex
 	entries map[string]*pendingEntry // key: source + "\x00" + integration
@@ -133,22 +74,22 @@ type pendingQueue struct {
 	// Without it a broken integration re-reports every few seconds, because the
 	// entry is removed when it emits and the next record immediately opens a
 	// fresh one that escalation makes due at once.
-	emitted map[string]time.Time
+	emitted pending.Refractory
 
 	// health answers the verification ladder: is this record's subject still
 	// broken, counting only what happened SINCE the given instant? The
 	// instant is the start of the window's closing part, so a log count that
 	// rose early in the window and then stopped rising is not "still broken".
-	health func(ref recordRef, since time.Time) verdict
+	health func(ref recordRef, since time.Time) pending.Verdict
 	// emit posts a batch for one source.
 	emit func(source string, sigs []managerclient.Signal)
 	now  func() time.Time
 }
 
-func newPendingQueue(health func(recordRef, time.Time) verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
+func newPendingQueue(health func(recordRef, time.Time) pending.Verdict, emit func(string, []managerclient.Signal)) *pendingQueue {
 	return &pendingQueue{
 		entries: map[string]*pendingEntry{},
-		emitted: map[string]time.Time{},
+		emitted: pending.Refractory{},
 		health:  health,
 		emit:    emit,
 		now:     time.Now,
@@ -171,15 +112,8 @@ func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compile
 	// Refractory: this integration was reported recently, so there is nothing
 	// to add by reporting it again. The manager already collapses repeats
 	// (initiationId cooldown) — re-posting only spends round trips.
-	if last, ok := q.emitted[key]; ok {
-		quiet := rule.dwell
-		if quiet < minRefractory {
-			quiet = minRefractory
-		}
-		if now.Sub(last) < quiet {
-			return
-		}
-		delete(q.emitted, key)
+	if q.emitted.Suppressed(key, now, rule.dwell) {
+		return
 	}
 
 	e, ok := q.entries[key]
@@ -227,20 +161,7 @@ func (q *pendingQueue) Add(source string, sig managerclient.Signal, rule compile
 // than removing it: several code paths failing at once is also what a restart
 // looks like, and only duration separates the two.
 func (e *pendingEntry) dueAt() time.Time {
-	if len(e.members) < e.rule.escalate {
-		return e.deadline
-	}
-	esc := e.rule.dwell / escalationDivisor
-	if esc < minEscalationDwell {
-		esc = minEscalationDwell
-	}
-	if esc > e.rule.dwell {
-		esc = e.rule.dwell // never delay a rule that is already stricter
-	}
-	if d := e.firstSeen.Add(esc); d.Before(e.deadline) {
-		return d
-	}
-	return e.deadline
+	return pending.DueAt(e.firstSeen, e.deadline, e.rule.dwell, len(e.members), e.rule.escalate)
 }
 
 // due returns the entries ready to be decided.
@@ -269,12 +190,7 @@ func (q *pendingQueue) Flush(now time.Time) {
 		// Start this key's refractory window. An entry that DROPPED starts
 		// none: it reported nothing, so there is nothing to be quiet about.
 		q.mu.Lock()
-		q.emitted[e.source+"\x00"+e.integration] = now
-		for k, t := range q.emitted {
-			if now.Sub(t) > time.Hour {
-				delete(q.emitted, k)
-			}
-		}
+		q.emitted.Mark(e.source+"\x00"+e.integration, now)
 		q.mu.Unlock()
 		bySource[e.source] = append(bySource[e.source], sig)
 	}
@@ -295,16 +211,16 @@ func (q *pendingQueue) Flush(now time.Time) {
 // other member's verdict and no recurrence test may swallow it.
 func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Signal, bool) {
 	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
-	since := e.closingSince(now)
+	since := pending.ClosingSince(e.firstSeen, now)
 	for _, ref := range e.members {
 		switch q.health(ref, since) {
-		case verdictUnhealthy:
+		case pending.Unhealthy:
 			anyUnhealthy = true
-		case verdictUnknown:
+		case pending.Unknown:
 			anyUnknown = true
-		case verdictUnreadable:
+		case pending.Unreadable:
 			anyUnreadable = true
-		case verdictGone, verdictHealthy:
+		case pending.Gone, pending.Healthy:
 			// this member resolved itself — the retry-and-succeed case
 		}
 	}
@@ -315,7 +231,7 @@ func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Sig
 		log.Printf("dwell: %s emitted unverified — its state could not be read at the close (fail open)", e.integration)
 	case anyUnhealthy:
 		// rung 1: confirmed still broken
-	case anyUnknown && e.stillRecurring(now):
+	case anyUnknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
 		// rung 2: no predicate, but it was still happening at the close — live
 	case anyUnknown:
 		// rung 2: no predicate and it went quiet before the close — it stopped.

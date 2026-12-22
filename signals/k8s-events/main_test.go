@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"strings"
@@ -15,34 +16,12 @@ import (
 // only ever exercised indirectly through deliver()/refreshSources(), plus a
 // handful of pure helpers nothing called directly.
 
-func TestEnvIntParsesFallsBackAndIgnoresGarbage(t *testing.T) {
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 42 {
-		t.Fatalf("unset: got %d want 42", got)
-	}
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "17")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 17 {
-		t.Fatalf("set: got %d want 17", got)
-	}
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "not-a-number")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 42 {
-		t.Fatalf("unparsable: got %d want fallback 42", got)
-	}
-}
-
 func TestScopeNameNamesEmptyAsAllNamespaces(t *testing.T) {
 	if got := scopeName(""); got != "all namespaces" {
 		t.Fatalf("empty scope: got %q", got)
 	}
 	if got := scopeName("prod"); got != "prod" {
 		t.Fatalf("named scope must pass through unchanged: got %q", got)
-	}
-}
-
-func TestMustEnvReturnsTheValueWhenSet(t *testing.T) {
-	t.Setenv("K8SEVENTS_TEST_MUSTENV", "a-value")
-	if got := mustEnv("K8SEVENTS_TEST_MUSTENV"); got != "a-value" {
-		t.Fatalf("mustEnv: got %q", got)
 	}
 }
 
@@ -195,7 +174,7 @@ func TestNodeCacheWatcherIsSingularAcrossScopes(t *testing.T) {
 		},
 		reported: map[string]string{}, watchers: map[string]context.CancelFunc{},
 		cacheWatchers: map[string]context.CancelFunc{}, inhibit: newInhibitor(), drain: newDrainTracker(),
-		cap: newEmitCap(defaultEmitPerMin),
+		cap: emitcap.New(emitcap.DefaultPerMin),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

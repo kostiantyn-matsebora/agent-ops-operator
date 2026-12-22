@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
@@ -102,7 +103,7 @@ func TestMutingDoesNotConsumeTheEmitCap(t *testing.T) {
 	a := newTestAdapter(f.start(t), nil, "events", allDayMutedFilter(t, `reason="NodeNotReady"`))
 
 	var many []managerclient.Signal
-	for i := 0; i < defaultEmitPerMin*2; i++ {
+	for i := 0; i < emitcap.DefaultPerMin*2; i++ {
 		many = append(many, sigWith("NodeNotReady"))
 	}
 	a.post(context.Background(), "events", many)

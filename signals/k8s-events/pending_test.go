@@ -1,20 +1,22 @@
 package main
 
 import (
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"strings"
 	"testing"
 	"time"
 )
 
 // fakeHealth answers the verification ladder from a fixed table.
-type fakeHealth map[string]verdict
+type fakeHealth map[string]pending.Verdict
 
-func (f fakeHealth) verdict(ref objectRef) verdict {
+func (f fakeHealth) verdict(ref objectRef) pending.Verdict {
 	if v, ok := f[ref.name]; ok {
 		return v
 	}
-	return verdictUnknown
+	return pending.Unknown
 }
 
 type captured struct {
@@ -49,7 +51,7 @@ func ruleWithDwell(d time.Duration) compiledRule {
 // The terminating pod of a rollout: gone by the end of the window.
 func TestHealthyRolloutGoneBranchEmitsNothing(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-old-xk2p9": verdictGone}, base)
+	q, got := testQueue(t, fakeHealth{"api-old-xk2p9": pending.Gone}, base)
 
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-old-xk2p9", "Unhealthy"), ruleWithDwell(3*time.Minute))
 	q.Flush(base.Add(4 * time.Minute))
@@ -62,7 +64,7 @@ func TestHealthyRolloutGoneBranchEmitsNothing(t *testing.T) {
 // The starting pod of a rollout: Ready by the end of the window.
 func TestHealthyRolloutRecoveredBranchEmitsNothing(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-new-9jk2l": verdictHealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-new-9jk2l": pending.Healthy}, base)
 
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-new-9jk2l", "Unhealthy"), ruleWithDwell(3*time.Minute))
 	q.Flush(base.Add(4 * time.Minute))
@@ -75,7 +77,7 @@ func TestHealthyRolloutRecoveredBranchEmitsNothing(t *testing.T) {
 // A rollout that did NOT recover still fires — exactly once.
 func TestBrokenRolloutEmitsExactlyOnce(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-new-9jk2l": verdictUnhealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-new-9jk2l": pending.Unhealthy}, base)
 
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-new-9jk2l", "BackOff"), ruleWithDwell(3*time.Minute))
 	q.Flush(base.Add(4 * time.Minute))
@@ -91,9 +93,9 @@ func TestBrokenRolloutEmitsExactlyOnce(t *testing.T) {
 func TestOneBrokenMemberKeepsTheEntry(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	q, got := testQueue(t, fakeHealth{
-		"api-a": verdictHealthy,
-		"api-b": verdictGone,
-		"api-c": verdictUnhealthy,
+		"api-a": pending.Healthy,
+		"api-b": pending.Gone,
+		"api-c": pending.Unhealthy,
 	}, base)
 
 	for _, n := range []string{"api-a", "api-b", "api-c"} {
@@ -113,7 +115,7 @@ func TestOneBrokenMemberKeepsTheEntry(t *testing.T) {
 func TestBurstCoalescesIntoOneEnrichedSignal(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	q, got := testQueue(t, fakeHealth{
-		"api-a": verdictUnhealthy, "api-b": verdictUnhealthy, "api-c": verdictUnhealthy,
+		"api-a": pending.Unhealthy, "api-b": pending.Unhealthy, "api-c": pending.Unhealthy,
 	}, base)
 	rule := compiledRule{dwell: 3 * time.Minute, escalate: 99} // escalation off for this test
 
@@ -140,7 +142,7 @@ func TestBurstCoalescesIntoOneEnrichedSignal(t *testing.T) {
 // would never be reported.
 func TestWindowEndsAfterTheFirstEventNotTheLatest(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-a": verdictUnhealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-a": pending.Unhealthy}, base)
 	rule := compiledRule{dwell: 3 * time.Minute, escalate: 99}
 
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-a", "BackOff"), rule)
@@ -160,7 +162,7 @@ func TestWindowEndsAfterTheFirstEventNotTheLatest(t *testing.T) {
 func TestBreadthEscalatesBeforeTheDwellElapses(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	q, got := testQueue(t, fakeHealth{
-		"api-a": verdictUnhealthy, "api-b": verdictUnhealthy, "api-c": verdictUnhealthy,
+		"api-a": pending.Unhealthy, "api-b": pending.Unhealthy, "api-c": pending.Unhealthy,
 	}, base)
 	rule := compiledRule{dwell: 10 * time.Minute, escalate: 3}
 
@@ -184,7 +186,7 @@ func TestBreadthEscalatesBeforeTheDwellElapses(t *testing.T) {
 // a deployment that was fine.
 func TestSlowStartDoesNotFalselyEscalate(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	health := fakeHealth{"api-a": verdictUnhealthy, "api-b": verdictUnhealthy, "api-c": verdictUnhealthy}
+	health := fakeHealth{"api-a": pending.Unhealthy, "api-b": pending.Unhealthy, "api-c": pending.Unhealthy}
 	q, got := testQueue(t, health, base)
 	rule := compiledRule{dwell: 10 * time.Minute, escalate: 3}
 
@@ -202,7 +204,7 @@ func TestSlowStartDoesNotFalselyEscalate(t *testing.T) {
 	}
 
 	// at 45s they all become Ready
-	health["api-a"], health["api-b"], health["api-c"] = verdictHealthy, verdictHealthy, verdictHealthy
+	health["api-a"], health["api-b"], health["api-c"] = pending.Healthy, pending.Healthy, pending.Healthy
 	q.Flush(base.Add(5 * time.Minute))
 
 	if len(*got) != 0 {
@@ -218,7 +220,7 @@ func TestSlowStartDoesNotFalselyEscalate(t *testing.T) {
 // floor.
 func TestEscalationDwellIsFlooredThenClampedBackToTheRule(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-a": verdictUnhealthy, "api-b": verdictUnhealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-a": pending.Unhealthy, "api-b": pending.Unhealthy}, base)
 	// dwell/escalationDivisor(4) = 7.5s, well under minEscalationDwell(1m) —
 	// the floor applies, and then must be clamped back down since 1m now
 	// exceeds this rule's own 30s dwell.
@@ -239,7 +241,7 @@ func TestEscalationDwellIsFlooredThenClampedBackToTheRule(t *testing.T) {
 
 func TestBelowEscalationThresholdStillWaits(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-a": verdictUnhealthy, "api-b": verdictUnhealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-a": pending.Unhealthy, "api-b": pending.Unhealthy}, base)
 	rule := compiledRule{dwell: 10 * time.Minute, escalate: 3}
 
 	for _, n := range []string{"api-a", "api-b"} {
@@ -317,14 +319,14 @@ func TestUninspectableKindThatHealedBeforeTheCloseIsDropped(t *testing.T) {
 // dwell shortened to one minute believes an event from its last thirty
 // seconds and not from its first.
 func TestClosingWindowFollowsAShortenedDwell(t *testing.T) {
-	if got := closingWindow(3 * time.Minute); got != time.Minute {
-		t.Fatalf("closingWindow(3m) = %s, want 1m", got)
+	if got := pending.ClosingWindow(3 * time.Minute); got != time.Minute {
+		t.Fatalf("pending.ClosingWindow(3m) = %s, want 1m", got)
 	}
-	if got := closingWindow(time.Minute); got != 30*time.Second {
-		t.Fatalf("closingWindow(1m) = %s, want the 30s floor", got)
+	if got := pending.ClosingWindow(time.Minute); got != 30*time.Second {
+		t.Fatalf("pending.ClosingWindow(1m) = %s, want the 30s floor", got)
 	}
-	if got := closingWindow(10 * time.Minute); got != 200*time.Second {
-		t.Fatalf("closingWindow(10m) = %s, want 3m20s", got)
+	if got := pending.ClosingWindow(10 * time.Minute); got != 200*time.Second {
+		t.Fatalf("pending.ClosingWindow(10m) = %s, want 3m20s", got)
 	}
 
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
@@ -365,16 +367,16 @@ func TestPodHealthPredicate(t *testing.T) {
 	putPod(t, c, podJSON("prod", "done", "n", nil, nil, false, "Succeeded"))
 	a := adapterWithCache(c)
 
-	cases := map[string]verdict{
-		"ready":     verdictHealthy,
-		"notready":  verdictUnhealthy,
-		"crashloop": verdictUnhealthy,
+	cases := map[string]pending.Verdict{
+		"ready":     pending.Healthy,
+		"notready":  pending.Unhealthy,
+		"crashloop": pending.Unhealthy,
 		// a container merely being created is not a problem
-		"starting": verdictHealthy,
-		"failed":   verdictUnhealthy,
-		"done":     verdictHealthy,
+		"starting": pending.Healthy,
+		"failed":   pending.Unhealthy,
+		"done":     pending.Healthy,
 		// absent from a synced cache = gone
-		"vanished": verdictGone,
+		"vanished": pending.Gone,
 	}
 	for name, want := range cases {
 		if got := a.health(objectRef{ns: "prod", kind: "Pod", name: name}); got != want {
@@ -389,7 +391,7 @@ func TestPodHealthPredicate(t *testing.T) {
 // TestTrackedNonPodKindStillHasNoHealthPredicate.)
 func TestNonPodKindHasNoHealthPredicate(t *testing.T) {
 	a := adapterWithCache(syncedCache())
-	if got := a.health(objectRef{ns: "prod", kind: "Job", name: "backup-27"}); got != verdictUnknown {
+	if got := a.health(objectRef{ns: "prod", kind: "Job", name: "backup-27"}); got != pending.Unknown {
 		t.Fatalf("a Job must be unknown to the predicate, got %d", got)
 	}
 }
@@ -403,7 +405,7 @@ func TestTrackedNonPodKindStillHasNoHealthPredicate(t *testing.T) {
 	c := syncedCache()
 	c.put(&objectInfo{Kind: "Node", Name: "node-1"})
 	a := adapterWithCache(c)
-	if got := a.health(objectRef{ns: "", kind: "Node", name: "node-1"}); got != verdictUnknown {
+	if got := a.health(objectRef{ns: "", kind: "Node", name: "node-1"}); got != pending.Unknown {
 		t.Fatalf("a Node must be unknown to the predicate, got %d", got)
 	}
 }
@@ -416,51 +418,41 @@ func TestTrackedNonPodKindStillHasNoHealthPredicate(t *testing.T) {
 // everything.
 func TestNewEmitCapFallsBackOnANonPositiveLimit(t *testing.T) {
 	for _, limit := range []int{0, -5} {
-		c := newEmitCap(limit)
-		allowed, clipped := c.Allow("src", make([]managerclient.Signal, 3))
-		if len(allowed) != 3 || clipped != 0 {
-			t.Fatalf("limit=%d: expected the default cap to apply, got allowed=%d clipped=%d", limit, len(allowed), clipped)
+		c := emitcap.New(limit)
+		allowed, clipped := c.Allow("src", 3)
+		if allowed != 3 || clipped != 0 {
+			t.Fatalf("limit=%d: expected the default cap to apply, got allowed=%d clipped=%d", limit, allowed, clipped)
 		}
 	}
 }
 
 func TestEmitCapPassesNormalVolume(t *testing.T) {
-	c := newEmitCap(10)
-	sigs := make([]managerclient.Signal, 5)
-	allowed, clipped := c.Allow("src", sigs)
-	if len(allowed) != 5 || clipped != 0 {
-		t.Fatalf("under the cap nothing may be clipped: allowed=%d clipped=%d", len(allowed), clipped)
+	c := emitcap.New(10)
+	allowed, clipped := c.Allow("src", 5)
+	if allowed != 5 || clipped != 0 {
+		t.Fatalf("under the cap nothing may be clipped: allowed=%d clipped=%d", allowed, clipped)
 	}
 }
 
 func TestEmitCapClipsAndReportsCount(t *testing.T) {
-	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	c := newEmitCap(3)
-	c.now = func() time.Time { return base }
+	c := emitcap.New(3)
 
-	allowed, clipped := c.Allow("src", make([]managerclient.Signal, 5))
-	if len(allowed) != 3 || clipped != 2 {
-		t.Fatalf("expected 3 allowed / 2 clipped, got %d/%d", len(allowed), clipped)
+	allowed, clipped := c.Allow("src", 5)
+	if allowed != 3 || clipped != 2 {
+		t.Fatalf("expected 3 allowed / 2 clipped, got %d/%d", allowed, clipped)
 	}
-	allowed, clipped = c.Allow("src", make([]managerclient.Signal, 2))
-	if len(allowed) != 0 || clipped != 4 {
-		t.Fatalf("a full window must clip everything and accumulate: %d/%d", len(allowed), clipped)
-	}
-
-	// next window starts clean
-	c.now = func() time.Time { return base.Add(2 * time.Minute) }
-	allowed, clipped = c.Allow("src", make([]managerclient.Signal, 2))
-	if len(allowed) != 2 || clipped != 0 {
-		t.Fatalf("a new window must start clean: %d/%d", len(allowed), clipped)
+	allowed, clipped = c.Allow("src", 2)
+	if allowed != 0 || clipped != 4 {
+		t.Fatalf("a full window must clip everything and accumulate: %d/%d", allowed, clipped)
 	}
 }
 
 func TestEmitCapIsPerSource(t *testing.T) {
-	c := newEmitCap(2)
-	if allowed, _ := c.Allow("a", make([]managerclient.Signal, 2)); len(allowed) != 2 {
+	c := emitcap.New(2)
+	if allowed, _ := c.Allow("a", 2); allowed != 2 {
 		t.Fatal("source a should fill its own window")
 	}
-	if allowed, _ := c.Allow("b", make([]managerclient.Signal, 2)); len(allowed) != 2 {
+	if allowed, _ := c.Allow("b", 2); allowed != 2 {
 		t.Fatal("source b must have its own budget")
 	}
 }
@@ -584,7 +576,7 @@ func TestInhibitionExpires(t *testing.T) {
 func TestPersistentProblemDoesNotReEmitEveryTick(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
 	q, got := testQueue(t, fakeHealth{
-		"api-a": verdictUnhealthy, "api-b": verdictUnhealthy, "api-c": verdictUnhealthy,
+		"api-a": pending.Unhealthy, "api-b": pending.Unhealthy, "api-c": pending.Unhealthy,
 	}, base)
 	rule := compiledRule{dwell: 10 * time.Minute, escalate: 3}
 
@@ -613,7 +605,7 @@ func TestPersistentProblemDoesNotReEmitEveryTick(t *testing.T) {
 // unreported forever.
 func TestRefractoryWindowExpires(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	q, got := testQueue(t, fakeHealth{"api-a": verdictUnhealthy}, base)
+	q, got := testQueue(t, fakeHealth{"api-a": pending.Unhealthy}, base)
 	rule := compiledRule{dwell: 2 * time.Minute, escalate: 99}
 
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-a", "BackOff"), rule)
@@ -637,7 +629,7 @@ func TestRefractoryWindowExpires(t *testing.T) {
 // nothing, so a real problem arriving right after must not be swallowed.
 func TestDroppedEntryStartsNoRefractoryWindow(t *testing.T) {
 	base := time.Date(2026, 8, 9, 12, 0, 0, 0, time.UTC)
-	health := fakeHealth{"api-a": verdictHealthy}
+	health := fakeHealth{"api-a": pending.Healthy}
 	q, got := testQueue(t, health, base)
 	rule := compiledRule{dwell: 2 * time.Minute, escalate: 99}
 
@@ -648,7 +640,7 @@ func TestDroppedEntryStartsNoRefractoryWindow(t *testing.T) {
 	}
 
 	// now it genuinely breaks, one second later
-	health["api-a"] = verdictUnhealthy
+	health["api-a"] = pending.Unhealthy
 	at := base.Add(3*time.Minute + time.Second)
 	q.now = func() time.Time { return at }
 	q.Add("src", sigFor("prod", "Deployment/api", "Pod", "api-a", "BackOff"), rule)
@@ -665,11 +657,11 @@ func TestDroppedEntryStartsNoRefractoryWindow(t *testing.T) {
 // "gone" — so the pod's verdict is unreadable, not a guess.
 func TestUnsyncedCacheMakesAPodUnreadable(t *testing.T) {
 	a := adapterWithCache(newObjectCache())
-	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != verdictUnreadable {
+	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != pending.Unreadable {
 		t.Fatalf("unsynced cache: got verdict %d want unreadable", got)
 	}
 	a.cache = nil
-	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != verdictUnreadable {
+	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != pending.Unreadable {
 		t.Fatalf("no cache at all: got verdict %d want unreadable", got)
 	}
 }
@@ -683,11 +675,11 @@ func TestAPartlyListedCacheMakesAPodUnreadableNotGone(t *testing.T) {
 	c.markListed("Node", "")
 	c.markListed("ReplicaSet", "prod")
 	a := adapterWithCache(c)
-	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != verdictUnreadable {
+	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != pending.Unreadable {
 		t.Fatalf("no pod list landed: got verdict %d want unreadable", got)
 	}
 	c.markListed("Pod", "prod")
-	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != verdictGone {
+	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != pending.Gone {
 		t.Fatalf("absent from a landed pod list: got verdict %d want gone", got)
 	}
 }
@@ -699,7 +691,7 @@ func TestDeniedReadsMakeAPodUnreadableNotGone(t *testing.T) {
 	a := adapterWithCache(syncedCache())
 	msg := "cannot read pods: 403"
 	a.accessErr.Store(&msg)
-	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != verdictUnreadable {
+	if got := a.health(objectRef{ns: "prod", kind: "Pod", name: "api-1"}); got != pending.Unreadable {
 		t.Fatalf("denied reads: got verdict %d want unreadable", got)
 	}
 }
@@ -732,7 +724,7 @@ func TestUnreadableOwnStateFailsOpen(t *testing.T) {
 func TestTrackedKindAbsentFromASyncedCacheStaysRecurrenceGated(t *testing.T) {
 	a := adapterWithCache(syncedCache())
 	ref := objectRef{ns: "", kind: "Node", name: "node-gone"}
-	if got := a.health(ref); got != verdictUnknown {
+	if got := a.health(ref); got != pending.Unknown {
 		t.Fatalf("absent tracked predicate-less kind: got verdict %d want unknown (rung 2)", got)
 	}
 

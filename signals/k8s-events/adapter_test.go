@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
@@ -295,7 +296,7 @@ func newTestAdapter(m *managerclient.Manager, k *Kube, source string, f *filter)
 		cacheWatchers: map[string]context.CancelFunc{},
 		inhibit:       newInhibitor(),
 		drain:         newDrainTracker(),
-		cap:           newEmitCap(defaultEmitPerMin),
+		cap:           emitcap.New(emitcap.DefaultPerMin),
 	}
 	a.pending = newPendingQueue(a.health, func(src string, sigs []managerclient.Signal) {
 		a.post(context.Background(), src, sigs)
@@ -497,7 +498,7 @@ func waitFor(t *testing.T, cond func() bool) {
 func TestRelistBatchBoundDefersTheRemainderAndReportsIt(t *testing.T) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
-	a.cap = newEmitCap(10 * maxBatchPerSrc) // the emit cap is not under test here
+	a.cap = emitcap.New(10 * maxBatchPerSrc) // the emit cap is not under test here
 	base := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = base
 
@@ -573,7 +574,7 @@ func TestRelistBatchBoundDefersTheRemainderAndReportsIt(t *testing.T) {
 func TestBatchBoundNeverSplitsARunSharingOneTimestamp(t *testing.T) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
-	a.cap = newEmitCap(10 * maxBatchPerSrc) // the emit cap is not under test here
+	a.cap = emitcap.New(10 * maxBatchPerSrc) // the emit cap is not under test here
 	base := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = base
 
@@ -619,7 +620,7 @@ func TestBatchBoundNeverSplitsARunSharingOneTimestamp(t *testing.T) {
 func TestOneScopesCleanListDoesNotReleaseAnothersHold(t *testing.T) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{"namespaces":["a","b"]}`))
-	a.cap = newEmitCap(10 * maxBatchPerSrc) // the emit cap is not under test here
+	a.cap = emitcap.New(10 * maxBatchPerSrc) // the emit cap is not under test here
 	base := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = base
 

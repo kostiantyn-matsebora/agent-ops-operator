@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"net/url"
 	"sync"
 )
@@ -287,7 +289,7 @@ func (c *objectCache) OwnedByAgentOps(namespace, kind, name string) (bool, bool)
 	if oi == nil {
 		return false, true // synced and absent: nothing to be owned
 	}
-	if isOwnedLabels(oi.Labels) {
+	if selfexclude.OwnedLabels(oi.Labels) {
 		return true, true
 	}
 	// Walk the controller chain. A runtime pod's controller IS the Conversation
@@ -301,7 +303,7 @@ func (c *objectCache) OwnedByAgentOps(namespace, kind, name string) (bool, bool)
 		if !ok || next == nil {
 			break
 		}
-		if isOwnedLabels(next.Labels) {
+		if selfexclude.OwnedLabels(next.Labels) {
 			return true, true
 		}
 		cur = next
@@ -472,7 +474,7 @@ func (w *cacheWatcher) run(ctx context.Context, scope string) {
 				// Not retryable by waiting: the grant is external and absent.
 				w.onError(err)
 			}
-			sleepCtx(ctx, relistBackoff)
+			sleep.Ctx(ctx, relistBackoff)
 			continue
 		}
 
@@ -483,7 +485,7 @@ func (w *cacheWatcher) run(ctx context.Context, scope string) {
 		case errors.Is(err, ErrWatchExpired):
 			// expected: relist immediately, no backoff
 		case err != nil:
-			sleepCtx(ctx, relistBackoff)
+			sleep.Ctx(ctx, relistBackoff)
 		}
 	}
 }

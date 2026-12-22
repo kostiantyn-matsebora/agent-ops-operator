@@ -39,12 +39,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"log"
 	"os"
 	"os/signal"
 	"sort"
-	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -167,7 +170,7 @@ type adapter struct {
 	// inhibit suppresses consequences of an already-reported cause.
 	inhibit *inhibitor
 	// cap bounds signals per source per minute, reporting what it clips.
-	cap *emitCap
+	cap *emitcap.Cap
 	// clipped records the last reported clip count per source, so the
 	// condition is only rewritten when it changes.
 	clipped sync.Map
@@ -201,28 +204,20 @@ func (a *adapter) pollInterval() time.Duration {
 	return pollEvery
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 func main() {
 	name := os.Getenv("ADAPTER_NAME")
 	if name == "" {
 		name = "home-assistant"
 	}
 	a := &adapter{
-		mgr:      managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:      managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		name:     name,
 		self:     newSelfExcluder(),
 		sources:  map[string]*servedSource{},
 		reported: map[string]string{},
 		sessions: map[string]*haSession{},
 		inhibit:  newInhibitor(),
-		cap:      newEmitCap(envInt("EMIT_PER_MINUTE", defaultEmitPerMin)),
+		cap:      emitcap.New(env.Int("EMIT_PER_MINUTE", emitcap.DefaultPerMin)),
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -234,7 +229,7 @@ func main() {
 
 	for ctx.Err() == nil {
 		a.refreshSources(ctx)
-		sleepCtx(ctx, refreshEvery)
+		sleep.Ctx(ctx, refreshEvery)
 	}
 	a.stopAll()
 }
@@ -377,7 +372,7 @@ func (a *adapter) runSession(ctx context.Context, source string) {
 			if ctx.Err() == nil {
 				log.Printf("%s: %v", source, err)
 				a.report(ctx, source, "connect:"+err.Error(), false, "Unreachable", err.Error())
-				sleepCtx(ctx, connectBackoff)
+				sleep.Ctx(ctx, connectBackoff)
 			}
 			continue
 		}
@@ -388,7 +383,7 @@ func (a *adapter) runSession(ctx context.Context, source string) {
 				a.report(ctx, source, "start:"+err.Error(), false, "Unreachable", err.Error())
 			}
 			sess.Close()
-			sleepCtx(ctx, connectBackoff)
+			sleep.Ctx(ctx, connectBackoff)
 			continue
 		}
 		a.report(ctx, source, "ok", true, "AdapterReady", "connected to "+endpoint)
@@ -424,7 +419,7 @@ func (a *adapter) awaitSessionEnd(ctx context.Context, source string, sess *haSe
 			log.Printf("%s: session ended: %v — reconnecting", source, err)
 			a.report(ctx, source, "closed", false, "Disconnected",
 				fmt.Sprintf("the Home Assistant connection ended (%v); reconnecting", err))
-			sleepCtx(ctx, connectBackoff)
+			sleep.Ctx(ctx, connectBackoff)
 		}
 		return true
 	}
@@ -885,12 +880,12 @@ func (a *adapter) post(ctx context.Context, source string, sigs []managerclient.
 // postBatch sends one batch of at most maxBatchPerSrc signals — the size the
 // payload clamp's per-signal share is computed for.
 func (a *adapter) postBatch(ctx context.Context, source string, sigs []managerclient.Signal) bool {
-	allowed, clipped := a.cap.Allow(source, sigs)
-	if len(allowed) == 0 {
+	n, clipped := a.cap.Allow(source, len(sigs))
+	if n == 0 {
 		a.reportClipping(ctx, source, clipped)
 		return false
 	}
-	allowed = clampBatch(allowed)
+	allowed := clampBatch(sigs[:n])
 	if _, err := a.mgr.Inbound(ctx, source, allowed); err != nil {
 		if ctx.Err() == nil {
 			log.Printf("posting %d signals for %s: %v", len(allowed), source, err)
@@ -956,7 +951,7 @@ func (a *adapter) runDwellFlusher(ctx context.Context) {
 	for ctx.Err() == nil {
 		a.refreshSnapshots(ctx)
 		a.pending.Flush(time.Now())
-		sleepCtx(ctx, dwellTick)
+		sleep.Ctx(ctx, dwellTick)
 	}
 }
 
@@ -1063,7 +1058,7 @@ type listing struct {
 //
 //	rung 1  the integration has config entries -> is any of them still failing?
 //	rung 2  no predicate -> was the record STILL occurring as the window closed?
-//	rung 3  the log is unreadable at the close -> verdictUnreadable
+//	rung 3  the log is unreadable at the close -> pending.Unreadable
 //
 // Rung 3 is checked FIRST and is distinct from rung 2's "no predicate": rung 2
 // judges recurrence from a log that was read through the close, rung 3 has no
@@ -1093,12 +1088,12 @@ type listing struct {
 // the window is the log saying it kept happening — but a count that rose in the
 // first thirty seconds and never again is a blip that healed, and the record's
 // own timestamp (its latest occurrence) is what tells the two apart.
-func (a *adapter) health(ref recordRef, since time.Time) verdict {
+func (a *adapter) health(ref recordRef, since time.Time) pending.Verdict {
 	a.mu.Lock()
 	src, ok := a.sources[ref.source]
 	if !ok {
 		a.mu.Unlock()
-		return verdictGone
+		return pending.Gone
 	}
 	snap, unreadable := src.snapshot, src.unreadable
 	standing, isSurface, surfaceRead := false, false, false
@@ -1116,20 +1111,20 @@ func (a *adapter) health(ref recordRef, since time.Time) verdict {
 	if isSurface {
 		switch {
 		case !surfaceRead:
-			return verdictUnreadable
+			return pending.Unreadable
 		case standing:
-			return verdictUnhealthy
+			return pending.Unhealthy
 		}
-		return verdictHealthy
+		return pending.Healthy
 	}
 	if snap == nil || snap.at.Before(since) || unreadable {
-		return verdictUnreadable
+		return pending.Unreadable
 	}
 
 	states, hasPredicate := snap.entries[ref.integration]
 	for _, st := range states {
 		if failedEntryStates[st] {
-			return verdictUnhealthy
+			return pending.Unhealthy
 		}
 	}
 
@@ -1140,18 +1135,18 @@ func (a *adapter) health(ref recordRef, since time.Time) verdict {
 		// evidence the log can give, and it outranks a loaded config entry: an
 		// integration can be up and failing at the same time. A count that rose
 		// only BEFORE `since` falls through: it recurred, and then it stopped.
-		return verdictUnhealthy
+		return pending.Unhealthy
 	case present && hasPredicate:
 		// Every entry loaded and no new occurrences: it recovered.
-		return verdictHealthy
+		return pending.Healthy
 	case present:
-		return verdictUnknown
+		return pending.Unknown
 	case hasPredicate:
 		// The record is gone from the listing — the log was cleared or Home
 		// Assistant restarted — and the integration is loaded.
-		return verdictGone
+		return pending.Gone
 	default:
-		return verdictUnknown
+		return pending.Unknown
 	}
 }
 
@@ -1165,22 +1160,5 @@ func (a *adapter) stopAll() {
 	for name, sess := range a.sessions {
 		sess.Close()
 		delete(a.sessions, name)
-	}
-}
-
-// envInt reads an integer env var, falling back when unset or unparsable.
-func envInt(key string, fallback int) int {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			return n
-		}
-	}
-	return fallback
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
 	}
 }

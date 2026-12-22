@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
 	"testing"
 )
 
@@ -241,7 +242,7 @@ func TestIsOwnedLabels(t *testing.T) {
 		{"empty", map[string]string{}, false},
 	}
 	for _, tc := range cases {
-		if got := isOwnedLabels(tc.labels); got != tc.want {
+		if got := selfexclude.OwnedLabels(tc.labels); got != tc.want {
 			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
 		}
 	}
