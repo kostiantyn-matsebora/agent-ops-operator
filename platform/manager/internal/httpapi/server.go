@@ -245,10 +245,7 @@ type Server struct {
 // defaultMaxQueuedConversations is the pending-backlog bound when unset.
 const defaultMaxQueuedConversations = 50
 
-const (
-	errAdapterAuthUnset = "adapter auth not configured"
-	bearerPrefix        = "Bearer "
-)
+const errAdapterAuthUnset = "adapter auth not configured"
 
 func (s *Server) maxQueued() int {
 	if s.MaxQueuedConversations > 0 {
@@ -386,7 +383,7 @@ func (s *Server) anyAdapterAuth(next http.HandlerFunc) http.HandlerFunc {
 			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		got := httptransport.BearerToken(r)
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
 			next(w, r)
 			return
@@ -1156,7 +1153,7 @@ func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
 			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		got := httptransport.BearerToken(r)
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
 			next(w, r)
 			return
@@ -1193,7 +1190,7 @@ func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
 			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errCommandAuthUnset})
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		got := httptransport.BearerToken(r)
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.CommandToken)) == 1 {
 			next(w, r)
 			return
@@ -1225,7 +1222,7 @@ func (s *Server) stateAuth(next http.HandlerFunc) http.HandlerFunc {
 			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), bearerPrefix)
+		got := httptransport.BearerToken(r)
 		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
 			next(w, r)
 			return

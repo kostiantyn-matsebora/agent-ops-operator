@@ -18,6 +18,7 @@ use (
 	./signals/alertmanager
 	./signals/telegram
 	./channels/telegram
+	./gateways/telegram
 	./platform/console
 	./platform/housekeeping
 	./lib/stateclient

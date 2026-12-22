@@ -104,7 +104,7 @@ func TestHandleCallRelaysMultipartContentType(t *testing.T) {
 
 // No bearer token at all: refused. Unlike /updates (pure network trust),
 // this endpoint can SEND with the live credential, so it carries a shared
-// secret -- see validCallToken's own comment for why.
+// secret -- see handleCall's own comment for why.
 func TestHandleCallRefusesAMissingToken(t *testing.T) {
 	called := false
 	_, h := callServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

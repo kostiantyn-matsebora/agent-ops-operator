@@ -4,7 +4,8 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"strings"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 )
 
 // callMaxBody bounds an incoming call's body. sendDocument carries the whole
@@ -24,7 +25,19 @@ const callMaxBody = 20 << 20
 // tgResponse parsing — including `parameters.retry_after` — needs nothing
 // new to read.
 func (r *router) handleCall(w http.ResponseWriter, req *http.Request) {
-	if !validCallToken(req, r.cfg.CallToken) {
+	// The shared secret this leg carries, unlike /updates. /updates (gateway ->
+	// adapter) can only inject a FAKE INBOUND MESSAGE, which the receiving
+	// adapter still filters by chat id and approver before it does anything —
+	// network-level trust is enough there, consistent with this router holding
+	// no adapter token and sitting outside the adapter trust domain
+	// (telegram-ingest-router spec). This endpoint (adapter -> gateway) is a
+	// materially bigger grant: it can SEND, with the live bot credential, any
+	// Bot API method at all — including ones no inbound message could ever
+	// provoke, like deleting a chat's messages or rewriting its command menu. A
+	// pod that merely reaches this Service would otherwise act as the bot
+	// outright, so the token keeps that act restricted to a caller that was
+	// actually handed it.
+	if !httptransport.ValidBearer(req, r.cfg.CallToken) {
 		http.Error(w, "missing or invalid bearer token", http.StatusUnauthorized)
 		return
 	}
@@ -49,23 +62,4 @@ func (r *router) handleCall(w http.ResponseWriter, req *http.Request) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(respBody)
-}
-
-// validCallToken checks the shared secret this leg carries, unlike /updates.
-//
-// /updates (gateway -> adapter) can only inject a FAKE INBOUND MESSAGE, which
-// the receiving adapter still filters by chat id and approver before it does
-// anything — network-level trust is enough there, consistent with this
-// router holding no adapter token and sitting outside the adapter trust
-// domain (telegram-ingest-router spec). This endpoint (adapter -> gateway) is
-// a materially bigger grant: it can SEND, with the live bot credential, any
-// Bot API method at all — including ones no inbound message could ever
-// provoke, like deleting a chat's messages or rewriting its command menu. A
-// pod that merely reaches this Service would otherwise act as the bot
-// outright, so the token keeps that act restricted to a caller that was
-// actually handed it.
-func validCallToken(req *http.Request, want string) bool {
-	const prefix = "Bearer "
-	h := req.Header.Get("Authorization")
-	return want != "" && strings.HasPrefix(h, prefix) && strings.TrimPrefix(h, prefix) == want
 }
