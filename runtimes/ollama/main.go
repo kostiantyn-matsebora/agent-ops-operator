@@ -20,6 +20,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -47,7 +48,7 @@ func logf(format string, a ...any) { fmt.Fprintf(os.Stdout, format+"\n", a...) }
 // runUnit builds this unit's own registry and runs it. The workspace itself
 // is no longer this process's concern: workspace-sync populates it before
 // this pod ever starts.
-func runUnit(ctx context.Context, builtins Builtins, mcpc *MCPClient, agent *Agent, unit WorkUnit, logf func(string, ...any)) RunResult {
+func runUnit(ctx context.Context, builtins Builtins, mcpc *MCPClient, agent *Agent, unit workclient.WorkUnit, logf func(string, ...any)) workclient.RunResult {
 	// A registry PER UNIT: the built-ins, plus whatever the MCP servers list
 	// now that the proxy has seen this unit's grants.
 	agent.Registry = NewRegistry()
@@ -117,7 +118,7 @@ func main() {
 		ModelCanCallTools: info.Tools || err != nil || !info.Present, // unknown is not "cannot"
 		Store:             &ContextStore{Dir: filepath.Join(home, ".agentops", "contexts"), Sleep: time.Sleep},
 		Out:               os.Stdout, Logf: logf}
-	control := &Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
+	control := &workclient.Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
 
 	lastWork := time.Now()
 	for {

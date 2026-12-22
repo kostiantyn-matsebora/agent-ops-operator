@@ -10,58 +10,36 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
-
-// The manager's bounds. Over any of them it refuses the whole report, so the
-// runtime trims to them first.
-const (
-	maxReportedTurns     = 200
-	maxReportedToolCalls = 200
-	maxReportedField     = 200
-)
-
-// TurnReport is one model call. A count the server did not send is omitted.
-type TurnReport struct {
-	Model      string `json:"model,omitempty"`
-	TokensIn   *int64 `json:"tokensIn,omitempty"`
-	TokensOut  *int64 `json:"tokensOut,omitempty"`
-	StopReason string `json:"stopReason,omitempty"`
-}
-
-// ToolCallReport is one tool call. Server is empty for a built-in tool.
-type ToolCallReport struct {
-	Tool        string `json:"tool"`
-	Server      string `json:"server,omitempty"`
-	DurationMs  *int64 `json:"durationMs,omitempty"`
-	ResultBytes *int64 `json:"resultBytes,omitempty"`
-}
 
 type callLog struct {
-	turns []TurnReport
-	tools []ToolCallReport
+	turns []workclient.TurnReport
+	tools []workclient.ToolCallReport
 }
 
 func (l *callLog) turn(u *Usage) {
 	if u == nil {
 		return
 	}
-	l.turns = append(l.turns, TurnReport{Model: clip(u.Model), TokensIn: u.TokensIn,
+	l.turns = append(l.turns, workclient.TurnReport{Model: clip(u.Model), TokensIn: u.TokensIn,
 		TokensOut: u.TokensOut, StopReason: clip(u.StopReason)})
 }
 
 func (l *callLog) tool(name string, took time.Duration, resultBytes int) {
 	ms, size := took.Milliseconds(), int64(resultBytes)
-	l.tools = append(l.tools, ToolCallReport{Tool: clip(name), Server: clip(mcpServerOf(name)),
+	l.tools = append(l.tools, workclient.ToolCallReport{Tool: clip(name), Server: clip(mcpServerOf(name)),
 		DurationMs: &ms, ResultBytes: &size})
 }
 
-func (l *callLog) report() ([]TurnReport, []ToolCallReport) {
+func (l *callLog) report() ([]workclient.TurnReport, []workclient.ToolCallReport) {
 	turns, tools := l.turns, l.tools
-	if len(turns) > maxReportedTurns {
-		turns = turns[:maxReportedTurns]
+	if len(turns) > workclient.MaxReportedTurns {
+		turns = turns[:workclient.MaxReportedTurns]
 	}
-	if len(tools) > maxReportedToolCalls {
-		tools = tools[:maxReportedToolCalls]
+	if len(tools) > workclient.MaxReportedToolCalls {
+		tools = tools[:workclient.MaxReportedToolCalls]
 	}
 	return turns, tools
 }
@@ -80,10 +58,10 @@ func mcpServerOf(name string) string {
 }
 
 func clip(s string) string {
-	if len(s) <= maxReportedField {
+	if len(s) <= workclient.MaxReportedField {
 		return s
 	}
-	n := maxReportedField
+	n := workclient.MaxReportedField
 	for n > 0 && !utf8.RuneStart(s[n]) {
 		n--
 	}

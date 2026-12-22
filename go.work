@@ -22,6 +22,8 @@ use (
 	./platform/housekeeping
 	./lib/stateclient
 	./lib/mcpclient
+	./lib/workclient
+	./runtimes/ollama
 	./platform/mcp-aops
 	./platform/mcp-pulse
 )

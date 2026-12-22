@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 	"io"
 	"os"
 	"strings"
@@ -32,7 +33,7 @@ type Agent struct {
 const defaultMaxTurns = 60
 
 // resolvePrompt renders the unit's prompt.
-func (a *Agent) resolvePrompt(u WorkUnit) (string, error) {
+func (a *Agent) resolvePrompt(u workclient.WorkUnit) (string, error) {
 	prompt := u.PromptText
 	if prompt == "" && u.PromptFile != "" {
 		p, err := safeJoin(a.Workspace, u.PromptFile)
@@ -56,21 +57,21 @@ func (a *Agent) resolvePrompt(u WorkUnit) (string, error) {
 
 // failed reports a run that never reached the model loop at all -- no
 // process ran, so ExitCode is omitted rather than carrying a made-up code.
-func failed(result string) RunResult {
-	return RunResult{Status: "failed", Result: result}
+func failed(result string) workclient.RunResult {
+	return workclient.RunResult{Status: "failed", Result: result}
 }
 
 // Run executes one unit end to end. It never panics on a bad unit and never
 // returns an empty result on failure. Every ending carries the calls the run
 // made before it, a failed one included.
-func (a *Agent) Run(ctx context.Context, u WorkUnit) RunResult {
+func (a *Agent) Run(ctx context.Context, u workclient.WorkUnit) workclient.RunResult {
 	calls := &callLog{}
 	res := a.run(ctx, u, calls)
 	res.Turns, res.ToolCalls = calls.report()
 	return res
 }
 
-func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
+func (a *Agent) run(ctx context.Context, u workclient.WorkUnit, calls *callLog) workclient.RunResult {
 	prompt, err := a.resolvePrompt(u)
 	if err != nil {
 		return failed(err.Error())
@@ -111,17 +112,17 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 
 	// Context: continue the handle or start a new transcript.
 	var t *Transcript
-	continuity := ContinuityNew
+	continuity := workclient.ContinuityNew
 	if id := u.ContextID(); id != "" {
 		t, err = a.Store.Load(id)
 		switch {
 		case err == nil:
-			continuity = ContinuityContinued
+			continuity = workclient.ContinuityContinued
 		case errors.Is(err, ErrContextMissing):
 			reason := fmt.Sprintf("the stored context for this conversation could not be reached — no transcript %s under %s "+
 				"(is /data/context backed by a durable volume? without one it dies with the pod)", id, a.Store.Dir)
 			a.Logf("[runtime] %s — failing rather than answering without it", reason)
-			return RunResult{Status: "failed", ExitCode: exitCode(1), Continuity: ContinuityUnavailable, ContinuityReason: reason,
+			return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), Continuity: workclient.ContinuityUnavailable, ContinuityReason: reason,
 				Result: "⚠️ **This conversation cannot be continued.**\n\n" +
 					"Its stored context is no longer available, so answering now would mean answering with no memory of " +
 					"what came before — including anything already done. Start a new conversation to continue.\n\n" +
@@ -133,7 +134,7 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 			// recovery happened when none did. Fail without touching the
 			// handle so the next attempt can still try it.
 			reason := "context store unavailable: " + err.Error()
-			return RunResult{Status: "failed", ExitCode: exitCode(1), RuntimeContextID: id, Continuity: ContinuityUnavailable, ContinuityReason: reason,
+			return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), RuntimeContextID: id, Continuity: workclient.ContinuityUnavailable, ContinuityReason: reason,
 				Result: reason}
 		}
 	} else {
@@ -176,7 +177,7 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 		fmt.Fprintln(a.Out)
 		if err != nil {
 			save()
-			return RunResult{Status: "failed", ExitCode: exitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
+			return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
 				Result: "inference failed: " + err.Error()}
 		}
 		calls.turn(resp.Usage)
@@ -185,7 +186,7 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 			result := strings.TrimSpace(resp.Content)
 			if result == "" && resp.Usage != nil && resp.Usage.StopReason == "length" {
 				save()
-				return RunResult{Status: "failed", ExitCode: exitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
+				return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
 					Result: lengthStopMessage(resp.Usage)}
 			}
 			if result == "" && !nudged {
@@ -200,13 +201,13 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 			}
 			save()
 			if result == "" {
-				return RunResult{Status: "failed", ExitCode: exitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
+				return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
 					Result: "the model returned an empty answer twice"}
 			}
 			// Extracted before returning: the brief is a contract field, never
 			// a displayed section, so it must not reach Result.
 			result, brief := extractBrief(result)
-			return RunResult{Status: "succeeded", ExitCode: exitCode(0), RuntimeContextID: t.ID, Continuity: continuity, Result: result, Brief: brief}
+			return workclient.RunResult{Status: "succeeded", ExitCode: workclient.ExitCode(0), RuntimeContextID: t.ID, Continuity: continuity, Result: result, Brief: brief}
 		}
 		for _, call := range resp.ToolCalls {
 			name := call.Function.Name
@@ -227,7 +228,7 @@ func (a *Agent) run(ctx context.Context, u WorkUnit, calls *callLog) RunResult {
 		}
 	}
 	save()
-	return RunResult{Status: "failed", ExitCode: exitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
+	return workclient.RunResult{Status: "failed", ExitCode: workclient.ExitCode(1), RuntimeContextID: t.ID, Continuity: continuity,
 		Result: fmt.Sprintf("turn limit reached: %d turns without a final answer", maxTurns)}
 }
 
@@ -266,7 +267,7 @@ func orDefault(s, d string) string {
 	}
 	return s
 }
-func threadOf(u WorkUnit) string {
+func threadOf(u workclient.WorkUnit) string {
 	if u.ThreadID == nil {
 		return "general"
 	}

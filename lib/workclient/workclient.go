@@ -5,7 +5,7 @@
 // internal/httpapi.workDone field for field. Nothing here imports the manager —
 // this module is self-contained by the repository's rule, and the wire format
 // is the contract, not the Go type.
-package main
+package workclient
 
 import (
 	"bytes"
@@ -60,9 +60,9 @@ func (u WorkUnit) ContextID() string {
 	return u.ResumeSessionID
 }
 
-// exitCode is the pointer RunResult.ExitCode wants -- a literal can't have
+// ExitCode is the pointer RunResult.ExitCode wants -- a literal can't have
 // its address taken inline.
-func exitCode(n int32) *int32 { return &n }
+func ExitCode(n int32) *int32 { return &n }
 
 // Continuity values the manager understands.
 const (
@@ -78,7 +78,7 @@ type RunResult struct {
 	// loop has made at least one turn, omitted entirely when nothing ran
 	// (a bad prompt, a missing model, an unreadable context: the manager
 	// must not read a code here as "ran and failed").
-	ExitCode         *int32 `json:"exitCode,omitempty"`
+	ExitCode         *int32 `json:"ExitCode,omitempty"`
 	RuntimeContextID string `json:"runtimeContextId,omitempty"`
 	Continuity       string `json:"continuity,omitempty"`
 	ContinuityReason string `json:"continuityReason,omitempty"`
@@ -180,4 +180,28 @@ func (c *Control) Report(ctx context.Context, runID string, r RunResult, sleep f
 // retry instead.
 func isDefinitiveRejection(status int) bool {
 	return status/100 == 4 && status != http.StatusRequestTimeout && status != http.StatusTooManyRequests
+}
+
+// The manager's report bounds. Over any of them it refuses the whole report,
+// so a runtime trims to them first.
+const (
+	MaxReportedTurns     = 200
+	MaxReportedToolCalls = 200
+	MaxReportedField     = 200
+)
+
+// TurnReport is one model call. A count the server did not send is omitted.
+type TurnReport struct {
+	Model      string `json:"model,omitempty"`
+	TokensIn   *int64 `json:"tokensIn,omitempty"`
+	TokensOut  *int64 `json:"tokensOut,omitempty"`
+	StopReason string `json:"stopReason,omitempty"`
+}
+
+// ToolCallReport is one tool call. Server is empty for a built-in tool.
+type ToolCallReport struct {
+	Tool        string `json:"tool"`
+	Server      string `json:"server,omitempty"`
+	DurationMs  *int64 `json:"durationMs,omitempty"`
+	ResultBytes *int64 `json:"resultBytes,omitempty"`
 }
