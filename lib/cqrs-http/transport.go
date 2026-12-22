@@ -99,24 +99,57 @@ func Sync[C, R any](p *command.Processor, decode func(*http.Request) (C, error),
 	}
 }
 
-// Async builds a handler that decodes a payload, runs Post, and answers 202
+// Async builds a handler that decodes one command, posts it, and answers 202
 // Accepted with a Location link to the execution's status. The encoder writes
-// the route's own 202 body; with none, the body is empty.
+// the route's own accepted body and status; with none, the body is an empty 202.
+// A command implementing IdempotencyKey() string keeps its deterministic dedup id.
 func Async[C any](p *command.Processor, decode func(*http.Request) (C, error), location func(command.Execution) string, encode func(http.ResponseWriter, command.Execution)) http.HandlerFunc {
+	return AsyncBatch[C](p,
+		func(r *http.Request) ([]C, error) {
+			c, err := decode(r)
+			if err != nil {
+				return nil, err
+			}
+			return []C{c}, nil
+		},
+		func(execs []command.Execution) string {
+			if len(execs) == 0 {
+				return ""
+			}
+			return location(execs[0])
+		},
+		func(w http.ResponseWriter, execs []command.Execution) {
+			if encode != nil && len(execs) > 0 {
+				encode(w, execs[0])
+			}
+		})
+}
+
+// AsyncBatch builds a handler that decodes an ordered batch of commands, posts
+// them under ONE invocation tag (members before parent, the cascade order), and
+// answers with the route's own accepted body. The encoder owns the status and
+// shape — a verb that answers 200 with {ok, invocationId, taskIds} writes exactly
+// that. With no encoder the answer is an empty 202. A failure partway returns the
+// executions accepted before it alongside the error, which writeError reports.
+func AsyncBatch[C any](p *command.Processor, decode func(*http.Request) ([]C, error), location func([]command.Execution) string, encode func(http.ResponseWriter, []command.Execution)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cmd, err := decode(r)
+		cmds, err := decode(r)
 		if err != nil {
 			writeDecodeError(w, err)
 			return
 		}
-		exec, err := command.PostWithContext[C](p, r.Context(), cmd)
+		execs, err := command.PostBatchWithContext[C](p, r.Context(), cmds)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		w.Header().Set("Location", location(exec))
+		if location != nil {
+			if loc := location(execs); loc != "" {
+				w.Header().Set("Location", loc)
+			}
+		}
 		if encode != nil {
-			encode(w, exec)
+			encode(w, execs)
 			return
 		}
 		w.WriteHeader(http.StatusAccepted)

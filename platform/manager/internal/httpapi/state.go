@@ -455,7 +455,7 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 // feed, fall back to "resync then from now" when it does not open, and relay
 // frames until the client disconnects.
 func (s *Server) streamSSE(w http.ResponseWriter, r *http.Request, open func(context.Context, state.Revision) (<-chan sseFrame, error)) {
-	httptransport.ServeSSE(w, r, streamKeepAlive, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+	httptransport.ServeSSE(w, r, streamKeepAlive, 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
 		frames, err := open(ctx, state.Revision(resume))
 		if err != nil {
 			return nil, err

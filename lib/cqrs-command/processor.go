@@ -190,6 +190,14 @@ func postBatch[C any](p *Processor, ctx context.Context, cmds []C, invocationID 
 		if key, ok := cqrs.IdempotencyKeyFrom(ctx); ok {
 			commandID = cqrs.CommandID(key)
 		}
+		// A command that names its own dedup key overrides both: the domain
+		// derives a stable id (a close of one conversation life, a delete of one
+		// node) so a retry inside the dedup window suppresses the repeat.
+		if ik, ok := any(cmd).(interface{ IdempotencyKey() string }); ok {
+			if key := ik.IdempotencyKey(); key != "" {
+				commandID = cqrs.CommandID(key)
+			}
+		}
 		key := cqrs.Key(commandID) // no ordering by default: a unique key per command
 		p.mu.RLock()
 		if extract, ok := p.routes[t]; ok {

@@ -22,7 +22,7 @@ func TestServeSSEPumpsFramesAndResyncsOnClose(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "/state/x/stream", nil)
 	w := httptest.NewRecorder()
-	httptransport.ServeSSE(w, r, time.Hour, open)
+	httptransport.ServeSSE(w, r, time.Hour, 0, open)
 
 	if ct := w.Header().Get("Content-Type"); ct != "text/event-stream" {
 		t.Fatalf("content-type: %q", ct)
@@ -47,7 +47,7 @@ func TestServeSSEResyncsOnAStaleCursor(t *testing.T) {
 	}
 	r := httptest.NewRequest("GET", "/state/x/stream?since=stale", nil)
 	w := httptest.NewRecorder()
-	httptransport.ServeSSE(w, r, time.Hour, open)
+	httptransport.ServeSSE(w, r, time.Hour, 0, open)
 	if !strings.Contains(w.Body.String(), "event: resync") {
 		t.Fatalf("a stale cursor must resync: %q", w.Body.String())
 	}
@@ -56,7 +56,7 @@ func TestServeSSEResyncsOnAStaleCursor(t *testing.T) {
 func TestServeSSERefusesAnUnknownParameter(t *testing.T) {
 	r := httptest.NewRequest("GET", "/state/x/stream?bogus=1", nil)
 	w := httptest.NewRecorder()
-	httptransport.ServeSSE(w, r, time.Hour, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+	httptransport.ServeSSE(w, r, time.Hour, 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
 		t.Fatal("open must not run for an unknown parameter")
 		return nil, nil
 	})

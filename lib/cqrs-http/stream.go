@@ -37,7 +37,7 @@ func Stream[Q, E any](p *query.Processor, decode func(r *http.Request, resume st
 			}()
 			return out, nil
 		}
-		ServeSSE(w, r, keepAlive, open)
+		ServeSSE(w, r, keepAlive, 0, open)
 	}
 }
 
@@ -83,11 +83,15 @@ const DefaultKeepAlive = 20 * time.Second
 // zero cursor and announced as a resync. It writes the text/event-stream
 // headers and flushes immediately, ticks a keep-alive, pumps frames, and on a
 // feed that closes while the connection is live sends a resync so a reader
-// relists rather than freezing on a stale cursor.
+// relists rather than freezing on a stale cursor. A feed may itself emit a
+// resync Frame mid-stream (a subscriber that fell behind); ServeSSE pumps it
+// like any other frame.
 //
-// onlySince guards the query string: a stream takes only "since". The
-// leader-proxy fallback is the component's, not this mechanic's.
-func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, open func(ctx context.Context, resume string) (<-chan Frame, error)) {
+// writeDeadline, when positive, bounds each frame's write so a client gone
+// without a FIN fails the write instead of blocking on TCP. onlySince guards
+// the query string: a stream takes only "since". The leader-proxy fallback is
+// the component's, not this mechanic's.
+func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline time.Duration, open func(ctx context.Context, resume string) (<-chan Frame, error)) {
 	if !onlySince(w, r) {
 		return
 	}
@@ -110,6 +114,10 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	// nginx buffers text/event-stream by default, turning a live stream into a
+	// batch delivered when the connection closes.
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(200)
 	flusher.Flush()
 	if resync {
@@ -119,6 +127,13 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 	if keepAlive <= 0 {
 		keepAlive = DefaultKeepAlive
 	}
+	rc := http.NewResponseController(w)
+	write := func(f func() error) bool {
+		if writeDeadline > 0 {
+			_ = rc.SetWriteDeadline(time.Now().Add(writeDeadline))
+		}
+		return f() == nil
+	}
 	tick := time.NewTicker(keepAlive)
 	defer tick.Stop()
 	for {
@@ -126,7 +141,9 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			WriteSSEKeepAlive(w)
+			if !write(func() error { return WriteSSEKeepAlive(w) }) {
+				return
+			}
 			flusher.Flush()
 		case f, ok := <-frames:
 			if !ok {
@@ -136,7 +153,9 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive time.Duration, o
 				}
 				return
 			}
-			WriteSSEFrame(w, f)
+			if !write(func() error { return WriteSSEFrame(w, f) }) {
+				return
+			}
 			flusher.Flush()
 		}
 	}
