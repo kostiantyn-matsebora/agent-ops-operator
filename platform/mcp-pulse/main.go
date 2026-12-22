@@ -33,15 +33,9 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-)
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+)
 
 // baseContext supplies the parent for main's signal-derived context — a test
 // swaps it to inject a context it can cancel directly, so it can call the
@@ -53,7 +47,7 @@ func main() {
 	if listen == "" {
 		listen = ":8080"
 	}
-	srv := newServer(mustEnv("PULSE_URL"))
+	srv := newServer(env.Must("PULSE_URL"))
 
 	ctx, stop := signal.NotifyContext(baseContext(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

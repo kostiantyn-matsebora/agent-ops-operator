@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpserver"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -52,10 +53,10 @@ func (fm *fakeManager) on(path string, status int, body any) {
 	fm.responses[path] = fakeResponse{status: status, body: body}
 }
 
-func rpcCall(t *testing.T, s *server, who caller, method string, params any) rpcResponse {
+func rpcCall(t *testing.T, s *server, who caller, method string, params any) mcpserver.Response {
 	t.Helper()
 	raw, _ := json.Marshal(params)
-	req := rpcRequest{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: method, Params: raw}
+	req := mcpserver.Request{JSONRPC: "2.0", ID: json.RawMessage(`1`), Method: method, Params: raw}
 	body, _ := json.Marshal(req)
 	httpReq := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(body)))
 	httpReq.Header.Set("Authorization", "Bearer "+who.Token)
@@ -70,7 +71,7 @@ func rpcCall(t *testing.T, s *server, who caller, method string, params any) rpc
 	if rec.Code != 200 {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var out rpcResponse
+	var out mcpserver.Response
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("invalid JSON-RPC response: %v (%s)", err, rec.Body.String())
 	}
@@ -87,8 +88,8 @@ func TestInitializeReportsProtocolVersionAndToolsCapability(t *testing.T) {
 		t.Fatalf("unexpected error: %+v", out.Error)
 	}
 	result, ok := out.Result.(map[string]any)
-	if !ok || result["protocolVersion"] != protocolVersion {
-		t.Fatalf("want protocolVersion %q in result, got %+v", protocolVersion, out.Result)
+	if !ok || result["protocolVersion"] != mcpserver.ProtocolVersion {
+		t.Fatalf("want protocolVersion %q in result, got %+v", mcpserver.ProtocolVersion, out.Result)
 	}
 }
 
@@ -192,7 +193,7 @@ func TestUnknownMethodReportsMethodNotFound(t *testing.T) {
 	s := newServer(ts.URL)
 
 	out := rpcCall(t, s, caller{}, "not/a/real/method", map[string]any{})
-	if out.Error == nil || out.Error.Code != codeMethodNotFound {
+	if out.Error == nil || out.Error.Code != mcpserver.CodeMethodNotFound {
 		t.Fatalf("want a methodNotFound error, got %+v", out)
 	}
 }
@@ -202,7 +203,7 @@ func TestNotificationsInitializedGetsNoBodyAnd202(t *testing.T) {
 	defer ts.Close()
 	s := newServer(ts.URL)
 
-	req := rpcRequest{JSONRPC: "2.0", Method: "notifications/initialized"}
+	req := mcpserver.Request{JSONRPC: "2.0", Method: "notifications/initialized"}
 	body, _ := json.Marshal(req)
 	httpReq := httptest.NewRequest("POST", "/mcp", strings.NewReader(string(body)))
 	rec := httptest.NewRecorder()
@@ -246,7 +247,7 @@ func TestToolsCallOfAnUnknownToolIsInvalidParams(t *testing.T) {
 	s := newServer(ts.URL)
 
 	out := rpcCall(t, s, caller{}, "tools/call", map[string]any{"name": "not-a-tool", "arguments": map[string]any{}})
-	if out.Error == nil || out.Error.Code != codeInvalidParams {
+	if out.Error == nil || out.Error.Code != mcpserver.CodeInvalidParams {
 		t.Fatalf("want invalidParams, got %+v", out)
 	}
 }
