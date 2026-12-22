@@ -24,6 +24,9 @@ use (
 	./lib/stateclient
 	./lib/mcpclient
 	./lib/workclient
+	./lib/env
+	./lib/sleep
+	./lib/log
 	./runtimes/ollama
 	./platform/mcp-aops
 	./platform/mcp-pulse
