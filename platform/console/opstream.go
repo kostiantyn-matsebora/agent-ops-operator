@@ -105,7 +105,7 @@ func applyOpFrame(f sseFrame, onVocabulary func(string), handle func(*Op) error)
 // out of the log) is a harmless duplicate and is not an error.
 func (m *Manager) AckOp(ctx context.Context, adapter, id string) error {
 	path := fmt.Sprintf("/channel/ops/%s/ack?adapter=%s", url.PathEscape(id), url.QueryEscape(adapter))
-	code, err := m.do(ctx, "POST", path, nil, nil)
+	code, err := m.Do(ctx, "POST", path, nil, nil)
 	if code == http.StatusNotFound {
 		return nil
 	}

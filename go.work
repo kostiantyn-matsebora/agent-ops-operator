@@ -18,4 +18,5 @@ use (
 	./signals/alertmanager
 	./signals/telegram
 	./channels/telegram
+	./platform/console
 )

@@ -1,52 +1,30 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
-	"syscall"
-	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
-// Manager is a client for the operator's channel adapter contract
-// (/channel/* on the manager's API port, bearer-token auth).
+// Manager is the console's client for the operator's channel adapter contract.
+// It embeds the shared library client (transport, vocabulary, channels, cursor
+// state, status) and adds the console's own read side: manager introspection
+// and the structured op rendering the browser transcript needs.
 //
 // The console reads CONFIGURATION from the Kubernetes API and CONVERSATION
 // TRAFFIC from this contract — the same split every other adapter has, just
-// with the read side visible. Nothing here writes CRs: thread bindings are
-// established by the manager when it completes an ensure-topic op, not by the
-// console touching Conversation status.
+// with the read side visible. Nothing here writes CRs.
 type Manager struct {
-	BaseURL string
-	Token   string
-	HTTP    *http.Client
-	// TokenFunc, when set, is read on EVERY request instead of Token — the
-	// command identity (channel-output-only design D-g) is a Channel
-	// credential this pod can discover only after it starts and after a
-	// reconciler's own projection lands, never a static env var fixed at
-	// process start the way ADAPTER_TOKEN/SIGNAL_ADAPTER_TOKEN are. A Token
-	// captured once at construction would never see it arrive.
-	TokenFunc func() string
+	*channelclient.Manager
 }
-
-// dialAttempts and dialRetryPause bound how long a call waits out a refused
-// connection, which is what a Service answers for the moment a rollout swaps
-// the pod behind it.
-const dialAttempts = 10
-
-var dialRetryPause = 500 * time.Millisecond
 
 // NewManager builds a contract client; the timeout leaves room for the 25s
 // ops long-poll.
 func NewManager(baseURL, token string) *Manager {
-	return &Manager{BaseURL: baseURL, Token: token, HTTP: &http.Client{Timeout: 40 * time.Second}}
+	return &Manager{Manager: channelclient.NewManager(baseURL, token)}
 }
 
 // Op mirrors the manager's outbound operation shape.
@@ -81,7 +59,7 @@ const ContractVersion = "3"
 // the 503 alike (ADA-6). A command-menu surface learns of a vocabulary change
 // from THIS, never a timer: the manager has no other way to dial an otherwise
 // idle adapter.
-const VocabularyRevisionHeader = "X-Agentops-Vocabulary-Revision"
+const VocabularyRevisionHeader = channelclient.VocabularyRevisionHeader
 
 // OpMessage is one SEMANTIC outbound message: the manager composes meaning, each
 // adapter composes presentation. The console renders in the browser, so it
@@ -232,81 +210,7 @@ func (m *OpMessage) Render() string {
 }
 
 // ChannelInfo is one channel served by this adapter, with its opaque config.
-// CredentialEnvPrefix (set when the Channel declares credentialsSecretRef)
-// locates the channel's projected credentials in this process's environment:
-// Secret key K is available as env <prefix>K.
-type ChannelInfo struct {
-	Name                string          `json:"name"`
-	Config              json.RawMessage `json:"config,omitempty"`
-	CredentialEnvPrefix string          `json:"credentialEnvPrefix,omitempty"`
-}
-
-func (m *Manager) do(ctx context.Context, method, path string, in, out any) (int, error) {
-	var payload []byte
-	if in != nil {
-		b, err := json.Marshal(in)
-		if err != nil {
-			return 0, err
-		}
-		payload = b
-	}
-	resp, err := m.send(ctx, method, path, payload)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return resp.StatusCode, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, bytes.TrimSpace(b))
-	}
-	if out != nil && resp.StatusCode != 204 {
-		return resp.StatusCode, json.NewDecoder(resp.Body).Decode(out)
-	}
-	return resp.StatusCode, nil
-}
-
-// send makes the request, waiting out a refused connection. A Service refuses
-// for a moment while a rollout swaps the pod behind it, and a refusal means
-// nothing reached any server, so repeating the request cannot act twice. Any
-// other failure may have come after the request was written and is returned at
-// once.
-func (m *Manager) send(ctx context.Context, method, path string, payload []byte) (*http.Response, error) {
-	var lastErr error
-	for attempt := 0; attempt < dialAttempts; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, lastErr
-			case <-time.After(dialRetryPause):
-			}
-		}
-		var body io.Reader
-		if payload != nil {
-			body = bytes.NewReader(payload)
-		}
-		req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
-		if err != nil {
-			return nil, err
-		}
-		tok := m.Token
-		if m.TokenFunc != nil {
-			tok = m.TokenFunc()
-		}
-		req.Header.Set("Authorization", "Bearer "+tok)
-		if payload != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := m.HTTP.Do(req)
-		if err == nil {
-			return resp, nil
-		}
-		if !errors.Is(err, syscall.ECONNREFUSED) {
-			return nil, err
-		}
-		lastErr = err
-	}
-	return nil, lastErr
-}
+type ChannelInfo = channelclient.ChannelInfo
 
 // Vocabulary fetches what may be typed on a chat surface.
 //
@@ -315,46 +219,16 @@ func (m *Manager) send(ctx context.Context, method, path string, payload []byte)
 // menu answer the same question, and this module cannot import the manager's
 // derivation of it: they are separate Go modules by design. Two independent
 // derivations of one fact is exactly the drift this endpoint removes.
-func (m *Manager) Vocabulary(ctx context.Context) (Vocabulary, error) {
-	var v Vocabulary
-	_, err := m.do(ctx, "GET", "/channel/vocabulary", nil, &v)
-	return v, err
-}
 
 // Vocabulary is the manager's list of what a person may type.
-type Vocabulary struct {
-	Revision string            `json:"revision"`
-	Entries  []VocabularyEntry `json:"entries"`
-}
+type Vocabulary = channelclient.Vocabulary
 
 // VocabularyEntry is one thing a person may type.
 //
 // Position is what the console can honour that a chat transport cannot: it has
 // TWO composers — one that starts a conversation and one attached to an
 // existing one — and they take disjoint sets.
-type VocabularyEntry struct {
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Position    string `json:"position"`
-	// Icon is how the entry is recognised in a list — an emoji, or nothing.
-	Icon    string `json:"icon,omitempty"`
-	Profile string `json:"profile,omitempty"`
-}
-
-// Channels lists the channels this adapter serves.
-func (m *Manager) Channels(ctx context.Context, adapter string) ([]ChannelInfo, error) {
-	var out []ChannelInfo
-	_, err := m.do(ctx, "GET", "/channel/channels?adapter="+url.QueryEscape(adapter), nil, &out)
-	return out, err
-}
-
-// ReportStatus sets the channel's Ready condition.
-func (m *Manager) ReportStatus(ctx context.Context, channel string, ready bool, reason, message string) error {
-	_, err := m.do(ctx, "POST", "/channel/channels/"+url.PathEscape(channel)+"/status",
-		map[string]any{"ready": ready, "reason": reason, "message": message}, nil)
-	return err
-}
+type VocabularyEntry = channelclient.VocabularyEntry
 
 // ---- manager introspection --------------------------------------------------
 //
@@ -423,7 +297,7 @@ type StorageOutage struct {
 // Status reads the manager's own runtime state.
 func (m *Manager) Status(ctx context.Context) (*ManagerStatus, error) {
 	var out ManagerStatus
-	if _, err := m.do(ctx, "GET", "/status", nil, &out); err != nil {
+	if _, err := m.Do(ctx, "GET", "/status", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -449,7 +323,7 @@ type ResolvedCapabilities struct {
 // Resolved reads a pipeline's authoritative capability resolution.
 func (m *Manager) Resolved(ctx context.Context, pipeline string) (*ResolvedCapabilities, error) {
 	var out ResolvedCapabilities
-	if _, err := m.do(ctx, "GET", "/pipelines/"+url.PathEscape(pipeline)+"/resolved", nil, &out); err != nil {
+	if _, err := m.Do(ctx, "GET", "/pipelines/"+url.PathEscape(pipeline)+"/resolved", nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

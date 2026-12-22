@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"syscall"
 	"time"
 )
 
@@ -20,7 +21,18 @@ type Manager struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	// TokenFunc, when set, is read on EVERY request instead of Token — for an
+	// identity the process discovers only after it starts (the console's
+	// command credential), never a static env var fixed at process start.
+	TokenFunc func() string
 }
+
+// dialAttempts and dialRetryPause bound how long a call waits out a refused
+// connection, which is what a Service answers for the moment a rollout swaps
+// the pod behind it.
+const dialAttempts = 10
+
+var dialRetryPause = 500 * time.Millisecond
 
 // NewManager builds a contract client; the timeout leaves room for the 25s
 // ops long-poll.
@@ -185,31 +197,24 @@ type ChannelInfo struct {
 	CredentialEnvPrefix string          `json:"credentialEnvPrefix,omitempty"`
 }
 
-func (m *Manager) do(ctx context.Context, method, path string, in, out any) (int, error) {
-	code, _, err := m.doH(ctx, method, path, in, out)
+// Do makes a contract call and decodes the reply, returning the status code.
+func (m *Manager) Do(ctx context.Context, method, path string, in, out any) (int, error) {
+	code, _, err := m.DoH(ctx, method, path, in, out)
 	return code, err
 }
 
-// doH is do, plus the response headers — the vocabulary revision rides one, so
+// DoH is Do, plus the response headers — the vocabulary revision rides one, so
 // a caller that tracks it needs to see them.
-func (m *Manager) doH(ctx context.Context, method, path string, in, out any) (int, http.Header, error) {
-	var body io.Reader
+func (m *Manager) DoH(ctx context.Context, method, path string, in, out any) (int, http.Header, error) {
+	var payload []byte
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return 0, nil, err
 		}
-		body = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
-	if err != nil {
-		return 0, nil, err
-	}
-	req.Header.Set("Authorization", "Bearer "+m.Token)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := m.HTTP.Do(req)
+	resp, err := m.Send(ctx, method, path, payload)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -222,6 +227,49 @@ func (m *Manager) doH(ctx context.Context, method, path string, in, out any) (in
 		return resp.StatusCode, resp.Header, json.NewDecoder(resp.Body).Decode(out)
 	}
 	return resp.StatusCode, resp.Header, nil
+}
+
+// Send makes the request, waiting out a refused connection. A Service refuses
+// for a moment while a rollout swaps the pod behind it, and a refusal means
+// nothing reached any server, so repeating the request cannot act twice. Any
+// other failure may have come after the request was written and is returned at
+// once.
+func (m *Manager) Send(ctx context.Context, method, path string, payload []byte) (*http.Response, error) {
+	var lastErr error
+	for attempt := 0; attempt < dialAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, lastErr
+			case <-time.After(dialRetryPause):
+			}
+		}
+		var body io.Reader
+		if payload != nil {
+			body = bytes.NewReader(payload)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
+		if err != nil {
+			return nil, err
+		}
+		tok := m.Token
+		if m.TokenFunc != nil {
+			tok = m.TokenFunc()
+		}
+		req.Header.Set("Authorization", "Bearer "+tok)
+		if payload != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := m.HTTP.Do(req)
+		if err == nil {
+			return resp, nil
+		}
+		if !errors.Is(err, syscall.ECONNREFUSED) {
+			return nil, err
+		}
+		lastErr = err
+	}
+	return nil, lastErr
 }
 
 // VocabularyRevisionHeader carries the manager's current vocabulary revision on
@@ -240,7 +288,7 @@ const VocabularyRevisionHeader = "X-Agentops-Vocabulary-Revision"
 // a manager that predates it.
 func (m *Manager) NextOp(ctx context.Context, channelType string, waitSeconds int) (*Op, string, error) {
 	var op Op
-	code, hdr, err := m.doH(ctx, "GET",
+	code, hdr, err := m.DoH(ctx, "GET",
 		fmt.Sprintf("/channel/ops?adapter=%s&contract=%s&wait=%d",
 			url.QueryEscape(channelType), ContractVersion, waitSeconds), nil, &op)
 	rev := hdr.Get(VocabularyRevisionHeader)
@@ -279,7 +327,7 @@ func (m *Manager) NextOp(ctx context.Context, channelType string, waitSeconds in
 // this adapter's job, not the manager's.
 func (m *Manager) Vocabulary(ctx context.Context) (Vocabulary, error) {
 	var v Vocabulary
-	_, err := m.do(ctx, "GET", "/channel/vocabulary", nil, &v)
+	_, err := m.Do(ctx, "GET", "/channel/vocabulary", nil, &v)
 	return v, err
 }
 
@@ -319,7 +367,7 @@ func (m *Manager) AckOp(ctx context.Context, channelType, opID string) (time.Dur
 	var reply struct {
 		TTLSeconds int `json:"deliveryTtlSeconds"`
 	}
-	code, err := m.do(ctx, "POST",
+	code, err := m.Do(ctx, "POST",
 		fmt.Sprintf("/channel/ops/%s/ack?adapter=%s", url.PathEscape(opID), url.QueryEscape(channelType)), nil, &reply)
 	if code == http.StatusNotFound || code == http.StatusConflict {
 		return 0, ErrOpNotOffered
@@ -340,7 +388,7 @@ func (m *Manager) CompleteOp(ctx context.Context, opID, threadID, opErr string) 
 	if opErr != "" {
 		body["error"] = opErr
 	}
-	_, err := m.do(ctx, "POST", "/channel/ops/"+url.PathEscape(opID)+"/done", body, nil)
+	_, err := m.Do(ctx, "POST", "/channel/ops/"+url.PathEscape(opID)+"/done", body, nil)
 	return err
 }
 
@@ -354,7 +402,7 @@ func (m *Manager) CompleteOp(ctx context.Context, opID, threadID, opErr string) 
 // Channels lists the channels of this adapter's type.
 func (m *Manager) Channels(ctx context.Context, channelType string) ([]ChannelInfo, error) {
 	var out []ChannelInfo
-	_, err := m.do(ctx, "GET", "/channel/channels?adapter="+url.QueryEscape(channelType), nil, &out)
+	_, err := m.Do(ctx, "GET", "/channel/channels?adapter="+url.QueryEscape(channelType), nil, &out)
 	return out, err
 }
 
@@ -364,20 +412,20 @@ func (m *Manager) GetState(ctx context.Context, channel, key string) (string, er
 	var out struct {
 		Value string `json:"value"`
 	}
-	_, err := m.do(ctx, "GET", "/channel/state/"+url.PathEscape(channel)+"/"+url.PathEscape(key), nil, &out)
+	_, err := m.Do(ctx, "GET", "/channel/state/"+url.PathEscape(channel)+"/"+url.PathEscape(key), nil, &out)
 	return out.Value, err
 }
 
 // PutState writes adapter cursor state.
 func (m *Manager) PutState(ctx context.Context, channel, key, value string) error {
-	_, err := m.do(ctx, "PUT", "/channel/state/"+url.PathEscape(channel)+"/"+url.PathEscape(key),
+	_, err := m.Do(ctx, "PUT", "/channel/state/"+url.PathEscape(channel)+"/"+url.PathEscape(key),
 		map[string]string{"value": value}, nil)
 	return err
 }
 
 // ReportStatus sets the channel's Ready condition.
 func (m *Manager) ReportStatus(ctx context.Context, channel string, ready bool, reason, message string) error {
-	_, err := m.do(ctx, "POST", "/channel/channels/"+url.PathEscape(channel)+"/status",
+	_, err := m.Do(ctx, "POST", "/channel/channels/"+url.PathEscape(channel)+"/status",
 		map[string]any{"ready": ready, "reason": reason, "message": message}, nil)
 	return err
 }

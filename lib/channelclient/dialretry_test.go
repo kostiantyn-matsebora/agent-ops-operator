@@ -1,4 +1,4 @@
-package main
+package channelclient
 
 import (
 	"context"
@@ -53,7 +53,7 @@ func TestAMessageRefusedAtTheDoorIsSentAgain(t *testing.T) {
 	tr := &refusingTransport{refuse: 3, err: refused()}
 	m, served := retryingManager(t, tr)
 
-	if _, err := m.do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "/close"}, nil); err != nil {
+	if _, err := m.Do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "/close"}, nil); err != nil {
 		t.Fatalf("do: %v", err)
 	}
 	if served.Load() != 1 {
@@ -65,7 +65,7 @@ func TestARefusedConnectionIsRetriedOnlyAFewTimes(t *testing.T) {
 	tr := &refusingTransport{refuse: 1000, err: refused()}
 	m, served := retryingManager(t, tr)
 
-	if _, err := m.do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
+	if _, err := m.Do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
 		t.Fatal("a manager that never answers was reported as reached")
 	}
 	if got := tr.dials.Load(); got != int32(dialAttempts) {
@@ -82,7 +82,7 @@ func TestAnErrorAfterTheRequestWasWrittenIsNotRetried(t *testing.T) {
 	tr := &refusingTransport{refuse: 1000, err: errors.New("EOF")}
 	m, _ := retryingManager(t, tr)
 
-	if _, err := m.do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
+	if _, err := m.Do(context.Background(), "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
 		t.Fatal("expected the error")
 	}
 	if got := tr.dials.Load(); got != 1 {
@@ -97,7 +97,7 @@ func TestRetryingARefusedConnectionStopsWhenTheCallerGivesUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
 
-	if _, err := m.do(ctx, "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
+	if _, err := m.Do(ctx, "POST", "/channel/inbound", map[string]string{"text": "x"}, nil); err == nil {
 		t.Fatal("expected an error")
 	}
 	if got := tr.dials.Load(); got >= int32(dialAttempts) {

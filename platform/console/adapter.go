@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"log"
 	"os"
 	"sort"
@@ -123,7 +124,7 @@ func NewAdapter(mgr *Manager, cache *Cache, transcripts *Transcripts, adapterNam
 		// Same BaseURL, a DIFFERENT credential, resolved fresh on every call
 		// (TokenFunc) rather than fixed at construction — commandToken is
 		// discovered later than this constructor runs.
-		a.cmdMgr = &Manager{BaseURL: mgr.BaseURL, HTTP: mgr.HTTP, TokenFunc: a.CommandToken}
+		a.cmdMgr = &Manager{Manager: &channelclient.Manager{BaseURL: mgr.BaseURL, HTTP: mgr.HTTP, TokenFunc: a.CommandToken}}
 	}
 	return a
 }

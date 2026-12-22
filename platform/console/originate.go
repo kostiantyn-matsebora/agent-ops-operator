@@ -110,7 +110,7 @@ func (o *Originator) Start(ctx context.Context, channel, sender, reader, task, i
 		return "", fmt.Errorf("no console Channel is served, so a reply would have nowhere to go")
 	}
 	var out signalResponse
-	_, err = o.mgr.do(ctx, "POST", "/signal/inbound", map[string]any{
+	_, err = o.mgr.Do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
 		"signals": []map[string]any{{
 			"initiationId": initiationID,
@@ -172,7 +172,7 @@ func (o *Originator) Reply(ctx context.Context, req ReplyRequest) error {
 	if req.CorrelationID == "" || req.ConversationID == "" {
 		return errors.New("this conversation predates correlation ids, so a reply cannot be routed to it")
 	}
-	_, err := o.mgr.do(ctx, "POST", "/signal/inbound", map[string]any{
+	_, err := o.mgr.Do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
 		"signals": []map[string]any{{
 			"initiationId":   req.CorrelationID,

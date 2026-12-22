@@ -16,7 +16,7 @@ func (a *API) handleIconProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "missing ref"})
 		return
 	}
-	resp, err := a.mgr.send(r.Context(), http.MethodGet, "/state/icons?ref="+url.QueryEscape(ref), nil)
+	resp, err := a.mgr.Send(r.Context(), http.MethodGet, "/state/icons?ref="+url.QueryEscape(ref), nil)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
