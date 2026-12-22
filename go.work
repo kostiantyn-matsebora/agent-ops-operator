@@ -30,4 +30,8 @@ use (
 	./runtimes/ollama
 	./platform/mcp-aops
 	./platform/mcp-pulse
+	./lib/emitcap
+	./lib/pending
+	./lib/selfexclude
+	./lib/mcpserver
 )
