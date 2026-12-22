@@ -102,10 +102,10 @@ func (s *Server) routes() []route {
 		{"POST", "/coordinate/invoke", "coordinatorToken", s.handleCoordinateInvoke},
 		{"POST", "/coordinate/close", "coordinatorToken", s.handleCoordinateClose},
 		{"POST", "/coordinate/escalate", "coordinatorToken", s.handleCoordinateEscalate},
-		{"POST", "/coordinate/read", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateRead)},
-		{"POST", "/coordinate/agents", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateAgents)},
-		{"POST", "/coordinate/tree", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateTree)},
-		{"POST", "/coordinate/open-roots", "coordinatorToken", coordinateQueryBinding(s, s.decodeCoordinateOpenRoots)},
+		{"POST", "/coordinate/read", "coordinatorToken", httptransport.Query(s.Queries, s.decodeCoordinateRead, httptransport.EncodeJSON[CoordinateReadResult])},
+		{"POST", "/coordinate/agents", "coordinatorToken", httptransport.Query(s.Queries, s.decodeCoordinateAgents, httptransport.EncodeJSON[CoordinateAgentsResult])},
+		{"POST", "/coordinate/tree", "coordinatorToken", httptransport.Query(s.Queries, s.decodeCoordinateTree, httptransport.EncodeJSON[*treeNode])},
+		{"POST", "/coordinate/open-roots", "coordinatorToken", httptransport.Query(s.Queries, s.decodeCoordinateOpenRoots, httptransport.EncodeJSON[CoordinateOpenRootsResult])},
 	}
 }
 

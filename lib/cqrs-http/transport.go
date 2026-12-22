@@ -3,6 +3,7 @@ package httptransport
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
@@ -15,6 +16,8 @@ func StatusFor(code cqrs.ErrorCode) int {
 	switch code {
 	case cqrs.CodeNotFound:
 		return http.StatusNotFound
+	case cqrs.CodeUnauthorized:
+		return http.StatusUnauthorized
 	case cqrs.CodeForbidden:
 		return http.StatusForbidden
 	case cqrs.CodeConflict:
@@ -49,6 +52,28 @@ func WriteJSON(w http.ResponseWriter, code int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// EncodeJSON is the generic query encoder: 200 with the response data as JSON.
+// A query whose wire shape IS its data needs no encoder of its own — Query
+// defaults to this. A result type with two wire shapes renders them in its own
+// MarshalJSON, still served by this one encoder.
+func EncodeJSON[D any](w http.ResponseWriter, resp cqrs.QueryResponse[D]) {
+	WriteJSON(w, http.StatusOK, resp.Data)
+}
+
+// DecodeJSON reads and unmarshals a JSON request body into In, the generic
+// half of every decode. The route's own decode supplies the auth and the
+// query construction; this owns the body mechanic. A read or parse failure is
+// returned for the caller to shape into its own refusal.
+func DecodeJSON[In any](r *http.Request) (In, error) {
+	var in In
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return in, err
+	}
+	err = json.Unmarshal(body, &in)
+	return in, err
 }
 
 // writeError maps a refusal to a status and writes the {"error": detail} body.
@@ -159,6 +184,9 @@ func AsyncBatch[C any](p *command.Processor, decode func(*http.Request) ([]C, er
 // Query builds a handler that decodes params, runs Execute, and encodes the
 // response. A refusal maps to its status.
 func Query[Q, D any](p *query.Processor, decode func(*http.Request) (Q, error), encode func(http.ResponseWriter, cqrs.QueryResponse[D])) http.HandlerFunc {
+	if encode == nil {
+		encode = EncodeJSON[D]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		q, err := decode(r)
 		if err != nil {

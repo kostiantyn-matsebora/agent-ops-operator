@@ -8,7 +8,7 @@ import (
 
 // TestErrorCodeRetryableDerivationTable pins design D-6's closed vocabulary:
 // retryability is derived from the code alone, never decided at a call site.
-// Every one of the seven codes is enumerated explicitly — a new code added to
+// Every one of the eight codes is enumerated explicitly — a new code added to
 // the vocabulary without a line here is caught by the "want len" check below,
 // not silently defaulted to whichever branch Retryable happens to fall
 // through to.
@@ -19,14 +19,15 @@ func TestErrorCodeRetryableDerivationTable(t *testing.T) {
 	}{
 		{cqrs.CodeNotFound, false},
 		{cqrs.CodePreconditionFailed, false},
+		{cqrs.CodeUnauthorized, false},
 		{cqrs.CodeForbidden, false},
 		{cqrs.CodeConflict, true},
 		{cqrs.CodeUnavailable, true},
 		{cqrs.CodeInvalidCommand, false},
 		{cqrs.CodeInternal, true},
 	}
-	if len(cases) != 7 {
-		t.Fatalf("the table must enumerate exactly the seven codes in the closed vocabulary, got %d", len(cases))
+	if len(cases) != 8 {
+		t.Fatalf("the table must enumerate exactly the eight codes in the closed vocabulary, got %d", len(cases))
 	}
 	for _, c := range cases {
 		t.Run(string(c.code), func(t *testing.T) {
@@ -52,7 +53,7 @@ func TestErrorCodeRetryableIsFalseForAnUnrecognizedCode(t *testing.T) {
 // producer's raw string must never normalize a code it already knows.
 func TestParseErrorCodeRecognizesEveryKnownCode(t *testing.T) {
 	known := []cqrs.ErrorCode{
-		cqrs.CodeNotFound, cqrs.CodePreconditionFailed, cqrs.CodeForbidden,
+		cqrs.CodeNotFound, cqrs.CodePreconditionFailed, cqrs.CodeUnauthorized, cqrs.CodeForbidden,
 		cqrs.CodeConflict, cqrs.CodeUnavailable, cqrs.CodeInvalidCommand, cqrs.CodeInternal,
 	}
 	for _, code := range known {

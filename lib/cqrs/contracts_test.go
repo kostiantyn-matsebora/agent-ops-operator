@@ -32,7 +32,7 @@ func TestRefusalCarriesErrorAndNoData(t *testing.T) {
 
 func TestErrorCodeOutsideTheClosedSetIsRefused(t *testing.T) {
 	for _, code := range []ErrorCode{
-		CodeNotFound, CodePreconditionFailed, CodeForbidden, CodeConflict,
+		CodeNotFound, CodePreconditionFailed, CodeUnauthorized, CodeForbidden, CodeConflict,
 		CodeUnavailable, CodeInvalidCommand, CodeInternal,
 	} {
 		if err := (&Error{Code: code, Detail: "x"}).Validate(); err != nil {

@@ -150,6 +150,7 @@ func TestTrackingOfAConsumedTaskIs404(t *testing.T) {
 func TestStatusForTheClosedCodeSet(t *testing.T) {
 	cases := map[cqrs.ErrorCode]int{
 		cqrs.CodeNotFound:           404,
+		cqrs.CodeUnauthorized:       401,
 		cqrs.CodeForbidden:          403,
 		cqrs.CodeConflict:           409,
 		cqrs.CodeUnavailable:        503,

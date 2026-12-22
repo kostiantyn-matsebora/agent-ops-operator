@@ -8,6 +8,7 @@ type ErrorCode string
 const (
 	CodeNotFound           ErrorCode = "not_found"
 	CodePreconditionFailed ErrorCode = "precondition_failed"
+	CodeUnauthorized       ErrorCode = "unauthorized"
 	CodeForbidden          ErrorCode = "forbidden"
 	CodeConflict           ErrorCode = "conflict"
 	CodeUnavailable        ErrorCode = "unavailable"
@@ -17,7 +18,7 @@ const (
 
 // knownCodes is the closed set ErrorCode may hold after normalize.
 var knownCodes = map[ErrorCode]bool{
-	CodeNotFound: true, CodePreconditionFailed: true, CodeForbidden: true,
+	CodeNotFound: true, CodePreconditionFailed: true, CodeUnauthorized: true, CodeForbidden: true,
 	CodeConflict: true, CodeUnavailable: true, CodeInvalidCommand: true, CodeInternal: true,
 }
 
@@ -50,7 +51,7 @@ func normalizeCode(c ErrorCode) ErrorCode {
 	return CodeInternal
 }
 
-// KnownCode reports whether c is one of the closed set of seven. The
+// KnownCode reports whether c is one of the closed set. The
 // contract Error uses it to REFUSE a code outside the set (unlike Fail's
 // defensive normalization, a contract error is never silently rewritten).
 func KnownCode(c ErrorCode) bool {

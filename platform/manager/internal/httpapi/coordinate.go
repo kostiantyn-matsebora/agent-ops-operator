@@ -141,27 +141,10 @@ func writeCoordinateError(w http.ResponseWriter, status int, err error) {
 }
 
 // statusFor maps a coordination refusal to the HTTP status a caller can act
-// on: scope and validation refusals are 4xx, anything else this handler did
-// not anticipate is a 500.
+// on, derived from the one classification the query handlers also use
+// (coordinateErrorCode), so the two surfaces cannot drift apart.
 func statusFor(err error) int {
-	switch {
-	case errors.Is(err, errWrongToken):
-		return 401
-	case errors.Is(err, chat.ErrMaxParallelMembers):
-		return 409
-	case errors.Is(err, chat.ErrNotCoordinatorRoot),
-		errors.Is(err, chat.ErrUnknownAgent),
-		errors.Is(err, chat.ErrCoordinatorCycle),
-		errors.Is(err, chat.ErrMaxAgents),
-		errors.Is(err, chat.ErrOutOfScope),
-		errors.Is(err, chat.ErrOutOfSubtree),
-		errors.Is(err, chat.ErrCannotCloseHumanRoot),
-		errors.Is(err, chat.ErrNoCoordinatorScope),
-		errors.Is(err, chat.ErrCallerClosed):
-		return 403
-	default:
-		return 500
-	}
+	return httptransport.StatusFor(coordinateErrorCode(err))
 }
 
 type invokeReq struct {
