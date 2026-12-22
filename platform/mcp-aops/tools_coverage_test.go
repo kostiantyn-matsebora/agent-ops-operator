@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 	"testing"
 )
 
@@ -131,15 +132,15 @@ func TestToolsRefuseMissingRequiredArguments(t *testing.T) {
 }
 
 func TestManagerErrorAndTransportFailureText(t *testing.T) {
-	me := &managerError{Status: 500, Body: "boom"}
+	me := &mcpclient.Error{Status: 500, Body: "boom"}
 	if me.Error() == "" {
 		t.Fatal("managerError must render")
 	}
 	if text, isErr := errText(me); text != "boom" || !isErr {
 		t.Fatalf("got %q %v", text, isErr)
 	}
-	c := newManagerClient("http://127.0.0.1:1")
-	if err := c.post(context.Background(),"/x", "", map[string]any{}, nil); err == nil {
+	c := mcpclient.New("http://127.0.0.1:1", "manager")
+	if err := c.Post(context.Background(), "/x", "", map[string]any{}, nil); err == nil {
 		t.Fatal("want a transport error")
 	}
 	if text, isErr := jsonText(make(chan int)); !isErr || text == "" {

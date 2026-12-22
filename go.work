@@ -21,4 +21,7 @@ use (
 	./platform/console
 	./platform/housekeeping
 	./lib/stateclient
+	./lib/mcpclient
+	./platform/mcp-aops
+	./platform/mcp-pulse
 )

@@ -1,4 +1,4 @@
-package main
+package mcpclient
 
 import (
 	"context"
@@ -14,12 +14,12 @@ func TestGetReturnsAPulseErrorOnANon2xxStatus(t *testing.T) {
 		w.Write([]byte(`{"error":"out of scope"}`))
 	}))
 	defer ts.Close()
-	c := newPulseClient(ts.URL)
+	c := New(ts.URL, "pulse")
 
-	err := c.get(context.Background(), "/api/alerts", nil, "tok", nil)
-	pe, ok := err.(*pulseError)
+	err := c.Get(context.Background(), "/api/alerts", nil, "tok", nil)
+	pe, ok := err.(*Error)
 	if !ok {
-		t.Fatalf("want a *pulseError, got %T: %v", err, err)
+		t.Fatalf("want a *Error, got %T: %v", err, err)
 	}
 	if pe.Status != 403 {
 		t.Fatalf("want status 403, got %d", pe.Status)
@@ -37,11 +37,11 @@ func TestGetDecodesA2xxBodyIntoOut(t *testing.T) {
 		w.Write([]byte(`{"ok":true}`))
 	}))
 	defer ts.Close()
-	c := newPulseClient(ts.URL)
+	c := New(ts.URL, "pulse")
 
 	var out map[string]bool
 	q := url.Values{"resource": {"pve-1"}}
-	if err := c.get(context.Background(), "/api/metrics", q, "tok", &out); err != nil {
+	if err := c.Get(context.Background(), "/api/metrics", q, "tok", &out); err != nil {
 		t.Fatal(err)
 	}
 	if !out["ok"] {
@@ -57,10 +57,10 @@ func TestPostSendsAJSONBodyAndDecodesA2xxResponse(t *testing.T) {
 		w.Write([]byte(`{"ok":true}`))
 	}))
 	defer ts.Close()
-	c := newPulseClient(ts.URL)
+	c := New(ts.URL, "pulse")
 
 	var out map[string]bool
-	if err := c.post(context.Background(), "/api/operator-state/criticality-tag", "tok", map[string]any{"resource": "pve-1"}, &out); err != nil {
+	if err := c.Post(context.Background(), "/api/operator-state/criticality-tag", "tok", map[string]any{"resource": "pve-1"}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !out["ok"] {
@@ -76,9 +76,9 @@ func TestNoTokenSetsNoAuthorizationHeader(t *testing.T) {
 		w.Write([]byte(`{}`))
 	}))
 	defer ts.Close()
-	c := newPulseClient(ts.URL)
+	c := New(ts.URL, "pulse")
 
-	if err := c.get(context.Background(), "/api/resources", nil, "", nil); err != nil {
+	if err := c.Get(context.Background(), "/api/resources", nil, "", nil); err != nil {
 		t.Fatal(err)
 	}
 }

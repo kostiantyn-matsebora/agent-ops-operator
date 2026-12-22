@@ -57,7 +57,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(baseContext(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	log.Printf("mcp-pulse starting (listen=%s, pulse=%s)", listen, srv.client.baseURL)
+	log.Printf("mcp-pulse starting (listen=%s, pulse=%s)", listen, srv.client.BaseURL)
 
 	httpSrv := &http.Server{Addr: listen, Handler: srv.handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {

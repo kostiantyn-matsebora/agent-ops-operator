@@ -9,6 +9,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 	"io"
 	"net/http"
 	"strings"
@@ -56,11 +57,11 @@ func callerFromRequest(r *http.Request) caller {
 }
 
 type server struct {
-	client *pulseClient
+	client *mcpclient.Client
 }
 
 func newServer(pulseURL string) *server {
-	return &server{client: newPulseClient(pulseURL)}
+	return &server{client: mcpclient.New(pulseURL, "pulse")}
 }
 
 func (s *server) handler() http.Handler {

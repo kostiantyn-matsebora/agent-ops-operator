@@ -1,4 +1,4 @@
-package main
+package mcpclient
 
 import (
 	"context"
@@ -13,12 +13,12 @@ func TestPostReturnsAManagerErrorOnANon2xxStatus(t *testing.T) {
 		w.Write([]byte(`{"error":"out of scope"}`))
 	}))
 	defer ts.Close()
-	c := newManagerClient(ts.URL)
+	c := New(ts.URL, "manager")
 
-	err := c.post(context.Background(), "/coordinate/invoke", "tok", map[string]any{}, nil)
-	me, ok := err.(*managerError)
+	err := c.Post(context.Background(), "/coordinate/invoke", "tok", map[string]any{}, nil)
+	me, ok := err.(*Error)
 	if !ok {
-		t.Fatalf("want a *managerError, got %T: %v", err, err)
+		t.Fatalf("want a *Error, got %T: %v", err, err)
 	}
 	if me.Status != 403 {
 		t.Fatalf("want status 403, got %d", me.Status)
@@ -30,10 +30,10 @@ func TestPostDecodesA2xxBodyIntoOut(t *testing.T) {
 		w.Write([]byte(`{"member":"m-1","status":"created"}`))
 	}))
 	defer ts.Close()
-	c := newManagerClient(ts.URL)
+	c := New(ts.URL, "manager")
 
 	var out map[string]string
-	if err := c.post(context.Background(), "/coordinate/invoke", "tok", map[string]any{}, &out); err != nil {
+	if err := c.Post(context.Background(), "/coordinate/invoke", "tok", map[string]any{}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if out["member"] != "m-1" || out["status"] != "created" {

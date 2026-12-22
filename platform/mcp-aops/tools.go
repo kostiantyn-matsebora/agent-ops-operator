@@ -7,13 +7,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 )
 
 // toolImpl runs one tool call and reports its result as MCP "content" text,
 // plus whether it is an error (isError) — an MCP tool failure is reported to
 // the MODEL as ordinary content, never as a JSON-RPC protocol error, so the
 // agent can read why and decide what to do next.
-type toolImpl func(ctx context.Context, c *managerClient, who caller, args json.RawMessage) (text string, isError bool)
+type toolImpl func(ctx context.Context, c *mcpclient.Client, who caller, args json.RawMessage) (text string, isError bool)
 
 var toolImpls = map[string]toolImpl{
 	"list_agents":        toolListAgents,
@@ -39,7 +40,7 @@ func jsonText(v any) (string, bool) {
 }
 
 func errText(err error) (string, bool) {
-	if me, ok := err.(*managerError); ok {
+	if me, ok := err.(*mcpclient.Error); ok {
 		return me.Body, true
 	}
 	return err.Error(), true
@@ -49,22 +50,22 @@ func needsIdentity() (string, bool) {
 	return "this call presents no coordinated-conversation identity (missing X-Aops-Conversation)", true
 }
 
-func toolListAgents(ctx context.Context, c *managerClient, who caller, _ json.RawMessage) (string, bool) {
+func toolListAgents(ctx context.Context, c *mcpclient.Client, who caller, _ json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/agents", who.Token,
+	if err := c.Post(ctx, "/coordinate/agents", who.Token,
 		map[string]any{"conversation": who.Conversation}, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
 }
 
-func toolListConversations(ctx context.Context, c *managerClient, who caller, _ json.RawMessage) (string, bool) {
+func toolListConversations(ctx context.Context, c *mcpclient.Client, who caller, _ json.RawMessage) (string, bool) {
 	if who.Channel != "" {
 		var out map[string]any
-		if err := c.post(ctx, "/coordinate/read", who.Token, map[string]any{"channel": who.Channel}, &out); err != nil {
+		if err := c.Post(ctx, "/coordinate/read", who.Token, map[string]any{"channel": who.Channel}, &out); err != nil {
 			return errText(err)
 		}
 		return jsonText(out)
@@ -73,7 +74,7 @@ func toolListConversations(ctx context.Context, c *managerClient, who caller, _ 
 		return needsIdentity()
 	}
 	var tree map[string]any
-	if err := c.post(ctx, "/coordinate/tree", who.Token, map[string]any{"conversation": who.Conversation}, &tree); err != nil {
+	if err := c.Post(ctx, "/coordinate/tree", who.Token, map[string]any{"conversation": who.Conversation}, &tree); err != nil {
 		return errText(err)
 	}
 	return jsonText(map[string]any{"conversations": flattenTree(tree)})
@@ -106,12 +107,12 @@ type nameArg struct {
 	Name string `json:"name,omitempty"`
 }
 
-func toolGetConversation(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetConversation(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args nameArg
 	_ = json.Unmarshal(raw, &args)
 	if who.Channel != "" {
 		var out map[string]any
-		if err := c.post(ctx, "/coordinate/read", who.Token, map[string]any{"channel": who.Channel}, &out); err != nil {
+		if err := c.Post(ctx, "/coordinate/read", who.Token, map[string]any{"channel": who.Channel}, &out); err != nil {
 			return errText(err)
 		}
 		convs, _ := out["conversations"].([]any)
@@ -130,13 +131,13 @@ func toolGetConversation(ctx context.Context, c *managerClient, who caller, raw 
 		body["target"] = args.Name
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/read", who.Token, body, &out); err != nil {
+	if err := c.Post(ctx, "/coordinate/read", who.Token, body, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
 }
 
-func toolGetTree(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetTree(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
@@ -147,7 +148,7 @@ func toolGetTree(ctx context.Context, c *managerClient, who caller, raw json.Raw
 		body["target"] = args.Name
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/tree", who.Token, body, &out); err != nil {
+	if err := c.Post(ctx, "/coordinate/tree", who.Token, body, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -158,7 +159,7 @@ type invokeArgs struct {
 	Task  string `json:"task"`
 }
 
-func toolInvoke(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolInvoke(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
@@ -167,7 +168,7 @@ func toolInvoke(ctx context.Context, c *managerClient, who caller, raw json.RawM
 		return `need {"agent":...,"task":...}`, true
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/invoke", who.Token,
+	if err := c.Post(ctx, "/coordinate/invoke", who.Token,
 		map[string]any{"conversation": who.Conversation, "agent": args.Agent, "task": args.Task}, &out); err != nil {
 		return errText(err)
 	}
@@ -179,7 +180,7 @@ type closeArgs struct {
 	Reason       string `json:"reason"`
 }
 
-func toolClose(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolClose(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
@@ -188,7 +189,7 @@ func toolClose(ctx context.Context, c *managerClient, who caller, raw json.RawMe
 		return `need {"reason":...} (and optionally "conversation" for a direct member)`, true
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/close", who.Token,
+	if err := c.Post(ctx, "/coordinate/close", who.Token,
 		map[string]any{"conversation": who.Conversation, "target": args.Conversation, "reason": args.Reason}, &out); err != nil {
 		return errText(err)
 	}
@@ -199,7 +200,7 @@ type escalateArgs struct {
 	Message string `json:"message"`
 }
 
-func toolEscalate(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolEscalate(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
@@ -208,14 +209,14 @@ func toolEscalate(ctx context.Context, c *managerClient, who caller, raw json.Ra
 		return `need {"message":...}`, true
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/escalate", who.Token,
+	if err := c.Post(ctx, "/coordinate/escalate", who.Token,
 		map[string]any{"conversation": who.Conversation, "message": args.Message}, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
 }
 
-func toolRead(ctx context.Context, c *managerClient, who caller, raw json.RawMessage) (string, bool) {
+func toolRead(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
@@ -226,7 +227,7 @@ func toolRead(ctx context.Context, c *managerClient, who caller, raw json.RawMes
 		body["target"] = args.Name
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/read", who.Token, body, &out); err != nil {
+	if err := c.Post(ctx, "/coordinate/read", who.Token, body, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -237,12 +238,12 @@ func toolRead(ctx context.Context, c *managerClient, who caller, raw json.RawMes
 // coordinator:<name>:<conversation> token verbatim — no new token
 // derivation, no new context string. The manager decides whether this
 // caller acts for a Coordinator at all; this tool makes no such judgement.
-func toolListOpenRoots(ctx context.Context, c *managerClient, who caller, _ json.RawMessage) (string, bool) {
+func toolListOpenRoots(ctx context.Context, c *mcpclient.Client, who caller, _ json.RawMessage) (string, bool) {
 	if who.Conversation == "" {
 		return needsIdentity()
 	}
 	var out map[string]any
-	if err := c.post(ctx, "/coordinate/open-roots", who.Token,
+	if err := c.Post(ctx, "/coordinate/open-roots", who.Token,
 		map[string]any{"conversation": who.Conversation}, &out); err != nil {
 		return errText(err)
 	}
