@@ -404,8 +404,11 @@ func (s *Server) descendsFrom(ctx context.Context, target *state.ConversationRec
 	return false, errors.New("causedBy chain did not terminate")
 }
 
-type agentsReq struct {
+// coordinateReq is the conversation-naming body every coordinate read shares;
+// Target is read only by the tree, ignored by the rest.
+type coordinateReq struct {
 	Conversation string `json:"conversation"`
+	Target       string `json:"target,omitempty"`
 }
 
 // agentEntryView is `list_agents`' whole answer (aops-mcp-server: "name and
@@ -445,19 +448,10 @@ func buildTree(root *state.ConversationRecord, descendants []state.ConversationR
 	return build(root)
 }
 
-type treeReq struct {
-	Conversation string `json:"conversation"`
-	Target       string `json:"target,omitempty"`
-}
-
 // handleCoordinateTree serves `get_tree`: the caller's own subtree, at any
 // depth, rooted at `target` (default: the caller itself). `target` must be
 // the caller or one of its own descendants — never an ancestor or a sibling
 // branch, the same bound handleCoordinateRead enforces for a single read.
-
-type openRootsReq struct {
-	Conversation string `json:"conversation"`
-}
 
 // openRootView is `list_open_roots`' whole answer per root: the same bounded
 // projection shape every other coordination read gives, plus Members — see

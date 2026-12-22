@@ -286,38 +286,40 @@ func (s *Server) decodeCoordinateRead(r *http.Request) (CoordinateReadQuery, err
 	return CoordinateReadQuery{Caller: caller, Target: in.Target}, nil
 }
 
+// decodeCoordinateQuery is the one decode every conversation-reach coordinate
+// read shares: parse the conversation-naming body, authenticate the caller
+// through resolve, build the query from the resolved caller. Each route
+// supplies only its resolver, its refusal message and its query construction.
+func decodeCoordinateQuery[Q any](s *Server, r *http.Request, resolve callerResolver, need error, build func(*state.ConversationRecord, coordinateReq) Q) (Q, error) {
+	var zero Q
+	in, err := httptransport.DecodeJSON[coordinateReq](r)
+	if err != nil {
+		return zero, need
+	}
+	caller, err := s.conversationCaller(r, in.Conversation, resolve)
+	if err != nil {
+		return zero, err
+	}
+	return build(caller, in), nil
+}
+
 func (s *Server) decodeCoordinateAgents(r *http.Request) (CoordinateAgentsQuery, error) {
-	in, err := httptransport.DecodeJSON[agentsReq](r)
-	if err != nil {
-		return CoordinateAgentsQuery{}, errNeedConversation
-	}
-	caller, err := s.conversationCaller(r, in.Conversation, s.callerConversation)
-	if err != nil {
-		return CoordinateAgentsQuery{}, err
-	}
-	return CoordinateAgentsQuery{Caller: caller}, nil
+	return decodeCoordinateQuery(s, r, s.callerConversation, errNeedConversation,
+		func(c *state.ConversationRecord, _ coordinateReq) CoordinateAgentsQuery {
+			return CoordinateAgentsQuery{Caller: c}
+		})
 }
 
 func (s *Server) decodeCoordinateTree(r *http.Request) (CoordinateTreeQuery, error) {
-	in, err := httptransport.DecodeJSON[treeReq](r)
-	if err != nil {
-		return CoordinateTreeQuery{}, errNeedConversationTarget
-	}
-	caller, err := s.conversationCaller(r, in.Conversation, s.callerConversation)
-	if err != nil {
-		return CoordinateTreeQuery{}, err
-	}
-	return CoordinateTreeQuery{Caller: caller, Target: in.Target}, nil
+	return decodeCoordinateQuery(s, r, s.callerConversation, errNeedConversationTarget,
+		func(c *state.ConversationRecord, in coordinateReq) CoordinateTreeQuery {
+			return CoordinateTreeQuery{Caller: c, Target: in.Target}
+		})
 }
 
 func (s *Server) decodeCoordinateOpenRoots(r *http.Request) (CoordinateOpenRootsQuery, error) {
-	in, err := httptransport.DecodeJSON[openRootsReq](r)
-	if err != nil {
-		return CoordinateOpenRootsQuery{}, errNeedConversation
-	}
-	caller, err := s.conversationCaller(r, in.Conversation, s.callerActingForCoordinator)
-	if err != nil {
-		return CoordinateOpenRootsQuery{}, err
-	}
-	return CoordinateOpenRootsQuery{Caller: caller}, nil
+	return decodeCoordinateQuery(s, r, s.callerActingForCoordinator, errNeedConversation,
+		func(c *state.ConversationRecord, _ coordinateReq) CoordinateOpenRootsQuery {
+			return CoordinateOpenRootsQuery{Caller: c}
+		})
 }
