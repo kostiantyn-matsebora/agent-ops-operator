@@ -31,6 +31,8 @@ type CoordinateReadQuery struct {
 // CoordinateAgentsQuery lists the caller Coordinator's own agent entries.
 type CoordinateAgentsQuery struct{ Caller *state.ConversationRecord }
 
+func (q *CoordinateAgentsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) { q.Caller = c }
+
 // CoordinateTreeQuery reads the caller's subtree rooted at Target (default:
 // the caller itself).
 type CoordinateTreeQuery struct {
@@ -38,9 +40,16 @@ type CoordinateTreeQuery struct {
 	Target string
 }
 
+func (q *CoordinateTreeQuery) fromCaller(c *state.ConversationRecord, in coordinateReq) {
+	q.Caller = c
+	q.Target = in.Target
+}
+
 // CoordinateOpenRootsQuery lists the open roots of the Coordinator the caller
 // acts for.
 type CoordinateOpenRootsQuery struct{ Caller *state.ConversationRecord }
+
+func (q *CoordinateOpenRootsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) { q.Caller = c }
 
 // CoordinateReadResult is the read answer in its two wire shapes: a channel
 // reach lists projections under "conversations", a conversation reach is one
@@ -286,40 +295,32 @@ func (s *Server) decodeCoordinateRead(r *http.Request) (CoordinateReadQuery, err
 	return CoordinateReadQuery{Caller: caller, Target: in.Target}, nil
 }
 
-// decodeCoordinateQuery is the one decode every conversation-reach coordinate
-// read shares: parse the conversation-naming body, authenticate the caller
-// through resolve, build the query from the resolved caller. Each route
-// supplies only its resolver, its refusal message and its query construction.
-func decodeCoordinateQuery[Q any](s *Server, r *http.Request, resolve callerResolver, need error, build func(*state.ConversationRecord, coordinateReq) Q) (Q, error) {
-	var zero Q
-	in, err := httptransport.DecodeJSON[coordinateReq](r)
-	if err != nil {
-		return zero, need
+// coordinateQuery is a query built from an authenticated caller and the
+// parsed body. Each query type implements fromCaller; the generic decode
+// constructs the zero value and calls it.
+type coordinateQuery interface {
+	fromCaller(*state.ConversationRecord, coordinateReq)
+}
+
+// coordinateDecoder is the one decode every conversation-reach coordinate
+// read shares: parse the body, authenticate the caller, let the query type
+// populate itself. A route supplies only its query type, resolver and refusal
+// message — no per-route decode function.
+func coordinateDecoder[Q any, PQ interface {
+	*Q
+	coordinateQuery
+}](s *Server, resolve callerResolver, need error) func(*http.Request) (Q, error) {
+	return func(r *http.Request) (Q, error) {
+		var q Q
+		in, err := httptransport.DecodeJSON[coordinateReq](r)
+		if err != nil {
+			return q, need
+		}
+		caller, err := s.conversationCaller(r, in.Conversation, resolve)
+		if err != nil {
+			return q, err
+		}
+		PQ(&q).fromCaller(caller, in)
+		return q, nil
 	}
-	caller, err := s.conversationCaller(r, in.Conversation, resolve)
-	if err != nil {
-		return zero, err
-	}
-	return build(caller, in), nil
-}
-
-func (s *Server) decodeCoordinateAgents(r *http.Request) (CoordinateAgentsQuery, error) {
-	return decodeCoordinateQuery(s, r, s.callerConversation, errNeedConversation,
-		func(c *state.ConversationRecord, _ coordinateReq) CoordinateAgentsQuery {
-			return CoordinateAgentsQuery{Caller: c}
-		})
-}
-
-func (s *Server) decodeCoordinateTree(r *http.Request) (CoordinateTreeQuery, error) {
-	return decodeCoordinateQuery(s, r, s.callerConversation, errNeedConversationTarget,
-		func(c *state.ConversationRecord, in coordinateReq) CoordinateTreeQuery {
-			return CoordinateTreeQuery{Caller: c, Target: in.Target}
-		})
-}
-
-func (s *Server) decodeCoordinateOpenRoots(r *http.Request) (CoordinateOpenRootsQuery, error) {
-	return decodeCoordinateQuery(s, r, s.callerActingForCoordinator, errNeedConversation,
-		func(c *state.ConversationRecord, _ coordinateReq) CoordinateOpenRootsQuery {
-			return CoordinateOpenRootsQuery{Caller: c}
-		})
 }
