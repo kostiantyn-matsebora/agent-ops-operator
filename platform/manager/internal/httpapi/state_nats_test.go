@@ -184,7 +184,7 @@ func TestAStreamOpenedFromTheListedRevisionIsNotToldToResync(t *testing.T) {
 	for rev == "" && time.Now().Before(eventually) {
 		rec := httptest.NewRecorder()
 		s.ensureCommands()
-		httptransport.Query(s.Queries, s.decodeConversationsList, s.encodeConversationsList)(rec, httptest.NewRequest("GET", "/state/conversations", nil))
+		httptransport.Query(s.Queries, decodeNoParams[ConversationsListQuery], httptransport.EncodeJSON[conversationsListResponse])(rec, httptest.NewRequest("GET", "/state/conversations", nil))
 		var out struct {
 			Revision string `json:"revision"`
 		}

@@ -29,6 +29,11 @@ const (
 	queryLimit    = "limit"
 )
 
+// HTTP headers.
+const (
+	headerContentType = "Content-Type"
+)
+
 // JSON response fields.
 const (
 	fieldError         = "error"

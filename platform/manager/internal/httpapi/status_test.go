@@ -46,7 +46,7 @@ func TestHandleStatusCountsSlotsFromLivePodsNotStatus(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequest("GET", "/status", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -100,7 +100,7 @@ func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequest("GET", "/status", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -131,7 +131,7 @@ func TestHandleStatusExcludesClosedConversationsFromWaiting(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequest("GET", "/status", nil))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.RuntimeSlots.Waiting != 0 {
@@ -151,7 +151,7 @@ func TestHandleStatusReportsAnOpenStorageBreaker(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeStatus, s.encodeStatus)(rec, httptest.NewRequest("GET", "/status", nil))
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequest("GET", "/status", nil))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.StorageOutage == nil || out.StorageOutage.Since == "" || out.StorageOutage.ForSeconds < 0 {
@@ -232,7 +232,7 @@ func TestHandlePipelineResolvedUnknownPipeline(t *testing.T) {
 	req.SetPathValue("name", "nope")
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodePipelineResolved, s.encodePipelineResolved)(rec, req)
+	httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])(rec, req)
 	if rec.Code != 404 {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
@@ -313,7 +313,7 @@ func decodeResolved(t *testing.T, s *Server, name string) *httptest.ResponseReco
 	req.SetPathValue("name", name)
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodePipelineResolved, s.encodePipelineResolved)(rec, req)
+	httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])(rec, req)
 	return rec
 }
 

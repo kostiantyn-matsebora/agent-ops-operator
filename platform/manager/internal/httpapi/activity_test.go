@@ -21,7 +21,7 @@ func TestActivityHandlersAreDisabledWithNoLog(t *testing.T) {
 	s.ensureCommands()
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"handleActivity":       httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity),
+		"handleActivity":       httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse]),
 		"handleActivityStream": s.handleActivityStream,
 		"handleActivityReport": httptransport.Sync(s.Commands, s.decodeActivityReport, s.encodeActivityReport),
 	} {
@@ -49,7 +49,7 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity)(rec, httptest.NewRequest("GET", "/activity?limit=1", nil))
+	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequest("GET", "/activity?limit=1", nil))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -70,7 +70,7 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 	// polling ahead of everything can still resume from the right place.
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeActivity, s.encodeActivity)(rec, httptest.NewRequest("GET", "/activity?since="+s.Activity.Latest(), nil))
+	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequest("GET", "/activity?since="+s.Activity.Latest(), nil))
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
