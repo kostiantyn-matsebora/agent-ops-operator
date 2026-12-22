@@ -62,6 +62,32 @@ func TestDispatchUnmarshalsAndRunsTheHandler(t *testing.T) {
 	}
 }
 
+func TestRegisterWithContextPropagatesTheDispatchContext(t *testing.T) {
+	p := command.NewProcessor(memory.Open())
+	type ctxKey struct{}
+	var seen context.Context
+	if err := command.RegisterWithContext(p, func(ctx context.Context, n int) (int, error) {
+		seen = ctx
+		return n, nil
+	}); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	ctx := context.WithValue(context.Background(), ctxKey{}, "marker")
+	if err := p.Dispatch(ctx, command.Task{Kind: "int", Payload: []byte(`7`)}); err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	if seen == nil || seen.Value(ctxKey{}) != "marker" {
+		t.Fatal("the ctx handler did not receive the dispatch context")
+	}
+}
+
+func TestRegisterWithContextNilHandlerIsRefused(t *testing.T) {
+	p := command.NewProcessor(nil)
+	if err := command.RegisterWithContext[int, int](p, nil); err == nil {
+		t.Fatal("a nil ctx handler must be refused")
+	}
+}
+
 func TestDispatchBadPayloadIsInvalidCommand(t *testing.T) {
 	p := command.NewProcessor(memory.Open())
 	if err := command.Register(p, func(n int) (int, error) { return n, nil }); err != nil {

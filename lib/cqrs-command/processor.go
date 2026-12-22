@@ -70,21 +70,43 @@ func Register[C, R any](p *Processor, h func(C) (R, error)) error {
 	if h == nil {
 		return fmt.Errorf("command: a registration needs a handler")
 	}
-	t := reflect.TypeOf((*C)(nil)).Elem()
-	wrapped := func(_ context.Context, req any) (any, error) {
+	return register(p, reflect.TypeOf((*C)(nil)).Elem(), func(_ context.Context, req any) (any, error) {
 		c, ok := req.(C)
 		if !ok {
 			return nil, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "payload type does not match the registered handler"}
 		}
 		return h(c)
+	})
+}
+
+// RegisterWithContext is the registration for a handler that needs the
+// invocation context — the async consumer's per-task timeout and lease, or a
+// transported request's cancellation. A sync handler stays pure (Register,
+// payload only); a lifecycle-bound handler takes the ctx the transport
+// propagates through Dispatch/SendWithContext.
+func RegisterWithContext[C, R any](p *Processor, h func(context.Context, C) (R, error)) error {
+	if h == nil {
+		return fmt.Errorf("command: a registration needs a handler")
 	}
+	return register(p, reflect.TypeOf((*C)(nil)).Elem(), func(ctx context.Context, req any) (any, error) {
+		c, ok := req.(C)
+		if !ok {
+			return nil, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: "payload type does not match the registered handler"}
+		}
+		return h(ctx, c)
+	})
+}
+
+// register installs one handler under its payload type, the shared mechanic
+// of Register and RegisterWithContext.
+func register(p *Processor, t reflect.Type, handler cqrs.HandlerFunc) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, exists := p.registry[t]; exists {
 		return fmt.Errorf("command: type %s is already registered", t)
 	}
 	name := cqrs.Kind(t.String())
-	p.registry[t] = &entry{handler: cqrs.Chain(p.middleware, wrapped), payloadType: t, typeName: name}
+	p.registry[t] = &entry{handler: cqrs.Chain(p.middleware, handler), payloadType: t, typeName: name}
 	p.names[name] = t
 	return nil
 }
