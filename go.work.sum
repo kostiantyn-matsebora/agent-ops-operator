@@ -1,1 +1,1 @@
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/commandbus v0.0.1/go.mod h1:p49X57WX9bLTlbbL0zsnPZMRuzjwVrD4tKHzJG/2MTY=
+cloud.google.com/go/compute/metadata v0.3.0/go.mod h1:zFmK7XCadkQkj6TtorcaGlCW1hT1fIilQDwofLpJ20k=

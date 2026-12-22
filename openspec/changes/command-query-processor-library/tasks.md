@@ -47,10 +47,10 @@
 
 ## 6. The other components
 
-- [ ] 6.1 For each Go component — signals/cron, signals/alertmanager, signals/k8s-events, signals/ha, signals/pulse, signals/telegram, channels/telegram, gateways/telegram, platform/console, platform/context-sync, platform/egress-proxy, platform/housekeeping, platform/mcp-aops, platform/mcp-pulse, platform/workspace-sync, runtimes/ollama — route its own actions through the library, and replace its hand-written `manager.go` with the library's sender where it has one (the six signal adapters, channels/telegram, platform/console). Verify: each component's own tests pass and its image still builds from its own directory.
-- [ ] 6.2 Add a check that fails when a Go module listed by `.github/components.sh modules` does not use the library. Verify: the check passes on the repo and fails on a module that drops the import.
+- [x] 6.1 For each Go component — signals/cron, signals/alertmanager, signals/k8s-events, signals/ha, signals/pulse, signals/telegram, channels/telegram, gateways/telegram, platform/console, platform/context-sync, platform/egress-proxy, platform/housekeeping, platform/mcp-aops, platform/mcp-pulse, platform/workspace-sync, runtimes/ollama — route its own actions through the library, and replace its hand-written `manager.go` with the library's sender where it has one (the six signal adapters, channels/telegram, platform/console). Verify: each component's own tests pass and its image still builds from its own directory.
+- [x] 6.2 Add a check that fails when a Go module listed by `.github/components.sh modules` does not use the library. Verify: the check passes on the repo and fails on a module that drops the import.
 
-- [ ] 6.3 Add a check that fails when a component imports another component's `internal` package. Verify: it passes on the repo and fails on a test import of one.
+- [x] 6.3 Add a check that fails when a component imports another component's `internal` package. Verify: it passes on the repo and fails on a test import of one.
 
 ## 7. Unit tests
 
