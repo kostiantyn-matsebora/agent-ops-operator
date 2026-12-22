@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
@@ -476,7 +477,7 @@ func TestReconcileRegistrationEnsureRegistrationErrorDegradesToManual(t *testing
 
 func TestMustEnvReturnsValue(t *testing.T) {
 	t.Setenv("ALERTMANAGER_TEST_MUSTENV_VAL", "present")
-	if got := mustEnv("ALERTMANAGER_TEST_MUSTENV_VAL"); got != "present" {
+	if got := env.Must("ALERTMANAGER_TEST_MUSTENV_VAL"); got != "present" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -488,7 +489,7 @@ func TestMustEnvReturnsValue(t *testing.T) {
 // stderr, rather than mocking the exit away.
 func TestMustEnvMissingExits(t *testing.T) {
 	if os.Getenv("ALERTMANAGER_TEST_MUSTENV_SUBPROCESS") == "1" {
-		mustEnv("ALERTMANAGER_TEST_DOES_NOT_EXIST")
+		env.Must("ALERTMANAGER_TEST_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvMissingExits")

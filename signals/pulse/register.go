@@ -38,6 +38,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	agentlog "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
@@ -199,7 +200,7 @@ func (a *adapter) reconcileRegistration(ctx context.Context, info managerclient.
 	correlationStrategy = normalizeCorrelationStrategy(raw)
 	if raw != "" && raw != correlationStrategyID && raw != correlationStrategyIDStartTime {
 		log.Printf("source %q: unrecognized correlationStrategy %q, using %q",
-			sanitizeLogText(info.Name), sanitizeLogText(raw), correlationStrategyIDStartTime)
+			agentlog.SanitizeText(info.Name), agentlog.SanitizeText(raw), correlationStrategyIDStartTime)
 	}
 	if cfg == nil || cfg.BaseURL == "" || cfg.WebhookURL == "" {
 		a.report(ctx, info.Name, "RegistrationNotConfigured",

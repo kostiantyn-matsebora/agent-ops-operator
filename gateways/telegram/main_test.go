@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,7 +40,7 @@ func TestSleepCtxReturnsWhenContextCancelled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start := time.Now()
-	sleepCtx(ctx, 5*time.Second)
+	sleep.Ctx(ctx, 5*time.Second)
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("sleepCtx took %s, want a prompt return on cancellation", elapsed)
 	}
@@ -49,7 +50,7 @@ func TestSleepCtxReturnsWhenContextCancelled(t *testing.T) {
 // cancellation, it actually waits for the timer.
 func TestSleepCtxWaitsOutTheDuration(t *testing.T) {
 	start := time.Now()
-	sleepCtx(context.Background(), 20*time.Millisecond)
+	sleep.Ctx(context.Background(), 20*time.Millisecond)
 	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
 		t.Fatalf("sleepCtx returned after %s, want >= 20ms", elapsed)
 	}

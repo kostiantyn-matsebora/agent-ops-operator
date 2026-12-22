@@ -43,24 +43,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	agentlog "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
-	"os"
 	"os/signal"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
-
-// sanitizeLogText strips CR/LF before a value reaches a log line, so a
-// manager response or a source name cannot forge a second line (the
-// analyzer's S5145 recognizes chained ReplaceAll, not %q).
-func sanitizeLogText(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
-}
 
 // sourceState is what this adapter caches per served source between
 // registryLoop poll ticks: the resolved signing secret ("" = unsigned mode)
@@ -87,14 +80,6 @@ type adapter struct {
 	reported map[string]string
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 // baseContext supplies the parent for main's signal-derived context. A test
 // swaps it to inject a context it can cancel directly, so it can call the
 // real main() in-process and stop it exactly as a real SIGTERM would —
@@ -102,21 +87,11 @@ func mustEnv(key string) string {
 // this process.
 var baseContext = context.Background
 
-// envOr reads an env var, falling back to def when unset — split out from
-// main() so the defaulting itself is a plain unit test, never exercised
-// only by binding a real port.
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
-}
-
 func main() {
-	sourceType := envOr("ADAPTER_NAME", "pulse")
-	listen := envOr("LISTEN_ADDR", ":8080")
+	sourceType := env.Or("ADAPTER_NAME", "pulse")
+	listen := env.Or("LISTEN_ADDR", ":8080")
 	a := &adapter{
-		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		listen:     listen,
 		sources:    map[string]sourceState{},
@@ -158,7 +133,7 @@ func (a *adapter) registryLoop(ctx context.Context) {
 func (a *adapter) refreshSources(ctx context.Context) {
 	infos, err := a.mgr.Sources(ctx, a.sourceType)
 	if err != nil {
-		log.Printf("list sources: %q", sanitizeLogText(err.Error()))
+		log.Printf("list sources: %q", agentlog.SanitizeText(err.Error()))
 		return
 	}
 	a.pruneReported(infos)
@@ -226,7 +201,7 @@ func (a *adapter) report(ctx context.Context, source, reason, message string) {
 		return
 	}
 	if err := a.mgr.ReportStatus(ctx, source, true, reason, message); err != nil {
-		log.Printf("report status %q: %q", sanitizeLogText(source), sanitizeLogText(err.Error()))
+		log.Printf("report status %q: %q", agentlog.SanitizeText(source), agentlog.SanitizeText(err.Error()))
 		return
 	}
 	a.mu.Lock()
@@ -288,7 +263,7 @@ func (a *adapter) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	res, err := a.mgr.Inbound(r.Context(), name, signals)
 	if err != nil {
 		// the registry's own spelling, never the caller's path segment, so it cannot forge log lines.
-		log.Printf("inbound %q: %q", sanitizeLogText(a.servedName(name)), sanitizeLogText(err.Error()))
+		log.Printf("inbound %q: %q", agentlog.SanitizeText(a.servedName(name)), agentlog.SanitizeText(err.Error()))
 		writeJSON(w, 502, map[string]string{"error": "manager rejected the signals"})
 		return
 	}

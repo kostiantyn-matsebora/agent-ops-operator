@@ -37,7 +37,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // sourceConfig is this adapter's interpretation of SignalSource spec.config.
@@ -62,14 +64,6 @@ type adapter struct {
 	reported map[string]string // last status per source (avoid spam)
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 // baseContext supplies the parent for main's signal-derived context. A test
 // swaps it to inject a context it can cancel directly, so it can call the
 // real main() in-process and stop it exactly as a real SIGTERM would —
@@ -83,7 +77,7 @@ func main() {
 		sourceType = "cron"
 	}
 	a := &adapter{
-		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		sources:    map[string]servedSource{},
 		reported:   map[string]string{},
@@ -105,7 +99,7 @@ func main() {
 				log.Printf("evaluate %s: %v", name, err)
 			}
 		}
-		sleepCtx(ctx, 15*time.Second)
+		sleep.Ctx(ctx, 15*time.Second)
 	}
 }
 
@@ -246,11 +240,4 @@ func (a *adapter) evaluate(ctx context.Context, name string, now time.Time) erro
 	}
 	log.Printf("fired %s tick %s", name, tick)
 	return a.mgr.PutState(ctx, name, "last-fire", tick)
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
-	}
 }

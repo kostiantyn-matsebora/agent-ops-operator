@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
@@ -483,7 +484,7 @@ func TestRefreshSourcesKeepsPreviousOnListError(t *testing.T) {
 
 func TestMustEnvReturnsValue(t *testing.T) {
 	t.Setenv("PULSE_TEST_MUSTENV_VAL", "present")
-	if got := mustEnv("PULSE_TEST_MUSTENV_VAL"); got != "present" {
+	if got := env.Must("PULSE_TEST_MUSTENV_VAL"); got != "present" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -493,7 +494,7 @@ func TestMustEnvReturnsValue(t *testing.T) {
 // real subprocess and asserts its exit code and stderr.
 func TestMustEnvMissingExits(t *testing.T) {
 	if os.Getenv("PULSE_TEST_MUSTENV_SUBPROCESS") == "1" {
-		mustEnv("PULSE_TEST_DOES_NOT_EXIST")
+		env.Must("PULSE_TEST_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvMissingExits")
@@ -521,11 +522,11 @@ func TestMustEnvMissingExits(t *testing.T) {
 // port at all.
 func TestEnvOrDefaults(t *testing.T) {
 	os.Unsetenv("ENVOR_TEST_KEY")
-	if got := envOr("ENVOR_TEST_KEY", "fallback"); got != "fallback" {
+	if got := env.Or("ENVOR_TEST_KEY", "fallback"); got != "fallback" {
 		t.Fatalf("expected the fallback when unset, got %q", got)
 	}
 	t.Setenv("ENVOR_TEST_KEY", "set")
-	if got := envOr("ENVOR_TEST_KEY", "fallback"); got != "set" {
+	if got := env.Or("ENVOR_TEST_KEY", "fallback"); got != "set" {
 		t.Fatalf("expected the set value to win, got %q", got)
 	}
 }

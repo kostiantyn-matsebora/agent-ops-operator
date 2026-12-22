@@ -13,7 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // statusCall records one ReportStatus POST as observed by a test server.
@@ -609,7 +611,7 @@ func TestSleepCtxHonorsCancellation(t *testing.T) {
 		cancel()
 	}()
 	start := time.Now()
-	sleepCtx(ctx, time.Minute)
+	sleep.Ctx(ctx, time.Minute)
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("sleepCtx did not honor cancellation, took %s", elapsed)
 	}
@@ -619,7 +621,7 @@ func TestSleepCtxHonorsCancellation(t *testing.T) {
 // live context it waits at least the requested duration.
 func TestSleepCtxWaitsOutDuration(t *testing.T) {
 	start := time.Now()
-	sleepCtx(context.Background(), 20*time.Millisecond)
+	sleep.Ctx(context.Background(), 20*time.Millisecond)
 	if elapsed := time.Since(start); elapsed < 20*time.Millisecond {
 		t.Fatalf("sleepCtx returned early, took %s", elapsed)
 	}
@@ -631,7 +633,7 @@ func TestMustEnvReturnsValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Unsetenv("CRON_TEST_MUSTENV_VAL")
-	if got := mustEnv("CRON_TEST_MUSTENV_VAL"); got != "present" {
+	if got := env.Must("CRON_TEST_MUSTENV_VAL"); got != "present" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -642,7 +644,7 @@ func TestMustEnvReturnsValue(t *testing.T) {
 // asserts its exit code and stderr, rather than mocking the exit away.
 func TestMustEnvMissingExits(t *testing.T) {
 	if os.Getenv("CRON_TEST_MUSTENV_SUBPROCESS") == "1" {
-		mustEnv("CRON_TEST_DOES_NOT_EXIST")
+		env.Must("CRON_TEST_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvMissingExits")

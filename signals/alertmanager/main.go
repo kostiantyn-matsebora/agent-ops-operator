@@ -42,6 +42,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
@@ -89,14 +90,6 @@ type adapter struct {
 	reported map[string]string // last reported reason|message (avoid spam)
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 // baseContext supplies the parent for main's signal-derived context. A test
 // swaps it to inject a context it can cancel directly, so it can call the
 // real main() in-process and stop it exactly as a real SIGTERM would —
@@ -115,7 +108,7 @@ func main() {
 	}
 	kube, kubeReason := newInClusterClient(sourceType)
 	a := &adapter{
-		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		podNS:      os.Getenv("POD_NAMESPACE"),
 		listen:     listen,

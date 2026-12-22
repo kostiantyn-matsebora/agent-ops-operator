@@ -34,6 +34,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
@@ -48,20 +50,9 @@ import (
 	"time"
 )
 
-// sanitizeLogText strips CR/LF from a string before it reaches a log line --
-// gosecurity:S5145's ask, since a value logged here can carry Telegram-relayed
-// content (a message's text, ultimately, or a manager response derived from
-// it) that could otherwise forge a second log line. strings.ReplaceAll on
-// each of \n and \r, chained, is the rule's own documented compliant
-// pattern -- a strings.Map closure is not reliably recognized as breaking the
-// taint by the analyzer, even though it removes strictly more.
-func sanitizeLogText(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
-}
-
 // sanitizeLog is sanitizeLogText for an error's own text.
 func sanitizeLog(err error) string {
-	return sanitizeLogText(err.Error())
+	return logsan.SanitizeText(err.Error())
 }
 
 // Reserved labels every chat adapter sets. agentops.dev/channel is what lets
@@ -173,14 +164,6 @@ type adapter struct {
 	reported map[string]string
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 func main() {
 	sourceType := os.Getenv("ADAPTER_NAME")
 	if sourceType == "" {
@@ -191,7 +174,7 @@ func main() {
 		listen = ":8080"
 	}
 	a := &adapter{
-		mgr:        managerclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		listen:     listen,
 		sources:    map[string]servedSource{},
@@ -312,7 +295,7 @@ func (a *adapter) reportOnce(ctx context.Context, name string, ready bool, reaso
 		return
 	}
 	if err := a.mgr.ReportStatus(ctx, name, ready, reason, message); err != nil {
-		log.Printf("report status %s: %s (retried next refresh)", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("report status %s: %s (retried next refresh)", logsan.SanitizeText(name), sanitizeLog(err))
 		return
 	}
 	a.mu.Lock()
@@ -343,12 +326,12 @@ func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.mgr.Inbound(r.Context(), source, []managerclient.Signal{sig})
 	if err != nil {
-		log.Printf("inbound %s: %s", sanitizeLogText(source), sanitizeLog(err))
+		log.Printf("inbound %s: %s", logsan.SanitizeText(source), sanitizeLog(err))
 		http.Error(w, "push failed", http.StatusBadGateway)
 		return
 	}
 	if res.Reason != "" {
-		log.Printf("source %s: %s", sanitizeLogText(source), sanitizeLogText(res.Reason))
+		log.Printf("source %s: %s", logsan.SanitizeText(source), logsan.SanitizeText(res.Reason))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -564,14 +547,14 @@ func (a *adapter) normalizeReplySelection(ctx context.Context, upd tgUpdate) (st
 func (a *adapter) resolveThread(ctx context.Context, source, channel string, topicID int64) (managerclient.ThreadResult, bool) {
 	if !a.mgr.ReadyForReplies() {
 		log.Printf("reply on source %s held back: manager has not reported signal contract %s or later",
-			sanitizeLogText(source), managerclient.MinReplyContract)
+			logsan.SanitizeText(source), managerclient.MinReplyContract)
 		return managerclient.ThreadResult{}, false
 	}
 	threadID := strconv.FormatInt(topicID, 10)
 	thread, err := a.mgr.LookupThread(ctx, channel, threadID)
 	if err != nil {
 		if !errors.Is(err, managerclient.ErrThreadUnknown) {
-			log.Printf("thread lookup %s/%s: %s", sanitizeLogText(channel), threadID, sanitizeLog(err))
+			log.Printf("thread lookup %s/%s: %s", logsan.SanitizeText(channel), threadID, sanitizeLog(err))
 		}
 		return managerclient.ThreadResult{}, false
 	}

@@ -51,6 +51,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"io"
 	"log"
 	"net/http"
@@ -58,26 +61,14 @@ import (
 	"os/signal"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-// sanitizeLogText strips CR/LF from a string before it reaches a log line --
-// gosecurity:S5145's ask, since a value logged here can carry Telegram-relayed
-// content (a message's text, ultimately, or a channel name resolved at
-// runtime) that could otherwise forge a second log line. strings.ReplaceAll on
-// each of \n and \r, chained, is the rule's own documented compliant pattern
-// -- a strings.Map closure is not reliably recognized as breaking the taint
-// by the analyzer, even though it removes strictly more.
-func sanitizeLogText(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
-}
-
 // sanitizeLog is sanitizeLogText for an error's own text.
 func sanitizeLog(err error) string {
-	return sanitizeLogText(err.Error())
+	return logsan.SanitizeText(err.Error())
 }
 
 // channelConfig is this adapter's interpretation of Channel spec.config.
@@ -224,14 +215,6 @@ func (a *adapter) chatIDs() []string {
 	return out
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 func main() {
 	channelType := os.Getenv("ADAPTER_NAME")
 	if channelType == "" {
@@ -242,7 +225,7 @@ func main() {
 		listen = ":8080"
 	}
 	a := &adapter{
-		mgr:                  channelclient.NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:                  channelclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		channelType:          channelType,
 		fallbackGatewayURL:   os.Getenv("TELEGRAM_GATEWAY_URL"),
 		fallbackGatewayToken: os.Getenv("TELEGRAM_GATEWAY_TOKEN"),
@@ -394,7 +377,7 @@ func (a *adapter) pollOnce(ctx context.Context) {
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("ops poll: %s", sanitizeLog(err))
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return
 	}
@@ -417,7 +400,7 @@ func (a *adapter) deliver(ctx context.Context, op *channelclient.Op) {
 		// Not handed over: the manager still holds it and offers it again.
 		if ctx.Err() == nil {
 			log.Printf("acknowledge op %s: %s", op.ID, sanitizeLog(err))
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return
 	}
@@ -448,7 +431,7 @@ func (a *adapter) report(ctx context.Context, opID, threadID, opErr string) {
 	var err error
 	for attempt := 0; attempt < reportAttempts && ctx.Err() == nil; attempt++ {
 		if attempt > 0 {
-			sleepCtx(ctx, reportPause)
+			sleep.Ctx(ctx, reportPause)
 		}
 		if err = a.mgr.CompleteOp(ctx, opID, threadID, opErr); err == nil {
 			return
@@ -470,7 +453,7 @@ func (a *adapter) report(ctx context.Context, opID, threadID, opErr string) {
 // nothing on a live surface.
 func (a *adapter) refreshLoop(ctx context.Context) {
 	for ctx.Err() == nil {
-		sleepCtx(ctx, 60*time.Second)
+		sleep.Ctx(ctx, 60*time.Second)
 		if ctx.Err() == nil {
 			a.refreshChannels(ctx)
 		}
@@ -717,7 +700,7 @@ func (a *adapter) handleOffsetGet(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := a.mgr.GetState(r.Context(), name, "telegram-offset")
 	if err != nil {
-		log.Printf("offset read %s: %s", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("offset read %s: %s", logsan.SanitizeText(name), sanitizeLog(err))
 		http.Error(w, "offset read failed", http.StatusBadGateway)
 		return
 	}
@@ -738,7 +721,7 @@ func (a *adapter) handleOffsetPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.mgr.PutState(r.Context(), name, "telegram-offset", in.Value); err != nil {
-		log.Printf("offset write %s: %s", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("offset write %s: %s", logsan.SanitizeText(name), sanitizeLog(err))
 		http.Error(w, "offset write failed", http.StatusBadGateway)
 		return
 	}
@@ -748,15 +731,4 @@ func (a *adapter) handleOffsetPut(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-// sleepCtx waits, reporting false when the context ended first — which is how
-// a retry loop tells "the interval elapsed" from "we are shutting down".
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
 }

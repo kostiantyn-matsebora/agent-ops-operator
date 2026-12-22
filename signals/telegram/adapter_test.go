@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"net"
@@ -419,7 +420,7 @@ func TestHandleUpdateReturnsBadGatewayWhenTheManagerRejectsInbound(t *testing.T)
 
 func TestMustEnvFatalsOnAMissingVariable(t *testing.T) {
 	if os.Getenv("BE_CRASHER") == "1" {
-		mustEnv("SIGNAL_TELEGRAM_TEST_VAR_DOES_NOT_EXIST")
+		env.Must("SIGNAL_TELEGRAM_TEST_VAR_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvFatalsOnAMissingVariable")

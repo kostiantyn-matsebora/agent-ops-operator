@@ -1,11 +1,12 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -208,7 +209,7 @@ func pause(ctx context.Context, deadline time.Time, d time.Duration, overBudget 
 	if !withinBudget(deadline, d) {
 		return overBudget
 	}
-	if !sleepCtx(ctx, d) {
+	if !sleep.Ctx(ctx, d) {
 		return ctx.Err()
 	}
 	return nil
