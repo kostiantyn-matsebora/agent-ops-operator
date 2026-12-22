@@ -19,4 +19,6 @@ use (
 	./signals/telegram
 	./channels/telegram
 	./platform/console
+	./platform/housekeeping
+	./lib/stateclient
 )

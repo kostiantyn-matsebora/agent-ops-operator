@@ -14,6 +14,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"log"
 	"os"
 	"strconv"
@@ -73,7 +74,7 @@ func main() {
 	if stateReadToken == "" {
 		log.Fatal("STATE_READ_TOKEN is required")
 	}
-	lister := NewState(managerURL, stateReadToken)
+	lister := stateclient.NewState(managerURL, stateReadToken)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()

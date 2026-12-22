@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,7 +40,7 @@ func couldBeConversation(name string) bool {
 // Lister is the API half, injected so the tests can create a conversation
 // mid-scan — the one race the ordering below exists to eliminate.
 type Lister interface {
-	ListConversations(ctx context.Context) ([]Conversation, error)
+	ListConversations(ctx context.Context) ([]stateclient.Conversation, error)
 }
 
 // Options bound and soften every run. The first run on an established install
@@ -185,7 +186,7 @@ func conversationDirs(entries []os.DirEntry) []string {
 // conversation records (member-shared-workspace, design D8 — a sharing
 // member keeps its owner's directory alive, even an owner deleted out from
 // under it, for as long as any such member exists, in any phase).
-func liveIDs(convs []Conversation) map[string]bool {
+func liveIDs(convs []stateclient.Conversation) map[string]bool {
 	live := make(map[string]bool, len(convs))
 	for _, c := range convs {
 		if c.ID != "" {

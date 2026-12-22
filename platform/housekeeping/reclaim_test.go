@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,12 +12,12 @@ import (
 // stubLister lets a test create a conversation BETWEEN the disk scan and the
 // listing — the race the workspace ordering exists to eliminate.
 type stubLister struct {
-	convs   []Conversation
+	convs   []stateclient.Conversation
 	onList  func()
 	listErr error
 }
 
-func (s *stubLister) ListConversations(context.Context) ([]Conversation, error) {
+func (s *stubLister) ListConversations(context.Context) ([]stateclient.Conversation, error) {
 	if s.onList != nil {
 		s.onList()
 	}
@@ -60,7 +61,7 @@ func dirExists(t *testing.T, path string) bool {
 func TestOrphanWorkspaceIsReclaimed(t *testing.T) {
 	root := t.TempDir()
 	mkDirs(t, root, "conv-live", "conv-gone")
-	lister := &stubLister{convs: []Conversation{{Name: "conv-live", ID: "conv-live"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "conv-live", ID: "conv-live"}}}
 
 	rep, err := ReclaimWorkspaces(context.Background(), root, lister, Options{})
 	if err != nil {
@@ -85,7 +86,7 @@ func TestOrphanWorkspaceIsReclaimed(t *testing.T) {
 func TestOwnerDeletedMemberLiveKeepsTheDirectory(t *testing.T) {
 	root := t.TempDir()
 	mkDirs(t, root, "owner-gone")
-	lister := &stubLister{convs: []Conversation{
+	lister := &stubLister{convs: []stateclient.Conversation{
 		{Name: "member", ID: "member-live", OwnerID: "owner-gone"},
 	}}
 
@@ -107,7 +108,7 @@ func TestOwnerDeletedMemberLiveKeepsTheDirectory(t *testing.T) {
 func TestOwnerAndEveryMemberGoneFreesTheDirectory(t *testing.T) {
 	root := t.TempDir()
 	mkDirs(t, root, "owner-gone")
-	lister := &stubLister{convs: []Conversation{{Name: "unrelated", ID: "something-else"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "unrelated", ID: "something-else"}}}
 
 	rep, err := ReclaimWorkspaces(context.Background(), root, lister, Options{})
 	if err != nil {
@@ -128,7 +129,7 @@ func TestOwnerAndEveryMemberGoneFreesTheDirectory(t *testing.T) {
 func TestRecreatedNameDoesNotProtectTheOldDirectory(t *testing.T) {
 	root := t.TempDir()
 	mkDirs(t, root, "old-life-id", "new-life-id")
-	lister := &stubLister{convs: []Conversation{{Name: "reused-name", ID: "new-life-id"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "reused-name", ID: "new-life-id"}}}
 
 	rep, err := ReclaimWorkspaces(context.Background(), root, lister, Options{})
 	if err != nil {
@@ -154,7 +155,9 @@ func TestConversationCreatedMidScanIsNeverReclaimed(t *testing.T) {
 	lister := &stubLister{}
 	// The conversation appears only when the listing happens — i.e. strictly
 	// after the directory scan.
-	lister.onList = func() { lister.convs = []Conversation{{Name: "conv-racing", ID: "conv-racing"}} }
+	lister.onList = func() {
+		lister.convs = []stateclient.Conversation{{Name: "conv-racing", ID: "conv-racing"}}
+	}
 
 	rep, err := ReclaimWorkspaces(context.Background(), root, lister, Options{})
 	if err != nil {
@@ -178,7 +181,7 @@ func TestClosedConversationKeepsItsWorkspaceAndTranscripts(t *testing.T) {
 
 	// A CLOSED conversation still has a CR and still carries its context
 	// handle. The lister returns it exactly as it returns a live one.
-	lister := &stubLister{convs: []Conversation{{Name: "conv-closed", ID: "conv-closed", ContextID: "ctx-closed"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "conv-closed", ID: "conv-closed", ContextID: "ctx-closed"}}}
 
 	wsRep, err := ReclaimWorkspaces(context.Background(), wsRoot, lister, Options{})
 	if err != nil {
@@ -203,7 +206,7 @@ func TestClosedConversationKeepsItsWorkspaceAndTranscripts(t *testing.T) {
 func TestTranscriptFromARunInFlightIsKept(t *testing.T) {
 	root := t.TempDir()
 	mkSession(t, root, "ctx-in-flight", time.Minute)
-	lister := &stubLister{convs: []Conversation{{Name: "conv-1"}}} // no handle yet
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "conv-1"}}} // no handle yet
 
 	rep, err := ReclaimSessions(context.Background(), root, lister,
 		Options{SessionGrace: 7 * 24 * time.Hour})
@@ -219,7 +222,7 @@ func TestOldUnreferencedTranscriptIsReclaimed(t *testing.T) {
 	root := t.TempDir()
 	mkSession(t, root, "ctx-abandoned", 30*24*time.Hour)
 	mkSession(t, root, "ctx-referenced", 30*24*time.Hour)
-	lister := &stubLister{convs: []Conversation{{Name: "c", ContextID: "ctx-referenced"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "c", ContextID: "ctx-referenced"}}}
 
 	rep, err := ReclaimSessions(context.Background(), root, lister,
 		Options{SessionGrace: 7 * 24 * time.Hour})
@@ -236,7 +239,7 @@ func TestOldUnreferencedTranscriptIsReclaimed(t *testing.T) {
 func TestRetiredSessionIDSpellingStillReferences(t *testing.T) {
 	root := t.TempDir()
 	mkSession(t, root, "ctx-old-spelling", 30*24*time.Hour)
-	lister := &stubLister{convs: []Conversation{{Name: "c", ContextID: "ctx-old-spelling"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "c", ContextID: "ctx-old-spelling"}}}
 
 	rep, err := ReclaimSessions(context.Background(), root, lister, Options{SessionGrace: time.Hour})
 	if err != nil {
@@ -261,7 +264,7 @@ func TestMultiRepoSiblingTranscriptsAreSwept(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "-workspace-repo1", "notes.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	lister := &stubLister{convs: []Conversation{{Name: "c", ContextID: "ctx-referenced"}}}
+	lister := &stubLister{convs: []stateclient.Conversation{{Name: "c", ContextID: "ctx-referenced"}}}
 
 	rep, err := ReclaimSessions(context.Background(), root, lister,
 		Options{SessionGrace: 7 * 24 * time.Hour})
