@@ -61,9 +61,9 @@
 
 ## 8. System tests
 
-- [ ] 8.1 A lane that stops the bus, asserts a sync command still returns its result and an async one refuses. Verify: the lane passes in `platform/manager/test/system/`.
-- [ ] 8.2 A lane that runs every moved command family against a real cluster and compares each response with the recorded one. Verify: the lane passes.
-- [ ] 8.3 Build every adopting component's image from its own directory. Verify: every image builds, and `.github/components.sh images` is unchanged by `lib/`.
+- [x] 8.1 A lane that stops the bus, asserts a sync command still returns its result and an async one refuses. Verify: the lane passes in `platform/manager/test/system/`.
+- [x] 8.2 A lane that runs every moved command family against a real cluster and compares each response with the recorded one. Verify: the lane passes.
+- [x] 8.3 Build every adopting component's image from its own directory. Verify: every image builds, and `.github/components.sh images` is unchanged by `lib/`.
 - [ ] 8.4 Run the pack and the dispatched `system-smoke.yml`. Verify: both green, result recorded.
 
 ## 9. Documentation
