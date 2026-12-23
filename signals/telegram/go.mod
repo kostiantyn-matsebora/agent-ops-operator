@@ -7,3 +7,5 @@ require (
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/log v0.0.1
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient v0.0.1
 )
+
+require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1 // indirect

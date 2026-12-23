@@ -7,3 +7,5 @@ require (
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient v0.0.1
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpserver v0.0.1
 )
+
+require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1 // indirect
