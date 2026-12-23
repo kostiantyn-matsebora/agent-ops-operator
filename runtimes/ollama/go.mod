@@ -4,7 +4,7 @@ go 1.26.0
 
 require github.com/modelcontextprotocol/go-sdk v1.7.0
 
-require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1 // indirect
+require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2 // indirect
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect

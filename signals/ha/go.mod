@@ -11,4 +11,4 @@ require (
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep v0.0.2
 )
 
-require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1 // indirect
+require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2 // indirect

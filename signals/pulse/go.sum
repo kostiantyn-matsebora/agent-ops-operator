@@ -1,8 +1,8 @@
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1 h1:IYQ/hSwS7mqhNJa0M2lEQ6hQUTrLy5YhpE+jInaiDE0=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1/go.mod h1:mp7ahYyQTgWqfJXBbX0ABCo1tjFKT7wOrlwLgZdlRJw=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/env v0.0.1 h1:WT1R6hpFGftdTyIB3GTq8WiihA2A141Lq6DpZmbQ438=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/env v0.0.1/go.mod h1:/eV6bn5EkJux83Hs2+O7Q3D1XzHEGhAI8KMf5IzoRfM=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/log v0.0.1 h1:yFrNSp9xI+VmnL8vNQbA3DY95dmABQb9Y6czhj3M6Ys=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/log v0.0.1/go.mod h1:jcMLB4p9CYIFGMJSY59enVmaNmjZIrgXSh14k9MdvUU=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient v0.0.1 h1:j3c3KL4T7H8xyS3iQ4jmSl7K8GYuuFCUZ+6TYegTbkI=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient v0.0.1/go.mod h1:d58H4Lq1+jwSYwj0rlvyY+W9rlpa3/4bHS7BTZacjZo=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2 h1:xRsytaIZ8iL4DiJFvBkzh4k+EEwUbTzOkT6jnRZDtg0=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2/go.mod h1:mp7ahYyQTgWqfJXBbX0ABCo1tjFKT7wOrlwLgZdlRJw=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/env v0.0.2 h1:x76pkZjSqEF5uWHyYzfGPqGPFYYZIO+SCjZPiiYFnCk=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/env v0.0.2/go.mod h1:/eV6bn5EkJux83Hs2+O7Q3D1XzHEGhAI8KMf5IzoRfM=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/log v0.0.2 h1:HvdGJU8MKfx2GSjnjK/BWSdNq40/ZRCYr5/2SbFv42Y=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/log v0.0.2/go.mod h1:jcMLB4p9CYIFGMJSY59enVmaNmjZIrgXSh14k9MdvUU=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient v0.0.2 h1:NsydSv2m8OG13SMVYJF4ue1vDlHugvP4tzJuUkRKBmQ=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient v0.0.2/go.mod h1:oBaD3Sgw7DXG9nBK18l6oVid/4mmG9DVkZhByXJ4YI0=
