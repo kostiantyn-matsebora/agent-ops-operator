@@ -4,8 +4,12 @@
 // conversation, a refusal a plain read already settles — then mints one
 // invocationId, durably enqueues on the command bus and replies. The work
 // itself runs later, on whichever replica's consumer.Pool (cmd/manager)
-// next claims the task; HandleConversationTask (convtasks.go) is that pool's
-// Handler.
+// next claims the task; the conversation processor's Dispatch (conversationtasks.go)
+// is that pool's Handler.
+//
+// Every verb is a typed command (internal/conversationtask) Posted through the
+// processor bound to its lane; its Key is the Route registered beside the type
+// and its dedup id the command's own IdempotencyKey.
 //
 // Queue and Key, by command (this package's own reading of design D-5,
 // which names "conv" and "in.signal" but leaves the exact command->queue->
@@ -48,20 +52,20 @@
 // closes) is the one close-shaped verb this does NOT reach: it is
 // discovered only by parsing text inside chat.Router.HandleAddressedReply,
 // which already runs INSIDE the "in.signal" consumer's addressed-reply
-// branch (handleReplySignal, replysignal.go) with no command.Transport of its
+// branch (handleReplySignal, replysignal.go) with no command processor of its
 // own to reach — see closecascade.go's own doc comment for why. It still
 // cascades correctly, wholesale, inside that one task.
 //
 // DELETE is decomposed per D-7's letter too, over an already fully-closed
 // subtree with no run-time re-check needed (a Closed conversation can
-// invoke no new member): handleCommandDelete (command.go) enqueues one task
+// invoke no new member): handleCommandDelete (command.go) enqueues one command
 // per already-closed descendant, deepest-first, ending with the target
 // itself, all sharing the target's name as Key (task 5.10).
 //
 // in.signal now has both a producer and a consumer (async-signal-ingest):
 // handleSignalInbound (publish.go) is the accept step, enqueuing one
-// ingest-signal task per admitted signal, and HandleIngestSignalTask
-// (ingesttask.go) is that queue's own consumer.Pool Handler — answering an
+// ingest-signal command per admitted signal, and the ingest processor's
+// Dispatch (ingesttask.go) is that queue's own consumer.Pool Handler — answering an
 // in-place chat command or creating the Signal CR, work that used to run
 // inside the request.
 package httpapi
@@ -75,11 +79,11 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
-// ConversationQueue is the one Queue every handler in this file and convtasks.go
-// enqueues onto — see this file's own doc comment for why a conversation
-// is always its own Key. Re-exported from internal/conversationtask, the package
-// internal/controller's own two call sites (task 5.4) share it from —
-// one name, not two driftable literals.
+// ConversationQueue is the one Queue every conversation command travels on —
+// see this file's own doc comment for why a conversation is always its own
+// key. Re-exported from internal/conversationtask, the package
+// internal/controller's own call site (task 5.4) shares it from — one name,
+// not two driftable literals.
 const ConversationQueue = conversationtask.Queue
 
 // acceptedResponse is ADDED to whatever an endpoint's body already was
@@ -91,18 +95,19 @@ type acceptedResponse struct {
 	TaskIDs      []string `json:"taskIds"`
 }
 
-// acceptCommands is the shared accept adapter: the mechanic (one invocation
-// tag, the ordered submit, partial-failure reporting) is the library's
-// command.Accept; this only adapts the executions to the response shape the
-// handlers embed. There is no per-endpoint accept code.
-func (s *Server) acceptCommands(ctx context.Context, reqs ...command.SubmitRequest) (acceptedResponse, error) {
-	execs, err := command.Accept(ctx, s.Transport, reqs...)
+// postCommands is the shared accept adapter: the mechanic (one invocation
+// tag, the ordered post, partial-failure reporting) is the library's
+// command.PostBatch; this only adapts the executions to the response shape the
+// handlers embed. The batch is mixed-type (a cascade's members before its
+// parent), so it is []any — each element is routed by its own type. There is
+// no per-endpoint accept code.
+func (s *Server) postCommands(ctx context.Context, cmds ...any) (acceptedResponse, error) {
+	execs, err := command.PostBatchWithContext(s.ConversationProcessor(), ctx, cmds)
 	return acceptedFrom(execs), err
 }
 
 // acceptedFrom adapts the library's executions to the response shape every
-// accept handler embeds. The accept mechanic itself (one invocation tag, the
-// ordered submit, partial-failure reporting) is the library's command.Accept.
+// accept handler embeds.
 func acceptedFrom(execs []command.Execution) acceptedResponse {
 	resp := acceptedResponse{TaskIDs: make([]string, 0, len(execs))}
 	for _, e := range execs {

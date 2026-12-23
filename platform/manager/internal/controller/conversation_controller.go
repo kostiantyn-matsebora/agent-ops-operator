@@ -230,15 +230,12 @@ type ConversationReconciler struct {
 	// change follows from it; section 8/12 decide whether the now-inert
 	// chart value should be deprecated or kept.
 	ClaimStaleness time.Duration
-	// Transport is the command bus (async-command-bus task 5.4): when set, the
-	// idle timer's auto-close and the deadline budget edge ENQUEUE a "conv"
-	// task instead of calling Router.AutoCloseConversation/
-	// CloseBudgetExceeded inline. Nil (tests, a reconciler built without
-	// one) keeps today's exact inline behaviour — this field only adds a
-	// path, it never removes the old one.
-	Transport command.Transport
-	// Commands is the shared processor Reconcile sends its command on. main
-	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	// Commands is the shared processor Reconcile sends its command on, and the
+	// one the idle timer's auto-close posts its "conv" commands to
+	// (async-command-bus task 5.4: instead of calling
+	// Router.AutoCloseConversation inline). main plugs it, calls
+	// RegisterCommands and registers the conversation commands on it; nil (a
+	// test) reconciles directly and closes inline.
 	Commands *command.Processor
 }
 
@@ -611,45 +608,33 @@ func (r *ConversationReconciler) escalateBudgetExceeded(ctx context.Context, con
 }
 
 func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv *state.ConversationRecord, idle time.Duration) error {
-	if r.Transport == nil {
+	if r.Commands == nil {
 		return r.Router.AutoCloseConversation(ctx, conv, idle)
 	}
-	rootReq := command.SubmitRequest{
-		Queue:     conversationtask.Queue,
-		CommandID: command.CommandID("auto-close:" + conv.Name),
-		Key:       command.Key(conv.Name),
-		Payload: conversationtask.Payload{
-			Verb: conversationtask.VerbClose, Conversation: conv.Name,
-			CloseKind: conversationtask.CloseAuto, IdleForMS: idle.Milliseconds(),
-		}.Encode(),
+	final := conversationtask.CloseCommand{
+		Conversation: conv.Name, CloseKind: conversationtask.CloseAuto, IdleForMS: idle.Milliseconds(),
 	}
 	// A plain auto-close's cascade members carry no reason verbatim either
 	// (closeConversation's own cascadeCloseMembers call never did) — "" to
 	// match.
-	return r.submitCloseCascade(ctx, conv.ID, conv.Name, "", rootReq)
+	return r.postCloseCascade(ctx, conv.ID, conv.Name, "", final)
 }
 
-// submitCloseCascade lists rootID's own causedBy subtree
-// (chat.Router.Descendants) and submits one CascadeMember task per LIVE
-// descendant (conversationtask.CloseMemberRequests) ahead of rootReq, in order —
-// this reconciler's own analogue of httpapi's closeCascadeRequests, over
-// the same command.Transport.Submit loop since there is no accept-time
-// invocationId to mint here (nothing is reporting back to an HTTP caller).
-// rootID resolves the subtree (conversation-identity Decision 6: causedBy
-// holds ID, not Name); rootName is still what the built tasks display and
-// key on, since every "conv" verb's Key/Payload stays Name throughout.
-func (r *ConversationReconciler) submitCloseCascade(ctx context.Context, rootID, rootName, reason string, rootReq command.SubmitRequest) error {
+// postCloseCascade lists rootID's own causedBy subtree
+// (chat.Router.Descendants) and posts one CascadeMember CloseCommand per LIVE
+// descendant (conversationtask.CloseCascade) ahead of final, in order —
+// this reconciler's own analogue of httpapi's closeCascadeCommands, over
+// the same command.PostBatch mechanic. rootID resolves the subtree
+// (conversation-identity Decision 6: causedBy holds ID, not Name); rootName
+// is still what the built commands display and key on, since every "conv"
+// command's ordering key stays Name throughout.
+func (r *ConversationReconciler) postCloseCascade(ctx context.Context, rootID, rootName, reason string, final conversationtask.CloseCommand) error {
 	descendants, err := r.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return err
 	}
-	reqs := append(conversationtask.CloseMemberRequests(rootID, rootName, reason, descendants), rootReq)
-	for _, req := range reqs {
-		if _, err := r.Transport.Submit(ctx, req); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = command.PostBatchWithContext(r.Commands, ctx, conversationtask.CloseCascade(rootID, rootName, reason, descendants, final))
+	return err
 }
 
 // finished reports whether a conversation has nothing left to do. It gates

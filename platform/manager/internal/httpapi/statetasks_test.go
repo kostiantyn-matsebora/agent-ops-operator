@@ -33,7 +33,7 @@ func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 	s, _, bus := busServer(t)
 	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConversationQueue, CommandID: "c1", Key: "root",
-		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestStateTaskGetServesOneTaskByID(t *testing.T) {
 	s, _, bus := busServer(t)
 	task, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConversationQueue, CommandID: "c1", Key: "root",
-		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestStateDeadLettersListsADeadTask(t *testing.T) {
 	s, _, bus := busServer(t)
 	task, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConversationQueue, CommandID: "c1", Key: "root",
-		Payload: conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: "nope"}.Encode(),
+		Payload: cmdPayload(conversationtask.ReopenCommand{Conversation: "nope"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -155,9 +155,15 @@ func TestStateTasksStreamDeliversAPutFrameForANewSubmission(t *testing.T) {
 
 	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
 		Queue: ConversationQueue, CommandID: "c1", Key: "root",
-		Payload: conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "x"}.Encode(),
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	waitForPut(t, frames, "the new submission", `"queue":"conv"`)
+}
+
+// cmdPayload is a typed command's wire bytes, as the processor's Post marshals them.
+func cmdPayload(cmd any) []byte {
+	b, _ := json.Marshal(cmd)
+	return b
 }

@@ -7,12 +7,14 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
 	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -30,11 +32,28 @@ func routerOver(c client.Client, store state.Collection[state.ConversationRecord
 	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: q}
 }
 
+// convProducer is the processor main plugs for the reconciler: bound to the
+// "conv" lane of bus, with the close command registered (the handler is
+// httpapi's, which this package cannot import, so a no-op stands in) and its
+// ordering key routed.
+func convProducer(t *testing.T, bus command.Transport) *command.Processor {
+	t.Helper()
+	p := command.NewProcessor(nil)
+	command.Plug(p).Transport(bus).Lane(conversationtask.Queue).Apply()
+	if err := command.Register(p, func(conversationtask.CloseCommand) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := conversationtask.RegisterKeys(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	c := fakeClaimClient(t, claimTestConv("c-1")).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Transport: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Commands: convProducer(t, bus), Router: routerOver(c, store)}
 	conv := claimRec(t, store, "c-1")
 
 	if err := r.autoCloseConversation(context.Background(), conv, 90*time.Minute); err != nil {
@@ -44,12 +63,15 @@ func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := conversationtask.Decode(task.Payload)
-	if err != nil {
+	var p conversationtask.CloseCommand
+	if err := json.Unmarshal(task.Payload, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Verb != conversationtask.VerbClose || p.CloseKind != conversationtask.CloseAuto || p.Conversation != "c-1" {
-		t.Fatalf("want a close/auto task for c-1, got %+v", p)
+	if p.CloseKind != conversationtask.CloseAuto || p.Conversation != "c-1" || p.CascadeMember {
+		t.Fatalf("want a close/auto command for c-1, got %+v", p)
+	}
+	if task.CommandID != "auto-close:c-1" || task.Key != "c-1" {
+		t.Fatalf("want dedup id auto-close:c-1 and key c-1, got %q / %q", task.CommandID, task.Key)
 	}
 	if time.Duration(p.IdleForMS)*time.Millisecond != 90*time.Minute {
 		t.Fatalf("want the idle window round-tripped, got %dms", p.IdleForMS)
@@ -67,7 +89,7 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	c := fakeClaimClient(t, root, member).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Transport: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Commands: convProducer(t, bus), Router: routerOver(c, store)}
 	conv := claimRec(t, store, "root-1")
 
 	if err := r.escalateBudgetExceeded(context.Background(), conv, "digest"); err != nil {

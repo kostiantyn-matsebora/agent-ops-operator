@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
@@ -40,7 +38,7 @@ func conversationExists(t *testing.T, c client.Client, name string) bool {
 }
 
 // routerFor wires a bare chat.Router over c, the one dependency
-// deleteCascadeRequestsForActor needs (Router.Descendants) that
+// deleteCascadeCommandsForActor needs (Router.Descendants) that
 // cascade_delete_test.go used not to need back when the cascade walked the
 // tree itself.
 func routerFor(t *testing.T, c client.WithWatch, ns string) *chat.Router {
@@ -97,29 +95,20 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
 
-	reqs, err := s.deleteCascadeRequestsForActor(context.Background(), "root", "")
+	reqs, err := s.deleteCascadeCommandsForActor(context.Background(), "root", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(reqs) != 3 {
 		t.Fatalf("want one task per conversation in the subtree (3), got %d", len(reqs))
 	}
-	for _, r := range reqs {
-		if r.Queue != ConversationQueue {
-			t.Fatalf("every cascade task must be on %q, got %q", ConversationQueue, r.Queue)
-		}
-		if string(r.Key) != "root" {
-			t.Fatalf("every cascade task must share the root's own name as Key, got %q", r.Key)
-		}
-	}
-	// deepest-first, root last — "leaf" and "mid" strictly precede "root".
 	order := make([]string, len(reqs))
 	for i, r := range reqs {
-		var p conversationtask.Payload
-		if err := json.Unmarshal(r.Payload, &p); err != nil {
-			t.Fatal(err)
+		d := r.(conversationtask.DeleteCommand)
+		if d.Root != "root" {
+			t.Fatalf("every cascade command must share the root's own name as ordering key, got %q", d.Root)
 		}
-		order[i] = p.Conversation
+		order[i] = d.Conversation
 	}
 	if order[len(order)-1] != "root" {
 		t.Fatalf("root must be the LAST task, got order %v", order)
@@ -132,7 +121,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "never-existed"}); err != nil {
+	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "never-existed"}); err != nil {
 		t.Fatalf("deleting an absent conversation must succeed, got %v", err)
 	}
 }
@@ -140,7 +129,7 @@ func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 func TestTaskDeleteRemovesTheNamedConversation(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(causedConv("m", "")).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "m"}); err != nil {
+	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); err != nil {
 		t.Fatal(err)
 	}
 	if conversationExists(t, c, "m") {
@@ -155,7 +144,7 @@ func TestTaskDeleteReportsAnUnrecognizedStoreFailure(t *testing.T) {
 			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return boom },
 		}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), &conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: "m"}); !errors.Is(err, boom) {
+	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); !errors.Is(err, boom) {
 		t.Fatalf("a delete failure must surface, got %v", err)
 	}
 }
@@ -167,7 +156,7 @@ func TestDeleteCascadeRequestsReportsADescendantsFailure(t *testing.T) {
 	}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
-	if _, err := s.deleteCascadeRequestsForActor(context.Background(), "root", ""); !errors.Is(err, boom) {
+	if _, err := s.deleteCascadeCommandsForActor(context.Background(), "root", ""); !errors.Is(err, boom) {
 		t.Fatalf("a list failure must surface, got %v", err)
 	}
 }
@@ -175,17 +164,17 @@ func TestDeleteCascadeRequestsReportsADescendantsFailure(t *testing.T) {
 // A name reused by a later conversation must not have its delete swallowed as
 // a repeat of the previous one's: the command id carries the record's ID.
 func TestDeleteCommandIDDiffersAcrossTwoLivesOfOneName(t *testing.T) {
-	idFor := func(uid string) command.CommandID {
+	idFor := func(uid string) string {
 		conv := causedConv("root", "")
 		conv.UID = types.UID(uid)
 		c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(conv).Build()
 		s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
 			Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
-		reqs, err := s.deleteCascadeRequestsForActor(context.Background(), "root", "")
+		reqs, err := s.deleteCascadeCommandsForActor(context.Background(), "root", "")
 		if err != nil || len(reqs) != 1 {
 			t.Fatalf("requests: %v %v", reqs, err)
 		}
-		return reqs[0].CommandID
+		return reqs[0].(conversationtask.DeleteCommand).IdempotencyKey()
 	}
 	first, second := idFor("life-one"), idFor("life-two")
 	if first == second {

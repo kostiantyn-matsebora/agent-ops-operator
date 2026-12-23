@@ -1,18 +1,18 @@
-// HandleConversationTask is the "conv" queue's consumer.HandlerFunc (async-command-
-// bus, task 5.2/5.3/5.5/5.6): the PROCESS half of every verb accept.go
-// enqueues, and of the two verbs internal/controller's reconciler enqueues
-// directly (task 5.4). Registered against a consumer.Pool from cmd/manager,
-// it runs on whichever replica next claims the task — never gated on
-// leader election, unlike the chat/signal reconcilers these verbs used to
-// run inside.
+// The "conv" queue's handlers (async-command-bus, task 5.2/5.3/5.5/5.6): the
+// PROCESS half of every verb accept.go enqueues, and of the verb
+// internal/controller's reconciler enqueues directly (task 5.4). Each is
+// registered on the conversation processor (ConversationProcessor), whose
+// Dispatch cmd/manager hands to a consumer.Pool: it runs on whichever replica
+// next claims the task — never gated on leader election, unlike the
+// chat/signal reconcilers these verbs used to run inside.
 //
 // Every verb below is a thin call into a chat.Router/Server method that
 // already existed before this change — close, exit, reopen, reset-context,
 // CloseCoordinated, Escalate — and is UNCHANGED by it: this file only moves
-// WHEN they run, never WHAT they do. The one exception is VerbClose's own
+// WHEN they run, never WHAT they do. The one exception is CloseCommand's own
 // CascadeMember branch, which calls the NEW CloseConversationReason rather
 // than a recursive Router method — see that field's own doc comment
-// (internal/conversationtask.Payload). See accept.go's package doc for which verb
+// (internal/conversationtask.CloseCommand). See accept.go's package doc for which verb
 // gets which Key and which close-shaped verb's cascade is decomposed per
 // design D-7 (task 5.3) versus left wholesale (plain chat `/close`).
 package httpapi
@@ -20,7 +20,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -53,35 +52,34 @@ func (s *Server) emitCommandActivity(ctx context.Context, kind, conversation, ac
 	log.FromContext(ctx).Info("command applied", "kind", kind, "conversation", conversation, "actor", actor)
 }
 
-// HandleConversationTask decodes task.Payload (conversationtask.Decode) and dispatches on
-// its Verb. An unreadable payload or an unknown verb is
-// command.CodeInvalidCommand (design D-6: straight to dead — a producer
-// bug, never worth retrying).
-func (s *Server) HandleConversationTask(ctx context.Context, task command.Task) error {
-	p, err := conversationtask.Decode(task.Payload)
-	if err != nil {
-		return consumer.WithCode(command.CodeInvalidCommand,
-			fmt.Errorf("conv task %s: decode payload: %w", task.UID, err))
-	}
-	switch p.Verb {
-	case conversationtask.VerbClose:
-		return s.taskClose(ctx, &p)
-	case conversationtask.VerbExit:
-		return s.taskExit(ctx, &p)
-	case conversationtask.VerbReopen:
-		return s.taskReopen(ctx, &p)
-	case conversationtask.VerbDelete:
-		return s.taskDelete(ctx, &p)
-	case conversationtask.VerbResetContext:
-		return s.taskResetContext(ctx, &p)
-	case conversationtask.VerbCloseCoordinated:
-		return s.taskCloseCoordinated(ctx, &p)
-	case conversationtask.VerbEscalate:
-		return s.taskEscalate(ctx, &p)
-	default:
-		return consumer.WithCode(command.CodeInvalidCommand,
-			fmt.Errorf("conv task %s: unknown verb %q", task.UID, p.Verb))
-	}
+// ConversationProcessor is the shared command processor with every conversation
+// verb registered on it: main hands its Dispatch to the "conv" consumer.Pool,
+// and every producer (the /command/* and /coordinate/* accept handlers, the
+// reconcilers) Posts to it. Registration runs once, on first use.
+func (s *Server) ConversationProcessor() *command.Processor {
+	s.ensureCommands()
+	s.conversationOnce.Do(func() {
+		_ = registerHandler(s.Commands, s.taskClose)
+		_ = registerHandler(s.Commands, s.taskExit)
+		_ = registerHandler(s.Commands, s.taskReopen)
+		_ = registerHandler(s.Commands, s.taskDelete)
+		_ = registerHandler(s.Commands, s.taskResetContext)
+		_ = registerHandler(s.Commands, s.taskCloseCoordinated)
+		_ = registerHandler(s.Commands, s.taskEscalate)
+		_ = conversationtask.RegisterKeys(s.Commands)
+	})
+	return s.Commands
+}
+
+// registerHandler registers an async verb's handler under its command type,
+// KEEPING the invocation context: it is the consumer's per-task timeout and
+// lease, which the handler's Router calls must run under (RegisterWithContext,
+// never the pure Register). The handlers report only an error, so the result
+// is empty.
+func registerHandler[C any](p *command.Processor, h func(context.Context, C) error) error {
+	return command.RegisterWithContext(p, func(ctx context.Context, c C) (struct{}, error) {
+		return struct{}{}, h(ctx, c)
+	})
 }
 
 // escalateBudgetExceeded is handleWorkDone's budget-exceeded call site (the
@@ -121,7 +119,7 @@ func codeForRouterErr(err error) error {
 	return err
 }
 
-func (s *Server) taskClose(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskClose(ctx context.Context, p conversationtask.CloseCommand) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -148,7 +146,7 @@ func (s *Server) taskClose(ctx context.Context, p *conversationtask.Payload) err
 	}
 }
 
-func (s *Server) taskExit(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskExit(ctx context.Context, p conversationtask.ExitCommand) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -156,7 +154,7 @@ func (s *Server) taskExit(ctx context.Context, p *conversationtask.Payload) erro
 	return codeForRouterErr(s.Router.ReleaseRuntime(ctx, conv))
 }
 
-func (s *Server) taskReopen(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskReopen(ctx context.Context, p conversationtask.ReopenCommand) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -181,7 +179,7 @@ func (s *Server) taskReopen(ctx context.Context, p *conversationtask.Payload) er
 // SUCCESS, not a failure — this is what lets both a top-level delete and
 // every cascade-member task it enqueues (handleConversationDelete,
 // deepest-first) tolerate a descendant another path already removed.
-func (s *Server) taskDelete(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskDelete(ctx context.Context, p conversationtask.DeleteCommand) error {
 	if s.Router != nil {
 		// Leaves first, re-listed at run time: a member opened or created since
 		// accept is removed before its parent, never orphaned.
@@ -198,7 +196,7 @@ func (s *Server) taskDelete(ctx context.Context, p *conversationtask.Payload) er
 	return nil
 }
 
-func (s *Server) taskResetContext(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskResetContext(ctx context.Context, p conversationtask.ResetContextCommand) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -237,7 +235,7 @@ func (s *Server) taskResetContext(ctx context.Context, p *conversationtask.Paylo
 // run time" step (design D-7): it re-lists caller's/target's live causedBy
 // members fresh when THIS task runs, closing any straggler invoked between
 // accept and now, exactly as it always has.
-func (s *Server) taskCloseCoordinated(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskCloseCoordinated(ctx context.Context, p conversationtask.CloseCoordinatedCommand) error {
 	caller, err := s.convByName(ctx, p.Caller)
 	if err != nil {
 		return codeForRouterErr(err)
@@ -250,7 +248,7 @@ func (s *Server) taskCloseCoordinated(ctx context.Context, p *conversationtask.P
 // which has already closed, on the same root key, strictly before this
 // task is claimable. Conversation names the escalating conversation
 // itself; Reason carries the message/digest.
-func (s *Server) taskEscalate(ctx context.Context, p *conversationtask.Payload) error {
+func (s *Server) taskEscalate(ctx context.Context, p conversationtask.EscalateCommand) error {
 	conv, err := s.convByName(ctx, p.Conversation)
 	if err != nil {
 		return codeForRouterErr(err)

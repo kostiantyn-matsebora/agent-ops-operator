@@ -278,7 +278,7 @@ func main() {
 	// were already settled above, before mgr even existed. The returned Transport
 	// is captured and handed to both the HTTP API (its accept handlers'
 	// Submit side) and the "conv" queue's consumer.Pool (its own Claim/
-	// Settle/Fail side, registered once api.HandleConversationTask exists below) —
+	// Settle/Fail side, handed the conversation processor's Dispatch below) —
 	// task 5's wiring. The "in.signal" queue carries no producer or
 	// consumer yet: no accept handler in this change enqueues onto it — see
 	// this change's hand-back report for why.
@@ -493,12 +493,6 @@ func main() {
 		// The timer closes through the SAME path /close does, which is why the
 		// reconciler holds the router at all.
 		Router: router,
-		// async-command-bus (task 5.4): the idle timer's auto-close and the
-		// deadline budget edge enqueue a "conv" task instead of calling the
-		// Router directly when this is set — nil here only for a reconciler
-		// a test builds without one, which keeps calling the Router inline
-		// exactly as it always has.
-		Transport: bus,
 		// Retired (async-command-bus design D-11): the claim ReplicaIdentity
 		// used to let this reconciler write and reclaim is gone, and nothing
 		// here reads it any more. Still wired because os.Hostname() above is
@@ -707,8 +701,8 @@ func main() {
 		// leader-gated reconciler never populated on this process.
 		ReplicaIdentity: replicaIdentity,
 		// async-command-bus (task 5.1): every accept handler's Submit side,
-		// and HandleConversationTask below is the "conv" queue's own consumer.Pool
-		// Handler.
+		// and the conversation processor's Dispatch below is the "conv" queue's
+		// own consumer.Pool Handler.
 		Transport: bus,
 		// The shared processors main built and plugged; ensureCommands registers
 		// the HTTP handlers on them, the reconcilers/sweeps register theirs too.
@@ -721,6 +715,11 @@ func main() {
 		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
 	exitOnSetupError("http api", mgr.Add(api))
+	// Register the conversation commands on the shared processor NOW, before
+	// the manager starts: the reconciler's auto-close posts them and the "conv"
+	// pool below dispatches them, and neither waits for the HTTP routes to be
+	// built.
+	conversationCommands := api.ConversationProcessor()
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
@@ -730,7 +729,7 @@ func main() {
 	// process runs (cmd/manager/command.go, task 4.2's own wiring,
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
-		Transport: bus, Queue: httpapi.ConversationQueue, Handler: api.HandleConversationTask,
+		Transport: bus, Queue: httpapi.ConversationQueue, Handler: conversationCommands.Dispatch,
 		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	if err != nil {
@@ -741,10 +740,11 @@ func main() {
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same
-	// commandTransportConsumerConcurrency knob. HandleIngestSignalTask is what
-	// handleSignalInbound's own publish/answerCommands split moved into.
+	// commandTransportConsumerConcurrency knob. The ingest processor, bound to
+	// the "in.signal" lane, Dispatches what handleSignalInbound's own
+	// publish/answerCommands split moved into.
 	signalPool, err := consumer.New(consumer.Config{
-		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
+		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.IngestProcessor().Dispatch,
 		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	exitOnSetupError("in.signal task consumer", err)

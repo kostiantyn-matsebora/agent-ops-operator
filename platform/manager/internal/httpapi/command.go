@@ -10,8 +10,8 @@
 // — a command caller is an operator application, not a channel with a
 // thread to prove. Every single-conversation verb is a converted
 // accept-and-process verb exactly like its /channel/* predecessor
-// (accept.go's acceptCommands): the cheap reads below run inline, and the
-// actual effect runs later on the "conv" queue (convtasks.go), unchanged.
+// (accept.go's postCommands): the cheap reads below run inline, and the
+// actual effect runs later on the "conv" queue (conversationtasks.go), unchanged.
 // The read batch is the one exception, synchronous and per-entry outcome,
 // exactly as /channel/read already is.
 package httpapi
@@ -32,7 +32,6 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -142,11 +141,8 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, 409, map[string]string{fieldError: fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
-	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConversationQueue,
-		CommandID: command.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       command.Key(conv.Name),
-		Payload:   conversationtask.Payload{Verb: conversationtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.CloseCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
@@ -170,11 +166,8 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConversationQueue,
-		CommandID: command.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       command.Key(conv.Name),
-		Payload:   conversationtask.Payload{Verb: conversationtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.ReopenCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
@@ -213,12 +206,12 @@ func (s *Server) handleCommandDelete(w http.ResponseWriter, r *http.Request) {
 				"which are the only durable copy of what the agent answered", pre.Name, phaseOrOpen(&pre))})
 		return
 	}
-	reqs, err := s.deleteCascadeRequestsForActor(r.Context(), pre.Name, in.Actor)
+	cmds, err := s.deleteCascadeCommandsForActor(r.Context(), pre.Name, in.Actor)
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	resp, err := s.acceptCommands(r.Context(), reqs...)
+	resp, err := s.postCommands(r.Context(), cmds...)
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
@@ -239,11 +232,8 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	resp, err := s.acceptCommands(r.Context(), command.SubmitRequest{
-		Queue:     ConversationQueue,
-		CommandID: command.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       command.Key(conv.Name),
-		Payload:   conversationtask.Payload{Verb: conversationtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.ResetContextCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})

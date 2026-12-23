@@ -1,5 +1,5 @@
-// replysignal.go is the addressed-reply lane HandleIngestSignalTask
-// (ingesttask.go) hands off to: a chat signal carrying conversationId
+// replysignal.go is the addressed-reply lane the ingest handler (ingestSignal,
+// ingesttask.go) hands off to: a chat signal carrying conversationId
 // (design D-i of channel-output-only) addresses an EXISTING conversation by
 // a plain lookup, bypassing the claim/admit/route machinery entirely — no
 // Pipeline, no Ready check, no cooldown, no backlog check (MGR-2 is

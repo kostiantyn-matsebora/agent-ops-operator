@@ -1,17 +1,16 @@
 // Cascade ordering (async-command-bus design D-7, task 5.3): the one place
-// a causedBy subtree's flat descendant list becomes an ORDERED set of
-// command.SubmitRequest — deepest-first, the root last, every one
-// sharing the root's own name as Key. internal/httpapi (delete, task 5.10;
+// a causedBy subtree's flat descendant list becomes an ORDERED batch of
+// typed commands — deepest-first, the root last, every one
+// sharing the root's own name as ordering key. internal/httpapi (delete, task 5.10;
 // every close-shaped verb, task 5.3) and internal/controller (the idle
 // timer's auto-close, the deadline budget edge) both need this exact
 // ordering over a list chat.Router.Descendants already resolved, so it
 // lives here rather than in either producer package — the same "both
-// depend inward on this one" reason Payload itself does (see this
+// depend inward on this one" reason the commands themselves do (see this
 // package's own doc comment).
 package conversationtask
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -57,20 +56,20 @@ func CascadeOrder(rootID, rootName string, descendants []state.ConversationRecor
 	return out
 }
 
-// CloseMemberRequests builds one CascadeMember-flagged "close" task per LIVE
+// CloseMemberCommands builds one CascadeMember-flagged CloseCommand per LIVE
 // descendant of rootName, in CascadeOrder, EXCLUDING rootName itself — the
-// caller supplies its own final request for rootName, since manual, auto,
+// caller supplies its own final command for rootName, since manual, auto,
 // budget-exceeded and coordinated close all need a different one (design
 // D-7: "the ancestor re-checks its descendants at run time" — that re-check
 // is each top-level verb's own already-existing recursive Router call,
-// reused unchanged as the final request, never reimplemented here). Every
-// request shares rootName as Key, so the whole subtree serialises on one
-// lane ahead of that final request.
+// reused unchanged as the final command, never reimplemented here). Every
+// command shares rootName as its ordering key (Root), so the whole subtree
+// serialises on one lane ahead of that final command.
 //
-// An already-Closed descendant gets no task: CloseConversationReason is
+// An already-Closed descendant gets no command: CloseConversationReason is
 // idempotent on one anyway, but a task that can only ever no-op is a
 // /state/tasks entry with nothing to show for itself.
-func CloseMemberRequests(rootID, rootName, reason string, descendants []state.ConversationRecord) []command.SubmitRequest {
+func CloseMemberCommands(rootID, rootName, reason string, descendants []state.ConversationRecord) []CloseCommand {
 	names := CascadeOrder(rootID, rootName, descendants)
 	live := make(map[string]bool, len(descendants))
 	for i := range descendants {
@@ -78,20 +77,25 @@ func CloseMemberRequests(rootID, rootName, reason string, descendants []state.Co
 			live[descendants[i].Name] = true
 		}
 	}
-	reqs := make([]command.SubmitRequest, 0, len(names))
+	cmds := make([]CloseCommand, 0, len(names))
 	for _, name := range names {
 		if name == rootName || !live[name] {
 			continue
 		}
-		reqs = append(reqs, command.SubmitRequest{
-			Queue:     Queue,
-			CommandID: command.CommandID("close-member:" + name),
-			Key:       command.Key(rootName),
-			Payload: Payload{
-				Verb: VerbClose, Conversation: name,
-				CascadeMember: true, Reason: reason,
-			}.Encode(),
-		})
+		cmds = append(cmds, CloseCommand{Conversation: name, Root: rootName, CascadeMember: true, Reason: reason})
 	}
-	return reqs
+	return cmds
+}
+
+// CloseCascade is the whole ordered batch a close-shaped verb posts: every
+// live member, deepest-first, then final — the verb's own top-level command —
+// last. The batch is mixed-type, so it is []any: command.PostBatch routes each
+// element by its own type.
+func CloseCascade(rootID, rootName, reason string, descendants []state.ConversationRecord, final any) []any {
+	members := CloseMemberCommands(rootID, rootName, reason, descendants)
+	batch := make([]any, 0, len(members)+1)
+	for _, m := range members {
+		batch = append(batch, m)
+	}
+	return append(batch, final)
 }

@@ -267,8 +267,8 @@ var pendingSignalRouteBefore map[string]bool
 
 // drainConvTasks is the "conv" queue's own analogue of postSignal's own
 // consumeNewSignals: an accept handler only ENQUEUES a task
-// (acceptCommands, internal/httpapi/accept.go) — the work itself runs on
-// whichever replica's consumer.Pool next claims it (HandleConversationTask), and no
+// (postCommands, internal/httpapi/accept.go) — the work itself runs on
+// whichever replica's consumer.Pool next claims it (the conversation processor's Dispatch), and no
 // manager process runs in these tests to do that claiming. drainConvTasks
 // stands in for that pool, running every task currently pending or scheduled
 // on httpapi.ConversationQueue (and anything draining them enqueues in turn, e.g. a
@@ -298,7 +298,7 @@ func drainConvTasks(t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.HandleConversationTask,
+		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.ConversationProcessor().Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -358,7 +358,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
+		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.IngestProcessor().Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {

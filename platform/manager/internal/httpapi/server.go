@@ -143,7 +143,7 @@ type Server struct {
 	// Transport is the command bus (async-command-bus design D-9) every accept
 	// handler durably enqueues onto instead of doing the work inline, and
 	// the registered consumer.Pool(s) (cmd/manager) claim from to run
-	// HandleConversationTask. Required by every handler in accept.go/convtasks.go —
+	// their handlers. Required by every handler in accept.go/conversationtasks.go —
 	// a zero-valued Server built for a test that does not exercise one of
 	// them never dereferences it.
 	Transport command.Transport
@@ -154,6 +154,12 @@ type Server struct {
 	// wire it. Sync commands run with no transport; async ones bind Transport.
 	Commands     *command.Processor
 	commandsOnce sync.Once
+	// conversationOnce guards the conversation verbs' registration on Commands
+	// (ConversationProcessor); ingest is the "in.signal" lane's own processor,
+	// built on first use (IngestProcessor).
+	conversationOnce sync.Once
+	ingestOnce       sync.Once
+	ingest           *command.Processor
 
 	// Queries is the query processor the converted read routes run through.
 	// Built lazily alongside Commands (ensureCommands).
@@ -1502,9 +1508,9 @@ func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request
 	})(w, r)
 }
 
-// deleteCascadeRequestsForActor lists rootName's own causedBy subtree
+// deleteCascadeCommandsForActor lists rootName's own causedBy subtree
 // (chat.Router.Descendants: current state, any depth) and turns it into one
-// command.SubmitRequest per conversation, DEEPEST-FIRST post-order,
+// DeleteCommand per conversation, DEEPEST-FIRST post-order,
 // rootName itself last — task 5.10's exact ordering. Every descendant this
 // reaches is already Closed by the time its ancestor is (the close cascade
 // closes a whole subtree before any of it can be deleted), so there is no
@@ -1519,12 +1525,12 @@ func (s *Server) handleConversationDelete(w http.ResponseWriter, r *http.Request
 // own delete" rather than erroring.
 //
 // actor (the /command/* caller's own attribution, channel-output-only
-// design D-c) is stamped onto EVERY request's Payload, cascade members
+// design D-c) is stamped onto EVERY command, cascade members
 // included — so a command-surface delete's attribution survives into every
 // task the cascade enqueues, not only the one naming the caller's own named
 // target. handleCommandDelete (command.go) is the one caller now that the
 // old /channel/* route calling through with an empty actor is retired.
-func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, actor string) ([]command.SubmitRequest, error) {
+func (s *Server) deleteCascadeCommandsForActor(ctx context.Context, rootName, actor string) ([]any, error) {
 	var rootID string
 	if root, _, err := s.Conversations.Get(ctx, state.Key(rootName)); err == nil {
 		rootID = root.ID
@@ -1537,25 +1543,19 @@ func (s *Server) deleteCascadeRequestsForActor(ctx context.Context, rootName, ac
 	// A name is reused by a later conversation, and the queue suppresses a
 	// repeated command id for its dedup window. The record's ID is new for
 	// every life of a name, so a delete of the next conversation under the
-	// same name is never swallowed as a repeat of the previous one's.
+	// same name is never swallowed as a repeat of the previous one's
+	// (DeleteCommand.IdempotencyKey carries it).
 	ids := map[string]string{rootName: rootID}
 	for i := range descendants {
 		ids[descendants[i].Name] = descendants[i].ID
 	}
-	reqs := make([]command.SubmitRequest, 0, len(names))
+	cmds := make([]any, 0, len(names))
 	for _, name := range names {
-		id := "delete:" + name
-		if ids[name] != "" {
-			id += ":" + ids[name]
-		}
-		reqs = append(reqs, command.SubmitRequest{
-			Queue:     ConversationQueue,
-			CommandID: command.CommandID(id),
-			Key:       command.Key(rootName),
-			Payload:   conversationtask.Payload{Verb: conversationtask.VerbDelete, Conversation: name, Actor: actor}.Encode(),
+		cmds = append(cmds, conversationtask.DeleteCommand{
+			Conversation: name, Root: rootName, ConversationID: ids[name], Actor: actor,
 		})
 	}
-	return reqs, nil
+	return cmds, nil
 }
 
 // deleteCascadeOrder turns a flat descendant list into deepest-first

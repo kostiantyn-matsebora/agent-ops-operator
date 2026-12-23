@@ -27,7 +27,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
@@ -244,16 +243,9 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// (closeWithCascade) once it confirms the caller may act, exactly as it
 	// did before this change — one task, not a decomposed one, is correct
 	// here.
-	rootReq := command.SubmitRequest{
-		Queue:     ConversationQueue,
-		CommandID: command.CommandID("coordinate-close:" + target),
-		Key:       command.Key(target),
-		Payload: conversationtask.Payload{
-			Verb: conversationtask.VerbCloseCoordinated, Conversation: target,
-			Caller: caller.Name, Reason: in.Reason,
-		}.Encode(),
-	}
-	resp, err := s.acceptCommands(ctx, rootReq)
+	resp, err := s.postCommands(ctx, conversationtask.CloseCoordinatedCommand{
+		Conversation: target, Caller: caller.Name, Reason: in.Reason,
+	})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
@@ -294,12 +286,7 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		writeCoordinateError(w, statusFor(err), err)
 		return
 	}
-	resp, err := s.acceptCommands(ctx, command.SubmitRequest{
-		Queue:     ConversationQueue,
-		CommandID: command.CommandID("escalate:" + caller.Name),
-		Key:       command.Key(caller.Name),
-		Payload:   conversationtask.Payload{Verb: conversationtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
-	})
+	resp, err := s.postCommands(ctx, conversationtask.EscalateCommand{Conversation: caller.Name, Reason: in.Message})
 	if err != nil {
 		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return

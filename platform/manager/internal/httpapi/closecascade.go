@@ -33,30 +33,28 @@ package httpapi
 import (
 	"context"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
-// closeCascadeRequests lists rootID's own causedBy subtree
+// closeCascadeCommands lists rootID's own causedBy subtree
 // (chat.Router.Descendants: current state, any depth) and returns one
-// CascadeMember request per LIVE descendant (conversationtask.CloseMemberRequests),
-// deepest-first, with rootReq appended last — rootReq is the caller's own
-// top-level request, carrying whatever verb/payload that entry point's
-// unchanged Router call needs (CloseConversation, AutoCloseConversation,
-// CloseBudgetExceeded or CloseCoordinated) to perform its own close AND
-// re-check its descendants fresh when it runs — design D-7's "the ancestor
-// re-checks its descendants at run time and closes any open one" is this
-// unchanged recursive call's own existing behaviour, simply moved from an
-// inline call into a task rather than reimplemented here.
+// CascadeMember CloseCommand per LIVE descendant (conversationtask.CloseCascade),
+// deepest-first, with final appended last — final is the caller's own
+// top-level command (CloseCommand, or CloseCoordinatedCommand), carrying
+// whatever its unchanged Router call needs (CloseConversation,
+// AutoCloseConversation, CloseBudgetExceeded or CloseCoordinated) to perform
+// its own close AND re-check its descendants fresh when it runs — design D-7's
+// "the ancestor re-checks its descendants at run time and closes any open one"
+// is this unchanged recursive call's own existing behaviour, simply moved from
+// an inline call into a task rather than reimplemented here.
 //
 // rootID resolves the subtree (conversation-identity Decision 6: causedBy
 // holds ID, not Name); rootName is still what every built task displays
 // and keys on.
-func (s *Server) closeCascadeRequests(ctx context.Context, rootID, rootName, reason string, rootReq command.SubmitRequest) ([]command.SubmitRequest, error) {
+func (s *Server) closeCascadeCommands(ctx context.Context, rootID, rootName, reason string, final any) ([]any, error) {
 	descendants, err := s.Router.Descendants(ctx, rootID)
 	if err != nil {
 		return nil, err
 	}
-	reqs := conversationtask.CloseMemberRequests(rootID, rootName, reason, descendants)
-	return append(reqs, rootReq), nil
+	return conversationtask.CloseCascade(rootID, rootName, reason, descendants, final), nil
 }
