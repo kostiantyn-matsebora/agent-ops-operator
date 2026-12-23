@@ -640,19 +640,8 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 	if isListCommand(cmd.Pipeline) {
 		return r.handleListPipelines(ctx, ch)
 	}
-	if cmd.Pipeline == CloseCommand {
-		// /close reaches HandleCommand only from a general surface, where there
-		// is no conversation to end. Answer with usage rather than "unknown
-		// pipeline": typing it here is an obvious mistake, not a typo.
-		r.Ops.EnqueueMessage(ctx, ch, nil, nil, Warn("⚠️ `/close` ends a conversation — send it inside that "+
-			"conversation's own thread. Nothing was closed."))
-		return nil
-	}
-	if cmd.Pipeline == ExitCommand {
-		// Same shape as /close's: there is no conversation on a general surface,
-		// so there is no runtime to release. Usage, not "unknown pipeline".
-		r.Ops.EnqueueMessage(ctx, ch, nil, nil, Warn("⚠️ `/exit` releases a conversation's runtime — send it "+
-			"inside that conversation's own thread. Nothing was released."))
+	if notice, isThreadOnly := threadOnlyCommandNotice(cmd.Pipeline); isThreadOnly {
+		r.Ops.EnqueueMessage(ctx, ch, nil, nil, notice)
 		return nil
 	}
 	claimant, err := r.resolveClaimant(ctx, cmd.Pipeline)
@@ -665,23 +654,7 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 		return nil
 	}
 	if cmd.Rest == "" {
-		// ASK, rather than refuse. A command menu SENDS on tap, so a bare
-		// command is overwhelmingly somebody who picked the Pipeline and was
-		// given nowhere to type the task — not somebody who got the form wrong.
-		//
-		// Linked to the command that provoked it, so the answer can be traced
-		// back to the Pipeline without anything being remembered in between.
-		// NAMES THE ADDRESSED FORM, and must keep doing so.
-		//
-		// A transport whose only linkage is "this replies to that" recovers the
-		// Pipeline from THIS TEXT — Telegram hands a reply the message it
-		// answers, but never that message's own reply, so the chain stops here.
-		// The addressed form is the one part of this sentence an adapter is
-		// entitled to read.
-		ask := Warn(fmt.Sprintf("💬 Reply with the task for `/%s`.", cmd.Pipeline))
-		ask.ExpectsReply = true
-		ask.InReplyTo = messageID
-		r.Ops.EnqueueMessage(ctx, ch, nil, nil, ask)
+		r.Ops.EnqueueMessage(ctx, ch, nil, nil, taskPrompt(cmd.Pipeline, messageID))
 		return nil
 	}
 	capability, err := dispatch.ResolveCapability(ctx, r.Reader, claimant)
@@ -690,6 +663,45 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 	}
 	_, err = r.CreateTaskConversation(ctx, ch, cmd.Rest, sender, reader, claimant, capability)
 	return err
+}
+
+// threadOnlyCommandNotice is the usage reply for a command that only means
+// something inside a conversation's own thread. Reached from a general
+// surface, where typing one is an obvious mistake rather than a typo of a
+// pipeline name, so the answer is usage, not "unknown pipeline".
+func threadOnlyCommandNotice(command string) (Message, bool) {
+	switch command {
+	case CloseCommand:
+		// There is no conversation on a general surface to end.
+		return Warn("⚠️ `/close` ends a conversation — send it inside that " +
+			"conversation's own thread. Nothing was closed."), true
+	case ExitCommand:
+		// Likewise no runtime to release.
+		return Warn("⚠️ `/exit` releases a conversation's runtime — send it " +
+			"inside that conversation's own thread. Nothing was released."), true
+	}
+	return Message{}, false
+}
+
+// taskPrompt asks for the task of a bare `/<pipeline>` command.
+// ASK, rather than refuse. A command menu SENDS on tap, so a bare
+// command is overwhelmingly somebody who picked the Pipeline and was
+// given nowhere to type the task — not somebody who got the form wrong.
+//
+// Linked to the command that provoked it, so the answer can be traced
+// back to the Pipeline without anything being remembered in between.
+// NAMES THE ADDRESSED FORM, and must keep doing so.
+//
+// A transport whose only linkage is "this replies to that" recovers the
+// Pipeline from THIS TEXT — Telegram hands a reply the message it
+// answers, but never that message's own reply, so the chain stops here.
+// The addressed form is the one part of this sentence an adapter is
+// entitled to read.
+func taskPrompt(pipeline, messageID string) Message {
+	ask := Warn(fmt.Sprintf("💬 Reply with the task for `/%s`.", pipeline))
+	ask.ExpectsReply = true
+	ask.InReplyTo = messageID
+	return ask
 }
 
 // CreateTaskConversation starts a task conversation originating on a channel,
@@ -706,18 +718,7 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha1.Channel, task, sender, reader string,
 	origin Claimant, capability agentopsv1alpha1.AgentCapabilitySpec) (*state.ConversationRecord, error) {
 	profile := capability.ProfileName()
-	// NOT cut to Telegram's own topic-name shape — see `memberTitle`'s own
-	// comment: Telegram enforces its own 128-character topic-name cap at the
-	// adapter, and a manager-side cut of THAT shape here was one transport's
-	// limit imposed on every channel and the console's own views.
-	//
-	// Still bounded, by agentopsv1alpha1.MaxConversationTitle — a different
-	// bound for a different reason: an addressed command's task is typed by
-	// a person and stored verbatim into an etcd-permanent field otherwise.
-	title := agentopsv1alpha1.BoundConversationTitle("🛠 " + strings.Join(strings.Fields(task), " "))
-	if profile != "" {
-		title = agentopsv1alpha1.BoundConversationTitle("🤖 " + profile + ": " + strings.Join(strings.Fields(task), " "))
-	}
+	title := taskTitle(task, profile)
 	// The word-chain and the actual Create are AllocateName's below —
 	// readable-conversation-names: an object name is a deterministic
 	// word-chain, never metadata.generateName's random suffix. The word
@@ -752,46 +753,7 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	}
 	nodeKind := activity.NodePipeline
 	if origin != nil {
-		conv.Toolsets = dispatch.ToolsetBindingOf(capability.Toolsets)
-		conv.MCPConfigs = dispatch.ToolingBindingOf(capability.MCPConfigs)
-		// Same helper the signal lane calls, over the same claimant's already
-		// resolved capability. An addressed command grants its wiring, and the
-		// execution identity and the storage are part of that wiring, not half
-		// of it.
-		snap := runtimepod.SnapshotFor(ctx, r.Reader, r.Namespaces.Control, origin.GetName(), capability, r.Runtime)
-		conv.RuntimeRef = snap.RuntimeRef
-		conv.ServiceAccountName = snap.ServiceAccountName
-		conv.ContextClaimName = snap.ContextClaimName
-		conv.WorkspaceClaimName = snap.WorkspaceClaimName
-		// Repositories, agentFile and workingDir are resolved and snapshotted
-		// here too (multi-repo-workspace design D2) — an addressed command
-		// grants its wiring in full, and the workspace layout is part of that
-		// wiring exactly as the claims above it are.
-		repos := dispatch.ResolveRepositories(ctx, r.Reader, r.Namespaces.Control, capability)
-		conv.Repositories = dispatch.RepositoriesOf(repos.Repositories)
-		conv.AgentFile = dispatch.AgentFileOf(repos.AgentFile)
-		conv.WorkingDir = repos.WorkingDir
-		conv.TurnLimit = capability.MaxTurnsPerRun
-		// Provenance, written once at creation like the bindings above it and
-		// read for the same reasons they are not: attribution and reuse
-		// scoping, never to resolve wiring. An addressed command is the one
-		// origination that names its claimant outright, so this ref is exact
-		// rather than inferred. Exactly one of the two is ever set (design
-		// D-B): a Coordinator also snapshots its OWN declared channels as
-		// EscalationChannelRefs — already bound into ChannelRefs above via
-		// BoundChannelRefs (coordinator-unconditional-channels), this is kept
-		// as separate provenance of the Coordinator's own declared set.
-		if origin.ClaimantKind() == ClaimantCoordinator {
-			nodeKind = activity.NodeCoordinator
-			conv.CoordinatorRef = origin.GetName()
-			conv.EscalationChannelRefs = origin.EscalationChannelRefs()
-		} else {
-			conv.PipelineRef = origin.GetName()
-		}
-		// A Coordinator-rooted conversation's own resource ceiling (design D-E)
-		// is status, which a record carries beside the spec, so it rides the
-		// one Create.
-		conv.Budget = origin.SnapshotBudget()
+		nodeKind = r.snapshotClaimant(ctx, conv, origin, capability)
 	}
 	if _, err := namewords.AllocateName(ctx, r.Conversations, "task", namewords.Words(nameWords), conv); err != nil {
 		return conv, err
@@ -809,6 +771,77 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		InputID: conv.Inputs[0].ID, Detail: title,
 	})
 	return conv, nil
+}
+
+// taskTitle is an addressed command's conversation title.
+//
+// NOT cut to Telegram's own topic-name shape — see `memberTitle`'s own
+// comment: Telegram enforces its own 128-character topic-name cap at the
+// adapter, and a manager-side cut of THAT shape here was one transport's
+// limit imposed on every channel and the console's own views.
+//
+// Still bounded, by agentopsv1alpha1.MaxConversationTitle — a different
+// bound for a different reason: an addressed command's task is typed by
+// a person and stored verbatim into an etcd-permanent field otherwise.
+func taskTitle(task, profile string) string {
+	words := strings.Join(strings.Fields(task), " ")
+	if profile != "" {
+		return agentopsv1alpha1.BoundConversationTitle(titlePrefixProfile + profile + ": " + words)
+	}
+	return agentopsv1alpha1.BoundConversationTitle(titlePrefixTask + words)
+}
+
+const (
+	titlePrefixTask    = "🛠 "
+	titlePrefixProfile = "🤖 "
+)
+
+// snapshotClaimant writes the claimant's resolved wiring onto a new
+// conversation and returns the activity node kind the claimant is drawn as.
+func (r *Router) snapshotClaimant(ctx context.Context, conv *state.ConversationRecord, origin Claimant,
+	capability agentopsv1alpha1.AgentCapabilitySpec) string {
+	nodeKind := activity.NodePipeline
+	conv.Toolsets = dispatch.ToolsetBindingOf(capability.Toolsets)
+	conv.MCPConfigs = dispatch.ToolingBindingOf(capability.MCPConfigs)
+	// Same helper the signal lane calls, over the same claimant's already
+	// resolved capability. An addressed command grants its wiring, and the
+	// execution identity and the storage are part of that wiring, not half
+	// of it.
+	snap := runtimepod.SnapshotFor(ctx, r.Reader, r.Namespaces.Control, origin.GetName(), capability, r.Runtime)
+	conv.RuntimeRef = snap.RuntimeRef
+	conv.ServiceAccountName = snap.ServiceAccountName
+	conv.ContextClaimName = snap.ContextClaimName
+	conv.WorkspaceClaimName = snap.WorkspaceClaimName
+	// Repositories, agentFile and workingDir are resolved and snapshotted
+	// here too (multi-repo-workspace design D2) — an addressed command
+	// grants its wiring in full, and the workspace layout is part of that
+	// wiring exactly as the claims above it are.
+	repos := dispatch.ResolveRepositories(ctx, r.Reader, r.Namespaces.Control, capability)
+	conv.Repositories = dispatch.RepositoriesOf(repos.Repositories)
+	conv.AgentFile = dispatch.AgentFileOf(repos.AgentFile)
+	conv.WorkingDir = repos.WorkingDir
+	conv.TurnLimit = capability.MaxTurnsPerRun
+	// Provenance, written once at creation like the bindings above it and
+	// read for the same reasons they are not: attribution and reuse
+	// scoping, never to resolve wiring. An addressed command is the one
+	// origination that names its claimant outright, so this ref is exact
+	// rather than inferred. Exactly one of the two is ever set (design
+	// D-B): a Coordinator also snapshots its OWN declared channels as
+	// EscalationChannelRefs — already bound into ChannelRefs above via
+	// BoundChannelRefs (coordinator-unconditional-channels), this is kept
+	// as separate provenance of the Coordinator's own declared set.
+	if origin.ClaimantKind() == ClaimantCoordinator {
+		nodeKind = activity.NodeCoordinator
+		conv.CoordinatorRef = origin.GetName()
+		conv.EscalationChannelRefs = origin.EscalationChannelRefs()
+	} else {
+		conv.PipelineRef = origin.GetName()
+	}
+	// A Coordinator-rooted conversation's own resource ceiling (design D-E)
+	// is status, which a record carries beside the spec, so it rides the
+	// one Create.
+	conv.Budget = origin.SnapshotBudget()
+	return nodeKind
 }
 
 // ClosedConversationNotice is the fixed reply a message into a Closed

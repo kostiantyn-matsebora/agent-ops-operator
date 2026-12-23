@@ -129,7 +129,7 @@ func retainOrDefault(sync *agentopsv1alpha1.ContextSync) int32 {
 // conversation's context.
 func contextSyncMounts(conv *state.ConversationRecord) []corev1.VolumeMount {
 	return []corev1.VolumeMount{
-		{Name: "context", MountPath: contextLiveMount},
-		{Name: "context-store", MountPath: contextStoreMount, SubPath: conv.ID},
+		{Name: string(VolumeContext), MountPath: contextLiveMount},
+		{Name: volumeContextStore, MountPath: contextStoreMount, SubPath: conv.ID},
 	}
 }
