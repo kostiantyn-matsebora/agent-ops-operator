@@ -112,7 +112,7 @@ func (o *Originator) Start(ctx context.Context, channel, sender, reader, task, i
 	var out signalResponse
 	_, err = o.mgr.Do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
-		"signals": []map[string]any{{
+		kindSignals: []map[string]any{{
 			"initiationId": initiationID,
 			"kind":         "chat",
 			"payload":      task,
@@ -174,7 +174,7 @@ func (o *Originator) Reply(ctx context.Context, req ReplyRequest) error {
 	}
 	_, err := o.mgr.Do(ctx, "POST", "/signal/inbound", map[string]any{
 		"source": o.source,
-		"signals": []map[string]any{{
+		kindSignals: []map[string]any{{
 			"initiationId":   req.CorrelationID,
 			"conversationId": req.ConversationID,
 			"signalId":       FreshSignalID(),

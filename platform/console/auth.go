@@ -137,7 +137,7 @@ func (a *API) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		identity, ok := a.admit(r)
 		if !ok {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "authentication required"})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{fieldError: "authentication required"})
 			return
 		}
 		next(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, identity)))
@@ -156,7 +156,7 @@ func (a *API) write(action string, next http.HandlerFunc) http.HandlerFunc {
 	return a.auth(func(w http.ResponseWriter, r *http.Request) {
 		if !a.writesAllowed() {
 			writeJSON(w, http.StatusForbidden, map[string]string{
-				"error": "this console is read-only (console.write.enabled=false)",
+				fieldError: "this console is read-only (console.write.enabled=false)",
 			})
 			return
 		}
@@ -179,7 +179,7 @@ func (a *API) requireIdentity(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	writeJSON(w, http.StatusForbidden, map[string]string{
-		"error": "writes need an identity: this console authenticates nobody itself (" +
+		fieldError: "writes need an identity: this console authenticates nobody itself (" +
 			a.externalAuthenticatorName() + " does) and the request carries no forward-auth " +
 			"identity header, so there is nothing to record this write against. " +
 			"Configure the proxy to forward one (X-Forwarded-Email or X-Auth-Request-User).",
@@ -210,7 +210,7 @@ func (a *API) admit(r *http.Request) (identity string, ok bool) {
 	if c, err := r.Cookie(sessionCookie); err == nil && a.sessions.valid(c.Value) {
 		return identityOrToken(r), true
 	}
-	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	got := strings.TrimPrefix(r.Header.Get(headerAuthorization), bearerPrefix)
 	if got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
 		return identityOrToken(r), true
 	}
@@ -247,7 +247,7 @@ func identityOrToken(r *http.Request) string {
 // reason the identity headers are not: a second, weaker check beside an
 // already-documented one is a second place for the two to drift apart.
 func secureCookie(r *http.Request) bool {
-	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+	return r.TLS != nil || strings.EqualFold(r.Header.Get(headerForwardedProto), "https")
 }
 
 // newSessionCookie is the ONE place either flag is set, for either the live
@@ -268,19 +268,19 @@ func (a *API) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Token string `json:"token"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"token":"…"}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"token":"…"}`})
 		return
 	}
 	want := a.token()
 	if want == "" || subtle.ConstantTimeCompare([]byte(in.Token), []byte(want)) != 1 {
 		// same answer either way: an unconfigured console must not be
 		// distinguishable from a wrong password
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid token"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{fieldError: "invalid token"})
 		return
 	}
 	id, err := a.sessions.mint()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "session"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "session"})
 		return
 	}
 	http.SetCookie(w, newSessionCookie(r, id, int(sessionTTL/time.Second)))

@@ -35,7 +35,7 @@ import (
 // disjoint from Kinds (kube.go) by construction. This module's own
 // TestKindsAreDisjointFromStateKinds and the chart's Role render test both
 // assert that split, so the two cannot drift apart (design D-8).
-var StateKinds = []string{"conversations", "signals"}
+var StateKinds = []string{kindConversations, kindSignals}
 
 // ConfigurableKinds is every kind the console's generic configuration
 // surface — handleKinds, knownKind, the Overview rollup — treats as its
@@ -191,9 +191,9 @@ func (s *stateSource) do(ctx context.Context, path, accept string, timeout time.
 		return nil, err
 	}
 	if s.token != "" {
-		req.Header.Set("Authorization", "Bearer "+s.token)
+		req.Header.Set(headerAuthorization, bearerPrefix+s.token)
 	}
-	req.Header.Set("Accept", accept)
+	req.Header.Set(headerAccept, accept)
 	client := s.http
 	if timeout > 0 {
 		c := *s.http
@@ -222,7 +222,7 @@ func (s *stateSource) List(ctx context.Context, kind string) ([]*Object, string,
 	if err != nil {
 		return nil, "", err
 	}
-	resp, err := s.do(ctx, path, "application/json", 60*time.Second)
+	resp, err := s.do(ctx, path, mimeJSON, 60*time.Second)
 	if err != nil {
 		return nil, "", err
 	}
@@ -250,10 +250,10 @@ func (s *stateSource) List(ctx context.Context, kind string) ([]*Object, string,
 // error this reports clearly rather than answering with an empty or wrong
 // object.
 func (s *stateSource) Get(ctx context.Context, kind, name string) (*Object, error) {
-	if kind != "conversations" {
+	if kind != kindConversations {
 		return nil, fmt.Errorf("state source: GET /state/%s/{name} does not exist (design D-5 serves a single-record read for conversations only)", kind)
 	}
-	resp, err := s.do(ctx, "/state/conversations/"+url.PathEscape(name), "application/json", 10*time.Second)
+	resp, err := s.do(ctx, "/state/conversations/"+url.PathEscape(name), mimeJSON, 10*time.Second)
 	if err != nil {
 		return nil, err
 	}

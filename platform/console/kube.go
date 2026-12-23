@@ -49,17 +49,17 @@ const (
 // StateKinds and ConfigurableKinds in state.go for the other half of what
 // the console treats as "a kind it knows about".
 var Kinds = []string{
-	"agentcapabilities",
-	"agentprofiles",
-	"agentruntimes",
-	"channels",
-	"channeladapters",
-	"coordinators",
-	"mcpconfigs",
-	"mcptoolsets",
-	"pipelines",
-	"signaladapters",
-	"signalsources",
+	kindAgentCapabilities,
+	kindAgentProfiles,
+	kindAgentRuntimes,
+	kindChannels,
+	kindChannelAdapters,
+	kindCoordinators,
+	kindMCPConfigs,
+	kindMCPToolsets,
+	kindPipelines,
+	kindSignalAdapters,
+	kindSignalSources,
 }
 
 // InstallKinds are the workload resources that carry INSTALL FACTS — image
@@ -72,38 +72,38 @@ var Kinds = []string{
 // namespaced: `get/list/watch` on these three, granted by the chart against
 // the console's own ServiceAccount.
 var InstallKinds = []string{
-	"cronjobs",
-	"deployments",
-	"pods",
+	kindCronJobs,
+	kindDeployments,
+	kindPods,
 }
 
 // groupVersion locates a resource plural in the API. Everything not listed is
 // an agentops.dev custom resource — the console's own group is the default
 // precisely because it is nearly everything the console reads.
 var groupVersion = map[string]struct{ Group, Version string }{
-	"cronjobs":    {"batch", "v1"},
-	"deployments": {"apps", "v1"},
-	"pods":        {"", "v1"}, // core group: /api/v1, no /apis prefix
+	kindCronJobs:    {"batch", "v1"},
+	kindDeployments: {"apps", "v1"},
+	kindPods:        {"", "v1"}, // core group: /api/v1, no /apis prefix
 }
 
 // Singular renders a plural resource name for display.
 var Singular = map[string]string{
-	"agentcapabilities": "AgentCapability",
-	"agentprofiles":     "AgentProfile",
-	"agentruntimes":     "AgentRuntime",
-	"channels":          "Channel",
-	"channeladapters":   "ChannelAdapter",
-	"conversations":     "Conversation",
-	"coordinators":      "Coordinator",
-	"mcpconfigs":        "MCPConfig",
-	"mcptoolsets":       "MCPToolset",
-	"pipelines":         "Pipeline",
-	"signaladapters":    "SignalAdapter",
-	"signals":           "Signal",
-	"signalsources":     "SignalSource",
-	"cronjobs":          "CronJob",
-	"deployments":       "Deployment",
-	"pods":              "Pod",
+	kindAgentCapabilities: "AgentCapability",
+	kindAgentProfiles:     "AgentProfile",
+	kindAgentRuntimes:     "AgentRuntime",
+	kindChannels:          "Channel",
+	kindChannelAdapters:   "ChannelAdapter",
+	kindConversations:     "Conversation",
+	kindCoordinators:      "Coordinator",
+	kindMCPConfigs:        "MCPConfig",
+	kindMCPToolsets:       "MCPToolset",
+	kindPipelines:         "Pipeline",
+	kindSignalAdapters:    "SignalAdapter",
+	kindSignals:           "Signal",
+	kindSignalSources:     "SignalSource",
+	kindCronJobs:          "CronJob",
+	kindDeployments:       "Deployment",
+	kindPods:              "Pod",
 }
 
 // AgentOpsKind reports whether a plural is one of ours — the console's own
@@ -205,9 +205,9 @@ func (k *Kube) get(ctx context.Context, path string, timeout time.Duration) (*ht
 		return nil, err
 	}
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set(headerAuthorization, bearerPrefix+token)
 	}
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set(headerAccept, mimeJSON)
 	client := k.HTTP
 	if timeout > 0 {
 		c := *k.HTTP
@@ -315,6 +315,12 @@ type objectList struct {
 // read-only viewer turns into an API-server problem.
 const listPageSize = 500
 
+// Per-call bounds on the non-streaming reads: a page of a list, one object.
+const (
+	listTimeout = 60 * time.Second
+	getTimeout  = 10 * time.Second
+)
+
 // resourcePath builds the namespaced collection path for a plural. The core
 // group has no group segment and lives under /api rather than /apis — the one
 // irregularity in the REST layout, and the reason this is a lookup rather than
@@ -337,7 +343,7 @@ func (k *Kube) resourcePath(kind string) string {
 // no longer) delivered — a 404 here means the object really is absent now,
 // not merely unseen.
 func (k *Kube) Get(ctx context.Context, kind, name string) (*Object, error) {
-	resp, err := k.get(ctx, k.resourcePath(kind)+"/"+url.PathEscape(name), 10*time.Second)
+	resp, err := k.get(ctx, k.resourcePath(kind)+"/"+url.PathEscape(name), getTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -361,19 +367,9 @@ func (k *Kube) List(ctx context.Context, kind string) ([]*Object, string, error)
 	var out []*Object
 	resourceVersion, cont := "", ""
 	for {
-		query := fmt.Sprintf("?limit=%d", listPageSize)
-		if cont != "" {
-			query += "&continue=" + url.QueryEscape(cont)
-		}
-		resp, err := k.get(ctx, k.resourcePath(kind)+query, 60*time.Second)
+		list, err := k.listPage(ctx, kind, cont)
 		if err != nil {
 			return nil, "", err
-		}
-		var list objectList
-		err = json.NewDecoder(resp.Body).Decode(&list)
-		resp.Body.Close()
-		if err != nil {
-			return nil, "", fmt.Errorf("decoding %s list: %w", kind, err)
 		}
 		for _, raw := range list.Items {
 			if obj := decodeObject(kind, raw); obj != nil {
@@ -388,6 +384,25 @@ func (k *Kube) List(ctx context.Context, kind string) ([]*Object, string, error)
 			return out, resourceVersion, nil
 		}
 	}
+}
+
+// listPage fetches and decodes one page of a list, starting at the continue
+// token cont ("" for the first page).
+func (k *Kube) listPage(ctx context.Context, kind, cont string) (*objectList, error) {
+	query := fmt.Sprintf("?limit=%d", listPageSize)
+	if cont != "" {
+		query += "&continue=" + url.QueryEscape(cont)
+	}
+	resp, err := k.get(ctx, k.resourcePath(kind)+query, listTimeout)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var list objectList
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		return nil, fmt.Errorf("decoding %s list: %w", kind, err)
+	}
+	return &list, nil
 }
 
 func decodeObject(kind string, raw json.RawMessage) *Object {
@@ -429,35 +444,45 @@ func (k *Kube) Watch(ctx context.Context, kind, resourceVersion string, fn func(
 	for {
 		var frame watchFrame
 		if err := dec.Decode(&frame); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if errors.Is(err, io.EOF) {
-				return nil // server closed the stream — caller re-watches
-			}
-			return fmt.Errorf("decoding %s watch stream: %w", kind, err)
+			return watchDecodeError(ctx, kind, err)
 		}
-		switch frame.Type {
-		case "ADDED", "MODIFIED", "DELETED":
-			if obj := decodeObject(kind, frame.Object); obj != nil {
-				fn(frame.Type, obj)
-			}
-		case "BOOKMARK":
-			// carries only a resourceVersion — surface it as a no-op delta so
-			// the cache can advance its resume point without a relist
-			if obj := decodeObject(kind, frame.Object); obj != nil {
-				fn("BOOKMARK", obj)
-			}
-		case "ERROR":
-			var status struct {
-				Code   int32  `json:"code"`
-				Reason string `json:"reason"`
-			}
-			_ = json.Unmarshal(frame.Object, &status)
-			if status.Code == http.StatusGone || status.Reason == "Expired" {
-				return ErrWatchExpired
-			}
-			return fmt.Errorf("%s watch error frame: %s (%d)", kind, status.Reason, status.Code)
+		if err := dispatchWatchFrame(kind, frame, fn); err != nil {
+			return err
 		}
 	}
+}
+
+// watchDecodeError maps a failed frame decode to the Watch return value: a
+// cancelled context and a server-closed stream are ordinary ends, not faults.
+func watchDecodeError(ctx context.Context, kind string, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, io.EOF) {
+		return nil // server closed the stream — caller re-watches
+	}
+	return fmt.Errorf("decoding %s watch stream: %w", kind, err)
+}
+
+// dispatchWatchFrame hands one frame to fn. A BOOKMARK carries only a
+// resourceVersion — it is surfaced as a no-op delta so the cache can advance
+// its resume point without a relist. An ERROR frame ends the watch.
+func dispatchWatchFrame(kind string, frame watchFrame, fn func(eventType string, obj *Object)) error {
+	switch frame.Type {
+	case watchAdded, watchModified, watchDeleted, watchBookmark:
+		if obj := decodeObject(kind, frame.Object); obj != nil {
+			fn(frame.Type, obj)
+		}
+	case watchError:
+		var status struct {
+			Code   int32  `json:"code"`
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(frame.Object, &status)
+		if status.Code == http.StatusGone || status.Reason == "Expired" {
+			return ErrWatchExpired
+		}
+		return fmt.Errorf("%s watch error frame: %s (%d)", kind, status.Reason, status.Code)
+	}
+	return nil
 }

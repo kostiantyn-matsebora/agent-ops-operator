@@ -427,7 +427,7 @@ func (a *Adapter) ThreadFor(conversation string) (channel, thread string, ok boo
 	if ch == "" {
 		return "", "", false
 	}
-	obj := a.cache.Get("conversations", conversation)
+	obj := a.cache.Get(kindConversations, conversation)
 	if obj == nil {
 		return "", "", false
 	}

@@ -178,13 +178,13 @@ const (
 // listing a condition type no reconciler writes manufactures a permanent
 // warning out of nothing.
 var healthConditions = map[string][]string{
-	"pipelines":         {"Ready"},
-	"channels":          {"Served"},
-	"signalsources":     {"Served", "Wired"},
-	"channeladapters":   {"Ready"},
-	"signaladapters":    {"Ready"},
-	"agentcapabilities": {"Ready"},
-	"coordinators":      {"Ready"},
+	kindPipelines:         {"Ready"},
+	kindChannels:          {"Served"},
+	kindSignalSources:     {"Served", "Wired"},
+	kindChannelAdapters:   {"Ready"},
+	kindSignalAdapters:    {"Ready"},
+	kindAgentCapabilities: {"Ready"},
+	kindCoordinators:      {"Ready"},
 }
 
 // Node is one vertex of the topology graph.
@@ -300,18 +300,18 @@ type Topology struct {
 // keys on resource plurals. Anything unmapped (manager, conversation) is not a
 // wiring node and animates nothing.
 var eventNodeKinds = map[string]string{
-	"signal-adapter":  "signaladapters",
-	"signal-source":   "signalsources",
-	"pipeline":        "pipelines",
-	"profile":         "agentprofiles",
-	"runtime":         "agentruntimes",
-	"channel":         "channels",
-	"channel-adapter": "channeladapters",
-	"toolset":         "mcptoolsets",
-	"mcp-config":      "mcpconfigs",
-	"conversation":    "conversations",
-	"coordinator":     "coordinators",
-	"capability":      "agentcapabilities",
+	"signal-adapter":  kindSignalAdapters,
+	"signal-source":   kindSignalSources,
+	"pipeline":        kindPipelines,
+	"profile":         kindAgentProfiles,
+	"runtime":         kindAgentRuntimes,
+	"channel":         kindChannels,
+	"channel-adapter": kindChannelAdapters,
+	"toolset":         kindMCPToolsets,
+	"mcp-config":      kindMCPConfigs,
+	"conversation":    kindConversations,
+	"coordinator":     kindCoordinators,
+	"capability":      kindAgentCapabilities,
 }
 
 // applyTraffic attaches windowed edge stats to the graph, serves them raw for
@@ -434,11 +434,11 @@ func (a *API) wiringNode(n NodeRef) (string, bool) {
 // pipelineOfConversation attributes a conversation, cached per request-ish by
 // the cheapness of the underlying list.
 func (a *API) pipelineOfConversation(name string) string {
-	conv := a.cache.Get("conversations", name)
+	conv := a.cache.Get(kindConversations, name)
 	if conv == nil {
 		return ""
 	}
-	return AttributePipeline(conv, a.cache.List("pipelines"))
+	return AttributePipeline(conv, a.cache.List(kindPipelines))
 }
 
 // routeNodeOfConversation names the drawn node a conversation's traffic is
@@ -446,19 +446,19 @@ func (a *API) pipelineOfConversation(name string) string {
 // a member a Coordinator invoked — the capability (or nested Coordinator) the
 // invocation named. "" when it can be attributed to none, never a guess.
 func (a *API) routeNodeOfConversation(name string) string {
-	conv := a.cache.Get("conversations", name)
+	conv := a.cache.Get(kindConversations, name)
 	if conv == nil {
 		return ""
 	}
-	return routeNode(conv, a.cache.List("pipelines"), a.cache.List("coordinators"), a.cache.List("conversations"))
+	return routeNode(conv, a.cache.List(kindPipelines), a.cache.List(kindCoordinators), a.cache.List(kindConversations))
 }
 
 func routeNode(conv *Object, pipelines, coordinators, conversations []*Object) string {
 	if p := AttributePipeline(conv, pipelines); p != "" {
-		return nodeID("pipelines", p)
+		return nodeID(kindPipelines, p)
 	}
 	if co := AttributeCoordinator(conv, coordinators); co != "" {
-		return nodeID("coordinators", co)
+		return nodeID(kindCoordinators, co)
 	}
 	return memberTargetNode(conv, coordinators, conversations)
 }
@@ -517,9 +517,9 @@ func coordinatorByName(coordinators []*Object, name string) *Object {
 func agentEntryTargetNode(entry coordinatorAgentEntry) string {
 	switch {
 	case entry.CapabilityRef != nil && entry.CapabilityRef.Name != "":
-		return nodeID("agentcapabilities", entry.CapabilityRef.Name)
+		return nodeID(kindAgentCapabilities, entry.CapabilityRef.Name)
 	case entry.CoordinatorRef != nil && entry.CoordinatorRef.Name != "":
-		return nodeID("coordinators", entry.CoordinatorRef.Name)
+		return nodeID(kindCoordinators, entry.CoordinatorRef.Name)
 	}
 	return ""
 }
@@ -556,20 +556,20 @@ func newNode(obj *Object) Node {
 		Health: h, Reason: reason, Message: msg, Bundle: bundleOf(obj), Icon: iconOf(obj),
 	}
 	switch obj.Kind {
-	case "channeladapters", "signaladapters":
+	case kindChannelAdapters, kindSignalAdapters:
 		spec := decodeSpec[adapterSpec](obj.Spec)
 		n.Image, n.Externals = spec.Image, spec.Externals
 		if spec.ServedBy != nil && spec.ServedBy.Name != "" {
-			n.ServedBy = nodeID("channeladapters", spec.ServedBy.Name)
+			n.ServedBy = nodeID(kindChannelAdapters, spec.ServedBy.Name)
 		}
-	case "agentruntimes":
+	case kindAgentRuntimes:
 		n.Image = decodeSpec[runtimeSpec](obj.Spec).Image
 		n.Harness, n.Vendor = runtimeFacts(n.Image)
-	case "conversations":
+	case kindConversations:
 		v := conversationView(obj)
 		n.Phase = v.Status.Phase
 		if v.Status.RuntimePod != "" {
-			n.RuntimePod = nodeID("pods", v.Status.RuntimePod)
+			n.RuntimePod = nodeID(kindPods, v.Status.RuntimePod)
 		}
 	}
 	return n
@@ -657,9 +657,9 @@ func BuildTopology(c *Cache) Topology {
 	// the same reason: a capability nothing yet references is still on the
 	// graph, distinct from being absent.
 	for _, kind := range []string{
-		"signalsources", "channels", "agentprofiles", "agentruntimes",
-		"pipelines", "channeladapters", "signaladapters", "mcptoolsets", "mcpconfigs",
-		"conversations", "agentcapabilities", "coordinators",
+		kindSignalSources, kindChannels, kindAgentProfiles, kindAgentRuntimes,
+		kindPipelines, kindChannelAdapters, kindSignalAdapters, kindMCPToolsets, kindMCPConfigs,
+		kindConversations, kindAgentCapabilities, kindCoordinators,
 	} {
 		for _, obj := range c.List(kind) {
 			add(obj)
@@ -667,10 +667,10 @@ func BuildTopology(c *Cache) Topology {
 	}
 
 	// adapter edges: a Channel/SignalSource names its serving implementation
-	for _, kind := range []string{"channels", "signalsources"} {
-		adapterKind := "channeladapters"
-		if kind == "signalsources" {
-			adapterKind = "signaladapters"
+	for _, kind := range []string{kindChannels, kindSignalSources} {
+		adapterKind := kindChannelAdapters
+		if kind == kindSignalSources {
+			adapterKind = kindSignalAdapters
 		}
 		for _, obj := range c.List(kind) {
 			spec := decodeSpec[servedSpec](obj.Spec)
@@ -689,24 +689,24 @@ func BuildTopology(c *Cache) Topology {
 	}
 
 	// wiring edges: sources → pipeline → profile, pipeline → channels
-	for _, obj := range c.List("pipelines") {
+	for _, obj := range c.List(kindPipelines) {
 		spec := decodeSpec[pipelineSpec](obj.Spec)
-		pid := nodeID("pipelines", obj.Metadata.Name)
+		pid := nodeID(kindPipelines, obj.Metadata.Name)
 		for _, ref := range spec.SignalSourceRefs {
-			exists := reference("signalsources", ref.Name)
-			edges = append(edges, Edge{From: nodeID("signalsources", ref.Name), To: pid, Kind: "feeds", Dangling: !exists})
+			exists := reference(kindSignalSources, ref.Name)
+			edges = append(edges, Edge{From: nodeID(kindSignalSources, ref.Name), To: pid, Kind: "feeds", Dangling: !exists})
 		}
 		for _, ref := range spec.ChannelRefs {
-			exists := reference("channels", ref.Name)
-			edges = append(edges, Edge{From: pid, To: nodeID("channels", ref.Name), Kind: "posts", Dangling: !exists})
+			exists := reference(kindChannels, ref.Name)
+			edges = append(edges, Edge{From: pid, To: nodeID(kindChannels, ref.Name), Kind: "posts", Dangling: !exists})
 		}
 		// capability edges: either ONE edge to the AgentCapability this route
 		// references, or — inlined — the same edges drawn directly from the
 		// Pipeline, exactly as before capabilityRef existed. The two are
 		// mutually exclusive on the CRD, so never both.
 		if spec.CapabilityRef != nil && spec.CapabilityRef.Name != "" {
-			exists := reference("agentcapabilities", spec.CapabilityRef.Name)
-			edges = append(edges, Edge{From: pid, To: nodeID("agentcapabilities", spec.CapabilityRef.Name), Kind: "capability", Dangling: !exists})
+			exists := reference(kindAgentCapabilities, spec.CapabilityRef.Name)
+			edges = append(edges, Edge{From: pid, To: nodeID(kindAgentCapabilities, spec.CapabilityRef.Name), Kind: "capability", Dangling: !exists})
 		} else {
 			edges = append(edges, capabilityEdges(reference, c, pid, agentCapabilitySpec{
 				ProfileRef: spec.ProfileRef, RuntimeRef: spec.RuntimeRef,
@@ -718,40 +718,40 @@ func BuildTopology(c *Cache) Topology {
 	// an AgentCapability draws its OWN declared edges regardless of whether
 	// anything references it — an unwired one is still fully described, and
 	// the reference() calls above mark it referenced when something is.
-	for _, obj := range c.List("agentcapabilities") {
+	for _, obj := range c.List(kindAgentCapabilities) {
 		spec := decodeSpec[agentCapabilitySpec](obj.Spec)
-		edges = append(edges, capabilityEdges(reference, c, nodeID("agentcapabilities", obj.Metadata.Name), spec)...)
+		edges = append(edges, capabilityEdges(reference, c, nodeID(kindAgentCapabilities, obj.Metadata.Name), spec)...)
 	}
 
 	// Coordinator: claims sources like a Pipeline, its OWN capability is
 	// either inlined or referenced exactly like a Pipeline's, its channels are
 	// escalation-only (never an ordinary post), and its agents[] are what it
 	// may INVOKE — an ordinary AgentCapability member or a nested Coordinator.
-	for _, obj := range c.List("coordinators") {
+	for _, obj := range c.List(kindCoordinators) {
 		spec := decodeSpec[coordinatorSpec](obj.Spec)
-		cid := nodeID("coordinators", obj.Metadata.Name)
+		cid := nodeID(kindCoordinators, obj.Metadata.Name)
 		for _, ref := range spec.SignalSourceRefs {
-			exists := reference("signalsources", ref.Name)
-			edges = append(edges, Edge{From: nodeID("signalsources", ref.Name), To: cid, Kind: "feeds", Dangling: !exists})
+			exists := reference(kindSignalSources, ref.Name)
+			edges = append(edges, Edge{From: nodeID(kindSignalSources, ref.Name), To: cid, Kind: "feeds", Dangling: !exists})
 		}
 		for _, ref := range spec.ChannelRefs {
-			exists := reference("channels", ref.Name)
-			edges = append(edges, Edge{From: cid, To: nodeID("channels", ref.Name), Kind: "escalates-to", Dangling: !exists})
+			exists := reference(kindChannels, ref.Name)
+			edges = append(edges, Edge{From: cid, To: nodeID(kindChannels, ref.Name), Kind: "escalates-to", Dangling: !exists})
 		}
 		if spec.AgentRef != nil && spec.AgentRef.Name != "" {
-			exists := reference("agentcapabilities", spec.AgentRef.Name)
-			edges = append(edges, Edge{From: cid, To: nodeID("agentcapabilities", spec.AgentRef.Name), Kind: "capability", Dangling: !exists})
+			exists := reference(kindAgentCapabilities, spec.AgentRef.Name)
+			edges = append(edges, Edge{From: cid, To: nodeID(kindAgentCapabilities, spec.AgentRef.Name), Kind: "capability", Dangling: !exists})
 		} else {
 			edges = append(edges, capabilityEdges(reference, c, cid, spec.agentCapabilitySpec)...)
 		}
 		for _, entry := range spec.Agents {
 			switch {
 			case entry.CapabilityRef != nil && entry.CapabilityRef.Name != "":
-				exists := reference("agentcapabilities", entry.CapabilityRef.Name)
-				edges = append(edges, Edge{From: cid, To: nodeID("agentcapabilities", entry.CapabilityRef.Name), Kind: "invokes", Dangling: !exists})
+				exists := reference(kindAgentCapabilities, entry.CapabilityRef.Name)
+				edges = append(edges, Edge{From: cid, To: nodeID(kindAgentCapabilities, entry.CapabilityRef.Name), Kind: "invokes", Dangling: !exists})
 			case entry.CoordinatorRef != nil && entry.CoordinatorRef.Name != "":
-				exists := reference("coordinators", entry.CoordinatorRef.Name)
-				edges = append(edges, Edge{From: cid, To: nodeID("coordinators", entry.CoordinatorRef.Name), Kind: "invokes", Dangling: !exists})
+				exists := reference(kindCoordinators, entry.CoordinatorRef.Name)
+				edges = append(edges, Edge{From: cid, To: nodeID(kindCoordinators, entry.CoordinatorRef.Name), Kind: "invokes", Dangling: !exists})
 			}
 		}
 	}
@@ -759,21 +759,21 @@ func BuildTopology(c *Cache) Topology {
 	// pipeline/coordinator → conversation: what each route opened. A
 	// conversation neither can be attributed to stands alone rather than on a
 	// guess.
-	pipelines := c.List("pipelines")
-	coordinators := c.List("coordinators")
-	convs := c.List("conversations")
+	pipelines := c.List(kindPipelines)
+	coordinators := c.List(kindCoordinators)
+	convs := c.List(kindConversations)
 	for _, conv := range convs {
 		if p := AttributePipeline(conv, pipelines); p != "" {
-			edges = append(edges, Edge{From: nodeID("pipelines", p), To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
+			edges = append(edges, Edge{From: nodeID(kindPipelines, p), To: nodeID(kindConversations, conv.Metadata.Name), Kind: "opened"})
 		}
 		if co := AttributeCoordinator(conv, coordinators); co != "" {
-			edges = append(edges, Edge{From: nodeID("coordinators", co), To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
+			edges = append(edges, Edge{From: nodeID(kindCoordinators, co), To: nodeID(kindConversations, conv.Metadata.Name), Kind: "opened"})
 		}
 		// A member the Coordinator invoked was opened by the capability its
 		// entry names, which is what carries the member's run, model and tool
 		// activity onto that capability's own edges.
 		if node := memberTargetNode(conv, coordinators, convs); node != "" {
-			edges = append(edges, Edge{From: node, To: nodeID("conversations", conv.Metadata.Name), Kind: "opened"})
+			edges = append(edges, Edge{From: node, To: nodeID(kindConversations, conv.Metadata.Name), Kind: "opened"})
 		}
 	}
 
@@ -796,7 +796,7 @@ func BuildTopology(c *Cache) Topology {
 	// addressed directly, never themselves the referenced end.
 	out := make([]Node, 0, len(nodes))
 	for id, n := range nodes {
-		if n.Kind == "signalsources" || n.Kind == "channels" || n.Kind == "agentcapabilities" {
+		if n.Kind == kindSignalSources || n.Kind == kindChannels || n.Kind == kindAgentCapabilities {
 			n.Detached = !referenced[id]
 		}
 		out = append(out, n)
@@ -833,12 +833,12 @@ func resolvedRuntime(c *Cache, runtimeRef *Ref, profileName string) string {
 	if runtimeRef != nil && runtimeRef.Name != "" {
 		return runtimeRef.Name
 	}
-	if p := c.Get("agentprofiles", profileName); p != nil {
+	if p := c.Get(kindAgentProfiles, profileName); p != nil {
 		if name := decodeSpec[profileSpec](p.Spec).RuntimeRef.Name; name != "" {
 			return name
 		}
 	}
-	if c.Get("agentruntimes", "default") != nil {
+	if c.Get(kindAgentRuntimes, "default") != nil {
 		return "default"
 	}
 	return ""
@@ -851,26 +851,26 @@ func resolvedRuntime(c *Cache, runtimeRef *Ref, profileName string) string {
 func capabilityEdges(reference func(kind, name string) bool, c *Cache, ownerID string, spec agentCapabilitySpec) []Edge {
 	var edges []Edge
 	if spec.ProfileRef.Name != "" {
-		exists := reference("agentprofiles", spec.ProfileRef.Name)
-		edges = append(edges, Edge{From: ownerID, To: nodeID("agentprofiles", spec.ProfileRef.Name), Kind: "answers", Dangling: !exists})
+		exists := reference(kindAgentProfiles, spec.ProfileRef.Name)
+		edges = append(edges, Edge{From: ownerID, To: nodeID(kindAgentProfiles, spec.ProfileRef.Name), Kind: "answers", Dangling: !exists})
 	}
 	if spec.Toolsets != nil {
 		for _, ref := range spec.Toolsets.Refs {
-			exists := reference("mcptoolsets", ref.Name)
-			edges = append(edges, Edge{From: ownerID, To: nodeID("mcptoolsets", ref.Name), Kind: "uses", Dangling: !exists})
+			exists := reference(kindMCPToolsets, ref.Name)
+			edges = append(edges, Edge{From: ownerID, To: nodeID(kindMCPToolsets, ref.Name), Kind: "uses", Dangling: !exists})
 		}
 	}
 	if spec.MCPConfigs != nil {
 		for _, ref := range spec.MCPConfigs.Refs {
-			exists := reference("mcpconfigs", ref.Name)
-			edges = append(edges, Edge{From: ownerID, To: nodeID("mcpconfigs", ref.Name), Kind: "uses", Dangling: !exists})
+			exists := reference(kindMCPConfigs, ref.Name)
+			edges = append(edges, Edge{From: ownerID, To: nodeID(kindMCPConfigs, ref.Name), Kind: "uses", Dangling: !exists})
 		}
 	}
 	// runs-on: what EXECUTES the capability. Execution is wiring, so the edge
 	// starts at the owner and never at the profile.
 	if name := resolvedRuntime(c, spec.RuntimeRef, spec.ProfileRef.Name); name != "" {
-		exists := reference("agentruntimes", name)
-		edges = append(edges, Edge{From: ownerID, To: nodeID("agentruntimes", name), Kind: "runs-on", Dangling: !exists})
+		exists := reference(kindAgentRuntimes, name)
+		edges = append(edges, Edge{From: ownerID, To: nodeID(kindAgentRuntimes, name), Kind: "runs-on", Dangling: !exists})
 	}
 	return edges
 }
@@ -884,9 +884,9 @@ type activityCount struct{ active, recent int }
 // one a Coordinator caused, directly or through a member.
 func activityByPipeline(c *Cache) map[string]activityCount {
 	out := map[string]activityCount{}
-	pipelines := c.List("pipelines")
-	coordinators := c.List("coordinators")
-	convs := c.List("conversations")
+	pipelines := c.List(kindPipelines)
+	coordinators := c.List(kindCoordinators)
+	convs := c.List(kindConversations)
 	byName := make(map[string]*Object, len(convs))
 	for _, conv := range convs {
 		byName[conv.Metadata.Name] = conv
@@ -898,9 +898,9 @@ func activityByPipeline(c *Cache) map[string]activityCount {
 	for _, conv := range convs {
 		var id string
 		if pipeline := AttributePipeline(conv, pipelines); pipeline != "" {
-			id = nodeID("pipelines", pipeline)
+			id = nodeID(kindPipelines, pipeline)
 		} else if co := AttributeCoordinator(coordinatorRootOf(conv, byName), coordinators); co != "" {
-			id = nodeID("coordinators", co)
+			id = nodeID(kindCoordinators, co)
 		}
 		if id == "" {
 			continue

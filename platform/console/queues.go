@@ -135,7 +135,7 @@ func (a *API) queues(ctx context.Context) Queues {
 				OldestClaimedOpID: q.OldestClaimedOpID, OldestClaimedAgeSeconds: q.OldestClaimedAgeSeconds,
 				OldestClaimedConv: q.OldestClaimedConv,
 			}
-			if adapter := a.cache.Get("channeladapters", q.Adapter); adapter != nil {
+			if adapter := a.cache.Get(kindChannelAdapters, q.Adapter); adapter != nil {
 				row.AdapterHealth, _, _ = health(adapter)
 			}
 			// Claimed-and-wedged is reported first: it means an adapter took the
@@ -152,8 +152,8 @@ func (a *API) queues(ctx context.Context) Queues {
 
 	atCeiling := out.Capacity.Max > 0 && out.Capacity.InUse >= out.Capacity.Max
 	now := time.Now()
-	pipelines := a.cache.List("pipelines")
-	for _, obj := range a.cache.List("conversations") {
+	pipelines := a.cache.List(kindPipelines)
+	for _, obj := range a.cache.List(kindConversations) {
 		v := conversationView(obj)
 		if v.Status.Phase == "Closed" {
 			// INERT (invariants.md: "no place in the FIFO waiting set") — a
