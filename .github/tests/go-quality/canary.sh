@@ -49,22 +49,24 @@ it "the idioms sample is flagged for its bare return"
 assert_contains "$out" "bare-return"
 
 rm -rf "$work/idioms"
-mkdir -p "$work/stub" "$work/internal/chat" "$work/internal/commandbus/nats" "$work/internal/state/nats"
+mkdir -p "$work/stub" "$work/internal/chat" "$work/lib/cqrs-command-nats" "$work/internal/state/nats"
 printf 'module github.com/nats-io/nats.go\n\ngo 1.22\n' > "$work/stub/go.mod"
 printf 'package nats\n\nconst Version = "stub"\n' > "$work/stub/nats.go"
 printf 'module %s\n\ngo 1.22\n\nrequire github.com/nats-io/nats.go v0.0.0\n\nreplace github.com/nats-io/nats.go => ./stub\n' "$MODULE" > "$work/go.mod"
-for dir in chat commandbus/nats state/nats; do
+for dir in chat state/nats; do
   printf 'package %s\n\nimport "github.com/nats-io/nats.go"\n\nvar _ = nats.Version\n' "$(basename "$dir")" \
     > "$work/internal/$dir/use.go"
 done
+printf 'package commandnats\n\nimport "github.com/nats-io/nats.go"\n\nvar _ = nats.Version\n' \
+  > "$work/lib/cqrs-command-nats/use.go"
 out=$(lint)
 
 it "a package outside the two backends cannot import the nats transport"
 assert_contains "$out" "internal/chat/use.go"
 assert_contains "$out" "(depguard)"
 
-it "the commandbus nats backend may import the nats transport"
-assert_not_contains "$out" "internal/commandbus/nats/use.go"
+it "the command bus nats backend may import the nats transport"
+assert_not_contains "$out" "lib/cqrs-command-nats/use.go"
 
 it "the state nats backend may import the nats transport"
 assert_not_contains "$out" "internal/state/nats/use.go"
