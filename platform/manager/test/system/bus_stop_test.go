@@ -24,10 +24,12 @@ import (
 // The bus rides the state store's own nats bundle at the chart default
 // (agentops-nats, see this pack's async_system_test.go header), so stopping
 // it also withdraws the conversation/signal STATE store. The sync endpoint is
-// therefore chosen to be independent of BOTH: GET /status composes slots
-// (the pod list), the breaker and the cooldown windows from the manager's own
-// memory and the Kubernetes API, never a /state/* read, so it answers 200
-// throughout; /healthz is asserted beside it as the floor.
+// therefore chosen to be independent of BOTH: GET /channel/vocabulary composes
+// the builtins and the Ready pipelines/coordinators from the Kubernetes API
+// (wiring CRs, never the nats state store), so it answers 200 throughout.
+// /healthz is asserted beside it as the floor. GET /status is deliberately NOT
+// used: it lists conversations from the state store and fails with the bundle
+// down, so it cannot prove the sync path survives a stopped bus.
 //
 // The async verb is POST /command/conversations/{name}/close. With the whole
 // bundle down it is refused (never 202, no task id): either the accept's own
@@ -66,9 +68,9 @@ func TestBusStopSyncStillAnswersAsyncRefusesThenRecovers(t *testing.T) {
 	if code, _ := e.do(t, "GET", e.Manager.URL()+"/healthz", nil, ""); code != 200 {
 		t.Fatalf("/healthz with the bus stopped: %d, want 200", code)
 	}
-	code, out := e.do(t, "GET", e.Manager.URL()+"/status", nil, adapterAuth)
-	if code != 200 || !strings.Contains(out, "runtimeSlots") {
-		t.Fatalf("a sync read (GET /status) with the bus stopped: %d %q, want 200 with its result", code, out)
+	code, out := e.do(t, "GET", e.Manager.URL()+"/channel/vocabulary", nil, adapterAuth)
+	if code != 200 || !strings.Contains(out, "entries") {
+		t.Fatalf("a sync read (GET /channel/vocabulary) with the bus stopped: %d %q, want 200 with its result", code, out)
 	}
 
 	scaleNatsStatefulSet(t, ctx, e, 3)
