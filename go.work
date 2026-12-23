@@ -10,6 +10,7 @@ use (
 	./lib/cqrs-ctrlruntime
 	./lib/managerclient
 	./lib/channelclient
+	./lib/baseclient
 	./platform/manager
 	./signals/cron
 	./signals/ha

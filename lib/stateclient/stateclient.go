@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"strings"
 	"time"
@@ -93,8 +93,7 @@ func (s *State) ListConversations(ctx context.Context) ([]Conversation, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return nil, fmt.Errorf("listing conversations: %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("listing conversations: %s: %s", resp.Status, baseclient.ReadErrorBody(resp.Body))
 	}
 	var env stateConversationsEnvelope
 	if err := json.NewDecoder(resp.Body).Decode(&env); err != nil {
@@ -131,11 +130,10 @@ func (s *State) get(ctx context.Context) (*http.Response, error) {
 	deadline := time.Now().Add(connectRetryBudget)
 	delay := connectRetryFirst
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.BaseURL+"/state/conversations", nil)
+		req, err := baseclient.NewJSONRequest(ctx, http.MethodGet, s.BaseURL+"/state/conversations", nil, s.Token)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+s.Token)
 		req.Header.Set("Accept", "application/json")
 		resp, err := s.HTTP.Do(req)
 		if err == nil {

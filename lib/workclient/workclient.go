@@ -12,10 +12,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 )
 
@@ -160,14 +159,14 @@ func (c *Control) Report(ctx context.Context, runID string, r RunResult, sleep f
 			sleep(10 * time.Second)
 			continue
 		}
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		respBody := baseclient.ReadErrorBody(resp.Body)
 		resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
 			return nil
 		}
 		if isDefinitiveRejection(resp.StatusCode) {
 			return fmt.Errorf("POST /work/done: definitive rejection, not retried: %s: %s",
-				resp.Status, strings.TrimSpace(string(respBody)))
+				resp.Status, respBody)
 		}
 		last = fmt.Errorf("POST /work/done: %s", resp.Status)
 		sleep(10 * time.Second)

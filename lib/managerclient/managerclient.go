@@ -7,12 +7,11 @@
 package managerclient
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -23,15 +22,15 @@ import (
 
 // The contract's wire fields, named in one place.
 const (
-	fieldSource         = "source"
-	fieldSignals        = "signals"
-	fieldValue          = "value"
-	fieldReady          = "ready"
-	fieldReason         = "reason"
-	fieldMessage        = "message"
-	fieldChannel        = "channel"
-	fieldThreadID       = "threadId"
-	fieldAdapter        = "adapter"
+	fieldSource   = "source"
+	fieldSignals  = "signals"
+	fieldValue    = "value"
+	fieldReady    = "ready"
+	fieldReason   = "reason"
+	fieldMessage  = "message"
+	fieldChannel  = "channel"
+	fieldThreadID = "threadId"
+	fieldAdapter  = "adapter"
 )
 
 // Manager is a client for the signal adapter contract.
@@ -165,21 +164,17 @@ func (m *Manager) do(ctx context.Context, method, path string, in, out any) erro
 // 409 apart from a transport error. Every call records the signal contract
 // header — the one way an adapter learns the manager's version while idle.
 func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any) (int, error) {
-	var body io.Reader
+	var payload []byte
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return 0, fmt.Errorf("marshal %s %s: %w", method, path, err)
 		}
-		body = bytes.NewReader(b)
+		payload = b
 	}
-	req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
+	req, err := baseclient.NewJSONRequest(ctx, method, m.BaseURL+path, payload, m.Token)
 	if err != nil {
 		return 0, fmt.Errorf("build request %s %s: %w", method, path, err)
-	}
-	req.Header.Set("Authorization", "Bearer "+m.Token)
-	if in != nil {
-		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := m.HTTP.Do(req)
 	if err != nil {
@@ -187,9 +182,8 @@ func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any
 	}
 	defer resp.Body.Close()
 	m.recordContract(resp.Header.Get(SignalContractHeader))
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return resp.StatusCode, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, bytes.TrimSpace(b))
+	if baseclient.IsRefused(resp.StatusCode) {
+		return resp.StatusCode, baseclient.StatusError(method, path, resp.StatusCode, resp.Body)
 	}
 	if out != nil && resp.StatusCode != 204 {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

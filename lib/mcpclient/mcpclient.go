@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"io"
 	"net/http"
 	"net/url"
@@ -74,7 +75,7 @@ func (c *Client) Post(ctx context.Context, path, token string, body any, out any
 
 func (c *Client) do(req *http.Request, token string, out any) error {
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		baseclient.SetBearer(req, token)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {

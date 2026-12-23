@@ -1,12 +1,11 @@
 package channelclient
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
 	"syscall"
@@ -219,9 +218,8 @@ func (m *Manager) DoH(ctx context.Context, method, path string, in, out any) (in
 		return 0, nil, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode >= 400 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return resp.StatusCode, resp.Header, fmt.Errorf("%s %s: %d %s", method, path, resp.StatusCode, bytes.TrimSpace(b))
+	if baseclient.IsRefused(resp.StatusCode) {
+		return resp.StatusCode, resp.Header, baseclient.StatusError(method, path, resp.StatusCode, resp.Body)
 	}
 	if out != nil && resp.StatusCode != 204 {
 		return resp.StatusCode, resp.Header, json.NewDecoder(resp.Body).Decode(out)
@@ -244,21 +242,13 @@ func (m *Manager) Send(ctx context.Context, method, path string, payload []byte)
 			case <-time.After(dialRetryPause):
 			}
 		}
-		var body io.Reader
-		if payload != nil {
-			body = bytes.NewReader(payload)
-		}
-		req, err := http.NewRequestWithContext(ctx, method, m.BaseURL+path, body)
-		if err != nil {
-			return nil, err
-		}
 		tok := m.Token
 		if m.TokenFunc != nil {
 			tok = m.TokenFunc()
 		}
-		req.Header.Set("Authorization", "Bearer "+tok)
-		if payload != nil {
-			req.Header.Set("Content-Type", "application/json")
+		req, err := baseclient.NewJSONRequest(ctx, method, m.BaseURL+path, payload, tok)
+		if err != nil {
+			return nil, err
 		}
 		resp, err := m.HTTP.Do(req)
 		if err == nil {
