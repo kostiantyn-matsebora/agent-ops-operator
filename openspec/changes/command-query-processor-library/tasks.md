@@ -68,9 +68,9 @@
 
 ## 9. Documentation
 
-- [ ] 9.1 Update the reference docs named in the proposal's Impact: `contracts.md`, `concepts.md`, `testing.md`. Verify: `docs-generate.py --check` passes and a grep finds no claim that an endpoint carries its own accept code.
-- [ ] 9.2 Update `.claude/rules/structure.md` for the `lib/` group and the module rule, and `invariants.md` for the converted-verb row. Verify: a grep finds no stale claim.
-- [ ] 9.3 Add the `docs/CHANGELOG.md` entry under `[Unreleased]`. Verify: it names the library, the sync mode and each family moved.
-- [ ] 9.4 Adopter site: check `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, and record the pages that needed no change. Verify: the list exists.
-- [ ] 9.5 Add `acceptAndEnqueue` to `.github/retired-vocabulary.json` with its replacement, the command processor. Verify: `retired-vocabulary-guard.py --counts` reports 0 and a grep finds no current claim of it.
-- [ ] 9.6 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both 0.
+- [x] 9.1 Update the reference docs named in the proposal's Impact: `contracts.md`, `concepts.md`, `testing.md`. Verify: `docs-generate.py --check` passes and a grep finds no claim that an endpoint carries its own accept code.
+- [x] 9.2 Update `.claude/rules/structure.md` for the `lib/` group and the module rule, and `invariants.md` for the converted-verb row. Verify: a grep finds no stale claim.
+- [x] 9.3 Add the `docs/CHANGELOG.md` entry under `[Unreleased]`. Verify: it names the library, the sync mode and each family moved.
+- [x] 9.4 Adopter site: check `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, and record the pages that needed no change. Verify: the list exists.
+- [x] 9.5 Add `acceptAndEnqueue` to `.github/retired-vocabulary.json` with its replacement, the command processor. Verify: `retired-vocabulary-guard.py --counts` reports 0 and a grep finds no current claim of it.
+- [x] 9.6 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both 0.
