@@ -1,38 +1,38 @@
 go 1.26.0
 
 use (
+	./channels/telegram
+	./gateways/telegram
+	./lib/baseclient
+	./lib/channelclient
 	./lib/cqrs
 	./lib/cqrs-command
-	./lib/cqrs-query
-	./lib/cqrs-http
-	./lib/cqrs-test
 	./lib/cqrs-command-nats
 	./lib/cqrs-ctrlruntime
+	./lib/cqrs-http
+	./lib/cqrs-query
+	./lib/cqrs-test
+	./lib/emitcap
+	./lib/env
+	./lib/log
 	./lib/managerclient
-	./lib/channelclient
-	./lib/baseclient
+	./lib/mcpclient
+	./lib/mcpserver
+	./lib/pending
+	./lib/selfexclude
+	./lib/sleep
+	./lib/stateclient
+	./lib/workclient
+	./platform/console
+	./platform/housekeeping
 	./platform/manager
+	./platform/mcp-aops
+	./platform/mcp-pulse
+	./runtimes/ollama
+	./signals/alertmanager
 	./signals/cron
 	./signals/ha
 	./signals/k8s-events
 	./signals/pulse
-	./signals/alertmanager
 	./signals/telegram
-	./channels/telegram
-	./gateways/telegram
-	./platform/console
-	./platform/housekeeping
-	./lib/stateclient
-	./lib/mcpclient
-	./lib/workclient
-	./lib/env
-	./lib/sleep
-	./lib/log
-	./runtimes/ollama
-	./platform/mcp-aops
-	./platform/mcp-pulse
-	./lib/emitcap
-	./lib/pending
-	./lib/selfexclude
-	./lib/mcpserver
 )

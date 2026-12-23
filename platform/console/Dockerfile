@@ -41,7 +41,7 @@ RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -nam
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 ARG TARGETOS TARGETARCH
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum* ./
 COPY *.go ./
 # go:embed all:ui/dist needs the built assets present at compile time
 COPY --from=ui /ui/dist ./ui/dist
