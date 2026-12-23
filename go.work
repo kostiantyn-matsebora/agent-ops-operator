@@ -24,10 +24,13 @@ use (
 	./lib/stateclient
 	./lib/workclient
 	./platform/console
+	./platform/context-sync
+	./platform/egress-proxy
 	./platform/housekeeping
 	./platform/manager
 	./platform/mcp-aops
 	./platform/mcp-pulse
+	./platform/workspace-sync
 	./runtimes/ollama
 	./signals/alertmanager
 	./signals/cron
