@@ -8,7 +8,7 @@ require github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.1
 
 require (
 	github.com/google/jsonschema-go v0.4.3 // indirect
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient v0.0.1
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient v0.0.2
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect

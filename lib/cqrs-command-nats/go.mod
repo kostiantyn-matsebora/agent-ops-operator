@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/ThreeDotsLabs/watermill v1.5.3
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.1
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.2
 	github.com/nats-io/nats-server/v2 v2.10.26
 	github.com/nats-io/nats.go v1.39.1
 	github.com/nats-io/nuid v1.0.1
@@ -13,7 +13,7 @@ require (
 require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.18.0 // indirect
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.1 // indirect
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2 // indirect
 	github.com/lithammer/shortuuid/v3 v3.0.7 // indirect
 	github.com/minio/highwayhash v1.0.3 // indirect
 	github.com/nats-io/jwt/v2 v2.7.3 // indirect
