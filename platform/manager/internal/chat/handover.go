@@ -10,7 +10,6 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -111,7 +110,7 @@ func (q *OpQueue) Acknowledge(ctx context.Context, adapter, id string) (Receipt,
 	op.enqueuedAt = task.SubmittedAt
 	op.claimedAt = task.UpdatedAt
 	q.noteChannel(channel, adapter)
-	entry := claimEntry{uid: task.UID, token: leaseTokenOf(task), attempt: task.Attempt, maxAttempts: task.MaxAttempts, op: op}
+	entry := newClaimEntry(task, op)
 	q.mu.Lock()
 	q.init()
 	q.claimed[id] = entry
@@ -162,13 +161,9 @@ func (q *OpQueue) consume(ctx context.Context, entry claimEntry) {
 	if op.Kind == OpEnsureTopic && op.ThreadID != nil {
 		res.ThreadID = *op.ThreadID
 	}
-	q.Activity.Emit(activity.Event{
-		Kind:         activity.KindChannelOpCompleted,
-		From:         activity.Node(activity.NodeChannelAdapter, op.channelType),
-		To:           activity.Node(activity.NodeChannel, op.Channel),
-		Conversation: op.Conversation, OpID: op.ID, Code: string(op.Kind), Detail: op.Channel,
-		LatencyMs: time.Since(op.enqueuedAt).Milliseconds(),
-	})
+	done := completedEvent(op, res)
+	done.LatencyMs = time.Since(op.enqueuedAt).Milliseconds()
+	q.Activity.Emit(done)
 	if err := q.runSideEffects(ctx, op, res); err != nil {
 		if ferr := q.Transport.Fail(ctx, entry.uid, entry.token, command.CodeInternal, err.Error()); ferr != nil {
 			log.FromContext(ctx).Error(ferr, "record a failed channel op", "op", op.ID)

@@ -14,10 +14,10 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -302,7 +302,7 @@ func (q *OpQueue) EnqueueEnsureTopic(ctx context.Context, ch *agentopsv1alpha1.C
 	// measured live: `chat-echo-console` recreated across two sequential
 	// smoke tests never got a thread id, because the manager process (and its
 	// in-memory dedup window) outlived the first one.
-	id := "topic:" + conv.Name + ":" + conv.ID + ":" + ch.Name
+	id := joinOpID(opPrefixTopic, conv.Name, conv.ID, ch.Name)
 	if conv.Reopens > 0 {
 		id += ":r" + strconv.Itoa(int(conv.Reopens))
 	}
@@ -343,7 +343,7 @@ func (q *OpQueue) EnqueueCloseTopic(ctx context.Context, ch *agentopsv1alpha1.Ch
 // deleted must not derive the same id as a PRIOR life's already-settled
 // close, or a recreated conversation's own close-topic silently dedups away.
 func CloseTopicOpID(conversation, id, channel string) string {
-	return "close:" + conversation + ":" + id + ":" + channel
+	return joinOpID(opPrefixClose, conversation, id, channel)
 }
 
 // EnqueueDeleteConversation tells one bound thread that its conversation is
@@ -372,7 +372,7 @@ func (q *OpQueue) EnqueueDeleteConversation(ctx context.Context, ch *agentopsv1a
 // recreated conversation sharing a deleted one's name is never told "gone"
 // via an id the dedup window already settled for the conversation it replaced.
 func DeleteConversationOpID(conversation, id, channel string) string {
-	return "gone:" + conversation + ":" + id + ":" + channel
+	return joinOpID(opPrefixGone, conversation, id, channel)
 }
 
 // ParseCloseTopicOpID splits a close-topic op id back into its parts. Channel
@@ -381,11 +381,39 @@ func DeleteConversationOpID(conversation, id, channel string) string {
 // use to a caller that already has op.Conversation in hand, so it is not
 // returned.
 func ParseCloseTopicOpID(id string) (conversation, channel string, ok bool) {
-	parts := strings.Split(id, ":")
-	if len(parts) != 4 || parts[0] != "close" {
+	parts, ok := splitOpID(id, opPrefixClose)
+	if !ok || len(parts) != 3 {
 		return "", "", false
 	}
-	return parts[1], parts[3], true
+	return parts[0], parts[2], true
+}
+
+// Op ids are a prefix naming the op's shape, then ":"-separated segments. The
+// prefixes are the only place those shapes are named; joinOpID and splitOpID
+// are the only place the separator is.
+const (
+	opIDSeparator   = ":"
+	opPrefixTopic   = "topic"
+	opPrefixClose   = "close"
+	opPrefixGone    = "gone"
+	opPrefixInput   = "input"
+	opPrefixSend    = "send"
+	runReplyMinSegs = 3 // conversation, channel, run id
+)
+
+// joinOpID builds an op id: the shape prefix, then its segments.
+func joinOpID(prefix string, segments ...string) string {
+	return prefix + opIDSeparator + strings.Join(segments, opIDSeparator)
+}
+
+// splitOpID is joinOpID's inverse: the segments after prefix, or false when id
+// is of another shape or has none. Every Parse*OpID goes through it.
+func splitOpID(id, prefix string) ([]string, bool) {
+	rest, ok := strings.CutPrefix(id, prefix+opIDSeparator)
+	if !ok {
+		return nil, false
+	}
+	return strings.Split(rest, opIDSeparator), true
 }
 
 // Settled reports whether an op id has already completed within the local
@@ -414,7 +442,7 @@ func (q *OpQueue) EnqueueMessage(ctx context.Context, ch *agentopsv1alpha1.Chann
 	if conv != nil {
 		name, conversationID, correlationID = conv.Name, conv.ID, conv.CorrelationID
 	}
-	q.enqueueMessage(ctx, "send:"+sendEpoch+":"+strconv.FormatInt(sendSeq.Add(1), 36), ch, name, conversationID, correlationID, threadID, msg, false)
+	q.enqueueMessage(ctx, joinOpID(opPrefixSend, sendEpoch, strconv.FormatInt(sendSeq.Add(1), 36)), ch, name, conversationID, correlationID, threadID, msg, false)
 }
 
 // EnqueueFarewell posts a conversation's closing notice with a STABLE id, so a
@@ -493,7 +521,7 @@ func (q *OpQueue) EnqueueInputDelivery(ctx context.Context, ch *agentopsv1alpha1
 
 // InputOpID is the stable id of one input's delivery on one channel.
 func InputOpID(conversation, inputID, channel string) string {
-	return "input:" + conversation + ":" + inputID + ":" + channel
+	return joinOpID(opPrefixInput, conversation, inputID, channel)
 }
 
 // EnqueueRunReply queues one run's answer on one channel. Its id is STABLE per
@@ -513,20 +541,20 @@ func (q *OpQueue) EnqueueRunReply(ctx context.Context, ch *agentopsv1alpha1.Chan
 // RunReplyOpID is the stable id of one run's reply on one channel. Exported
 // because completion has to map the op back to the run it delivers.
 func RunReplyOpID(conversation, channel, runID string) string {
-	return "send:" + conversation + ":" + channel + ":" + runID
+	return joinOpID(opPrefixSend, conversation, channel, runID)
 }
 
 // ParseRunReplyOpID splits a reply op id back into its parts, reporting false
 // for any other id. Completion uses it to mark the run/channel pair delivered
 // without the op having to carry redundant fields.
 func ParseRunReplyOpID(id string) (conversation, channel, runID string, ok bool) {
-	parts := strings.Split(id, ":")
 	// Conversation and channel are Kubernetes object names, so they cannot
 	// contain ':'; a run id could in principle, so the REMAINDER is the run.
-	if len(parts) < 4 || parts[0] != "send" {
+	parts, ok := splitOpID(id, opPrefixSend)
+	if !ok || len(parts) < runReplyMinSegs {
 		return "", "", "", false
 	}
-	return parts[1], parts[2], strings.Join(parts[3:], ":"), true
+	return parts[0], parts[1], strings.Join(parts[2:], opIDSeparator), true
 }
 
 func (q *OpQueue) enqueueMessage(ctx context.Context, id string, ch *agentopsv1alpha1.Channel,
@@ -815,7 +843,7 @@ func (q *OpQueue) adopt(task command.Task, adapter string) (*Op, bool) {
 	op.claimedAt = task.UpdatedAt
 	q.mu.Lock()
 	q.init()
-	q.claimed[op.ID] = claimEntry{uid: task.UID, token: leaseTokenOf(task), attempt: task.Attempt, maxAttempts: task.MaxAttempts, op: op}
+	q.claimed[op.ID] = newClaimEntry(task, op)
 	q.mu.Unlock()
 	q.markFromState(op.ID, task.State)
 	cp := *op
@@ -860,6 +888,12 @@ func (q *OpQueue) adoptRunning(ctx context.Context, id string) (claimEntry, bool
 // human reading a Lease's Holder back (/state/tasks) — never consulted by Settle
 // or Fail.
 const channelOpsConsumerID = "channel-ops"
+
+// newClaimEntry is the claim record of one task handed to an adapter, whichever
+// replica made the hand-over.
+func newClaimEntry(task command.Task, op *Op) claimEntry {
+	return claimEntry{uid: task.UID, token: leaseTokenOf(task), attempt: task.Attempt, maxAttempts: task.MaxAttempts, op: op}
+}
 
 func leaseTokenOf(t command.Task) string {
 	if t.Lease == nil {
@@ -917,22 +951,8 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 
 	// The manager's own view of delivery. An adapter that also POSTs /activity
 	// reports the latency it measured on the wire; this one is queue-to-ack.
-	done := activity.Event{
-		Kind: activity.KindChannelOpCompleted,
-		From: activity.Node(activity.NodeChannelAdapter, op.channelType),
-		// The CHANNEL, not the manager: the adapter delivered to that surface,
-		// which is both what happened and something the graph can draw. Naming
-		// the manager made this hop unrenderable — the manager is not a wiring
-		// node, so the served-by edge every reply travels never lit up.
-		To:           activity.Node(activity.NodeChannel, op.Channel),
-		Conversation: op.Conversation, OpID: op.ID, Code: string(op.Kind),
-		Detail:    op.Channel,
-		LatencyMs: time.Since(op.enqueuedAt).Milliseconds(),
-	}
-	if res.Error != "" {
-		done.Status = activity.StatusError
-		done.Detail = op.Channel + ": " + res.Error
-	}
+	done := completedEvent(op, res)
+	done.LatencyMs = time.Since(op.enqueuedAt).Milliseconds()
 	q.Activity.Emit(done)
 
 	handlerErr := q.runSideEffects(ctx, op, res)
@@ -967,6 +987,24 @@ func (q *OpQueue) Complete(ctx context.Context, id string, res OpResult) {
 		return
 	}
 	q.markFromState(id, command.StateSucceeded)
+}
+
+// completedEvent is the manager's own view of one op's delivery: the adapter
+// delivered to the CHANNEL (not the manager, which is no wiring node, so the
+// served-by edge every reply travels would never light up). An adapter's error
+// marks it failed.
+func completedEvent(op *Op, res OpResult) activity.Event {
+	ev := activity.Event{
+		Kind:         activity.KindChannelOpCompleted,
+		From:         activity.Node(activity.NodeChannelAdapter, op.channelType),
+		To:           activity.Node(activity.NodeChannel, op.Channel),
+		Conversation: op.Conversation, OpID: op.ID, Code: string(op.Kind), Detail: op.Channel,
+	}
+	if res.Error != "" {
+		ev.Status = activity.StatusError
+		ev.Detail = op.Channel + ": " + res.Error
+	}
+	return ev
 }
 
 // runSideEffects runs the one Kubernetes-state-mutating handler op.Kind
@@ -1439,17 +1477,7 @@ func (q *OpQueue) inProcessHandler(adapter string, factory ProviderFactory) cons
 
 		res := executeInProcess(ctx, factory, op)
 
-		done := activity.Event{
-			Kind:         activity.KindChannelOpCompleted,
-			From:         activity.Node(activity.NodeChannelAdapter, op.channelType),
-			To:           activity.Node(activity.NodeChannel, op.Channel),
-			Conversation: op.Conversation, OpID: op.ID, Code: string(op.Kind), Detail: op.Channel,
-		}
-		if res.Error != "" {
-			done.Status = activity.StatusError
-			done.Detail = op.Channel + ": " + res.Error
-		}
-		q.Activity.Emit(done)
+		q.Activity.Emit(completedEvent(op, res))
 
 		if handlerErr := q.runSideEffects(ctx, op, res); handlerErr != nil {
 			return consumer.WithCode(command.CodeInternal, handlerErr)
