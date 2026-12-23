@@ -311,12 +311,13 @@ deletion and across that same `kube`-to-`nats` upgrade.
 **Both tiers run against the default install.** The default is the thing
 tested, not an opt-in configuration a lane reaches for once.
 
-## The command bus conformance suite
+## The command processor conformance suite
 
-The manager accepts work durably and runs it later through its own generic
-contract (`internal/commandbus`), independent of the state store above.
+The manager accepts work durably and runs it later through the command
+processor's Transport contract (`lib/cqrs-command`), independent of the state
+store above.
 
-A conformance suite and bench (`internal/commandbus/conformance`) walk the
+A conformance suite and bench (`lib/cqrs-command/conformance`) walk the
 closed queue inventory once each, exactly as the state store's own suite
 walks `Stores` — failing, and naming the queue, if one is declared with no
 matching coverage.
@@ -325,23 +326,23 @@ matching coverage.
 |---|---|
 | durable accept, idempotent submit, dedup across every task state, park then release, FIFO with a retry keeping its place, serialization per key under parallel consumers, lease completion through a second handle, lease-lapse redelivery, bounded retry into dead, TTL expiry counting as settled, the hand-over (a peek changes nothing, an idempotent acknowledgement, a final failure), a submit that is one write under a racing consumer, a gap-free resumable feed, dead-letter listing, per-queue statistics | latency or throughput under load, or anything only a real server decides |
 
-- **Both backends run the same suite.** `commandbus/memory` runs it in its
-  own package. `commandbus/nats` runs it against an in-process JetStream
+- **Both backends run the same suite.** `cqrs-command/memory` runs it in its
+  own package. `lib/cqrs-command-nats` runs it against an in-process JetStream
   server, with an inventory of short real durations, because a real broker's
   timers cannot be moved by a fake clock: `Advance` waits. Both are part of the
   ordinary `go test ./...`.
 - **Scenarios about a backend's own mechanism run only on it.** The append-only
   scenarios (nothing rewritten, state folded from entries, a lapsed lease with
-  no write) run on `commandbus/memory`, which keeps an entry log, and skip on
-  `commandbus/nats`. The per-invocation in-flight cap is checked only on a
+  no write) run on `cqrs-command/memory`, which keeps an entry log, and skip on
+  `cqrs-command-nats`. The per-invocation in-flight cap is checked only on a
   backend that enforces it.
-- **`commandbus/nats` has its own tests for what the suite cannot see:** two
+- **`cqrs-command-nats` has its own tests for what the suite cannot see:** two
   replicas holding one sequential convoy in order and one at a time, a stopped
   replica's message moving to another, a handler that outlives its ack wait
   kept alive, an idle convoy queue removed and made again, and a settle from
   another handle ending redelivery.
 - **The bench prints real round-trip numbers for each**, same convention as
-  the state store's own: `go test -bench=. ./internal/commandbus/...`.
+  the state store's own: `go test -bench=. ./lib/cqrs-command/...`.
 
 ## The command bus's system lanes
 

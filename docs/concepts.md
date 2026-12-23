@@ -2174,7 +2174,7 @@ payload is not copied into the conversation object.
     run whose reply failed delivery, cleared once delivery succeeds.
   - **`claim` (holder, claimedAt) is retired.** It used to record which
     manager replica was dispatching a channel's `ensure-topic` op. The
-    command bus's own dedup makes that unnecessary — a value a pre-upgrade
+    command processor's own dedup makes that unnecessary — a value a pre-upgrade
     record still carries is ignored, never trusted.
   - **Coordination state rides the same home.** `causedBy`, `coordinatorRef`,
     `status.budget` (per-level counts against the snapshotted limits),
@@ -2182,9 +2182,10 @@ payload is not copied into the conversation object.
     spec and status fields. A restart between a member's run being recorded
     and its result landing on the parent is closed by the reconciler
     re-deriving the missing append, exactly as a missing delivery is.
-- **The command bus's queue logs** — accepted work, independent of the state
+- **The command processor's queue logs** — accepted work, independent of the state
   store. The chart selects a backend with `commandBus.backend` (see
-  [configuration](configuration.md#command-bus)). `nats`, the default, shares
+  [configuration](configuration.md#command-bus), the chart section keeps its
+  `commandBus` name). `nats`, the default, shares
   the state store's server or runs a clustered one of its own. `memory`, one
   process's heap, is for tests only.
   - **A message moves by JetStream's own mechanics, and a task is a record.**
@@ -2221,9 +2222,9 @@ create a second source of truth beside the backend it already has.
 | Component | State it holds | Home | State store backend | A restart costs |
 |---|---|---|---|---|
 | Manager — reconcilers | none (reads CRs and the live pod list) | Kubernetes API | `kube`: the Kubernetes API's own guarantee | nothing |
-| Manager — op queue | outbound channel ops | the command bus's `out.<channel>` queues, one per Channel | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing: an op nobody acknowledged is offered again on any replica, and an acknowledged one is failed when its delivery TTL passes, with no report. A failure is final, so `ensure-topic`/input cards/run replies/`close-topic` re-derive from conversation state missing their own marker once the cool-off passes ([below](#ending-a-conversation)) |
-| Manager — accepted work (`close`, `exit`, `reopen`, `delete`, `reset-context`, `escalate`, inbound chat, `/coordinate/close`, `/coordinate/escalate`) | one task per accepted request, on the `conv` queue | the command bus's queue log | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing authoritative: the log is declared bounded and lossy, and the reconciler re-derives owed work exactly as after any restart |
-| Manager — signal ingest (`ingest-signal`) | one task per admitted signal, on the `in.signal` queue | the command bus's queue log | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing authoritative: a dead task is visible in `/state/dead-letters` with its last error, and the adapter's own at-least-once re-send is the only replay — the adapter was already told `202` |
+| Manager — op queue | outbound channel ops | the command processor's `out.<channel>` queues, one per Channel | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing: an op nobody acknowledged is offered again on any replica, and an acknowledged one is failed when its delivery TTL passes, with no report. A failure is final, so `ensure-topic`/input cards/run replies/`close-topic` re-derive from conversation state missing their own marker once the cool-off passes ([below](#ending-a-conversation)) |
+| Manager — accepted work (`close`, `exit`, `reopen`, `delete`, `reset-context`, `escalate`, inbound chat, `/coordinate/close`, `/coordinate/escalate`) | one task per accepted request, on the `conv` queue | the command processor's queue log | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing authoritative: the log is declared bounded and lossy, and the reconciler re-derives owed work exactly as after any restart |
+| Manager — signal ingest (`ingest-signal`) | one task per admitted signal, on the `in.signal` queue | the command processor's queue log | `commandBus.backend: nats`: quorum-committed. `memory`: one process's heap | nothing authoritative: a dead task is visible in `/state/dead-letters` with its last error, and the adapter's own at-least-once re-send is the only replay — the adapter was already told `202` |
 | Manager — thread undelivered reply | `status.threads[].undeliveredReply` | the state store, on the `Conversation` record | `kube`: the Kubernetes API's own guarantee. `nats`: the same quorum-committed guarantee, on the `conversations` bucket's entry | nothing: re-derived until delivery succeeds |
 | Manager — ingest cooldown | `initiationId` suppression | the state store | `kube`: `SignalSource.status.cooldown[]`, the Kubernetes API's own guarantee. `nats`: the `cooldowns` bucket, quorum-committed | nothing inside the window |
 | Manager — source receipt counters | `receivedTotal` and `lastReceived` per source | the state store | `kube`: `SignalSource.status`, the Kubernetes API's own guarantee. `nats`: the `receipts` bucket, quorum-committed | nothing: each count is serialized by the backend, so no increment is lost |

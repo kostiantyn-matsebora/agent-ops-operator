@@ -10,6 +10,33 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A shared CQRS library under `lib/`.** Modules `cqrs`, `cqrs-command`,
+  `cqrs-query`, `cqrs-http`, `cqrs-command-nats`, `cqrs-test` and
+  `cqrs-ctrlruntime`, one client per contract (`managerclient`,
+  `channelclient`, `stateclient`, `mcpclient`, `workclient` over
+  `baseclient`) and the helpers `env`, `sleep`, `log`, `emitcap`, `pending`,
+  `selfexclude` and `mcpserver`.
+- **A synchronous mode beside the async one.** A sync command or query is a
+  pure `func(C)(R, error)` handler. It answers in the request and never
+  touches the Transport.
+
+### Changed
+
+- **Every async manager verb is a typed command with a pure handler.** The
+  families moved are `close`, `reopen`, `delete`, `reset-context`, `exit`,
+  `coordinate-close`, `escalate` and `signal-inbound`. Each is registered
+  once and consumed through `processor.Dispatch`, with no verb switch.
+- **The accept is the library's.** `command.Accept`, bound over HTTP by
+  `cqrs-http`'s `Async` and `AsyncBatch`, replaces the per-endpoint accept
+  code. A `202` still means accepted, not performed. No wire contract moves.
+- **The command bus is now the command processor with a `Transport`.** The
+  chart's `commandBus` values keep their names.
+- **Every Go component is a domain handler plus a thin trigger.** The manager
+  and each adapter, signal, gateway and platform component consume `lib/` for
+  env, sleep, logging, retry, emit caps, SSE and auth instead of their own copies.
+
 ## [29.0.0] — 2026-12-19
 
 **BREAKING.** Five `/channel/*` write routes retire. Read
