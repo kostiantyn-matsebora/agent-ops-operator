@@ -54,10 +54,10 @@
 
 ## 7. Unit tests
 
-- [ ] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's five and every adopting component. Verify: exit 0 in each.
-- [ ] 7.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
-- [ ] 7.3 Run `go test -race` over the library, `internal/httpapi/...` and `internal/controller/...`. Verify: no race reported by this change.
-- [ ] 7.4 Check that a stdlib-only component still lists no third-party dependency. Verify: its `go.mod` has no `require` of a third-party module.
+- [x] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's five and every adopting component. Verify: exit 0 in each.
+- [x] 7.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
+- [x] 7.3 Run `go test -race` over the library, `internal/httpapi/...` and `internal/controller/...`. Verify: no race reported by this change.
+- [x] 7.4 Check that a stdlib-only component still lists no third-party dependency. Verify: its `go.mod` has no `require` of a third-party module.
 
 ## 8. System tests
 
