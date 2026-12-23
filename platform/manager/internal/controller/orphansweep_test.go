@@ -3,9 +3,10 @@ package controller
 import (
 	"context"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -15,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"

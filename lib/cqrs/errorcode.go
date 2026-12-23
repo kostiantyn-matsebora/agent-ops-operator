@@ -16,10 +16,16 @@ const (
 	CodeInternal           ErrorCode = "internal"
 )
 
-// knownCodes is the closed set ErrorCode may hold after normalize.
-var knownCodes = map[ErrorCode]bool{
-	CodeNotFound: true, CodePreconditionFailed: true, CodeUnauthorized: true, CodeForbidden: true,
-	CodeConflict: true, CodeUnavailable: true, CodeInvalidCommand: true, CodeInternal: true,
+// isKnownCode reports membership of the closed set ErrorCode may hold after
+// normalize.
+func isKnownCode(c ErrorCode) bool {
+	switch c {
+	case CodeNotFound, CodePreconditionFailed, CodeUnauthorized, CodeForbidden,
+		CodeConflict, CodeUnavailable, CodeInvalidCommand, CodeInternal:
+		return true
+	default:
+		return false
+	}
 }
 
 // Retryable reports whether a failure of this code earns another attempt
@@ -45,7 +51,7 @@ func ParseErrorCode(raw string) ErrorCode {
 
 // normalizeCode maps any value outside the closed set to CodeInternal.
 func normalizeCode(c ErrorCode) ErrorCode {
-	if knownCodes[c] {
+	if isKnownCode(c) {
 		return c
 	}
 	return CodeInternal
@@ -55,5 +61,5 @@ func normalizeCode(c ErrorCode) ErrorCode {
 // contract Error uses it to REFUSE a code outside the set (unlike Fail's
 // defensive normalization, a contract error is never silently rewritten).
 func KnownCode(c ErrorCode) bool {
-	return knownCodes[c]
+	return isKnownCode(c)
 }

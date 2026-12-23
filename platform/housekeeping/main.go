@@ -14,12 +14,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"log"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 )
 
 func env(key, def string) string {
@@ -84,12 +85,12 @@ func main() {
 	lister := stateclient.NewState(managerURL, stateReadToken)
 
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
-	defer cancel()
 
 	if opts.DryRun {
 		log.Print("DRY RUN — nothing will be removed")
 	}
 	failed := runJobs(ctx, lister, opts, workspaceRoot, sessionsRoot)
+	cancel() // released before os.Exit, which would skip a deferred call
 	if failed {
 		os.Exit(1)
 	}

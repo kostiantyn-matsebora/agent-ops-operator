@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // claimStuckFirst polls until it holds the stuck channel's first op, which it

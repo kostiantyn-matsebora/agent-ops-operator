@@ -10,9 +10,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 

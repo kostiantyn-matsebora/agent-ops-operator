@@ -39,7 +39,7 @@ func TestManagerReplicasReadsAnExplicitCount(t *testing.T) {
 
 func TestNewCommandTransportOpensMemory(t *testing.T) {
 	t.Setenv(commandnats.EnvBackend, commandnats.BackendMemory)
-	bus, err := newCommandTransport(testManager(t), "agent-ops")
+	bus, err := newCommandTransport(testManager(t), "agent-ops", singleNodeReplicas())
 	if err != nil || bus == nil {
 		t.Fatalf("got (%v, %v), want a bus and no error", bus, err)
 	}
@@ -61,22 +61,16 @@ func TestNewCommandTransportNeverReadsTheStateStoresNatsVariables(t *testing.T) 
 	}
 }
 
-// withSingleNodeReplicas narrows every Open call this test makes to one
-// replica — the embedded, single-process nats-server startTestNats starts
-// refuses the backend's own 3-replica production default outright.
-func withSingleNodeReplicas(t *testing.T) {
-	t.Helper()
-	old := commandTransportNatsOptions
-	commandTransportNatsOptions = []commandnats.Option{commandnats.WithReplicas(1)}
-	t.Cleanup(func() { commandTransportNatsOptions = old })
-}
+// singleNodeReplicas narrows an Open call to one replica — the embedded,
+// single-process nats-server startTestNats starts refuses the backend's own
+// 3-replica production default outright.
+func singleNodeReplicas() commandnats.Option { return commandnats.WithReplicas(1) }
 
 func TestNewCommandTransportOpensNats(t *testing.T) {
-	withSingleNodeReplicas(t)
 	srv := startTestNats(t)
 	t.Setenv(commandnats.EnvBackend, commandnats.BackendNats)
 	t.Setenv(commandnats.EnvURL, srv.ClientURL())
-	bus, err := newCommandTransport(testManager(t), "agent-ops")
+	bus, err := newCommandTransport(testManager(t), "agent-ops", singleNodeReplicas())
 	if err != nil || bus == nil {
 		t.Fatalf("got (%v, %v), want a bus and no error", bus, err)
 	}
@@ -127,11 +121,10 @@ func TestOpenWhenReadyFailsWhenTheBucketsCannotBePlaced(t *testing.T) {
 }
 
 func TestNewCommandTransportRegistersReadiness(t *testing.T) {
-	withSingleNodeReplicas(t)
 	srv := startTestNats(t)
 	t.Setenv(commandnats.EnvBackend, commandnats.BackendNats)
 	t.Setenv(commandnats.EnvURL, srv.ClientURL())
-	if _, err := newCommandTransport(testManager(t), "agent-ops"); err != nil {
+	if _, err := newCommandTransport(testManager(t), "agent-ops", singleNodeReplicas()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,7 +135,7 @@ func TestNewCommandTransportRegistersReadiness(t *testing.T) {
 	defer conn.Close()
 
 	check := func(req *http.Request) error { return conn.Reachable(req.Context()) }
-	req := httptest.NewRequest("GET", "/readyz", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/readyz", http.NoBody)
 	if err := check(req); err != nil {
 		t.Fatalf("a reachable server: %v, want ready", err)
 	}
@@ -159,7 +152,7 @@ func TestMainExitsOnAnUnknownCommandTransportBackend(t *testing.T) {
 		main()
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsOnAnUnknownCommandTransportBackend$")
+	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestMainExitsOnAnUnknownCommandTransportBackend$")
 	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandnats.EnvBackend+"=nosuch")
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
@@ -176,7 +169,7 @@ func TestMainExitsWhenMemoryIsSelectedAboveOneReplica(t *testing.T) {
 		main()
 		return
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^TestMainExitsWhenMemoryIsSelectedAboveOneReplica$")
+	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestMainExitsWhenMemoryIsSelectedAboveOneReplica$")
 	cmd.Env = append(os.Environ(), runMainEnv+"=1", commandnats.EnvBackend+"="+commandnats.BackendMemory, managerReplicasEnv+"=2")
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError

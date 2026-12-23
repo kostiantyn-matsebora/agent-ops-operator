@@ -38,19 +38,19 @@ func (s *Server) putSignalState(c SignalStatePutCommand) (okReply, error) {
 	if err := putAdapterState(context.Background(), s.AdapterState, key, c.Value); err != nil {
 		return okReply{}, err
 	}
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 func (s *Server) setSignalStatus(c SignalStatusCommand) (okReply, error) {
 	ctx := context.Background()
 	var src agentopsv1alpha1.SignalSource
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: c.Source}, &src); err != nil {
-		return okReply{}, err
+		return okReply{}, fmt.Errorf("get signal source %s: %w", c.Source, err)
 	}
 	if err := s.reportReady(ctx, &src, &src.Status.Conditions, c.Report); err != nil {
 		return okReply{}, err
 	}
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 // decodeSignalSource resolves and scopes a signal source for a binding's

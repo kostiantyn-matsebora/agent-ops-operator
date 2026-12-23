@@ -72,10 +72,11 @@ package httpapi
 
 import (
 	"context"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 

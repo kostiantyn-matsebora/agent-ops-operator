@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"log"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // THE MENU IS THE ENTRY POINT.

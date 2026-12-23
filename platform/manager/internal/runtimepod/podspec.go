@@ -333,6 +333,56 @@ func (r Resolved) ContinuityPossible() bool {
 	}
 }
 
+// contextMode is where a pod keeps the agent's live context.
+type contextMode int
+
+const (
+	// contextDirect mounts the context volume straight into the agent.
+	contextDirect contextMode = iota
+	// contextSidecar keeps live context pod-local and snapshots it through
+	// the context-sync sidecar.
+	contextSidecar
+)
+
+// egressMode is whether the pod's outbound traffic passes the egress proxy.
+type egressMode int
+
+const (
+	egressDirect egressMode = iota
+	egressMediated
+)
+
+// Upper bounds on what Build assembles, so the slices are allocated once.
+const (
+	maxPodVolumes  = 4 // workspace, up to two context volumes, mcp
+	maxAgentMounts = 3 // workspace, context, mcp
+)
+
+// podInputs is everything the pod's containers are built from, with the two
+// modes resolved once so no builder re-derives them.
+type podInputs struct {
+	conv           *state.ConversationRecord
+	profile        *agentopsv1alpha1.AgentProfile
+	mcp            mcpcompile.Result
+	resolved       Resolved
+	masterToken    string
+	contextStorage contextMode
+	egress         egressMode
+}
+
+func newPodInputs(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile,
+	mcp mcpcompile.Result, resolved Resolved, masterToken string) podInputs {
+	in := podInputs{conv: conv, profile: profile, mcp: mcp, resolved: resolved, masterToken: masterToken}
+	in.contextStorage = contextDirect
+	if usesContextSidecar(resolved) {
+		in.contextStorage = contextSidecar
+	}
+	if mediating(resolved) {
+		in.egress = egressMediated
+	}
+	return in
+}
+
 // Build renders the runtime pod (namespace + ownerRef are set by the caller).
 // mcpCM names the ConfigMap holding the compiled mcp.json — the shared
 // profile-keyed one, or the conversation's own when its wiring binds MCPConfigs
@@ -341,16 +391,17 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	mcp mcpcompile.Result, mcpCM string, resolved Resolved, masterToken string) *corev1.Pod {
 
 	cfg := resolved.Config
-	sidecar := usesContextSidecar(resolved)
-	mediated := mediating(resolved)
+	in := newPodInputs(conv, profile, mcp, resolved, masterToken)
 
 	workspaceVol, workspaceMount := workspaceVolume(conv, cfg)
-	volumes := []corev1.Volume{workspaceVol}
+	volumes := make([]corev1.Volume, 0, maxPodVolumes)
+	volumes = append(volumes, workspaceVol)
 	// The context volume is mounted at /data/context, named for what it HOLDS,
 	// and $HOME is pointed at it.
-	volumes = append(volumes, contextVolumes(cfg, sidecar)...)
-	mounts := []corev1.VolumeMount{workspaceMount,
-		{Name: string(VolumeContext), MountPath: contextLiveMount}}
+	volumes = append(volumes, contextVolumes(cfg, in.contextStorage)...)
+	mounts := make([]corev1.VolumeMount, 0, maxAgentMounts)
+	mounts = append(mounts, workspaceMount,
+		corev1.VolumeMount{Name: string(VolumeContext), MountPath: contextLiveMount})
 
 	// NO repository auth reaches this container, or any container but
 	// workspace-sync's own (design D5): a credential one `env` away from an
@@ -362,7 +413,7 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 
 	uid := runtimeUID
 	var gracePeriod *int64
-	if sidecar {
+	if in.contextStorage == contextSidecar {
 		// A longer grace ONLY in sidecar mode: the final checkpoint runs on
 		// SIGTERM, and a grace period that expires mid-copy turns every
 		// clean shutdown into the lossy case.
@@ -383,18 +434,18 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 			ServiceAccountName:            cfg.ServiceAccount,
 			RestartPolicy:                 corev1.RestartPolicyNever,
 			NodeSelector:                  cfg.NodeSelector,
-			InitContainers:                initContainers(conv, cfg, resolved, mcp, workspaceMount, sidecar, mediated),
+			InitContainers:                initContainers(in, workspaceMount),
 			TerminationGracePeriodSeconds: gracePeriod,
 			SecurityContext: &corev1.PodSecurityContext{
 				RunAsUser: &uid, RunAsGroup: &uid, FSGroup: &uid,
 			},
 			Containers: []corev1.Container{
-				agentContainer(conv, profile, mcp, resolved, masterToken, mounts, sidecar),
+				agentContainer(in, mounts),
 			},
 			Volumes: volumes,
 		},
 	}
-	if mediated {
+	if in.egress == egressMediated {
 		hardenAgentContainer(&pod.Spec.Containers[0])
 	}
 	return pod
@@ -418,32 +469,29 @@ func usesContextSidecar(resolved Resolved) bool {
 
 // agentContainer is the worker container: the agent's image, its environment
 // and its mounts.
-func agentContainer(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile,
-	mcp mcpcompile.Result, resolved Resolved, masterToken string,
-	mounts []corev1.VolumeMount, sidecar bool) corev1.Container {
-	cfg := resolved.Config
+func agentContainer(in podInputs, mounts []corev1.VolumeMount) corev1.Container {
+	cfg := in.resolved.Config
 	return corev1.Container{
 		Name:         workerContainerName,
 		Image:        cfg.Image,
 		Command:      cfg.Command,
 		Args:         cfg.Args,
-		Env:          agentEnv(conv, profile, mcp, resolved, masterToken, sidecar),
-		Resources:    podResources(cfg, profile),
+		Env:          agentEnv(in),
+		Resources:    podResources(cfg, in.profile),
 		VolumeMounts: mounts,
 	}
 }
 
 // agentEnv is the worker's environment: the fixed contract variables, then
 // the runtime's, the MCP compile's and the profile's own, later winning.
-func agentEnv(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile,
-	mcp mcpcompile.Result, resolved Resolved, masterToken string, sidecar bool) []corev1.EnvVar {
-	cfg := resolved.Config
+func agentEnv(in podInputs) []corev1.EnvVar {
+	conv, cfg := in.conv, in.resolved.Config
 
 	// The agent talks to the SIDECAR, which forwards to the manager. That
 	// redirection is the whole mechanism: it is how work boundaries become
 	// observable without the runtime image knowing anything about it.
 	agentControlURL := cfg.ControlURL
-	if sidecar {
+	if in.contextStorage == contextSidecar {
 		agentControlURL = "http://127.0.0.1:" + itoa(contextSyncPort)
 	}
 
@@ -478,11 +526,11 @@ func agentEnv(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentPro
 	// D-A/D-D): derived here, never stored — the manager validates any
 	// presented token by re-derivation. Only a conversation whose wiring bound
 	// the aops MCPConfig gets one; every other pod is unchanged.
-	env = appendAopsToken(env, conv, mcp, resolved, masterToken)
+	env = appendAopsToken(env, conv, in.mcp, in.resolved, in.masterToken)
 
 	env = append(env, cfg.Env...)
-	env = append(env, mcp.Env...)
-	return append(env, profile.Spec.Env...)
+	env = append(env, in.mcp.Env...)
+	return append(env, in.profile.Spec.Env...)
 }
 
 // workspaceVolume is the repository checkout volume and its mount, on a claim
@@ -535,25 +583,25 @@ func mcpVolume(mcp mcpcompile.Result, mcpCM string) []corev1.Volume {
 // (an ordinary init container that RUNS TO COMPLETION, so no window exists in
 // which the agent reaches a mediated destination unmediated), then the context
 // sidecar and the egress proxy.
-func initContainers(conv *state.ConversationRecord, cfg Config, resolved Resolved, mcp mcpcompile.Result,
-	workspaceMount corev1.VolumeMount, sidecar, mediated bool) []corev1.Container {
+func initContainers(in podInputs, workspaceMount corev1.VolumeMount) []corev1.Container {
+	conv, cfg, resolved := in.conv, in.resolved.Config, in.resolved
 	var out []corev1.Container
 	if needsWorkspaceSync(conv, cfg) {
 		out = append(out, workspaceSyncContainer(conv, cfg, workspaceMount))
 	}
-	if mediated {
+	if in.egress == egressMediated {
 		out = append(out, egressInitContainerSpec(cfg, resolved.EgressMediation))
 	}
-	if sidecar {
+	if in.contextStorage == contextSidecar {
 		out = append(out, contextSyncContainer(conv, cfg, resolved.ContextSync, contextSyncMounts(conv)))
 	}
-	if mediated {
+	if in.egress == egressMediated {
 		// The proxy always forwards to the destination the caller intended, so
 		// this URL is not a forwarding target — it is how the proxy RECOGNISES
 		// the work contract in the stream. It is the MANAGER's URL in both
 		// modes: with a sidecar the sidecar's connection carries the work unit.
 		out = append(out, egressProxyContainerSpec(
-			cfg, resolved.EgressMediation, mcpEndpoints(mcp.Endpoints), cfg.ControlURL))
+			cfg, resolved.EgressMediation, mcpEndpoints(in.mcp.Endpoints), cfg.ControlURL))
 	}
 	return out
 }
@@ -606,9 +654,9 @@ func podResources(cfg Config, profile *agentopsv1alpha1.AgentProfile) corev1.Res
 
 // contextVolumes is the context volume(s): the accumulated context (RWX PVC),
 // pod-local under contextSync, or ephemeral when no claim is configured at all.
-func contextVolumes(cfg Config, sidecar bool) []corev1.Volume {
+func contextVolumes(cfg Config, storage contextMode) []corev1.Volume {
 	switch {
-	case sidecar:
+	case storage == contextSidecar:
 		// The agent gets EPHEMERAL storage and no access to the durable volume
 		// whatsoever. Two things follow, and both are wanted: a corrupt volume
 		// can no longer stop a run that is already going, and an agent can no

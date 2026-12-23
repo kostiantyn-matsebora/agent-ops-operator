@@ -52,7 +52,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(baseContext(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	log.Printf("mcp-aops starting (listen=%s, manager=%s)", listen, srv.client.BaseURL)
+	log.Printf("mcp-aops starting (listen=%s, manager=%s)", listen, srv.client.BaseURL) //nolint:gosec // listen and manager URL come from operator-set env, not client input
 
 	httpSrv := &http.Server{Addr: listen, Handler: srv.handler()}
 	go func() {

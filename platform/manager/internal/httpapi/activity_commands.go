@@ -24,7 +24,7 @@ func (s *Server) registerActivityCommands() {
 
 func (s *Server) reportActivity(c ActivityReportCommand) (okReply, error) {
 	s.Activity.Emit(c.event())
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 // reporter names who the event is attributed to: the caller's scope, or the

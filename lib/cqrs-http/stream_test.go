@@ -2,6 +2,7 @@ package httptransport_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,7 +11,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 func TestServeSSEPumpsFramesAndResyncsOnClose(t *testing.T) {
@@ -20,7 +21,7 @@ func TestServeSSEPumpsFramesAndResyncsOnClose(t *testing.T) {
 		close(ch)
 		return ch, nil
 	}
-	r := httptest.NewRequest("GET", "/state/x/stream", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/x/stream", http.NoBody)
 	w := httptest.NewRecorder()
 	httptransport.ServeSSE(w, r, time.Hour, 0, open)
 
@@ -45,7 +46,7 @@ func TestServeSSEResyncsOnAStaleCursor(t *testing.T) {
 		close(ch)
 		return ch, nil
 	}
-	r := httptest.NewRequest("GET", "/state/x/stream?since=stale", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/x/stream?since=stale", http.NoBody)
 	w := httptest.NewRecorder()
 	httptransport.ServeSSE(w, r, time.Hour, 0, open)
 	if !strings.Contains(w.Body.String(), "event: resync") {
@@ -54,16 +55,18 @@ func TestServeSSEResyncsOnAStaleCursor(t *testing.T) {
 }
 
 func TestServeSSERefusesAnUnknownParameter(t *testing.T) {
-	r := httptest.NewRequest("GET", "/state/x/stream?bogus=1", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/x/stream?bogus=1", http.NoBody)
 	w := httptest.NewRecorder()
 	httptransport.ServeSSE(w, r, time.Hour, 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
 		t.Fatal("open must not run for an unknown parameter")
-		return nil, nil
+		return nil, errOpenMustNotRun
 	})
 	if w.Code != 400 || !strings.Contains(w.Body.String(), "unknown query parameter") {
 		t.Fatalf("got %d %q", w.Code, w.Body.String())
 	}
 }
+
+var errOpenMustNotRun = errors.New("open must not run")
 
 type streamParams struct {
 	Since string
@@ -82,10 +85,12 @@ func TestStreamBindingServesARegisteredFeed(t *testing.T) {
 	}
 	h := httptransport.Stream(p,
 		func(r *http.Request, resume string) (streamParams, error) { return streamParams{Since: resume}, nil },
-		func(s string) httptransport.Frame { return httptransport.Frame{Event: "activity", Data: []byte(`"` + s + `"`) } },
+		func(s string) httptransport.Frame {
+			return httptransport.Frame{Event: "activity", Data: []byte(`"` + s + `"`)}
+		},
 		time.Hour)
 
-	r := httptest.NewRequest("GET", "/activity/stream", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/activity/stream", http.NoBody)
 	w := httptest.NewRecorder()
 	h(w, r)
 	body := w.Body.String()
@@ -107,11 +112,7 @@ func TestExecuteStreamUnknownTypeIsRefused(t *testing.T) {
 }
 
 func errorAs(err error, target **cqrs.Error) bool {
-	e, ok := err.(*cqrs.Error)
-	if ok {
-		*target = e
-	}
-	return ok
+	return errors.As(err, target)
 }
 func TestPumpSSEAcceptsParametersOtherThanSince(t *testing.T) {
 	open := func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
@@ -120,7 +121,7 @@ func TestPumpSSEAcceptsParametersOtherThanSince(t *testing.T) {
 		close(ch)
 		return ch, nil
 	}
-	r := httptest.NewRequest("GET", "/x/stream?adapter=console", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/x/stream?adapter=console", http.NoBody)
 	w := httptest.NewRecorder()
 	httptransport.PumpSSE(w, r, time.Hour, 0, open)
 

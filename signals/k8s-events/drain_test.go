@@ -1,9 +1,10 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // The condition-taint set must match platform/manager/internal/controller's

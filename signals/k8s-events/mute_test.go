@@ -1,9 +1,10 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // The time axis. Every case here is a clock arithmetic test against an INJECTED

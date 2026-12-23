@@ -17,7 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 )
@@ -215,8 +215,8 @@ func testCommandActorRecording(t *testing.T, tc actorRecordingCase, actor string
 	var p struct {
 		Actor string `json:"actor"`
 	}
-	if err := json.Unmarshal(task.Payload, &p); err != nil {
-		t.Fatal(err)
+	if uerr := json.Unmarshal(task.Payload, &p); uerr != nil {
+		t.Fatal(uerr)
 	}
 	if p.Actor != actor {
 		t.Fatalf("task payload actor = %q, want %q", p.Actor, actor)

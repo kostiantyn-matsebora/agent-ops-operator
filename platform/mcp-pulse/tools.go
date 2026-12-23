@@ -23,8 +23,10 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
+	"errors"
 	"net/url"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 )
 
 // toolImpl runs one tool call and reports its result as MCP "content" text,
@@ -59,7 +61,8 @@ func jsonText(v any) (string, bool) {
 // caller's refusal reason, not one this server invents — falling back to the
 // bare Go error for anything else (a dial failure, a bad JSON body).
 func errText(err error) (string, bool) {
-	if pe, ok := err.(*mcpclient.Error); ok {
+	var pe *mcpclient.Error
+	if errors.As(err, &pe) {
 		return pe.Body, true
 	}
 	return err.Error(), true

@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -77,17 +77,101 @@ func (r *SignalAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 
 // reconcileSignalAdapter is the domain pass behind the Reconcile trigger, unchanged.
 func (r *SignalAdapterReconciler) reconcileSignalAdapter(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-
 	var adapter agentopsv1alpha1.SignalAdapter
 	if err := r.Get(ctx, req.NamespacedName, &adapter); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	// served sources + credential projection (collisions reported, first wins)
+	served, creds, err := r.servedSources(ctx, &adapter)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	envFrom, collisions := projectCredentials(creds)
+
+	// Externally served: this identity lives in ANOTHER adapter's pod, so this
+	// reconciler owns no workload at all. Returning before ensureAdapterWorkload
+	// is the whole mechanism — there is no "empty deployment" to garbage-collect,
+	// because none was ever rendered.
+	if adapter.Spec.ServedBy != nil {
+		return ctrl.Result{}, r.reconcileExternallyServed(ctx, &adapter, served)
+	}
+
+	deploy, err := r.ensureWorkload(ctx, &adapter, envFrom)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	return ctrl.Result{}, r.patchStatus(ctx, &adapter, deploy, served, collisions)
+}
+
+// ensureWorkload renders the adapter's Deployment and Service.
+func (r *SignalAdapterReconciler) ensureWorkload(ctx context.Context, adapter *agentopsv1alpha1.SignalAdapter, envFrom []corev1.EnvFromSource) (*appsv1.Deployment, error) {
+	labels := map[string]string{
+		"app.kubernetes.io/name":     "agentops-signal-adapter",
+		"app.kubernetes.io/instance": adapter.Name,
+		signalAdapterLabelKey:        adapter.Name,
+	}
+	deploy, err := ensureAdapterWorkload(ctx, r.Client, r.Scheme, adapterWorkload{
+		Owner:          adapter,
+		Name:           SignalAdapterDeploymentName(adapter.Name),
+		Labels:         labels,
+		SelectorKey:    signalAdapterLabelKey,
+		Image:          adapter.Spec.Image,
+		Env:            r.adapterEnv(adapter),
+		EnvFrom:        envFrom,
+		Singleton:      adapter.Spec.Singleton == nil || *adapter.Spec.Singleton,
+		Resources:      adapter.Spec.Resources,
+		ServiceAccount: resolveAdapterServiceAccount(adapter.Spec.ServiceAccountName, r.FloorServiceAccount),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if svcErr := ensureAdapterService(ctx, r.Client, r.Scheme, adapterService{
+		Owner:       adapter,
+		Name:        SignalAdapterDeploymentName(adapter.Name),
+		Labels:      labels,
+		SelectorKey: signalAdapterLabelKey,
+		Port:        adapter.Spec.Port,
+	}); svcErr != nil {
+		return nil, svcErr
+	}
+	return deploy, nil
+}
+
+// patchStatus writes the Deployed, Ready and schema conditions. The declared
+// schema is compile-checked here, where it was authored — a broken one is
+// reported but never blocks the workload.
+func (r *SignalAdapterReconciler) patchStatus(ctx context.Context, adapter *agentopsv1alpha1.SignalAdapter, deploy *appsv1.Deployment, served int, collisions []string) error {
+	_, schemaCond := compileDeclaredSchema(adapter.Spec.ConfigSchema)
+	patch := client.MergeFrom(adapter.DeepCopy())
+	applySchemaCondition(&adapter.Status.Conditions, schemaCond)
+	adapter.Status.ServedSources = int32(served)
+	deployed := metav1.Condition{Type: ConditionDeployed, Status: metav1.ConditionTrue, Reason: "WorkloadRendered"}
+	if len(collisions) > 0 {
+		deployed.Reason = "CredentialCollision"
+		deployed.Message = "credential env prefixes collide after sanitization (first source wins): " + strings.Join(collisions, "; ")
+		log.FromContext(ctx).Info("credential projection collision", "adapter", adapter.Name, "collisions", collisions)
+	}
+	apimeta.SetStatusCondition(&adapter.Status.Conditions, deployed)
+	ready := metav1.Condition{Type: ConditionReady, Status: metav1.ConditionFalse, Reason: "WorkloadUnavailable"}
+	if deploy.Status.AvailableReplicas > 0 {
+		ready.Status = metav1.ConditionTrue
+		ready.Reason = "WorkloadAvailable"
+		ready.Message = fmt.Sprintf("serving %d source(s)", served)
+	}
+	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
+	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
+	if err := r.Status().Patch(ctx, adapter, patch); err != nil {
+		return fmt.Errorf("patch status of signal adapter %s: %w", adapter.Name, err)
+	}
+	return nil
+}
+
+// servedSources counts the sources naming this adapter and collects their
+// credential Secrets for projection.
+func (r *SignalAdapterReconciler) servedSources(ctx context.Context, adapter *agentopsv1alpha1.SignalAdapter) (int, []credentialItem, error) {
 	var sources agentopsv1alpha1.SignalSourceList
 	if err := r.List(ctx, &sources, client.InNamespace(adapter.Namespace)); err != nil {
-		return ctrl.Result{}, err
+		return 0, nil, fmt.Errorf("list signal sources for adapter %s: %w", adapter.Name, err)
 	}
 	served := 0
 	var creds []credentialItem
@@ -101,16 +185,11 @@ func (r *SignalAdapterReconciler) reconcileSignalAdapter(ctx context.Context, re
 			creds = append(creds, credentialItem{Name: src.Name, SecretName: src.Spec.CredentialsSecretRef.Name})
 		}
 	}
-	envFrom, collisions := projectCredentials(creds)
+	return served, creds, nil
+}
 
-	// Externally served: this identity lives in ANOTHER adapter's pod, so this
-	// reconciler owns no workload at all. Returning before ensureAdapterWorkload
-	// is the whole mechanism — there is no "empty deployment" to garbage-collect,
-	// because none was ever rendered.
-	if adapter.Spec.ServedBy != nil {
-		return ctrl.Result{}, r.reconcileExternallyServed(ctx, &adapter, served)
-	}
-
+// adapterEnv is the env the reconciler injects into the adapter workload.
+func (r *SignalAdapterReconciler) adapterEnv(adapter *agentopsv1alpha1.SignalAdapter) []corev1.EnvVar {
 	env := []corev1.EnvVar{
 		{Name: "MANAGER_URL", Value: r.ManagerURL},
 		{Name: "ADAPTER_NAME", Value: adapter.Name},
@@ -124,59 +203,7 @@ func (r *SignalAdapterReconciler) reconcileSignalAdapter(ctx context.Context, re
 	if adapter.Spec.Port != nil {
 		env = append(env, corev1.EnvVar{Name: "LISTEN_ADDR", Value: fmt.Sprintf(":%d", *adapter.Spec.Port)})
 	}
-
-	labels := map[string]string{
-		"app.kubernetes.io/name":     "agentops-signal-adapter",
-		"app.kubernetes.io/instance": adapter.Name,
-		signalAdapterLabelKey:        adapter.Name,
-	}
-	deploy, err := ensureAdapterWorkload(ctx, r.Client, r.Scheme, adapterWorkload{
-		Owner:          &adapter,
-		Name:           SignalAdapterDeploymentName(adapter.Name),
-		Labels:         labels,
-		SelectorKey:    signalAdapterLabelKey,
-		Image:          adapter.Spec.Image,
-		Env:            env,
-		EnvFrom:        envFrom,
-		Singleton:      adapter.Spec.Singleton == nil || *adapter.Spec.Singleton,
-		Resources:      adapter.Spec.Resources,
-		ServiceAccount: resolveAdapterServiceAccount(adapter.Spec.ServiceAccountName, r.FloorServiceAccount),
-	})
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if err := ensureAdapterService(ctx, r.Client, r.Scheme, adapterService{
-		Owner:       &adapter,
-		Name:        SignalAdapterDeploymentName(adapter.Name),
-		Labels:      labels,
-		SelectorKey: signalAdapterLabelKey,
-		Port:        adapter.Spec.Port,
-	}); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	// status. The declared schema is compile-checked here, where it was
-	// authored — a broken one is reported but never blocks the workload.
-	_, schemaCond := compileDeclaredSchema(adapter.Spec.ConfigSchema)
-	patch := client.MergeFrom(adapter.DeepCopy())
-	applySchemaCondition(&adapter.Status.Conditions, schemaCond)
-	adapter.Status.ServedSources = int32(served)
-	deployed := metav1.Condition{Type: ConditionDeployed, Status: metav1.ConditionTrue, Reason: "WorkloadRendered"}
-	if len(collisions) > 0 {
-		deployed.Reason = "CredentialCollision"
-		deployed.Message = "credential env prefixes collide after sanitization (first source wins): " + strings.Join(collisions, "; ")
-		logger.Info("credential projection collision", "adapter", adapter.Name, "collisions", collisions)
-	}
-	apimeta.SetStatusCondition(&adapter.Status.Conditions, deployed)
-	ready := metav1.Condition{Type: ConditionReady, Status: metav1.ConditionFalse, Reason: "WorkloadUnavailable"}
-	if deploy.Status.AvailableReplicas > 0 {
-		ready.Status = metav1.ConditionTrue
-		ready.Reason = "WorkloadAvailable"
-		ready.Message = fmt.Sprintf("serving %d source(s)", served)
-	}
-	apimeta.SetStatusCondition(&adapter.Status.Conditions, ready)
-	applyIcon(&adapter.Status.Conditions, r.IconSync.Sync(ctx, adapter.Spec.Icon))
-	return ctrl.Result{}, r.Status().Patch(ctx, &adapter, patch)
+	return env
 }
 
 // SignalAdapterReconcilerCommand reconciles one SignalAdapterReconciler subject by name.

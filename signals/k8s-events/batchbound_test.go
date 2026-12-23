@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 )
 
 // A relist pass that reaches its batch bound inside a run of events sharing

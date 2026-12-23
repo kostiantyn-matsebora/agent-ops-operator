@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // fakeAPI stands in for the Kubernetes API server: it stores one

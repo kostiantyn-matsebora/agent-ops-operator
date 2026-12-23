@@ -11,7 +11,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 func openBus(t *testing.T, scope string, opts ...Option) *Transport {
@@ -133,13 +133,13 @@ func TestRenewKeepsAMessageAndStoppingLetsItLapse(t *testing.T) {
 	defer rcancel()
 	stolen := make(chan command.Task, 1)
 	go func() {
-		if got, err := b.Claim(rctx, "conv", "w2"); err == nil {
+		if got, claimErr := b.Claim(rctx, "conv", "w2"); claimErr == nil {
 			stolen <- got
 		}
 	}()
 	for i := 0; i < 7; i++ { // 1.4s, well past the 600ms lease
 		time.Sleep(200 * time.Millisecond)
-		if err := b.Renew(ctx, task.UID, task.Lease.Token); err != nil {
+		if err = b.Renew(ctx, task.UID, task.Lease.Token); err != nil {
 			t.Fatalf("Renew %d: %v", i, err)
 		}
 	}
@@ -194,7 +194,7 @@ func TestAnIdleConvoyQueueIsRemovedAndRecreated(t *testing.T) {
 	if err != nil || task.UID != first.UID {
 		t.Fatalf("Claim = %+v, %v", task, err)
 	}
-	if err := b.Settle(ctx, task.UID, task.Lease.Token); err != nil {
+	if err = b.Settle(ctx, task.UID, task.Lease.Token); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(500 * time.Millisecond)

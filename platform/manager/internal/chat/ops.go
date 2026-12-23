@@ -14,7 +14,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
@@ -157,7 +157,9 @@ const settledWindowSize = 512
 // outKinds is every command.Kind the "out" family declares (design D-5) —
 // Stats() asks the bus about each in turn, since the bus has no single call
 // answering "every kind of this queue at once".
-var outKinds = []command.Kind{command.KindOutStable, command.KindOutEphemeral, command.KindOutTopic, command.KindOutDeleteConversation}
+func outKinds() []command.Kind {
+	return []command.Kind{command.KindOutStable, command.KindOutEphemeral, command.KindOutTopic, command.KindOutDeleteConversation}
+}
 
 // OpQueue is the channel-adapter-facing outbound surface: Enqueue* submits
 // one task per op onto the command bus's "out.<channel>" queue family
@@ -787,11 +789,11 @@ func (q *OpQueue) channelsOf(adapter string) []string {
 // deriving it) would be hidden behind this local cache exactly as
 // Complete's own 2026-08-13 incident describes — see enqueue's own doc
 // comment for the one place settled feeds back into a decision.
-func (q *OpQueue) markFromState(id string, state command.TaskState) {
+func (q *OpQueue) markFromState(id string, taskState command.TaskState) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
-	switch state {
+	switch taskState {
 	case command.StateSucceeded:
 		delete(q.pending, id)
 		q.markSettledLocked(id)
@@ -1579,7 +1581,7 @@ func (q *OpQueue) Stats() []QueueStat {
 // keeping the oldest queued and the oldest claimed op across all of them.
 func (q *OpQueue) addChannelStats(ctx context.Context, st *QueueStat, channel string) {
 	queue := command.OutQueue(channel)
-	for _, kind := range outKinds {
+	for _, kind := range outKinds() {
 		bs, err := q.Transport.Stats(ctx, queue, kind)
 		if err != nil {
 			log.FromContext(ctx).Error(err, "channel op stats", "channel", channel, "kind", kind)

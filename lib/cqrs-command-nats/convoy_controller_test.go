@@ -9,7 +9,7 @@ import (
 	natsgo "github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 func newTestController(t *testing.T) (*convoyController, context.Context) {
@@ -96,7 +96,9 @@ func TestWatchSeesExistingThenNewThenDeleted(t *testing.T) {
 	if e := next(); e.Deleted || e.Convoy.Key != "first" {
 		t.Fatalf("want the existing entry, got %+v", e)
 	}
-	c.Ensure(ctx, "conv", "second", time.Now())
+	if _, err := c.Ensure(ctx, "conv", "second", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if e := next(); e.Deleted || e.Convoy.Key != "second" {
 		t.Fatalf("want the new entry, got %+v", e)
 	}

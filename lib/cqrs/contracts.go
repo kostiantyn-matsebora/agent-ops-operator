@@ -1,6 +1,7 @@
 package cqrs
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 )
@@ -101,7 +102,7 @@ func (r QueryResponse[D]) Validate() error {
 		return err
 	}
 	if r.Err != nil && !reflect.ValueOf(r.Data).IsZero() {
-		return fmt.Errorf("cqrs: a refusal carries no data")
+		return errors.New("cqrs: a refusal carries no data")
 	}
 	return nil
 }

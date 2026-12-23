@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // A full batch of records each carrying an oversized exception must still reach
@@ -100,14 +101,29 @@ func TestClampFindsTheLongestFittingRuneBoundary(t *testing.T) {
 func assertClampOptimalAtEveryLimit(t *testing.T, payload string, valid bool) {
 	t.Helper()
 	base := managerclient.Signal{InitiationID: "ha-logs@x", Payload: payload}
-	isBoundary := func(k int) bool { return k == len(payload) || utf8.RuneStart(payload[k]) }
+	isBoundary := runeBoundaryIn(payload)
 	sizeAt := func(k int) int {
 		return encodedLen(managerclient.Signal{InitiationID: base.InitiationID, Payload: clampedPayload(payload, k)})
 	}
 	for limit := sizeAt(0); limit < encodedLen(base); limit++ {
 		best := bruteForceLongestFittingCut(payload, limit, isBoundary, sizeAt)
-		assertClampedAtLimitMatches(t, clampSignal(base, limit), payload, limit, isBoundary, best, valid)
+		assertClampedAtLimitMatches(t, clampSignal(base, limit), clampExpectation{payload: payload, limit: limit, best: best, valid: valid})
 	}
+}
+
+// runeBoundaryIn reports, for a cut offset into payload, whether it lands on a
+// rune boundary.
+func runeBoundaryIn(payload string) func(int) bool {
+	return func(k int) bool { return k == len(payload) || utf8.RuneStart(payload[k]) }
+}
+
+// clampExpectation is what one limit's clamp is checked against: the input,
+// the limit, the oracle's best cut, and whether the input is valid UTF-8.
+type clampExpectation struct {
+	payload string
+	limit   int
+	best    int
+	valid   bool
 }
 
 // bruteForceLongestFittingCut is the oracle assertClampOptimalAtEveryLimit
@@ -127,8 +143,10 @@ func bruteForceLongestFittingCut(payload string, limit int, isBoundary func(int)
 // the brute-force oracle's best cut: it fits, it is a rune-boundary prefix
 // of payload, it is the longest such prefix, and — for a valid-UTF-8 input —
 // the clamped payload stays valid UTF-8.
-func assertClampedAtLimitMatches(t *testing.T, got managerclient.Signal, payload string, limit int, isBoundary func(int) bool, best int, valid bool) {
+func assertClampedAtLimitMatches(t *testing.T, got managerclient.Signal, want clampExpectation) {
 	t.Helper()
+	payload, limit, best, valid := want.payload, want.limit, want.best, want.valid
+	isBoundary := runeBoundaryIn(payload)
 	if n := encodedLen(got); n > limit {
 		t.Fatalf("limit %d: encoded %d bytes, over the limit", limit, n)
 	}

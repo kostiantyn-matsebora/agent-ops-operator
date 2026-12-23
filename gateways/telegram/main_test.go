@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // TestLoadConfigDiscoversProjectedBotToken closes the gap on the

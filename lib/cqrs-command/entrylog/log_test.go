@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -21,6 +21,7 @@ type harness struct {
 }
 
 func newHarness(t *testing.T) *harness {
+	t.Helper()
 	return &harness{t: t, log: New(command.DefaultInventory()), now: t0}
 }
 
@@ -282,9 +283,13 @@ func TestRunningAfterACommandIDListsLaterTasksInLogOrder(t *testing.T) {
 		h.claim()
 	}
 	ids := func(after command.CommandID) []command.CommandID {
-		var out []command.CommandID
-		for _, task := range h.log.Running([]command.Queue{"conv"}, after, h.now) {
-			out = append(out, task.CommandID)
+		tasks := h.log.Running([]command.Queue{"conv"}, after, h.now)
+		if len(tasks) == 0 {
+			return nil
+		}
+		out := make([]command.CommandID, 0, len(tasks))
+		for i := range tasks {
+			out = append(out, tasks[i].CommandID)
 		}
 		return out
 	}

@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 )
 
 // State is a client for the manager's state read surface
@@ -121,9 +122,9 @@ func (s *State) ListConversations(ctx context.Context) ([]Conversation, error) {
 // (401, 5xx), is the manager speaking and is never retried: the job would
 // rather fail than reclaim on a guess.
 var (
-	connectRetryBudget = 2 * time.Minute
-	connectRetryFirst  = 2 * time.Second
-	connectRetryMax    = 15 * time.Second
+	connectRetryBudget = 2 * time.Minute  //nolint:gochecknoglobals // retry policy, tests shrink it to avoid real waits
+	connectRetryFirst  = 2 * time.Second  //nolint:gochecknoglobals // retry policy, tests shrink it to avoid real waits
+	connectRetryMax    = 15 * time.Second //nolint:gochecknoglobals // retry policy, tests shrink it to avoid real waits
 )
 
 func (s *State) get(ctx context.Context) (*http.Response, error) {
@@ -140,11 +141,11 @@ func (s *State) get(ctx context.Context) (*http.Response, error) {
 			return resp, nil
 		}
 		if ctx.Err() != nil || time.Now().Add(delay).After(deadline) {
-			return nil, err
+			return nil, fmt.Errorf("GET /state/conversations: %w", err)
 		}
 		select {
 		case <-ctx.Done():
-			return nil, err
+			return nil, fmt.Errorf("GET /state/conversations: %w", err)
 		case <-time.After(delay):
 		}
 		delay = min(delay*2, connectRetryMax)

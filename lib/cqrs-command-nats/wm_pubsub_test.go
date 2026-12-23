@@ -2,7 +2,9 @@ package nats
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,13 +33,14 @@ func newPubsubEnv(t *testing.T) pubsubEnv {
 	js, _ := jetstream.New(boot)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	if err := ensurePubSubStream(ctx, js, "cb_test", subj, 0, time.Minute); err != nil {
+	if err := ensurePubSubStream(ctx, js, pubsubStream{name: "cb_test", subj: subj, dedup: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := js.CreateKeyValue(ctx, jetstream.KeyValueConfig{Bucket: "cbconvoys_test", History: 1}); err != nil {
 		t.Fatal(err)
 	}
 	return pubsubEnv{url: srv.ClientURL(), cfg: func(t *testing.T) pubsubConfig {
+		t.Helper()
 		nc, err := natsgo.Connect(srv.ClientURL())
 		if err != nil {
 			t.Fatal(err)
@@ -164,7 +167,7 @@ func TestConvoyQueueKeepsOrderPerKeyAndRunsKeysInParallel(t *testing.T) {
 	keys := []string{"a", "b", "c"}
 	for n := 0; n < 5; n++ {
 		for _, k := range keys {
-			if err := pub.Publish("conv", msg(fmt.Sprintf("%s-%d", k, n), k, fmt.Sprint(n))); err != nil {
+			if err := pub.Publish("conv", msg(fmt.Sprintf("%s-%d", k, n), k, strconv.Itoa(n))); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -217,11 +220,11 @@ func TestANackedMessageIsDeliveredAgain(t *testing.T) {
 	t.Cleanup(func() { s.Close() })
 	run(t, s, "in.signal", func(*message.Message) error {
 		if n.Add(1) < 3 {
-			return fmt.Errorf("not yet")
+			return errors.New("not yet")
 		}
 		return nil
 	})
-	pub.Publish("in.signal", msg("retry", "", "x"))
+	mustPublish(t, pub, "in.signal", msg("retry", "", "x"))
 	waitFor(t, "three deliveries", func() bool { return n.Load() == 3 })
 }
 
@@ -235,7 +238,7 @@ func TestASlowHandlerIsNotRedeliveredWhileItRuns(t *testing.T) {
 	s.ackWait = 600 * time.Millisecond
 	t.Cleanup(func() { s.Close() })
 	run(t, s, "conv", func(*message.Message) error { n.Add(1); time.Sleep(2 * time.Second); return nil })
-	pub.Publish("conv", msg("slow", "k", "x"))
+	mustPublish(t, pub, "conv", msg("slow", "k", "x"))
 	time.Sleep(2500 * time.Millisecond)
 	if n.Load() != 1 {
 		t.Fatalf("a slow handler's message was delivered %d times", n.Load())
@@ -254,8 +257,8 @@ func TestAConvoyMessageHeldByAStoppedReplicaMovesToAnother(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub.Publish("conv", msg("first", "k", "1"))
-	pub.Publish("conv", msg("second", "k", "2"))
+	mustPublish(t, pub, "conv", msg("first", "k", "1"))
+	mustPublish(t, pub, "conv", msg("second", "k", "2"))
 	go func() { <-ch; got <- struct{}{} }() // takes the first and never answers
 	<-got
 	dead.Close()
@@ -284,7 +287,7 @@ func TestAConvoyQueueThatFailsToAttachIsAttachedAgain(t *testing.T) {
 	s := newSubscriber(env.cfg(t), 4)
 	s.attachHook = func(Convoy) error {
 		if fails.Add(1) <= 2 {
-			return fmt.Errorf("the consumer's leader is changing")
+			return errors.New("the consumer's leader is changing")
 		}
 		return nil
 	}
@@ -296,5 +299,13 @@ func TestAConvoyQueueThatFailsToAttachIsAttachedAgain(t *testing.T) {
 	waitFor(t, "the message after the failed attaches", func() bool { return got.Load() == 1 })
 	if fails.Load() < 3 {
 		t.Fatalf("the attach was tried %d times, want a retry after each failure", fails.Load())
+	}
+}
+
+// mustPublish publishes one message and fails the test if the publish fails.
+func mustPublish(t *testing.T, pub *Publisher, topic string, m *message.Message) {
+	t.Helper()
+	if err := pub.Publish(topic, m); err != nil {
+		t.Fatal(err)
 	}
 }

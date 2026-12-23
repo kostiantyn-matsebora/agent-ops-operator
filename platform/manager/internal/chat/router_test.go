@@ -2,9 +2,10 @@ package chat
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"

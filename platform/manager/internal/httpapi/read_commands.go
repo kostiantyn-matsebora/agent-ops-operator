@@ -53,5 +53,5 @@ func (s *Server) decodeCommandRead(r *http.Request) (CommandReadCommand, error) 
 	if err != nil {
 		return CommandReadCommand{}, err
 	}
-	return CommandReadCommand{Actor: in.Actor, Reads: in.Reads}, nil
+	return CommandReadCommand(in), nil
 }

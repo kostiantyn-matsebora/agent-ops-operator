@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 type keyRef struct {
@@ -247,7 +247,8 @@ func (l *Log) Prune(now, cutoff time.Time) int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	n := 0
-	for ref, t := range l.settled {
+	for ref := range l.settled {
+		t := l.settled[ref]
 		if !t.Suppresses(now, l.window(ref.queue, ref.kind)) {
 			delete(l.settled, ref)
 		}
@@ -300,8 +301,8 @@ func (l *Log) fold(rec *record, now time.Time) command.Task {
 		State: command.StateQueued, MaxAttempts: m.MaxAttempts,
 		SubmittedAt: m.At, UpdatedAt: m.At,
 	}
-	for _, e := range rec.events {
-		foldEntry(&t, e)
+	for i := range rec.events {
+		foldEntry(&t, rec.events[i])
 	}
 	decl, _ := command.Resolve(l.inventory, m.Queue, m.Kind)
 	if t.State == command.StateRunning && t.Lease != nil && now.After(t.Lease.Until) {
@@ -317,6 +318,8 @@ func (l *Log) fold(rec *record, now time.Time) command.Task {
 
 func foldEntry(t *command.Task, e Entry) {
 	switch e.Type {
+	case TypeMsg:
+		// The message seeds the task in fold, so it changes nothing here.
 	case TypeClaimed:
 		if t.State == command.StateRunning {
 			// The earlier lease never ended in an entry: it lapsed.

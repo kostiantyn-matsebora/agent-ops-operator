@@ -2,13 +2,14 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 )
 
 // The dwell queue: a record's `for` window, and the verification that happens
@@ -199,6 +200,58 @@ func (q *pendingQueue) Flush(now time.Time) {
 	}
 }
 
+// memberTally is the verdicts an entry's members returned, folded to the three
+// facts the ladder decides on.
+type memberTally struct {
+	unhealthy, unknown, unreadable bool
+}
+
+// tally asks each member's health once, against the closing part of the window.
+func (q *pendingQueue) tally(e *pendingEntry, now time.Time) memberTally {
+	var t memberTally
+	since := pending.ClosingSince(e.firstSeen, now)
+	for _, ref := range e.members {
+		switch q.health(ref, since) {
+		case pending.Unhealthy:
+			t.unhealthy = true
+		case pending.Unknown:
+			t.unknown = true
+		case pending.Unreadable:
+			t.unreadable = true
+		case pending.Gone, pending.Healthy:
+			// this member resolved itself — the retry-and-succeed case
+		}
+	}
+	return t
+}
+
+// survives reports whether the entry emits, logging the two cases a reader
+// could not otherwise reconstruct.
+func (t memberTally) survives(e *pendingEntry, now time.Time) bool {
+	switch {
+	case t.unreadable:
+		// rung 3: the close was not observed — fail open
+		log.Printf("dwell: %s emitted unverified — its state could not be read at the close (fail open)", e.integration)
+		return true
+	case t.unhealthy:
+		// rung 1: confirmed still broken
+		return true
+	case t.unknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
+		// rung 2: no predicate, but it was still happening at the close — live
+		return true
+	case t.unknown:
+		// rung 2: no predicate and it went quiet before the close — it stopped.
+		// Logged because this drop looks exactly like the live case until the
+		// timeline is on the record.
+		log.Printf("dwell: %s dropped as quiet — last record %s before the window closed (waited %s)",
+			e.integration, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
+		return false
+	default:
+		// every member recovered: churn
+		return false
+	}
+}
+
 // decide runs the verification ladder over an entry's members.
 //
 //	rung 1  the integration has a health predicate  -> is it still broken?
@@ -210,38 +263,7 @@ func (q *pendingQueue) Flush(now time.Time) {
 // unreadable Home Assistant is itself an incident, never quiet churn, so no
 // other member's verdict and no recurrence test may swallow it.
 func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Signal, bool) {
-	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
-	since := pending.ClosingSince(e.firstSeen, now)
-	for _, ref := range e.members {
-		switch q.health(ref, since) {
-		case pending.Unhealthy:
-			anyUnhealthy = true
-		case pending.Unknown:
-			anyUnknown = true
-		case pending.Unreadable:
-			anyUnreadable = true
-		case pending.Gone, pending.Healthy:
-			// this member resolved itself — the retry-and-succeed case
-		}
-	}
-
-	switch {
-	case anyUnreadable:
-		// rung 3: the close was not observed — fail open
-		log.Printf("dwell: %s emitted unverified — its state could not be read at the close (fail open)", e.integration)
-	case anyUnhealthy:
-		// rung 1: confirmed still broken
-	case anyUnknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
-		// rung 2: no predicate, but it was still happening at the close — live
-	case anyUnknown:
-		// rung 2: no predicate and it went quiet before the close — it stopped.
-		// Logged because this drop looks exactly like the live case until the
-		// timeline is on the record.
-		log.Printf("dwell: %s dropped as quiet — last record %s before the window closed (waited %s)",
-			e.integration, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
-		return managerclient.Signal{}, false
-	default:
-		// every member recovered: churn
+	if !q.tally(e, now).survives(e, now) {
 		return managerclient.Signal{}, false
 	}
 

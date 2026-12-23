@@ -38,8 +38,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	agentlog "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
@@ -47,6 +45,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	agentlog "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // registerConfig is the served SignalSource's spec.config, interpreted by

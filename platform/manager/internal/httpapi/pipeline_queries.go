@@ -7,7 +7,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 

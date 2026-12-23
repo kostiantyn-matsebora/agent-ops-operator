@@ -3,9 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"sort"
 	"strings"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // sourceConfig is this adapter's interpretation of SignalSource spec.config.

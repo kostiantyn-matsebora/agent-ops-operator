@@ -1,10 +1,11 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // Drain awareness: the fourth suppression axis. While a node is deliberately

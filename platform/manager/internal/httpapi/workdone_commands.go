@@ -19,7 +19,7 @@ func (s *Server) finishWork(d workDone) (okReply, error) {
 	if err := s.processWorkDone(context.Background(), d); err != nil {
 		return okReply{}, err
 	}
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 func (s *Server) decodeWorkDone(r *http.Request) (workDone, error) {

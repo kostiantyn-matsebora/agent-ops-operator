@@ -2,10 +2,11 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // Where the mute sits in the pipeline is the whole design: AFTER the dwell queue

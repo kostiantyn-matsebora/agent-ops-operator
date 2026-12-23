@@ -4,12 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // testAdapter stands in for the manager. It fails the test outright if

@@ -11,12 +11,12 @@ import (
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
+	l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func newTestCluster(t *testing.T) ([]*natsserver.Server, string) {
 	for i := range cluster {
 		cluster[i], client[i] = freePort(t), freePort(t)
 	}
-	var routes []string
+	routes := make([]string, 0, len(cluster))
 	for _, p := range cluster {
 		routes = append(routes, fmt.Sprintf("nats://127.0.0.1:%d", p))
 	}
@@ -179,10 +179,10 @@ func dumpBus(t *testing.T, bus *Transport, conn *Conn) {
 		t.Logf("stream: %v", err)
 		return
 	}
-	if info, err := st.Info(ctx); err == nil {
+	if info, infoErr := st.Info(ctx); infoErr == nil {
 		t.Logf("stream msgs=%d first=%d last=%d cluster=%+v", info.State.Msgs, info.State.FirstSeq, info.State.LastSeq, info.Cluster)
 	} else {
-		t.Logf("stream info: %v", err)
+		t.Logf("stream info: %v", infoErr)
 	}
 	cvs, err := bus.convoys.List(ctx)
 	t.Logf("registry: %d entries, err=%v", len(cvs), err)
@@ -200,7 +200,7 @@ func dumpBus(t *testing.T, bus *Transport, conn *Conn) {
 		t.Logf("  %s/%s delivered=%+v ackfloor=%+v pending=%d ackpending=%d redelivered=%d waiting=%d cluster=%+v",
 			cv.Queue, cv.Key, info.Delivered, info.AckFloor, info.NumPending, info.NumAckPending, info.NumRedelivered, info.NumWaiting, info.Cluster)
 	}
-	for _, d := range bus.mirror.all() {
+	for _, d := range bus.mirror.all() { // pointers: a record is large
 		t.Logf("  task %s key=%s state=%s attempt=%d seq=%d", d.doc.Task.CommandID, d.doc.Task.Key, d.doc.Task.State, d.doc.Task.Attempt, d.doc.Seq)
 	}
 }

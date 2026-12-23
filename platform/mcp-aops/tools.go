@@ -7,6 +7,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
+
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 )
 
@@ -40,7 +42,8 @@ func jsonText(v any) (string, bool) {
 }
 
 func errText(err error) (string, bool) {
-	if me, ok := err.(*mcpclient.Error); ok {
+	var me *mcpclient.Error
+	if errors.As(err, &me) {
 		return me.Body, true
 	}
 	return err.Error(), true

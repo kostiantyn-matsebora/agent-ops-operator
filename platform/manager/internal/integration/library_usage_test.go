@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"go/parser"
 	"go/token"
@@ -21,7 +22,7 @@ func componentModules(t *testing.T, root string) []string {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("jq not installed (components.sh needs it) — CI has it")
 	}
-	out, err := exec.Command(filepath.Join(root, ".github/components.sh"), "modules").Output()
+	out, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), "modules").Output()
 	if err != nil {
 		t.Fatalf("components.sh modules: %v", err)
 	}
@@ -35,7 +36,18 @@ func componentModules(t *testing.T, root string) []string {
 // importsOf parses every Go file of a module (tests included) and returns its
 // import paths. Parsing, not grepping, so a path inside a comment or string
 // cannot satisfy or trip the check.
-func importsOf(t *testing.T, root, module string, includeTests bool) []string {
+func importsOf(t *testing.T, root, module string) []string {
+	t.Helper()
+	return collectImports(t, root, module, func(string) bool { return true })
+}
+
+// productionImportsOf is importsOf without the module's _test.go files.
+func productionImportsOf(t *testing.T, root, module string) []string {
+	t.Helper()
+	return collectImports(t, root, module, func(p string) bool { return !strings.HasSuffix(p, "_test.go") })
+}
+
+func collectImports(t *testing.T, root, module string, includeFile func(path string) bool) []string {
 	t.Helper()
 	var imports []string
 	dir := filepath.Join(root, module)
@@ -43,7 +55,7 @@ func importsOf(t *testing.T, root, module string, includeTests bool) []string {
 		if err != nil || info.IsDir() || !strings.HasSuffix(p, ".go") {
 			return err
 		}
-		if !includeTests && strings.HasSuffix(p, "_test.go") {
+		if !includeFile(p) {
 			return nil
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), p, nil, parser.ImportsOnly)
@@ -86,7 +98,7 @@ func TestEveryComponentUsesTheLibrary(t *testing.T) {
 			continue
 		}
 		uses := false
-		for _, imp := range importsOf(t, root, m, false) {
+		for _, imp := range productionImportsOf(t, root, m) {
 			if strings.HasPrefix(imp, repoModulePrefix+"lib/") {
 				uses = true
 				break
@@ -105,12 +117,12 @@ func TestEveryComponentUsesTheLibrary(t *testing.T) {
 func TestNoComponentImportsAnotherComponentsInternal(t *testing.T) {
 	root := repoRoot()
 	for _, m := range componentModules(t, root) {
-		for _, imp := range importsOf(t, root, m, true) {
+		for _, imp := range importsOf(t, root, m) {
 			if !strings.HasPrefix(imp, repoModulePrefix) || !strings.Contains(imp, "/internal/") {
 				continue
 			}
 			rest := strings.TrimPrefix(imp, repoModulePrefix)
-			owner := rest[:strings.Index(rest, "/internal/")]
+			owner, _, _ := strings.Cut(rest, "/internal/")
 			if owner != m {
 				t.Errorf("%s imports %s — another component's internal package", m, imp)
 			}

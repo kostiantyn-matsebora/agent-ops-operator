@@ -52,7 +52,6 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"log"
 	"net/http"
 	"os"
@@ -61,6 +60,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // config is everything this process needs, and it all arrives as env. There is

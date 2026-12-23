@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 func i64(n int64) *int64 { return &n }

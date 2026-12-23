@@ -18,8 +18,8 @@ type ReconcilerInfo struct {
 // fails the build (action-processing spec). A map keyed by controller name
 // deduplicates: a test suite sets the same reconciler up more than once.
 var (
-	registryMu sync.Mutex
-	registry   = map[string]ReconcilerInfo{}
+	registryMu sync.Mutex                    //nolint:gochecknoglobals // process-wide record of SetupWithManager calls, read by the action-table test; injecting it would touch every reconciler
+	registry   = map[string]ReconcilerInfo{} //nolint:gochecknoglobals // guarded by registryMu, see above
 )
 
 // trackReconciler records one registration. Called from SetupWithManager,

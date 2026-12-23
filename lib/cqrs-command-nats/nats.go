@@ -46,6 +46,7 @@ package nats
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -63,7 +64,7 @@ import (
 const (
 	EnvURL      = "COMMANDBUS_NATS_URL"
 	EnvUser     = "COMMANDBUS_NATS_USER"
-	EnvPassword = "COMMANDBUS_NATS_PASSWORD"
+	EnvPassword = "COMMANDBUS_NATS_PASSWORD" //nolint:gosec // the NAME of an environment variable, not a credential
 	EnvReplicas = "COMMANDBUS_NATS_REPLICAS"
 )
 
@@ -113,7 +114,7 @@ type Conn struct {
 // Connect dials the server and opens its JetStream context.
 func Connect(cfg Config) (*Conn, error) {
 	if strings.TrimSpace(cfg.URL) == "" {
-		return nil, fmt.Errorf("cqrs-command-nats: Config.URL is empty")
+		return nil, errors.New("cqrs-command-nats: Config.URL is empty")
 	}
 	opts := []nats.Option{
 		nats.Name("agentops-manager-command"),

@@ -1,13 +1,14 @@
 package httptransport
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func reqWithAuth(h string) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", http.NoBody)
 	if h != "" {
 		r.Header.Set("Authorization", h)
 	}

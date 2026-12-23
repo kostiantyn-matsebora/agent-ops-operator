@@ -4,15 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 )
 
 // ---- the manager double -----------------------------------------------------

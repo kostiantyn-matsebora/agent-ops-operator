@@ -2,11 +2,12 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpserver"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpserver"
 )
 
 // fakeManager records every request it receives and answers with a canned

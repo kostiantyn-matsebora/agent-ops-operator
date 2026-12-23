@@ -1,12 +1,13 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 )
 
 // fakeHealth answers the verification ladder from a fixed table.

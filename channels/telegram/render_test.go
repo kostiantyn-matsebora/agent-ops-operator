@@ -2,11 +2,12 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // The two failures this renderer exists to fix, pinned:

@@ -3,11 +3,12 @@ package memory
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/entrylog"
 )
 
@@ -26,9 +27,9 @@ type store struct {
 	log *entrylog.Log
 	seq uint64 // the last sequence given to an entry
 
-	entries []entrylog.Entry       // every entry, as appended, for Backing.Entries
+	entries []entrylog.Entry    // every entry, as appended, for Backing.Entries
 	events  []command.TaskEvent // one per entry, the gap-free history Feed replays
-	wake    chan struct{}          // closed and replaced on every append
+	wake    chan struct{}       // closed and replaced on every append
 }
 
 func (s *store) now() time.Time {
@@ -70,9 +71,9 @@ func (s *store) appendLocked(ap entrylog.Append) {
 func (s *store) removeConsumedLocked(uid string) {
 	s.log.TakeConsumed(s.now(), 0)
 	kept := s.entries[:0]
-	for _, e := range s.entries {
-		if e.UID != uid {
-			kept = append(kept, e)
+	for i := range s.entries {
+		if s.entries[i].UID != uid {
+			kept = append(kept, s.entries[i])
 		}
 	}
 	s.entries = kept
@@ -163,7 +164,7 @@ func (s *store) feed(ctx context.Context, resume command.Sequence) <-chan comman
 	s.mu.Lock()
 	next := len(s.events)
 	if resume != 0 {
-		next = int(resume)
+		next = int(min(resume, math.MaxInt))
 	}
 	s.mu.Unlock()
 
@@ -171,20 +172,11 @@ func (s *store) feed(ctx context.Context, resume command.Sequence) <-chan comman
 	go func() {
 		defer close(out)
 		for {
-			s.mu.Lock()
-			from := min(next, len(s.events))
-			pending := append([]command.TaskEvent(nil), s.events[from:]...)
-			waitCh := s.wake
-			s.mu.Unlock()
-
-			for _, ev := range pending {
-				select {
-				case out <- ev:
-					next++
-				case <-ctx.Done():
-					return
-				}
+			pending, waitCh := s.pendingFrom(next)
+			if !deliverEvents(ctx, out, pending) {
+				return
 			}
+			next += len(pending)
 			select {
 			case <-ctx.Done():
 				return
@@ -193,6 +185,27 @@ func (s *store) feed(ctx context.Context, resume command.Sequence) <-chan comman
 		}
 	}()
 	return out
+}
+
+// pendingFrom copies the events from index next on, with the channel that
+// closes when another is appended.
+func (s *store) pendingFrom(next int) ([]command.TaskEvent, chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from := min(next, len(s.events))
+	return append([]command.TaskEvent(nil), s.events[from:]...), s.wake
+}
+
+// deliverEvents sends events in order, reporting false when ctx ended first.
+func deliverEvents(ctx context.Context, out chan<- command.TaskEvent, events []command.TaskEvent) bool {
+	for i := range events {
+		select {
+		case out <- events[i]:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 // entriesSnapshot copies every entry appended so far, in order.

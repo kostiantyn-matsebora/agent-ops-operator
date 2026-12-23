@@ -2,10 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // ---- configuration ----------------------------------------------------------

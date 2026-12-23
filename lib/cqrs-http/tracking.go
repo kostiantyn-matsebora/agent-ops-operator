@@ -9,12 +9,12 @@ import (
 // TaskStatus is the body the tracking endpoint returns: an execution's state
 // and, after a failure, its code and detail.
 type TaskStatus struct {
-	ID     string             `json:"id"`
-	State  command.TaskState  `json:"state"`
-	Queue  command.Queue      `json:"queue"`
-	Kind   command.Kind       `json:"kind"`
-	Code   command.ErrorCode  `json:"code,omitempty"`
-	Detail string             `json:"detail,omitempty"`
+	ID     string            `json:"id"`
+	State  command.TaskState `json:"state"`
+	Queue  command.Queue     `json:"queue"`
+	Kind   command.Kind      `json:"kind"`
+	Code   command.ErrorCode `json:"code,omitempty"`
+	Detail string            `json:"detail,omitempty"`
 }
 
 // Tracking serves an execution's status by its id — a read over the task log.

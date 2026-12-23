@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -24,7 +25,7 @@ type streamEntry struct {
 // the routing key.
 func RegisterStream[Q, E any](p *Processor, h func(ctx context.Context, q Q) (<-chan E, error)) error {
 	if h == nil {
-		return fmt.Errorf("query: a stream registration needs a handler")
+		return errors.New("query: a stream registration needs a handler")
 	}
 	t := reflect.TypeOf((*Q)(nil)).Elem()
 	open := func(ctx context.Context, params any) (any, error) {
@@ -53,6 +54,8 @@ func RegisterStream[Q, E any](p *Processor, h func(ctx context.Context, q Q) (<-
 // ExecuteStream runs a streaming query's handler and returns its feed. The
 // transport propagates the connection context; the feed closes when the
 // handler's source ends or the context is done.
+//
+//nolint:revive // context-as-argument: published signature, cqrs-http calls it with the processor first
 func ExecuteStream[Q, E any](p *Processor, ctx context.Context, q Q) (<-chan E, error) {
 	t := reflect.TypeOf(q)
 	p.mu.RLock()

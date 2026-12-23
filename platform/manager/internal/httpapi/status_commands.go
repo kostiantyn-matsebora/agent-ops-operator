@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -20,7 +21,9 @@ type okReply struct {
 	OK bool `json:"ok"`
 }
 
-var acknowledged = okReply{OK: true}
+// acknowledgement is the {"ok":true} reply, built fresh so no package-level
+// value is shared.
+func acknowledgement() okReply { return okReply{OK: true} }
 
 // encodeSyncJSON is the generic sync-command encoder: 200 with the result as
 // JSON. A result whose wire shape IS its data needs no encoder of its own.
@@ -63,9 +66,16 @@ func decodeReadyReport(r *http.Request) (readyReport, error) {
 // reportReady patches one Ready condition onto an object's status. The caller
 // has already fetched obj; conds points into its status.
 func (s *Server) reportReady(ctx context.Context, obj client.Object, conds *[]metav1.Condition, rep readyReport) error {
-	patch := client.MergeFrom(obj.DeepCopyObject().(client.Object))
+	snapshot, ok := obj.DeepCopyObject().(client.Object)
+	if !ok {
+		return fmt.Errorf("snapshot %T: not a client.Object", obj)
+	}
+	patch := client.MergeFrom(snapshot)
 	apimeta.SetStatusCondition(conds, rep.condition())
-	return s.Client.Status().Patch(ctx, obj, patch)
+	if err := s.Client.Status().Patch(ctx, obj, patch); err != nil {
+		return fmt.Errorf("patch ready condition: %w", err)
+	}
+	return nil
 }
 
 // ChannelStatusCommand sets a channel's Ready condition
@@ -83,12 +93,12 @@ func (s *Server) setChannelStatus(c ChannelStatusCommand) (okReply, error) {
 	ctx := context.Background()
 	var ch agentopsv1alpha1.Channel
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: c.Channel}, &ch); err != nil {
-		return okReply{}, err
+		return okReply{}, fmt.Errorf("get channel %s: %w", c.Channel, err)
 	}
 	if err := s.reportReady(ctx, &ch, &ch.Status.Conditions, c.Report); err != nil {
 		return okReply{}, err
 	}
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 func (s *Server) decodeChannelStatus(r *http.Request) (ChannelStatusCommand, error) {

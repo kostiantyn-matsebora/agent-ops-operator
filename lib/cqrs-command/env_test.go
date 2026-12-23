@@ -1,6 +1,7 @@
 package command
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,13 +45,4 @@ func TestDeliveryTTLsAreDeclaredAndReadFromTheEnvironment(t *testing.T) {
 	}
 }
 
-func join(xs []string) string {
-	out := ""
-	for i, x := range xs {
-		if i > 0 {
-			out += "|"
-		}
-		out += x
-	}
-	return out
-}
+func join(xs []string) string { return strings.Join(xs, "|") }

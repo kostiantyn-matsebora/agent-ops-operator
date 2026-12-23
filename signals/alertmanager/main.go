@@ -42,8 +42,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
@@ -55,6 +53,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // amAlert is one entry of the standard Alertmanager webhook payload.

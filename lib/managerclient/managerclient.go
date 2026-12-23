@@ -11,13 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 )
 
 // The contract's wire fields, named in one place.
@@ -185,7 +186,7 @@ func (m *Manager) doStatus(ctx context.Context, method, path string, in, out any
 	if baseclient.IsRefused(resp.StatusCode) {
 		return resp.StatusCode, baseclient.StatusError(method, path, resp.StatusCode, resp.Body)
 	}
-	if out != nil && resp.StatusCode != 204 {
+	if out != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 			return resp.StatusCode, fmt.Errorf("decode %s %s: %w", method, path, err)
 		}

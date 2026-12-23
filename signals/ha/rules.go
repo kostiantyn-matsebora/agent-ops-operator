@@ -2,10 +2,11 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // The rules engine: Alertmanager-syntax matchers over a signal's labels,

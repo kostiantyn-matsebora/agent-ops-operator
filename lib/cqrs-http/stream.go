@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 // Stream is the SSE binding for a streaming query: decode builds the params
@@ -24,21 +24,27 @@ func Stream[Q, E any](p *query.Processor, decode func(r *http.Request, resume st
 			if err != nil {
 				return nil, err
 			}
-			out := make(chan Frame)
-			go func() {
-				defer close(out)
-				for e := range feed {
-					select {
-					case out <- encode(e):
-					case <-ctx.Done():
-						return
-					}
-				}
-			}()
-			return out, nil
+			return encodeFeed(ctx, feed, encode), nil
 		}
 		ServeSSE(w, r, keepAlive, 0, open)
 	}
+}
+
+// encodeFeed turns a typed feed into frames. It owns the returned channel and
+// closes it when the feed ends or the context is done.
+func encodeFeed[E any](ctx context.Context, feed <-chan E, encode func(E) Frame) <-chan Frame {
+	out := make(chan Frame)
+	go func() {
+		defer close(out)
+		for e := range feed {
+			select {
+			case out <- encode(e):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return out
 }
 
 // Frame is one server-sent event: its name, an optional id (the resume
@@ -55,18 +61,24 @@ type Frame struct {
 // connection. The caller flushes.
 func WriteSSEFrame(w http.ResponseWriter, f Frame) error {
 	if f.ID != "" {
-		_, err := fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.Event, f.ID, f.Data)
-		return err
+		if _, err := fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.Event, f.ID, f.Data); err != nil {
+			return fmt.Errorf("write sse frame: %w", err)
+		}
+		return nil
 	}
-	_, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data)
-	return err
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.Event, f.Data); err != nil {
+		return fmt.Errorf("write sse frame: %w", err)
+	}
+	return nil
 }
 
 // WriteSSEKeepAlive writes the SSE comment line that keeps an idle connection
 // open, returning the write error. The caller flushes.
 func WriteSSEKeepAlive(w http.ResponseWriter) error {
-	_, err := fmt.Fprint(w, ": keep-alive\n\n")
-	return err
+	if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil {
+		return fmt.Errorf("write sse keep-alive: %w", err)
+	}
+	return nil
 }
 
 // EventResync is the SSE event telling a consumer its cursor is stale and it
@@ -103,22 +115,40 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline t
 // and has already validated them. Everything else is ServeSSE's mechanic.
 func PumpSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline time.Duration, open func(ctx context.Context, resume string) (<-chan Frame, error)) {
 	ctx := r.Context()
-	resume := r.URL.Query().Get("since")
-	frames, err := open(ctx, resume)
-	resync := false
+	frames, resync, err := openFeed(ctx, r.URL.Query().Get("since"), open)
 	if err != nil {
-		resync = true
-		frames, err = open(ctx, "")
-		if err != nil {
-			WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-			return
-		}
+		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
+	writeStreamHeaders(w)
+	flusher.Flush()
+	if resync {
+		sendResync(w, flusher)
+	}
+	if keepAlive <= 0 {
+		keepAlive = DefaultKeepAlive
+	}
+	p := &ssePump{w: w, flusher: flusher, rc: http.NewResponseController(w), writeDeadline: writeDeadline}
+	pumpFrames(ctx, p, frames, keepAlive)
+}
+
+// openFeed opens the feed for a cursor. A cursor the feed refuses is reopened
+// from zero and reported as a resync.
+func openFeed(ctx context.Context, resume string, open func(ctx context.Context, resume string) (<-chan Frame, error)) (frames <-chan Frame, resync bool, err error) {
+	frames, err = open(ctx, resume)
+	if err == nil {
+		return frames, false, nil
+	}
+	frames, err = open(ctx, "")
+	return frames, true, err
+}
+
+func writeStreamHeaders(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -126,21 +156,40 @@ func PumpSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline ti
 	// batch delivered when the connection closes.
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+}
+
+// sendResync announces a stale cursor. A write failure is ignored: the
+// connection is dead and the pump loop's next write or the context ends it.
+func sendResync(w http.ResponseWriter, flusher http.Flusher) {
+	_ = WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
 	flusher.Flush()
-	if resync {
-		WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
-		flusher.Flush()
+}
+
+// ssePump is one live connection: the writer, its flusher and the per-write
+// deadline.
+type ssePump struct {
+	w             http.ResponseWriter
+	flusher       http.Flusher
+	rc            *http.ResponseController
+	writeDeadline time.Duration
+}
+
+// write runs one write under the deadline and flushes. False means the
+// connection is dead.
+func (p *ssePump) write(f func() error) bool {
+	if p.writeDeadline > 0 {
+		_ = p.rc.SetWriteDeadline(time.Now().Add(p.writeDeadline))
 	}
-	if keepAlive <= 0 {
-		keepAlive = DefaultKeepAlive
+	if f() != nil {
+		return false
 	}
-	rc := http.NewResponseController(w)
-	write := func(f func() error) bool {
-		if writeDeadline > 0 {
-			_ = rc.SetWriteDeadline(time.Now().Add(writeDeadline))
-		}
-		return f() == nil
-	}
+	p.flusher.Flush()
+	return true
+}
+
+// pumpFrames writes frames and keep-alives until the context is done, a write
+// fails or the feed closes.
+func pumpFrames(ctx context.Context, p *ssePump, frames <-chan Frame, keepAlive time.Duration) {
 	tick := time.NewTicker(keepAlive)
 	defer tick.Stop()
 	for {
@@ -148,23 +197,27 @@ func PumpSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline ti
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if !write(func() error { return WriteSSEKeepAlive(w) }) {
+			if !p.write(func() error { return WriteSSEKeepAlive(p.w) }) {
 				return
 			}
-			flusher.Flush()
 		case f, ok := <-frames:
 			if !ok {
-				if ctx.Err() == nil {
-					WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
-					flusher.Flush()
-				}
+				p.feedClosed(ctx)
 				return
 			}
-			if !write(func() error { return WriteSSEFrame(w, f) }) {
+			if !p.write(func() error { return WriteSSEFrame(p.w, f) }) {
 				return
 			}
-			flusher.Flush()
 		}
+	}
+}
+
+// feedClosed ends the pump when the feed closes, announcing a resync while
+// the connection is live so a reader relists rather than freezing on a stale
+// cursor.
+func (p *ssePump) feedClosed(ctx context.Context) {
+	if ctx.Err() == nil {
+		sendResync(p.w, p.flusher)
 	}
 }
 

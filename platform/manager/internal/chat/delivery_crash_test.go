@@ -2,8 +2,9 @@ package chat
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 

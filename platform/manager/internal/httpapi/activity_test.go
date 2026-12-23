@@ -3,11 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
@@ -26,7 +27,7 @@ func TestActivityHandlersAreDisabledWithNoLog(t *testing.T) {
 		"handleActivityReport": httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted),
 	} {
 		t.Run(name, func(t *testing.T) {
-			req := httptest.NewRequest("GET", "/activity", nil)
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/activity", http.NoBody)
 			rec := httptest.NewRecorder()
 			call(rec, req)
 			if rec.Code != 503 {
@@ -49,7 +50,7 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequest("GET", "/activity?limit=1", nil))
+	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/activity?limit=1", http.NoBody))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -70,7 +71,7 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 	// polling ahead of everything can still resume from the right place.
 	rec = httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequest("GET", "/activity?since="+s.Activity.Latest(), nil))
+	httptransport.Query(s.Queries, s.decodeActivity, httptransport.EncodeJSON[activityResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/activity?since="+s.Activity.Latest(), http.NoBody))
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func TestHandleActivityReplaysAndTracksTheReturnedCursor(t *testing.T) {
 
 func reportReq(t *testing.T, scope, body string) *http.Request {
 	t.Helper()
-	r := httptest.NewRequest("POST", "/activity", strings.NewReader(body))
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/activity", strings.NewReader(body))
 	if scope != "" {
 		r = r.WithContext(context.WithValue(r.Context(), adapterScopeKey{}, scope))
 	}

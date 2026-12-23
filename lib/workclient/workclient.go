@@ -12,10 +12,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 )
 
 // WorkUnit is one dispatched run.
@@ -113,17 +114,19 @@ type Control struct {
 // Poll long-polls /work once. A nil unit with a nil error means no work.
 func (c *Control) Poll(ctx context.Context) (*WorkUnit, error) {
 	q := url.Values{"convo": {c.Convo}, "pod": {c.Pod}, "wait": {"25"}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/work?"+q.Encode(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/work?"+q.Encode(), http.NoBody)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("GET /work: build request: %w", err)
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("GET /work: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNoContent {
-		return nil, nil
+		// A 204 is "no work due", not a failure: the public contract is (nil, nil), which
+		// the one caller (runtimes/ollama) reads as "poll again".
+		return nil, nil //nolint:nilnil // documented no-work signal; a sentinel would change Poll's public contract
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, fmt.Errorf("GET /work: %s", resp.Status)
@@ -145,22 +148,23 @@ func (c *Control) Poll(ctx context.Context) (*WorkUnit, error) {
 // caller's own poll loop resuming immediately. A transport error, a timeout
 // or any other status keeps the bounded retry.
 func (c *Control) Report(ctx context.Context, runID string, r RunResult, sleep func(time.Duration)) error {
+	// doneReport holds only strings, numbers and slices of them, so Marshal cannot fail.
 	body, _ := json.Marshal(doneReport{Convo: c.Convo, RunID: runID, RunResult: r, SessionID: r.RuntimeContextID})
 	var last error
 	for i := 0; i < 60; i++ {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/work/done", bytes.NewReader(body))
 		if err != nil {
-			return err
+			return fmt.Errorf("POST /work/done: build request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := c.HTTP.Do(req)
 		if err != nil {
-			last = err
+			last = fmt.Errorf("POST /work/done: %w", err)
 			sleep(10 * time.Second)
 			continue
 		}
 		respBody := baseclient.ReadErrorBody(resp.Body)
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
 			return nil
 		}

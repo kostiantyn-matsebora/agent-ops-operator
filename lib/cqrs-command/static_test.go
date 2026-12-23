@@ -85,7 +85,7 @@ func TestStaticCheckGuardsTheNatsClientLibraryImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files []string
+	files := make([]string, 0, len(found))
 	for _, v := range found {
 		files = append(files, strings.SplitN(v, " ", 2)[0])
 	}

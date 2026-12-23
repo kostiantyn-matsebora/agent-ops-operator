@@ -19,7 +19,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
 
@@ -54,7 +54,7 @@ func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	// immediately (stdlib default since Go 1.20), so when that attempt DOES
 	// succeed the SSE stream relays live, not batched. Reaching this line means
 	// it didn't, so this replica serves its own buffer instead.
-	httptransport.ServeSSE(w, r, streamKeepAlive, 0, s.openActivityFeed)
+	httptransport.ServeSSE(w, r, s.keepAlive(), 0, s.openActivityFeed)
 }
 
 // openActivityFeed is the activity stream's per-connection feed: the backlog
@@ -70,43 +70,64 @@ func (s *Server) openActivityFeed(ctx context.Context, resume string) (<-chan ht
 	go func() {
 		defer close(out)
 		defer sub.Close()
-		send := func(f httptransport.Frame) bool {
-			select {
-			case out <- f:
-				return true
-			case <-ctx.Done():
-				return false
-			}
-		}
+		send := frameSender(ctx, out)
 		if resync && !send(activityFrame(httptransport.EventResync, map[string]string{fieldReason: reasonCursorEvicted})) {
 			return
 		}
-		for _, e := range backlog {
+		if !replayActivity(send, backlog) {
+			return
+		}
+		s.relayActivity(ctx, sub, send)
+	}()
+	return out, nil
+}
+
+// frameSender returns a send that delivers one frame or reports false once the
+// feed's context is done.
+func frameSender(ctx context.Context, out chan<- httptransport.Frame) func(httptransport.Frame) bool {
+	return func(f httptransport.Frame) bool {
+		select {
+		case out <- f:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+}
+
+// replayActivity sends the backlog. False when a send failed and the feed is
+// done.
+func replayActivity(send func(httptransport.Frame) bool, backlog []activity.Event) bool {
+	for i := range backlog {
+		if !send(activityFrame(eventActivity, backlog[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+// relayActivity sends live events until the context ends or a send fails, and
+// tells a lagging subscriber to resync on every keep-alive tick.
+func (s *Server) relayActivity(ctx context.Context, sub *activity.Subscription, send func(httptransport.Frame) bool) {
+	lagCheck := time.NewTicker(s.keepAlive())
+	defer lagCheck.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-sub.Events():
 			if !send(activityFrame(eventActivity, e)) {
 				return
 			}
-		}
-		lagCheck := time.NewTicker(streamKeepAlive)
-		defer lagCheck.Stop()
-		for {
-			select {
-			case <-ctx.Done():
+		case <-lagCheck.C:
+			// The subscriber fell behind and events were dropped for it.
+			// Telling it to resync is the whole difference between a console
+			// that is stale and one that is wrong.
+			if sub.Lagged() && !send(activityFrame(httptransport.EventResync, map[string]string{fieldReason: reasonStreamLagged})) {
 				return
-			case e := <-sub.Events():
-				if !send(activityFrame(eventActivity, e)) {
-					return
-				}
-			case <-lagCheck.C:
-				// The subscriber fell behind and events were dropped for it.
-				// Telling it to resync is the whole difference between a console
-				// that is stale and one that is wrong.
-				if sub.Lagged() && !send(activityFrame(httptransport.EventResync, map[string]string{fieldReason: reasonStreamLagged})) {
-					return
-				}
 			}
 		}
-	}()
-	return out, nil
+	}
 }
 
 // activityFrame encodes one payload as an SSE frame; an unmarshalable payload

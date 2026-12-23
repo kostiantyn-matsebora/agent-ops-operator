@@ -20,14 +20,22 @@ const (
 	defaultReceiptAdapters = "console"
 )
 
-// deliveryTTLEnvs maps each outbound kind to the environment variable holding
-// its delivery TTL — how long an adapter has, from acknowledging a message, to
-// report it done before the transport fails it.
-var deliveryTTLEnvs = map[Kind]string{
-	KindOutStable:             "CHANNEL_DELIVERY_TTL_STABLE",
-	KindOutEphemeral:          "CHANNEL_DELIVERY_TTL_EPHEMERAL",
-	KindOutTopic:              "CHANNEL_DELIVERY_TTL_TOPIC",
-	KindOutDeleteConversation: "CHANNEL_DELIVERY_TTL_DELETE_CONVERSATION",
+// deliveryTTLEnv names the environment variable holding an outbound kind's
+// delivery TTL — how long an adapter has, from acknowledging a message, to
+// report it done before the transport fails it. False for a kind with none.
+func deliveryTTLEnv(kind Kind) (string, bool) {
+	switch kind {
+	case KindOutStable:
+		return "CHANNEL_DELIVERY_TTL_STABLE", true
+	case KindOutEphemeral:
+		return "CHANNEL_DELIVERY_TTL_EPHEMERAL", true
+	case KindOutTopic:
+		return "CHANNEL_DELIVERY_TTL_TOPIC", true
+	case KindOutDeleteConversation:
+		return "CHANNEL_DELIVERY_TTL_DELETE_CONVERSATION", true
+	default:
+		return "", false
+	}
 }
 
 // InventoryFromEnv is DefaultInventory with each outbound kind's delivery TTL
@@ -39,7 +47,7 @@ func InventoryFromEnv() []Declaration {
 		if inv[i].Queue != OutFamily {
 			continue
 		}
-		env, ok := deliveryTTLEnvs[inv[i].Kind]
+		env, ok := deliveryTTLEnv(inv[i].Kind)
 		if !ok {
 			continue
 		}

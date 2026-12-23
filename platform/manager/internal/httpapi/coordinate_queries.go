@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -31,7 +32,9 @@ type CoordinateReadQuery struct {
 // CoordinateAgentsQuery lists the caller Coordinator's own agent entries.
 type CoordinateAgentsQuery struct{ Caller *state.ConversationRecord }
 
-func (q *CoordinateAgentsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) { q.Caller = c }
+func (q *CoordinateAgentsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) {
+	q.Caller = c
+}
 
 // CoordinateTreeQuery reads the caller's subtree rooted at Target (default:
 // the caller itself).
@@ -49,7 +52,9 @@ func (q *CoordinateTreeQuery) fromCaller(c *state.ConversationRecord, in coordin
 // acts for.
 type CoordinateOpenRootsQuery struct{ Caller *state.ConversationRecord }
 
-func (q *CoordinateOpenRootsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) { q.Caller = c }
+func (q *CoordinateOpenRootsQuery) fromCaller(c *state.ConversationRecord, _ coordinateReq) {
+	q.Caller = c
+}
 
 // CoordinateReadResult is the read answer in its two wire shapes: a channel
 // reach lists projections under "conversations", a conversation reach is one
@@ -60,10 +65,19 @@ type CoordinateReadResult struct {
 }
 
 func (r CoordinateReadResult) MarshalJSON() ([]byte, error) {
+	var (
+		body []byte
+		err  error
+	)
 	if r.Conversations != nil {
-		return json.Marshal(map[string]any{fieldConversations: r.Conversations})
+		body, err = json.Marshal(map[string]any{fieldConversations: r.Conversations})
+	} else {
+		body, err = json.Marshal(r.Conversation)
 	}
-	return json.Marshal(r.Conversation)
+	if err != nil {
+		return nil, fmt.Errorf("encode coordinate read result: %w", err)
+	}
+	return body, nil
 }
 
 // CoordinateAgentsResult is list_agents' answer: name and description only.
@@ -282,9 +296,9 @@ func (s *Server) decodeCoordinateRead(r *http.Request) (CoordinateReadQuery, err
 		return CoordinateReadQuery{}, errNeedReadShape
 	}
 	if in.Channel != "" {
-		ch, err := s.callerChannel(r.Context(), in.Channel, bearerToken(r))
-		if err != nil {
-			return CoordinateReadQuery{}, coordError(err)
+		ch, chErr := s.callerChannel(r.Context(), in.Channel, bearerToken(r))
+		if chErr != nil {
+			return CoordinateReadQuery{}, coordError(chErr)
 		}
 		return CoordinateReadQuery{Channel: ch}, nil
 	}

@@ -1,6 +1,7 @@
 package nats
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -38,7 +39,7 @@ func newTestServer() (*natsserver.Server, error) {
 	if !srv.ReadyForConnections(10 * time.Second) {
 		srv.Shutdown()
 		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("test nats-server never became ready")
+		return nil, errors.New("test nats-server never became ready")
 	}
 	return srv, nil
 }

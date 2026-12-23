@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
 
@@ -24,6 +24,8 @@ const (
 // placed — the startup probe decides when that is too long, never the
 // transport. Each attempt is bounded on its own so a request the server never
 // answers costs one attempt, not the whole wait.
+//
+//nolint:gochecknoglobals // process-wide open-wait tuning an application and its tests set before OpenFromEnv
 var (
 	OpenTimeout       time.Duration
 	OpenRetryInterval = 3 * time.Second

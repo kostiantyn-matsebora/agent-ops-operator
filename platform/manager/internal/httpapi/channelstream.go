@@ -73,7 +73,7 @@ func (s *Server) handleChannelOpsStream(w http.ResponseWriter, r *http.Request) 
 	s.setVocabularyRevision(r.Context(), w)
 	// The stream takes the adapter and contract parameters the preflight has
 	// already validated, so the pump skips ServeSSE's since-only guard.
-	httptransport.PumpSSE(w, r, streamKeepAlive, streamWriteTimeout, func(ctx context.Context, _ string) (<-chan httptransport.Frame, error) {
+	httptransport.PumpSSE(w, r, s.keepAlive(), streamWriteTimeout, func(ctx context.Context, _ string) (<-chan httptransport.Frame, error) {
 		return s.openOpsFeed(ctx, adapter), nil
 	})
 }
@@ -86,40 +86,47 @@ func (s *Server) openOpsFeed(ctx context.Context, adapter string) <-chan httptra
 	lastRevision := s.vocabularyRevision(ctx)
 	go func() {
 		defer close(out)
-		send := func(f httptransport.Frame) bool {
-			select {
-			case out <- f:
-				return true
-			case <-ctx.Done():
-				return false
-			}
-		}
-		pushed := map[string]bool{}
-		poll := time.NewTicker(channelStreamPoll)
-		defer poll.Stop()
-		vocabulary := time.NewTicker(vocabularyPoll)
-		defer vocabulary.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-poll.C:
-				if !s.pushUnseen(ctx, adapter, pushed, func(op *chat.Op) bool { return send(opFrame(op)) }) {
-					return
-				}
-			case <-vocabulary.C:
-				// The long-poll stamps the revision on every response; a stream has
-				// one response, so a change after connect is its own event.
-				if rev := s.vocabularyRevision(ctx); rev != lastRevision {
-					lastRevision = rev
-					if !send(vocabularyFrame(rev)) {
-						return
-					}
-				}
-			}
-		}
+		s.relayOps(ctx, adapter, lastRevision, frameSender(ctx, out))
 	}()
 	return out
+}
+
+// relayOps pushes offered ops and vocabulary changes until the context ends or
+// a send fails.
+func (s *Server) relayOps(ctx context.Context, adapter, lastRevision string, send func(httptransport.Frame) bool) {
+	pushed := map[string]bool{}
+	poll := time.NewTicker(channelStreamPoll)
+	defer poll.Stop()
+	vocabulary := time.NewTicker(vocabularyPoll)
+	defer vocabulary.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-poll.C:
+			if !s.pushUnseen(ctx, adapter, pushed, func(op *chat.Op) bool { return send(opFrame(op)) }) {
+				return
+			}
+		case <-vocabulary.C:
+			if !s.announceVocabularyChange(ctx, &lastRevision, send) {
+				return
+			}
+		}
+	}
+}
+
+// announceVocabularyChange sends a `vocabulary` frame when the revision differs
+// from the last one seen, and records it. False when the send failed.
+//
+// The long-poll stamps the revision on every response; a stream has one
+// response, so a change after connect is its own event.
+func (s *Server) announceVocabularyChange(ctx context.Context, last *string, send func(httptransport.Frame) bool) bool {
+	rev := s.vocabularyRevision(ctx)
+	if rev == *last {
+		return true
+	}
+	*last = rev
+	return send(vocabularyFrame(rev))
 }
 
 // pushUnseen writes every offered message not yet pushed on this connection, and

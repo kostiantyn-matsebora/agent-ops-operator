@@ -2,6 +2,7 @@ package mcpclient
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,18 +11,18 @@ import (
 
 func TestGetReturnsAPulseErrorOnANon2xxStatus(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(403)
-		w.Write([]byte(`{"error":"out of scope"}`))
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"out of scope"}`))
 	}))
 	defer ts.Close()
 	c := New(ts.URL, "pulse")
 
 	err := c.Get(context.Background(), "/api/alerts", nil, "tok", nil)
-	pe, ok := err.(*Error)
-	if !ok {
+	var pe *Error
+	if !errors.As(err, &pe) {
 		t.Fatalf("want a *Error, got %T: %v", err, err)
 	}
-	if pe.Status != 403 {
+	if pe.Status != http.StatusForbidden {
 		t.Fatalf("want status 403, got %d", pe.Status)
 	}
 	if pe.Error() == "" {
@@ -34,7 +35,7 @@ func TestGetDecodesA2xxBodyIntoOut(t *testing.T) {
 		if r.URL.RawQuery != "resource=pve-1" {
 			t.Fatalf("want the query forwarded, got %q", r.URL.RawQuery)
 		}
-		w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer ts.Close()
 	c := New(ts.URL, "pulse")
@@ -54,7 +55,7 @@ func TestPostSendsAJSONBodyAndDecodesA2xxResponse(t *testing.T) {
 		if ct := r.Header.Get("Content-Type"); ct != "application/json" {
 			t.Fatalf("want application/json, got %q", ct)
 		}
-		w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer ts.Close()
 	c := New(ts.URL, "pulse")
@@ -73,7 +74,7 @@ func TestNoTokenSetsNoAuthorizationHeader(t *testing.T) {
 		if r.Header.Get("Authorization") != "" {
 			t.Fatalf("want no Authorization header, got %q", r.Header.Get("Authorization"))
 		}
-		w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer ts.Close()
 	c := New(ts.URL, "pulse")

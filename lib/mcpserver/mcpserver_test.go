@@ -29,7 +29,7 @@ func newTestServer() *Server[who] {
 
 func post(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/mcp", strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer tok")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
@@ -109,7 +109,7 @@ func TestOversizeBodyIsParseError(t *testing.T) {
 
 func TestHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newTestServer().Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	newTestServer().Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/healthz", http.NoBody))
 	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"ok":true`) {
 		t.Fatalf("healthz = %d %s", rec.Code, rec.Body)
 	}
@@ -117,7 +117,7 @@ func TestHealthz(t *testing.T) {
 
 func TestMCPRejectsGET(t *testing.T) {
 	rec := httptest.NewRecorder()
-	newTestServer().Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/mcp", nil))
+	newTestServer().Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/mcp", http.NoBody))
 	if rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET /mcp = %d, want 405", rec.Code)
 	}

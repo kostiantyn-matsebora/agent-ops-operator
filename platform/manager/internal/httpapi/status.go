@@ -379,11 +379,19 @@ func (s *Server) processPipelineResolved(ctx context.Context, name string) (reso
 	} else {
 		out.Runtime = s.pipelineRuntimeName(ctx, capability, &profile)
 	}
+	s.addResolvedToolsets(ctx, &capability, &out)
+	s.addResolvedMCPServers(ctx, &capability, &out)
+	return out, nil
+}
 
-	// Composed through the SAME function dispatch uses, over the same inputs.
-	// Reimplementing composition here is the one thing this endpoint exists to
-	// prevent — the console asks precisely so a second implementation cannot
-	// drift from the one that runs.
+// addResolvedToolsets fills out's toolsets and allowed tools, reporting refs that
+// resolve to nothing.
+//
+// Composed through the SAME function dispatch uses, over the same inputs.
+// Reimplementing composition here is the one thing this endpoint exists to
+// prevent — the console asks precisely so a second implementation cannot
+// drift from the one that runs.
+func (s *Server) addResolvedToolsets(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
 	var byRef [][]string
 	if capability.Toolsets != nil {
 		for _, ref := range capability.Toolsets.Refs {
@@ -402,24 +410,28 @@ func (s *Server) processPipelineResolved(ctx context.Context, name string) (reso
 	if tools := dispatch.EffectiveAllowedTools(byRef); tools != "" {
 		out.AllowedTools = strings.Split(tools, ",")
 	}
+}
 
-	if capability.MCPConfigs != nil {
-		seen := map[string]bool{}
-		for _, ref := range capability.MCPConfigs.Refs {
-			out.MCPConfigs = append(out.MCPConfigs, ref.Name)
-			var cfg agentopsv1alpha1.MCPConfig
-			if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &cfg); err != nil {
-				out.Unresolved = append(out.Unresolved, "MCPConfig/"+ref.Name)
-				continue
-			}
-			for key := range cfg.Spec.Servers {
-				if !seen[key] {
-					seen[key] = true
-					out.MCPServers = append(out.MCPServers, key)
-				}
+// addResolvedMCPServers fills out's MCP configs and the server keys after the
+// later-wins overlay, reporting refs that resolve to nothing.
+func (s *Server) addResolvedMCPServers(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
+	if capability.MCPConfigs == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, ref := range capability.MCPConfigs.Refs {
+		out.MCPConfigs = append(out.MCPConfigs, ref.Name)
+		var cfg agentopsv1alpha1.MCPConfig
+		if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &cfg); err != nil {
+			out.Unresolved = append(out.Unresolved, "MCPConfig/"+ref.Name)
+			continue
+		}
+		for key := range cfg.Spec.Servers {
+			if !seen[key] {
+				seen[key] = true
+				out.MCPServers = append(out.MCPServers, key)
 			}
 		}
-		sort.Strings(out.MCPServers)
 	}
-	return out, nil
+	sort.Strings(out.MCPServers)
 }

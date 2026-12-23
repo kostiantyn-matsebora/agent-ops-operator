@@ -446,9 +446,9 @@ func (w *ActivityWindow) publish(e ActivityEvent) {
 // newSSERequest builds the authenticated GET every manager event stream opens
 // with: the adapter's bearer token and an event-stream Accept.
 func (m *Manager) newSSERequest(ctx context.Context, path string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.BaseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.BaseURL+path, http.NoBody) //nolint:gosec // BaseURL is the operator-configured manager address, never client input
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build manager stream request %s: %w", path, err)
 	}
 	req.Header.Set(headerAuthorization, bearerPrefix+m.Token)
 	req.Header.Set(headerAccept, mimeEventStream)

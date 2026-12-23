@@ -42,7 +42,7 @@ var scopeCounter atomic.Int64
 
 // newScope returns a fresh bucket-set scope, isolating one test's fixtures
 // from another's assertions over the one shared server.
-func newScope(t testing.TB) string {
-	t.Helper()
+func newScope(tb testing.TB) string {
+	tb.Helper()
 	return fmt.Sprintf("test%d_%d", os.Getpid(), scopeCounter.Add(1))
 }

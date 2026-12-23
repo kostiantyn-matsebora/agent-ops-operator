@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // This file closes coverage gaps left after errorpaths_test.go and

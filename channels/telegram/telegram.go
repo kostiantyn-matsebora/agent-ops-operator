@@ -5,14 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // Telegram is a minimal Bot API client for a supergroup with Topics enabled.

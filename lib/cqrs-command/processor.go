@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -68,7 +69,7 @@ func NewProcessor(t Transport, mw ...cqrs.Middleware) *Processor {
 // mode-agnostic. A type registers once.
 func Register[C, R any](p *Processor, h func(C) (R, error)) error {
 	if h == nil {
-		return fmt.Errorf("command: a registration needs a handler")
+		return errors.New("command: a registration needs a handler")
 	}
 	return register(p, reflect.TypeOf((*C)(nil)).Elem(), func(_ context.Context, req any) (any, error) {
 		c, ok := req.(C)
@@ -86,7 +87,7 @@ func Register[C, R any](p *Processor, h func(C) (R, error)) error {
 // propagates through Dispatch/SendWithContext.
 func RegisterWithContext[C, R any](p *Processor, h func(context.Context, C) (R, error)) error {
 	if h == nil {
-		return fmt.Errorf("command: a registration needs a handler")
+		return errors.New("command: a registration needs a handler")
 	}
 	return register(p, reflect.TypeOf((*C)(nil)).Elem(), func(ctx context.Context, req any) (any, error) {
 		c, ok := req.(C)
@@ -117,12 +118,18 @@ func register(p *Processor, t reflect.Type, handler cqrs.HandlerFunc) error {
 // ordering. The queue is never named here; it is the transport's.
 func Route[C any](p *Processor, key func(C) string) error {
 	if key == nil {
-		return fmt.Errorf("command: a route needs a key extractor")
+		return errors.New("command: a route needs a key extractor")
 	}
 	t := reflect.TypeOf((*C)(nil)).Elem()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.routes[t] = func(req any) string { return key(req.(C)) }
+	p.routes[t] = func(req any) string {
+		c, ok := req.(C)
+		if !ok {
+			return "" // never reached: routes are looked up by the command's own type
+		}
+		return key(c)
+	}
 	return nil
 }
 
@@ -146,7 +153,7 @@ func Send[C, R any](p *Processor, cmd C) (R, error) {
 
 // SendWithContext is the transport-facing Send: the transport (HTTP, consumer)
 // propagates its context. The domain caller uses Send and never sees a context.
-func SendWithContext[C, R any](p *Processor, ctx context.Context, cmd C) (R, error) {
+func SendWithContext[C, R any](p *Processor, ctx context.Context, cmd C) (R, error) { //nolint:revive // exported, ctx follows the processor by design: callers in other modules pin this order
 	var zero R
 	t := reflect.TypeOf(cmd)
 	e := p.lookup(t)
@@ -176,8 +183,8 @@ func Post[C any](p *Processor, cmd C) (Execution, error) {
 // PostWithContext is the transport-facing Post: the transport propagates its
 // context and may supply an idempotency key (the dedup command id). The domain
 // caller uses Post.
-func PostWithContext[C any](p *Processor, ctx context.Context, cmd C) (Execution, error) {
-	execs, err := postBatch(p, ctx, []C{cmd}, newInvocationID())
+func PostWithContext[C any](p *Processor, ctx context.Context, cmd C) (Execution, error) { //nolint:revive // exported, ctx follows the processor by design: callers in other modules pin this order
+	execs, err := postBatch(ctx, p, []C{cmd}, newInvocationID())
 	if len(execs) > 0 {
 		return execs[0], err
 	}
@@ -193,56 +200,77 @@ func PostBatch[C any](p *Processor, cmds []C) ([]Execution, error) {
 }
 
 // PostBatchWithContext is the transport-facing PostBatch.
-func PostBatchWithContext[C any](p *Processor, ctx context.Context, cmds []C) ([]Execution, error) {
-	return postBatch(p, ctx, cmds, newInvocationID())
+func PostBatchWithContext[C any](p *Processor, ctx context.Context, cmds []C) ([]Execution, error) { //nolint:revive // exported, ctx follows the processor by design: callers in other modules pin this order
+	return postBatch(ctx, p, cmds, newInvocationID())
 }
 
-func postBatch[C any](p *Processor, ctx context.Context, cmds []C, invocationID string) ([]Execution, error) {
+func postBatch[C any](ctx context.Context, p *Processor, cmds []C, invocationID string) ([]Execution, error) {
 	execs := make([]Execution, 0, len(cmds))
 	for _, cmd := range cmds {
-		t := reflect.TypeOf(cmd)
-		e := p.lookup(t)
-		if e == nil {
-			return execs, unknownType(t)
-		}
-		if p.transport == nil {
-			return execs, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no async transport configured"}
-		}
-		commandID := newCommandID()
-		if key, ok := cqrs.IdempotencyKeyFrom(ctx); ok {
-			commandID = cqrs.CommandID(key)
-		}
-		// A command that names its own dedup key overrides both: the domain
-		// derives a stable id (a close of one conversation life, a delete of one
-		// node) so a retry inside the dedup window suppresses the repeat.
-		if ik, ok := any(cmd).(interface{ IdempotencyKey() string }); ok {
-			if key := ik.IdempotencyKey(); key != "" {
-				commandID = cqrs.CommandID(key)
-			}
-		}
-		key := cqrs.Key(commandID) // no ordering by default: a unique key per command
-		p.mu.RLock()
-		if extract, ok := p.routes[t]; ok {
-			key = cqrs.Key(extract(cmd))
-		}
-		p.mu.RUnlock()
-		payload, err := json.Marshal(cmd)
-		if err != nil {
-			return execs, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: err.Error()}
-		}
-		task, err := p.transport.Submit(ctx, SubmitRequest{
-			Kind:         e.typeName,
-			CommandID:    commandID,
-			Key:          key,
-			Payload:      payload,
-			InvocationID: invocationID,
-		})
+		exec, err := postOne(ctx, p, cmd, invocationID)
 		if err != nil {
 			return execs, err
 		}
-		execs = append(execs, Execution{ID: task.UID, Kind: e.typeName, InvocationID: invocationID})
+		execs = append(execs, exec)
 	}
 	return execs, nil
+}
+
+// postOne submits one command of a batch under invocationID.
+func postOne[C any](ctx context.Context, p *Processor, cmd C, invocationID string) (Execution, error) {
+	t := reflect.TypeOf(cmd)
+	e := p.lookup(t)
+	if e == nil {
+		return Execution{}, unknownType(t)
+	}
+	if p.transport == nil {
+		return Execution{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no async transport configured"}
+	}
+	commandID := commandIDFor(ctx, cmd)
+	payload, err := json.Marshal(cmd)
+	if err != nil {
+		return Execution{}, &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: err.Error()}
+	}
+	task, err := p.transport.Submit(ctx, SubmitRequest{
+		Kind:         e.typeName,
+		CommandID:    commandID,
+		Key:          p.orderingKey(t, cmd, commandID),
+		Payload:      payload,
+		InvocationID: invocationID,
+	})
+	if err != nil {
+		return Execution{}, err
+	}
+	return Execution{ID: task.UID, Kind: e.typeName, InvocationID: invocationID}, nil
+}
+
+// commandIDFor is the dedup id of one post: generated, unless the context
+// carries an idempotency key. A command that names its own dedup key
+// overrides both: the domain derives a stable id (a close of one
+// conversation life, a delete of one node) so a retry inside the dedup
+// window suppresses the repeat.
+func commandIDFor(ctx context.Context, cmd any) cqrs.CommandID {
+	commandID := newCommandID()
+	if key, ok := cqrs.IdempotencyKeyFrom(ctx); ok {
+		commandID = cqrs.CommandID(key)
+	}
+	if ik, ok := cmd.(interface{ IdempotencyKey() string }); ok {
+		if key := ik.IdempotencyKey(); key != "" {
+			commandID = cqrs.CommandID(key)
+		}
+	}
+	return commandID
+}
+
+// orderingKey is the key Route extracts for t, or, with no Route, a key
+// unique to the command, so nothing is ordered by default.
+func (p *Processor) orderingKey(t reflect.Type, cmd any, commandID cqrs.CommandID) cqrs.Key {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if extract, ok := p.routes[t]; ok {
+		return cqrs.Key(extract(cmd))
+	}
+	return cqrs.Key(commandID)
 }
 
 // Dispatch is the consumer-side handler: it runs the registered handler for a

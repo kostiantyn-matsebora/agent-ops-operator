@@ -160,7 +160,7 @@ func TestApplyWithNatsRegistersReadinessAndANonLeaderSweep(t *testing.T) {
 	if !ok || len(mgr.readyz) != 1 {
 		t.Fatalf("want exactly the command-transport readiness check, got %v", mgr.readyz)
 	}
-	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/readyz", http.NoBody)
 	if err := check(req); err != nil {
 		t.Fatalf("a reachable server must report ready: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestApplyWithNatsRegistersReadinessAndANonLeaderSweep(t *testing.T) {
 	// Readiness follows the server: once it is gone the check must fail.
 	srv.Shutdown()
 	srv.WaitForShutdown()
-	failing := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	failing := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/readyz", http.NoBody)
 	ctx2, cancel2 := context.WithTimeout(failing.Context(), 3*time.Second)
 	defer cancel2()
 	if err := check(failing.WithContext(ctx2)); err == nil {
@@ -236,7 +236,7 @@ func TestApplyReturnsAUsableMemoryTransport(t *testing.T) {
 	}
 	proc := command.NewProcessor(nil)
 	type ping struct{ V string }
-	if err := command.Register(proc, func(c ping) (string, error) { return c.V, nil }); err != nil {
+	if err = command.Register(proc, func(c ping) (string, error) { return c.V, nil }); err != nil {
 		t.Fatal(err)
 	}
 	command.Plug(proc).Transport(tr).Lane(command.QueueConversation).Apply()
@@ -252,4 +252,3 @@ func TestApplyReturnsAUsableMemoryTransport(t *testing.T) {
 		t.Fatalf("claimed %s, want %s", task.UID, exec.ID)
 	}
 }
-

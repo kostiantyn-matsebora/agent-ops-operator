@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ func TestComponentsDiscoveryExcludesTheTestTree(t *testing.T) {
 		}
 	}
 	for _, sub := range []string{"images", "modules"} {
-		out, err := exec.Command(filepath.Join(root, ".github/components.sh"), sub).Output()
+		out, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), sub).Output()
 		if err != nil {
 			t.Fatalf("components.sh %s: %v", sub, err)
 		}
@@ -59,14 +60,14 @@ func TestComponentsDiscoveryExcludesTheLibraryTree(t *testing.T) {
 			t.Fatalf("%s/go.mod must exist for this test to mean anything: %v", dir, err)
 		}
 	}
-	images, err := exec.Command(filepath.Join(root, ".github/components.sh"), "images").Output()
+	images, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), "images").Output()
 	if err != nil {
 		t.Fatalf("components.sh images: %v", err)
 	}
 	if strings.Contains(string(images), "lib/") {
 		t.Fatalf("components.sh images must not list anything under lib/:\n%s", images)
 	}
-	modules, err := exec.Command(filepath.Join(root, ".github/components.sh"), "modules").Output()
+	modules, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), "modules").Output()
 	if err != nil {
 		t.Fatalf("components.sh modules: %v", err)
 	}

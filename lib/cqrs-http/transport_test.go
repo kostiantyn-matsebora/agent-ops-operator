@@ -1,6 +1,7 @@
 package httptransport_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +12,7 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 type doublePayload struct {
@@ -70,9 +71,9 @@ func do(t *testing.T, mux *http.ServeMux, method, path, body string) *httptest.R
 	t.Helper()
 	var r *http.Request
 	if body == "" {
-		r = httptest.NewRequest(method, path, nil)
+		r = httptest.NewRequestWithContext(context.Background(), method, path, http.NoBody)
 	} else {
-		r = httptest.NewRequest(method, path, strings.NewReader(body))
+		r = httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	}
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)

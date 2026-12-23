@@ -78,5 +78,8 @@ const (
 	errBadJSONPlain      = "bad json"
 )
 
-// Query parameter values a channel-ops request may carry besides its own.
-var opsQueryParams = map[string]bool{queryAdapter: true, queryContract: true}
+// isOpsQueryParam reports whether k is a query parameter a channel-ops request
+// may carry besides its own.
+func isOpsQueryParam(k string) bool {
+	return k == queryAdapter || k == queryContract
+}

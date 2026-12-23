@@ -14,7 +14,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // Mode is how a message type is delivered. It is configuration, so a new type
@@ -72,11 +72,22 @@ func regularConsumerName(topic string) string {
 	return "rq-" + hex.EncodeToString(sum[:12])
 }
 
-// EnsureStream creates the one work-queue stream that holds every regular and
+// pubsubStream is what ensurePubSubStream creates: the stream's name, its
+// subjects, its replica count (zero lets the server decide) and the window in
+// which a repeated message id is suppressed.
+type pubsubStream struct {
+	name     string
+	subj     subjects
+	replicas int
+	dedup    time.Duration
+}
+
+// ensurePubSubStream creates the one work-queue stream that holds every regular and
 // convoy queue of the scope, if it does not exist. A message stays until a
 // consumer acknowledges it, so work published before any consumer exists is
 // kept.
-func ensurePubSubStream(ctx context.Context, js jetstream.JetStream, name string, subj subjects, replicas int, dedup time.Duration) error {
+func ensurePubSubStream(ctx context.Context, js jetstream.JetStream, spec pubsubStream) error {
+	name, subj := spec.name, spec.subj
 	if _, err := js.Stream(ctx, name); err == nil {
 		return nil
 	} else if !errors.Is(err, jetstream.ErrStreamNotFound) {
@@ -84,10 +95,10 @@ func ensurePubSubStream(ctx context.Context, js jetstream.JetStream, name string
 	}
 	cfg := jetstream.StreamConfig{
 		Name: name, Subjects: []string{subj.prefix + ".q.>", subj.prefix + ".r.>"},
-		Retention: jetstream.WorkQueuePolicy, Duplicates: dedup, Storage: jetstream.FileStorage,
+		Retention: jetstream.WorkQueuePolicy, Duplicates: spec.dedup, Storage: jetstream.FileStorage,
 	}
-	if replicas > 0 {
-		cfg.Replicas = replicas
+	if spec.replicas > 0 {
+		cfg.Replicas = spec.replicas
 	}
 	if _, err := js.CreateStream(ctx, cfg); err != nil && !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
 		return fmt.Errorf("cqrs-command-nats: create stream %q: %w", name, err)
@@ -113,26 +124,33 @@ func (p *Publisher) Publish(topic string, messages ...*message.Message) error {
 	return nil
 }
 
+// subjectOf is the subject a message is published to: the queue's own for a
+// regular topic, the key's convoy queue for a convoy or hand-over topic.
+func (p *Publisher) subjectOf(topic string, m *message.Message) (string, error) {
+	mode := p.cfg.routing(topic)
+	if mode == ModeRegular {
+		return p.cfg.regularSubject(topic), nil
+	}
+	key := m.Metadata.Get(KeyMetadata)
+	if key == "" {
+		return "", fmt.Errorf("cqrs-command-nats: topic %q needs the %q metadata", topic, KeyMetadata)
+	}
+	if mode == ModeConvoy {
+		cv, err := p.cfg.convoys.Ensure(m.Context(), command.Queue(topic), command.Key(key), time.Now())
+		if err != nil {
+			return "", err
+		}
+		return cv.Subject, nil
+	}
+	return p.cfg.convoys.subjectFor(command.Queue(topic), command.Key(key)), nil
+}
+
 // PublishSeq publishes one message and returns the sequence the stream gave
 // it, which is its place in line.
 func (p *Publisher) PublishSeq(topic string, m *message.Message) (uint64, error) {
-	ctx := m.Context()
-	subject := p.cfg.regularSubject(topic)
-	switch p.cfg.routing(topic) {
-	case ModeConvoy, ModeHandover:
-		key := m.Metadata.Get(KeyMetadata)
-		if key == "" {
-			return 0, fmt.Errorf("cqrs-command-nats: topic %q needs the %q metadata", topic, KeyMetadata)
-		}
-		if p.cfg.routing(topic) == ModeConvoy {
-			cv, err := p.cfg.convoys.Ensure(ctx, command.Queue(topic), command.Key(key), time.Now())
-			if err != nil {
-				return 0, err
-			}
-			subject = cv.Subject
-		} else {
-			subject = p.cfg.convoys.subjectFor(command.Queue(topic), command.Key(key))
-		}
+	subject, err := p.subjectOf(topic, m)
+	if err != nil {
+		return 0, err
 	}
 	msg := nats.NewMsg(subject)
 	msg.Data = m.Payload
@@ -140,7 +158,7 @@ func (p *Publisher) PublishSeq(topic string, m *message.Message) (uint64, error)
 	for k, v := range m.Metadata {
 		msg.Header.Set(metaPrefix+k, v)
 	}
-	ack, err := p.cfg.js.PublishMsg(ctx, msg)
+	ack, err := p.cfg.js.PublishMsg(m.Context(), msg)
 	if err != nil {
 		return 0, fmt.Errorf("cqrs-command-nats: publish to %q: %w", topic, err)
 	}
@@ -281,40 +299,11 @@ type attached struct {
 // then, so a queue is never left unconsumed because of one failed moment, such
 // as a leader change.
 func (s *Subscriber) followConvoys(ctx context.Context, topic string, events <-chan ConvoyEvent, out *outbox, wg *sync.WaitGroup) {
-	live := map[string]*attached{}
-	want := map[string]Convoy{}
-	lost := make(chan string, 64)
-	defer func() {
-		for _, a := range live {
-			a.stop()
-		}
-	}()
-	try := func() {
-		for rk, cv := range want {
-			if _, ok := live[rk]; ok {
-				continue
-			}
-			cctx, stop := context.WithCancel(ctx)
-			closed, err := s.attachConvoy(cctx, cv, out, wg)
-			if err != nil {
-				stop()
-				continue
-			}
-			live[rk] = &attached{stop: stop}
-			go func() {
-				select {
-				case <-closed:
-					if cctx.Err() == nil {
-						select {
-						case lost <- rk:
-						case <-ctx.Done():
-						}
-					}
-				case <-cctx.Done():
-				}
-			}()
-		}
+	f := &convoyFollower{
+		s: s, topic: topic, out: out, wg: wg,
+		live: map[string]*attached{}, want: map[string]Convoy{}, lost: make(chan string, 64),
 	}
+	defer f.stopAll()
 	retry := time.NewTicker(attachRetry)
 	defer retry.Stop()
 	resync := time.NewTicker(convoyResync)
@@ -327,37 +316,103 @@ func (s *Subscriber) followConvoys(ctx context.Context, topic string, events <-c
 			if !ok {
 				return
 			}
-			if ev.Deleted {
-				if a, ok := live[ev.Convoy.Subject]; ok { // a deletion names the registry key
-					a.stop()
-					delete(live, ev.Convoy.Subject)
-				}
-				delete(want, ev.Convoy.Subject)
-				continue
-			}
-			if string(ev.Convoy.Queue) != topic {
-				continue
-			}
-			want[registryKey(ev.Convoy.Queue, ev.Convoy.Key)] = ev.Convoy
-			try()
-		case rk := <-lost:
-			if a, ok := live[rk]; ok {
-				a.stop()
-				delete(live, rk)
-			}
-			try()
+			f.onEvent(ctx, ev)
+		case rk := <-f.lost:
+			f.detach(rk)
+			f.attachWanted(ctx)
 		case <-retry.C:
-			try()
+			f.attachWanted(ctx)
 		case <-resync.C:
-			if all, err := s.cfg.convoys.List(ctx); err == nil {
-				for _, cv := range all {
-					if string(cv.Queue) == topic {
-						want[registryKey(cv.Queue, cv.Key)] = cv
-					}
-				}
-				try()
+			f.resync(ctx)
+		}
+	}
+}
+
+// convoyFollower is the state of one followConvoys loop: the convoy queues it
+// wants to consume, the ones it is attached to, and the channel an attached
+// consume loop reports its unrequested end on.
+type convoyFollower struct {
+	s     *Subscriber
+	topic string
+	out   *outbox
+	wg    *sync.WaitGroup
+	live  map[string]*attached
+	want  map[string]Convoy
+	lost  chan string
+}
+
+func (f *convoyFollower) stopAll() {
+	for _, a := range f.live {
+		a.stop()
+	}
+}
+
+// detach stops the consume loop of a registry key, if attached.
+func (f *convoyFollower) detach(rk string) {
+	if a, ok := f.live[rk]; ok {
+		a.stop()
+		delete(f.live, rk)
+	}
+}
+
+// onEvent folds one registry change into the wanted set and attaches.
+func (f *convoyFollower) onEvent(ctx context.Context, ev ConvoyEvent) {
+	if ev.Deleted {
+		f.detach(ev.Convoy.Subject) // a deletion names the registry key
+		delete(f.want, ev.Convoy.Subject)
+		return
+	}
+	if string(ev.Convoy.Queue) != f.topic {
+		return
+	}
+	f.want[registryKey(ev.Convoy.Queue, ev.Convoy.Key)] = ev.Convoy
+	f.attachWanted(ctx)
+}
+
+// resync reads the registry again, so a queue is never left unconsumed.
+func (f *convoyFollower) resync(ctx context.Context) {
+	all, err := f.s.cfg.convoys.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, cv := range all {
+		if string(cv.Queue) == f.topic {
+			f.want[registryKey(cv.Queue, cv.Key)] = cv
+		}
+	}
+	f.attachWanted(ctx)
+}
+
+// attachWanted attaches to every wanted convoy queue it is not yet attached
+// to, and watches each new attachment for an unrequested end.
+func (f *convoyFollower) attachWanted(ctx context.Context) {
+	for rk, cv := range f.want {
+		if _, ok := f.live[rk]; ok {
+			continue
+		}
+		cctx, stop := context.WithCancel(ctx)
+		closed, err := f.s.attachConvoy(cctx, cv, f.out, f.wg)
+		if err != nil {
+			stop()
+			continue
+		}
+		f.live[rk] = &attached{stop: stop}
+		go f.watchClosed(ctx, cctx, rk, closed)
+	}
+}
+
+// watchClosed reports rk as lost when its consume loop ends without cctx
+// being cancelled.
+func (f *convoyFollower) watchClosed(ctx, cctx context.Context, rk string, closed <-chan struct{}) {
+	select {
+	case <-closed:
+		if cctx.Err() == nil {
+			select {
+			case f.lost <- rk:
+			case <-ctx.Done():
 			}
 		}
+	case <-cctx.Done():
 	}
 }
 
@@ -377,7 +432,7 @@ func (s *Subscriber) attachConvoy(ctx context.Context, cv Convoy, out *outbox, w
 		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
 	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("cqrs-command-nats: attach convoy queue %q: %w", cv.Consumer, err)
 	}
 	return s.consume(ctx, cons, out, wg)
 }

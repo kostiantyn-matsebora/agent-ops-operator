@@ -34,9 +34,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
-	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"io"
 	"log"
 	"net/http"
@@ -48,6 +45,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // sanitizeLog is sanitizeLogText for an error's own text.

@@ -39,11 +39,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"log"
 	"os"
 	"os/signal"
@@ -51,6 +46,12 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 const (
@@ -1089,43 +1090,79 @@ type listing struct {
 // first thirty seconds and never again is a blip that healed, and the record's
 // own timestamp (its latest occurrence) is what tells the two apart.
 func (a *adapter) health(ref recordRef, since time.Time) pending.Verdict {
-	a.mu.Lock()
-	src, ok := a.sources[ref.source]
+	view, ok := a.healthViewOf(ref)
 	if !ok {
-		a.mu.Unlock()
 		return pending.Gone
 	}
-	snap, unreadable := src.snapshot, src.unreadable
-	standing, isSurface, surfaceRead := false, false, false
-	if surface := surfaceOfName(ref.logger); surface != "" {
-		isSurface = true
-		set, read := src.standing[surface]
-		surfaceRead = read
-		standing = set[ref.logger+"@"+ref.location]
-	}
-	a.mu.Unlock()
 	// A surface condition's own truth is whether it still stands on the
 	// latest read of its surface: an entry still failing, an issue still
 	// filed, a sensor still faulting. Cleared before the close is churn. A
 	// surface never read cannot say, and that is rung 3 — emit, fail open.
-	if isSurface {
-		switch {
-		case !surfaceRead:
-			return pending.Unreadable
-		case standing:
-			return pending.Unhealthy
-		}
-		return pending.Healthy
+	if view.isSurface {
+		return view.surfaceVerdict()
 	}
-	if snap == nil || snap.at.Before(since) || unreadable {
+	if view.snap == nil || view.snap.at.Before(since) || view.unreadable {
 		return pending.Unreadable
 	}
+	return recordVerdict(view.snap, ref, since)
+}
 
-	states, hasPredicate := snap.entries[ref.integration]
+// healthView is what health reads of a source under the adapter's lock, so the
+// verdict itself is computed without holding it.
+type healthView struct {
+	snap        *healthSnapshot
+	unreadable  bool
+	isSurface   bool
+	surfaceRead bool
+	standing    bool
+}
+
+// healthViewOf copies ref's source state under the lock. The bool is false
+// when the source is no longer served.
+func (a *adapter) healthViewOf(ref recordRef) (healthView, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	src, ok := a.sources[ref.source]
+	if !ok {
+		return healthView{}, false
+	}
+	view := healthView{snap: src.snapshot, unreadable: src.unreadable}
+	if surface := surfaceOfName(ref.logger); surface != "" {
+		view.isSurface = true
+		set, read := src.standing[surface]
+		view.surfaceRead = read
+		view.standing = set[ref.logger+"@"+ref.location]
+	}
+	return view, true
+}
+
+// surfaceVerdict judges a surface condition from its surface's latest read.
+func (v healthView) surfaceVerdict() pending.Verdict {
+	switch {
+	case !v.surfaceRead:
+		return pending.Unreadable
+	case v.standing:
+		return pending.Unhealthy
+	}
+	return pending.Healthy
+}
+
+// anyEntryFailed reports whether any of an integration's config entries is in a
+// state that means it is broken.
+func anyEntryFailed(states []string) bool {
 	for _, st := range states {
 		if failedEntryStates[st] {
-			return pending.Unhealthy
+			return true
 		}
+	}
+	return false
+}
+
+// recordVerdict is rungs 1 and 2 over a readable snapshot.
+func recordVerdict(snap *healthSnapshot, ref recordRef, since time.Time) pending.Verdict {
+	states, hasPredicate := snap.entries[ref.integration]
+	if anyEntryFailed(states) {
+		return pending.Unhealthy
 	}
 
 	rec, present := snap.records[ref.logger+"@"+ref.location]

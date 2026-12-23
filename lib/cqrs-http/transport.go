@@ -3,12 +3,13 @@ package httptransport
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 // StatusFor maps a refusal code to an HTTP status (design D14).
@@ -70,16 +71,19 @@ func DecodeJSON[In any](r *http.Request) (In, error) {
 	var in In
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
-		return in, err
+		return in, fmt.Errorf("read request body: %w", err)
 	}
-	err = json.Unmarshal(body, &in)
-	return in, err
+	if err = json.Unmarshal(body, &in); err != nil {
+		return in, fmt.Errorf("decode request body: %w", err)
+	}
+	return in, nil
 }
 
 // writeError maps a refusal to a status and writes the {"error": detail} body.
 // A cqrs.Error carries its own code; any other error is an internal refusal.
 func writeError(w http.ResponseWriter, err error) {
-	if qe, ok := err.(*cqrs.Error); ok {
+	var qe *cqrs.Error
+	if errors.As(err, &qe) {
 		WriteJSON(w, StatusFor(qe.Code), map[string]string{"error": qe.Detail})
 		return
 	}
@@ -97,7 +101,8 @@ func writeError(w http.ResponseWriter, err error) {
 func writeDecodeError(w http.ResponseWriter, err error) {
 	// A decode step may return a typed refusal (a scoped channel, a disabled
 	// feature); honour its code. A plain parse error is a 400.
-	if _, ok := err.(*cqrs.Error); ok {
+	var qe *cqrs.Error
+	if errors.As(err, &qe) {
 		writeError(w, err)
 		return
 	}

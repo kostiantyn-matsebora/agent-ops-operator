@@ -32,7 +32,7 @@ func NewJSONRequest(ctx context.Context, method, url string, payload []byte, tok
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("build %s %s request: %w", method, url, err)
 	}
 	SetBearer(req, token)
 	if payload != nil {

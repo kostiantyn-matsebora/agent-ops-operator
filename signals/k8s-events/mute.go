@@ -2,10 +2,11 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 
 	// The IANA timezone database, EMBEDDED IN THE BINARY.
 	//

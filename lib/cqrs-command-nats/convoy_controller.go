@@ -11,7 +11,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // A convoy queue is the temporary queue of one key on one queue: the standard
@@ -26,7 +26,7 @@ import (
 type Convoy struct {
 	Queue   command.Queue `json:"queue"`
 	Key     command.Key   `json:"key"`
-	Subject string           `json:"subject"`
+	Subject string        `json:"subject"`
 	// Consumer is the durable consumer name every replica attaches to.
 	Consumer  string    `json:"consumer"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -76,7 +76,7 @@ func (c *convoyController) Ensure(ctx context.Context, q command.Queue, k comman
 	cv := Convoy{Queue: q, Key: k, Subject: c.subjectFor(q, k), Consumer: consumerName(rk), CreatedAt: now.UTC()}
 	body, err := json.Marshal(cv)
 	if err != nil {
-		return Convoy{}, err
+		return Convoy{}, fmt.Errorf("cqrs-command-nats: encode convoy queue %q: %w", rk, err)
 	}
 	rev, err := c.kv.Create(ctx, rk, body)
 	if err == nil {
@@ -137,40 +137,59 @@ func (c *convoyController) Watch(ctx context.Context) (<-chan ConvoyEvent, error
 		return nil, fmt.Errorf("cqrs-command-nats: watch convoy queues: %w", err)
 	}
 	out := make(chan ConvoyEvent)
-	go func() {
-		defer close(out)
-		defer w.Stop()
-		for {
-			select {
-			case <-ctx.Done():
+	go c.forward(ctx, w, out)
+	return out, nil
+}
+
+// forward turns the registry watch's updates into ConvoyEvents on out until
+// ctx or the watch ends, then closes out.
+func (c *convoyController) forward(ctx context.Context, w jetstream.KeyWatcher, out chan<- ConvoyEvent) {
+	defer close(out)
+	defer func() { _ = w.Stop() }()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-w.Updates():
+			if !ok || !emitConvoyEvent(ctx, out, e) {
 				return
-			case e, ok := <-w.Updates():
-				if !ok {
-					return
-				}
-				if e == nil {
-					continue // the end of the initial values
-				}
-				var ev ConvoyEvent
-				if e.Operation() == jetstream.KeyValueDelete || e.Operation() == jetstream.KeyValuePurge {
-					ev = ConvoyEvent{Deleted: true, Convoy: Convoy{Revision: e.Revision()}}
-					ev.Convoy.Subject = e.Key() // the registry key names it when no value is left
-				} else {
-					cv, err := decodeConvoy(e)
-					if err != nil {
-						continue
-					}
-					ev = ConvoyEvent{Convoy: cv}
-				}
-				select {
-				case out <- ev:
-				case <-ctx.Done():
-					return
-				}
 			}
 		}
-	}()
-	return out, nil
+	}
+}
+
+// emitConvoyEvent sends the event of one registry entry on out. A nil entry,
+// the end of the initial values, and a value that cannot be decoded send
+// nothing. It reports false when ctx ends first.
+func emitConvoyEvent(ctx context.Context, out chan<- ConvoyEvent, e jetstream.KeyValueEntry) bool {
+	if e == nil {
+		return true
+	}
+	ev, ok := convoyEventOf(e)
+	if !ok {
+		return true
+	}
+	select {
+	case out <- ev:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// convoyEventOf maps one registry entry to its event. It reports false for a
+// value that cannot be decoded, which is skipped.
+func convoyEventOf(e jetstream.KeyValueEntry) (ConvoyEvent, bool) {
+	if e.Operation() == jetstream.KeyValueDelete || e.Operation() == jetstream.KeyValuePurge {
+		ev := ConvoyEvent{Deleted: true, Convoy: Convoy{Revision: e.Revision()}}
+		ev.Convoy.Subject = e.Key() // the registry key names it when no value is left
+		return ev, true
+	}
+	cv, err := decodeConvoy(e)
+	if err != nil {
+		return ConvoyEvent{}, false
+	}
+	return ConvoyEvent{Convoy: cv}, true
 }
 
 // Remove deletes a convoy queue's registry entry only if it is still at the

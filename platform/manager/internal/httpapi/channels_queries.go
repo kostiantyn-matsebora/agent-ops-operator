@@ -13,7 +13,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
@@ -64,7 +64,7 @@ func (s *Server) registerChannelQueries() {
 func (s *Server) listChannels(q ChannelListQuery) ([]adapterBoundOut, error) {
 	var list agentopsv1alpha1.ChannelList
 	if err := s.Client.List(context.Background(), &list, client.InNamespace(s.Namespaces.Control)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list channels: %w", err)
 	}
 	bindings := make([]adapterBinding, 0, len(list.Items))
 	for i := range list.Items {
@@ -78,7 +78,7 @@ func (s *Server) listChannels(q ChannelListQuery) ([]adapterBoundOut, error) {
 func (s *Server) listSignalSources(q SignalSourcesQuery) ([]adapterBoundOut, error) {
 	var list agentopsv1alpha1.SignalSourceList
 	if err := s.Client.List(context.Background(), &list, client.InNamespace(s.Namespaces.Control)); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list signal sources: %w", err)
 	}
 	bindings := make([]adapterBinding, 0, len(list.Items))
 	for i := range list.Items {

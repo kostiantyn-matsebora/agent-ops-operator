@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
 )
 
 // ev builds an Event about one involved object.

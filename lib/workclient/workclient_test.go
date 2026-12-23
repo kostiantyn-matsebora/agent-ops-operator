@@ -22,7 +22,7 @@ func TestPollDecodesAWorkUnit(t *testing.T) {
 		if got := r.URL.Query().Get("convo"); got != "c1" {
 			t.Errorf("convo query: %q", got)
 		}
-		json.NewEncoder(w).Encode(WorkUnit{RunID: "r1", Convo: "c1", PromptText: "hi"})
+		_ = json.NewEncoder(w).Encode(WorkUnit{RunID: "r1", Convo: "c1", PromptText: "hi"})
 	}))
 	defer srv.Close()
 	c := &Control{BaseURL: srv.URL, Convo: "c1", Pod: "p1", HTTP: srv.Client()}
@@ -61,7 +61,7 @@ func TestPollNonOKStatusIsAnError(t *testing.T) {
 // return a zero-value unit.
 func TestPollMalformedBodyFailsToDecode(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("not json"))
+		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
 	c := &Control{BaseURL: srv.URL, HTTP: srv.Client()}
@@ -91,7 +91,7 @@ func TestReportPostsTheDoneBodyAndSucceeds(t *testing.T) {
 		if r.URL.Path != "/work/done" || r.Method != http.MethodPost {
 			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
 		}
-		json.NewDecoder(r.Body).Decode(&got)
+		_ = json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer srv.Close()
@@ -138,7 +138,7 @@ func TestReportDoesNotRetryOnADefinitiveRejection(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.WriteHeader(http.StatusBadRequest)
-		w.Write([]byte("result field exceeds the bound"))
+		_, _ = w.Write([]byte("result field exceeds the bound"))
 	}))
 	defer srv.Close()
 	c := &Control{BaseURL: srv.URL, HTTP: srv.Client()}

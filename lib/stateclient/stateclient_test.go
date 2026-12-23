@@ -150,7 +150,7 @@ func (f *failingThenOK) RoundTrip(r *http.Request) (*http.Response, error) {
 	if f.calls <= f.n {
 		return nil, errors.New("dial tcp: connect: connection refused")
 	}
-	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"items":[{"name":"c1"}]}`)), Header: http.Header{}}, nil
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"items":[{"name":"c1"}]}`)), Header: http.Header{}}, nil
 }
 
 func TestStateListConversationsRetriesAConnectFailure(t *testing.T) {

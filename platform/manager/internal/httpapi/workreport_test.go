@@ -1,13 +1,16 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -43,7 +46,7 @@ func postWorkDone(t *testing.T, s *Server, body map[string]any) *httptest.Respon
 	raw, _ := json.Marshal(body)
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])(rec, httptest.NewRequest("POST", "/work/done", strings.NewReader(string(raw))))
+	httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/work/done", strings.NewReader(string(raw))))
 	return rec
 }
 

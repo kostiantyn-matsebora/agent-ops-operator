@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 // env, envInt and logf were entirely untested (0%) -- main() wires the whole
@@ -75,7 +76,7 @@ func TestRunUnitNeverInvokesGit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res := runUnit(context.Background(), Builtins{Workspace: ws}, &MCPClient{}, agent, workclient.WorkUnit{PromptText: "q"}, t.Logf)
+	res := runUnit(context.Background(), Builtins{Workspace: ws}, &MCPClient{}, agent, workclient.WorkUnit{PromptText: "q"})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -145,7 +146,7 @@ func TestMainDrivesOneWorkUnitThroughAFakeControlAndOllama(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(workclient.WorkUnit{RunID: "run-1", Convo: "convo-main-direct", PromptText: "say hello"})
+			_ = json.NewEncoder(w).Encode(workclient.WorkUnit{RunID: "run-1", Convo: "convo-main-direct", PromptText: "say hello"})
 		case r.URL.Path == "/work/done" && r.Method == http.MethodPost:
 			var report struct {
 				workclient.RunResult

@@ -456,7 +456,7 @@ func (k *Kube) Watch(ctx context.Context, kind, resourceVersion string, fn func(
 // cancelled context and a server-closed stream are ordinary ends, not faults.
 func watchDecodeError(ctx context.Context, kind string, err error) error {
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return fmt.Errorf("watch %s: %w", kind, ctx.Err())
 	}
 	if errors.Is(err, io.EOF) {
 		return nil // server closed the stream — caller re-watches

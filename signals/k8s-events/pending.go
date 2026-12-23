@@ -2,13 +2,14 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 	"log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 )
 
 // The dwell queue: an event's `for` window, and the verification that happens
@@ -198,6 +199,58 @@ func (q *pendingQueue) Flush(now time.Time) {
 	}
 }
 
+// memberTally is the verdicts an entry's members returned, folded to the three
+// facts the ladder decides on.
+type memberTally struct {
+	unhealthy, unknown, unreadable bool
+}
+
+// tally asks each member's health once.
+func (q *pendingQueue) tally(e *pendingEntry) memberTally {
+	var t memberTally
+	for _, ref := range e.members {
+		switch q.health(ref) {
+		case pending.Unhealthy:
+			t.unhealthy = true
+		case pending.Unknown:
+			t.unknown = true
+		case pending.Unreadable:
+			t.unreadable = true
+		case pending.Gone, pending.Healthy:
+			// this member resolved itself — the rollout case
+		}
+	}
+	return t
+}
+
+// survives reports whether the entry emits, with the note a fail-open emission
+// carries, logging the cases a reader could not otherwise reconstruct.
+func (t memberTally) survives(e *pendingEntry, now time.Time) (note string, ok bool) {
+	switch {
+	case t.unhealthy:
+		// rung 1: confirmed still broken
+		return "", true
+	case t.unreadable:
+		// rung 3: the object cache could not be consulted at the close
+		log.Printf("dwell: %s emitted unverified — object cache unreadable at the close", e.workload)
+		return "the object cache was unreadable at the close — emitted unverified, failing open", true
+	case t.unknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
+		// rung 2: no predicate, but it was still happening at the close — live
+		return "", true
+	case t.unknown:
+		// rung 2: no predicate and it went quiet before the close — it stopped.
+		// Logged because this is the one drop a reader cannot reconstruct from
+		// the object: it looks exactly like the live case until the timeline
+		// is on the record.
+		log.Printf("dwell: %s dropped as quiet — last event %s before the window closed (waited %s)",
+			e.workload, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
+		return "", false
+	default:
+		// every member is gone or healthy: churn
+		return "", false
+	}
+}
+
 // decide runs the verification ladder over an entry's members.
 //
 //	rung 1  a member has a health predicate   -> is it still unhealthy?
@@ -212,40 +265,8 @@ func (q *pendingQueue) Flush(now time.Time) {
 // An entry survives if ANY member is still unhealthy: a Deployment with one
 // broken pod out of three is a broken Deployment.
 func (q *pendingQueue) decide(e *pendingEntry, now time.Time) (managerclient.Signal, bool) {
-	anyUnhealthy, anyUnknown, anyUnreadable := false, false, false
-	for _, ref := range e.members {
-		switch q.health(ref) {
-		case pending.Unhealthy:
-			anyUnhealthy = true
-		case pending.Unknown:
-			anyUnknown = true
-		case pending.Unreadable:
-			anyUnreadable = true
-		case pending.Gone, pending.Healthy:
-			// this member resolved itself — the rollout case
-		}
-	}
-
-	note := ""
-	switch {
-	case anyUnhealthy:
-		// rung 1: confirmed still broken
-	case anyUnreadable:
-		// rung 3: the object cache could not be consulted at the close
-		note = "the object cache was unreadable at the close — emitted unverified, failing open"
-		log.Printf("dwell: %s emitted unverified — object cache unreadable at the close", e.workload)
-	case anyUnknown && pending.StillRecurring(e.firstSeen, e.lastSeen, now):
-		// rung 2: no predicate, but it was still happening at the close — live
-	case anyUnknown:
-		// rung 2: no predicate and it went quiet before the close — it stopped.
-		// Logged because this is the one drop a reader cannot reconstruct from
-		// the object: it looks exactly like the live case until the timeline
-		// is on the record.
-		log.Printf("dwell: %s dropped as quiet — last event %s before the window closed (waited %s)",
-			e.workload, now.Sub(e.lastSeen).Round(time.Second), now.Sub(e.firstSeen).Round(time.Second))
-		return managerclient.Signal{}, false
-	default:
-		// every member is gone or healthy: churn
+	note, ok := q.tally(e).survives(e, now)
+	if !ok {
 		return managerclient.Signal{}, false
 	}
 
@@ -329,6 +350,12 @@ func (a *adapter) health(ref objectRef) pending.Verdict {
 	if oi == nil {
 		return pending.Gone
 	}
+	return podVerdict(oi)
+}
+
+// podVerdict judges a cached pod: failed, waiting on a bad reason or not ready
+// is unhealthy, completed or ready is healthy.
+func podVerdict(oi *objectInfo) pending.Verdict {
 	switch oi.Phase {
 	case "Failed":
 		return pending.Unhealthy

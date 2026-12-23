@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // Bench runs the submit/claim/settle cycle for every declared queue against
@@ -21,7 +21,6 @@ import (
 func Bench(b *testing.B, open func() Backing) {
 	b.Helper()
 	for _, d := range command.DefaultInventory() {
-		d := d
 		name := string(d.Queue)
 		if d.Kind != command.KindDefault {
 			name += "/" + string(d.Kind)
@@ -49,16 +48,17 @@ func benchDeclaration(b *testing.B, open func() Backing, d command.Declaration) 
 	// and a repeated one would hand AllocsPerRun's second call back the
 	// first's already-Succeeded task — nothing left to Claim, so it would
 	// block for the rest of ctx's timeout instead of measuring anything.
+	request := command.SubmitRequest{Queue: queue, Kind: d.Kind, Payload: []byte("payload")}
 	var tag int
 	allocs := testing.AllocsPerRun(1, func() {
 		tag++
-		benchCycle(b, ctx, bus, queue, d.Kind, fmt.Sprintf("warmup-%d", tag))
+		benchCycle(ctx, b, bus, request, fmt.Sprintf("warmup-%d", tag))
 	})
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		benchCycle(b, ctx, bus, queue, d.Kind, fmt.Sprintf("bench-%d", i))
+		benchCycle(ctx, b, bus, request, fmt.Sprintf("bench-%d", i))
 	}
 
 	b.ReportMetric(float64(len(taskJSON)), "bytes/task(json-proxy)")
@@ -76,24 +76,20 @@ const benchCycleTimeout = 30 * time.Second
 
 // benchCycle submits, claims and settles one task under a fresh CommandID
 // and Key, so neither dedup nor per-key serialization shapes the timing.
-func benchCycle(b *testing.B, ctx context.Context, bus command.Transport, queue command.Queue, kind command.Kind, tag string) {
+func benchCycle(ctx context.Context, b *testing.B, bus command.Transport, base command.SubmitRequest, tag string) {
 	b.Helper()
-	task, err := bus.Submit(ctx, command.SubmitRequest{
-		Queue: queue, Kind: kind,
-		CommandID: command.CommandID("cmd-" + tag), Key: command.Key("key-" + tag),
-		Payload: []byte("payload"),
-	})
-	if err != nil {
+	base.CommandID = command.CommandID("cmd-" + tag)
+	base.Key = command.Key("key-" + tag)
+	if _, err := bus.Submit(ctx, base); err != nil {
 		b.Fatalf("Submit: %v", err)
 	}
-	claimed, err := bus.Claim(ctx, queue, "bench-consumer")
+	claimed, err := bus.Claim(ctx, base.Queue, "bench-consumer")
 	if err != nil {
 		b.Fatalf("Claim: %v", err)
 	}
 	if err := bus.Settle(ctx, claimed.UID, claimed.Lease.Token); err != nil {
 		b.Fatalf("Settle: %v", err)
 	}
-	_ = task
 }
 
 // sampleBenchQueue mirrors sampleQueue without a *testing.T to fail

@@ -12,7 +12,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -70,7 +70,7 @@ func (s *Server) putChannelState(c StatePutCommand) (okReply, error) {
 	if err := putAdapterState(context.Background(), s.AdapterState, key, c.Value); err != nil {
 		return okReply{}, err
 	}
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 // StateGetQuery reads a channel's adapter cursor value

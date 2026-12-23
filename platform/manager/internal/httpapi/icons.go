@@ -10,8 +10,6 @@
 // otherwise clean before any pattern — {ref...} included — ever sees it.
 package httpapi
 
-import ()
-
 // handleStateIconGet serves a stored icon's bytes under its own
 // Content-Type. A reference this manager has never fetched, or fetched and
 // failed with no earlier good copy, answers 404 — the same "nothing to

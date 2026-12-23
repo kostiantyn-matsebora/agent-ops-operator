@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 )
 
 // stubLister lets a test create a conversation BETWEEN the disk scan and the

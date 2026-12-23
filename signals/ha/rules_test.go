@@ -1,10 +1,11 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 func sigWith(labels map[string]string, text string) managerclient.Signal {

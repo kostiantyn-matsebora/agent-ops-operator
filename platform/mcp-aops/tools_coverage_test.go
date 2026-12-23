@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 )
 
 // toolText runs one tools/call and returns the content text and isError.

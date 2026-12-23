@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 )
@@ -23,7 +23,7 @@ func startPool(t *testing.T, cfg consumer.Config) context.Context {
 	return ctx
 }
 
-func submit(t *testing.T, ctx context.Context, bus command.Transport, id string) command.Task {
+func submit(ctx context.Context, t *testing.T, bus command.Transport, id string) command.Task {
 	t.Helper()
 	task, err := bus.Submit(ctx, command.SubmitRequest{Queue: "conv", CommandID: command.CommandID(id), Key: command.Key(id)})
 	if err != nil {
@@ -44,7 +44,7 @@ func TestAMessageIsNotProcessedBeyondTheHandlerTimeout(t *testing.T) {
 		return ctx.Err()
 	}
 	ctx := startPool(t, consumer.Config{Transport: bus, Queue: "conv", Handler: handler, Concurrency: 1, HandlerTimeout: 100 * time.Millisecond})
-	task := submit(t, ctx, bus, "slow")
+	task := submit(ctx, t, bus, "slow")
 	waitFor(t, 3*time.Second, func() bool {
 		got, err := bus.GetTask(ctx, task.UID)
 		return err == nil && got.Code == command.CodeUnavailable && got.Attempt >= 1
@@ -60,7 +60,7 @@ func TestAHandlerThatIgnoresItsContextDoesNotHoldItsMessage(t *testing.T) {
 	t.Cleanup(func() { close(release) })
 	handler := func(context.Context, command.Task) error { <-release; return nil }
 	ctx := startPool(t, consumer.Config{Transport: bus, Queue: "conv", Handler: handler, Concurrency: 1, HandlerTimeout: 100 * time.Millisecond})
-	task := submit(t, ctx, bus, "stuck")
+	task := submit(ctx, t, bus, "stuck")
 	waitFor(t, 3*time.Second, func() bool {
 		got, err := bus.GetTask(ctx, task.UID)
 		return err == nil && got.Code == command.CodeUnavailable
@@ -88,7 +88,7 @@ func TestTheLeaseIsRenewedWhileAHandlerRuns(t *testing.T) {
 	bus := &renewingBus{Transport: memory.Open(memory.WithLeaseDuration(600 * time.Millisecond))}
 	handler := func(context.Context, command.Task) error { time.Sleep(900 * time.Millisecond); return nil }
 	ctx := startPool(t, consumer.Config{Transport: bus, Queue: "conv", Handler: handler, Concurrency: 1, HandlerTimeout: 5 * time.Second})
-	submit(t, ctx, bus, "long")
+	submit(ctx, t, bus, "long")
 	waitFor(t, 5*time.Second, func() bool { return bus.renewed.Load() >= 2 })
 }
 
@@ -100,7 +100,7 @@ func TestAHandlerIsCancelledWhenItsLeaseIsLost(t *testing.T) {
 	cancelled := make(chan struct{})
 	handler := func(ctx context.Context, _ command.Task) error { <-ctx.Done(); close(cancelled); return ctx.Err() }
 	ctx := startPool(t, consumer.Config{Transport: bus, Queue: "conv", Handler: handler, Concurrency: 1, HandlerTimeout: 10 * time.Second})
-	submit(t, ctx, bus, "lost")
+	submit(ctx, t, bus, "lost")
 	select {
 	case <-cancelled:
 	case <-time.After(3 * time.Second):

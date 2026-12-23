@@ -9,6 +9,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sync"
@@ -50,7 +51,7 @@ func NewProcessor(mw ...cqrs.Middleware) *Processor {
 // input type — the routing key. A type registers once.
 func Register[Q, D any](p *Processor, h func(Q) (D, error)) error {
 	if h == nil {
-		return fmt.Errorf("query: a registration needs a handler")
+		return errors.New("query: a registration needs a handler")
 	}
 	t := reflect.TypeOf((*Q)(nil)).Elem()
 	wrapped := func(_ context.Context, req any) (any, error) {
@@ -79,6 +80,8 @@ func Execute[Q, D any](p *Processor, q Q) (cqrs.QueryResponse[D], error) {
 
 // ExecuteWithContext is the transport-facing Execute: the transport propagates
 // its context. The domain caller uses Execute and never sees a context.
+//
+//nolint:revive // context-as-argument: published signature, the manager calls it with the processor first
 func ExecuteWithContext[Q, D any](p *Processor, ctx context.Context, q Q) (cqrs.QueryResponse[D], error) {
 	t := reflect.TypeOf(q)
 	p.mu.RLock()
@@ -107,7 +110,8 @@ func ExecuteWithContext[Q, D any](p *Processor, ctx context.Context, q Q) (cqrs.
 }
 
 func toError(err error) *cqrs.Error {
-	if qe, ok := err.(*cqrs.Error); ok {
+	var qe *cqrs.Error
+	if errors.As(err, &qe) {
 		return qe
 	}
 	return cqrs.Wrap(cqrs.CodeInternal, err.Error(), err)

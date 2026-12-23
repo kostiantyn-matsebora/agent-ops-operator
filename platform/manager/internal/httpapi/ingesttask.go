@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
@@ -96,20 +96,10 @@ func (s *Server) ingestSignal(ctx context.Context, p ingestSignalCommand) error 
 		return consumer.WithCode(command.CodeInvalidCommand,
 			errors.New("ingest-signal command carries no commandId: a hand-built payload, never a real producer"))
 	}
-	// The task's own UID names a signalId-less Signal idempotently, exactly as
-	// the consumer's task.UID did before Dispatch; the payload's CommandID is
-	// the fallback for a hand-built command run outside a claimed task.
-	taskID := p.CommandID
-	if inv, ok := cqrs.InvocationFrom(ctx); ok && inv.UID != "" {
-		taskID = inv.UID
-	}
-	var source agentopsv1alpha1.SignalSource
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: p.Source}, &source); err != nil {
-		if apierrors.IsNotFound(err) {
-			return consumer.WithCode(command.CodeNotFound,
-				fmt.Errorf("ingest-signal task %s: signal source %q: %w", taskID, p.Source, err))
-		}
-		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
+	taskID := ingestTaskID(ctx, &p)
+	source, err := s.ingestSource(ctx, &p, taskID)
+	if err != nil {
+		return err
 	}
 	// An ADDRESSED chat signal (conversationId set) is a reply (design D-i,
 	// channel-output-only): it bypasses the claim/admit/route machinery
@@ -127,7 +117,7 @@ func (s *Server) ingestSignal(ctx context.Context, p ingestSignalCommand) error 
 			fmt.Errorf("ingest-signal task %s: %w", taskID, err))
 	}
 	if cid != "" {
-		return s.handleReplySignal(ctx, &source, &p.Signal, cid, taskID)
+		return s.handleReplySignal(ctx, source, &p.Signal, cid, taskID)
 	}
 	answered, rest, err := s.answerCommands(ctx, []NormalizedSignal{p.Signal})
 	if err != nil {
@@ -136,10 +126,36 @@ func (s *Server) ingestSignal(ctx context.Context, p ingestSignalCommand) error 
 	if answered > 0 {
 		return nil // answered in place (design D-5): nothing to store
 	}
-	if _, err := s.publish(ctx, &source, rest, taskID); err != nil {
+	if _, err := s.publish(ctx, source, rest, taskID); err != nil {
 		return err
 	}
 	return nil
+}
+
+// ingestTaskID is the id naming a signalId-less Signal idempotently. The
+// task's own UID is exactly what the consumer's task.UID was before Dispatch,
+// and the payload's CommandID is the fallback for a hand-built command run
+// outside a claimed task.
+func ingestTaskID(ctx context.Context, p *ingestSignalCommand) string {
+	if inv, ok := cqrs.InvocationFrom(ctx); ok && inv.UID != "" {
+		return inv.UID
+	}
+	return p.CommandID
+}
+
+// ingestSource reads the SignalSource an ingest task names. One gone by the
+// time the task runs is terminal: retrying would fail identically.
+func (s *Server) ingestSource(ctx context.Context, p *ingestSignalCommand, taskID string) (*agentopsv1alpha1.SignalSource, error) {
+	var source agentopsv1alpha1.SignalSource
+	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: p.Source}, &source); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, consumer.WithCode(command.CodeNotFound,
+				fmt.Errorf("ingest-signal task %s: signal source %q: %w", taskID, p.Source, err))
+		}
+		// Unparsed: Fail's own ParseErrorCode fallback -> internal, retried.
+		return nil, fmt.Errorf("ingest-signal task %s: get signal source %q: %w", taskID, p.Source, err)
+	}
+	return &source, nil
 }
 
 // answerCommands answers, in place, the chat COMMANDS whose whole result is a

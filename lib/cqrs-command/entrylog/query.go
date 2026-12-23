@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // NextWake is how long a blocked claim on queue may sleep: the earliest instant
@@ -102,8 +102,8 @@ func (l *Log) DeadTasks(queue command.Queue, now time.Time) []command.Task {
 		return found[i].t.DeadAt.Before(found[j].t.DeadAt)
 	})
 	out := make([]command.Task, len(found))
-	for i, d := range found {
-		out[i] = d.t
+	for i := range found {
+		out[i] = found[i].t
 	}
 	return out
 }
@@ -157,6 +157,8 @@ func (s *tally) add(t command.Task) {
 		if t.Parked(s.now) {
 			s.out.Parked++
 		}
+	case command.StateSucceeded, command.StateExpired:
+		// Settled states are not part of the queue's statistics.
 	}
 }
 

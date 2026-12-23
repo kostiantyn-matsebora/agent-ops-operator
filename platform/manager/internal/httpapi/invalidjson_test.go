@@ -1,11 +1,12 @@
 package httpapi
 
 import (
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 )
 
 // Malformed JSON bodies are refused with the same message across every

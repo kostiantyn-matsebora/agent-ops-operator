@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 const (
@@ -38,18 +38,16 @@ func mustNoErr(t *testing.T, err error, what string) {
 }
 
 // deadTask submits one task and drives it straight to Dead with a
-// non-retryable code (design D-6), regardless of how many attempts d's
-// policy allows — the shortest deterministic path to the state every
+// non-retryable code (design D-6), regardless of how many attempts the
+// queue's policy allows — the shortest deterministic path to the state every
 // park/release and dead-letter scenario needs.
-func deadTask(t *testing.T, ctx context.Context, bus command.Transport, queue command.Queue, d command.Declaration, cmdID command.CommandID, key command.Key) command.Task {
+func deadTask(ctx context.Context, t *testing.T, bus command.Transport, request command.SubmitRequest) command.Task {
 	t.Helper()
-	_, err := bus.Submit(ctx, req(queue, d.Kind, cmdID, key))
+	_, err := bus.Submit(ctx, request)
 	mustNoErr(t, err, "Submit")
-	claimed, err := bus.Claim(ctx, queue, "dead-maker")
+	claimed, err := bus.Claim(ctx, request.Queue, "dead-maker")
 	mustNoErr(t, err, "Claim")
-	if err := bus.Fail(ctx, claimed.UID, claimed.Lease.Token, command.CodeForbidden, "terminal by design"); err != nil {
-		t.Fatalf("Fail: %v", err)
-	}
+	mustNoErr(t, bus.Fail(ctx, claimed.UID, claimed.Lease.Token, command.CodeForbidden, "terminal by design"), "Fail")
 	got, err := bus.GetTask(ctx, claimed.UID)
 	mustNoErr(t, err, "GetTask")
 	if got.State != command.StateDead {
@@ -59,6 +57,7 @@ func deadTask(t *testing.T, ctx context.Context, bus command.Transport, queue co
 }
 
 func testDurableAccept(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -76,6 +75,7 @@ func testDurableAccept(t *testing.T, open func() Backing, d command.Declaration,
 }
 
 func testIdempotentSubmit(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -94,13 +94,14 @@ func testIdempotentSubmit(t *testing.T, open func() Backing, d command.Declarati
 // time, in its own Backing, rather than trying to walk one task through all
 // of them — a task cannot be both Succeeded and Dead.
 func testDedupAcrossEveryState(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	env := dedupEnv{open: open, d: d, queue: queue}
 
 	cases := []struct {
 		name string
-		run  func(t *testing.T, ctx context.Context, e dedupEnv)
+		run  func(ctx context.Context, t *testing.T, e dedupEnv)
 	}{
 		{"queued", dedupQueued},
 		{"running", dedupRunning},
@@ -116,7 +117,7 @@ func testDedupAcrossEveryState(t *testing.T, open func() Backing, d command.Decl
 			if c.name == "retrying" && d.Policy.DeliveryTTL > 0 {
 				t.Skip("a hand-over queue has no retrying state: a failure is final")
 			}
-			c.run(t, ctx, env)
+			c.run(ctx, t, env)
 		})
 	}
 }
@@ -128,7 +129,8 @@ type dedupEnv struct {
 	queue command.Queue
 }
 
-func dedupQueued(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupQueued(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	bus := e.open().Transport()
 	request := req(e.queue, e.d.Kind, "cmd-q", "key-q")
 	first, err := bus.Submit(ctx, request)
@@ -140,7 +142,8 @@ func dedupQueued(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupRunning(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupRunning(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	bus := e.open().Transport()
 	request := req(e.queue, e.d.Kind, "cmd-r", "key-r")
 	first, err := bus.Submit(ctx, request)
@@ -157,7 +160,8 @@ func dedupRunning(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupRetrying(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupRetrying(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	bus := e.open().Transport()
 	request := req(e.queue, e.d.Kind, "cmd-rt", "key-rt")
 	first, err := bus.Submit(ctx, request)
@@ -172,7 +176,8 @@ func dedupRetrying(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupSucceededWithinWindow(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupSucceededWithinWindow(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	if e.d.Policy.DedupWindow <= 0 {
 		t.Skip("queue declares no dedup window")
 	}
@@ -190,7 +195,8 @@ func dedupSucceededWithinWindow(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupSucceededPastWindow(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupSucceededPastWindow(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	if e.d.Policy.DedupWindow <= 0 {
 		t.Skip("queue declares no dedup window")
 	}
@@ -210,9 +216,10 @@ func dedupSucceededPastWindow(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupDead(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupDead(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	bus := e.open().Transport()
-	first := deadTask(t, ctx, bus, e.queue, e.d, "cmd-d", "key-d")
+	first := deadTask(ctx, t, bus, req(e.queue, e.d.Kind, "cmd-d", "key-d"))
 	second, err := bus.Submit(ctx, req(e.queue, e.d.Kind, "cmd-d", "key-d"))
 	mustNoErr(t, err, "Submit right after dead")
 	switch {
@@ -223,13 +230,14 @@ func dedupDead(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupDeadPastCoolOff(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupDeadPastCoolOff(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	if e.d.Policy.ParkCoolOff <= 0 {
 		t.Skip("queue never parks (D-5)")
 	}
 	b := e.open()
 	bus := b.Transport()
-	first := deadTask(t, ctx, bus, e.queue, e.d, "cmd-dp", "key-dp")
+	first := deadTask(ctx, t, bus, req(e.queue, e.d.Kind, "cmd-dp", "key-dp"))
 	b.Advance(e.d.Policy.ParkCoolOff + time.Second)
 	second, err := bus.Submit(ctx, req(e.queue, e.d.Kind, "cmd-dp", "key-dp"))
 	mustNoErr(t, err, "Submit past the cool-off")
@@ -238,7 +246,8 @@ func dedupDeadPastCoolOff(t *testing.T, ctx context.Context, e dedupEnv) {
 	}
 }
 
-func dedupExpired(t *testing.T, ctx context.Context, e dedupEnv) {
+func dedupExpired(ctx context.Context, t *testing.T, e dedupEnv) {
+	t.Helper()
 	if e.d.Policy.TTL <= 0 {
 		t.Skip("queue declares no TTL")
 	}
@@ -261,12 +270,13 @@ func dedupExpired(t *testing.T, ctx context.Context, e dedupEnv) {
 }
 
 func testParkThenRelease(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
 	bus := b.Transport()
 
-	first := deadTask(t, ctx, bus, queue, d, cmdPark, keyPark)
+	first := deadTask(ctx, t, bus, req(queue, d.Kind, cmdPark, keyPark))
 
 	suppressed, err := bus.Submit(ctx, req(queue, d.Kind, cmdPark, keyPark))
 	mustNoErr(t, err, "Submit immediately after dead")
@@ -286,6 +296,7 @@ func testParkThenRelease(t *testing.T, open func() Backing, d command.Declaratio
 }
 
 func testFIFOWithRetryKeepingPlace(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -323,6 +334,7 @@ func testFIFOWithRetryKeepingPlace(t *testing.T, open func() Backing, d command.
 }
 
 func testSerializationPerKeyUnderParallelConsumers(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -349,7 +361,7 @@ func testSerializationPerKeyUnderParallelConsumers(t *testing.T, open func() Bac
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
-			if task, err := bus.Claim(raceCtx, queue, fmt.Sprintf("racer-%d", n)); err == nil {
+			if task, claimErr := bus.Claim(raceCtx, queue, fmt.Sprintf("racer-%d", n)); claimErr == nil {
 				results <- task
 			}
 		}(i)
@@ -371,6 +383,7 @@ func testSerializationPerKeyUnderParallelConsumers(t *testing.T, open func() Bac
 }
 
 func testLeaseCompletionThroughASecondHandle(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -398,6 +411,7 @@ func testLeaseCompletionThroughASecondHandle(t *testing.T, open func() Backing, 
 // the reconnect lands on another replica); a settled one is not; a lapsed
 // lease is not.
 func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	b := open()
 	if d.Policy.TTL > 0 && d.Policy.TTL <= b.LeaseDuration() {
 		t.Skip("queue's TTL does not outlive a lapsed lease")
@@ -408,32 +422,19 @@ func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Dec
 
 	a, err := first.Submit(ctx, req(queue, d.Kind, "cmd-run-a", "key-run-a"))
 	mustNoErr(t, err, "Submit a")
-	if _, err := first.Submit(ctx, req(queue, d.Kind, "cmd-run-b", "key-run-b")); err != nil {
-		t.Fatalf("Submit b: %v", err)
-	}
+	_, err = first.Submit(ctx, req(queue, d.Kind, "cmd-run-b", "key-run-b"))
+	mustNoErr(t, err, "Submit b")
 	queues := []command.Queue{queue}
-	if got, err := second.Running(ctx, queues, ""); err != nil || len(got) != 0 {
-		t.Fatalf("Running before any claim = %v, %v; want none", got, err)
-	}
+	assertRunningNone(ctx, t, second, queues, "Running before any claim")
 	claimedA, err := first.Claim(ctx, queue, "c1")
 	mustNoErr(t, err, "Claim a")
 	claimedB, err := first.Claim(ctx, queue, "c1")
 	mustNoErr(t, err, "Claim b")
 
-	got, err := second.Running(ctx, queues, "")
-	mustNoErr(t, err, "Running")
-	if len(got) != 2 || got[0].UID != a.UID || got[1].UID != claimedB.UID {
-		t.Fatalf("Running = %+v, want both claimed tasks in log order", got)
-	}
-	if got[0].Lease == nil || got[0].Lease.Token != claimedA.Lease.Token {
-		t.Fatalf("Running must carry the live lease token so another replica can settle it")
-	}
-	if other, _ := second.Running(ctx, []command.Queue{queue + "-other"}, ""); len(other) != 0 {
-		t.Fatalf("Running listed another queue's tasks: %v", other)
-	}
+	assertRunningBothClaimed(ctx, t, second, queue, [3]command.Task{a, claimedA, claimedB})
 
 	mustNoErr(t, second.Settle(ctx, claimedA.UID, claimedA.Lease.Token), "Settle a")
-	got, err = first.Running(ctx, queues, "")
+	got, err := first.Running(ctx, queues, "")
 	mustNoErr(t, err, "Running after settle")
 	if len(got) != 1 || got[0].UID != claimedB.UID {
 		t.Fatalf("Running after settling a = %+v, want only b", got)
@@ -447,7 +448,36 @@ func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Dec
 	}
 }
 
+// assertRunningNone fails unless Running over queues answers cleanly with nothing.
+func assertRunningNone(ctx context.Context, t *testing.T, tr command.Transport, queues []command.Queue, what string) {
+	t.Helper()
+	got, err := tr.Running(ctx, queues, "")
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%s = %v, %v; want none", what, got, err)
+	}
+}
+
+// assertRunningBothClaimed pins (tasks: the submitted a, its claim, and the claim of b) that a handle which did not claim lists both
+// held tasks in log order, carries the live lease token, and lists nothing
+// of another queue.
+func assertRunningBothClaimed(ctx context.Context, t *testing.T, tr command.Transport, queue command.Queue, tasks [3]command.Task) {
+	t.Helper()
+	a, claimedA, claimedB := tasks[0], tasks[1], tasks[2]
+	got, err := tr.Running(ctx, []command.Queue{queue}, "")
+	mustNoErr(t, err, "Running")
+	if len(got) != 2 || got[0].UID != a.UID || got[1].UID != claimedB.UID {
+		t.Fatalf("Running = %+v, want both claimed tasks in log order", got)
+	}
+	if got[0].Lease == nil || got[0].Lease.Token != claimedA.Lease.Token {
+		t.Fatalf("Running must carry the live lease token so another replica can settle it")
+	}
+	if other, _ := tr.Running(ctx, []command.Queue{queue + "-other"}, ""); len(other) != 0 {
+		t.Fatalf("Running listed another queue's tasks: %v", other)
+	}
+}
+
 func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	b := open()
 	lease := b.LeaseDuration()
 	if d.Policy.TTL > 0 && d.Policy.TTL <= lease {
@@ -493,6 +523,7 @@ func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Decla
 // rather than coming back for redelivery. A restart must not deliver a
 // notice this stale — the exact reason D-5 gives ephemeral sends a TTL.
 func testLeaseLapseExpiresUnderAShortTTL(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	b := open()
 	lease := b.LeaseDuration()
 	if d.Policy.TTL <= 0 || d.Policy.TTL > lease {
@@ -529,6 +560,7 @@ func testLeaseLapseExpiresUnderAShortTTL(t *testing.T, open func() Backing, d co
 }
 
 func testBoundedRetryIntoDead(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -538,8 +570,8 @@ func testBoundedRetryIntoDead(t *testing.T, open func() Backing, d command.Decla
 	mustNoErr(t, err, "Submit")
 
 	for attempt := 1; attempt <= d.Policy.Attempts; attempt++ {
-		claimed, err := bus.Claim(ctx, queue, "c1")
-		mustNoErr(t, err, fmt.Sprintf("Claim attempt %d", attempt))
+		claimed, claimErr := bus.Claim(ctx, queue, "c1")
+		mustNoErr(t, claimErr, fmt.Sprintf("Claim attempt %d", attempt))
 		if claimed.UID != task.UID {
 			t.Fatalf(fmtClaimedWanted, claimed.UID, task.UID)
 		}
@@ -567,6 +599,7 @@ func testBoundedRetryIntoDead(t *testing.T, open func() Backing, d command.Decla
 }
 
 func testTTLExpiryCountsAsSettled(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	if d.Policy.TTL <= 0 {
 		t.Skip("queue declares no TTL")
 	}
@@ -604,6 +637,7 @@ func testTTLExpiryCountsAsSettled(t *testing.T, open func() Backing, d command.D
 }
 
 func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -611,7 +645,7 @@ func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declarat
 	// deadTask's own Claim takes the oldest eligible task in the queue, so
 	// it must run before anything else is queued, or it claims that other
 	// task instead of its own.
-	dead := deadTask(t, ctx, bus, queue, d, "cmd-dl-dead", "key-dl-dead")
+	dead := deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-dl-dead", "key-dl-dead"))
 	alive, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-dl-alive", "key-dl-alive"))
 	mustNoErr(t, err, "Submit alive")
 
@@ -632,8 +666,8 @@ func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declarat
 }
 
 func containsUID(tasks []command.Task, uid string) bool {
-	for _, task := range tasks {
-		if task.UID == uid {
+	for i := range tasks {
+		if tasks[i].UID == uid {
 			return true
 		}
 	}
@@ -641,11 +675,12 @@ func containsUID(tasks []command.Task, uid string) bool {
 }
 
 func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
 
-	deadTask(t, ctx, bus, queue, d, "cmd-stat-dead", "key-stat-dead")
+	deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-stat-dead", "key-stat-dead"))
 
 	running, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-stat-running", "key-stat-running"))
 	mustNoErr(t, err, "Submit running")
@@ -663,6 +698,12 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	if stats.Queue != queue || stats.Kind != d.Kind {
 		t.Fatalf("Stats identifies %q/%q, want %q/%q", stats.Queue, stats.Kind, queue, d.Kind)
 	}
+	assertStatCounts(t, stats, pending)
+	assertStatIdentities(t, stats, pending, running)
+}
+
+func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Task) {
+	t.Helper()
 	if stats.Running != 1 {
 		t.Fatalf("Running = %d, want 1", stats.Running)
 	}
@@ -672,12 +713,16 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	if stats.Dead != 1 {
 		t.Fatalf("Dead = %d, want 1", stats.Dead)
 	}
+}
+
+// assertStatIdentities pins the ages and the identities OpQueue.Stats()
+// needs beside the counts (async-command-bus task 6): an op id (CommandID)
+// and an ordering key alone cannot be recovered from a count.
+func assertStatIdentities(t *testing.T, stats command.QueueStats, pending, running command.Task) {
+	t.Helper()
 	if stats.OldestPendingAge <= 0 {
 		t.Fatalf("OldestPendingAge = %v, want > 0", stats.OldestPendingAge)
 	}
-	// async-command-bus task 6: the identities OpQueue.Stats() needs beside
-	// the counts — an op id (CommandID) and an ordering key alone cannot be
-	// recovered from a count.
 	if stats.OldestPendingID != pending.CommandID || stats.OldestPendingKey != pending.Key {
 		t.Fatalf("OldestPendingID/Key = %q/%q, want %q/%q",
 			stats.OldestPendingID, stats.OldestPendingKey, pending.CommandID, pending.Key)
@@ -697,6 +742,7 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 // coverage as any other declared behaviour. Skipped on a queue whose
 // policy declares no cap (every one except "conv" today).
 func testPerInvocationInFlightCap(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	if _, ok := open().(CapBacking); !ok {
 		t.Skip("this backend does not enforce a per-invocation in-flight cap")
 	}
@@ -738,6 +784,7 @@ func testPerInvocationInFlightCap(t *testing.T, open func() Backing, d command.D
 }
 
 func testGapFreeResumableFeed(t *testing.T, open func() Backing) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -759,28 +806,8 @@ func testGapFreeResumableFeed(t *testing.T, open func() Backing) {
 	mustNoErr(t, err, "Claim")
 	mustNoErr(t, bus.Settle(ctx, claimed.UID, claimed.Lease.Token), "Settle")
 
-	var got []command.TaskEvent
-	for len(got) < 2 {
-		select {
-		case ev := <-events:
-			got = append(got, ev)
-		case <-time.After(scenarioTimeout):
-			t.Fatalf("feed delivered %d events, want at least 2 (claim, settle)", len(got))
-		}
-	}
-	var last command.Sequence
-	for _, ev := range got {
-		if last != 0 && ev.Sequence != last+1 {
-			t.Fatalf("feed sequence jumped from %d to %d", last, ev.Sequence)
-		}
-		last = ev.Sequence
-	}
-	if got[0].UID != claimed.UID || got[0].State != command.StateRunning {
-		t.Fatalf("first event = %+v, want the claim (Running) on %s", got[0], claimed.UID)
-	}
-	if got[1].State != command.StateSucceeded {
-		t.Fatalf("second event state = %v, want Succeeded", got[1].State)
-	}
+	got := collectEvents(t, events, 2)
+	assertGapFreeClaimSettle(t, got, claimed)
 
 	resumed, err := bus.Feed(ctx, got[0].Sequence)
 	mustNoErr(t, err, "Feed resumed")
@@ -792,5 +819,38 @@ func testGapFreeResumableFeed(t *testing.T, open func() Backing) {
 		}
 	case <-time.After(scenarioTimeout):
 		t.Fatalf("resumed feed delivered nothing")
+	}
+}
+
+// collectEvents reads want events from a feed, failing at scenarioTimeout.
+func collectEvents(t *testing.T, events <-chan command.TaskEvent, want int) []command.TaskEvent {
+	t.Helper()
+	var got []command.TaskEvent
+	for len(got) < want {
+		select {
+		case ev := <-events:
+			got = append(got, ev)
+		case <-time.After(scenarioTimeout):
+			t.Fatalf("feed delivered %d events, want at least %d (claim, settle)", len(got), want)
+		}
+	}
+	return got
+}
+
+// assertGapFreeClaimSettle pins consecutive sequences and the claim-then-settle states.
+func assertGapFreeClaimSettle(t *testing.T, got []command.TaskEvent, claimed command.Task) {
+	t.Helper()
+	var last command.Sequence
+	for i := range got {
+		if last != 0 && got[i].Sequence != last+1 {
+			t.Fatalf("feed sequence jumped from %d to %d", last, got[i].Sequence)
+		}
+		last = got[i].Sequence
+	}
+	if got[0].UID != claimed.UID || got[0].State != command.StateRunning {
+		t.Fatalf("first event = %+v, want the claim (Running) on %s", got[0], claimed.UID)
+	}
+	if got[1].State != command.StateSucceeded {
+		t.Fatalf("second event state = %v, want Succeeded", got[1].State)
 	}
 }

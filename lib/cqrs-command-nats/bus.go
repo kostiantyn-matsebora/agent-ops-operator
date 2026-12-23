@@ -24,7 +24,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // Option tunes a Transport.
@@ -142,7 +142,7 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Trans
 	}
 	subj := newSubjects(scope)
 	stream := bucketName(scope, "cb")
-	if err := ensurePubSubStream(ctx, conn.js, stream, subj, replicas, time.Minute); err != nil {
+	if err := ensurePubSubStream(ctx, conn.js, pubsubStream{name: stream, subj: subj, replicas: replicas, dedup: time.Minute}); err != nil {
 		return nil, err
 	}
 	tasksBucket := bucketName(scope, "cbtasks")
@@ -164,7 +164,7 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Trans
 	b.Retired = retireLegacyStreams(ctx, conn.js, scope)
 	b.pub = newPublisher(b.pubsubConfig())
 	b.mirror = newTaskMirror()
-	go b.mirror.run(bctx, tasks)
+	go b.mirror.run(bctx, tasks) //nolint:contextcheck // the transport's own lifetime context, cancelled by Close, must outlive Open's ctx
 	if err := b.mirror.waitReady(ctx); err != nil {
 		cancel()
 		return nil, fmt.Errorf("cqrs-command-nats: open: %w", err)
@@ -174,13 +174,13 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Trans
 
 // legacyStreams are the streams the log-based bus created. No code reads them
 // now, and what they hold was never handed to the backend that replaced it.
-var legacyStreams = []string{"cmdbus_log", "cmdbus_dead"}
+func legacyStreams() []string { return []string{"cmdbus_log", "cmdbus_dead"} }
 
 // retireLegacyStreams deletes each legacy stream that exists and returns the
 // names it deleted. A failed delete is left for the next open.
 func retireLegacyStreams(ctx context.Context, js jetstream.JetStream, scope string) []string {
 	var gone []string
-	for _, base := range legacyStreams {
+	for _, base := range legacyStreams() {
 		name := bucketName(scope, base)
 		if err := js.DeleteStream(ctx, name); err == nil {
 			gone = append(gone, name)
@@ -205,7 +205,7 @@ func openBucket(ctx context.Context, js jetstream.JetStream, cfg jetstream.KeyVa
 	}
 	if sc := s.CachedInfo().Config; sc.AllowDirect {
 		sc.AllowDirect = false
-		if _, err := js.UpdateStream(ctx, sc); err != nil {
+		if _, err = js.UpdateStream(ctx, sc); err != nil {
 			return nil, fmt.Errorf("cqrs-command-nats: bucket %q: turn direct reads off: %w", cfg.Bucket, err)
 		}
 		if kv, err = js.KeyValue(ctx, cfg.Bucket); err != nil {

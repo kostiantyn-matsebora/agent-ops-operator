@@ -13,6 +13,8 @@ import (
 // wait. A non-positive timeout waits without an overall deadline; a
 // non-positive attemptTimeout leaves each attempt unbounded. interval is the
 // pause between attempts.
+//
+//nolint:revive // argument-limit: a published signature the applications and their tests already call
 func OpenWhenReady(ctx context.Context, conn *Conn, scope string, timeout, interval, attemptTimeout time.Duration, opts ...Option) (*Transport, error) {
 	deadline, cancel := waitContext(ctx, timeout)
 	defer cancel()
@@ -31,7 +33,7 @@ func OpenWhenReady(ctx context.Context, conn *Conn, scope string, timeout, inter
 		}
 		select {
 		case <-deadline.Done():
-			return nil, fmt.Errorf("%w (last attempt: %v)", deadline.Err(), err)
+			return nil, fmt.Errorf("%w (last attempt: %w)", deadline.Err(), err)
 		case <-time.After(interval):
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	mathrand "math/rand"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // MaxClaimCandidates bounds how many eligible tasks PlanClaim offers in one
@@ -29,31 +29,19 @@ type Submission struct {
 // PlanSubmit validates req and decides it against the entries applied so far.
 // The task's identity is minted here, before the append, and carries no order.
 func (l *Log) PlanSubmit(req command.SubmitRequest, now time.Time) (Submission, error) {
-	if req.CommandID == "" || req.Key == "" {
-		return Submission{}, fmt.Errorf("%w: CommandID and Key are both required", command.ErrInvalidRequest)
-	}
-	decl, ok := command.Resolve(l.inventory, req.Queue, req.Kind)
-	if !ok {
-		return Submission{}, fmt.Errorf("%w: queue=%q kind=%q", command.ErrUnknownQueue, req.Queue, req.Kind)
+	decl, err := l.resolveSubmit(req)
+	if err != nil {
+		return Submission{}, err
 	}
 	l.mu.RLock()
 	defer l.mu.RUnlock()
 	recs := l.byCmd[cmdRef{req.Queue, req.CommandID}]
-	if t, ok := l.settled[settledRef{req.Queue, req.Kind, req.CommandID}]; ok && t.Suppresses(now, decl.Policy.DedupWindow) {
-		// A consumed task has no entries left to fold; its mark holds its id for
-		// the dedup window, unless a newer task of the id has come since.
-		if len(recs) == 0 || !recs[len(recs)-1].msg.At.After(t.SubmittedAt) {
-			return Submission{Existing: &t}, nil
-		}
+	window := decl.Policy.DedupWindow
+	if t := l.settledSuppressor(recs, req, window, now); t != nil {
+		return Submission{Existing: t}, nil
 	}
-	for i := len(recs) - 1; i >= 0; i-- {
-		if recs[i].msg.Kind != req.Kind {
-			continue
-		}
-		if t := l.fold(recs[i], now); t.Suppresses(now, decl.Policy.DedupWindow) {
-			return Submission{Existing: &t}, nil
-		}
-		break // only the latest task of the id can suppress it
+	if t := l.latestSuppressor(recs, req.Kind, window, now); t != nil {
+		return Submission{Existing: t}, nil
 	}
 	msg := Entry{
 		Type: TypeMsg, UID: NewUID(), CommandID: req.CommandID, Queue: req.Queue, Kind: req.Kind, Key: req.Key,
@@ -64,6 +52,49 @@ func (l *Log) PlanSubmit(req command.SubmitRequest, now time.Time) (Submission, 
 		Append: Append{Entry: msg, ExpectLast: tail(l.lastMsg[keyRef{req.Queue, req.Key}])},
 		Task:   l.fold(rec, now),
 	}, nil
+}
+
+// resolveSubmit validates req and finds the declaration it runs under.
+func (l *Log) resolveSubmit(req command.SubmitRequest) (command.Declaration, error) {
+	if req.CommandID == "" || req.Key == "" {
+		return command.Declaration{}, fmt.Errorf("%w: CommandID and Key are both required", command.ErrInvalidRequest)
+	}
+	decl, ok := command.Resolve(l.inventory, req.Queue, req.Kind)
+	if !ok {
+		return command.Declaration{}, fmt.Errorf("%w: queue=%q kind=%q", command.ErrUnknownQueue, req.Queue, req.Kind)
+	}
+	return decl, nil
+}
+
+// settledSuppressor is the consumed task whose mark still holds req's id for
+// the dedup window, or nil. A consumed task has no entries left to fold, and
+// a newer task of the id that has come since displaces its mark. The caller
+// holds the read lock.
+func (l *Log) settledSuppressor(recs []*record, req command.SubmitRequest, window time.Duration, now time.Time) *command.Task {
+	t, ok := l.settled[settledRef{req.Queue, req.Kind, req.CommandID}]
+	if !ok || !t.Suppresses(now, window) {
+		return nil
+	}
+	if len(recs) != 0 && recs[len(recs)-1].msg.At.After(t.SubmittedAt) {
+		return nil
+	}
+	return &t
+}
+
+// latestSuppressor is the latest live task of the id and kind when it still
+// suppresses a resubmit, or nil: only the latest task of the id can. The
+// caller holds the read lock.
+func (l *Log) latestSuppressor(recs []*record, kind command.Kind, window time.Duration, now time.Time) *command.Task {
+	for i := len(recs) - 1; i >= 0; i-- {
+		if recs[i].msg.Kind != kind {
+			continue
+		}
+		if t := l.fold(recs[i], now); t.Suppresses(now, window) {
+			return &t
+		}
+		return nil
+	}
+	return nil
 }
 
 // Claim is one offered claim: the entry to append and the task as it reads
@@ -81,9 +112,10 @@ type Claim struct {
 func (l *Log) PlanClaim(queue command.Queue, holder string, now time.Time, lease time.Duration) []Claim {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	var out []Claim
-	for _, c := range l.eligible(queue, now, MaxClaimCandidates) {
-		out = append(out, l.planClaim(c.rec, c.t, holder, now, lease))
+	cands := l.eligible(queue, now, MaxClaimCandidates)
+	out := make([]Claim, 0, len(cands))
+	for i := range cands {
+		out = append(out, l.planClaim(cands[i].rec, cands[i].t, holder, now, lease))
 	}
 	return out
 }
@@ -126,9 +158,10 @@ func (l *Log) eligible(queue command.Queue, now time.Time, limit int) []candidat
 func (l *Log) Offered(queue command.Queue, limit int, now time.Time) []command.Task {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	var out []command.Task
-	for _, c := range l.eligible(queue, now, limit) {
-		out = append(out, c.t)
+	cands := l.eligible(queue, now, limit)
+	out := make([]command.Task, 0, len(cands))
+	for i := range cands {
+		out = append(out, cands[i].t)
 	}
 	return out
 }
@@ -154,8 +187,9 @@ func (l *Log) PlanAcknowledge(queue command.Queue, id command.CommandID, holder 
 	if t.State == command.StateRunning && t.Lease != nil {
 		return Claim{}, &t, nil
 	}
-	for _, c := range l.eligible(queue, now, int(^uint(0)>>1)) {
-		if c.rec == rec {
+	cands := l.eligible(queue, now, int(^uint(0)>>1))
+	for i := range cands {
+		if cands[i].rec == rec {
 			return l.planClaim(rec, t, holder, now, 0), nil, nil
 		}
 	}
@@ -301,8 +335,8 @@ func (l *Log) PlanLapsedDeaths(now time.Time) []Failure {
 func (l *Log) foldEntries(rec *record) command.Task {
 	m := rec.msg
 	t := command.Task{State: command.StateQueued, MaxAttempts: m.MaxAttempts, Queue: m.Queue, Kind: m.Kind}
-	for _, e := range rec.events {
-		foldEntry(&t, e)
+	for i := range rec.events {
+		foldEntry(&t, rec.events[i])
 	}
 	return t
 }
@@ -319,7 +353,7 @@ func Backoff(b command.Backoff, attempt int) time.Duration {
 	}
 	d = max(min(d, b.Max), b.Min)
 	if b.Jitter && d > 0 {
-		return time.Duration(mathrand.Int63n(int64(d))) + 1
+		return time.Duration(mathrand.Int63n(int64(d))) + 1 //nolint:gosec // retry jitter, not a security value
 	}
 	return d
 }

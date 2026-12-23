@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 // QueryHarness is a query processor wired for tests. A query test registers a

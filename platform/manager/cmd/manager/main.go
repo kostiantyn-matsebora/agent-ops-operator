@@ -20,10 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
@@ -206,7 +206,7 @@ func exitOnSetupError(step string, err error) {
 
 // adapterTokenEnv names the master secret every adapter's contract token is
 // derived from; the chart injects it, and it is read once in main.
-const adapterTokenEnv = "ADAPTER_TOKEN"
+const adapterTokenEnv = "ADAPTER_TOKEN" //nolint:gosec // env var name, not a credential
 
 func main() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
@@ -368,7 +368,7 @@ func main() {
 		Commands:              commands,
 	}
 	channelAdapterReconciler.RegisterCommands()
-	if err := channelAdapterReconciler.SetupWithManager(mgr); err != nil {
+	if err = channelAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
 	}
@@ -380,7 +380,7 @@ func main() {
 		Commands:     commands,
 	}
 	channelReconciler.RegisterCommands()
-	if err := channelReconciler.SetupWithManager(mgr); err != nil {
+	if err = channelReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
 		os.Exit(1)
 	}
@@ -402,7 +402,7 @@ func main() {
 		Commands:              commands,
 	}
 	signalAdapterReconciler.RegisterCommands()
-	if err := signalAdapterReconciler.SetupWithManager(mgr); err != nil {
+	if err = signalAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signaladapter controller")
 		os.Exit(1)
 	}
@@ -416,7 +416,7 @@ func main() {
 		Commands:     commands,
 	}
 	signalSourceReconciler.RegisterCommands()
-	if err := signalSourceReconciler.SetupWithManager(mgr); err != nil {
+	if err = signalSourceReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
 	}
@@ -613,7 +613,7 @@ func main() {
 			Commands:                  commands,
 		}
 		sweeper.RegisterCommands()
-		if err := mgr.Add(sweeper); err != nil {
+		if err = mgr.Add(sweeper); err != nil {
 			setupLog.Error(err, "orphan sweeper")
 			os.Exit(1)
 		}
@@ -657,7 +657,7 @@ func main() {
 		Commands:      commands,
 	}
 	signalReconciler.RegisterCommands()
-	if err := signalReconciler.SetupWithManager(mgr); err != nil {
+	if err = signalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signal controller")
 		os.Exit(1)
 	}

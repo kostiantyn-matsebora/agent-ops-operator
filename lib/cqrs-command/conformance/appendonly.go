@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/entrylog"
 )
 
@@ -36,8 +36,8 @@ func entriesEventually(t *testing.T, b Backing, n int) []entrylog.Entry {
 
 func entryTypes(es []entrylog.Entry) []entrylog.Type {
 	out := make([]entrylog.Type, len(es))
-	for i, e := range es {
-		out[i] = e.Type
+	for i := range es {
+		out[i] = es[i].Type
 	}
 	return out
 }
@@ -48,6 +48,7 @@ func entryTypes(es []entrylog.Entry) []entrylog.Type {
 // Completing the task, which consumes it, removes its entries from the log, like
 // a regular queue's: the only removal the bus makes, and never a rewrite.
 func testNothingIsRewritten(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -83,9 +84,9 @@ func testNothingIsRewritten(t *testing.T, open func() Backing, d command.Declara
 	if got := entryTypes(final); !reflect.DeepEqual(got, want) {
 		t.Fatalf("entry types = %v, want %v", got, want)
 	}
-	for _, e := range final {
-		if e.UID != task.UID {
-			t.Fatalf("an entry names %s, want every entry of the log to name %s", e.UID, task.UID)
+	for i := range final {
+		if final[i].UID != task.UID {
+			t.Fatalf("an entry names %s, want every entry of the log to name %s", final[i].UID, task.UID)
 		}
 	}
 	for i, snap := range snapshots {
@@ -107,57 +108,81 @@ func testNothingIsRewritten(t *testing.T, open func() Backing, d command.Declara
 // submit now makes no write after its append, so every one succeeds while
 // consumers claim and settle as fast as tasks appear.
 func testSubmitIsOneWriteUnderARacingConsumer(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
-	const submits, keys, consumers = 200, 20, 4
+	t.Helper()
+	const submits, keys = 200, 20
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
 	bus := b.Transport()
-
-	raceCtx, stop := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	var settled atomic.Int64
-	for c := 0; c < consumers; c++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
-			consumer := b.Transport()
-			for raceCtx.Err() == nil {
-				task, err := consumer.Claim(raceCtx, queue, fmt.Sprintf("racer-%d", n))
-				if err != nil {
-					return
-				}
-				if err := consumer.Settle(ctx, task.UID, task.Lease.Token); err == nil {
-					settled.Add(1)
-				}
-			}
-		}(c)
-	}
+	racers := startRacingConsumers(ctx, b, queue)
 
 	uids := map[string]bool{}
 	for i := 0; i < submits; i++ {
 		task, err := bus.Submit(ctx, req(queue, d.Kind,
 			command.CommandID(fmt.Sprintf("cmd-race-%d", i)), command.Key(fmt.Sprintf("key-race-%d", i%keys))))
 		if err != nil {
-			stop()
-			wg.Wait()
+			racers.stopAndWait()
 			t.Fatalf("Submit %d of %d failed while a consumer was claiming: %v", i, submits, err)
 		}
 		uids[task.UID] = true
 	}
 	deadline := time.Now().Add(scenarioTimeout)
-	for settled.Load() < submits && time.Now().Before(deadline) {
+	for racers.settled.Load() < submits && time.Now().Before(deadline) {
 		time.Sleep(5 * time.Millisecond)
 	}
-	stop()
-	wg.Wait()
+	racers.stopAndWait()
 
 	if len(uids) != submits {
 		t.Fatalf("%d submits made %d distinct tasks", submits, len(uids))
 	}
-	// Every task was consumed, so the log holds none of their entries; what a
-	// racing consumer could never do is append one twice or rewrite it.
+	assertEntriesAppendedOnce(t, b)
+}
+
+// racingConsumers is a set of consumers claiming and settling as fast as
+// tasks appear, until stopped.
+type racingConsumers struct {
+	stop    context.CancelFunc
+	wg      sync.WaitGroup
+	settled atomic.Int64
+}
+
+func startRacingConsumers(ctx context.Context, b Backing, queue command.Queue) *racingConsumers {
+	const consumers = 4
+	raceCtx, stop := context.WithCancel(ctx)
+	r := &racingConsumers{stop: stop}
+	for c := 0; c < consumers; c++ {
+		r.wg.Add(1)
+		go func(n int) {
+			defer r.wg.Done()
+			consumer := b.Transport()
+			for raceCtx.Err() == nil {
+				task, err := consumer.Claim(raceCtx, queue, fmt.Sprintf("racer-%d", n))
+				if err != nil {
+					return
+				}
+				if consumer.Settle(ctx, task.UID, task.Lease.Token) == nil {
+					r.settled.Add(1)
+				}
+			}
+		}(c)
+	}
+	return r
+}
+
+func (r *racingConsumers) stopAndWait() {
+	r.stop()
+	r.wg.Wait()
+}
+
+// assertEntriesAppendedOnce: every task was consumed, so the log holds none
+// of their entries. What a racing consumer could never do is append one
+// twice or rewrite it.
+func assertEntriesAppendedOnce(t *testing.T, b Backing) {
+	t.Helper()
 	seen := map[string]int{}
-	for _, e := range logOf(t, b).Entries() {
+	entries := logOf(t, b).Entries()
+	for i := range entries {
+		e := &entries[i]
 		seen[fmt.Sprintf("%s/%s/%d/%s", e.UID, e.Type, e.Attempt, e.Token)]++
 	}
 	for entry, n := range seen {
@@ -171,6 +196,7 @@ func testSubmitIsOneWriteUnderARacingConsumer(t *testing.T, open func() Backing,
 // handle opened after every step, with nothing but the log to go on, reads the
 // state the step left.
 func testStateFoldsFromEntries(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -191,17 +217,10 @@ func testStateFoldsFromEntries(t *testing.T, open func() Backing, d command.Decl
 
 	claimed, err := bus.Claim(ctx, queue, "folder")
 	mustNoErr(t, err, "Claim")
-	got := read(task.UID)
-	if got.State != command.StateRunning || got.Attempt != 1 || got.Lease == nil ||
-		got.Lease.Token != claimed.Lease.Token || got.Lease.Holder != "folder" {
-		t.Fatalf("after claim: %+v, want running attempt 1 under the claim's lease", got)
-	}
+	assertFoldedClaim(t, read(task.UID), claimed)
 
 	mustNoErr(t, bus.Fail(ctx, claimed.UID, claimed.Lease.Token, command.CodeConflict, "fold me"), "Fail")
-	got = read(task.UID)
-	if got.State != command.StateRetrying || got.Code != command.CodeConflict || got.Detail != "fold me" || got.Lease != nil {
-		t.Fatalf("after a retryable failure: %+v, want retrying with the failure recorded", got)
-	}
+	assertFoldedFailure(t, read(task.UID))
 
 	b.Advance(d.Policy.Backoff.Max + time.Second)
 	again, err := bus.Claim(ctx, queue, "folder")
@@ -217,11 +236,27 @@ func testStateFoldsFromEntries(t *testing.T, open func() Backing, d command.Decl
 	}
 }
 
+func assertFoldedClaim(t *testing.T, got, claimed command.Task) {
+	t.Helper()
+	if got.State != command.StateRunning || got.Attempt != 1 || got.Lease == nil ||
+		got.Lease.Token != claimed.Lease.Token || got.Lease.Holder != "folder" {
+		t.Fatalf("after claim: %+v, want running attempt 1 under the claim's lease", got)
+	}
+}
+
+func assertFoldedFailure(t *testing.T, got command.Task) {
+	t.Helper()
+	if got.State != command.StateRetrying || got.Code != command.CodeConflict || got.Detail != "fold me" || got.Lease != nil {
+		t.Fatalf("after a retryable failure: %+v, want retrying with the failure recorded", got)
+	}
+}
+
 // testLapsedLeaseRedeliversWithNoWrite pins that a lapse needs no entry: the
 // task reads as retryable once its lease has passed, the next claim appends
 // the one entry that matters, and a completion under the stale token is
 // refused and appends nothing.
 func testLapsedLeaseRedeliversWithNoWrite(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	b := open()
 	lease := b.LeaseDuration()
 	if d.Policy.TTL > 0 && d.Policy.TTL <= lease {
@@ -240,10 +275,9 @@ func testLapsedLeaseRedeliversWithNoWrite(t *testing.T, open func() Backing, d c
 	b.Advance(lease + time.Second)
 	got, err := bus.GetTask(ctx, task.UID)
 	mustNoErr(t, err, "GetTask after the lapse")
-	if got.State != command.StateRetrying || got.Code != command.CodeUnavailable || got.Lease != nil {
-		t.Fatalf("after the lapse: %+v, want retrying with code unavailable and no lease", got)
-	}
-	if err := bus.Settle(ctx, claimed.UID, claimed.Lease.Token); err != command.ErrLeaseLost {
+	assertLapsedReadsRetryable(t, got)
+	err = bus.Settle(ctx, claimed.UID, claimed.Lease.Token)
+	if !errors.Is(err, command.ErrLeaseLost) {
 		t.Fatalf("Settle under the lapsed lease = %v, want ErrLeaseLost", err)
 	}
 	if after := logOf(t, b).Entries(); !reflect.DeepEqual(after, before) {
@@ -255,7 +289,18 @@ func testLapsedLeaseRedeliversWithNoWrite(t *testing.T, open func() Backing, d c
 	if redelivered.UID != task.UID || redelivered.Attempt != 2 {
 		t.Fatalf("redelivered %s attempt %d, want %s attempt 2", redelivered.UID, redelivered.Attempt, task.UID)
 	}
-	final := entriesEventually(t, b, 3)
+	assertRedeliveryAppendedOneClaim(t, entriesEventually(t, b, 3), before)
+}
+
+func assertLapsedReadsRetryable(t *testing.T, got command.Task) {
+	t.Helper()
+	if got.State != command.StateRetrying || got.Code != command.CodeUnavailable || got.Lease != nil {
+		t.Fatalf("after the lapse: %+v, want retrying with code unavailable and no lease", got)
+	}
+}
+
+func assertRedeliveryAppendedOneClaim(t *testing.T, final, before []entrylog.Entry) {
+	t.Helper()
 	if len(final) != 3 || !reflect.DeepEqual(final[:2], before) || final[2].Type != entrylog.TypeClaimed || final[2].Attempt != 2 {
 		t.Fatalf("log after the redelivery = %v, want the original two entries plus one claim of attempt 2", entryTypes(final))
 	}
@@ -265,6 +310,7 @@ func testLapsedLeaseRedeliversWithNoWrite(t *testing.T, open func() Backing, d c
 // after a command id lists the later running tasks in log order, and an id the
 // log does not know (never seen, or consumed and so removed) lists everything.
 func testRunningResumesAfterACommandID(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -290,8 +336,8 @@ func testRunningResumesAfterACommandID(t *testing.T, open func() Backing, d comm
 	queues := []command.Queue{queue}
 	ofIDs := func(ts []command.Task) []command.CommandID {
 		out := make([]command.CommandID, len(ts))
-		for i, task := range ts {
-			out[i] = task.CommandID
+		for i := range ts {
+			out[i] = ts[i].CommandID
 		}
 		return out
 	}

@@ -3,7 +3,7 @@ package memory
 import (
 	"context"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 func (h *handle) Submit(_ context.Context, req command.SubmitRequest) (command.Task, error) {

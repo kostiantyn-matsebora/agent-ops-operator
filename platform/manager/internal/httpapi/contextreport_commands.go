@@ -76,7 +76,8 @@ func (s *Server) handleContextReport(w http.ResponseWriter, r *http.Request) {
 	}
 	_, err := command.SendWithContext[contextReport, struct{}](s.Commands, r.Context(), rep)
 	if err != nil {
-		if qe, ok := err.(*cqrs.Error); ok {
+		var qe *cqrs.Error
+		if errors.As(err, &qe) {
 			http.Error(w, qe.Detail, httptransport.StatusFor(qe.Code))
 			return
 		}

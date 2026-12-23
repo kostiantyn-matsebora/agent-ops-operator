@@ -18,7 +18,7 @@ package entrylog
 import (
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // Type names what an entry records.
@@ -41,14 +41,14 @@ const (
 // carries the descriptors a Feed event needs, so a consumer resuming
 // mid-log never has to find the message entry first.
 type Entry struct {
-	Type         Type                 `json:"type"`
-	UID          string               `json:"uid"`
+	Type         Type              `json:"type"`
+	UID          string            `json:"uid"`
 	CommandID    command.CommandID `json:"commandId"`
 	Queue        command.Queue     `json:"queue"`
 	Kind         command.Kind      `json:"kind"`
 	Key          command.Key       `json:"key"`
-	InvocationID string               `json:"invocationId,omitempty"`
-	At           time.Time            `json:"at"`
+	InvocationID string            `json:"invocationId,omitempty"`
+	At           time.Time         `json:"at"`
 
 	// TypeMsg.
 	Payload     []byte `json:"payload,omitempty"`
@@ -65,10 +65,10 @@ type Entry struct {
 
 	// TypeFailed.
 	Code        command.ErrorCode `json:"code,omitempty"`
-	Detail      string               `json:"detail,omitempty"`
-	Dead        bool                 `json:"dead,omitempty"`
-	NotBefore   time.Time            `json:"notBefore,omitzero"`
-	ParkedUntil time.Time            `json:"parkedUntil,omitzero"`
+	Detail      string            `json:"detail,omitempty"`
+	Dead        bool              `json:"dead,omitempty"`
+	NotBefore   time.Time         `json:"notBefore,omitzero"`
+	ParkedUntil time.Time         `json:"parkedUntil,omitzero"`
 }
 
 // State is the task state the entry leaves its task in, as a Feed event

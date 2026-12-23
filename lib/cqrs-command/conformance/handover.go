@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/entrylog"
 )
 
@@ -16,32 +16,39 @@ import (
 // changes nothing, ACKNOWLEDGES it, which hands it over for the delivery TTL,
 // and then reports it done or failed.
 
-var handoverScenarios = []struct {
+type handoverScenario struct {
 	name string
 	run  func(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue)
-}{
-	{"reading changes nothing and a read message is offered again", testHandoverReadChangesNothing},
-	{"an acknowledged message is never offered again", testHandoverAckIsFinal},
-	{"an acknowledgement is idempotent across handles and replicas", testHandoverAckIsIdempotent},
-	{"a message with no report at its delivery TTL is failed, never redelivered", testHandoverTTLFails},
-	{"done removes the message and its entries", testHandoverDoneRemoves},
-	{"a failure is final", testHandoverFailureIsFinal},
-	{"a message waits behind an unfinished message of its key", testHandoverKeyOrder},
-	{"acknowledging what is not offered is refused", testHandoverAckRefusals},
-	{"a racing acknowledgement hands over once", testHandoverRacingAck},
+}
+
+// handoverScenarios returns the table fresh each call, so no package-level state exists.
+func handoverScenarios() []handoverScenario {
+	return []handoverScenario{
+		{"reading changes nothing and a read message is offered again", testHandoverReadChangesNothing},
+		{"an acknowledged message is never offered again", testHandoverAckIsFinal},
+		{"an acknowledgement is idempotent across handles and replicas", testHandoverAckIsIdempotent},
+		{"a message with no report at its delivery TTL is failed, never redelivered", testHandoverTTLFails},
+		{"done removes the message and its entries", testHandoverDoneRemoves},
+		{"a failure is final", testHandoverFailureIsFinal},
+		{"a message waits behind an unfinished message of its key", testHandoverKeyOrder},
+		{"acknowledging what is not offered is refused", testHandoverAckRefusals},
+		{"a racing acknowledgement hands over once", testHandoverRacingAck},
+	}
 }
 
 func countEntries(t *testing.T, b Backing, typ entrylog.Type) int {
+	t.Helper()
 	n := 0
-	for _, e := range logOf(t, b).Entries() {
-		if e.Type == typ {
+	entries := logOf(t, b).Entries()
+	for i := range entries {
+		if entries[i].Type == typ {
 			n++
 		}
 	}
 	return n
 }
 
-func peekAll(t *testing.T, ctx context.Context, bus command.Transport, queue command.Queue) []command.Task {
+func peekAll(ctx context.Context, t *testing.T, bus command.Transport, queue command.Queue) []command.Task {
 	t.Helper()
 	got, err := bus.Peek(ctx, queue, 16)
 	mustNoErr(t, err, "Peek")
@@ -49,6 +56,7 @@ func peekAll(t *testing.T, ctx context.Context, bus command.Transport, queue com
 }
 
 func testHandoverReadChangesNothing(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -60,7 +68,7 @@ func testHandoverReadChangesNothing(t *testing.T, open func() Backing, d command
 	before := entriesEventually(t, b, 2)
 
 	for i := 0; i < 3; i++ {
-		got := peekAll(t, ctx, b.Transport(), queue)
+		got := peekAll(ctx, t, b.Transport(), queue)
 		if len(got) != 2 || got[0].UID != first.UID || got[0].Lease != nil || got[0].State != command.StateQueued {
 			t.Fatalf("read %d = %+v, want both messages, oldest first, unclaimed", i, got)
 		}
@@ -74,6 +82,7 @@ func testHandoverReadChangesNothing(t *testing.T, open func() Backing, d command
 }
 
 func testHandoverAckIsFinal(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -85,17 +94,18 @@ func testHandoverAckIsFinal(t *testing.T, open func() Backing, d command.Declara
 	if acked.State != command.StateRunning || acked.Lease == nil {
 		t.Fatalf("an acknowledged message is held: %+v", acked)
 	}
-	if got := peekAll(t, ctx, bus, queue); len(got) != 0 {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 0 {
 		t.Fatalf("an acknowledged message was offered again: %+v", got)
 	}
 	// Nothing the clock does before the delivery TTL hands it out again.
 	b.Advance(d.Policy.DeliveryTTL - time.Second)
-	if got := peekAll(t, ctx, bus, queue); len(got) != 0 {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 0 {
 		t.Fatalf("an acknowledged message was offered before its delivery TTL: %+v", got)
 	}
 }
 
 func testHandoverAckIsIdempotent(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -117,6 +127,7 @@ func testHandoverAckIsIdempotent(t *testing.T, open func() Backing, d command.De
 }
 
 func testHandoverTTLFails(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -132,11 +143,11 @@ func testHandoverTTLFails(t *testing.T, open func() Backing, d command.Declarati
 	if got.State != command.StateDead || got.Code != command.CodeUnavailable {
 		t.Fatalf("a message with no report at its delivery TTL must be failed, got %s code %s", got.State, got.Code)
 	}
-	if offered := peekAll(t, ctx, bus, queue); len(offered) != 0 {
+	if offered := peekAll(ctx, t, bus, queue); len(offered) != 0 {
 		t.Fatalf("a failed message was offered again: %+v", offered)
 	}
 	// A late report from the adapter that gave up on the wire is refused.
-	if err := bus.Settle(ctx, acked.UID, acked.Lease.Token); !errors.Is(err, command.ErrLeaseLost) {
+	if err = bus.Settle(ctx, acked.UID, acked.Lease.Token); !errors.Is(err, command.ErrLeaseLost) {
 		t.Fatalf("a report after the TTL = %v, want ErrLeaseLost", err)
 	}
 	dead, err := bus.DeadLetters(ctx, queue)
@@ -147,6 +158,7 @@ func testHandoverTTLFails(t *testing.T, open func() Backing, d command.Declarati
 }
 
 func testHandoverDoneRemoves(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -163,12 +175,13 @@ func testHandoverDoneRemoves(t *testing.T, open func() Backing, d command.Declar
 	if left := logOf(t, b).Entries(); len(left) != 0 {
 		t.Fatalf("the consumed message's entries remain: %v", entryTypes(left))
 	}
-	if got := peekAll(t, ctx, bus, queue); len(got) != 0 {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 0 {
 		t.Fatalf("a consumed message was offered: %+v", got)
 	}
 }
 
 func testHandoverFailureIsFinal(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -185,12 +198,13 @@ func testHandoverFailureIsFinal(t *testing.T, open func() Backing, d command.Dec
 		t.Fatalf("a failure is final, state = %s", got.State)
 	}
 	b.Advance(time.Hour)
-	if offered := peekAll(t, ctx, bus, queue); len(offered) != 0 {
+	if offered := peekAll(ctx, t, bus, queue); len(offered) != 0 {
 		t.Fatalf("a failed message was offered again: %+v", offered)
 	}
 }
 
 func testHandoverKeyOrder(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -199,24 +213,25 @@ func testHandoverKeyOrder(t *testing.T, open func() Backing, d command.Declarati
 	mustNoErr(t, err, "Submit")
 	_, err = bus.Submit(ctx, req(queue, d.Kind, "cmd-2", "same-key"))
 	mustNoErr(t, err, "Submit")
-	if got := peekAll(t, ctx, bus, queue); len(got) != 1 || got[0].CommandID != "cmd-1" {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 1 || got[0].CommandID != "cmd-1" {
 		t.Fatalf("only the first message of a key is offered, got %+v", got)
 	}
-	if _, err := bus.Acknowledge(ctx, queue, "cmd-2", "adapter"); !errors.Is(err, command.ErrNotOffered) {
+	if _, err = bus.Acknowledge(ctx, queue, "cmd-2", "adapter"); !errors.Is(err, command.ErrNotOffered) {
 		t.Fatalf("acknowledging a message behind its key = %v, want ErrNotOffered", err)
 	}
 	first, err := bus.Acknowledge(ctx, queue, "cmd-1", "adapter")
 	mustNoErr(t, err, "Acknowledge")
-	if got := peekAll(t, ctx, bus, queue); len(got) != 0 {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 0 {
 		t.Fatalf("the second message is not offered while the first is unreported: %+v", got)
 	}
 	mustNoErr(t, bus.Settle(ctx, first.UID, first.Lease.Token), "Settle")
-	if got := peekAll(t, ctx, bus, queue); len(got) != 1 || got[0].CommandID != "cmd-2" {
+	if got := peekAll(ctx, t, bus, queue); len(got) != 1 || got[0].CommandID != "cmd-2" {
 		t.Fatalf("the second message is offered once the first is done, got %+v", got)
 	}
 }
 
 func testHandoverAckRefusals(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()
@@ -234,6 +249,7 @@ func testHandoverAckRefusals(t *testing.T, open func() Backing, d command.Declar
 }
 
 func testHandoverRacingAck(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	b := open()
@@ -266,6 +282,7 @@ func testHandoverRacingAck(t *testing.T, open func() Backing, d command.Declarat
 }
 
 func testAcknowledgeNeedsHandover(t *testing.T, open func() Backing) {
+	t.Helper()
 	ctx, cancel := withTimeout()
 	defer cancel()
 	bus := open().Transport()

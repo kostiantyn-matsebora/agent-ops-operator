@@ -67,7 +67,7 @@ func newAckReply(receipt chat.Receipt) ackReply {
 // (at-least-once), so it always succeeds.
 func (s *Server) completeOp(c ChannelOpDoneCommand) (okReply, error) {
 	s.Ops.Complete(context.Background(), c.ID, c.Result)
-	return acknowledged, nil
+	return acknowledgement(), nil
 }
 
 // decodeAdapterName reads the adapter parameter, refusing the retired 'type'
@@ -91,7 +91,7 @@ func (s *Server) decodeChannelOpAck(r *http.Request) (ChannelOpAckCommand, error
 		return ChannelOpAckCommand{}, &cqrs.Error{Code: cqrs.CodeForbidden, Detail: errScopeOtherAdapter}
 	}
 	for k := range r.URL.Query() {
-		if !opsQueryParams[k] {
+		if !isOpsQueryParam(k) {
 			return ChannelOpAckCommand{}, errUnknownQuery(k)
 		}
 	}

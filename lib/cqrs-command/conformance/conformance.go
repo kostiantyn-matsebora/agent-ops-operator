@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/entrylog"
 )
 
@@ -69,7 +69,6 @@ func logOf(t *testing.T, b Backing) LogBacking {
 func RunInventory(t *testing.T, open func() Backing, inv []command.Declaration) {
 	t.Helper()
 	for _, d := range inv {
-		d := d
 		name := string(d.Queue)
 		if d.Kind != command.KindDefault {
 			name += "/" + string(d.Kind)
@@ -82,9 +81,9 @@ func RunInventory(t *testing.T, open func() Backing, inv []command.Declaration) 
 
 // runDeclaration drives every scenario that applies to one declared queue.
 func runDeclaration(t *testing.T, open func() Backing, d command.Declaration) {
+	t.Helper()
 	queue := sampleQueue(t, d)
-	for _, sc := range declarationScenarios {
-		sc := sc
+	for _, sc := range declarationScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
 			if sc.retryOnly && d.Policy.DeliveryTTL > 0 {
 				t.Skip("a hand-over queue (design D-17) has no retry, no backoff and no lease redelivery")
@@ -93,8 +92,7 @@ func runDeclaration(t *testing.T, open func() Backing, d command.Declaration) {
 		})
 	}
 	if d.Policy.DeliveryTTL > 0 {
-		for _, sc := range handoverScenarios {
-			sc := sc
+		for _, sc := range handoverScenarios() {
 			t.Run("handover/"+sc.name, func(t *testing.T) { sc.run(t, open, d, queue) })
 		}
 	}
@@ -128,25 +126,28 @@ type declarationScenario struct {
 	run       func(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue)
 }
 
-var declarationScenarios = []declarationScenario{
-	{name: "durable accept", run: testDurableAccept},
-	{name: "idempotent submit", run: testIdempotentSubmit},
-	{name: "dedup across every state", run: testDedupAcrossEveryState},
-	{name: "park then release", run: testParkThenRelease},
-	{name: "FIFO with a retry keeping its place", retryOnly: true, run: testFIFOWithRetryKeepingPlace},
-	{name: "serialization per key under parallel consumers", run: testSerializationPerKeyUnderParallelConsumers},
-	{name: "lease completion through a second handle", run: testLeaseCompletionThroughASecondHandle},
-	{name: "running lists held leases through a second handle", retryOnly: true, run: testRunningListsHeldLeases},
-	{name: "lease-lapse redelivery", retryOnly: true, run: testLeaseLapseRedelivery},
-	{name: "lease-lapse expires under a short TTL", retryOnly: true, run: testLeaseLapseExpiresUnderAShortTTL},
-	{name: "bounded retry into dead", run: testBoundedRetryIntoDead},
-	{name: "TTL expiry counts as settled", run: testTTLExpiryCountsAsSettled},
-	{name: "dead-letter listing", run: testDeadLetterListing},
-	{name: "per-queue statistics", run: testPerQueueStatistics},
-	{name: "per-invocation in-flight cap", run: testPerInvocationInFlightCap},
-	{name: "running resumes after a command id", retryOnly: true, run: testRunningResumesAfterACommandID},
-	{name: "nothing is rewritten", retryOnly: true, run: testNothingIsRewritten},
-	{name: "a submit is one write under a racing consumer", run: testSubmitIsOneWriteUnderARacingConsumer},
-	{name: "state folds from the entries", retryOnly: true, run: testStateFoldsFromEntries},
-	{name: "a lapsed lease redelivers with no write", retryOnly: true, run: testLapsedLeaseRedeliversWithNoWrite},
+// declarationScenarios returns the table fresh each call, so no package-level state exists.
+func declarationScenarios() []declarationScenario {
+	return []declarationScenario{
+		{name: "durable accept", run: testDurableAccept},
+		{name: "idempotent submit", run: testIdempotentSubmit},
+		{name: "dedup across every state", run: testDedupAcrossEveryState},
+		{name: "park then release", run: testParkThenRelease},
+		{name: "FIFO with a retry keeping its place", retryOnly: true, run: testFIFOWithRetryKeepingPlace},
+		{name: "serialization per key under parallel consumers", run: testSerializationPerKeyUnderParallelConsumers},
+		{name: "lease completion through a second handle", run: testLeaseCompletionThroughASecondHandle},
+		{name: "running lists held leases through a second handle", retryOnly: true, run: testRunningListsHeldLeases},
+		{name: "lease-lapse redelivery", retryOnly: true, run: testLeaseLapseRedelivery},
+		{name: "lease-lapse expires under a short TTL", retryOnly: true, run: testLeaseLapseExpiresUnderAShortTTL},
+		{name: "bounded retry into dead", run: testBoundedRetryIntoDead},
+		{name: "TTL expiry counts as settled", run: testTTLExpiryCountsAsSettled},
+		{name: "dead-letter listing", run: testDeadLetterListing},
+		{name: "per-queue statistics", run: testPerQueueStatistics},
+		{name: "per-invocation in-flight cap", run: testPerInvocationInFlightCap},
+		{name: "running resumes after a command id", retryOnly: true, run: testRunningResumesAfterACommandID},
+		{name: "nothing is rewritten", retryOnly: true, run: testNothingIsRewritten},
+		{name: "a submit is one write under a racing consumer", run: testSubmitIsOneWriteUnderARacingConsumer},
+		{name: "state folds from the entries", retryOnly: true, run: testStateFoldsFromEntries},
+		{name: "a lapsed lease redelivers with no write", retryOnly: true, run: testLapsedLeaseRedeliversWithNoWrite},
+	}
 }

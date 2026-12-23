@@ -23,7 +23,6 @@ import (
 type fakeManager struct {
 	mu   sync.Mutex
 	ops  []Op
-	next int
 	done []map[string]string
 	// inbound records every chat signal posted to /signal/inbound — both an
 	// origination and a reply travel this one path now (channel-output-only

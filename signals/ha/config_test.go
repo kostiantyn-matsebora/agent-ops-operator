@@ -2,9 +2,10 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // An adapter with nowhere to connect must SAY SO. The cluster-events adapter

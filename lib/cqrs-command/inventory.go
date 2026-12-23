@@ -60,8 +60,8 @@ type Declaration struct {
 // The named queues of the default inventory. Usage code refers to these
 // constants, never a raw queue string.
 const (
-	QueueConversation   Queue = "conv"
-	QueueSignal Queue = "in.signal"
+	QueueConversation Queue = "conv"
+	QueueSignal       Queue = "in.signal"
 )
 
 // OutFamily is the Queue DefaultInventory declares the "out.<channel>"
@@ -113,6 +113,11 @@ func OutQueue(channel string) Queue {
 // cleaner here than a nested override map that still needed an escape
 // hatch for TTL.
 func DefaultInventory() []Declaration {
+	return append(inboundDeclarations(), outboundDeclarations()...)
+}
+
+// inboundDeclarations is the two queues work enters through: "conv" and "in.signal".
+func inboundDeclarations() []Declaration {
 	return []Declaration{
 		{
 			// Key: the root conversation. In-flight cap paces a bulk batch
@@ -140,6 +145,12 @@ func DefaultInventory() []Declaration {
 				ParkCoolOff: 5 * time.Minute,
 			},
 		},
+	}
+}
+
+// outboundDeclarations is the "out" family, one Declaration per kind.
+func outboundDeclarations() []Declaration {
+	return []Declaration{
 		{
 			// Key: the conversation (the queue is the channel). Run replies, input
 			// cards and notices that are re-derived on every pass. A hand-over

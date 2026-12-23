@@ -21,7 +21,7 @@ package conversationtask
 import (
 	"strconv"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // Queue is the one command.Queue every command here travels on — named once

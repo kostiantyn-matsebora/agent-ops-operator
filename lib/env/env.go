@@ -9,7 +9,7 @@ import (
 )
 
 // fatalf is log.Fatalf; a test swaps it to observe the failure without exiting.
-var fatalf = log.Fatalf
+var fatalf = log.Fatalf //nolint:gochecknoglobals // test seam: a test swaps it to observe the failure without exiting
 
 // Must returns the value of the required variable key, and exits the process
 // through log.Fatalf when it is unset or empty.

@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 	"net/url"
 	"sync"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // The object cache: a trimmed, read-only list/watch view of pods, replicasets

@@ -1,9 +1,10 @@
 package main
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // inhibit.go carried NO test file at all before this one — Observe, Inhibited,

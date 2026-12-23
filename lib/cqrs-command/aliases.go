@@ -15,13 +15,13 @@ type (
 	// Key is the ordering key a producer derives for one task.
 	Key = cqrs.Key
 	// CommandID is the producer-derived dedup key.
-	CommandID = cqrs.CommandID
+	CommandID = cqrs.CommandID //nolint:revive // exported alias of cqrs.CommandID, already part of the public API
 	// ErrorCode is the closed refusal vocabulary.
 	ErrorCode = cqrs.ErrorCode
 )
 
 const (
-	KindDefault             = cqrs.KindDefault
+	KindDefault               = cqrs.KindDefault
 	KindOutStable             = cqrs.KindOutStable
 	KindOutEphemeral          = cqrs.KindOutEphemeral
 	KindOutTopic              = cqrs.KindOutTopic

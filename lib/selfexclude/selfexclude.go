@@ -22,7 +22,7 @@ const AppLabelKey = "app.kubernetes.io/name"
 // runtime pods, MCP ConfigMaps, channel and signal adapter workloads, and the
 // housekeeping and context-probe CronJobs' pods. Matching the name needs no
 // API read, so it holds before any cache is warm.
-var OwnedNamePrefixes = []string{
+var OwnedNamePrefixes = []string{ //nolint:gochecknoglobals // exported read-only lookup table, part of the public API
 	"agentops-conv-",
 	"agentops-mcp-conv-",
 	"agentops-adapter-",
@@ -32,7 +32,7 @@ var OwnedNamePrefixes = []string{
 }
 
 // OwnedAppLabels are the AppLabelKey values agent-ops stamps on its workloads.
-var OwnedAppLabels = map[string]bool{
+var OwnedAppLabels = map[string]bool{ //nolint:gochecknoglobals // exported read-only lookup table, part of the public API
 	"agentops-runtime":        true,
 	"agentops-manager":        true,
 	"agentops-adapter":        true,

@@ -3,12 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 )
 
 // couldBeConversation reports whether a directory name could ever have been a

@@ -99,14 +99,16 @@ func (h *ProbeHandler) Put(w http.ResponseWriter, r *http.Request) {
 func decodeProbeBody(r *http.Request) (probeBody, error) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
-		return probeBody{}, err
+		return probeBody{}, fmt.Errorf("read probe body: %w", err)
 	}
 	var in probeBody
 	if len(bytes.TrimSpace(body)) == 0 {
 		return in, nil
 	}
-	err = json.Unmarshal(body, &in)
-	return in, err
+	if err = json.Unmarshal(body, &in); err != nil {
+		return in, fmt.Errorf("decode probe body: %w", err)
+	}
+	return in, nil
 }
 
 // createOrUpdate re-reads and retries its own read-modify-write cycle on a

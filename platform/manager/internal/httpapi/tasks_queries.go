@@ -3,12 +3,12 @@ package httpapi
 import (
 	"context"
 	"errors"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"net/http"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 )
 
 type TasksListQuery struct{}
@@ -101,8 +101,8 @@ func (s *Server) listDeadLetters(q DeadLettersQuery) ([]taskWire, error) {
 		return nil, err
 	}
 	out := make([]taskWire, 0, len(tasks))
-	for _, t := range tasks {
-		out = append(out, newTaskWire(t))
+	for i := range tasks {
+		out = append(out, newTaskWire(tasks[i]))
 	}
 	return out, nil
 }

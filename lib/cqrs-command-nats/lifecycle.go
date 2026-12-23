@@ -10,7 +10,7 @@ import (
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/nats-io/nuid"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/entrylog"
 )
 
@@ -40,48 +40,67 @@ func (b *Transport) Submit(ctx context.Context, req command.SubmitRequest) (comm
 	}
 	rk := taskKey(req.Queue, req.Kind, req.CommandID)
 	for i := 0; i < maxWriteAttempts; i++ {
-		now := time.Now()
-		cur, rev, err := b.getDoc(ctx, rk)
-		if err != nil {
-			return command.Task{}, err
+		t, retry, err := b.submitOnce(ctx, req, decl, rk)
+		if retry {
+			continue // another submitter won; read what it wrote
 		}
-		if cur != nil {
-			if t := b.viewOf(cur.Task, now); t.Suppresses(now, decl.Policy.DedupWindow) {
-				return t, nil
-			}
-		}
-		if cur != nil {
-			if old := b.viewOf(cur.Task, now); old.State == command.StateDead || old.State == command.StateExpired {
-				arch := *cur
-				arch.Task = old
-				if _, err := b.putDoc(ctx, archiveKey(old.UID), arch, 0); err != nil && !errors.Is(err, errConflict) {
-					return command.Task{}, err
-				}
-			}
-		}
-		uid := newUID(rk)
-		m := message.NewMessage(uid, req.Payload)
-		m.SetContext(ctx)
-		m.Metadata.Set(KeyMetadata, string(req.Key))
-		m.Metadata.Set(metaUID, uid)
-		seq, err := b.pub.PublishSeq(string(req.Queue), m)
-		if err != nil {
-			return command.Task{}, err
-		}
-		doc := taskDoc{Seq: seq, Task: command.Task{
-			UID: uid, CommandID: req.CommandID, Queue: req.Queue, Kind: req.Kind, Key: req.Key,
-			Payload: req.Payload, InvocationID: req.InvocationID, State: command.StateQueued,
-			MaxAttempts: decl.Policy.Attempts, SubmittedAt: now, UpdatedAt: now,
-		}}
-		if _, err := b.putDoc(ctx, rk, doc, rev); err != nil {
-			if errors.Is(err, errConflict) {
-				continue // another submitter won; read what it wrote
-			}
-			return command.Task{}, err
-		}
-		return doc.Task, nil
+		return t, err
 	}
 	return command.Task{}, fmt.Errorf("cqrs-command-nats: submit %q: the record kept changing", req.CommandID)
+}
+
+// submitOnce is one read-publish-write attempt of Submit. retry is true when a
+// concurrent submitter's write won the record.
+func (b *Transport) submitOnce(ctx context.Context, req command.SubmitRequest, decl command.Declaration, rk string) (t command.Task, retry bool, err error) {
+	now := time.Now()
+	cur, rev, err := b.getDoc(ctx, rk)
+	if err != nil {
+		return command.Task{}, false, err
+	}
+	if cur != nil {
+		old := b.viewOf(cur.Task, now)
+		if old.Suppresses(now, decl.Policy.DedupWindow) {
+			return old, false, nil
+		}
+		if archiveErr := b.archiveSettled(ctx, cur, old); archiveErr != nil {
+			return command.Task{}, false, archiveErr
+		}
+	}
+	uid := newUID(rk)
+	m := message.NewMessage(uid, req.Payload)
+	m.SetContext(ctx)
+	m.Metadata.Set(KeyMetadata, string(req.Key))
+	m.Metadata.Set(metaUID, uid)
+	seq, err := b.pub.PublishSeq(string(req.Queue), m) //nolint:contextcheck // the context travels on the message itself
+	if err != nil {
+		return command.Task{}, false, err
+	}
+	doc := taskDoc{Seq: seq, Task: command.Task{
+		UID: uid, CommandID: req.CommandID, Queue: req.Queue, Kind: req.Kind, Key: req.Key,
+		Payload: req.Payload, InvocationID: req.InvocationID, State: command.StateQueued,
+		MaxAttempts: decl.Policy.Attempts, SubmittedAt: now, UpdatedAt: now,
+	}}
+	if _, err = b.putDoc(ctx, rk, doc, rev); err != nil {
+		if errors.Is(err, errConflict) {
+			return command.Task{}, true, nil
+		}
+		return command.Task{}, false, err
+	}
+	return doc.Task, false, nil
+}
+
+// archiveSettled keeps a dead or expired task that a new submit replaces, so
+// it still reads back by its uid. Any other state is left alone.
+func (b *Transport) archiveSettled(ctx context.Context, cur *taskDoc, old command.Task) error {
+	if old.State != command.StateDead && old.State != command.StateExpired {
+		return nil
+	}
+	arch := *cur
+	arch.Task = old
+	if _, err := b.putDoc(ctx, archiveKey(old.UID), arch, 0); err != nil && !errors.Is(err, errConflict) {
+		return err
+	}
+	return nil
 }
 
 // Claim blocks until a task of the queue may be handed out, then returns it
@@ -151,55 +170,18 @@ func (b *Transport) take(ctx context.Context, m *message.Message, holder string)
 		m.Ack()
 		return command.Task{}, false, nil
 	}
-	doc, rev, err := b.getDoc(ctx, rk)
-	if err != nil {
-		b.nack(m, 500*time.Millisecond)
+	rec, ok := b.awaitRecord(ctx, m, rk)
+	if !ok {
 		return command.Task{}, false, nil
 	}
-	// Submit publishes the message, THEN writes the task record (its own doc
-	// comment: the record needs the publish's own stream sequence) — a
-	// consumer already attached and idle can win that race and see the
-	// message before the record exists. Wait it out IN PROCESS rather than
-	// NACKing straight back to the broker: a NACK's resulting redelivery
-	// bumps the message's own NumDelivered, which attemptOf trusts as the
-	// task's own Attempt count, so bouncing a race nothing ever actually
-	// attempted would misreport the first real attempt as a retried one.
-	for i := 0; doc == nil && i < takeRecordRetries; i++ {
-		select {
-		case <-ctx.Done():
-			b.nack(m, 200*time.Millisecond)
-			return command.Task{}, false, nil
-		case <-time.After(takeRecordRetryDelay):
-		}
-		if doc, rev, err = b.getDoc(ctx, rk); err != nil {
-			b.nack(m, 500*time.Millisecond)
-			return command.Task{}, false, nil
-		}
-	}
-	if doc == nil { // the record genuinely never landed: let the broker redeliver
-		b.nack(m, 200*time.Millisecond)
-		return command.Task{}, false, nil
-	}
+	doc, rev := &rec.doc, rec.rev
 	if doc.Task.UID != uid {
 		m.Ack() // superseded or orphaned
 		return command.Task{}, false, nil
 	}
 	now := time.Now()
-	t := b.viewOf(doc.Task, now)
-	switch {
-	case t.State == command.StateDead && doc.Task.State != command.StateDead:
-		doc.Task = t // a lease that lapsed with its attempts spent: make it a fact
-		_, _ = b.putDoc(ctx, rk, *doc, rev)
-		m.Ack()
-		return command.Task{}, false, nil
-	case t.State.Settled():
-		m.Ack()
-		return command.Task{}, false, nil
-	case t.State == command.StateRetrying && t.NotBefore.After(now):
-		b.nack(m, t.NotBefore.Sub(now))
-		return command.Task{}, false, nil
-	case t.State == command.StateRunning:
-		b.nack(m, time.Second) // held elsewhere, and its lease still holds
+	t, ok := b.takeable(ctx, m, rec, now)
+	if !ok {
 		return command.Task{}, false, nil
 	}
 	token := m.Metadata.Get(metaReply)
@@ -219,6 +201,64 @@ func (b *Transport) take(ctx context.Context, m *message.Message, holder string)
 	b.held[token] = m
 	b.mu.Unlock()
 	return t, true, nil
+}
+
+// awaitRecord reads the record of a delivered message. ok is false when the
+// message was answered to the broker instead: the record could not be read, or
+// never landed.
+func (b *Transport) awaitRecord(ctx context.Context, m *message.Message, rk string) (*mirrored, bool) {
+	doc, rev, err := b.getDoc(ctx, rk)
+	if err != nil {
+		b.nack(m, 500*time.Millisecond)
+		return nil, false
+	}
+	// Submit publishes the message, THEN writes the task record (its own doc
+	// comment: the record needs the publish's own stream sequence) — a
+	// consumer already attached and idle can win that race and see the
+	// message before the record exists. Wait it out IN PROCESS rather than
+	// NACKing straight back to the broker: a NACK's resulting redelivery
+	// bumps the message's own NumDelivered, which attemptOf trusts as the
+	// task's own Attempt count, so bouncing a race nothing ever actually
+	// attempted would misreport the first real attempt as a retried one.
+	for i := 0; doc == nil && i < takeRecordRetries; i++ {
+		select {
+		case <-ctx.Done():
+			b.nack(m, 200*time.Millisecond)
+			return nil, false
+		case <-time.After(takeRecordRetryDelay):
+		}
+		if doc, rev, err = b.getDoc(ctx, rk); err != nil {
+			b.nack(m, 500*time.Millisecond)
+			return nil, false
+		}
+	}
+	if doc == nil { // the record genuinely never landed: let the broker redeliver
+		b.nack(m, 200*time.Millisecond)
+		return nil, false
+	}
+	return &mirrored{doc: *doc, rev: rev, key: rk}, true
+}
+
+// takeable answers the broker for a message whose task is not claimable now
+// and reports false, or returns the task's current view and true.
+func (b *Transport) takeable(ctx context.Context, m *message.Message, rec *mirrored, now time.Time) (command.Task, bool) {
+	t := b.viewOf(rec.doc.Task, now)
+	switch {
+	case t.State == command.StateDead && rec.doc.Task.State != command.StateDead:
+		settled := rec.doc
+		settled.Task = t // a lease that lapsed with its attempts spent: make it a fact
+		_, _ = b.putDoc(ctx, rec.key, settled, rec.rev)
+		m.Ack()
+	case t.State.Settled():
+		m.Ack()
+	case t.State == command.StateRetrying && t.NotBefore.After(now):
+		b.nack(m, t.NotBefore.Sub(now))
+	case t.State == command.StateRunning:
+		b.nack(m, time.Second) // held elsewhere, and its lease still holds
+	default:
+		return t, true
+	}
+	return command.Task{}, false
 }
 
 func attemptOf(m *message.Message, prior int) int {
@@ -269,36 +309,43 @@ type reply struct {
 }
 
 func (b *Transport) answer(ctx context.Context, uid, token string, next func(command.Task, command.Declaration, time.Time) (command.Task, reply)) error {
+	for i := 0; i < maxWriteAttempts; i++ {
+		err := b.answerOnce(ctx, uid, token, next)
+		if errors.Is(err, errConflict) {
+			continue
+		}
+		return err
+	}
+	return command.ErrLeaseLost
+}
+
+// answerOnce is one read-modify-write attempt of answer. A lost write race
+// comes back as errConflict, for the caller to retry.
+func (b *Transport) answerOnce(ctx context.Context, uid, token string, next func(command.Task, command.Declaration, time.Time) (command.Task, reply)) error {
 	rk, ok := keyOfUID(uid)
 	if !ok {
 		return command.ErrNotFound
 	}
-	for i := 0; i < maxWriteAttempts; i++ {
-		doc, rev, err := b.getDoc(ctx, rk)
-		if err != nil {
-			return err
-		}
-		if doc == nil || doc.Task.UID != uid {
-			return command.ErrNotFound
-		}
-		now := time.Now()
-		t := b.viewOf(doc.Task, now)
-		if t.State != command.StateRunning || t.Lease == nil || t.Lease.Token != token {
-			return command.ErrLeaseLost
-		}
-		decl, _ := command.Resolve(b.cfg.inventory, t.Queue, t.Kind)
-		out, rep := next(t, decl, now)
-		doc.Task = out
-		if _, err := b.putDoc(ctx, rk, *doc, rev); err != nil {
-			if errors.Is(err, errConflict) {
-				continue
-			}
-			return err
-		}
-		b.release(token, rep, *doc)
-		return nil
+	doc, rev, err := b.getDoc(ctx, rk)
+	if err != nil {
+		return err
 	}
-	return command.ErrLeaseLost
+	if doc == nil || doc.Task.UID != uid {
+		return command.ErrNotFound
+	}
+	now := time.Now()
+	t := b.viewOf(doc.Task, now)
+	if t.State != command.StateRunning || t.Lease == nil || t.Lease.Token != token {
+		return command.ErrLeaseLost
+	}
+	decl, _ := command.Resolve(b.cfg.inventory, t.Queue, t.Kind)
+	out, rep := next(t, decl, now)
+	doc.Task = out
+	if _, err = b.putDoc(ctx, rk, *doc, rev); err != nil {
+		return err
+	}
+	b.release(token, rep, *doc)
+	return nil
 }
 
 // release tells the broker how the held message went, and drops the message of
@@ -342,9 +389,12 @@ func (b *Transport) release(token string, rep reply, doc taskDoc) {
 func (b *Transport) deleteMessage(seq uint64) error {
 	s, err := b.js.Stream(b.ctx, b.stream)
 	if err != nil {
-		return err
+		return fmt.Errorf("cqrs-command-nats: delete message %d: %w", seq, err)
 	}
-	return s.DeleteMsg(b.ctx, seq)
+	if err = s.DeleteMsg(b.ctx, seq); err != nil {
+		return fmt.Errorf("cqrs-command-nats: delete message %d: %w", seq, err)
+	}
+	return nil
 }
 
 // claimHandover hands the oldest waiting task of a hand-over queue to a holder
@@ -371,7 +421,7 @@ func (b *Transport) claimHandover(ctx context.Context, queue command.Queue, hold
 	}
 }
 
-func (b *Transport) holdHandover(ctx context.Context, c mirrored, holder string) (command.Task, error) {
+func (b *Transport) holdHandover(ctx context.Context, c *mirrored, holder string) (command.Task, error) {
 	decl, _ := command.Resolve(b.cfg.inventory, c.doc.Task.Queue, c.doc.Task.Kind)
 	now := time.Now()
 	t := c.doc.Task
@@ -395,8 +445,12 @@ func (b *Transport) Peek(ctx context.Context, queue command.Queue, limit int) ([
 		limit = 1 << 30
 	}
 	b.fresh(ctx)
-	var out []command.Task
-	for _, c := range b.eligible(queue, time.Now(), limit) {
+	cands := b.eligible(queue, time.Now(), limit)
+	if len(cands) == 0 {
+		return nil, nil
+	}
+	out := make([]command.Task, 0, len(cands))
+	for _, c := range cands {
 		out = append(out, c.doc.Task)
 	}
 	return out, nil
@@ -411,55 +465,83 @@ func (b *Transport) Acknowledge(ctx context.Context, queue command.Queue, id com
 		return command.Task{}, fmt.Errorf("%w: queue %q is not a hand-over queue", command.ErrInvalidRequest, queue)
 	}
 	for i := 0; i < maxWriteAttempts; i++ {
-		var found *mirrored
-		for _, d := range b.cfg.inventory {
-			if d.Queue != familyOf(queue) || d.Policy.DeliveryTTL <= 0 {
-				continue
-			}
-			rk := taskKey(queue, d.Kind, id)
-			doc, rev, err := b.getDoc(ctx, rk)
-			if err != nil {
-				return command.Task{}, err
-			}
-			if doc != nil {
-				found = &mirrored{doc: *doc, rev: rev, key: rk}
-				break
-			}
-		}
-		if found == nil {
-			return command.Task{}, command.ErrNotFound
-		}
-		now := time.Now()
-		t := b.viewOf(found.doc.Task, now)
-		if t.State == command.StateRunning && t.Lease != nil {
-			return t, nil
-		}
-		b.fresh(ctx)
-		offered := false
-		for _, c := range b.eligible(queue, now, 1<<30) {
-			if c.key == found.key {
-				found.doc.Task = c.doc.Task
-				offered = true
-				break
-			}
-		}
-		if !offered {
-			// Another acknowledgement may have taken it since: read the record
-			// itself, and answer with the lease that won.
-			if doc, _, err := b.getDoc(ctx, found.key); err == nil && doc != nil {
-				if now := b.viewOf(doc.Task, time.Now()); now.State == command.StateRunning && now.Lease != nil {
-					return now, nil
-				}
-			}
-			return command.Task{}, fmt.Errorf("%w: %q on %q is %s", command.ErrNotOffered, id, queue, t.State)
-		}
-		held, err := b.holdHandover(ctx, *found, holder)
-		if errors.Is(err, errConflict) {
+		t, retry, err := b.acknowledgeOnce(ctx, queue, id, holder)
+		if retry {
 			continue // someone else changed it: read what they did
 		}
-		return held, err
+		return t, err
 	}
 	return command.Task{}, fmt.Errorf("%w: %q on %q kept changing", command.ErrNotOffered, id, queue)
+}
+
+// acknowledgeOnce is one attempt of Acknowledge. retry is true when another
+// acknowledgement changed the record under this one.
+func (b *Transport) acknowledgeOnce(ctx context.Context, queue command.Queue, id command.CommandID, holder string) (t command.Task, retry bool, err error) {
+	found, err := b.findHandover(ctx, queue, id)
+	if err != nil {
+		return command.Task{}, false, err
+	}
+	now := time.Now()
+	view := b.viewOf(found.doc.Task, now)
+	if view.State == command.StateRunning && view.Lease != nil {
+		return view, false, nil
+	}
+	b.fresh(ctx)
+	offered, ok := b.offeredTask(queue, now, found.key)
+	if !ok {
+		// Another acknowledgement may have taken it since: read the record
+		// itself, and answer with the lease that won.
+		if won, held := b.heldTask(ctx, found.key); held {
+			return won, false, nil
+		}
+		return command.Task{}, false, fmt.Errorf("%w: %q on %q is %s", command.ErrNotOffered, id, queue, view.State)
+	}
+	found.doc.Task = offered
+	held, err := b.holdHandover(ctx, found, holder)
+	if errors.Is(err, errConflict) {
+		return command.Task{}, true, nil
+	}
+	return held, false, err
+}
+
+// findHandover reads the record of a command id on a hand-over queue, or
+// ErrNotFound when no kind of the queue holds one.
+func (b *Transport) findHandover(ctx context.Context, queue command.Queue, id command.CommandID) (*mirrored, error) {
+	for _, d := range b.cfg.inventory {
+		if d.Queue != familyOf(queue) || d.Policy.DeliveryTTL <= 0 {
+			continue
+		}
+		rk := taskKey(queue, d.Kind, id)
+		doc, rev, err := b.getDoc(ctx, rk)
+		if err != nil {
+			return nil, err
+		}
+		if doc != nil {
+			return &mirrored{doc: *doc, rev: rev, key: rk}, nil
+		}
+	}
+	return nil, command.ErrNotFound
+}
+
+// offeredTask is the task of a record key if it is among the queue's next
+// eligible ones.
+func (b *Transport) offeredTask(queue command.Queue, now time.Time, key string) (command.Task, bool) {
+	for _, c := range b.eligible(queue, now, 1<<30) {
+		if c.key == key {
+			return c.doc.Task, true
+		}
+	}
+	return command.Task{}, false
+}
+
+// heldTask reads a record and reports it when a lease holds it.
+func (b *Transport) heldTask(ctx context.Context, key string) (command.Task, bool) {
+	doc, _, err := b.getDoc(ctx, key)
+	if err != nil || doc == nil {
+		return command.Task{}, false
+	}
+	t := b.viewOf(doc.Task, time.Now())
+	return t, t.State == command.StateRunning && t.Lease != nil
 }
 
 // Renew extends a held task's lease by one lease duration, for a handler that

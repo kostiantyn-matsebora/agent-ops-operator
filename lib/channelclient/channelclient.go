@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"net/http"
 	"net/url"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 )
 
 // Manager is a client for the operator's channel adapter contract
@@ -31,7 +32,7 @@ type Manager struct {
 // the pod behind it.
 const dialAttempts = 10
 
-var dialRetryPause = 500 * time.Millisecond
+var dialRetryPause = 500 * time.Millisecond //nolint:gochecknoglobals // retry policy, tests shrink it to avoid real waits
 
 // NewManager builds a contract client; the timeout leaves room for the 25s
 // ops long-poll.
@@ -209,7 +210,7 @@ func (m *Manager) DoH(ctx context.Context, method, path string, in, out any) (in
 	if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, fmt.Errorf("encode %s %s body: %w", method, path, err)
 		}
 		payload = b
 	}
@@ -221,8 +222,10 @@ func (m *Manager) DoH(ctx context.Context, method, path string, in, out any) (in
 	if baseclient.IsRefused(resp.StatusCode) {
 		return resp.StatusCode, resp.Header, baseclient.StatusError(method, path, resp.StatusCode, resp.Body)
 	}
-	if out != nil && resp.StatusCode != 204 {
-		return resp.StatusCode, resp.Header, json.NewDecoder(resp.Body).Decode(out)
+	if out != nil && resp.StatusCode != http.StatusNoContent {
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return resp.StatusCode, resp.Header, fmt.Errorf("decode %s %s: %w", method, path, err)
+		}
 	}
 	return resp.StatusCode, resp.Header, nil
 }
@@ -235,31 +238,41 @@ func (m *Manager) DoH(ctx context.Context, method, path string, in, out any) (in
 func (m *Manager) Send(ctx context.Context, method, path string, payload []byte) (*http.Response, error) {
 	var lastErr error
 	for attempt := 0; attempt < dialAttempts; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return nil, lastErr
-			case <-time.After(dialRetryPause):
-			}
+		if attempt > 0 && !pauseBeforeRedial(ctx) {
+			return nil, lastErr
 		}
-		tok := m.Token
-		if m.TokenFunc != nil {
-			tok = m.TokenFunc()
-		}
-		req, err := baseclient.NewJSONRequest(ctx, method, m.BaseURL+path, payload, tok)
+		req, err := baseclient.NewJSONRequest(ctx, method, m.BaseURL+path, payload, m.bearer())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("build %s %s request: %w", method, path, err)
 		}
 		resp, err := m.HTTP.Do(req)
 		if err == nil {
 			return resp, nil
 		}
 		if !errors.Is(err, syscall.ECONNREFUSED) {
-			return nil, err
+			return nil, fmt.Errorf("do %s %s: %w", method, path, err)
 		}
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+// bearer is the token for one request: TokenFunc when set, else Token.
+func (m *Manager) bearer() string {
+	if m.TokenFunc != nil {
+		return m.TokenFunc()
+	}
+	return m.Token
+}
+
+// pauseBeforeRedial waits dialRetryPause, reporting false if ctx ended first.
+func pauseBeforeRedial(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(dialRetryPause):
+		return true
+	}
 }
 
 // VocabularyRevisionHeader carries the manager's current vocabulary revision on

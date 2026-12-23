@@ -14,7 +14,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/nats-io/nuid"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // taskDoc is one task's record: the whole of its state. It is written by the
@@ -69,7 +69,7 @@ func (b *Transport) getDoc(ctx context.Context, rk string) (*taskDoc, uint64, er
 func (b *Transport) putDoc(ctx context.Context, rk string, d taskDoc, rev uint64) (uint64, error) {
 	body, err := json.Marshal(d)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("cqrs-command-nats: encode task %q: %w", rk, err)
 	}
 	var next uint64
 	if rev == 0 {
@@ -116,6 +116,8 @@ func claimable(t command.Task, now time.Time) bool {
 		return true
 	case command.StateRetrying:
 		return !t.NotBefore.After(now)
+	case command.StateRunning, command.StateSucceeded, command.StateDead, command.StateExpired:
+		return false
 	}
 	return false
 }
@@ -133,7 +135,7 @@ type mirrored struct {
 // applied at once, so it reads what it wrote.
 type taskMirror struct {
 	mu    sync.RWMutex
-	docs  map[string]mirrored
+	docs  map[string]*mirrored
 	ready chan struct{}
 	once  sync.Once
 	wake  chan struct{}
@@ -143,13 +145,13 @@ type taskMirror struct {
 }
 
 func newTaskMirror() *taskMirror {
-	return &taskMirror{docs: map[string]mirrored{}, ready: make(chan struct{}), wake: make(chan struct{})}
+	return &taskMirror{docs: map[string]*mirrored{}, ready: make(chan struct{}), wake: make(chan struct{})}
 }
 
 func (m *taskMirror) apply(key string, d taskDoc, rev uint64) {
 	m.mu.Lock()
 	if cur, ok := m.docs[key]; !ok || rev >= cur.rev {
-		m.docs[key] = mirrored{doc: d, rev: rev, key: key}
+		m.docs[key] = &mirrored{doc: d, rev: rev, key: key}
 	}
 	close(m.wake)
 	m.wake = make(chan struct{})
@@ -177,7 +179,7 @@ func (m *taskMirror) waitReady(ctx context.Context) error {
 	case <-m.ready:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("cqrs-command-nats: waiting for the task mirror: %w", ctx.Err())
 	}
 }
 
@@ -210,24 +212,34 @@ func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher) {
 				m.once.Do(func() { close(m.ready) })
 				continue
 			}
-			if e.Operation() != jetstream.KeyValuePut {
-				m.remove(e.Key(), e.Revision())
-			} else {
-				var d taskDoc
-				if json.Unmarshal(e.Value(), &d) == nil {
-					m.apply(e.Key(), d, e.Revision())
-				}
-			}
-			for cur := m.applied.Load(); e.Revision() > cur && !m.applied.CompareAndSwap(cur, e.Revision()); cur = m.applied.Load() {
-			}
+			m.absorb(e)
+			m.markApplied(e.Revision())
 		}
 	}
 }
 
+// absorb applies one watched entry to the cache.
+func (m *taskMirror) absorb(e jetstream.KeyValueEntry) {
+	if e.Operation() != jetstream.KeyValuePut {
+		m.remove(e.Key(), e.Revision())
+		return
+	}
+	var d taskDoc
+	if json.Unmarshal(e.Value(), &d) == nil {
+		m.apply(e.Key(), d, e.Revision())
+	}
+}
+
+// markApplied raises the highest delivered stream sequence to rev.
+func (m *taskMirror) markApplied(rev uint64) {
+	for cur := m.applied.Load(); rev > cur && !m.applied.CompareAndSwap(cur, rev); cur = m.applied.Load() {
+	}
+}
+
 // queueDocs lists the records of a queue, in line order.
-func (m *taskMirror) queueDocs(queue command.Queue) []mirrored {
+func (m *taskMirror) queueDocs(queue command.Queue) []*mirrored {
 	m.mu.RLock()
-	var out []mirrored
+	var out []*mirrored
 	for _, d := range m.docs {
 		if d.doc.Task.Queue == queue {
 			out = append(out, d)
@@ -238,9 +250,9 @@ func (m *taskMirror) queueDocs(queue command.Queue) []mirrored {
 	return out
 }
 
-func (m *taskMirror) all() []mirrored {
+func (m *taskMirror) all() []*mirrored {
 	m.mu.RLock()
-	out := make([]mirrored, 0, len(m.docs))
+	out := make([]*mirrored, 0, len(m.docs))
 	for _, d := range m.docs {
 		out = append(out, d)
 	}
@@ -253,9 +265,9 @@ func (m *taskMirror) all() []mirrored {
 // now, oldest first: waiting, or retrying with its delay over, and with no
 // earlier task of the same key unsettled. A task being held, or waiting out a
 // delay, keeps its key closed behind it.
-func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []mirrored {
+func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []*mirrored {
 	closed := map[command.Key]bool{}
-	var out []mirrored
+	var out []*mirrored
 	for _, d := range b.mirror.queueDocs(queue) {
 		t := b.viewOf(d.doc.Task, now)
 		if t.State.Settled() || closed[t.Key] {
@@ -263,8 +275,9 @@ func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []mi
 		}
 		closed[t.Key] = true
 		if claimable(t, now) {
-			d.doc.Task = t
-			out = append(out, d)
+			c := *d
+			c.doc.Task = t
+			out = append(out, &c)
 			if len(out) == limit {
 				break
 			}

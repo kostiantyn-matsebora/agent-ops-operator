@@ -31,7 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	"sigs.k8s.io/controller-runtime/pkg/source"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -292,8 +292,8 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, state.IgnoreNotFound(err)
 	}
 
-	if result, done, err := r.settleLifecycle(ctx, &conv); done {
-		return result, err
+	if result, done, lifecycleErr := r.settleLifecycle(ctx, &conv); done {
+		return result, lifecycleErr
 	}
 
 	deadlineRequeue, err := r.enforceBudgetDeadline(ctx, &conv)
@@ -302,46 +302,70 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	// input pruning: drop processed inputs from spec, GC consumed payload objects
-	if err := r.pruneProcessed(ctx, &conv); err != nil {
-		return ctrl.Result{}, err
+	if pruneErr := r.pruneProcessed(ctx, &conv); pruneErr != nil {
+		return ctrl.Result{}, pruneErr
 	}
 
-	pending := dispatch.PendingInputs(&conv)
-	needsWorker := dispatch.NeedsWorker(&conv)
+	pass := passState{needsWorker: dispatch.NeedsWorker(&conv)}
+	pendingInputs := len(dispatch.PendingInputs(&conv))
 
-	podExists, err := r.settleRuntimePod(ctx, &conv)
+	pass.podExists, err = r.settleRuntimePod(ctx, &conv)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	if result, done, err := r.admitWorker(ctx, &conv, needsWorker, podExists); done {
-		return result, err
+	if result, done, admitErr := r.admitWorker(ctx, &conv, pass); done {
+		return result, admitErr
 	}
 
-	topicPending := r.deliverThread(ctx, &conv, runs)
+	pass.topicPending = r.deliverThread(ctx, &conv, runs)
 
-	if needsWorker && !podExists {
-		created, err := r.createRuntimePod(ctx, &conv)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if !created { // cap re-checked against a fresh list and lost the race
-			return ctrl.Result{RequeueAfter: pendingRequeue}, r.enterPending(ctx, &conv)
-		}
+	if result, done, createErr := r.provisionRuntimePod(ctx, &conv, pass); done {
+		return result, createErr
 	}
 
-	if err := r.setPhase(ctx, &conv, conversationPhase(&conv, len(pending))); err != nil {
-		return ctrl.Result{}, err
+	if phaseErr := r.setPhase(ctx, &conv, conversationPhase(&conv, pendingInputs)); phaseErr != nil {
+		return ctrl.Result{}, phaseErr
 	}
 
-	if topicPending {
-		return capRequeue(ctrl.Result{RequeueAfter: topicPendingRequeue}, deadlineRequeue), nil
-	}
-	if needsWorker {
-		return capRequeue(ctrl.Result{RequeueAfter: workerRequeue}, deadlineRequeue), nil
-	}
-	result, err := r.autoClose(ctx, &conv, runs, podExists)
+	result, err := r.nextPass(ctx, &conv, runs, pass)
 	return capRequeue(result, deadlineRequeue), err
+}
+
+// passState is what a pass knows about the conversation's runtime pod and
+// thread: whether the conversation wants a pod, whether one exists and whether
+// a chat topic binding is still owed.
+type passState struct{ needsWorker, podExists, topicPending bool }
+
+// lacksPod reports a conversation wanting a pod it does not have.
+func (d passState) lacksPod() bool { return d.needsWorker && !d.podExists }
+
+// provisionRuntimePod creates the pod a conversation wants and lacks. done
+// reports the pass ends here with result and err.
+func (r *ConversationReconciler) provisionRuntimePod(ctx context.Context, conv *state.ConversationRecord, pass passState) (ctrl.Result, bool, error) {
+	if !pass.lacksPod() {
+		return ctrl.Result{}, false, nil
+	}
+	created, err := r.createRuntimePod(ctx, conv)
+	if err != nil {
+		return ctrl.Result{}, true, err
+	}
+	if !created { // cap re-checked against a fresh list and lost the race
+		return ctrl.Result{RequeueAfter: pendingRequeue}, true, r.enterPending(ctx, conv)
+	}
+	return ctrl.Result{}, false, nil
+}
+
+// nextPass chooses how the pass ends: a requeue while a topic binding is owed
+// or a worker is wanted, otherwise the auto-close decision.
+func (r *ConversationReconciler) nextPass(ctx context.Context, conv *state.ConversationRecord, runs []state.Run, pass passState) (ctrl.Result, error) {
+	if pass.topicPending {
+		return ctrl.Result{RequeueAfter: topicPendingRequeue}, nil
+	}
+	if pass.needsWorker {
+		return ctrl.Result{RequeueAfter: workerRequeue}, nil
+	}
+	return r.autoClose(ctx, conv, runs, pass.podExists)
 }
 
 // conversationPhase is the phase bookkeeping: working with an inflight unit,
@@ -367,10 +391,10 @@ func (r *ConversationReconciler) settleLifecycle(ctx context.Context, conv *stat
 		return result, true, err
 	}
 	if !slices.Contains(conv.Finalizers, FinalizerCloseTopics) {
-		if err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
+		if patchErr := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
 			c.Finalizers = append(c.Finalizers, FinalizerCloseTopics)
-		}); err != nil {
-			return ctrl.Result{}, true, state.IgnoreNotFound(err)
+		}); patchErr != nil {
+			return ctrl.Result{}, true, state.IgnoreNotFound(patchErr)
 		}
 	}
 
@@ -442,39 +466,8 @@ func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *sta
 		return false, nil
 	}
 
-	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
-	// container exits non-zero — the workspace-sync clone among them
-	// (multi-repo-workspace design D9) — reaching phase Failed in seconds,
-	// long before any start deadline. Routed through the SAME classification
-	// and condition as an overdue pod rather than the silent "worker exited"
-	// branch below: the agent container never ran, so this is a START
-	// failure whose cause is the kubelet's own termination message, not an
-	// ordinary crash with nothing more to say.
-	if pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
-		if err := r.reapUnstartedPod(ctx, conv, &pod); err != nil {
-			return true, err
-		}
-		return false, nil
-	}
-	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
-		return false, r.deleteExitedPod(ctx, conv, &pod)
-	}
-
-	// A pod that never STARTED is reaped too, and for the same reason the
-	// exited one is: it holds a capacity slot it is not using. The difference
-	// is that nothing used to reap it, so it held that slot forever — five of
-	// them held an entire install for fifteen hours on 2026-08-20.
-	//
-	// It stays COUNTED until it is gone (liveRuntimePods is untouched):
-	// un-counting a pod the cluster has not released is the invent-capacity
-	// mistake, and would provision past the cap while the stuck pod still
-	// exists. Deleting it is what frees the slot, through the DELETE watch that
-	// already promotes the FIFO-first waiter.
-	if runtimeStartOverdue(&pod, r.startDeadline(), time.Now()) {
-		if err := r.reapUnstartedPod(ctx, conv, &pod); err != nil {
-			return true, err
-		}
-		return false, nil
+	if exists, handled, err := r.reapEndedPod(ctx, conv, &pod); handled {
+		return exists, err
 	}
 	if podStarted(&pod) {
 		if err := r.recordPodStarted(ctx, conv); err != nil {
@@ -490,11 +483,55 @@ func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *sta
 	return !released, nil
 }
 
+// reapEndedPod reaps a pod that has ended or never started. handled reports
+// the pod was one of those, with exists saying whether a pod still counts
+// afterwards.
+func (r *ConversationReconciler) reapEndedPod(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) (exists, handled bool, err error) {
+	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
+	// container exits non-zero — the workspace-sync clone among them
+	// (multi-repo-workspace design D9) — reaching phase Failed in seconds,
+	// long before any start deadline. Routed through the SAME classification
+	// and condition as an overdue pod rather than the silent "worker exited"
+	// branch below: the agent container never ran, so this is a START
+	// failure whose cause is the kubelet's own termination message, not an
+	// ordinary crash with nothing more to say.
+	if pod.Status.Phase == corev1.PodFailed && !workerEverRan(pod) {
+		return r.reapUnstarted(ctx, conv, pod)
+	}
+	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+		return false, true, r.deleteExitedPod(ctx, conv, pod)
+	}
+
+	// A pod that never STARTED is reaped too, and for the same reason the
+	// exited one is: it holds a capacity slot it is not using. The difference
+	// is that nothing used to reap it, so it held that slot forever — five of
+	// them held an entire install for fifteen hours on 2026-08-20.
+	//
+	// It stays COUNTED until it is gone (liveRuntimePods is untouched):
+	// un-counting a pod the cluster has not released is the invent-capacity
+	// mistake, and would provision past the cap while the stuck pod still
+	// exists. Deleting it is what frees the slot, through the DELETE watch that
+	// already promotes the FIFO-first waiter.
+	if runtimeStartOverdue(pod, r.startDeadline(), time.Now()) {
+		return r.reapUnstarted(ctx, conv, pod)
+	}
+	return true, false, nil
+}
+
+// reapUnstarted deletes a pod that never started. The pod still counts when
+// the delete failed.
+func (r *ConversationReconciler) reapUnstarted(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) (exists, handled bool, err error) {
+	if reapErr := r.reapUnstartedPod(ctx, conv, pod); reapErr != nil {
+		return true, true, reapErr
+	}
+	return false, true, nil
+}
+
 // deleteExitedPod deletes a worker that exited (idle TTL or crash); its
 // inflight unit, if any, re-dispatches.
 func (r *ConversationReconciler) deleteExitedPod(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) error {
 	if err := r.Delete(ctx, pod); err != nil && !apierrors.IsNotFound(err) {
-		return err
+		return fmt.Errorf("delete exited runtime pod %s: %w", pod.Name, err)
 	}
 	if conv.Inflight == nil && conv.RuntimePod == "" {
 		return nil
@@ -527,8 +564,8 @@ func (r *ConversationReconciler) recordPodStarted(ctx context.Context, conv *sta
 // admitWorker gates a conversation needing a pod it does not have: the start
 // backoff, the storage breaker, then capacity. done reports the pass ends here
 // with result and err.
-func (r *ConversationReconciler) admitWorker(ctx context.Context, conv *state.ConversationRecord, needsWorker, podExists bool) (result ctrl.Result, done bool, err error) {
-	if podExists {
+func (r *ConversationReconciler) admitWorker(ctx context.Context, conv *state.ConversationRecord, pass passState) (ctrl.Result, bool, error) {
+	if pass.podExists {
 		return ctrl.Result{}, false, nil
 	}
 	// Still inside the backoff after a failed start: do not recreate the pod
@@ -540,11 +577,11 @@ func (r *ConversationReconciler) admitWorker(ctx context.Context, conv *state.Co
 			return ctrl.Result{RequeueAfter: wait}, true, nil
 		}
 	}
-	if !needsWorker {
+	if !pass.needsWorker {
 		return ctrl.Result{}, false, nil
 	}
-	if result, done, err := r.holdForStorage(ctx, conv); done {
-		return result, true, err
+	if result, done, holdErr := r.holdForStorage(ctx, conv); done {
+		return result, true, holdErr
 	}
 
 	// CAPACITY — before anything is provisioned. A conversation that

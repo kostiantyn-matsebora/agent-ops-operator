@@ -2,11 +2,12 @@ package main
 
 import (
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 	"regexp"
 	"sort"
 	"strings"
 	"sync/atomic"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // Rendering is the ADAPTER'S job, and this file is all of it for Telegram.

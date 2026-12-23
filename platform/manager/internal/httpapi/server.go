@@ -68,7 +68,6 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -78,13 +77,15 @@ import (
 	"sync"
 	"time"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -103,6 +104,10 @@ const errInvalidJSON = "invalid JSON"
 
 // Server carries dependencies for the HTTP surface.
 type Server struct {
+	// StreamKeepAlive overrides the idle SSE keep-alive interval; zero is the
+	// transport default.
+	StreamKeepAlive time.Duration
+
 	Client client.Client // cached
 	Reader client.Reader // APIReader: strong reads for dispatch state
 	// Conversations, Runs and Blobs are the only way this surface reaches a
@@ -571,86 +576,136 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 }
 
 func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string) (dispatch.WorkUnit, bool, error) {
+	noWork := dispatch.WorkUnit{}
 	conv, rev, err := s.conversationByID(ctx, conversationID)
 	if err != nil {
-		return dispatch.WorkUnit{}, false, err
+		return noWork, false, err
 	}
+	if !s.mayDispatch(ctx, &conv) {
+		return noWork, false, nil
+	}
+	setup, err := s.prepareDispatch(ctx, &conv)
+	if err != nil || setup.held {
+		return noWork, false, err
+	}
+	unit, ids, ok, err := dispatch.Next(&conv, &setup.profile, setup.tools, s.resolvePayload(ctx), time.Now(), setup.contextID)
+	if err != nil || !ok {
+		return noWork, false, err
+	}
+	now := time.Now().UTC()
+	inflight := state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: now}
+	committed, err := s.commitDispatch(ctx, &conv, rev, inflight, podName)
+	if err != nil || !committed {
+		return noWork, false, err
+	}
+	s.emitRunDispatched(ctx, &conv, unit.RunID, len(ids), setup.profile.Name)
+	return unit, true, nil
+}
+
+// dispatchSetup is what a dispatch needs resolved before it asks for the next
+// unit. held means the work must wait and nothing is dispatched.
+type dispatchSetup struct {
+	profile   agentopsv1alpha1.AgentProfile
+	tools     dispatch.Tooling
+	contextID string
+	held      bool
+}
+
+// prepareDispatch resolves the profile, the tooling and the context handle.
+func (s *Server) prepareDispatch(ctx context.Context, conv *state.ConversationRecord) (dispatchSetup, error) {
+	var setup dispatchSetup
+	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: conv.ProfileRef}, &setup.profile); err != nil {
+		return setup, fmt.Errorf("get agent profile %s: %w", conv.ProfileRef, err)
+	}
+	tools, err := s.effectiveTooling(ctx, conv)
+	if err != nil {
+		return setup, err
+	}
+	setup.tools = tools
+	setup.contextID, err = s.continuationContextID(ctx, conv)
+	if err != nil {
+		return setup, err
+	}
+	// While contexts are unreachable across the install, dispatching a
+	// continuation only reproduces the failure and spends the message. Hold it:
+	// the input stays pending and goes out with its context once the store
+	// answers again. A conversation with nothing to continue is unaffected.
+	if setup.contextID != "" {
+		open, _ := s.breaker().Open()
+		setup.held = open
+	}
+	return setup, nil
+}
+
+// mayDispatch reports whether the conversation may be handed work at all.
+func (s *Server) mayDispatch(ctx context.Context, conv *state.ConversationRecord) bool {
 	// A closed conversation is inert: it serves no work. A pod still polling
 	// after /close landed, with an input queued before it, would otherwise be
-	// handed that input, and the dispatch below writes Working over Closed.
+	// handed that input, and the dispatch would write Working over Closed.
 	// Closed is sticky until an explicit reopen, so the conversation never
 	// reads Closed again and its pod runs on until its idle timeout (the
 	// TestReplicasTwoDeliversEveryConsoleThread failure on manager-v0.65.0).
 	if conv.Phase == state.PhaseClosed {
-		return dispatch.WorkUnit{}, false, nil
+		return false
 	}
 	// pending-topic gate: a channel-bound conversation waits until AT LEAST ONE
 	// thread binding exists before its first unit dispatches (waiting for all
 	// would deadlock on one broken channel; late topics catch up). Dangling
 	// channelRefs stay chat-less. Delivery itself needs no channel lookup — the
 	// operator routes every result to the bound channels after /work/done.
-	if len(conv.Threads) == 0 && s.anyChatChannel(ctx, conv.ChannelRefs) {
-		return dispatch.WorkUnit{}, false, nil
-	}
-	var profile agentopsv1alpha1.AgentProfile
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: conv.ProfileRef}, &profile); err != nil {
-		return dispatch.WorkUnit{}, false, err
-	}
-	tools, err := s.effectiveTooling(ctx, &conv)
+	return len(conv.Threads) > 0 || !s.anyChatChannel(ctx, conv.ChannelRefs)
+}
+
+// continuationContextID is the context handle a dispatch may promise to
+// continue, or "".
+//
+// Continuity is PROMISED ONLY WHERE IT IS POSSIBLE. A runtime that keeps
+// context on its context volume, in a deployment providing none, can never
+// continue anything — the pod exits on its idle timeout and takes the context
+// with it. Withholding the handle makes that conversation single-run by
+// declaration: it answers each message fresh and says so, instead of failing
+// every follow-up for a configuration the operator deliberately chose.
+func (s *Server) continuationContextID(ctx context.Context, conv *state.ConversationRecord) (string, error) {
+	resolved, err := runtimepod.ResolveFor(ctx, s.Reader, s.Conversations, s.Namespaces.Control, conv, s.Runtime)
 	if err != nil {
-		return dispatch.WorkUnit{}, false, err
+		return "", err
 	}
-	// Continuity is PROMISED ONLY WHERE IT IS POSSIBLE. A runtime that keeps
-	// context on its context volume, in a deployment providing none, can never
-	// continue anything — the pod exits on its idle timeout and takes the context
-	// with it. Withholding the handle makes that conversation single-run by
-	// declaration: it answers each message fresh and says so, instead of failing
-	// every follow-up for a configuration the operator deliberately chose.
-	contextID := ""
-	resolved, err := runtimepod.ResolveFor(ctx, s.Reader, s.Conversations, s.Namespaces.Control, &conv, s.Runtime)
-	if err != nil {
-		return dispatch.WorkUnit{}, false, err
+	if !resolved.ContinuityPossible() {
+		return "", nil
 	}
-	if resolved.ContinuityPossible() {
-		contextID = conv.ContextID()
-	}
-	// While contexts are unreachable across the install, dispatching a
-	// continuation only reproduces the failure and spends the message. Hold it:
-	// the input stays pending and goes out with its context once the store
-	// answers again. A conversation with nothing to continue is unaffected.
-	if contextID != "" {
-		if open, _ := s.breaker().Open(); open {
-			return dispatch.WorkUnit{}, false, nil
-		}
-	}
-	unit, ids, ok, err := dispatch.Next(&conv, &profile, tools, s.resolvePayload(ctx), time.Now(), contextID)
-	if err != nil || !ok {
-		return dispatch.WorkUnit{}, false, err
-	}
-	now := time.Now().UTC()
-	conv.Inflight = &state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: now}
+	return conv.ContextID(), nil
+}
+
+// commitDispatch records the dispatched run on the conversation by
+// compare-and-swap on the revision read earlier: a racing update is not merged
+// over, the caller retries next tick. False with no error means it lost the race.
+func (s *Server) commitDispatch(ctx context.Context, conv *state.ConversationRecord, rev state.Revision, inflight state.InflightRun, podName string) (bool, error) {
+	now := inflight.DispatchedAt
+	conv.Inflight = &inflight
 	conv.Phase = state.PhaseWorking
 	conv.LastActivity = &now
 	if podName != "" {
 		conv.RuntimePod = podName
 	}
-	// Compare-and-swap on the revision read above: a racing update is not
-	// merged over, the caller retries next tick.
-	if _, err := s.Conversations.Update(ctx, state.Key(conv.Name), rev, conv); err != nil {
+	if _, err := s.Conversations.Update(ctx, state.Key(conv.Name), rev, *conv); err != nil {
 		if errors.Is(err, state.ErrConflict) {
-			return dispatch.WorkUnit{}, false, nil
+			return false, nil
 		}
-		return dispatch.WorkUnit{}, false, err
+		return false, err
 	}
-	pipeline := s.pipelineName(ctx, &conv)
+	return true, nil
+}
+
+// emitRunDispatched records the dispatch on the activity feed.
+func (s *Server) emitRunDispatched(ctx context.Context, conv *state.ConversationRecord, runID string, inputs int, profileName string) {
+	pipeline := s.pipelineName(ctx, conv)
 	s.Activity.Emit(activity.Event{
 		Kind:     activity.KindRunDispatched,
 		From:     s.originNode(pipeline, conv.Name),
-		To:       activity.Node(activity.NodeRuntime, s.runtimeName(ctx, &conv)),
-		Pipeline: pipeline, Conversation: conv.Name, RunID: unit.RunID,
-		Detail: fmt.Sprintf("%d input(s) to %s", len(ids), profile.Name),
+		To:       activity.Node(activity.NodeRuntime, s.runtimeName(ctx, conv)),
+		Pipeline: pipeline, Conversation: conv.Name, RunID: runID,
+		Detail: fmt.Sprintf("%d input(s) to %s", inputs, profileName),
 	})
-	return unit, true, nil
 }
 
 // pipelineName attributes a conversation to its originating pipeline, or "" when
@@ -789,69 +844,81 @@ const (
 // reply out and route a member result. The registered handler calls it; the
 // binding owns the HTTP shape.
 func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
-	// d.Convo is the runtime's own CONVO_ID, echoed back verbatim from the
-	// value GET /work handed it — resolved the same way, by ID, never by a
-	// Name a deleted-and-recreated conversation could share with the one
-	// this report is actually for (conversation-identity Decision 1/7).
-	conv, _, err := s.conversationByID(ctx, d.Convo)
+	conv, err := s.workDoneConversation(ctx, d.Convo)
 	if err != nil {
-		if errors.Is(err, state.ErrNotFound) {
-			return &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
-		}
 		return err
 	}
 	key := state.Key(conv.Name)
-	now := time.Now().UTC()
+	rep := &workDoneRun{d: &d, now: time.Now().UTC()}
 	// An unavailable context during an OUTAGE holds its work instead of losing
 	// it: the input stays pending so it can be dispatched once contexts are
 	// reachable again, with the context it was always meant to continue.
 	// Consuming it here would spend the message on a failure the infrastructure
 	// caused.
-	hold := false
 	if d.Continuity == ContinuityUnavailable {
-		hold = s.breaker().Report()
+		rep.hold = s.breaker().Report()
 	}
-	// What this run consumed and when it started, read off the inflight entry
-	// BEFORE it is cleared below — the only place this run's true start time is
-	// ever recorded. A coordinator's member is created mid-run, well before the
-	// run that invoked it writes its own entry; the console anchors the member's
-	// transcript position to this run's window (item #15 QA) and needs a real
-	// StartedAt for it, not the finish time standing in for both ends.
-	//
-	// The messages this run consumed are recorded WITH the run: the record must
-	// exist before the reconciler is allowed to prune the queue entry, or a
-	// crash between the two would lose what a person said, silently.
-	var (
-		recorded  []state.RecordedInput
-		startedAt *time.Time
-		latencyMs int64
-		turn      turnEvidence
-	)
-	// The move stamp (design D-A) is consumed with the rest of the inflight
-	// entry — read here, judged below, surviving nowhere else.
-	if inf := conv.Inflight; inf != nil && inf.RunID == d.RunID {
-		latencyMs = now.Sub(inf.DispatchedAt).Milliseconds()
-		started := inf.DispatchedAt
-		startedAt = &started
-		if !hold {
-			recorded = s.recordInputs(ctx, &conv, inf.InputIDs)
-		}
-		turn = turnEvidence{Dispatched: !hold && d.Continuity != ContinuityUnavailable, Moved: inf.Moved}
+	if recErr := s.recordReport(ctx, &conv, key, rep); recErr != nil {
+		return recErr
 	}
-	result := d.Result
-	if len(result) > maxRecordedResult {
-		result = result[:maxRecordedResult]
+	outcome, err := s.applyWorkDone(ctx, key, rep)
+	if err != nil {
+		return err
 	}
-	run := state.Run{
-		RunID: d.RunID, Status: d.Status, ExitCode: d.ExitCode, Result: result,
-		StartedAt: startedAt, FinishedAt: &now,
-		// This manager owes the reply to every bound thread. Recorded on the run
-		// itself so the obligation survives the process that took it on.
-		DeliveryTracked: true,
-		// The questions, beside the answer. Without them a conversation records
-		// half a thread: durable results linked by inputIds to text the queue
-		// already deleted.
-		Inputs: recorded,
+	conv = outcome.conv
+	// Phase moves in its OWN write, never folded into the one above: a run that
+	// was still in flight when /close landed reports its completion here, and
+	// this write must not un-close the conversation when that belated report
+	// lands — Closed is sticky until an explicit reopen. Folded in, a write
+	// landing after close's own silently reverted phase to Idle/Queued while
+	// leaving ClosedAt stamped — measured live on the chart-v14.0.0 release
+	// smoke (TestConsoleLifecycle/close_then_delete).
+	if phaseErr := s.setPhaseUnlessClosed(ctx, conv.Name, outcome.desiredPhase); phaseErr != nil {
+		return phaseErr
+	}
+	s.emitRunCompleted(ctx, &conv, &d, rep.ev.latencyMs)
+	s.deliverRun(ctx, &conv, key, d.RunID, rep.result)
+	if outcome.maxTurnsExceeded {
+		s.escalateOnMaxTurns(ctx, &conv)
+	}
+	return nil
+}
+
+// workDoneConversation resolves the conversation a report is for.
+//
+// The report's Convo is the runtime's own CONVO_ID, echoed back verbatim from
+// the value GET /work handed it — resolved the same way, by ID, never by a
+// Name a deleted-and-recreated conversation could share with the one this
+// report is actually for (conversation-identity Decision 1/7).
+func (s *Server) workDoneConversation(ctx context.Context, id string) (state.ConversationRecord, error) {
+	conv, _, err := s.conversationByID(ctx, id)
+	if errors.Is(err, state.ErrNotFound) {
+		return conv, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: err.Error()}
+	}
+	return conv, err
+}
+
+// workDoneRun is one /work/done report as it moves through processing: the
+// report itself, what it was judged to be and what it consumed.
+type workDoneRun struct {
+	d   *workDone
+	now time.Time
+	// hold keeps the run's inputs pending because contexts are unreachable.
+	hold bool
+	// missed is a Coordinator root's turn that failed to move.
+	missed bool
+	// result is the report's answer, cut to maxRecordedResult.
+	result string
+	ev     inflightEvidence
+}
+
+// recordReport reads the inflight evidence, judges a Coordinator root's turn
+// and appends the run to the conversation's history.
+func (s *Server) recordReport(ctx context.Context, conv *state.ConversationRecord, key state.Key, rep *workDoneRun) error {
+	rep.ev = s.readInflight(ctx, conv, rep)
+	rep.result = rep.d.Result
+	if len(rep.result) > maxRecordedResult {
+		rep.result = rep.result[:maxRecordedResult]
 	}
 	// A Coordinator root's turn is judged BEFORE the run is recorded and its
 	// inflight entry cleared (design D-B, moveperturn.go). That order is what
@@ -861,68 +928,159 @@ func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 	// once. The corrective input is pending, so the phase lands Queued. A run
 	// that reaches maxTurns is not judged: the root closes on that edge, and a
 	// hand-back into a thread about to close helps nobody.
-	missed := false
-	if !turnsReachMax(&conv) && s.Router != nil {
-		missed = s.actOnMiss(ctx, &conv, d.RunID, result, judgeRootTurn(&conv, d.Status, turn, recorded))
+	if !turnsReachMax(conv) && s.Router != nil {
+		rep.missed = s.actOnMiss(ctx, conv, rep.d.RunID, rep.result, judgeRootTurn(conv, rep.d.Status, rep.ev.turn, rep.ev.recorded))
 	}
-	if err := s.recordRun(ctx, key, run); err != nil {
+	if err := s.recordRun(ctx, key, newRun(rep)); err != nil {
 		return err
 	}
-	var (
-		maxTurnsExceeded bool
-		desiredPhase     = state.PhaseIdle
-	)
-	reported := d.RuntimeContextID
-	if reported == "" {
-		reported = d.SessionID // the retired spelling, accepted for one release
-	}
-	if d.Continuity == ContinuityContinued {
+	if rep.d.Continuity == ContinuityContinued {
 		s.breaker().Continued()
 	}
+	return nil
+}
+
+// escalateOnMaxTurns escalates a Coordinator root that reached its maxTurns.
+//
+// Budget edges are evaluated PER COORDINATOR LEVEL (design D-E): only a
+// conversation that is itself a Coordinator's root carries a Budget, and only
+// ITS OWN maxTurns bounds ITS OWN turns.
+//
+// async-command-bus task 5.4: this lands AFTER recordRun — so enqueuing it as
+// a "conv" task (when s.Transport is set) never races the run being recorded.
+// A retried /work/done redelivery re-enters this same path, recordRun's own
+// de-duplication already makes THAT idempotent, and the close task is submitted
+// under a CommandID stable per conversation, so a redelivery resubmits the SAME
+// suppressed id rather than a second one.
+func (s *Server) escalateOnMaxTurns(ctx context.Context, conv *state.ConversationRecord) {
+	digest := fmt.Sprintf("budget-exceeded: maxTurns (%d) reached", conv.Budget.MaxTurns)
+	if err := s.escalateBudgetExceeded(ctx, conv, digest); err != nil {
+		log.FromContext(ctx).Info("escalating on maxTurns",
+			"conversation", conv.Name, "error", err.Error())
+	}
+}
+
+// inflightEvidence is what a work report consumed, read off the inflight entry
+// BEFORE it is cleared.
+type inflightEvidence struct {
+	recorded  []state.RecordedInput
+	startedAt *time.Time
+	latencyMs int64
+	turn      turnEvidence
+}
+
+// readInflight reads what this run consumed and when it started — the only
+// place this run's true start time is ever recorded. A coordinator's member is
+// created mid-run, well before the run that invoked it writes its own entry;
+// the console anchors the member's transcript position to this run's window
+// (item #15 QA) and needs a real StartedAt for it, not the finish time
+// standing in for both ends.
+//
+// The messages this run consumed are recorded WITH the run: the record must
+// exist before the reconciler is allowed to prune the queue entry, or a
+// crash between the two would lose what a person said, silently.
+//
+// The move stamp (design D-A) is consumed with the rest of the inflight
+// entry — read here, judged later, surviving nowhere else.
+func (s *Server) readInflight(ctx context.Context, conv *state.ConversationRecord, rep *workDoneRun) inflightEvidence {
+	var ev inflightEvidence
+	inf := conv.Inflight
+	if inf == nil || inf.RunID != rep.d.RunID {
+		return ev
+	}
+	ev.latencyMs = rep.now.Sub(inf.DispatchedAt).Milliseconds()
+	started := inf.DispatchedAt
+	ev.startedAt = &started
+	if !rep.hold {
+		ev.recorded = s.recordInputs(ctx, conv, inf.InputIDs)
+	}
+	ev.turn = turnEvidence{Dispatched: !rep.hold && rep.d.Continuity != ContinuityUnavailable, Moved: inf.Moved}
+	return ev
+}
+
+// newRun builds the run entry a work report records.
+func newRun(rep *workDoneRun) state.Run {
+	d := rep.d
+	finished := rep.now
+	return state.Run{
+		RunID: d.RunID, Status: d.Status, ExitCode: d.ExitCode, Result: rep.result,
+		StartedAt: rep.ev.startedAt, FinishedAt: &finished,
+		// This manager owes the reply to every bound thread. Recorded on the run
+		// itself so the obligation survives the process that took it on.
+		DeliveryTracked: true,
+		// The questions, beside the answer. Without them a conversation records
+		// half a thread: durable results linked by inputIds to text the queue
+		// already deleted.
+		Inputs: rep.ev.recorded,
+	}
+}
+
+// workDoneOutcome is what folding a report into the conversation decided.
+type workDoneOutcome struct {
+	conv             state.ConversationRecord
+	desiredPhase     string
+	maxTurnsExceeded bool
+}
+
+// applyWorkDone folds the report into the conversation record: consumed
+// inputs, cleared inflight entry, reported context, turn count and the phase
+// the conversation should settle in.
+func (s *Server) applyWorkDone(ctx context.Context, key state.Key, rep *workDoneRun) (workDoneOutcome, error) {
+	var out workDoneOutcome
+	reported := rep.d.RuntimeContextID
+	if reported == "" {
+		reported = rep.d.SessionID // the retired spelling, accepted for one release
+	}
 	updated, err := state.Mutate(ctx, s.Conversations, key, func(c *state.ConversationRecord) error {
-		if inf := c.Inflight; inf != nil && inf.RunID == d.RunID && !hold {
-			c.ProcessedInputIDs = bound(append(c.ProcessedInputIDs, inf.InputIDs...), 50)
+		consumeInflight(c, rep, reported)
+		out.maxTurnsExceeded = countTurn(c)
+		out.desiredPhase = state.PhaseIdle
+		if rep.missed || len(dispatch.PendingInputs(c)) > 0 {
+			out.desiredPhase = state.PhaseQueued
 		}
-		if c.Inflight != nil && c.Inflight.RunID == d.RunID {
-			c.Inflight = nil
-		}
-		applyReport(c, &d, reported, hold)
-		// Turns count on the conversation WHOSE OWN status this is, when ITS OWN
-		// run is recorded — never when a member's result arrives as an input, so N
-		// members finishing at once is one turn (design D-C, D-E). Absent Budget
-		// means this conversation is not itself a Coordinator's root: nothing to
-		// count.
-		maxTurnsExceeded = false
-		if b := c.Budget; b != nil {
-			b.Turns++
-			maxTurnsExceeded = b.MaxTurns > 0 && b.Turns >= b.MaxTurns
-		}
-		desiredPhase = state.PhaseIdle
-		if missed || len(dispatch.PendingInputs(c)) > 0 {
-			desiredPhase = state.PhaseQueued
-		}
-		c.LastActivity = &now
+		c.LastActivity = &rep.now
 		return nil
 	})
 	if err != nil {
-		return err
+		return workDoneOutcome{}, err
 	}
-	conv = updated
-	// Phase moves in its OWN write, never folded into the one above: a run that
-	// was still in flight when /close landed reports its completion here, and
-	// this write must not un-close the conversation when that belated report
-	// lands — Closed is sticky until an explicit reopen. Folded in, a write
-	// landing after close's own silently reverted phase to Idle/Queued while
-	// leaving ClosedAt stamped — measured live on the chart-v14.0.0 release
-	// smoke (TestConsoleLifecycle/close_then_delete).
-	if err := s.setPhaseUnlessClosed(ctx, conv.Name, desiredPhase); err != nil {
-		return err
+	out.conv = updated
+	return out, nil
+}
+
+// consumeInflight marks the run's inputs processed, clears its inflight entry
+// and applies the report's context to the record.
+func consumeInflight(c *state.ConversationRecord, rep *workDoneRun, reported string) {
+	if inf := c.Inflight; inf != nil && inf.RunID == rep.d.RunID && !rep.hold {
+		c.ProcessedInputIDs = bound(append(c.ProcessedInputIDs, inf.InputIDs...), 50)
 	}
-	pipeline := s.pipelineName(ctx, &conv)
-	s.emitRunCalls(ctx, &conv, pipeline, d.RunID, &d)
+	if c.Inflight != nil && c.Inflight.RunID == rep.d.RunID {
+		c.Inflight = nil
+	}
+	applyReport(c, rep.d, reported, rep.hold)
+}
+
+// countTurn counts a turn on the conversation WHOSE OWN status this is, when
+// ITS OWN run is recorded — never when a member's result arrives as an input,
+// so N members finishing at once is one turn (design D-C, D-E). Absent Budget
+// means this conversation is not itself a Coordinator's root: nothing to
+// count. Reports whether maxTurns is now reached.
+func countTurn(c *state.ConversationRecord) bool {
+	b := c.Budget
+	if b == nil {
+		return false
+	}
+	b.Turns++
+	return b.MaxTurns > 0 && b.Turns >= b.MaxTurns
+}
+
+// emitRunCompleted records the run's completion on the activity feed.
+func (s *Server) emitRunCompleted(ctx context.Context, conv *state.ConversationRecord, d *workDone, latencyMs int64) {
+	pipeline := s.pipelineName(ctx, conv)
+	s.emitRunCalls(ctx, conv, pipeline, d.RunID, d)
 	runEvent := activity.Event{
 		Kind:     activity.KindRunCompleted,
-		From:     activity.Node(activity.NodeRuntime, s.runtimeName(ctx, &conv)),
+		From:     activity.Node(activity.NodeRuntime, s.runtimeName(ctx, conv)),
 		To:       s.originNode(pipeline, conv.Name),
 		Pipeline: pipeline, Conversation: conv.Name, RunID: d.RunID,
 		LatencyMs: latencyMs, Detail: d.Status,
@@ -934,58 +1092,49 @@ func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 		runEvent.Detail = fmt.Sprintf("%s (exit %d)", d.Status, *d.ExitCode)
 	}
 	s.Activity.Emit(runEvent)
-	// The operator delivers: agent output goes to EVERY bound thread, through
-	// the serving adapters. This is the only delivery path — agents never post
-	// to a transport themselves, so no runtime holds channel credentials and
-	// no surface can mistake silence for success.
-	//
-	// This is the FAST PATH, not the only one: the reply's op id is stable per
-	// conversation x channel x run and delivery is marked on the run, so a manager
-	// restart in the window between this write and an adapter claiming the op
-	// re-derives the answer from reconciliation instead of losing it. The message
-	// is composed from the RECORDED run so both paths say the same thing.
-	if len(conv.ChannelRefs) > 0 && s.Router != nil {
-		s.Router.FanOutThread(ctx, &conv)
+}
+
+// deliverRun is the FAST PATH of reply delivery: the operator delivers, and
+// agent output goes to EVERY bound thread through the serving adapters. This is
+// the only delivery path — agents never post to a transport themselves, so no
+// runtime holds channel credentials and no surface can mistake silence for
+// success.
+//
+// It is not the only path: the reply's op id is stable per conversation x
+// channel x run and delivery is marked on the run, so a manager restart in the
+// window between the run's write and an adapter claiming the op re-derives the
+// answer from reconciliation instead of losing it. The message is composed from
+// the RECORDED run so both paths say the same thing.
+func (s *Server) deliverRun(ctx context.Context, conv *state.ConversationRecord, key state.Key, runID, result string) {
+	if s.Router == nil {
+		return
 	}
-	// A member's result becomes an input on its PARENT, one hop
-	// (coordination-loop) — the FAST PATH; a conversation with no causedBy has
-	// nothing to route. The reconciler backstop re-derives a missed append from
-	// `causedBy and !RoutedToParent`.
-	if conv.CausedBy != nil && s.Router != nil {
-		// Keyed on conv.ID, not conv.Name (conversation-identity Decision 6):
-		// a member deleted and recreated under the same name while its
-		// parent is still open must never have its first run's result
-		// skipped as a dup of its predecessor's.
-		dedup := "member:" + conv.ID + ":" + d.RunID
-		if err := s.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, result); err != nil {
-			log.FromContext(ctx).Info("routing member result to parent (backstop will retry)",
-				"conversation", conv.Name, "parentId", conv.CausedBy.Parent, "error", err.Error())
-		} else if err := s.Runs.Grow(ctx, key, d.RunID, state.Run{RoutedToParent: true}); err != nil &&
-			!errors.Is(err, state.ErrNotFound) {
-			log.FromContext(ctx).Info("marking run routed to parent (backstop will retry)",
-				"conversation", conv.Name, "runId", d.RunID, "error", err.Error())
-		}
+	if len(conv.ChannelRefs) > 0 {
+		s.Router.FanOutThread(ctx, conv)
 	}
-	// Budget edges are evaluated PER COORDINATOR LEVEL (design D-E): only a
-	// conversation that is itself a Coordinator's root carries a Budget, and
-	// only ITS OWN maxTurns bounds ITS OWN turns.
-	//
-	// async-command-bus task 5.4: this call lands AFTER s.recordRun above —
-	// confirmed, not just assumed, by reading the lines between them — so
-	// enqueuing it as a "conv" task here (when s.Transport is set) never races the
-	// run being recorded; a retried /work/done redelivery re-enters this
-	// same block, recordRun's own de-duplication already makes THAT
-	// idempotent, and the close task is submitted under a CommandID stable
-	// per conversation, so a redelivery resubmits the SAME suppressed id
-	// rather than a second one.
-	if maxTurnsExceeded {
-		digest := fmt.Sprintf("budget-exceeded: maxTurns (%d) reached", conv.Budget.MaxTurns)
-		if err := s.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
-			log.FromContext(ctx).Info("escalating on maxTurns",
-				"conversation", conv.Name, "error", err.Error())
-		}
+	if conv.CausedBy != nil {
+		s.routeMemberResult(ctx, conv, key, runID, result)
 	}
-	return nil
+}
+
+// routeMemberResult turns a member's result into an input on its PARENT, one
+// hop (coordination-loop) — the FAST PATH. The reconciler backstop re-derives a
+// missed append from `causedBy and !RoutedToParent`.
+func (s *Server) routeMemberResult(ctx context.Context, conv *state.ConversationRecord, key state.Key, runID, result string) {
+	// Keyed on conv.ID, not conv.Name (conversation-identity Decision 6):
+	// a member deleted and recreated under the same name while its
+	// parent is still open must never have its first run's result
+	// skipped as a dup of its predecessor's.
+	dedup := "member:" + conv.ID + ":" + runID
+	if err := s.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, result); err != nil {
+		log.FromContext(ctx).Info("routing member result to parent (backstop will retry)",
+			"conversation", conv.Name, "parentId", conv.CausedBy.Parent, "error", err.Error())
+		return
+	}
+	if err := s.Runs.Grow(ctx, key, runID, state.Run{RoutedToParent: true}); err != nil && !errors.Is(err, state.ErrNotFound) {
+		log.FromContext(ctx).Info("marking run routed to parent (backstop will retry)",
+			"conversation", conv.Name, "runId", runID, "error", err.Error())
+	}
 }
 
 // maxRecordedResult bounds the result kept on a run; a longer one is cut, never

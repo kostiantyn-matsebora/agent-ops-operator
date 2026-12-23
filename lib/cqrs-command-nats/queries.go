@@ -9,7 +9,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // GetTask reads one task by uid, from its record. A task that succeeded has
@@ -65,17 +65,9 @@ func (b *Transport) Running(ctx context.Context, queues []command.Queue, after c
 	for _, q := range queues {
 		in[q] = true
 	}
-	var floor uint64
 	docs := b.mirror.all()
 	now := time.Now()
-	if after != "" {
-		for _, d := range docs {
-			// A consumed task is gone: its id is unknown, and the listing starts over.
-			if in[d.doc.Task.Queue] && d.doc.Task.CommandID == after && b.viewOf(d.doc.Task, now).State != command.StateSucceeded {
-				floor = max(floor, d.doc.Seq)
-			}
-		}
-	}
+	floor := b.runningFloor(docs, in, after, now)
 	var out []command.Task
 	for _, d := range docs {
 		if !in[d.doc.Task.Queue] || d.doc.Seq <= floor {
@@ -88,6 +80,22 @@ func (b *Transport) Running(ctx context.Context, queues []command.Queue, after c
 	return out, nil
 }
 
+// runningFloor is the line position a Running listing starts after: that of
+// the task of the given command id, or zero when none is given or it is gone.
+func (b *Transport) runningFloor(docs []*mirrored, in map[command.Queue]bool, after command.CommandID, now time.Time) uint64 {
+	var floor uint64
+	if after == "" {
+		return floor
+	}
+	for _, d := range docs {
+		// A consumed task is gone: its id is unknown, and the listing starts over.
+		if in[d.doc.Task.Queue] && d.doc.Task.CommandID == after && b.viewOf(d.doc.Task, now).State != command.StateSucceeded {
+			floor = max(floor, d.doc.Seq)
+		}
+	}
+	return floor
+}
+
 // Stats counts one queue and kind.
 func (b *Transport) Stats(ctx context.Context, queue command.Queue, kind command.Kind) (command.QueueStats, error) {
 	b.fresh(ctx)
@@ -95,48 +103,69 @@ func (b *Transport) Stats(ctx context.Context, queue command.Queue, kind command
 		return command.QueueStats{}, fmt.Errorf("%w: Stats needs a queue", command.ErrInvalidRequest)
 	}
 	now := time.Now()
-	out := command.QueueStats{Queue: queue, Kind: kind}
-	var oldestPending, oldestRunning time.Time
-	pending := func(t command.Task) {
-		out.Pending++
-		if oldestPending.IsZero() || t.SubmittedAt.Before(oldestPending) {
-			oldestPending = t.SubmittedAt
-			out.OldestPendingID, out.OldestPendingKey = t.CommandID, t.Key
-		}
-	}
+	acc := &statsAccumulator{now: now, out: command.QueueStats{Queue: queue, Kind: kind}}
 	for _, d := range b.mirror.queueDocs(queue) {
 		if !command.CountsTowardStats(queue, d.doc.Task.Kind, kind) {
 			continue
 		}
-		switch t := b.viewOf(d.doc.Task, now); t.State {
-		case command.StateQueued:
-			pending(t)
-		case command.StateRetrying:
-			if t.NotBefore.After(now) {
-				out.Scheduled++
-			} else {
-				pending(t)
-			}
-		case command.StateRunning:
-			out.Running++
-			if oldestRunning.IsZero() || t.UpdatedAt.Before(oldestRunning) {
-				oldestRunning = t.UpdatedAt
-				out.OldestRunningID, out.OldestRunningKey = t.CommandID, t.Key
-			}
-		case command.StateDead:
-			out.Dead++
-			if t.Parked(now) {
-				out.Parked++
-			}
+		acc.add(b.viewOf(d.doc.Task, now))
+	}
+	return acc.result(), nil
+}
+
+// statsAccumulator folds the views of one queue's tasks into its QueueStats.
+type statsAccumulator struct {
+	now                          time.Time
+	out                          command.QueueStats
+	oldestPending, oldestRunning time.Time
+}
+
+func (a *statsAccumulator) pending(t command.Task) {
+	a.out.Pending++
+	if a.oldestPending.IsZero() || t.SubmittedAt.Before(a.oldestPending) {
+		a.oldestPending = t.SubmittedAt
+		a.out.OldestPendingID, a.out.OldestPendingKey = t.CommandID, t.Key
+	}
+}
+
+func (a *statsAccumulator) running(t command.Task) {
+	a.out.Running++
+	if a.oldestRunning.IsZero() || t.UpdatedAt.Before(a.oldestRunning) {
+		a.oldestRunning = t.UpdatedAt
+		a.out.OldestRunningID, a.out.OldestRunningKey = t.CommandID, t.Key
+	}
+}
+
+func (a *statsAccumulator) add(t command.Task) {
+	switch t.State {
+	case command.StateQueued:
+		a.pending(t)
+	case command.StateRetrying:
+		if t.NotBefore.After(a.now) {
+			a.out.Scheduled++
+		} else {
+			a.pending(t)
 		}
+	case command.StateRunning:
+		a.running(t)
+	case command.StateDead:
+		a.out.Dead++
+		if t.Parked(a.now) {
+			a.out.Parked++
+		}
+	case command.StateSucceeded, command.StateExpired:
 	}
-	if !oldestPending.IsZero() {
-		out.OldestPendingAge = now.Sub(oldestPending)
+}
+
+func (a *statsAccumulator) result() command.QueueStats {
+	out := a.out
+	if !a.oldestPending.IsZero() {
+		out.OldestPendingAge = a.now.Sub(a.oldestPending)
 	}
-	if !oldestRunning.IsZero() {
-		out.OldestRunningAge = now.Sub(oldestRunning)
+	if !a.oldestRunning.IsZero() {
+		out.OldestRunningAge = a.now.Sub(a.oldestRunning)
 	}
-	return out, nil
+	return out
 }
 
 // Feed streams every change of a task, in order and without a gap. Zero starts
@@ -147,13 +176,9 @@ func (b *Transport) Feed(ctx context.Context, resume command.Sequence) (<-chan c
 	if err != nil {
 		return nil, fmt.Errorf("cqrs-command-nats: feed: %w", err)
 	}
-	start := uint64(resume) + 1
-	if resume == 0 {
-		info, err := s.Info(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("cqrs-command-nats: feed: %w", err)
-		}
-		start = info.State.LastSeq + 1
+	start, err := feedStart(ctx, s, resume)
+	if err != nil {
+		return nil, err
 	}
 	cons, err := s.OrderedConsumer(ctx, jetstream.OrderedConsumerConfig{
 		DeliverPolicy: jetstream.DeliverByStartSequencePolicy, OptStartSeq: start,
@@ -166,33 +191,59 @@ func (b *Transport) Feed(ctx context.Context, resume command.Sequence) (<-chan c
 		return nil, fmt.Errorf("cqrs-command-nats: feed: %w", err)
 	}
 	out := make(chan command.TaskEvent)
-	go func() {
-		defer close(out)
-		go func() { <-ctx.Done(); msgs.Stop() }()
-		for {
-			m, err := msgs.Next()
-			if err != nil {
-				return
-			}
-			md, err := m.Metadata()
-			if err != nil {
-				continue
-			}
-			var d taskDoc
-			if json.Unmarshal(m.Data(), &d) != nil || d.Task.UID == "" {
-				continue // a delete marker, or a value this process never wrote
-			}
-			t := d.Task
-			ev := command.TaskEvent{
-				Sequence: command.Sequence(md.Sequence.Stream), UID: t.UID, Queue: t.Queue, Kind: t.Kind, Key: t.Key,
-				CommandID: t.CommandID, InvocationID: t.InvocationID, State: t.State, Attempt: t.Attempt, Code: t.Code,
-			}
-			select {
-			case out <- ev:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	go forwardTaskEvents(ctx, msgs, out)
 	return out, nil
+}
+
+// feedStart is the stream sequence a Feed begins at: the one after resume, or
+// the next change when resume is zero.
+func feedStart(ctx context.Context, s jetstream.Stream, resume command.Sequence) (uint64, error) {
+	if resume != 0 {
+		return uint64(resume) + 1, nil
+	}
+	info, err := s.Info(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("cqrs-command-nats: feed: %w", err)
+	}
+	return info.State.LastSeq + 1, nil
+}
+
+// forwardTaskEvents reads the ordered consumer's messages and sends one
+// TaskEvent per task record write on out until ctx or the consumer ends.
+func forwardTaskEvents(ctx context.Context, msgs jetstream.MessagesContext, out chan<- command.TaskEvent) {
+	defer close(out)
+	go func() { <-ctx.Done(); msgs.Stop() }()
+	for {
+		m, err := msgs.Next()
+		if err != nil {
+			return
+		}
+		ev, ok := taskEventOf(m)
+		if !ok {
+			continue
+		}
+		select {
+		case out <- ev:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// taskEventOf maps one record write to its event. It reports false for a
+// delete marker or a value this process never wrote.
+func taskEventOf(m jetstream.Msg) (command.TaskEvent, bool) {
+	md, err := m.Metadata()
+	if err != nil {
+		return command.TaskEvent{}, false
+	}
+	var d taskDoc
+	if json.Unmarshal(m.Data(), &d) != nil || d.Task.UID == "" {
+		return command.TaskEvent{}, false
+	}
+	t := d.Task
+	return command.TaskEvent{
+		Sequence: command.Sequence(md.Sequence.Stream), UID: t.UID, Queue: t.Queue, Kind: t.Kind, Key: t.Key,
+		CommandID: t.CommandID, InvocationID: t.InvocationID, State: t.State, Attempt: t.Attempt, Code: t.Code,
+	}, true
 }

@@ -11,11 +11,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 	"io"
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient"
 )
 
 // Client forwards calls to one backend, carrying the caller's own token.
@@ -51,9 +52,9 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values, token s
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
 	if err != nil {
-		return err
+		return fmt.Errorf("build GET %s request: %w", path, err)
 	}
 	return c.do(req, token, out)
 }
@@ -63,11 +64,11 @@ func (c *Client) Get(ctx context.Context, path string, query url.Values, token s
 func (c *Client) Post(ctx context.Context, path, token string, body any, out any) error {
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return fmt.Errorf("encode POST %s body: %w", path, err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+path, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return fmt.Errorf("build POST %s request: %w", path, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	return c.do(req, token, out)
@@ -79,12 +80,12 @@ func (c *Client) do(req *http.Request, token string, out any) error {
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return err
+		return fmt.Errorf("%s request: %w", c.Name, err)
 	}
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return err
+		return fmt.Errorf("read %s response: %w", c.Name, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return &Error{Status: resp.StatusCode, Body: string(respBody), Name: c.Name}
@@ -92,5 +93,8 @@ func (c *Client) do(req *http.Request, token string, out any) error {
 	if out == nil || len(respBody) == 0 {
 		return nil
 	}
-	return json.Unmarshal(respBody, out)
+	if err := json.Unmarshal(respBody, out); err != nil {
+		return fmt.Errorf("decode %s response: %w", c.Name, err)
+	}
+	return nil
 }

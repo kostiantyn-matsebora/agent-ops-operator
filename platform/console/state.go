@@ -35,7 +35,7 @@ import (
 // disjoint from Kinds (kube.go) by construction. This module's own
 // TestKindsAreDisjointFromStateKinds and the chart's Role render test both
 // assert that split, so the two cannot drift apart (design D-8).
-var StateKinds = []string{kindConversations, kindSignals}
+var StateKinds = []string{kindConversations, kindSignals} //nolint:gochecknoglobals // exported read-only kind inventory, asserted disjoint from Kinds by test
 
 // ConfigurableKinds is every kind the console's generic configuration
 // surface — handleKinds, knownKind, the Overview rollup — treats as its

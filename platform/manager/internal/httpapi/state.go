@@ -27,7 +27,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -450,17 +450,23 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 	return out
 }
 
-// streamKeepAlive bounds how long an idle SSE connection goes without bytes.
+// keepAlive bounds how long an idle SSE connection goes without bytes.
 // Proxies and load balancers reap silent connections; a comment frame is the
-// standard way to stay under that. Every stream handler shares it.
-var streamKeepAlive = httptransport.DefaultKeepAlive
+// standard way to stay under that. Every stream handler shares it, and a zero
+// Server.StreamKeepAlive means the transport's default.
+func (s *Server) keepAlive() time.Duration {
+	if s.StreamKeepAlive > 0 {
+		return s.StreamKeepAlive
+	}
+	return httptransport.DefaultKeepAlive
+}
 
 // streamSSE is the one place that writes the SSE wire format, shared by both
 // stream handlers: validate ?since= is the only parameter, open the caller's
 // feed, fall back to "resync then from now" when it does not open, and relay
 // frames until the client disconnects.
 func (s *Server) streamSSE(w http.ResponseWriter, r *http.Request, open func(context.Context, state.Revision) (<-chan sseFrame, error)) {
-	httptransport.ServeSSE(w, r, streamKeepAlive, 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+	httptransport.ServeSSE(w, r, s.keepAlive(), 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
 		frames, err := open(ctx, state.Revision(resume))
 		if err != nil {
 			return nil, err

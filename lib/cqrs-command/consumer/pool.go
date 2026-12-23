@@ -23,7 +23,7 @@ import (
 	"time"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // HandlerFunc processes one claimed task. A nil return Settles it; a
@@ -124,13 +124,13 @@ type Pool struct {
 // commandBusBackendFromEnv already hold.
 func New(cfg Config) (*Pool, error) {
 	if cfg.Transport == nil {
-		return nil, fmt.Errorf("command/consumer: Config.Transport is nil")
+		return nil, errors.New("command/consumer: Config.Transport is nil")
 	}
 	if cfg.Queue == "" {
-		return nil, fmt.Errorf("command/consumer: Config.Queue is empty")
+		return nil, errors.New("command/consumer: Config.Queue is empty")
 	}
 	if cfg.Handler == nil {
-		return nil, fmt.Errorf("command/consumer: Config.Handler is nil")
+		return nil, errors.New("command/consumer: Config.Handler is nil")
 	}
 	if cfg.Concurrency <= 0 {
 		return nil, fmt.Errorf("command/consumer: Config.Concurrency must be positive, got %d", cfg.Concurrency)
@@ -222,7 +222,7 @@ func (p *Pool) handle(ctx context.Context, logger *slog.Logger, task command.Tas
 	defer cancel()
 	if r, ok := p.cfg.Transport.(command.Renewer); ok && task.Lease != nil {
 		if every := time.Until(task.Lease.Until) / 3; every > 0 {
-			go renewWhile(hctx, cancel, r, task.UID, leaseToken, every, logger)
+			go (&leaseRenewal{cancel: cancel, renewer: r, uid: task.UID, token: leaseToken, every: every, logger: logger}).run(hctx)
 		}
 	}
 	done := make(chan error, 1)
@@ -235,29 +235,39 @@ func (p *Pool) handle(ctx context.Context, logger *slog.Logger, task command.Tas
 		return err
 	case <-hctx.Done():
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return ctx.Err() //nolint:wrapcheck // passed through unchanged: its text becomes the failure detail and code
 		}
 		logger.Info("handler did not stop at its deadline, failing the attempt", "task", task.UID, "timeout", timeout.String())
 		return WithCode(command.CodeUnavailable, fmt.Errorf("handler timed out after %s", timeout))
 	}
 }
 
-// renewWhile extends the lease every interval until ctx ends. A lease that is
+// leaseRenewal is what keeps one task's lease alive while its handler works.
+type leaseRenewal struct {
+	cancel  context.CancelFunc
+	renewer command.Renewer
+	uid     string
+	token   string
+	every   time.Duration
+	logger  *slog.Logger
+}
+
+// run extends the lease every interval until ctx ends. A lease that is
 // lost cancels the handler: another consumer may now hold the message.
-func renewWhile(ctx context.Context, cancel context.CancelFunc, r command.Renewer, uid, token string, every time.Duration, logger *slog.Logger) {
-	t := time.NewTicker(every)
+func (lr *leaseRenewal) run(ctx context.Context) {
+	t := time.NewTicker(lr.every)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := r.Renew(ctx, uid, token); err != nil {
+			if err := lr.renewer.Renew(ctx, lr.uid, lr.token); err != nil {
 				if errors.Is(err, command.ErrLeaseLost) {
-					cancel()
+					lr.cancel()
 					return
 				}
-				logger.Debug("lease renewal failed, will retry", "task", uid, "error", err.Error())
+				lr.logger.Debug("lease renewal failed, will retry", "task", lr.uid, "error", err.Error())
 			}
 		}
 	}
