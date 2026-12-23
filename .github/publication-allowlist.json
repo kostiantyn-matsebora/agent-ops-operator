@@ -202,6 +202,8 @@
       "*.cilium.io",
       "googleapis.com",
       "*.googleapis.com",
+      "cloud.google.com",
+      "*.cloud.google.com",
       "gstatic.com",
       "*.gstatic.com",
       "iconify.design",
