@@ -277,73 +277,28 @@ func (r *ConversationReconciler) RegisterCommands() {
 	})
 }
 
-func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
+// Requeue intervals the reconcile pass chooses between, named so the
+// orchestration reads as decisions rather than durations.
+const (
+	pendingRequeue      = 30 * time.Second // waiting on capacity or storage
+	topicPendingRequeue = 15 * time.Second // a chat topic's binding still owed
+	workerRequeue       = 60 * time.Second // a worker is wanted: revisit
+)
 
+func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	key := state.Key(req.Name)
 	conv, _, runs, err := r.Runs.GetWithItems(ctx, key)
 	if err != nil {
 		return ctrl.Result{}, state.IgnoreNotFound(err)
 	}
 
-	// A conversation on its way out archives its threads first — by /close or by
-	// `kubectl delete conversation`, both take this path.
-	if conv.DeletionRequestedAt != nil {
-		return r.finalizeClose(ctx, &conv)
-	}
-	if !slices.Contains(conv.Finalizers, FinalizerCloseTopics) {
-		if err := state.Patch(ctx, r.Conversations, &conv, func(c *state.ConversationRecord) {
-			c.Finalizers = append(c.Finalizers, FinalizerCloseTopics)
-		}); err != nil {
-			return ctrl.Result{}, state.IgnoreNotFound(err)
-		}
+	if result, done, err := r.settleLifecycle(ctx, &conv); done {
+		return result, err
 	}
 
-	// CLOSED IS INERT. Everything below this line provisions something — a
-	// topic, a ConfigMap, a pod, a work unit — and a closed conversation gets
-	// none of it. A closed conversation is not a place work can land, so
-	// there is nothing to prune toward either.
-	if conv.Phase == state.PhaseClosed {
-		return r.reconcileClosed(ctx, &conv)
-	}
-
-	// A MEMBER NEVER OUTLIVES ITS PARENT. A member whose parent record is
-	// gone (rolled back by a storage disturbance, or removed by a path that
-	// missed it) has no root to report to and nothing to be reached from, so
-	// it is closed here and left to the auto-delete clock. Only a definite
-	// not-found counts: a failed read says nothing about the parent.
-	if conv.CausedBy != nil && r.Router != nil {
-		// By ID, not by Get-by-name: CausedBy.Parent names the parent's ID, so a
-		// new conversation created under the parent's old Name is never mistaken
-		// for it still existing (conversation-identity, Decision 6).
-		parents, err := r.Conversations.List(ctx, state.ByID, conv.CausedBy.Parent)
-		if err == nil && len(parents) == 0 {
-			log.FromContext(ctx).Info("closing an orphaned member: its parent conversation no longer exists",
-				"conversation", conv.Name, "parentId", conv.CausedBy.Parent)
-			return ctrl.Result{}, r.Router.CloseConversationReason(ctx, &conv, "its parent conversation no longer exists")
-		}
-	}
-
-	// The DEADLINE budget edge: a Coordinator-rooted conversation past its own
-	// snapshotted deadline ESCALATES to a person, once per budget window, and is
-	// never closed, and neither are its members. The deadline only applies until
-	// the root has escalated: after that it waits on a person, and the next root
-	// input opens a fresh window. This pass then carries on to dispatch, so an
-	// expired budget never blocks queued inputs.
-	//
-	// A deadline still ahead does NOT return early: deadlineRequeue only CAPS
-	// whichever requeue this pass would otherwise choose, so the reconciler is
-	// guaranteed to revisit no later than the deadline itself.
-	var deadlineRequeue time.Duration
-	if budget := conv.Budget; budget != nil && budget.Deadline != nil && r.Router != nil && !conv.EscalatedThisWindow() {
-		if !budget.Deadline.After(time.Now()) {
-			digest := fmt.Sprintf("budget-exceeded: deadline (%s) passed", budget.Deadline.Format(time.RFC3339))
-			if err := r.escalateBudgetExceeded(ctx, &conv, digest); err != nil {
-				return ctrl.Result{}, err
-			}
-		} else {
-			deadlineRequeue = time.Until(*budget.Deadline)
-		}
+	deadlineRequeue, err := r.enforceBudgetDeadline(ctx, &conv)
+	if err != nil {
+		return ctrl.Result{}, err
 	}
 
 	// input pruning: drop processed inputs from spec, GC consumed payload objects
@@ -354,12 +309,138 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	pending := dispatch.PendingInputs(&conv)
 	needsWorker := dispatch.NeedsWorker(&conv)
 
-	// runtime pod state. Reaping an exited pod comes FIRST: it is what stops
-	// the conversation counting against the cap.
+	podExists, err := r.settleRuntimePod(ctx, &conv)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if result, done, err := r.admitWorker(ctx, &conv, needsWorker, podExists); done {
+		return result, err
+	}
+
+	topicPending := r.deliverThread(ctx, &conv, runs)
+
+	if needsWorker && !podExists {
+		created, err := r.createRuntimePod(ctx, &conv)
+		if err != nil {
+			return ctrl.Result{}, err
+		}
+		if !created { // cap re-checked against a fresh list and lost the race
+			return ctrl.Result{RequeueAfter: pendingRequeue}, r.enterPending(ctx, &conv)
+		}
+	}
+
+	if err := r.setPhase(ctx, &conv, conversationPhase(&conv, len(pending))); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if topicPending {
+		return capRequeue(ctrl.Result{RequeueAfter: topicPendingRequeue}, deadlineRequeue), nil
+	}
+	if needsWorker {
+		return capRequeue(ctrl.Result{RequeueAfter: workerRequeue}, deadlineRequeue), nil
+	}
+	result, err := r.autoClose(ctx, &conv, runs, podExists)
+	return capRequeue(result, deadlineRequeue), err
+}
+
+// conversationPhase is the phase bookkeeping: working with an inflight unit,
+// queued with pending inputs, idle otherwise.
+func conversationPhase(conv *state.ConversationRecord, pendingInputs int) string {
+	if conv.Inflight != nil {
+		return state.PhaseWorking
+	}
+	if pendingInputs > 0 {
+		return state.PhaseQueued
+	}
+	return state.PhaseIdle
+}
+
+// settleLifecycle handles a conversation on its way out, the close finalizer,
+// a closed conversation and an orphaned member. done reports the pass ends
+// here with result and err.
+func (r *ConversationReconciler) settleLifecycle(ctx context.Context, conv *state.ConversationRecord) (result ctrl.Result, done bool, err error) {
+	// A conversation on its way out archives its threads first — by /close or by
+	// `kubectl delete conversation`, both take this path.
+	if conv.DeletionRequestedAt != nil {
+		result, err = r.finalizeClose(ctx, conv)
+		return result, true, err
+	}
+	if !slices.Contains(conv.Finalizers, FinalizerCloseTopics) {
+		if err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
+			c.Finalizers = append(c.Finalizers, FinalizerCloseTopics)
+		}); err != nil {
+			return ctrl.Result{}, true, state.IgnoreNotFound(err)
+		}
+	}
+
+	// CLOSED IS INERT. Everything after this provisions something — a
+	// topic, a ConfigMap, a pod, a work unit — and a closed conversation gets
+	// none of it. A closed conversation is not a place work can land, so
+	// there is nothing to prune toward either.
+	if conv.Phase == state.PhaseClosed {
+		result, err = r.reconcileClosed(ctx, conv)
+		return result, true, err
+	}
+	return r.closeOrphanedMember(ctx, conv)
+}
+
+// closeOrphanedMember closes a member whose parent record is gone.
+//
+// A MEMBER NEVER OUTLIVES ITS PARENT. A member whose parent record is
+// gone (rolled back by a storage disturbance, or removed by a path that
+// missed it) has no root to report to and nothing to be reached from, so
+// it is closed here and left to the auto-delete clock. Only a definite
+// not-found counts: a failed read says nothing about the parent.
+func (r *ConversationReconciler) closeOrphanedMember(ctx context.Context, conv *state.ConversationRecord) (ctrl.Result, bool, error) {
+	if conv.CausedBy == nil || r.Router == nil {
+		return ctrl.Result{}, false, nil
+	}
+	// By ID, not by Get-by-name: CausedBy.Parent names the parent's ID, so a
+	// new conversation created under the parent's old Name is never mistaken
+	// for it still existing (conversation-identity, Decision 6).
+	parents, err := r.Conversations.List(ctx, state.ByID, conv.CausedBy.Parent)
+	if err != nil || len(parents) != 0 {
+		return ctrl.Result{}, false, nil
+	}
+	log.FromContext(ctx).Info("closing an orphaned member: its parent conversation no longer exists",
+		"conversation", conv.Name, "parentId", conv.CausedBy.Parent)
+	return ctrl.Result{}, true, r.Router.CloseConversationReason(ctx, conv, "its parent conversation no longer exists")
+}
+
+// enforceBudgetDeadline is the DEADLINE budget edge: a Coordinator-rooted
+// conversation past its own snapshotted deadline ESCALATES to a person, once
+// per budget window, and is never closed, and neither are its members. The
+// deadline only applies until the root has escalated: after that it waits on a
+// person, and the next root input opens a fresh window. The pass then carries
+// on to dispatch, so an expired budget never blocks queued inputs.
+//
+// A deadline still ahead does NOT return early: the returned duration only
+// CAPS whichever requeue the pass would otherwise choose, so the reconciler is
+// guaranteed to revisit no later than the deadline itself.
+func (r *ConversationReconciler) enforceBudgetDeadline(ctx context.Context, conv *state.ConversationRecord) (time.Duration, error) {
+	budget := conv.Budget
+	if budget == nil || budget.Deadline == nil || r.Router == nil || conv.EscalatedThisWindow() {
+		return 0, nil
+	}
+	if budget.Deadline.After(time.Now()) {
+		return time.Until(*budget.Deadline), nil
+	}
+	digest := fmt.Sprintf("budget-exceeded: deadline (%s) passed", budget.Deadline.Format(time.RFC3339))
+	return 0, r.escalateBudgetExceeded(ctx, conv, digest)
+}
+
+// settleRuntimePod reads the conversation's runtime pod and reconciles its
+// lifecycle — reaping a failed, exited or never-started one, clearing the start
+// backoff of one that started, releasing one on a draining node — and reports
+// whether a pod still exists afterwards. Reaping an exited pod comes FIRST: it
+// is what stops the conversation counting against the cap.
+func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *state.ConversationRecord) (bool, error) {
 	var pod corev1.Pod
 	podName := runtimepod.PodName(conv.Name)
-	podErr := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod)
-	podExists := podErr == nil
+	if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod); err != nil {
+		return false, nil
+	}
 
 	// A Pod with RestartPolicy: Never fails OUTRIGHT the moment an init
 	// container exits non-zero — the workspace-sync clone among them
@@ -369,27 +450,14 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	// branch below: the agent container never ran, so this is a START
 	// failure whose cause is the kubelet's own termination message, not an
 	// ordinary crash with nothing more to say.
-	if podExists && pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
-		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
-			return ctrl.Result{}, err
+	if pod.Status.Phase == corev1.PodFailed && !workerEverRan(&pod) {
+		if err := r.reapUnstartedPod(ctx, conv, &pod); err != nil {
+			return true, err
 		}
-		podExists = false
+		return false, nil
 	}
-
-	if podExists && (pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed) {
-		// worker exited (idle TTL or crash) — delete; inflight (if any) re-dispatches
-		if err := r.Delete(ctx, &pod); err != nil && !apierrors.IsNotFound(err) {
-			return ctrl.Result{}, err
-		}
-		podExists = false
-		if conv.Inflight != nil || conv.RuntimePod != "" {
-			if err := state.Patch(ctx, r.Conversations, &conv, func(c *state.ConversationRecord) {
-				c.Inflight = nil
-				c.RuntimePod = ""
-			}); err != nil {
-				return ctrl.Result{}, err
-			}
-		}
+	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+		return false, r.deleteExitedPod(ctx, conv, &pod)
 	}
 
 	// A pod that never STARTED is reaped too, and for the same reason the
@@ -402,105 +470,147 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	// mistake, and would provision past the cap while the stuck pod still
 	// exists. Deleting it is what frees the slot, through the DELETE watch that
 	// already promotes the FIFO-first waiter.
-	if podExists && runtimeStartOverdue(&pod, r.startDeadline(), time.Now()) {
-		if err := r.reapUnstartedPod(ctx, &conv, &pod); err != nil {
-			return ctrl.Result{}, err
+	if runtimeStartOverdue(&pod, r.startDeadline(), time.Now()) {
+		if err := r.reapUnstartedPod(ctx, conv, &pod); err != nil {
+			return true, err
 		}
-		podExists = false
+		return false, nil
 	}
-	// A pod that DID start clears the backoff and says so, so that a recovered
-	// conversation does not keep waiting out an interval it has already earned
-	// its way out of.
-	if podExists && podStarted(&pod) {
-		if err := r.clearRuntimeStartFailure(ctx, &conv); err != nil {
-			return ctrl.Result{}, err
-		}
-		// The provisioning edge's own success signal: this pod reaching
-		// Running proves the volume attached. If it is the one canary
-		// ProbeDue let through, that is proof enough on its own — it must
-		// not wait on a run to report continuity, which is the reporting
-		// edge's closing path, not this one.
-		if r.StorageBreaker != nil && r.StorageBreaker.ConfirmProbe(conv.Name) {
-			logger.Info("canary pod started; closing the storage breaker",
-				"conversation", conv.Name)
+	if podStarted(&pod) {
+		if err := r.recordPodStarted(ctx, conv); err != nil {
+			return true, err
 		}
 	}
 	// A node on its way down: hand back the pod while the handing back is still
 	// orderly, so the context volume detaches before the machine goes.
-	if podExists {
-		released, err := r.releaseIfNodeDraining(ctx, &conv, &pod)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if released {
-			podExists = false
-		}
+	released, err := r.releaseIfNodeDraining(ctx, conv, &pod)
+	if err != nil {
+		return true, err
 	}
+	return !released, nil
+}
 
+// deleteExitedPod deletes a worker that exited (idle TTL or crash); its
+// inflight unit, if any, re-dispatches.
+func (r *ConversationReconciler) deleteExitedPod(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) error {
+	if err := r.Delete(ctx, pod); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if conv.Inflight == nil && conv.RuntimePod == "" {
+		return nil
+	}
+	return state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
+		c.Inflight = nil
+		c.RuntimePod = ""
+	})
+}
+
+// recordPodStarted clears the backoff of a pod that DID start and says so, so
+// that a recovered conversation does not keep waiting out an interval it has
+// already earned its way out of.
+func (r *ConversationReconciler) recordPodStarted(ctx context.Context, conv *state.ConversationRecord) error {
+	if err := r.clearRuntimeStartFailure(ctx, conv); err != nil {
+		return err
+	}
+	// The provisioning edge's own success signal: this pod reaching
+	// Running proves the volume attached. If it is the one canary
+	// ProbeDue let through, that is proof enough on its own — it must
+	// not wait on a run to report continuity, which is the reporting
+	// edge's closing path, not this one.
+	if r.StorageBreaker != nil && r.StorageBreaker.ConfirmProbe(conv.Name) {
+		log.FromContext(ctx).Info("canary pod started; closing the storage breaker",
+			"conversation", conv.Name)
+	}
+	return nil
+}
+
+// admitWorker gates a conversation needing a pod it does not have: the start
+// backoff, the storage breaker, then capacity. done reports the pass ends here
+// with result and err.
+func (r *ConversationReconciler) admitWorker(ctx context.Context, conv *state.ConversationRecord, needsWorker, podExists bool) (result ctrl.Result, done bool, err error) {
+	if podExists {
+		return ctrl.Result{}, false, nil
+	}
 	// Still inside the backoff after a failed start: do not recreate the pod
 	// yet. Requeue for exactly as long as is left, so recovery is prompt
-	// without polling.
-	if !podExists && dispatch.NeedsWorker(&conv) {
-		if wait := r.runtimeStartCooldown(&conv, time.Now()); wait > 0 {
-			return ctrl.Result{RequeueAfter: wait}, nil
+	// without polling. Judged on the conversation as it stands NOW, since
+	// reaping an exited pod may have cleared its inflight unit.
+	if dispatch.NeedsWorker(conv) {
+		if wait := r.runtimeStartCooldown(conv, time.Now()); wait > 0 {
+			return ctrl.Result{RequeueAfter: wait}, true, nil
 		}
 	}
+	if !needsWorker {
+		return ctrl.Result{}, false, nil
+	}
+	if result, done, err := r.holdForStorage(ctx, conv); done {
+		return result, true, err
+	}
 
-	// CAPACITY FIRST — before anything is provisioned. A conversation that
+	// CAPACITY — before anything is provisioned. A conversation that
 	// cannot be admitted gets no chat topic, no MCP ConfigMap, no pod and no
 	// dispatch: suppressing the TOPIC is the point of the Pending phase, since
 	// it is what stops a thousand signals from becoming a thousand chat threads
 	// before anyone has looked at the first one. A conversation needing no
 	// worker skips the gate entirely — it costs nothing and waits for nothing.
-	// STORAGE BEFORE CAPACITY. While context storage is being treated as an
-	// outage, provisioning a pod only reproduces the failure and burns the
-	// volume's patience — 466 failed attaches in fifteen hours is what that
-	// looks like. Hold the work instead: the input stays pending, the
-	// conversation stays Pending with a reason that says STORAGE rather than
-	// queue, and nothing is failed.
-	//
-	// One canary is let through per probe interval. Its own pod reaching
-	// Running is what closes the breaker (see the podStarted check above) —
-	// the provisioning edge cannot wait on a run to report success, because
-	// with no pod there is no run.
-	if needsWorker && !podExists && r.StorageBreaker != nil {
-		if open, since := r.StorageBreaker.Open(); open {
-			if !r.StorageBreaker.ProbeDue(time.Now()) {
-				return ctrl.Result{RequeueAfter: 30 * time.Second},
-					r.enterPendingFor(ctx, &conv, ReasonStorageUnavailable,
-						"context storage has been unreachable across this install since "+
-							since.Format(time.RFC3339)+"; work is held, not failed")
-			}
-			r.StorageBreaker.Probing(conv.Name)
-			logger.Info("letting one canary attempt through to re-test context storage",
-				"conversation", conv.Name)
-		}
+	admitted, err := r.admit(ctx, conv)
+	if err != nil {
+		return ctrl.Result{}, true, err
 	}
-
-	if needsWorker && !podExists {
-		admitted, err := r.admit(ctx, &conv)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if !admitted {
-			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.enterPending(ctx, &conv)
-		}
+	if !admitted {
+		return ctrl.Result{RequeueAfter: pendingRequeue}, true, r.enterPending(ctx, conv)
 	}
+	return ctrl.Result{}, false, nil
+}
 
-	// chat topics: enqueue asynchronously, one ensure-topic per bound channel
-	// still missing its thread binding; ids land via op completion (status
-	// patch), which re-triggers reconciliation. Requeue as a fallback — op ids
-	// are stable per conversation×channel, so re-enqueues dedup.
-	topicPending := false
-	// Everything that talks to a chat channel shares ONE short budget, so a
-	// command bus that cannot accept a message costs this reconcile seconds,
-	// not its whole deadline. Starting the agent comes after these steps and
-	// must never wait on them: delivery is meant to run in PARALLEL with
-	// dispatch, never ahead of it.
+// holdForStorage is STORAGE BEFORE CAPACITY. While context storage is being
+// treated as an outage, provisioning a pod only reproduces the failure and
+// burns the volume's patience — 466 failed attaches in fifteen hours is what
+// that looks like. Hold the work instead: the input stays pending, the
+// conversation stays Pending with a reason that says STORAGE rather than
+// queue, and nothing is failed.
+//
+// One canary is let through per probe interval. Its own pod reaching
+// Running is what closes the breaker (see recordPodStarted) — the
+// provisioning edge cannot wait on a run to report success, because
+// with no pod there is no run.
+func (r *ConversationReconciler) holdForStorage(ctx context.Context, conv *state.ConversationRecord) (ctrl.Result, bool, error) {
+	if r.StorageBreaker == nil {
+		return ctrl.Result{}, false, nil
+	}
+	open, since := r.StorageBreaker.Open()
+	if !open {
+		return ctrl.Result{}, false, nil
+	}
+	if !r.StorageBreaker.ProbeDue(time.Now()) {
+		return ctrl.Result{RequeueAfter: pendingRequeue}, true,
+			r.enterPendingFor(ctx, conv, ReasonStorageUnavailable,
+				"context storage has been unreachable across this install since "+
+					since.Format(time.RFC3339)+"; work is held, not failed")
+	}
+	r.StorageBreaker.Probing(conv.Name)
+	log.FromContext(ctx).Info("letting one canary attempt through to re-test context storage",
+		"conversation", conv.Name)
+	return ctrl.Result{}, false, nil
+}
+
+// deliverThread enqueues the conversation's chat delivery and reports whether
+// a topic binding is still owed. Everything that talks to a chat channel
+// shares ONE short budget, so a command bus that cannot accept a message costs
+// this reconcile seconds, not its whole deadline. Starting the agent comes
+// after and must never wait on it: delivery is meant to run in PARALLEL with
+// dispatch, never ahead of it.
+func (r *ConversationReconciler) deliverThread(ctx context.Context, conv *state.ConversationRecord, runs []state.Run) (topicPending bool) {
+	logger := log.FromContext(ctx)
 	chatCtx, cancelChat := context.WithTimeout(ctx, r.chatBudget())
 	defer cancelChat()
 	if r.Ops != nil {
-		waiting, err := r.ensureTopics(chatCtx, &conv)
+		// chat topics: enqueue asynchronously, one ensure-topic per bound
+		// channel still missing its thread binding; ids land via op completion
+		// (status patch), which re-triggers reconciliation. Requeue as a
+		// fallback — op ids are stable per conversation×channel, so
+		// re-enqueues dedup.
+		waiting, err := r.ensureTopics(chatCtx, conv)
 		if err != nil {
 			logger.Error(err, "ensureTopics enqueue (continuing chat-less)")
 		}
@@ -515,7 +625,7 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		// what happened. The op ids are stable, so re-deriving everything on
 		// every pass is the BACKSTOP that makes a delivery derivable rather
 		// than queue-resident.
-		r.fanOutThread(chatCtx, &conv, runs)
+		r.fanOutThread(chatCtx, conv, runs)
 	}
 	// The BACKSTOP for a member's result reaching its parent
 	// (coordination-loop): the FAST PATH in `/work/done` marks a run
@@ -524,40 +634,11 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 	// gave up retrying. Independent of chat topics entirely: a caused
 	// conversation binds no channel, so this must not be gated on r.Ops.
 	if r.Router != nil {
-		if err := r.deliverMemberResults(chatCtx, &conv, runs); err != nil {
+		if err := r.deliverMemberResults(chatCtx, conv, runs); err != nil {
 			logger.Error(err, "re-deriving unrouted member results")
 		}
 	}
-
-	if needsWorker && !podExists {
-		created, err := r.createRuntimePod(ctx, &conv)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-		if !created { // cap re-checked against a fresh list and lost the race
-			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.enterPending(ctx, &conv)
-		}
-	}
-
-	// phase bookkeeping
-	phase := state.PhaseIdle
-	if conv.Inflight != nil {
-		phase = state.PhaseWorking
-	} else if len(pending) > 0 {
-		phase = state.PhaseQueued
-	}
-	if err := r.setPhase(ctx, &conv, phase); err != nil {
-		return ctrl.Result{}, err
-	}
-
-	if topicPending {
-		return capRequeue(ctrl.Result{RequeueAfter: 15 * time.Second}, deadlineRequeue), nil
-	}
-	if needsWorker {
-		return capRequeue(ctrl.Result{RequeueAfter: 60 * time.Second}, deadlineRequeue), nil
-	}
-	result, err := r.autoClose(ctx, &conv, runs, podExists)
-	return capRequeue(result, deadlineRequeue), err
+	return topicPending
 }
 
 // capRequeue bounds a reconcile result's requeue to at most `extra`, when
