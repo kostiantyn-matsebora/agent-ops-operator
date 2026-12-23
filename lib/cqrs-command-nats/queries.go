@@ -105,7 +105,7 @@ func (b *Transport) Stats(ctx context.Context, queue command.Queue, kind command
 		}
 	}
 	for _, d := range b.mirror.queueDocs(queue) {
-		if d.doc.Task.Kind != kind {
+		if !command.CountsTowardStats(queue, d.doc.Task.Kind, kind) {
 			continue
 		}
 		switch t := b.viewOf(d.doc.Task, now); t.State {

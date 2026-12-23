@@ -219,3 +219,20 @@ func Resolve(inv []Declaration, queue Queue, kind Kind) (Declaration, bool) {
 	}
 	return Declaration{}, false
 }
+
+// CountsTowardStats reports whether a task of taskKind on queue is counted by
+// Stats(queue, statKind). A task counts under its own kind; and under
+// KindDefault when the queue's inventory declares no policy for that kind
+// individually — the same fallback Resolve applies (design D16: one queue
+// policy covers the many command types routed to it), so a typed command
+// whose kind is its type name still shows up in its queue's default counters.
+func CountsTowardStats(queue Queue, taskKind, statKind Kind) bool {
+	if taskKind == statKind {
+		return true
+	}
+	if statKind != KindDefault {
+		return false
+	}
+	d, ok := Resolve(DefaultInventory(), queue, taskKind)
+	return ok && d.Kind == KindDefault
+}

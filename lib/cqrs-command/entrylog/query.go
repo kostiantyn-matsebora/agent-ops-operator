@@ -117,7 +117,7 @@ func (l *Log) Stats(queue command.Queue, kind command.Kind, now time.Time) (comm
 	defer l.mu.RUnlock()
 	s := &tally{out: command.QueueStats{Queue: queue, Kind: kind}, now: now}
 	for _, rec := range l.records {
-		if rec.msg.Queue == queue && rec.msg.Kind == kind {
+		if rec.msg.Queue == queue && command.CountsTowardStats(queue, rec.msg.Kind, kind) {
 			s.add(l.fold(rec, now))
 		}
 	}

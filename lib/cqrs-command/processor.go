@@ -264,7 +264,7 @@ func (p *Processor) Dispatch(ctx context.Context, task Task) error {
 	if err := json.Unmarshal(task.Payload, payload); err != nil {
 		return &cqrs.Error{Code: cqrs.CodeInvalidCommand, Detail: err.Error()}
 	}
-	ctx = cqrs.WithInvocation(ctx, cqrs.Invocation{Kind: task.Kind, CommandID: task.CommandID})
+	ctx = cqrs.WithInvocation(ctx, cqrs.Invocation{Kind: task.Kind, CommandID: task.CommandID, UID: task.UID})
 	_, err := e.handler(ctx, reflect.ValueOf(payload).Elem().Interface())
 	return err
 }

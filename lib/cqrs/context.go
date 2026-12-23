@@ -3,12 +3,15 @@ package cqrs
 import "context"
 
 // Invocation is the meta the processor stashes into the context before it
-// runs the handler chain. Middleware reads it (logging, tracing); the handler
-// never sees it — the handler receives the payload only. This is the generic
-// infra split: the processor owns the meta, middleware consumes it (D11/D12).
+// runs the handler chain. Middleware reads it (logging, tracing). A pure
+// handler receives the payload only; a RegisterWithContext handler may read
+// it from the ctx — the task UID, for instance, names a signalId-less Signal
+// idempotently. This is the generic infra split: the processor owns the meta
+// (D11/D12).
 type Invocation struct {
 	Kind          Kind
 	CommandID     CommandID
+	UID           string
 	CorrelationID string
 	Queue         Queue
 }
