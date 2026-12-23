@@ -38,7 +38,9 @@
     "*.drawio",
     "docs/diagrams/*.svg",
     "**/package-lock.json",
-    "**/go.sum"
+    "**/go.sum",
+    "go.work.sum",
+    "**/go.work.sum"
   ],
   "hostname": {
     "_": [
