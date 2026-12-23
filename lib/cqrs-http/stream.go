@@ -95,6 +95,13 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline t
 	if !onlySince(w, r) {
 		return
 	}
+	PumpSSE(w, r, keepAlive, writeDeadline, open)
+}
+
+// PumpSSE is ServeSSE without the query-string guard, for a stream whose
+// endpoint takes parameters of its own (an adapter name, a contract version)
+// and has already validated them. Everything else is ServeSSE's mechanic.
+func PumpSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline time.Duration, open func(ctx context.Context, resume string) (<-chan Frame, error)) {
 	ctx := r.Context()
 	resume := r.URL.Query().Get("since")
 	frames, err := open(ctx, resume)
@@ -103,13 +110,13 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline t
 		resync = true
 		frames, err = open(ctx, "")
 		if err != nil {
-			WriteJSON(w, 500, map[string]string{"error": err.Error()})
+			WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		WriteJSON(w, 500, map[string]string{"error": "streaming unsupported"})
+		WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -118,7 +125,7 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline t
 	// nginx buffers text/event-stream by default, turning a live stream into a
 	// batch delivered when the connection closes.
 	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(200)
+	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	if resync {
 		WriteSSEFrame(w, Frame{Event: EventResync, Data: []byte("{}")})
@@ -164,7 +171,7 @@ func ServeSSE(w http.ResponseWriter, r *http.Request, keepAlive, writeDeadline t
 func onlySince(w http.ResponseWriter, r *http.Request) bool {
 	for key := range r.URL.Query() {
 		if key != "since" {
-			WriteJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", key)})
+			WriteJSON(w, http.StatusBadRequest, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", key)})
 			return false
 		}
 	}

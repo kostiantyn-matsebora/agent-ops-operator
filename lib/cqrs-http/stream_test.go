@@ -113,3 +113,18 @@ func errorAs(err error, target **cqrs.Error) bool {
 	}
 	return ok
 }
+func TestPumpSSEAcceptsParametersOtherThanSince(t *testing.T) {
+	open := func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+		ch := make(chan httptransport.Frame, 1)
+		ch <- httptransport.Frame{Event: "op", ID: "1", Data: []byte(`{}`)}
+		close(ch)
+		return ch, nil
+	}
+	r := httptest.NewRequest("GET", "/x/stream?adapter=console", nil)
+	w := httptest.NewRecorder()
+	httptransport.PumpSSE(w, r, time.Hour, 0, open)
+
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "event: op") {
+		t.Fatalf("PumpSSE refused a stream parameter: %d %q", w.Code, w.Body.String())
+	}
+}

@@ -450,6 +450,11 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 	return out
 }
 
+// streamKeepAlive bounds how long an idle SSE connection goes without bytes.
+// Proxies and load balancers reap silent connections; a comment frame is the
+// standard way to stay under that. Every stream handler shares it.
+var streamKeepAlive = httptransport.DefaultKeepAlive
+
 // streamSSE is the one place that writes the SSE wire format, shared by both
 // stream handlers: validate ?since= is the only parameter, open the caller's
 // feed, fall back to "resync then from now" when it does not open, and relay
