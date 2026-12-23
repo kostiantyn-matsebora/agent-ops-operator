@@ -204,6 +204,10 @@ func exitOnSetupError(step string, err error) {
 	}
 }
 
+// adapterTokenEnv names the master secret every adapter's contract token is
+// derived from; the chart injects it, and it is read once in main.
+const adapterTokenEnv = "ADAPTER_TOKEN"
+
 func main() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
 	setupLog := ctrl.Log.WithName("setup")
@@ -212,6 +216,7 @@ func main() {
 	// defaults to NAMESPACE, so a single-namespace install resolves to two
 	// equal strings and takes the exact same code path as the pair diverging —
 	// nothing here or downstream ever branches on whether they differ.
+	adapterToken := os.Getenv(adapterTokenEnv)
 	namespaces := namespace.Resolve(env("NAMESPACE", "agent-ops"), os.Getenv("CONVERSATION_NAMESPACE"))
 
 	// The state backend is validated before anything connects to a cluster: a
@@ -355,7 +360,7 @@ func main() {
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		MasterToken: adapterToken,
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
@@ -386,7 +391,7 @@ func main() {
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		MasterToken: adapterToken,
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount: os.Getenv(controller.FloorServiceAccountEnv),
 		// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
@@ -481,7 +486,7 @@ func main() {
 		// `kubectl describe conversation` is already looking.
 		Recorder:       mgr.GetEventRecorderFor("agentops-conversation"),
 		StorageBreaker: breaker,
-		MasterToken:    os.Getenv("ADAPTER_TOKEN"),
+		MasterToken:    adapterToken,
 		// The same log every other emission site feeds, so the runtime-start hop
 		// lands in the console's sequence beside the ones around it.
 		Activity: acts,
@@ -682,7 +687,7 @@ func main() {
 		StorageBreaker:         breaker,
 		MaxActiveConversations: maxActive,
 		MaxActiveMembers:       maxMembers,
-		AdapterToken:           os.Getenv("ADAPTER_TOKEN"),
+		AdapterToken:           adapterToken,
 		// /control-plane/*'s own dedicated secret — deliberately a distinct
 		// env var from ADAPTER_TOKEN, never derived from it (design.md).
 		ControlPlaneToken: os.Getenv("CONTROL_PLANE_TOKEN"),

@@ -92,28 +92,23 @@ func RunsLayout() AppendedLayout[state.ConversationRecord, state.Run] {
 	}
 }
 
-// toRuns maps a status.runs list; an empty one is nil.
-func toRuns(in []agentopsv1alpha1.RunStatus) []state.Run {
+// mapSlice maps every element of in through f; an empty list is nil, the
+// shape both the stored and the contract side treat as "none".
+func mapSlice[From, To any](in []From, f func(From) To) []To {
 	if len(in) == 0 {
 		return nil
 	}
-	out := make([]state.Run, len(in))
-	for i, rs := range in {
-		out[i] = toRun(rs)
+	out := make([]To, len(in))
+	for i, v := range in {
+		out[i] = f(v)
 	}
 	return out
 }
 
-func toRunStatuses(in []state.Run) []agentopsv1alpha1.RunStatus {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]agentopsv1alpha1.RunStatus, len(in))
-	for i, r := range in {
-		out[i] = toRunStatus(r)
-	}
-	return out
-}
+// toRuns maps a status.runs list; an empty one is nil.
+func toRuns(in []agentopsv1alpha1.RunStatus) []state.Run { return mapSlice(in, toRun) }
+
+func toRunStatuses(in []state.Run) []agentopsv1alpha1.RunStatus { return mapSlice(in, toRunStatus) }
 
 // SignalLayout maps a signal record onto a Signal: publication fields and the
 // owner link at create, status through the subresource, the expiry annotation
