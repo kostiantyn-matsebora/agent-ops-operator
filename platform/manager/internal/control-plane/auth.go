@@ -1,9 +1,14 @@
 package controlplane
 
 import (
-	"crypto/subtle"
 	"net/http"
-	"strings"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+)
+
+const (
+	msgUnauthorized      = "unauthorized"
+	msgAuthNotConfigured = "control-plane auth not configured"
 )
 
 // Auth is the constant-time bearer-token middleware guarding every
@@ -32,12 +37,11 @@ import (
 func Auth(token string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if token == "" {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "control-plane auth not configured"})
+			httptransport.WriteJSON(w, http.StatusServiceUnavailable, errBody(msgAuthNotConfigured))
 			return
 		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		if !httptransport.ValidBearer(r, token) {
+			httptransport.WriteJSON(w, http.StatusUnauthorized, errBody(msgUnauthorized))
 			return
 		}
 		next(w, r)

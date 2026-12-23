@@ -3,7 +3,16 @@ package controlplane
 import (
 	"net/http"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+const (
+	probePattern    = "/control-plane/probes/{name}"
+	catchAllPattern = "/control-plane/"
+	authDomain      = "controlPlaneToken"
+	msgNoHandler    = "no control-plane handler for this route"
 )
 
 // RegisterRoutes wires the whole /control-plane/* surface onto mux, every
@@ -12,7 +21,7 @@ import (
 // here beside it, following the same Auth-wrapped shape.
 //
 // Go's http.ServeMux (1.22+) resolves the most specific registered pattern,
-// so "/control-plane/probes/{name}" is preferred over the catch-all below
+// so probePattern is preferred over the catch-all below
 // for any request it matches. Any OTHER path under /control-plane/ — a kind
 // this package does not yet handle, or a method neither probes route
 // accepts — falls through to unknownKind, which answers 404 without
@@ -40,9 +49,9 @@ type route struct {
 // routes is the registration table RegisterRoutes builds the mux from.
 func routes(probes *ProbeHandler) []route {
 	return []route{
-		{"PUT", "/control-plane/probes/{name}", probes.Put},
-		{"GET", "/control-plane/probes/{name}", probes.Get},
-		{"", "/control-plane/", unknownKind},
+		{http.MethodPut, probePattern, probes.Put},
+		{http.MethodGet, probePattern, probes.Get},
+		{"", catchAllPattern, unknownKind},
 	}
 }
 
@@ -60,11 +69,11 @@ type RouteInfo struct {
 func RouteTable() []RouteInfo {
 	out := make([]RouteInfo, 0, 3)
 	for _, rt := range routes(&ProbeHandler{}) {
-		out = append(out, RouteInfo{Method: rt.method, Pattern: rt.pattern, Auth: "controlPlaneToken"})
+		out = append(out, RouteInfo{Method: rt.method, Pattern: rt.pattern, Auth: authDomain})
 	}
 	return out
 }
 
 func unknownKind(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusNotFound, map[string]string{"error": "no control-plane handler for this route"})
+	httptransport.WriteJSON(w, http.StatusNotFound, errBody(msgNoHandler))
 }

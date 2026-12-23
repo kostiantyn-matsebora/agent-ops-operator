@@ -1,8 +1,11 @@
 package controlplane
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -10,8 +13,21 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
+
+const (
+	msgMissingName = "missing name"
+	msgMissingKey  = "missing key"
+	msgInvalidJSON = "invalid JSON"
+
+	// maxWriteAttempts bounds createOrUpdate's read-modify-write retries.
+	maxWriteAttempts = 5
+)
+
+// errBody is the {"error": detail} refusal shape every route answers with.
+func errBody(detail string) map[string]string { return map[string]string{"error": detail} }
 
 // ProbeHandler serves the ControlPlaneProbe round trip: create-or-update by
 // name, read by name, 404 on an unknown name. ControlPlaneProbe is
@@ -52,29 +68,45 @@ type probeBody struct {
 func (h *ProbeHandler) Put(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing name"})
+		httptransport.WriteJSON(w, http.StatusBadRequest, errBody(msgMissingName))
 		return
 	}
-	var in probeBody
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON"})
+	in, err := decodeProbeBody(r)
+	if err != nil {
+		httptransport.WriteJSON(w, http.StatusBadRequest, errBody(msgInvalidJSON))
 		return
 	}
 	if in.Name != "" && in.Name != name {
-		writeJSON(w, http.StatusBadRequest, map[string]string{
+		httptransport.WriteJSON(w, http.StatusBadRequest, map[string]string{
 			"error": fmt.Sprintf("body name %q does not match route name %q", in.Name, name),
 		})
 		return
 	}
 	if in.Key == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing key"})
+		httptransport.WriteJSON(w, http.StatusBadRequest, errBody(msgMissingKey))
 		return
 	}
-	if err := h.createOrUpdate(r.Context(), name, in.Key, in.Value); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+	if err = h.createOrUpdate(r.Context(), name, in.Key, in.Value); err != nil {
+		httptransport.WriteJSON(w, http.StatusInternalServerError, errBody(err.Error()))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	httptransport.WriteJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// decodeProbeBody reads the PUT body. An empty body is the zero value — the
+// probe's own convention, so a body-less PUT falls through to the missing-key
+// refusal rather than a JSON error; a non-empty body must be valid JSON.
+func decodeProbeBody(r *http.Request) (probeBody, error) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return probeBody{}, err
+	}
+	var in probeBody
+	if len(bytes.TrimSpace(body)) == 0 {
+		return in, nil
+	}
+	err = json.Unmarshal(body, &in)
+	return in, err
 }
 
 // createOrUpdate re-reads and retries its own read-modify-write cycle on a
@@ -86,7 +118,7 @@ func (h *ProbeHandler) Put(w http.ResponseWriter, r *http.Request) {
 // otherwise surface as a flat 500 for a request that, semantically, should
 // have converged to the same end state.
 func (h *ProbeHandler) createOrUpdate(ctx context.Context, name, key, value string) error {
-	for range 5 {
+	for range maxWriteAttempts {
 		var existing agentopsv1alpha1.ControlPlaneProbe
 		err := h.Reader.Get(ctx, types.NamespacedName{Namespace: h.Namespace, Name: name}, &existing)
 		retry := false
@@ -114,17 +146,17 @@ func (h *ProbeHandler) createOrUpdate(ctx context.Context, name, key, value stri
 func (h *ProbeHandler) Get(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing name"})
+		httptransport.WriteJSON(w, http.StatusBadRequest, errBody(msgMissingName))
 		return
 	}
 	var probe agentopsv1alpha1.ControlPlaneProbe
 	if err := h.Reader.Get(r.Context(), types.NamespacedName{Namespace: h.Namespace, Name: name}, &probe); err != nil {
 		if apierrors.IsNotFound(err) {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("probe %q not found", name)})
+			httptransport.WriteJSON(w, http.StatusNotFound, errBody(fmt.Sprintf("probe %q not found", name)))
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, http.StatusInternalServerError, errBody(err.Error()))
 		return
 	}
-	writeJSON(w, http.StatusOK, probeBody{Name: probe.Name, Key: probe.Spec.Key, Value: probe.Spec.Value})
+	httptransport.WriteJSON(w, http.StatusOK, probeBody{Name: probe.Name, Key: probe.Spec.Key, Value: probe.Spec.Value})
 }
