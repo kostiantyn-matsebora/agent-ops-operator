@@ -20,11 +20,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	commandnats "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
@@ -201,6 +204,10 @@ func exitOnSetupError(step string, err error) {
 	}
 }
 
+// adapterTokenEnv names the master secret every adapter's contract token is
+// derived from; the chart injects it, and it is read once in main.
+const adapterTokenEnv = "ADAPTER_TOKEN" //nolint:gosec // env var name, not a credential
+
 func main() {
 	ctrl.SetLogger(zap.New(zap.UseDevMode(false)))
 	setupLog := ctrl.Log.WithName("setup")
@@ -209,6 +216,7 @@ func main() {
 	// defaults to NAMESPACE, so a single-namespace install resolves to two
 	// equal strings and takes the exact same code path as the pair diverging —
 	// nothing here or downstream ever branches on whether they differ.
+	adapterToken := os.Getenv(adapterTokenEnv)
 	namespaces := namespace.Resolve(env("NAMESPACE", "agent-ops"), os.Getenv("CONVERSATION_NAMESPACE"))
 
 	// The state backend is validated before anything connects to a cluster: a
@@ -226,7 +234,7 @@ func main() {
 	// (design D-13, task 4.4), is a deployment mistake that must stop the
 	// process now, independent of STATE_BACKEND above — an install may run
 	// the kube state store with the nats command bus, or the reverse.
-	commandBusBackend, err := commandBusBackendFromEnv()
+	commandTransportBackend, err := commandnats.BackendFromEnv(managerReplicas())
 	if err != nil {
 		setupLog.Error(err, "command bus backend")
 		os.Exit(1)
@@ -272,18 +280,24 @@ func main() {
 
 	// Opening the command bus itself needs mgr, for the nats backend's
 	// readiness check (task 4.3) — the backend name and the replica refusal
-	// were already settled above, before mgr even existed. The returned Bus
+	// were already settled above, before mgr even existed. The returned Transport
 	// is captured and handed to both the HTTP API (its accept handlers'
 	// Submit side) and the "conv" queue's consumer.Pool (its own Claim/
-	// Settle/Fail side, registered once api.HandleConvTask exists below) —
+	// Settle/Fail side, handed the conversation processor's Dispatch below) —
 	// task 5's wiring. The "in.signal" queue carries no producer or
 	// consumer yet: no accept handler in this change enqueues onto it — see
 	// this change's hand-back report for why.
-	bus, err := newCommandBus(mgr, namespaces.Control, commandBusBackend)
+	bus, err := newCommandTransport(mgr, namespaces.Control)
 	if err != nil {
-		setupLog.Error(err, "command bus", "backend", commandBusBackend)
+		setupLog.Error(err, "command bus", "backend", commandTransportBackend)
 		os.Exit(1)
 	}
+	// The shared command processor: main plugs the transport once. The HTTP
+	// server and the reconcilers/sweeps register their handlers on it, and
+	// their triggers Send/Post by contract.
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(bus).Lane(command.QueueConversation).Apply()
+	queries := query.NewProcessor()
 	// Channel plumbing: built-in channel types register in-process providers
 	// here; every other type is served by an external adapter consuming the op
 	// queue over /channel/*. The manager reads no secrets — adapter auth
@@ -296,13 +310,13 @@ func main() {
 
 	registry := chat.NewRegistry()
 	// async-command-bus task 6: OpQueue's own Enqueue*/Claim/Complete are now
-	// thin wrappers over the SAME Bus the "conv" consumer.Pool below claims
+	// thin wrappers over the SAME Transport the "conv" consumer.Pool below claims
 	// from — Concurrency sizes OpQueue.Run's own in-process consumer.Pool(s)
 	// (registered below), reusing the one knob every pool in this process
 	// already shares.
 	ops := &chat.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs, Registry: registry, Activity: acts,
-		Bus: bus, Concurrency: commandBusConsumerConcurrency(), ReceiptAdapters: channelReceiptAdapters(),
+		Transport: bus, Concurrency: consumer.ConcurrencyFromEnv(), ReceiptAdapters: command.ReceiptAdaptersFromEnv(),
 	}
 	// One queue per Channel resource (design D-10): an adapter's poll drains the
 	// queue of every Channel naming it. The informer cache answers which, so a
@@ -342,36 +356,42 @@ func main() {
 	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
 	// owns their Deployments (zero-RBAC SA, derived contract token, projected
 	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
-	if err := (&controller.ChannelAdapterReconciler{
+	channelAdapterReconciler := &controller.ChannelAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		MasterToken: adapterToken,
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:              commands,
+	}
+	channelAdapterReconciler.RegisterCommands()
+	if err = channelAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channeladapter controller")
 		os.Exit(1)
 	}
-	if err := (&controller.ChannelReconciler{
+	channelReconciler := &controller.ChannelReconciler{
 		Client:       mgr.GetClient(),
 		Registry:     registry,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:     commands,
+	}
+	channelReconciler.RegisterCommands()
+	if err = channelReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
 		os.Exit(1)
 	}
 
 	// SignalAdapter lifecycle: the signal sibling of the channel adapter stack
 	// (inbound-only contract; same workload machinery and security posture).
-	if err := (&controller.SignalAdapterReconciler{
+	signalAdapterReconciler := &controller.SignalAdapterReconciler{
 		Client:      mgr.GetClient(),
 		Scheme:      mgr.GetScheme(),
 		ManagerURL:  controlURL,
-		MasterToken: os.Getenv("ADAPTER_TOKEN"),
+		MasterToken: adapterToken,
 		// The identity an adapter naming none runs as. The CHART owns the name.
 		FloorServiceAccount: os.Getenv(controller.FloorServiceAccountEnv),
 		// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
@@ -379,39 +399,51 @@ func main() {
 		// adapters get no such field — they carry no runtime-pod concern.
 		ConversationNamespace: namespaces.Conversations,
 		IconSync:              iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:              commands,
+	}
+	signalAdapterReconciler.RegisterCommands()
+	if err = signalAdapterReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signaladapter controller")
 		os.Exit(1)
 	}
-	if err := (&controller.SignalSourceReconciler{
+	signalSourceReconciler := &controller.SignalSourceReconciler{
 		Client:       mgr.GetClient(),
 		Signals:      stores.Signals,
 		Cooldowns:    stores.Cooldowns,
 		Receipts:     stores.Receipts,
 		AdapterState: stores.AdapterState,
 		IconSync:     iconSync,
-	}).SetupWithManager(mgr); err != nil {
+		Commands:     commands,
+	}
+	signalSourceReconciler.RegisterCommands()
+	if err = signalSourceReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
 	}
 
 	// Pipeline wiring: validation-only reconciler; routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
-	exitOnSetupError("pipeline controller", (&controller.PipelineReconciler{
+	pipelineReconciler := &controller.PipelineReconciler{
 		Client: mgr.GetClient(),
 		// A bound claim is a workload sharing a runtime pod's claims (the
 		// placement rule), so it renders in CONVERSATIONS even though the
 		// Pipeline naming it is control-plane wiring.
 		ConversationsNamespace: namespaces.Conversations,
 		IconSync:               iconSync,
-	}).SetupWithManager(mgr))
+		Commands:               commands,
+	}
+	pipelineReconciler.RegisterCommands()
+	exitOnSetupError("pipeline controller", pipelineReconciler.SetupWithManager(mgr))
 
 	// AgentCapability: validation-only, exactly like Pipeline's own inline
 	// capability. Unwired by construction — it carries no sources, no
 	// channels, nothing to route.
-	exitOnSetupError("agentcapability controller", (&controller.AgentCapabilityReconciler{
-		Client: mgr.GetClient(),
-	}).SetupWithManager(mgr))
+	agentCapabilityReconciler := &controller.AgentCapabilityReconciler{
+		Client:   mgr.GetClient(),
+		Commands: commands,
+	}
+	agentCapabilityReconciler.RegisterCommands()
+	exitOnSetupError("agentcapability controller", agentCapabilityReconciler.SetupWithManager(mgr))
 
 	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
 	// otherwise, so one small icon-only reconciler each, sharing iconSync
@@ -454,7 +486,7 @@ func main() {
 		// `kubectl describe conversation` is already looking.
 		Recorder:       mgr.GetEventRecorderFor("agentops-conversation"),
 		StorageBreaker: breaker,
-		MasterToken:    os.Getenv("ADAPTER_TOKEN"),
+		MasterToken:    adapterToken,
 		// The same log every other emission site feeds, so the runtime-start hop
 		// lands in the console's sequence beside the ones around it.
 		Activity: acts,
@@ -466,12 +498,6 @@ func main() {
 		// The timer closes through the SAME path /close does, which is why the
 		// reconciler holds the router at all.
 		Router: router,
-		// async-command-bus (task 5.4): the idle timer's auto-close and the
-		// deadline budget edge enqueue a "conv" task instead of calling the
-		// Router directly when this is set — nil here only for a reconciler
-		// a test builds without one, which keeps calling the Router inline
-		// exactly as it always has.
-		Bus: bus,
 		// Retired (async-command-bus design D-11): the claim ReplicaIdentity
 		// used to let this reconciler write and reclaim is gone, and nothing
 		// here reads it any more. Still wired because os.Hostname() above is
@@ -544,12 +570,14 @@ func main() {
 			// release, so an unset value means an install that has not upgraded.
 			WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
 		},
+		Commands: commands,
 	}
 	// Assigned rather than passed at construction: the router is built before the
 	// reconciler that owns this value, and copying the literal into both would be
 	// two spellings of one fact. /exit uses it for exactly one question — whether
 	// a released conversation keeps its context.
 	router.Runtime = reconciler.Runtime
+	reconciler.RegisterCommands()
 	if err := reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "conversation controller")
 		os.Exit(1)
@@ -563,23 +591,29 @@ func main() {
 	// against (member-workspace-sharing design D3: a `shared` entry needs
 	// its own root to resolve a workspace claim) — the one copy router.Runtime
 	// above already reuses rather than building its own.
-	exitOnSetupError("coordinator controller", (&controller.CoordinatorReconciler{
+	coordinatorReconciler := &controller.CoordinatorReconciler{
 		Client:   mgr.GetClient(),
 		Runtime:  reconciler.Runtime,
 		IconSync: iconSync,
-	}).SetupWithManager(mgr))
+		Commands: commands,
+	}
+	coordinatorReconciler.RegisterCommands()
+	exitOnSetupError("coordinator controller", coordinatorReconciler.SetupWithManager(mgr))
 
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
 	if backend == backendNats {
-		if err := mgr.Add(&controller.OrphanSweeper{
+		sweeper := &controller.OrphanSweeper{
 			Client:        mgr.GetClient(),
 			Conversations: stores.Conversations,
 			// Pods and MCP ConfigMaps both render in CONVERSATIONS.
 			Namespace: namespaces.Conversations,
 			// A release from before the split left ConfigMaps in CONTROL.
 			LegacyConfigMapNamespaces: legacyConfigMapNamespaces(namespaces),
-		}); err != nil {
+			Commands:                  commands,
+		}
+		sweeper.RegisterCommands()
+		if err = mgr.Add(sweeper); err != nil {
 			setupLog.Error(err, "orphan sweeper")
 			os.Exit(1)
 		}
@@ -593,7 +627,7 @@ func main() {
 	// conversation reconciler resolves against, so a consumer can never
 	// disagree with it about what a claimant's conversation looks like.
 	cooldowns := ingest.NewCooldownBook()
-	if err := (&controller.SignalReconciler{
+	signalReconciler := &controller.SignalReconciler{
 		Client:          mgr.GetClient(),
 		Reader:          mgr.GetAPIReader(),
 		Conversations:   stores.Conversations,
@@ -620,7 +654,10 @@ func main() {
 		TTLRouted:     envDurationOr("SIGNAL_TTL_ROUTED", controller.DefaultSignalTTLRouted),
 		TTLDropped:    envDurationOr("SIGNAL_TTL_DROPPED", controller.DefaultSignalTTLDropped),
 		TTLFailed:     envDurationOr("SIGNAL_TTL_FAILED", controller.DefaultSignalTTLFailed),
-	}).SetupWithManager(mgr); err != nil {
+		Commands:      commands,
+	}
+	signalReconciler.RegisterCommands()
+	if err = signalReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "signal controller")
 		os.Exit(1)
 	}
@@ -650,7 +687,7 @@ func main() {
 		StorageBreaker:         breaker,
 		MaxActiveConversations: maxActive,
 		MaxActiveMembers:       maxMembers,
-		AdapterToken:           os.Getenv("ADAPTER_TOKEN"),
+		AdapterToken:           adapterToken,
 		// /control-plane/*'s own dedicated secret — deliberately a distinct
 		// env var from ADAPTER_TOKEN, never derived from it (design.md).
 		ControlPlaneToken: os.Getenv("CONTROL_PLANE_TOKEN"),
@@ -669,9 +706,13 @@ func main() {
 		// leader-gated reconciler never populated on this process.
 		ReplicaIdentity: replicaIdentity,
 		// async-command-bus (task 5.1): every accept handler's Submit side,
-		// and HandleConvTask below is the "conv" queue's own consumer.Pool
-		// Handler.
-		Bus: bus,
+		// and the conversation processor's Dispatch below is the "conv" queue's
+		// own consumer.Pool Handler.
+		Transport: bus,
+		// The shared processors main built and plugged; ensureCommands registers
+		// the HTTP handlers on them, the reconcilers/sweeps register theirs too.
+		Commands: commands,
+		Queries:  queries,
 		// channel-output-only design D-f: the retired /channel/* routes and
 		// wire contract 3 are served for one manager release, then refused.
 		// Off by default (grace active) — an operator flips it once that
@@ -679,17 +720,22 @@ func main() {
 		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
 	exitOnSetupError("http api", mgr.Add(api))
+	// Register the conversation commands on the shared processor NOW, before
+	// the manager starts: the reconciler's auto-close posts them and the "conv"
+	// pool below dispatches them, and neither waits for the HTTP routes to be
+	// built.
+	conversationCommands := api.ConversationProcessor()
 
 	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
 	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
 	// the chat/signal reconcilers still use — that is the whole point of
 	// moving this work off a leader-only path. Concurrency is the one knob
-	// commandBusConsumerConcurrency already resolves for every pool this
-	// process runs (cmd/manager/commandbus.go, task 4.2's own wiring,
+	// commandTransportConsumerConcurrency already resolves for every pool this
+	// process runs (cmd/manager/command.go, task 4.2's own wiring,
 	// unused until now).
 	convPool, err := consumer.New(consumer.Config{
-		Bus: bus, Queue: httpapi.ConvQueue, Handler: api.HandleConvTask,
-		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
+		Transport: bus, Queue: httpapi.ConversationQueue, Handler: conversationCommands.Dispatch,
+		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	if err != nil {
 		setupLog.Error(err, "conv task consumer")
@@ -699,11 +745,12 @@ func main() {
 
 	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
 	// same shape as convPool above, on every replica, sized by the same
-	// commandBusConsumerConcurrency knob. HandleIngestSignalTask is what
-	// handleSignalInbound's own publish/answerCommands split moved into.
+	// commandTransportConsumerConcurrency knob. The ingest processor, bound to
+	// the "in.signal" lane, Dispatches what handleSignalInbound's own
+	// publish/answerCommands split moved into.
 	signalPool, err := consumer.New(consumer.Config{
-		Bus: bus, Queue: httpapi.SignalIngestQueue, Handler: api.HandleIngestSignalTask,
-		Concurrency: commandBusConsumerConcurrency(), HandlerTimeout: commandBusHandlerTimeout(),
+		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.IngestProcessor().Dispatch,
+		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
 	})
 	exitOnSetupError("in.signal task consumer", err)
 	exitOnSetupError("in.signal task consumer", mgr.Add(manager.RunnableFunc(signalPool.Run)))

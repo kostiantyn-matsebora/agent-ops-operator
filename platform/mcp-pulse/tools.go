@@ -23,7 +23,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/url"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/mcpclient"
 )
 
 // toolImpl runs one tool call and reports its result as MCP "content" text,
@@ -32,7 +35,7 @@ import (
 // agent can read why and decide what to do next. A non-2xx Pulse response
 // (including a 403 for an under-scoped token) surfaces exactly this way,
 // never as a short-circuited local refusal.
-type toolImpl func(ctx context.Context, c *pulseClient, who caller, args json.RawMessage) (text string, isError bool)
+type toolImpl func(ctx context.Context, c *mcpclient.Client, who caller, args json.RawMessage) (text string, isError bool)
 
 var toolImpls = map[string]toolImpl{
 	"get_resources":          toolGetResources,
@@ -54,11 +57,12 @@ func jsonText(v any) (string, bool) {
 	return string(b), false
 }
 
-// errText surfaces a *pulseError's own status and body verbatim — the
+// errText surfaces a *mcpclient.Error's own status and body verbatim — the
 // caller's refusal reason, not one this server invents — falling back to the
 // bare Go error for anything else (a dial failure, a bad JSON body).
 func errText(err error) (string, bool) {
-	if pe, ok := err.(*pulseError); ok {
+	var pe *mcpclient.Error
+	if errors.As(err, &pe) {
 		return pe.Body, true
 	}
 	return err.Error(), true
@@ -74,7 +78,7 @@ type resourcesArgs struct {
 // monitored nodes/VMs/containers. An optional type filter narrows it (e.g.
 // "node", "vm", "container"); omitted it returns everything the token can
 // see.
-func toolGetResources(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetResources(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args resourcesArgs
 	_ = json.Unmarshal(raw, &args)
 	q := url.Values{}
@@ -82,7 +86,7 @@ func toolGetResources(ctx context.Context, c *pulseClient, who caller, raw json.
 		q.Set("type", args.Type)
 	}
 	var out any
-	if err := c.get(ctx, "/api/resources", q, who.Token, &out); err != nil {
+	if err := c.Get(ctx, "/api/resources", q, who.Token, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -98,7 +102,7 @@ type metricsArgs struct {
 // (CPU/memory/disk/network) for one resource. resource is required; metric
 // narrows to one series, range bounds the window (e.g. "1h", "24h"), both
 // left to Pulse's own default when omitted.
-func toolGetMetrics(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetMetrics(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args metricsArgs
 	if err := json.Unmarshal(raw, &args); err != nil || args.Resource == "" {
 		return `need {"resource":...}`, true
@@ -111,7 +115,7 @@ func toolGetMetrics(ctx context.Context, c *pulseClient, who caller, raw json.Ra
 		q.Set("range", args.Range)
 	}
 	var out any
-	if err := c.get(ctx, "/api/metrics", q, who.Token, &out); err != nil {
+	if err := c.Get(ctx, "/api/metrics", q, who.Token, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -125,7 +129,7 @@ type alertsArgs struct {
 // alert list, the same surface its outgoing webhook (signals/pulse) reports
 // a firing event from. status optionally narrows to e.g. "active" or "all",
 // left to Pulse's own default when omitted.
-func toolGetAlerts(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetAlerts(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args alertsArgs
 	_ = json.Unmarshal(raw, &args)
 	q := url.Values{}
@@ -133,7 +137,7 @@ func toolGetAlerts(ctx context.Context, c *pulseClient, who caller, raw json.Raw
 		q.Set("status", args.Status)
 	}
 	var out any
-	if err := c.get(ctx, "/api/alerts", q, who.Token, &out); err != nil {
+	if err := c.Get(ctx, "/api/alerts", q, who.Token, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -148,7 +152,7 @@ type storageHistoryArgs struct {
 // disk/storage usage for one resource, the data an investigation reaches
 // for behind a capacity alert. resource is required, range bounds the
 // window.
-func toolGetStorageHistory(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolGetStorageHistory(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args storageHistoryArgs
 	if err := json.Unmarshal(raw, &args); err != nil || args.Resource == "" {
 		return `need {"resource":...}`, true
@@ -158,7 +162,7 @@ func toolGetStorageHistory(ctx context.Context, c *pulseClient, who caller, raw 
 		q.Set("range", args.Range)
 	}
 	var out any
-	if err := c.get(ctx, "/api/storage/history", q, who.Token, &out); err != nil {
+	if err := c.Get(ctx, "/api/storage/history", q, who.Token, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -179,7 +183,7 @@ type maintenanceWindowArgs struct {
 // substitute for the Pro-gated action-governance flow). resource/start/end
 // are required; Pulse's own scoped token is what decides whether this
 // caller may write it at all.
-func toolSetMaintenanceWindow(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolSetMaintenanceWindow(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args maintenanceWindowArgs
 	if err := json.Unmarshal(raw, &args); err != nil || args.Resource == "" || args.Start == "" || args.End == "" {
 		return `need {"resource":...,"start":...,"end":...}`, true
@@ -189,7 +193,7 @@ func toolSetMaintenanceWindow(ctx context.Context, c *pulseClient, who caller, r
 		body["reason"] = args.Reason
 	}
 	var out any
-	if err := c.post(ctx, "/api/operator-state/maintenance-window", who.Token, body, &out); err != nil {
+	if err := c.Post(ctx, "/api/operator-state/maintenance-window", who.Token, body, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)
@@ -205,14 +209,14 @@ type criticalityTagArgs struct {
 // operator-state write, recording an operator's own judgement of a
 // resource's criticality (e.g. "low"/"normal"/"high"). Both fields are
 // required.
-func toolSetCriticalityTag(ctx context.Context, c *pulseClient, who caller, raw json.RawMessage) (string, bool) {
+func toolSetCriticalityTag(ctx context.Context, c *mcpclient.Client, who caller, raw json.RawMessage) (string, bool) {
 	var args criticalityTagArgs
 	if err := json.Unmarshal(raw, &args); err != nil || args.Resource == "" || args.Criticality == "" {
 		return `need {"resource":...,"criticality":...}`, true
 	}
 	body := map[string]any{"resource": args.Resource, "criticality": args.Criticality}
 	var out any
-	if err := c.post(ctx, "/api/operator-state/criticality-tag", who.Token, body, &out); err != nil {
+	if err := c.Post(ctx, "/api/operator-state/criticality-tag", who.Token, body, &out); err != nil {
 		return errText(err)
 	}
 	return jsonText(out)

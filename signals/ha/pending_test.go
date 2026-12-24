@@ -5,26 +5,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/pending"
 )
 
 type emitted struct {
 	source string
-	sigs   []Signal
+	sigs   []managerclient.Signal
 }
 
 // queueFixture wires a pending queue to a scripted verdict and a recorder.
-func queueFixture(v func(recordRef, time.Time) verdict) (*pendingQueue, *[]emitted, *time.Time) {
+func queueFixture(v func(recordRef, time.Time) pending.Verdict) (*pendingQueue, *[]emitted, *time.Time) {
 	now := time.Date(2026, 8, 21, 12, 0, 0, 0, time.UTC)
 	var got []emitted
-	q := newPendingQueue(v, func(source string, sigs []Signal) {
+	q := newPendingQueue(v, func(source string, sigs []managerclient.Signal) {
 		got = append(got, emitted{source, sigs})
 	})
 	q.now = func() time.Time { return now }
 	return q, &got, &now
 }
 
-func haSignal(integration, location, level string) Signal {
-	return Signal{
+func haSignal(integration, location, level string) managerclient.Signal {
+	return managerclient.Signal{
 		InitiationID: "ha-logs@" + integration + "@" + location,
 		Title:        integration + ": something failed",
 		Labels: map[string]string{
@@ -39,7 +42,7 @@ func haSignal(integration, location, level string) Signal {
 // The dwell exists to turn a point-in-time fact into a state claim. Still
 // broken at the end of the window -> emit, with the burst attached.
 func TestDwellEmitsWhenStillUnhealthy(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	q.Add("ha-logs", haSignal("zwave_js", "climate.py:412", "ERROR"), compiledRule{dwell: 5 * time.Minute, escalate: 3}, 1)
 
 	q.Flush(now.Add(time.Minute))
@@ -59,7 +62,7 @@ func TestDwellEmitsWhenStillUnhealthy(t *testing.T) {
 // Recovered during the window -> the incident erased itself, which is the whole
 // reason a dwell re-checks instead of merely waiting.
 func TestDwellDropsWhenRecovered(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictHealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Healthy })
 	q.Add("ha-logs", haSignal("hue", "light.py:88", "ERROR"), compiledRule{dwell: time.Minute, escalate: 3}, 1)
 	q.Flush(now.Add(2 * time.Minute))
 	if len(*got) != 0 {
@@ -75,15 +78,15 @@ func TestDwellDropsWhenRecovered(t *testing.T) {
 func TestUnknownWithNoRecurrenceIsDropped(t *testing.T) {
 	cases := []struct {
 		name     string
-		verdict  verdict
+		verdict  pending.Verdict
 		wantEmit bool
 	}{
-		{"log read, no predicate", verdictUnknown, false},
-		{"log unreadable at the close", verdictUnreadable, true},
+		{"log read, no predicate", pending.Unknown, false},
+		{"log unreadable at the close", pending.Unreadable, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			q, got, now := queueFixture(func(recordRef, time.Time) verdict { return tc.verdict })
+			q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return tc.verdict })
 			rule := compiledRule{dwell: 2 * time.Minute, escalate: 3}
 			q.Add("ha-logs", haSignal("homeassistant.core", "core.py:1", "ERROR"), rule, 1)
 			q.Flush(now.Add(3 * time.Minute))
@@ -97,11 +100,11 @@ func TestUnknownWithNoRecurrenceIsDropped(t *testing.T) {
 // No other member's verdict swallows the fail-open emit: an entry whose one
 // member recovered and whose other cannot be read still emits.
 func TestUnreadableIsNotSwallowedByARecoveredMember(t *testing.T) {
-	q, got, now := queueFixture(func(ref recordRef, _ time.Time) verdict {
+	q, got, now := queueFixture(func(ref recordRef, _ time.Time) pending.Verdict {
 		if ref.location == "a.py:1" {
-			return verdictHealthy
+			return pending.Healthy
 		}
-		return verdictUnreadable
+		return pending.Unreadable
 	})
 	rule := compiledRule{dwell: time.Minute, escalate: 99}
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), rule, 1)
@@ -115,7 +118,7 @@ func TestUnreadableIsNotSwallowedByARecoveredMember(t *testing.T) {
 // A network blip that logged the same error for thirty seconds and then
 // stopped HAS recurred, and is exactly the transient the dwell exists to drop.
 func TestUnknownThatWentQuietBeforeTheCloseIsDropped(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnknown })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unknown })
 	rule := compiledRule{dwell: 3 * time.Minute, escalate: 99}
 	base := *now
 	for i := 0; i < 6; i++ {
@@ -132,7 +135,7 @@ func TestUnknownThatWentQuietBeforeTheCloseIsDropped(t *testing.T) {
 // An integration still logging as the window closes is reported once, and the
 // evidence names when its last record arrived.
 func TestUnknownStillRecurringAtTheCloseIsEmitted(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnknown })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unknown })
 	rule := compiledRule{dwell: 3 * time.Minute, escalate: 99}
 	base := *now
 	for i, at := range []time.Duration{0, 30 * time.Second, 90 * time.Second, 150 * time.Second, 170 * time.Second} {
@@ -153,14 +156,14 @@ func TestUnknownStillRecurringAtTheCloseIsEmitted(t *testing.T) {
 // part follows the window actually waited: a third, floored at thirty seconds.
 func TestHealthIsAskedSinceTheClosingWindow(t *testing.T) {
 	var asked time.Time
-	q, _, now := queueFixture(func(_ recordRef, since time.Time) verdict { asked = since; return verdictUnhealthy })
+	q, _, now := queueFixture(func(_ recordRef, since time.Time) pending.Verdict { asked = since; return pending.Unhealthy })
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), compiledRule{dwell: 3 * time.Minute, escalate: 99}, 1)
 	q.Flush(now.Add(3 * time.Minute))
 	if want := now.Add(2 * time.Minute); !asked.Equal(want) {
 		t.Fatalf("since = %s, want %s (the last third of a 3m window)", asked, want)
 	}
-	if got := closingWindow(time.Minute); got != 30*time.Second {
-		t.Fatalf("closingWindow(1m) = %s, want the 30s floor", got)
+	if got := pending.ClosingWindow(time.Minute); got != 30*time.Second {
+		t.Fatalf("pending.ClosingWindow(1m) = %s, want the 30s floor", got)
 	}
 }
 
@@ -168,7 +171,7 @@ func TestHealthIsAskedSinceTheClosingWindow(t *testing.T) {
 // also makes several code paths fail at once, and only duration separates the
 // two.
 func TestEscalationShortensButKeepsAFloor(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: 20 * time.Minute, escalate: 3}
 	for _, loc := range []string{"a.py:1", "b.py:2", "c.py:3"} {
 		q.Add("ha-logs", haSignal("zwave_js", loc, "ERROR"), rule, 1)
@@ -187,7 +190,7 @@ func TestEscalationShortensButKeepsAFloor(t *testing.T) {
 }
 
 func TestEscalationFloorIsOneMinute(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: 2 * time.Minute, escalate: 2}
 	q.Add("ha-logs", haSignal("mqtt", "a.py:1", "ERROR"), rule, 1)
 	q.Add("ha-logs", haSignal("mqtt", "b.py:2", "ERROR"), rule, 1)
@@ -208,7 +211,7 @@ func TestEscalationFloorIsOneMinute(t *testing.T) {
 // one recurring integration's history across conversations depending on
 // which code path logged last.
 func TestInitiationIDIsTheEntryNotTheSample(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: time.Minute, escalate: 3}
 	// b.py:2 is added last, so e.sample's own InitiationID (from normalize)
 	// would be "ha-logs@zwave_js@b.py:2" if left unmodified.
@@ -229,7 +232,7 @@ func TestInitiationIDIsTheEntryNotTheSample(t *testing.T) {
 // the same initiationId so the manager appends it to the still-open
 // conversation instead of opening a new one.
 func TestInitiationIDRecursAcrossDwellCycles(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: time.Minute, escalate: 99}
 
 	q.Add("ha-logs", haSignal("zwave_js", "a.py:1", "ERROR"), rule, 1)
@@ -257,7 +260,7 @@ func TestInitiationIDRecursAcrossDwellCycles(t *testing.T) {
 
 // A persistent problem must not re-report at the tick rate.
 func TestRefractoryQuietsARepeatingProblem(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: 5 * time.Second, escalate: 3}
 	q.Add("ha-logs", haSignal("zwave_js", "a.py:1", "ERROR"), rule, 1)
 	q.Flush(now.Add(10 * time.Second))
@@ -292,7 +295,7 @@ func TestRefractoryWindowIsTheDwellFlooredAtAMinute(t *testing.T) {
 		{"long dwell, past the dwell", 5 * time.Minute, 5*time.Minute + time.Second, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+			q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 			rule := compiledRule{dwell: tc.dwell, escalate: 99}
 			q.Add("ha-logs", haSignal("zwave_js", "a.py:1", "ERROR"), rule, 1)
 			emittedAt := now.Add(tc.dwell)
@@ -322,7 +325,7 @@ func TestRefractoryWindowIsTheDwellFlooredAtAMinute(t *testing.T) {
 // condition still emits. The allowance quiets re-posts of the same id and
 // never collapses distinct ones.
 func TestRefractoryNeverCollapsesDistinctIDs(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	rule := compiledRule{dwell: time.Minute, escalate: 99}
 	q.Add("ha-logs", haSignal("zwave_js", "a.py:1", "ERROR"), rule, 1)
 	emittedAt := now.Add(time.Minute)
@@ -343,7 +346,7 @@ func TestRefractoryNeverCollapsesDistinctIDs(t *testing.T) {
 // A stricter rule arriving second must not be delayed by a lax one that
 // happened to arrive first.
 func TestDeadlineShortensNeverExtends(t *testing.T) {
-	q, got, now := queueFixture(func(recordRef, time.Time) verdict { return verdictUnhealthy })
+	q, got, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Unhealthy })
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), compiledRule{dwell: 30 * time.Minute, escalate: 3}, 1)
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), compiledRule{dwell: time.Minute, escalate: 3}, 2)
 	q.Flush(now.Add(2 * time.Minute))
@@ -356,7 +359,7 @@ func TestDeadlineShortensNeverExtends(t *testing.T) {
 // opening count must not be overwritten by later sightings.
 func TestCountAtOpenIsKept(t *testing.T) {
 	var seen recordRef
-	q, _, now := queueFixture(func(r recordRef, _ time.Time) verdict { seen = r; return verdictUnhealthy })
+	q, _, now := queueFixture(func(r recordRef, _ time.Time) pending.Verdict { seen = r; return pending.Unhealthy })
 	rule := compiledRule{dwell: time.Minute, escalate: 3}
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), rule, 4)
 	q.Add("ha-logs", haSignal("hue", "a.py:1", "ERROR"), rule, 9)
@@ -370,7 +373,7 @@ func TestCountAtOpenIsKept(t *testing.T) {
 }
 
 func TestHasEntries(t *testing.T) {
-	q, _, now := queueFixture(func(recordRef, time.Time) verdict { return verdictHealthy })
+	q, _, now := queueFixture(func(recordRef, time.Time) pending.Verdict { return pending.Healthy })
 	if q.HasEntries() {
 		t.Fatal("a fresh queue holds nothing")
 	}

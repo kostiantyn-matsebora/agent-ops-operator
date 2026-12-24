@@ -29,8 +29,8 @@ func authAPI(t *testing.T, staticToken string, authEnabled bool, external string
 	adapter.refreshChannels(context.Background())
 	api := NewAPI(APIDeps{
 		Cache: cache, Transcripts: tr, Adapter: adapter,
-		Activity: NewActivityWindow(adapter.mgr, 500),
-		Manager:  adapter.mgr,
+		Activity:   NewActivityWindow(adapter.mgr, 500),
+		Manager:    adapter.mgr,
 		Originator: NewOriginator(f.server.URL, "signal-token", "console"),
 		Config: &Config{
 			Namespace: "agent-ops", AdapterName: "console", UIToken: staticToken,

@@ -12,21 +12,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
 
-	apimeta "k8s.io/apimachinery/pkg/api/meta"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // NormalizedSignal is one signal in the contract's normalized shape.
@@ -224,7 +221,7 @@ func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Agentops-Signal-Contract", SignalAdapterContractVersion)
 		if s.AdapterToken == "" {
-			writeJSON(w, 503, map[string]string{"error": "adapter auth not configured"})
+			httptransport.WriteJSON(w, 503, map[string]string{fieldError: "adapter auth not configured"})
 			return
 		}
 		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -243,7 +240,7 @@ func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 				}
 			}
 		}
-		writeJSON(w, 401, map[string]string{"error": "unauthorized"})
+		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
 	}
 }
 
@@ -307,50 +304,11 @@ func validateSignals(sigs []NormalizedSignal) string {
 	return ""
 }
 
-func (s *Server) handleSignalSources(w http.ResponseWriter, r *http.Request) {
-	sourceType, ok := adapterParam(w, r)
-	if !ok {
-		return
-	}
-	if !scopeAllows(r, sourceType) {
-		forbidScope(w)
-		return
-	}
-	var list agentopsv1alpha1.SignalSourceList
-	if err := s.Client.List(r.Context(), &list, client.InNamespace(s.Namespaces.Control)); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	type srcOut struct {
-		Name   string          `json:"name"`
-		Config json.RawMessage `json:"config,omitempty"`
-		// CredentialEnvPrefix locates this source's projected credentials in
-		// the adapter's own environment: Secret key K is env <prefix>K.
-		CredentialEnvPrefix string `json:"credentialEnvPrefix,omitempty"`
-	}
-	out := []srcOut{}
-	for i := range list.Items {
-		src := &list.Items[i]
-		if src.Spec.Adapter != sourceType {
-			continue
-		}
-		o := srcOut{Name: src.Name}
-		if src.Spec.Config != nil {
-			o.Config = src.Spec.Config.Raw
-		}
-		if src.Spec.CredentialsSecretRef != nil {
-			o.CredentialEnvPrefix = controller.CredentialEnvPrefix(src.Name)
-		}
-		out = append(out, o)
-	}
-	writeJSON(w, 200, out)
-}
-
 // signalSource resolves a SignalSource by name, enforcing the token scope.
 func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.SignalSource {
 	var src agentopsv1alpha1.SignalSource
 	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &src); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown signal source %q", name)})
+		httptransport.WriteJSON(w, 404, map[string]string{fieldError: fmt.Sprintf("unknown signal source %q", name)})
 		return nil
 	}
 	if !scopeAllows(r, src.Spec.Adapter) {
@@ -365,72 +323,6 @@ func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name strin
 // resolves and scopes exactly as it always has, and the value moves through
 // Stores.AdapterState (design D-4) keyed by SurfaceSignalSource rather than a
 // raw annotation patch.
-func (s *Server) handleSignalStateGet(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("source"))
-	if src == nil {
-		return
-	}
-	v, err := getAdapterState(r.Context(), s.AdapterState, state.AdapterStateKey(state.SurfaceSignalSource, src.Name, r.PathValue("key")))
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]string{"value": v})
-}
-
-func (s *Server) handleSignalStatePut(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("source"))
-	if src == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<10))
-	var in struct {
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	key := state.AdapterStateKey(state.SurfaceSignalSource, src.Name, r.PathValue("key"))
-	if err := putAdapterState(r.Context(), s.AdapterState, key, in.Value); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
-func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
-	src := s.signalSource(r, w, r.PathValue("name"))
-	if src == nil {
-		return
-	}
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in struct {
-		Ready   bool   `json:"ready"`
-		Reason  string `json:"reason,omitempty"`
-		Message string `json:"message,omitempty"`
-	}
-	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
-		return
-	}
-	cond := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "AdapterReady"}
-	if !in.Ready {
-		cond.Status = metav1.ConditionFalse
-		cond.Reason = "AdapterError"
-	}
-	if in.Reason != "" {
-		cond.Reason = in.Reason
-	}
-	cond.Message = in.Message
-	patch := client.MergeFrom(src.DeepCopy())
-	apimeta.SetStatusCondition(&src.Status.Conditions, cond)
-	if err := s.Client.Status().Patch(r.Context(), src, patch); err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, map[string]bool{"ok": true})
-}
 
 // handleSignalThreads answers GET /signal/threads?channel=&threadId=
 // (design D-d/D-i, signal-adapter-contract): a signal adapter that carries
@@ -442,36 +334,6 @@ func (s *Server) handleSignalStatus(w http.ResponseWriter, r *http.Request) {
 // collapses them) — the spec is deliberate that neither tells an adapter
 // apart from the other, so no probe can distinguish "no such thread" from
 // "a thread this channel sees but isn't bound to".
-func (s *Server) handleSignalThreads(w http.ResponseWriter, r *http.Request) {
-	channelName := strings.TrimSpace(r.URL.Query().Get("channel"))
-	threadID := strings.TrimSpace(r.URL.Query().Get("threadId"))
-	if channelName == "" || threadID == "" {
-		writeJSON(w, 400, map[string]string{"error": "channel and threadId query parameters are both required"})
-		return
-	}
-	var ch agentopsv1alpha1.Channel
-	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: channelName}, &ch); err != nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
-		return
-	}
-	conv, err := s.Router.ConversationByThread(r.Context(), &ch, threadID)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	if conv == nil {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("no thread %q known on channel %q", threadID, channelName)})
-		return
-	}
-	if conv.CorrelationID == "" {
-		writeJSON(w, 409, map[string]string{"error": "conversation predates correlation ids"})
-		return
-	}
-	writeJSON(w, 200, map[string]string{
-		"conversationId": conv.ID,
-		"correlationId":  conv.CorrelationID,
-	})
-}
 
 // boundedLabels copies a signal's labels for durable storage, capped.
 //

@@ -2,20 +2,21 @@ package httpapi
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 )
 
 // assignUIDs gives every pre-seeded fixture a UID derived from its own Name
@@ -54,10 +55,10 @@ func withAutoUID(funcs interceptor.Funcs) interceptor.Funcs {
 
 // busServer builds a Server wired for the "conv" queue's accept-then-
 // process split: a fake client, the real Router over it, and a fresh
-// commandbus/memory Bus — the shape the hand-back report's own test
+// commandbus/memory Transport — the shape the hand-back report's own test
 // guidance names ("run the registered consumer pool or call the handler
 // function directly against a memory bus").
-func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, commandbus.Bus) {
+func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, command.Transport) {
 	t.Helper()
 	assignUIDs(objs)
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
@@ -65,33 +66,33 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 		WithObjects(objs...).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	bus := memory.Open()
-	// async-command-bus task 6: OpQueue shares the SAME Bus as the Server's
-	// own "conv" queue side, exactly as cmd/manager wires one Bus value
+	// async-command-bus task 6: OpQueue shares the SAME Transport as the Server's
+	// own "conv" queue side, exactly as cmd/manager wires one Transport value
 	// into both.
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Bus: bus}
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs,
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Bus: bus,
+		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Transport: bus,
 	}
 	return s, c, bus
 }
 
-// drainOneConvTask claims exactly one task off ConvQueue and runs
-// HandleConvTask against it DIRECTLY, settling or failing it on the bus by
+// drainOneConvTask claims exactly one task off ConversationQueue and runs
+// the conversation processor's Dispatch against it DIRECTLY, settling or failing it on the bus by
 // hand — the "call the handler function directly against a memory bus"
 // half of the test guidance, for a test that only wants the handler's own
 // returned error, not the bus's derived ErrorCode (see
 // runConvTaskViaPoolToTerminal for that).
-func drainOneConvTask(t *testing.T, s *Server, bus commandbus.Bus) (commandbus.Task, error) {
+func drainOneConvTask(t *testing.T, s *Server, bus command.Transport) (command.Task, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	task, err := bus.Claim(ctx, ConvQueue, "test")
+	task, err := bus.Claim(ctx, ConversationQueue, "test")
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	handleErr := s.HandleConvTask(context.Background(), task)
+	handleErr := s.ConversationProcessor().Dispatch(context.Background(), task)
 	leaseToken := ""
 	if task.Lease != nil {
 		leaseToken = task.Lease.Token
@@ -101,22 +102,22 @@ func drainOneConvTask(t *testing.T, s *Server, bus commandbus.Bus) (commandbus.T
 			t.Fatalf("settle: %v", err)
 		}
 	} else if err := bus.Fail(context.Background(), task.UID, leaseToken,
-		commandbus.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
+		command.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	return task, handleErr
 }
 
 // runConvTaskViaPoolToTerminal runs a REAL consumer.Pool against bus until
-// taskUID reaches a terminal State (commandbus.TaskState.Settled) — the
+// taskUID reaches a terminal State (command.TaskState.Settled) — the
 // "run the registered consumer pool" half of the test guidance, needed
 // whenever a test cares about the ErrorCode the bus itself recorded
 // (consumer.Pool's own codeFor/WithCode logic is unexported, so hand-rolling
 // Fail's arguments in a test, as drainOneConvTask above does, cannot
 // reproduce it).
-func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus commandbus.Bus, taskUID string) commandbus.Task {
+func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus command.Transport, taskUID string) command.Task {
 	t.Helper()
-	pool, err := consumer.New(consumer.Config{Bus: bus, Queue: ConvQueue, Handler: s.HandleConvTask, Concurrency: 1})
+	pool, err := consumer.New(consumer.Config{Transport: bus, Queue: ConversationQueue, Handler: s.ConversationProcessor().Dispatch, Concurrency: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +145,7 @@ func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus commandbus.Bus, t
 	cancel()
 	<-done
 	t.Fatalf("task %s never reached a terminal state", taskUID)
-	return commandbus.Task{}
+	return command.Task{}
 }
 
 // claimOp is what an adapter does in two calls: read the oldest message, then

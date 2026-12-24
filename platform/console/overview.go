@@ -158,7 +158,7 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 		out.Synced[k] = a.cache.Synced(k)
 	}
 	out.Workloads = a.workloads()
-	for _, rt := range a.cache.List("agentruntimes") {
+	for _, rt := range a.cache.List(kindAgentRuntimes) {
 		var spec struct {
 			Image string `json:"image,omitempty"`
 		}
@@ -174,11 +174,11 @@ func (a *API) handleOverview(w http.ResponseWriter, r *http.Request) {
 // 0 ready" carries the kubelet's reason rather than just a number.
 func (a *API) workloads() []WorkloadInfo {
 	podsByPrefix := map[string][]*Object{}
-	for _, p := range a.cache.List("pods") {
+	for _, p := range a.cache.List(kindPods) {
 		podsByPrefix[p.Metadata.Name] = append(podsByPrefix[p.Metadata.Name], p)
 	}
 	out := []WorkloadInfo{}
-	for _, d := range a.cache.List("deployments") {
+	for _, d := range a.cache.List(kindDeployments) {
 		spec := decodeSpec[deploySpecView](d.Spec)
 		status := decodeSpec[deployStatusView](d.Status)
 		info := WorkloadInfo{Name: d.Metadata.Name, Ready: status.ReadyReplicas}
@@ -242,10 +242,10 @@ func podProblem(ps podStatusView) string {
 
 func (a *API) adapters() []AdapterInfo {
 	out := []AdapterInfo{}
-	for _, kind := range []string{"channeladapters", "signaladapters"} {
-		served, servedKind := "channels", "channels"
-		if kind == "signaladapters" {
-			served, servedKind = "signalsources", "signalsources"
+	for _, kind := range []string{kindChannelAdapters, kindSignalAdapters} {
+		served, servedKind := kindChannels, kindChannels
+		if kind == kindSignalAdapters {
+			served, servedKind = kindSignalSources, kindSignalSources
 		}
 		for _, obj := range a.cache.List(kind) {
 			var spec struct {
@@ -296,10 +296,10 @@ func (a *API) problems() []Problem {
 			}
 		}
 	}
-	for _, p := range a.cache.List("pods") {
+	for _, p := range a.cache.List(kindPods) {
 		if reason := podProblem(decodeSpec[podStatusView](p.Status)); reason != "" {
 			out = append(out, Problem{
-				Kind: "pods", Name: p.Metadata.Name, Type: "PodHealth",
+				Kind: kindPods, Name: p.Metadata.Name, Type: "PodHealth",
 				Reason: reason, Source: SourcePod,
 			})
 		}

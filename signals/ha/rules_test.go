@@ -4,10 +4,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
-func sigWith(labels map[string]string, text string) Signal {
-	return Signal{Labels: labels, MatchText: text}
+func sigWith(labels map[string]string, text string) managerclient.Signal {
+	return managerclient.Signal{Labels: labels, MatchText: text}
 }
 
 // The whole point of an ordered list: the earlier rule decides, and the later
@@ -135,4 +137,4 @@ func TestHalfEmptyInhibitRuleRejected(t *testing.T) {
 	}
 }
 
-func ptr(s Signal) *Signal { return &s }
+func ptr(s managerclient.Signal) *managerclient.Signal { return &s }

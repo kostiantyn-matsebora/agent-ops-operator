@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"strconv"
 	"time"
 
@@ -60,55 +59,6 @@ var contextCodes = map[string]string{
 	activity.CodeContextInterval:     activity.CodeContextInterval,
 	activity.CodeContextShutdown:     activity.CodeContextShutdown,
 	activity.CodeContextStart:        activity.CodeContextStart,
-}
-
-func (s *Server) handleContextReport(w http.ResponseWriter, r *http.Request) {
-	var rep contextReport
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&rep); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	kind, ok := contextKinds[rep.Kind]
-	if !ok {
-		http.Error(w, "unknown context event kind", http.StatusBadRequest)
-		return
-	}
-	if rep.Conversation == "" {
-		http.Error(w, "conversation is required", http.StatusBadRequest)
-		return
-	}
-
-	status := activity.StatusOK
-	if rep.Error != "" {
-		status = activity.StatusError
-	}
-	s.Activity.Emit(activity.Event{
-		Kind:         kind,
-		Status:       status,
-		Conversation: rep.Conversation,
-		From:         &activity.NodeRef{Kind: activity.NodeRuntime, Name: rep.Conversation},
-		To:           &activity.NodeRef{Kind: activity.NodeConversation, Name: rep.Conversation},
-		LatencyMs:    rep.DurationMs,
-		Code:         contextCodes[rep.Reason],
-		Detail:       contextDetail(rep),
-		Data:         contextData(rep),
-	})
-
-	// ONLY a checkpoint that actually transferred data updates the CR. A skip
-	// writes nothing: recording every skip would patch every conversation on
-	// every interval forever, which is exactly the write amplification that
-	// suppressed signals already avoid.
-	if kind == activity.KindContextCheckpoint && rep.Error == "" {
-		if err := s.recordCheckpoint(r.Context(), rep); err != nil {
-			// The checkpoint itself already succeeded on disk. Failing the
-			// report would make the sidecar retry a copy that is already
-			// durable, so this is logged through the response and no further.
-			http.Error(w, "recorded telemetry but failed to patch status: "+err.Error(),
-				http.StatusInternalServerError)
-			return
-		}
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 func contextDetail(rep contextReport) string {

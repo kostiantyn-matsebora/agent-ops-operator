@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // The payload clamp: every batch this adapter posts fits the contract's
@@ -39,8 +41,8 @@ const (
 
 // clampBatch returns sigs with every payload clamped to its share of the
 // inbound bound. The caller's slice is not modified.
-func clampBatch(sigs []Signal) []Signal {
-	out := make([]Signal, len(sigs))
+func clampBatch(sigs []managerclient.Signal) []managerclient.Signal {
+	out := make([]managerclient.Signal, len(sigs))
 	for i, sig := range sigs {
 		out[i] = clampSignal(sig, maxEncodedSignal)
 	}
@@ -55,7 +57,7 @@ func clampBatch(sigs []Signal) []Signal {
 // is found by measuring, not by arithmetic: a binary search for the longest
 // kept prefix whose encoding fits. Encoding never shrinks text, so no more
 // than limit raw bytes can fit, which keeps every measurement small.
-func clampSignal(sig Signal, limit int) Signal {
+func clampSignal(sig managerclient.Signal, limit int) managerclient.Signal {
 	if encodedLen(sig) <= limit {
 		return sig
 	}
@@ -92,10 +94,10 @@ func clampedPayload(payload string, keep int) string {
 }
 
 // encodedLen is the size sig occupies in the request body.
-func encodedLen(sig Signal) int {
+func encodedLen(sig managerclient.Signal) int {
 	b, err := json.Marshal(sig)
 	if err != nil {
-		// Signal holds only strings and a string map: Marshal cannot fail.
+		// managerclient.Signal holds only strings and a string map: Marshal cannot fail.
 		// Should that ever change, report the signal as oversize so it is
 		// clamped rather than posted unmeasured.
 		return maxInboundBody + 1

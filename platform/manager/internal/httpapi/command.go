@@ -10,8 +10,8 @@
 // — a command caller is an operator application, not a channel with a
 // thread to prove. Every single-conversation verb is a converted
 // accept-and-process verb exactly like its /channel/* predecessor
-// (accept.go's acceptAndEnqueue): the cheap reads below run inline, and the
-// actual effect runs later on the "conv" queue (convtasks.go), unchanged.
+// (accept.go's postCommands): the cheap reads below run inline, and the
+// actual effect runs later on the "conv" queue (conversationtasks.go), unchanged.
 // The read batch is the one exception, synchronous and per-entry outcome,
 // exactly as /channel/read already is.
 package httpapi
@@ -29,11 +29,12 @@ import (
 	"time"
 	"unicode"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -77,12 +78,12 @@ func parseCommandBody(w http.ResponseWriter, r *http.Request) (commandBody, bool
 	var in commandBody
 	if len(bytes.TrimSpace(body)) > 0 {
 		if err := json.Unmarshal(body, &in); err != nil {
-			writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
+			httptransport.WriteJSON(w, 400, map[string]string{fieldError: errInvalidJSON})
 			return commandBody{}, false
 		}
 	}
 	if !validActor(in.Actor) {
-		writeJSON(w, 400, map[string]string{"error": errActorInvalid})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: errActorInvalid})
 		return commandBody{}, false
 	}
 	return in, true
@@ -95,7 +96,7 @@ func staleConversationID(w http.ResponseWriter, name, gotID, wantID string) bool
 	if wantID == "" || wantID == gotID {
 		return false
 	}
-	writeJSON(w, 409, map[string]string{"error": fmt.Sprintf(
+	httptransport.WriteJSON(w, 409, map[string]string{fieldError: fmt.Sprintf(
 		"conversation %q is now %q, not %q — the name was reused since this caller last saw it",
 		name, gotID, wantID)})
 	return true
@@ -111,7 +112,7 @@ func staleConversationID(w http.ResponseWriter, name, gotID, wantID string) bool
 func (s *Server) commandConversation(w http.ResponseWriter, r *http.Request, name, wantID string) (*state.ConversationRecord, bool) {
 	conv, _, err := s.Conversations.Get(r.Context(), state.Key(name))
 	if err != nil || !conv.Live() {
-		writeJSON(w, 404, map[string]string{"error": fmt.Sprintf("unknown conversation %q", name)})
+		httptransport.WriteJSON(w, 404, map[string]string{fieldError: fmt.Sprintf("unknown conversation %q", name)})
 		return nil, false
 	}
 	if staleConversationID(w, name, conv.ID, wantID) {
@@ -133,25 +134,22 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	conv, ok := s.commandConversation(w, r, r.PathValue("name"), in.ConversationID)
+	conv, ok := s.commandConversation(w, r, r.PathValue(pathName), in.ConversationID)
 	if !ok {
 		return
 	}
 	if conv.Phase == state.PhaseClosed {
-		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf("conversation %q is already Closed", conv.Name)})
+		httptransport.WriteJSON(w, 409, map[string]string{fieldError: fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-close:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbClose, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.CloseCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandReopen is POST /command/conversations/{name}/reopen, ported
@@ -165,21 +163,18 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	conv, ok := s.commandConversation(w, r, r.PathValue("name"), in.ConversationID)
+	conv, ok := s.commandConversation(w, r, r.PathValue(pathName), in.ConversationID)
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reopen:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbReopen, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.ReopenCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandDelete is POST /command/conversations/{name}/delete, ported
@@ -193,36 +188,36 @@ func (s *Server) handleCommandDelete(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	name := r.PathValue("name")
+	name := r.PathValue(pathName)
 	pre, _, err := s.Conversations.Get(r.Context(), state.Key(name))
 	if err != nil && !errors.Is(err, state.ErrNotFound) {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	if errors.Is(err, state.ErrNotFound) || !pre.Live() {
-		writeJSON(w, 202, map[string]any{"ok": true, "invocationId": "", "taskIds": []string{}})
+		httptransport.WriteJSON(w, 202, map[string]any{fieldOK: true, "invocationId": "", "taskIds": []string{}})
 		return
 	}
 	if staleConversationID(w, name, pre.ID, in.ConversationID) {
 		return
 	}
 	if pre.Phase != state.PhaseClosed {
-		writeJSON(w, 409, map[string]string{"error": fmt.Sprintf(
+		httptransport.WriteJSON(w, 409, map[string]string{fieldError: fmt.Sprintf(
 			"conversation %q is %s, not Closed — close it first. Deleting removes its recorded results, "+
 				"which are the only durable copy of what the agent answered", pre.Name, phaseOrOpen(&pre))})
 		return
 	}
-	reqs, err := s.deleteCascadeRequestsForActor(r.Context(), pre.Name, in.Actor)
+	cmds, err := s.deleteCascadeCommandsForActor(r.Context(), pre.Name, in.Actor)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), reqs...)
+	resp, err := s.postCommands(r.Context(), cmds...)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // handleCommandResetContext is POST
@@ -234,21 +229,18 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	conv, ok := s.commandConversation(w, r, r.PathValue("name"), in.ConversationID)
+	conv, ok := s.commandConversation(w, r, r.PathValue(pathName), in.ConversationID)
 	if !ok {
 		return
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("command-reset-context:" + conv.Name + ":" + conv.ID + ":r" + strconv.Itoa(int(conv.Reopens))),
-		Key:       commandbus.Key(conv.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbResetContext, Conversation: conv.Name, Actor: in.Actor}.Encode(),
+	resp, err := s.postCommands(r.Context(), conversationtask.ResetContextCommand{
+		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
-	writeJSON(w, 202, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	writeAccepted(w, resp)
 }
 
 // commandReadEntry is one entry of POST /command/conversations/read — the
@@ -294,36 +286,31 @@ type commandReadBody struct {
 // parseCommandReadBody reads and validates handleCommandRead's own request:
 // a valid actor, a non-empty batch within MaxReadBatch, and every reader key
 // opaque — never an identity, same rule as /channel/read's.
-func parseCommandReadBody(w http.ResponseWriter, r *http.Request) (commandReadBody, bool) {
+func parseCommandReadBody(r *http.Request) (commandReadBody, error) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var in commandReadBody
 	if err := json.Unmarshal(body, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": errInvalidJSON})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New(errInvalidJSON)
 	}
 	if !validActor(in.Actor) {
-		writeJSON(w, 400, map[string]string{"error": errActorInvalid})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New(errActorInvalid)
 	}
 	if len(in.Reads) == 0 {
-		writeJSON(w, 400, map[string]string{"error": "reads is empty: nothing to mark"})
-		return commandReadBody{}, false
+		return commandReadBody{}, errors.New("reads is empty: nothing to mark")
 	}
 	if len(in.Reads) > MaxReadBatch {
-		writeJSON(w, 400, map[string]string{"error": fmt.Sprintf(
-			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)})
-		return commandReadBody{}, false
+		return commandReadBody{}, fmt.Errorf(
+			"%d reads exceeds the bound of %d; report in batches", len(in.Reads), MaxReadBatch)
 	}
 	// A reader key is an OPAQUE token the caller derived — never the
 	// identity itself, same rule as /channel/read's.
 	for _, e := range in.Reads {
 		if strings.Contains(e.Reader, "@") {
-			writeJSON(w, 400, map[string]string{"error": "reader must be an OPAQUE key derived by the caller, " +
-				"never an identity: the manager stores it verbatim and must not learn who read a conversation"})
-			return commandReadBody{}, false
+			return commandReadBody{}, errors.New("reader must be an OPAQUE key derived by the caller, " +
+				"never an identity: the manager stores it verbatim and must not learn who read a conversation")
 		}
 	}
-	return in, true
+	return in, nil
 }
 
 // validateReadEntry checks one entry's shape and parses its readAt, clamped
@@ -404,25 +391,6 @@ func tallyReadOutcomes(results []commandReadOutcome) (marked, skipped, failed in
 		}
 	}
 	return marked, skipped, failed
-}
-
-func (s *Server) handleCommandRead(w http.ResponseWriter, r *http.Request) {
-	in, ok := parseCommandReadBody(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	results, groups, order := groupReadEntries(in.Reads, time.Now())
-	for _, key := range order {
-		s.markThreadRead(ctx, key.conversation, key.channel, groups[key], func(i int, outcome, reason string) {
-			results[i].Outcome, results[i].Reason = outcome, reason
-		})
-	}
-	marked, skipped, failed := tallyReadOutcomes(results)
-	s.emitCommandReadActivity(ctx, in.Actor, marked, skipped, failed)
-	writeJSON(w, 200, map[string]any{
-		"results": results, "marked": marked, "skipped": skipped, "failed": failed,
-	})
 }
 
 // emitCommandReadActivity records one read batch's attribution (design

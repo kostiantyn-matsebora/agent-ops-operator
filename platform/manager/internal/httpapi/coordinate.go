@@ -23,30 +23,21 @@ import (
 	"net/http"
 	"strings"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// RegisterCoordinateRoutes wires the /coordinate/* surface. A separate
-// function, called from Handler(), rather than more lines inline there — this
-// surface has its own auth (per-conversation and per-channel tokens) rather
-// than the adapter contract's, and keeping it grouped is what makes that
-// visible.
-func (s *Server) RegisterCoordinateRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /coordinate/invoke", s.handleCoordinateInvoke)
-	mux.HandleFunc("POST /coordinate/close", s.handleCoordinateClose)
-	mux.HandleFunc("POST /coordinate/escalate", s.handleCoordinateEscalate)
-	mux.HandleFunc("POST /coordinate/read", s.handleCoordinateRead)
-	mux.HandleFunc("POST /coordinate/agents", s.handleCoordinateAgents)
-	mux.HandleFunc("POST /coordinate/tree", s.handleCoordinateTree)
-	mux.HandleFunc("POST /coordinate/open-roots", s.handleCoordinateOpenRoots)
-}
+// The /coordinate/* surface is registered from routes() in routes.go,
+// beside every other route: this surface has its own auth (per-conversation
+// and per-channel tokens, checked inside each handler) rather than the
+// adapter contract's, and the action-table test sees it in the same table.
 
 // bearerToken reads the presented token, exactly as the adapter contract does.
 func bearerToken(r *http.Request) string {
@@ -146,31 +137,14 @@ func readJSON(r *http.Request, v any) error {
 }
 
 func writeCoordinateError(w http.ResponseWriter, status int, err error) {
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	httptransport.WriteJSON(w, status, map[string]string{fieldError: err.Error()})
 }
 
 // statusFor maps a coordination refusal to the HTTP status a caller can act
-// on: scope and validation refusals are 4xx, anything else this handler did
-// not anticipate is a 500.
+// on, derived from the one classification the query handlers also use
+// (coordinateErrorCode), so the two surfaces cannot drift apart.
 func statusFor(err error) int {
-	switch {
-	case errors.Is(err, errWrongToken):
-		return 401
-	case errors.Is(err, chat.ErrMaxParallelMembers):
-		return 409
-	case errors.Is(err, chat.ErrNotCoordinatorRoot),
-		errors.Is(err, chat.ErrUnknownAgent),
-		errors.Is(err, chat.ErrCoordinatorCycle),
-		errors.Is(err, chat.ErrMaxAgents),
-		errors.Is(err, chat.ErrOutOfScope),
-		errors.Is(err, chat.ErrOutOfSubtree),
-		errors.Is(err, chat.ErrCannotCloseHumanRoot),
-		errors.Is(err, chat.ErrNoCoordinatorScope),
-		errors.Is(err, chat.ErrCallerClosed):
-		return 403
-	default:
-		return 500
-	}
+	return httptransport.StatusFor(coordinateErrorCode(err))
 }
 
 type invokeReq struct {
@@ -182,7 +156,7 @@ type invokeReq struct {
 func (s *Server) handleCoordinateInvoke(w http.ResponseWriter, r *http.Request) {
 	var in invokeReq
 	if err := readJSON(r, &in); err != nil || in.Agent == "" || in.Task == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","agent","task"}`})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: `need {"conversation","agent","task"}`})
 		return
 	}
 	ctx := r.Context()
@@ -207,7 +181,7 @@ func (s *Server) handleCoordinateInvoke(w http.ResponseWriter, r *http.Request) 
 	if !result.Created {
 		status = "attached"
 	}
-	writeJSON(w, 200, map[string]string{"member": result.Member, "status": status})
+	httptransport.WriteJSON(w, 200, map[string]string{fieldMember: result.Member, "status": status})
 }
 
 type closeReq struct {
@@ -242,7 +216,7 @@ type closeReq struct {
 func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	var in closeReq
 	if err := readJSON(r, &in); err != nil || in.Reason == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target","reason"} — a coordinator's close requires a reason`})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: `need {"conversation","target","reason"} — a coordinator's close requires a reason`})
 		return
 	}
 	ctx := r.Context()
@@ -270,18 +244,11 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// (closeWithCascade) once it confirms the caller may act, exactly as it
 	// did before this change — one task, not a decomposed one, is correct
 	// here.
-	rootReq := commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("coordinate-close:" + target),
-		Key:       commandbus.Key(target),
-		Payload: convtask.Payload{
-			Verb: convtask.VerbCloseCoordinated, Conversation: target,
-			Caller: caller.Name, Reason: in.Reason,
-		}.Encode(),
-	}
-	resp, err := s.acceptAndEnqueue(ctx, rootReq)
+	resp, err := s.postCommands(ctx, conversationtask.CloseCoordinatedCommand{
+		Conversation: target, Caller: caller.Name, Reason: in.Reason,
+	})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	// Stamped at ACCEPT, unconditionally on a successful Submit — not
@@ -290,7 +257,7 @@ func (s *Server) handleCoordinateClose(w http.ResponseWriter, r *http.Request) {
 	// counts as a move" (design D-A): the verb was accepted, whatever the
 	// eventual task outcome.
 	s.stampMove(ctx, caller.Name)
-	writeJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 200, map[string]any{fieldOK: true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
 type escalateReq struct {
@@ -308,7 +275,7 @@ type escalateReq struct {
 func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request) {
 	var in escalateReq
 	if err := readJSON(r, &in); err != nil || in.Message == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","message"}`})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: `need {"conversation","message"}`})
 		return
 	}
 	ctx := r.Context()
@@ -320,21 +287,16 @@ func (s *Server) handleCoordinateEscalate(w http.ResponseWriter, r *http.Request
 		writeCoordinateError(w, statusFor(err), err)
 		return
 	}
-	resp, err := s.acceptAndEnqueue(ctx, commandbus.SubmitRequest{
-		Queue:     ConvQueue,
-		CommandID: commandbus.CommandID("escalate:" + caller.Name),
-		Key:       commandbus.Key(caller.Name),
-		Payload:   convtask.Payload{Verb: convtask.VerbEscalate, Conversation: caller.Name, Reason: in.Message}.Encode(),
-	})
+	resp, err := s.postCommands(ctx, conversationtask.EscalateCommand{Conversation: caller.Name, Reason: in.Message})
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	// An escalate on an already-escalated root replays no digest but is
 	// still a decision, so it is still a move (design D-A) — stamped at
 	// ACCEPT, same reasoning as handleCoordinateClose's own stamp.
 	s.stampMove(ctx, caller.Name)
-	writeJSON(w, 200, map[string]any{"ok": true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+	httptransport.WriteJSON(w, 200, map[string]any{fieldOK: true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
 }
 
 // stampMove records on the CALLER's inflight run that the verb just accepted
@@ -401,55 +363,6 @@ type readReq struct {
 // conversation reading ONE conversation within its own subtree, at any depth,
 // and a channel-reader listing the projection of every conversation with a
 // thread on its channel.
-func (s *Server) handleCoordinateRead(w http.ResponseWriter, r *http.Request) {
-	var in readReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target"} or {"channel"}`})
-		return
-	}
-	ctx := r.Context()
-	token := bearerToken(r)
-	if in.Channel != "" {
-		ch, err := s.callerChannel(ctx, in.Channel, token)
-		if err != nil {
-			writeCoordinateError(w, statusFor(err), err)
-			return
-		}
-		s.readChannelProjection(w, r, ch)
-		return
-	}
-	caller, err := s.callerConversation(ctx, in.Conversation, token)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	target := in.Target
-	if target == "" {
-		target = caller.Name
-	}
-	if target == caller.Name {
-		writeJSON(w, 200, projectConversation(caller))
-		return
-	}
-	t, _, err := s.Conversations.Get(ctx, state.Key(target))
-	if err != nil || !t.Live() {
-		// A deletion-marked target is not a live match (design
-		// conversation-identity, Decision 5) — read of it answers exactly as
-		// a name naming nothing would.
-		writeCoordinateError(w, 404, chat.ErrOutOfSubtree)
-		return
-	}
-	inScope, err := s.descendsFrom(ctx, &t, caller.ID)
-	if err != nil {
-		writeCoordinateError(w, 500, err)
-		return
-	}
-	if !inScope {
-		writeCoordinateError(w, 403, chat.ErrOutOfSubtree)
-		return
-	}
-	writeJSON(w, 200, projectConversation(&t))
-}
 
 // descendsFrom walks UP from a target conversation's `causedBy` chain,
 // reporting whether it reaches ancestorID — the "own subtree, at any depth"
@@ -479,8 +392,11 @@ func (s *Server) descendsFrom(ctx context.Context, target *state.ConversationRec
 	return false, errors.New("causedBy chain did not terminate")
 }
 
-type agentsReq struct {
+// coordinateReq is the conversation-naming body every coordinate read shares;
+// Target is read only by the tree, ignored by the rest.
+type coordinateReq struct {
 	Conversation string `json:"conversation"`
+	Target       string `json:"target,omitempty"`
 }
 
 // agentEntryView is `list_agents`' whole answer (aops-mcp-server: "name and
@@ -490,30 +406,6 @@ type agentsReq struct {
 type agentEntryView struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
-}
-
-func (s *Server) handleCoordinateAgents(w http.ResponseWriter, r *http.Request) {
-	var in agentsReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerConversation(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	entries, err := s.Router.CoordinatorAgents(ctx, caller)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	out := make([]agentEntryView, 0, len(entries))
-	for _, e := range entries {
-		out = append(out, agentEntryView{Name: e.Name, Description: e.Description})
-	}
-	writeJSON(w, 200, map[string]any{"agents": out})
 }
 
 // treeNode is `get_tree`'s answer: the same bounded projection `read` gives
@@ -544,56 +436,10 @@ func buildTree(root *state.ConversationRecord, descendants []state.ConversationR
 	return build(root)
 }
 
-type treeReq struct {
-	Conversation string `json:"conversation"`
-	Target       string `json:"target,omitempty"`
-}
-
 // handleCoordinateTree serves `get_tree`: the caller's own subtree, at any
 // depth, rooted at `target` (default: the caller itself). `target` must be
 // the caller or one of its own descendants — never an ancestor or a sibling
 // branch, the same bound handleCoordinateRead enforces for a single read.
-func (s *Server) handleCoordinateTree(w http.ResponseWriter, r *http.Request) {
-	var in treeReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation","target"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerConversation(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	target := caller
-	if in.Target != "" && in.Target != caller.Name {
-		t, _, err := s.Conversations.Get(ctx, state.Key(in.Target))
-		if err != nil {
-			writeCoordinateError(w, 404, chat.ErrOutOfSubtree)
-			return
-		}
-		inScope, err := s.descendsFrom(ctx, &t, caller.ID)
-		if err != nil {
-			writeCoordinateError(w, 500, err)
-			return
-		}
-		if !inScope {
-			writeCoordinateError(w, 403, chat.ErrOutOfSubtree)
-			return
-		}
-		target = &t
-	}
-	descendants, err := s.Router.Descendants(ctx, target.ID)
-	if err != nil {
-		writeCoordinateError(w, 500, err)
-		return
-	}
-	writeJSON(w, 200, buildTree(target, descendants))
-}
-
-type openRootsReq struct {
-	Conversation string `json:"conversation"`
-}
 
 // openRootView is `list_open_roots`' whole answer per root: the same bounded
 // projection shape every other coordination read gives, plus Members — see
@@ -610,32 +456,6 @@ type openRootView struct {
 // reach): the Coordinator-owner reach class's own verb, reachable by any
 // caller that resolves to a Coordinator — a plain member (the reaper) as
 // much as a root — never by a caller that resolves to none.
-func (s *Server) handleCoordinateOpenRoots(w http.ResponseWriter, r *http.Request) {
-	var in openRootsReq
-	if err := readJSON(r, &in); err != nil {
-		writeJSON(w, 400, map[string]string{"error": `need {"conversation"}`})
-		return
-	}
-	ctx := r.Context()
-	caller, err := s.callerActingForCoordinator(ctx, in.Conversation, bearerToken(r))
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	roots, err := s.Router.ListOpenRoots(ctx, caller)
-	if err != nil {
-		writeCoordinateError(w, statusFor(err), err)
-		return
-	}
-	out := make([]openRootView, 0, len(roots))
-	for _, root := range roots {
-		out = append(out, openRootView{
-			Name: root.Name, Title: root.Title, Brief: root.Brief,
-			Phase: root.Phase, Members: root.Members,
-		})
-	}
-	writeJSON(w, 200, map[string]any{"roots": out})
-}
 
 func (s *Server) readChannelProjection(w http.ResponseWriter, r *http.Request, ch *agentopsv1alpha1.Channel) {
 	ctx := r.Context()
@@ -652,5 +472,5 @@ func (s *Server) readChannelProjection(w http.ResponseWriter, r *http.Request, c
 		}
 		out = append(out, projectConversation(c))
 	}
-	writeJSON(w, 200, map[string]any{"conversations": out})
+	httptransport.WriteJSON(w, 200, map[string]any{fieldConversations: out})
 }

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // This adapter holds no Telegram credential at all (chat-ops-broker-telegram-gateway):
@@ -181,7 +183,7 @@ func TestChannelConfigCannotRedirectTheGatewayBinding(t *testing.T) {
 	}))
 	defer srv.Close()
 	a := &adapter{
-		mgr:                  NewManager(srv.URL, "test-token"),
+		mgr:                  channelclient.NewManager(srv.URL, "test-token"),
 		channelType:          "telegram",
 		fallbackGatewayURL:   "http://fallback-gateway.test",
 		fallbackGatewayToken: "fallback-token",

@@ -43,7 +43,7 @@ func pinToKubeBackend(t *testing.T, ctx context.Context, e *Env) {
 	t.Helper()
 	// With the state store on kube the command bus can no longer ride its
 	// bundle, so the chart wants the bus's own credential, and an upgrade
-	// never generates one (the guard in templates/commandbus.yaml says so).
+	// never generates one (the guard in templates/command.yaml says so).
 	if err := e.UpgradeManager(ctx, "stateStore.backend=kube", "commandBus.nats.auth.password=system-pack-bus-credential"); err != nil {
 		t.Fatalf("pinning the install to the kube backend: %v", err)
 	}

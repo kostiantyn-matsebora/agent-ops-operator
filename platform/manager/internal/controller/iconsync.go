@@ -84,6 +84,7 @@ func applyIcon(conds *[]metav1.Condition, outcome iconsync.Outcome) {
 // controller over the same kind, for a second, independent purpose.
 type iconSyncBinding struct {
 	kind       string
+	title      string // the CRD kind's own spelling, for the registration registry
 	newObject  func() client.Object
 	icon       func(client.Object) string
 	conditions func(client.Object) *[]metav1.Condition
@@ -94,6 +95,7 @@ func iconSyncBindings() []iconSyncBinding {
 	return []iconSyncBinding{
 		{
 			kind:      "agentcapability",
+			title:     "AgentCapability",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentCapability{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentCapability).Spec.Icon },
 			conditions: func(o client.Object) *[]metav1.Condition {
@@ -102,6 +104,7 @@ func iconSyncBindings() []iconSyncBinding {
 		},
 		{
 			kind:      "agentprofile",
+			title:     "AgentProfile",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentProfile{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentProfile).Spec.Icon },
 			conditions: func(o client.Object) *[]metav1.Condition {
@@ -110,6 +113,7 @@ func iconSyncBindings() []iconSyncBinding {
 		},
 		{
 			kind:      "agentruntime",
+			title:     "AgentRuntime",
 			newObject: func() client.Object { return &agentopsv1alpha1.AgentRuntime{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.AgentRuntime).Spec.Icon },
 			conditions: func(o client.Object) *[]metav1.Condition {
@@ -118,6 +122,7 @@ func iconSyncBindings() []iconSyncBinding {
 		},
 		{
 			kind:      "mcptoolset",
+			title:     "MCPToolset",
 			newObject: func() client.Object { return &agentopsv1alpha1.MCPToolset{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.MCPToolset).Spec.Icon },
 			conditions: func(o client.Object) *[]metav1.Condition {
@@ -126,6 +131,7 @@ func iconSyncBindings() []iconSyncBinding {
 		},
 		{
 			kind:      "mcpconfig",
+			title:     "MCPConfig",
 			newObject: func() client.Object { return &agentopsv1alpha1.MCPConfig{} },
 			icon:      func(o client.Object) string { return o.(*agentopsv1alpha1.MCPConfig).Spec.Icon },
 			conditions: func(o client.Object) *[]metav1.Condition {
@@ -165,6 +171,7 @@ func (r *IconSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 // SetupWithManager wires one controller for this instance's own kind.
 func (r *IconSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("iconsync-"+r.binding.kind, r.binding.title)
 	return ctrl.NewControllerManagedBy(mgr).
 		For(r.binding.newObject()).
 		Named("iconsync-" + r.binding.kind).

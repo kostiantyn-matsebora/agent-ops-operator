@@ -124,11 +124,9 @@ func (r *ConversationReconciler) startFeed(ctx context.Context, q workqueue.Type
 
 func (r *ConversationReconciler) pumpFeed(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) {
 	feed[state.Event[state.ConversationRecord]]{
-		what: "conversation",
-		open: r.Conversations.Watch,
-		describe: func(ev state.Event[state.ConversationRecord]) (state.Key, state.Revision, bool) {
-			return ev.Key, ev.Resume, ev.Type == state.EventBookmark
-		},
+		what:     "conversation",
+		open:     r.Conversations.Watch,
+		describe: describeEvent[state.ConversationRecord],
 		list: func(ctx context.Context) ([]state.Key, error) {
 			all, err := r.Conversations.List(ctx, state.ByAll, "")
 			keys := make([]state.Key, 0, len(all))
@@ -149,11 +147,9 @@ func (r *ConversationReconciler) request(key state.Key) reconcile.Request {
 // loop over the Signals collection's Watch.
 func (r *SignalReconciler) startFeed(ctx context.Context, q workqueue.TypedRateLimitingInterface[reconcile.Request]) error {
 	go feed[state.Event[state.SignalRecord]]{
-		what: "signal",
-		open: r.Signals.Watch,
-		describe: func(ev state.Event[state.SignalRecord]) (state.Key, state.Revision, bool) {
-			return ev.Key, ev.Resume, ev.Type == state.EventBookmark
-		},
+		what:     "signal",
+		open:     r.Signals.Watch,
+		describe: describeEvent[state.SignalRecord],
 		list: func(ctx context.Context) ([]state.Key, error) {
 			all, err := r.Signals.List(ctx, state.SignalAll, "")
 			keys := make([]state.Key, 0, len(all))
@@ -167,6 +163,12 @@ func (r *SignalReconciler) startFeed(ctx context.Context, q workqueue.TypedRateL
 		},
 	}.pump(ctx, q)
 	return nil
+}
+
+// describeEvent is the domain-neutral reading of a store event the pump needs:
+// its key, its resume revision and whether it is only a bookmark.
+func describeEvent[T any](ev state.Event[T]) (state.Key, state.Revision, bool) {
+	return ev.Key, ev.Resume, ev.Type == state.EventBookmark
 }
 
 func namespacedName(namespace, name string) types.NamespacedName {

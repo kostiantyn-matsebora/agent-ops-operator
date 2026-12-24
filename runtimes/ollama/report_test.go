@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 func i64(n int64) *int64 { return &n }
@@ -56,7 +58,7 @@ func TestRunReportsItsTurnsAndToolCalls(t *testing.T) {
 		withUsage(text("it says contents"), "m", 140, 6, "stop"),
 	}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", AllowedTools: "Read"})
+	res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", AllowedTools: "Read"})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -78,7 +80,7 @@ func TestRunReportsItsTurnsAndToolCalls(t *testing.T) {
 
 func TestSilentRunReportsNothing(t *testing.T) {
 	a, _ := newAgent(t, &scripted{replies: []Message{text("the answer")}})
-	res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
+	res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
 	body, _ := json.Marshal(res)
 	if strings.Contains(string(body), "turns") || strings.Contains(string(body), "toolCalls") {
 		t.Fatalf("a chatter reporting no usage adds nothing: %s", body)
@@ -87,12 +89,12 @@ func TestSilentRunReportsNothing(t *testing.T) {
 
 func TestReportIsTrimmedToTheManagersBounds(t *testing.T) {
 	l := &callLog{}
-	for i := 0; i < maxReportedTurns+3; i++ {
-		l.turn(&Usage{Model: strings.Repeat("m", maxReportedField+9)})
+	for i := 0; i < workclient.MaxReportedTurns+3; i++ {
+		l.turn(&Usage{Model: strings.Repeat("m", workclient.MaxReportedField+9)})
 		l.tool("Read", 0, 1)
 	}
 	turns, tools := l.report()
-	if len(turns) != maxReportedTurns || len(tools) != maxReportedToolCalls || len(turns[0].Model) != maxReportedField {
+	if len(turns) != workclient.MaxReportedTurns || len(tools) != workclient.MaxReportedToolCalls || len(turns[0].Model) != workclient.MaxReportedField {
 		t.Fatalf("turns=%d tools=%d model=%d", len(turns), len(tools), len(turns[0].Model))
 	}
 }

@@ -21,13 +21,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -325,7 +325,7 @@ func onlyParams(w http.ResponseWriter, r *http.Request, allowed ...string) bool 
 	}
 	for k := range r.URL.Query() {
 		if !ok[k] {
-			writeJSON(w, 400, map[string]string{"error": fmt.Sprintf("unknown query parameter %q", k)})
+			httptransport.WriteJSON(w, 400, map[string]string{fieldError: fmt.Sprintf("unknown query parameter %q", k)})
 			return false
 		}
 	}
@@ -348,41 +348,6 @@ type conversationsListResponse struct {
 
 // handleStateConversationsList serves the whole set, phase-blind — no filter
 // by design (housekeeping's own listing must see a Closed conversation too).
-func (s *Server) handleStateConversationsList(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	listed, err := s.Runs.ListWithItems(r.Context(), state.ByAll, "")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := conversationsListResponse{Items: make([]conversationWire, 0, len(listed))}
-	for i := range listed {
-		rec := listed[i].Record
-		out.Items = append(out.Items, newConversationWire(&rec, listed[i].Revision, listed[i].Items))
-		if out.Revision == "" {
-			out.Revision = string(listed[i].Revision)
-		}
-	}
-	writeJSON(w, 200, out)
-}
-
-func (s *Server) handleStateConversationGet(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	rec, rev, runs, err := s.Runs.GetWithItems(r.Context(), state.Key(r.PathValue("name")))
-	if err != nil {
-		code := 500
-		if errors.Is(err, state.ErrNotFound) {
-			code = 404
-		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, newConversationWire(&rec, rev, runs))
-}
 
 // ---- signals: list --------------------------------------------------------
 //
@@ -401,22 +366,6 @@ type signalsListResponse struct {
 	// strictly needed is accepted rather than invented around).
 	Revision string       `json:"revision"`
 	Items    []signalWire `json:"items"`
-}
-
-func (s *Server) handleStateSignalsList(w http.ResponseWriter, r *http.Request) {
-	if !onlyParams(w, r) {
-		return
-	}
-	listed, err := s.Signals.List(r.Context(), state.SignalAll, "")
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := signalsListResponse{Items: make([]signalWire, 0, len(listed))}
-	for i := range listed {
-		out.Items = append(out.Items, newSignalWire(&listed[i], ""))
-	}
-	writeJSON(w, 200, out)
 }
 
 // ---- resumable feeds (SSE) ---------------------------------------------------
@@ -470,7 +419,7 @@ func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.Con
 				data, _ := json.Marshal(newConversationWire(&rec, ev.Record.Revision, ev.Record.Items))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
-				data, _ := json.Marshal(map[string]string{"name": string(ev.Key)})
+				data, _ := json.Marshal(map[string]string{fieldName: string(ev.Key)})
 				out <- sseFrame{event: "delete", id: ev.Resume, data: data}
 			case state.EventBookmark:
 				out <- sseFrame{event: "bookmark", id: ev.Resume, data: []byte("{}")}
@@ -491,7 +440,7 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 				data, _ := json.Marshal(newSignalWire(&rec, ev.Resume))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
-				data, _ := json.Marshal(map[string]string{"name": string(ev.Key)})
+				data, _ := json.Marshal(map[string]string{fieldName: string(ev.Key)})
 				out <- sseFrame{event: "delete", id: ev.Resume, data: data}
 			case state.EventBookmark:
 				out <- sseFrame{event: "bookmark", id: ev.Resume, data: []byte("{}")}
@@ -501,77 +450,38 @@ func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sse
 	return out
 }
 
+// keepAlive bounds how long an idle SSE connection goes without bytes.
+// Proxies and load balancers reap silent connections; a comment frame is the
+// standard way to stay under that. Every stream handler shares it, and a zero
+// Server.StreamKeepAlive means the transport's default.
+func (s *Server) keepAlive() time.Duration {
+	if s.StreamKeepAlive > 0 {
+		return s.StreamKeepAlive
+	}
+	return httptransport.DefaultKeepAlive
+}
+
 // streamSSE is the one place that writes the SSE wire format, shared by both
 // stream handlers: validate ?since= is the only parameter, open the caller's
 // feed, fall back to "resync then from now" when it does not open, and relay
 // frames until the client disconnects.
 func (s *Server) streamSSE(w http.ResponseWriter, r *http.Request, open func(context.Context, state.Revision) (<-chan sseFrame, error)) {
-	if !onlyParams(w, r, "since") {
-		return
-	}
-	ctx := r.Context()
-	since := state.Revision(r.URL.Query().Get("since"))
-	frames, err := open(ctx, since)
-	resync := false
-	if err != nil {
-		resync = true
-		frames, err = open(ctx, "")
+	httptransport.ServeSSE(w, r, s.keepAlive(), 0, func(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
+		frames, err := open(ctx, state.Revision(resume))
 		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
-			return
+			return nil, err
 		}
-	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
-		return
-	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.WriteHeader(200)
-	// Flushed immediately, resync or not: a caller's Do() blocks on the
-	// response headers, and without writing anything yet net/http holds
-	// them back waiting to see whether more is coming — which here may be
-	// nothing at all until the next real change.
-	flusher.Flush()
-	if resync {
-		writeSSEFrame(w, sseFrame{event: "resync", data: []byte("{}")})
-		flusher.Flush()
-	}
-	keepAlive := time.NewTicker(streamKeepAlive)
-	defer keepAlive.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-keepAlive.C:
-			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
-			flusher.Flush()
-		case f, ok := <-frames:
-			if !ok {
-				// The backend ended the feed: an apiserver watch that timed out,
-				// or errored on a resume point it no longer holds (the contract
-				// reports a terminal failure by closing the channel early, with
-				// no error value). A bare close tells the reader nothing, and a
-				// reader that reconnects from the same stale point is refused
-				// the same way for ever, its view frozen. `resync` makes it
-				// relist, which closes any gap the ended feed left.
-				if ctx.Err() == nil {
-					writeSSEFrame(w, sseFrame{event: "resync", data: []byte("{}")})
-					flusher.Flush()
+		out := make(chan httptransport.Frame)
+		go func() {
+			defer close(out)
+			for f := range frames {
+				select {
+				case out <- httptransport.Frame{Event: f.event, ID: string(f.id), Data: f.data}:
+				case <-ctx.Done():
+					return
 				}
-				return
 			}
-			writeSSEFrame(w, f)
-			flusher.Flush()
-		}
-	}
-}
-
-func writeSSEFrame(w http.ResponseWriter, f sseFrame) {
-	if f.id != "" {
-		fmt.Fprintf(w, "event: %s\nid: %s\ndata: %s\n\n", f.event, f.id, f.data)
-		return
-	}
-	fmt.Fprintf(w, "event: %s\ndata: %s\n\n", f.event, f.data)
+		}()
+		return out, nil
+	})
 }

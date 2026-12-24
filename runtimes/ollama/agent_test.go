@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 // scripted answers one Chat call per entry, in order.
@@ -55,8 +57,8 @@ func newAgent(t *testing.T, chat chatter) (*Agent, string) {
 func TestTextOnly(t *testing.T) {
 	s := &scripted{replies: []Message{text("the answer")}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
-	if res.Status != "succeeded" || res.Result != "the answer" || res.Continuity != ContinuityNew || !validID(res.RuntimeContextID) {
+	res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
+	if res.Status != "succeeded" || res.Result != "the answer" || res.Continuity != workclient.ContinuityNew || !validID(res.RuntimeContextID) {
 		t.Errorf("%+v", res)
 	}
 	if len(s.calls[0]) != 0 {
@@ -67,8 +69,8 @@ func TestTextOnly(t *testing.T) {
 	}
 	// continue it
 	s.replies = []Message{text("again")}
-	res2 := a.Run(context.Background(), WorkUnit{RunID: "r2", Convo: "c", PromptText: "q2", RuntimeContextID: res.RuntimeContextID})
-	if res2.Continuity != ContinuityContinued || res2.RuntimeContextID != res.RuntimeContextID {
+	res2 := a.Run(context.Background(), workclient.WorkUnit{RunID: "r2", Convo: "c", PromptText: "q2", RuntimeContextID: res.RuntimeContextID})
+	if res2.Continuity != workclient.ContinuityContinued || res2.RuntimeContextID != res.RuntimeContextID {
 		t.Errorf("%+v", res2)
 	}
 	if got := s.sent[1]; len(got) != 4 || got[1].Content != "q" || got[2].Content != "the answer" {
@@ -79,7 +81,7 @@ func TestTextOnly(t *testing.T) {
 func TestOneToolCall(t *testing.T) {
 	s := &scripted{replies: []Message{toolCall("Read", `{"path":"f.txt"}`), text("it says contents")}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", AllowedTools: "Read"})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", AllowedTools: "Read"})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -111,7 +113,7 @@ func TestAgentFileTakesPrecedenceOverAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", Agent: "ops", AgentFile: agentFile})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", Agent: "ops", AgentFile: agentFile})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -123,7 +125,7 @@ func TestAgentFileTakesPrecedenceOverAgent(t *testing.T) {
 func TestHallucinatedToolAndMalformedArgs(t *testing.T) {
 	s := &scripted{replies: []Message{toolCall("Bash", `{"command":"id"}`), toolCall("Read", `{"path":`), text("ok")}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", AllowedTools: "Read"})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", AllowedTools: "Read"})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -143,7 +145,7 @@ func TestTurnLimit(t *testing.T) {
 		replies = append(replies, toolCall("Read", `{"path":"f.txt"}`))
 	}
 	a, _ := newAgent(t, &scripted{replies: replies})
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", AllowedTools: "Read", MaxTurns: 3})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", AllowedTools: "Read", MaxTurns: 3})
 	if res.Status != "failed" || !strings.Contains(res.Result, "turn limit reached: 3") || res.RuntimeContextID == "" {
 		t.Errorf("%+v", res)
 	}
@@ -152,12 +154,12 @@ func TestTurnLimit(t *testing.T) {
 func TestModelWithoutToolsOnAToolRoute(t *testing.T) {
 	a, _ := newAgent(t, &scripted{replies: []Message{text("x")}})
 	a.ModelCanCallTools = false
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", AllowedTools: "Read"})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", AllowedTools: "Read"})
 	if res.Status != "failed" || !strings.Contains(res.Result, `model "m" cannot call tools`) {
 		t.Errorf("%+v", res)
 	}
 	// a text-only route on a text-only model is legitimate
-	if res := a.Run(context.Background(), WorkUnit{PromptText: "q"}); res.Status != "succeeded" {
+	if res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q"}); res.Status != "succeeded" {
 		t.Errorf("%+v", res)
 	}
 }
@@ -165,8 +167,8 @@ func TestModelWithoutToolsOnAToolRoute(t *testing.T) {
 func TestMissingContextFails(t *testing.T) {
 	a, _ := newAgent(t, &scripted{replies: []Message{text("x")}})
 	os.MkdirAll(a.Store.Dir, 0o755)
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", RuntimeContextID: "oc-deadbeefdead"})
-	if res.Status != "failed" || res.Continuity != ContinuityUnavailable || res.ContinuityReason == "" || res.Result == "" ||
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", RuntimeContextID: "oc-deadbeefdead"})
+	if res.Status != "failed" || res.Continuity != workclient.ContinuityUnavailable || res.ContinuityReason == "" || res.Result == "" ||
 		!strings.Contains(res.Result, "cannot be continued") {
 		t.Errorf("%+v", res)
 	}
@@ -175,27 +177,27 @@ func TestMissingContextFails(t *testing.T) {
 func TestNoModelFailsTheRunReadably(t *testing.T) {
 	a, _ := newAgent(t, &scripted{replies: []Message{text("x")}})
 	a.Model = ""
-	if res := a.Run(context.Background(), WorkUnit{PromptText: "q"}); res.Status != "failed" || !strings.Contains(res.Result, "ollama.model") {
+	if res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q"}); res.Status != "failed" || !strings.Contains(res.Result, "ollama.model") {
 		t.Errorf("%+v", res)
 	}
 }
 
 func TestEmptyPromptAndInferenceFailure(t *testing.T) {
 	a, _ := newAgent(t, &scripted{})
-	res := a.Run(context.Background(), WorkUnit{})
+	res := a.Run(context.Background(), workclient.WorkUnit{})
 	if res.Status != "failed" || res.Result != "empty prompt" {
 		t.Errorf("%+v", res)
 	}
 	if res.ExitCode != nil {
-		t.Errorf("no model turn ran -- exitCode must be omitted, got %v", *res.ExitCode)
+		t.Errorf("no model turn ran -- workclient.ExitCode must be omitted, got %v", *res.ExitCode)
 	}
 	a.Chat = &scripted{err: io.ErrUnexpectedEOF}
-	res = a.Run(context.Background(), WorkUnit{PromptText: "q"})
+	res = a.Run(context.Background(), workclient.WorkUnit{PromptText: "q"})
 	if res.Status != "failed" || !strings.Contains(res.Result, "inference failed") || res.RuntimeContextID == "" {
 		t.Errorf("the handle is surrendered even on failure: %+v", res)
 	}
 	if res.ExitCode == nil || *res.ExitCode != 1 {
-		t.Errorf("a model turn was attempted -- exitCode must be present, got %v", res.ExitCode)
+		t.Errorf("a model turn was attempted -- workclient.ExitCode must be present, got %v", res.ExitCode)
 	}
 }
 
@@ -210,11 +212,11 @@ func TestContextStoreErrorReportsUnavailableNeverContinued(t *testing.T) {
 	if err := os.WriteFile(a.Store.Dir, []byte("not a directory"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q", RuntimeContextID: "oc-0a1b2c3d4e5f"})
-	if res.Status != "failed" || res.Continuity != ContinuityUnavailable || !strings.Contains(res.Result, "unavailable") {
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q", RuntimeContextID: "oc-0a1b2c3d4e5f"})
+	if res.Status != "failed" || res.Continuity != workclient.ContinuityUnavailable || !strings.Contains(res.Result, "unavailable") {
 		t.Errorf("%+v", res)
 	}
-	if res.Continuity == ContinuityContinued {
+	if res.Continuity == workclient.ContinuityContinued {
 		t.Error("a store outage must never be reported as a recovered continuation")
 	}
 }
@@ -223,12 +225,12 @@ func TestContextStoreErrorReportsUnavailableNeverContinued(t *testing.T) {
 // than silently reading whatever the joined path lands on (O7).
 func TestPromptFileTraversalFailsTheRun(t *testing.T) {
 	a, _ := newAgent(t, &scripted{})
-	res := a.Run(context.Background(), WorkUnit{PromptFile: "../../../../etc/passwd"})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptFile: "../../../../etc/passwd"})
 	if res.Status != "failed" || !strings.Contains(res.Result, "escapes") {
 		t.Errorf("%+v", res)
 	}
 	if res.ExitCode != nil {
-		t.Errorf("no model turn ran -- exitCode must be omitted, got %v", *res.ExitCode)
+		t.Errorf("no model turn ran -- workclient.ExitCode must be omitted, got %v", *res.ExitCode)
 	}
 }
 
@@ -237,7 +239,7 @@ func TestPromptFileWithVars(t *testing.T) {
 	a, ws := newAgent(t, s)
 	os.MkdirAll(filepath.Join(ws, "prompts"), 0o755)
 	os.WriteFile(filepath.Join(ws, "prompts", "p.md"), []byte("hello {{name}}"), 0o644)
-	a.Run(context.Background(), WorkUnit{PromptFile: "prompts/p.md", PromptVars: map[string]string{"name": "there"}})
+	a.Run(context.Background(), workclient.WorkUnit{PromptFile: "prompts/p.md", PromptVars: map[string]string{"name": "there"}})
 	if got := s.sent[0][1].Content; got != "hello there" {
 		t.Errorf("%q", got)
 	}
@@ -246,7 +248,7 @@ func TestPromptFileWithVars(t *testing.T) {
 func TestEmptyAnswerIsNudgedOnce(t *testing.T) {
 	s := &scripted{replies: []Message{text(""), text("recovered")}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{PromptText: "q"})
+	res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q"})
 	if res.Status != "succeeded" || res.Result != "recovered" || len(s.sent) != 2 {
 		t.Errorf("%+v sent=%d", res, len(s.sent))
 	}
@@ -254,7 +256,7 @@ func TestEmptyAnswerIsNudgedOnce(t *testing.T) {
 		t.Errorf("the nudge must be a user message: %+v", last)
 	}
 	a, _ = newAgent(t, &scripted{replies: []Message{text(""), text("")}})
-	if res := a.Run(context.Background(), WorkUnit{PromptText: "q"}); res.Status != "failed" || !strings.Contains(res.Result, "twice") {
+	if res := a.Run(context.Background(), workclient.WorkUnit{PromptText: "q"}); res.Status != "failed" || !strings.Contains(res.Result, "twice") {
 		t.Errorf("a second empty answer fails: %+v", res)
 	}
 }
@@ -262,7 +264,7 @@ func TestEmptyAnswerIsNudgedOnce(t *testing.T) {
 func TestLengthStopWithNoTextFailsNamingTheLimit(t *testing.T) {
 	s := &scripted{replies: []Message{withUsage(text(""), "m", 9000, 1, "length")}}
 	a, _ := newAgent(t, s)
-	res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
+	res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q"})
 	if res.Status != "failed" || !strings.Contains(res.Result, "token limit") ||
 		!strings.Contains(res.Result, "9000 input tokens, 1 output tokens") {
 		t.Errorf("%+v", res)

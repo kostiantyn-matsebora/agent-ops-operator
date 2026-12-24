@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // ---- the transport-local spelling ---------------------------------------
@@ -43,10 +45,10 @@ func TestSpellForTelegram(t *testing.T) {
 	}
 }
 
-func vocab() Vocabulary {
-	return Vocabulary{
+func vocab() channelclient.Vocabulary {
+	return channelclient.Vocabulary{
 		Revision: "rev-1",
-		Entries: []VocabularyEntry{
+		Entries: []channelclient.VocabularyEntry{
 			{Kind: "builtin", Name: "pipelines", Description: "List the pipelines you can address", Position: "general"},
 			{Kind: "builtin", Name: "exit", Description: "Release this conversation's runtime", Position: "thread"},
 			{Kind: "pipeline", Name: "k8s-observe", Description: "k8s-engineer", Position: "general", Profile: "k8s-engineer", Icon: "aops:observe"},
@@ -103,9 +105,9 @@ func TestBothPositionsAreRegistered(t *testing.T) {
 }
 
 func TestOverflowTruncatesRatherThanFails(t *testing.T) {
-	v := Vocabulary{Revision: "r"}
+	v := channelclient.Vocabulary{Revision: "r"}
 	for i := 0; i < telegramMaxCommands+20; i++ {
-		v.Entries = append(v.Entries, VocabularyEntry{
+		v.Entries = append(v.Entries, channelclient.VocabularyEntry{
 			Kind: "pipeline", Name: "p" + strings.Repeat("x", i%5) + string(rune('a'+i%26)) + itoa(i),
 			Description: "d", Position: "general",
 		})
@@ -162,7 +164,7 @@ func TestInconsequentialChangeLeavesTheAdaptedListIdentical(t *testing.T) {
 	before := commandFingerprint(commandsFor(vocab()))
 	v := vocab()
 	v.Revision = "rev-2"
-	v.Entries = append(v.Entries, VocabularyEntry{
+	v.Entries = append(v.Entries, channelclient.VocabularyEntry{
 		Kind: "pipeline", Name: "another.dotted", Description: "x", Position: "general",
 	})
 	if after := commandFingerprint(commandsFor(v)); after != before {
@@ -230,7 +232,7 @@ func TestNilMenuIsInert(t *testing.T) {
 // INLINE, attached to the message — never a reply keyboard, which is shown to
 // every member of a group and replaces their own composer.
 func TestChoicesRenderAsInlineControls(t *testing.T) {
-	kb, ok := inlineKeyboard([]Choice{
+	kb, ok := inlineKeyboard([]channelclient.Choice{
 		{Label: "k8s-observe", Command: "/k8s-observe"},
 		{Label: "alert-investigator", Command: "/alert-investigator"},
 	}).(map[string]any)
@@ -261,7 +263,7 @@ func TestNoChoicesMeansNoKeyboard(t *testing.T) {
 // is what tells the caller which ones need that fallback.
 func TestOversizedChoiceFallsBackToProse(t *testing.T) {
 	long := strings.Repeat("a", telegramMaxCallbackData)
-	choices := []Choice{{Label: long, Command: "/" + long}}
+	choices := []channelclient.Choice{{Label: long, Command: "/" + long}}
 	kb := inlineKeyboard(choices)
 	if kb != nil {
 		t.Fatalf("oversized callback data was sent: %v", kb)
@@ -279,7 +281,7 @@ func TestOversizedChoiceFallsBackToProse(t *testing.T) {
 // A choice that DOES fit never grows an extra fallback line — only what the
 // keyboard could not carry gets folded back in as text.
 func TestFittingChoiceGetsNoTextFallback(t *testing.T) {
-	choices := []Choice{{Label: "Approve", Command: "/approve"}}
+	choices := []channelclient.Choice{{Label: "Approve", Command: "/approve"}}
 	chunks := appendChoiceFallback([]string{"the answer"}, oversizedChoices(choices))
 	if len(chunks) != 1 || chunks[0] != "the answer" {
 		t.Fatalf("a fitting choice must not be duplicated as text: %v", chunks)
@@ -292,7 +294,7 @@ func TestFittingChoiceGetsNoTextFallback(t *testing.T) {
 func TestOverflowingChoiceFallbackBecomesItsOwnChunk(t *testing.T) {
 	long := strings.Repeat("a", telegramMaxCallbackData)
 	full := strings.Repeat("x", telegramMessageLimit)
-	chunks := appendChoiceFallback([]string{full}, oversizedChoices([]Choice{{Label: long, Command: "/" + long}}))
+	chunks := appendChoiceFallback([]string{full}, oversizedChoices([]channelclient.Choice{{Label: long, Command: "/" + long}}))
 	if len(chunks) != 2 {
 		t.Fatalf("want the fallback as a second chunk, got %d chunk(s)", len(chunks))
 	}
@@ -414,7 +416,7 @@ func TestDescriptionTruncationIsRuneSafe(t *testing.T) {
 	// byte-indexed cut at telegramMaxDescription(256)-1 would land — in the
 	// MIDDLE of the first 3-byte rune that follows.
 	desc := strings.Repeat("a", 254) + strings.Repeat("中", 50)
-	v := Vocabulary{Revision: "r", Entries: []VocabularyEntry{
+	v := channelclient.Vocabulary{Revision: "r", Entries: []channelclient.VocabularyEntry{
 		{Kind: "pipeline", Name: "plain", Description: desc, Position: "general"},
 	}}
 	got := commandsFor(v)[0].Description
@@ -433,7 +435,7 @@ func TestDescriptionTruncationIsRuneSafe(t *testing.T) {
 // one (it publishes only the declared string, or nothing), and emojiFor's
 // empty-string case confirms this adapter invents none of its own either.
 func TestMissingIconLeavesTheDescriptionAlone(t *testing.T) {
-	v := Vocabulary{Revision: "r", Entries: []VocabularyEntry{
+	v := channelclient.Vocabulary{Revision: "r", Entries: []channelclient.VocabularyEntry{
 		{Kind: "pipeline", Name: "plain", Description: "some-profile", Position: "general"},
 	}}
 	if got := commandsFor(v)[0].Description; got != "some-profile" {
@@ -474,7 +476,7 @@ func TestSyncCommandsSpendsAPacingTokenPerChat(t *testing.T) {
 	defer mgr.Close()
 
 	a := &adapter{
-		mgr: NewManager(mgr.URL, "tok"), menu: newMenu(), pace: newPacer(),
+		mgr: channelclient.NewManager(mgr.URL, "tok"), menu: newMenu(), pace: newPacer(),
 		channels: map[string]servedChannel{}, reported: map[string]string{}, clients: map[string]*Telegram{},
 	}
 	a.channels["home-ops"] = servedChannel{
@@ -524,7 +526,7 @@ func TestSyncCommandsRegistersForEveryServedChat(t *testing.T) {
 	defer mgr.Close()
 
 	a := &adapter{
-		mgr:      NewManager(mgr.URL, "tok"),
+		mgr:      channelclient.NewManager(mgr.URL, "tok"),
 		menu:     newMenu(),
 		channels: map[string]servedChannel{},
 		reported: map[string]string{},
@@ -566,7 +568,7 @@ func TestSyncCommandsRetriesAfterAFailedRun(t *testing.T) {
 	defer fail.Close()
 
 	a := &adapter{
-		mgr: NewManager(fail.URL, "tok"), menu: newMenu(),
+		mgr: channelclient.NewManager(fail.URL, "tok"), menu: newMenu(),
 		channels: map[string]servedChannel{}, reported: map[string]string{},
 	}
 	a.syncCommands(context.Background(), "rev-1")
@@ -649,7 +651,7 @@ func TestBuiltinEmojiCoversTheClosedNameList(t *testing.T) {
 
 // The raw reference must never reach a description.
 func TestUnresolvableIconLeavesTheDescriptionClean(t *testing.T) {
-	v := Vocabulary{Revision: "r", Entries: []VocabularyEntry{
+	v := channelclient.Vocabulary{Revision: "r", Entries: []channelclient.VocabularyEntry{
 		{Kind: "pipeline", Name: "remote", Description: "some-profile", Position: "general", Icon: "mdi:cloud"},
 	}}
 	if got := commandsFor(v)[0].Description; got != "some-profile" {

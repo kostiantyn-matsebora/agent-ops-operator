@@ -15,6 +15,14 @@ See [`docs/contracts/signal-adapter.md`](contracts/signal-adapter.md).
 
 See [`docs/contracts/runtime.md`](contracts/runtime.md).
 
+## The action table
+
+See [`docs/contracts/actions.md`](contracts/actions.md). Every action the
+manager performs, classified as a command or a query, with its trigger, auth
+domain and response today. This page keeps owning the HTTP endpoints
+themselves. The action table is the classification the
+command-query-processor-library conversion preserves.
+
 ## The aops MCP server contract
 
 **Shipped as `platform/mcp-aops/`**, rendered only under the chart's
@@ -369,7 +377,7 @@ an image nobody ran is not.
 |---|---|---|
 | `signal.received` | signal-adapter → signal-source | `POST /signal/inbound` accepted |
 | `signal.claimed` | signal-source → pipeline | a Ready Pipeline claims the source |
-| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended; it bypasses the claim, so no `signal.claimed` |
+| `signal.replied` | signal-source → conversation | an addressed reply (`conversationId` set) was appended — it bypasses the claim, so no `signal.claimed` |
 | `signal.dropped` | signal-source → ∅ | unclaimed source, or the pending backlog is full |
 | `agent.invoked` | coordinator → capability (or nested coordinator) | a Coordinator `invoke` opened a member, so the wiring edge it travelled lights |
 | `conversation.created` | pipeline → conversation | Conversation CR created |
@@ -462,10 +470,10 @@ this surface instead, and carry no RBAC on either kind.
 | `GET /state/conversations/stream?since=` | SSE: `put` / `delete` / `bookmark` / `resync`, each frame's `id:` the revision to resume from |
 | `GET /state/signals` | the whole set, each record with `expiresAt`, and the revision to resume the feed from |
 | `GET /state/signals/stream?since=` | the signal half of the stream above |
-| `GET /state/tasks` | the command bus's per-`(queue, kind)` statistics — pending, scheduled, running and dead counts, the oldest pending task's age — never a flat listing of every task |
-| `GET /state/tasks/{id}` | one task by its bus-minted UID, 404 if unknown or already swept out of retention |
+| `GET /state/tasks` | the command processor's per-`(queue, kind)` statistics — pending, scheduled, running and dead counts, the oldest pending task's age — never a flat listing of every task |
+| `GET /state/tasks/{id}` | one task by its transport-minted UID, 404 if unknown or already swept out of retention |
 | `GET /state/tasks/stream?since=` | SSE: one frame per task state transition in log order, each frame's `id:` the log position to resume from |
-| `GET /state/dead-letters` | every task the bus has given up on, oldest first |
+| `GET /state/dead-letters` | every task the command processor has given up on, oldest first |
 
 Signals have no single-record route and carry no items: nothing reads one
 signal on its own, or a signal's history. Conversation listings and feed
@@ -480,7 +488,7 @@ directory live while any sharing member still runs. Dispatch copies the same
 conversation's `repoContext` onto every work unit it hands the runtime — see
 the runtime contract for that wire shape.
 
-**`GET /state/tasks` reports counts, not identities.** The command bus
+**`GET /state/tasks` reports counts, not identities.** The command processor
 contract has no call to list every current task. It can only read one back
 by UID, watch the feed forward, or list dead letters.
 
@@ -510,7 +518,7 @@ and the only position on the wire is the stream frame's `id:`. One task, as
 }
 ```
 
-**A task the bus consumed is gone.** A message that settled as succeeded is
+**A task the command processor consumed is gone.** A message that settled as succeeded is
 removed from its queue log, so a read of its `uid` MAY answer `404`. Dead
 tasks are kept in the dead-letter log, 7 days or 10000 records.
 
@@ -552,7 +560,7 @@ token that does not derive at all is 401.
 **Every replica serves `/state/`**, leader or not. A store read needs no
 leader.
 
-`GET /channel/ops`, `GET /channel/ops/stream`, `POST /channel/ops/{id}/ack` and `POST /channel/ops/{id}/done` join `/healthz` and `/state/` in bypassing the leader-proxy, alongside them. The command bus (below) makes that queue bus-backed rather than leader-held, so any replica answers a read, a stream, a hand-over or a report directly.
+`GET /channel/ops`, `GET /channel/ops/stream`, `POST /channel/ops/{id}/ack` and `POST /channel/ops/{id}/done` join `/healthz` and `/state/` in bypassing the leader-proxy, alongside them. The command processor (below) makes that queue transport-backed rather than leader-held, so any replica answers a read, a stream, a hand-over or a report directly.
 
 The stream is the push form of the read for receipt-only adapters, specified in [the channel adapter contract](contracts/channel-adapter.md#get-channelopsstream).
 
@@ -561,8 +569,12 @@ Every other endpoint still proxies to the leader.
 ## Accept and process
 
 **A `202` or `200` from one of these endpoints means accepted, not
-performed.** The manager validates the request, durably enqueues it on the
-command bus, and replies. The work itself runs later, on whichever replica
+performed.** The manager validates the request, durably enqueues it as a typed
+command on the command processor, and replies.
+
+The accept is the library's own
+(the command processor's accept behind `Post`, bound over HTTP by the transport's async binding), never code that an
+endpoint carries itself. The work itself runs later, on whichever replica
 next claims it.
 
 A caller that needs the outcome reads it back from [the state read
@@ -594,7 +606,7 @@ enqueues one `ingest-signal` task per admitted signal, then replies. See [the
 HTTP API section](#http-api) below.
 
 - Its own queue is `in.signal`, not `conv`.
-- Any replica may accept it, since `in.signal` is bus-backed.
+- Any replica may accept it, since `in.signal` is transport-backed.
 
 A refusal that depends only on a cheap read against the request itself
 still answers immediately: `delete` of a conversation that is not yet
@@ -855,7 +867,7 @@ This pattern applies to whatever resident lands here next.
 | `POST /coordinate/*` | the aops MCP server's verbs and read tools (per-conversation or channel-reader bearer token, see aops MCP server contract) |
 | `POST /command/conversations/*` | close, reopen, delete, reset-context, read marks (dedicated `COMMAND_TOKEN` bearer token, see the conversation commands contract) |
 | `PUT/GET /control-plane/*` | operational-configuration surface (dedicated bearer token, see control-plane contract) |
-| `GET /state/*` | Conversations, Signals, command-bus tasks and dead letters, read-only (`ADAPTER_TOKEN`, an adapter's derived token or `STATE_READ_TOKEN` as bearer, see the state read surface) |
+| `GET /state/*` | Conversations, Signals, command-processor tasks and dead letters, read-only (`ADAPTER_TOKEN`, an adapter's derived token or `STATE_READ_TOKEN` as bearer, see the state read surface) |
 | `GET /status`, `GET /pipelines/{name}/resolved` | manager introspection (bearer token) |
 | `GET /healthz` | liveness |
 | `:9090/metrics` | controller-runtime metrics + the `agentops_*` set above |
@@ -884,7 +896,7 @@ applies the source's `attributeFilters`, and durably enqueues one
 `ingest-signal` task per admitted signal on `in.signal`, before replying
 `202 {invocationId, taskIds, queued, reason?}`.
 
-- Any replica may accept, since `in.signal` is bus-backed.
+- Any replica may accept, since `in.signal` is transport-backed.
 - The `in.signal` consumer answers an in-place chat command, or creates the
   signal's own `Signal` CR. A `Signal` may not exist yet when the response
   is written.

@@ -117,23 +117,13 @@ func applySignalStatus(sig *agentopsv1alpha1.Signal, rec state.SignalRecord) {
 
 // toCooldownEntries maps a source's recorded window to the contract's.
 func toCooldownEntries(in []agentopsv1alpha1.CooldownEntry) []state.CooldownEntry {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]state.CooldownEntry, len(in))
-	for i, e := range in {
-		out[i] = state.CooldownEntry{InitiationID: e.InitiationID, At: e.At.Time.UTC()}
-	}
-	return out
+	return mapSlice(in, func(e agentopsv1alpha1.CooldownEntry) state.CooldownEntry {
+		return state.CooldownEntry{InitiationID: e.InitiationID, At: e.At.UTC()}
+	})
 }
 
 func toAPICooldownEntries(in []state.CooldownEntry) []agentopsv1alpha1.CooldownEntry {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]agentopsv1alpha1.CooldownEntry, len(in))
-	for i, e := range in {
-		out[i] = agentopsv1alpha1.CooldownEntry{InitiationID: e.InitiationID, At: metav1.NewTime(e.At)}
-	}
-	return out
+	return mapSlice(in, func(e state.CooldownEntry) agentopsv1alpha1.CooldownEntry {
+		return agentopsv1alpha1.CooldownEntry{InitiationID: e.InitiationID, At: metav1.NewTime(e.At)}
+	})
 }

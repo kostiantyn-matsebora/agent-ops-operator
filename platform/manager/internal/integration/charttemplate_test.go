@@ -4632,14 +4632,14 @@ func TestNatsEnvWiresToItsOwnSecret(t *testing.T) {
 // ---- the command bus (design async-command-bus D-1/D-13) --------------
 //
 // INDEPENDENT of stateStore.backend above: COMMANDBUS_BACKEND is its own
-// selector, cmd/manager/commandbus.go reads its own COMMANDBUS_NATS_* trio,
+// selector, cmd/manager/command.go reads its own COMMANDBUS_NATS_* trio,
 // and its bundle is a renamed sibling of chart/charts/nats/ (task 8.1 —
 // that subchart's own object names are hardcoded literals, so a second
 // instance under an alias would collide on every one of them), never that
 // subchart rendered twice.
 
 // COMMANDBUS_BACKEND is rendered from commandBus.backend, and the manager
-// reads exactly this name (cmd/manager/commandbus.go, commandBusBackendEnv).
+// reads exactly this name (cmd/manager/command.go, commandBusBackendEnv).
 // The default is nats (design D-13).
 func TestCommandBusBackendEnvIsRenderedFromTheSelector(t *testing.T) {
 	deploy := findDocByKindAndMetaName(helmTemplate(t), "Deployment", "agentops-manager")
@@ -4685,7 +4685,7 @@ func TestCommandBusMemoryBackendRendersNoBundle(t *testing.T) {
 
 // design D-13: `memory` is refused with more than one manager replica —
 // the chart's own guard mirrors the manager's own runtime refusal
-// (cmd/manager/commandbus.go, commandBusBackendFromEnv) as a faster,
+// (cmd/manager/command.go, commandBusBackendFromEnv) as a faster,
 // cluster-less failure. The chart's own default replicas is 2, so the
 // bare selector already triggers it.
 func TestCommandBusGuardRefusesMemoryAboveOneReplica(t *testing.T) {
@@ -4750,7 +4750,7 @@ func TestCommandBusGuardRefusesAURLWithNoCredential(t *testing.T) {
 
 // The default install's command bus bundle: a 3-replica StatefulSet, both
 // Services, a PodDisruptionBudget and the generated credential — every
-// object templates/commandbus.yaml's own gate owns, together. Distinct
+// object templates/command.yaml's own gate owns, together. Distinct
 // object names from the state-store nats bundle throughout (task 8.1).
 func TestCommandBusSharesTheStateStoreNatsByDefault(t *testing.T) {
 	out := helmTemplate(t)
@@ -4859,7 +4859,7 @@ func TestCommandBusEnvWiresToItsOwnSecret(t *testing.T) {
 
 // TestCommandBusCredentialPrecedence mirrors TestNatsCredentialPrecedence
 // exactly, over commandBus.nats.auth.* and agentops-commandbus-credentials
-// (section 8's own "commandbus.credential" helper, task 8.1's renamed
+// (section 8's own "command.credential" helper, task 8.1's renamed
 // sibling of the state store's "nats.credential") — section 10's own named
 // gap (section 8's hand-back: spot-checked by hand via `helm template`, never
 // turned into a committed test). Same four facts, same order: explicit wins
@@ -4901,7 +4901,7 @@ func TestCommandBusCredentialPrecedence(t *testing.T) {
 }
 
 // COMMANDBUS_CONSUMER_CONCURRENCY sizes every consumer.Pool the manager
-// runs (cmd/manager/commandbus.go, commandBusConsumerConcurrencyEnv) —
+// runs (cmd/manager/command.go, commandBusConsumerConcurrencyEnv) —
 // rendered regardless of backend, unlike the COMMANDBUS_NATS_* trio.
 func TestCommandBusConsumerConcurrencyIsRenderedRegardlessOfBackend(t *testing.T) {
 	for _, backend := range []string{"nats", "memory"} {

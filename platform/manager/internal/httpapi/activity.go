@@ -14,21 +14,19 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"strconv"
 	"time"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 )
 
-// streamKeepAlive bounds how long an idle SSE connection goes without bytes.
-// Proxies and load balancers reap silent connections; a comment frame is the
-// standard way to stay under that.
-var streamKeepAlive = 20 * time.Second
-
 const errActivityDisabled = "activity telemetry is disabled"
+
+// eventActivity is the SSE event carrying one activity record.
+const eventActivity = "activity"
 
 // activityResponse is the replay envelope. `resync` is the load-bearing field:
 // a client whose cursor has been evicted is TOLD so, rather than handed a
@@ -39,105 +37,107 @@ type activityResponse struct {
 	Resync bool             `json:"resync"`
 }
 
-func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
-	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
-		return
-	}
-	// leaderProxyMiddleware already tried proxying this to the leader — the
-	// activity log is a per-process ring buffer (hardcode-manager-replicas'
-	// gotcha), and a hop the RECONCILER emitted only ever lands in the
-	// LEADER's own buffer, since reconciliation is leader-elected. Reaching
-	// this line means that attempt failed (or this replica IS the leader),
-	// so serve from THIS replica's own buffer rather than refuse: a partial
-	// view is strictly better than none for telemetry.
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	events, resync := s.Activity.Since(r.URL.Query().Get("since"), limit)
-	if events == nil {
-		events = []activity.Event{}
-	}
-	cursor := s.Activity.Latest()
-	if len(events) > 0 {
-		cursor = events[len(events)-1].Cursor
-	}
-	writeJSON(w, 200, activityResponse{Events: events, Cursor: cursor, Resync: resync})
-}
+// Reasons an activity stream tells its consumer to re-read snapshots.
+const (
+	reasonCursorEvicted = "requested cursor is older than the buffer holds; re-read snapshots"
+	reasonStreamLagged  = "stream fell behind and dropped events; re-read snapshots"
+	fieldReason         = "reason"
+)
 
 func (s *Server) handleActivityStream(w http.ResponseWriter, r *http.Request) {
 	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
+		httptransport.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{fieldError: errActivityDisabled})
 		return
 	}
 	// Same reasoning as handleActivity: leaderProxyMiddleware already tried
 	// the leader. httputil.ReverseProxy flushes text/event-stream writes
 	// immediately (stdlib default since Go 1.20), so when that attempt DOES
-	// succeed the SSE stream relays live, not batched — ServeHTTP blocks for
-	// as long as the leader keeps the connection open, exactly as a direct
-	// dial would. Reaching this line means it didn't, so this replica serves
-	// its own buffer instead.
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeJSON(w, 500, map[string]string{"error": "streaming unsupported"})
-		return
-	}
+	// succeed the SSE stream relays live, not batched. Reaching this line means
+	// it didn't, so this replica serves its own buffer instead.
+	httptransport.ServeSSE(w, r, s.keepAlive(), 0, s.openActivityFeed)
+}
+
+// openActivityFeed is the activity stream's per-connection feed: the backlog
+// from the resume cursor, then live events, with a resync whenever the
+// subscriber fell behind.
+func (s *Server) openActivityFeed(ctx context.Context, resume string) (<-chan httptransport.Frame, error) {
 	// Subscribe BEFORE replaying, so an event landing between the two is
 	// duplicated rather than lost. Cursors make a duplicate harmless; a gap is
 	// not.
 	sub := s.Activity.Subscribe()
-	defer sub.Close()
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	// nginx buffers text/event-stream by default, which turns a live stream into
-	// a batch delivered when the connection closes.
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(200)
-	flusher.Flush()
-
-	backlog, resync := s.Activity.Since(r.URL.Query().Get("since"), 0)
-	if resync {
-		writeSSE(w, "resync", map[string]string{
-			"reason": "requested cursor is older than the buffer holds; re-read snapshots",
-		})
-	}
-	for _, e := range backlog {
-		writeSSE(w, "activity", e)
-	}
-	flusher.Flush()
-
-	keepAlive := time.NewTicker(streamKeepAlive)
-	defer keepAlive.Stop()
-	for {
-		select {
-		case <-r.Context().Done():
+	backlog, resync := s.Activity.Since(resume, 0)
+	out := make(chan httptransport.Frame)
+	go func() {
+		defer close(out)
+		defer sub.Close()
+		send := frameSender(ctx, out)
+		if resync && !send(activityFrame(httptransport.EventResync, map[string]string{fieldReason: reasonCursorEvicted})) {
 			return
-		case e := <-sub.Events():
-			writeSSE(w, "activity", e)
-			flusher.Flush()
-		case <-keepAlive.C:
-			if sub.Lagged() {
-				// The subscriber fell behind and events were dropped for it.
-				// Telling it to resync is the whole difference between a console
-				// that is stale and one that is wrong.
-				writeSSE(w, "resync", map[string]string{
-					"reason": "stream fell behind and dropped events; re-read snapshots",
-				})
-			}
-			_, _ = io.WriteString(w, ": keep-alive\n\n")
-			flusher.Flush()
+		}
+		if !replayActivity(send, backlog) {
+			return
+		}
+		s.relayActivity(ctx, sub, send)
+	}()
+	return out, nil
+}
+
+// frameSender returns a send that delivers one frame or reports false once the
+// feed's context is done.
+func frameSender(ctx context.Context, out chan<- httptransport.Frame) func(httptransport.Frame) bool {
+	return func(f httptransport.Frame) bool {
+		select {
+		case out <- f:
+			return true
+		case <-ctx.Done():
+			return false
 		}
 	}
 }
 
-func writeSSE(w http.ResponseWriter, event string, payload any) {
+// replayActivity sends the backlog. False when a send failed and the feed is
+// done.
+func replayActivity(send func(httptransport.Frame) bool, backlog []activity.Event) bool {
+	for i := range backlog {
+		if !send(activityFrame(eventActivity, backlog[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+// relayActivity sends live events until the context ends or a send fails, and
+// tells a lagging subscriber to resync on every keep-alive tick.
+func (s *Server) relayActivity(ctx context.Context, sub *activity.Subscription, send func(httptransport.Frame) bool) {
+	lagCheck := time.NewTicker(s.keepAlive())
+	defer lagCheck.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-sub.Events():
+			if !send(activityFrame(eventActivity, e)) {
+				return
+			}
+		case <-lagCheck.C:
+			// The subscriber fell behind and events were dropped for it.
+			// Telling it to resync is the whole difference between a console
+			// that is stale and one that is wrong.
+			if sub.Lagged() && !send(activityFrame(httptransport.EventResync, map[string]string{fieldReason: reasonStreamLagged})) {
+				return
+			}
+		}
+	}
+}
+
+// activityFrame encodes one payload as an SSE frame; an unmarshalable payload
+// becomes an empty object rather than a dropped stream.
+func activityFrame(event string, payload any) httptransport.Frame {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return
+		body = []byte("{}")
 	}
-	_, _ = io.WriteString(w, "event: "+event+"\ndata: ")
-	_, _ = w.Write(body)
-	_, _ = io.WriteString(w, "\n\n")
+	return httptransport.Frame{Event: event, Data: body}
 }
 
 // reportedEvent is the subset of an event an adapter may report. Cursor, TS and
@@ -164,50 +164,3 @@ type reportedEvent struct {
 //
 // Reporting is OPTIONAL. An adapter that reports nothing still appears on the
 // graph through manager-side events; it simply never confirms delivery.
-func (s *Server) handleActivityReport(w http.ResponseWriter, r *http.Request) {
-	if s.Activity == nil {
-		writeJSON(w, 503, map[string]string{"error": errActivityDisabled})
-		return
-	}
-	// Same reasoning as the two read endpoints above, for the write side: a
-	// report landing on a non-leader's own buffer would never reach a reader
-	// proxied (or pinned) to the leader. leaderProxyMiddleware already tried
-	// forwarding this to the leader; recording it HERE when that fails is
-	// still strictly better than dropping the report.
-	scope, _ := r.Context().Value(adapterScopeKey{}).(string)
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-	var in reportedEvent
-	if err := json.Unmarshal(body, &in); err != nil || in.Kind == "" {
-		writeJSON(w, 400, map[string]string{"error": `need {"kind",...}`})
-		return
-	}
-	// An adapter may only speak for itself. The master token (empty scope) has
-	// no adapter identity to attribute to, so it must name one.
-	switch {
-	case scope == "" && in.Adapter == "":
-		writeJSON(w, 400, map[string]string{"error": "the master token must name the reporting adapter"})
-		return
-	case scope != "" && in.Adapter != "" && in.Adapter != scope:
-		writeJSON(w, 403, map[string]string{"error": "an adapter may only report events attributed to itself"})
-		return
-	}
-	reporter := scope
-	if reporter == "" {
-		reporter = in.Adapter
-	}
-	// from/to default to the reporting adapter's own hop into the manager, so a
-	// minimal report is still renderable as motion along a real edge.
-	from, to := in.From, in.To
-	if from == nil {
-		from = activity.Node(activity.NodeChannelAdapter, reporter)
-	}
-	if to == nil {
-		to = activity.Node(activity.NodeManager, activity.NodeManager)
-	}
-	s.Activity.Emit(activity.Event{
-		Kind: in.Kind, From: from, To: to, Status: in.Status,
-		Conversation: in.Conversation, OpID: in.OpID,
-		LatencyMs: in.LatencyMs, Detail: in.Detail, Adapter: reporter,
-	})
-	writeJSON(w, 202, map[string]bool{"ok": true})
-}

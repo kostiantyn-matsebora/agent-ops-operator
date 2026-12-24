@@ -238,7 +238,7 @@ func (a *API) Handler(ui http.Handler) http.Handler {
 const defaultTrafficWindow = 5 * time.Minute
 
 func windowFrom(r *http.Request) time.Duration {
-	if v := r.URL.Query().Get("windowSeconds"); v != "" {
+	if v := r.URL.Query().Get(paramWindowSeconds); v != "" {
 		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
 			return time.Duration(secs) * time.Second
 		}
@@ -279,10 +279,10 @@ func (a *API) syncState() map[string]bool {
 
 func (a *API) handleActivity(w http.ResponseWriter, r *http.Request) {
 	limit := 500
-	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 && n <= 5000 {
+	if n, err := strconv.Atoi(r.URL.Query().Get(paramLimit)); err == nil && n > 0 && n <= 5000 {
 		limit = n
 	}
-	events := a.activity.Since(r.URL.Query().Get("since"), limit)
+	events := a.activity.Since(r.URL.Query().Get(paramSince), limit)
 	if events == nil {
 		events = []ActivityEvent{}
 	}
@@ -323,7 +323,7 @@ func (a *API) handleOriginationSources(w http.ResponseWriter, r *http.Request) {
 	if a.originator != nil {
 		name := a.originator.Source()
 		src := OriginationSource{Name: name}
-		if obj := a.cache.Get("signalsources", name); obj != nil {
+		if obj := a.cache.Get(kindSignalSources, name); obj != nil {
 			if c := obj.Condition("Wired"); c != nil {
 				src.Wired = c.Status == "True"
 				src.Reason, src.Message = c.Reason, c.Message
@@ -338,7 +338,7 @@ func (a *API) handleOriginationSources(w http.ResponseWriter, r *http.Request) {
 		// serves the source: with several, a bare message is refused as
 		// ambiguous and no single profile answers here.
 		var servers, profiles []string
-		for _, p := range a.cache.List("pipelines") {
+		for _, p := range a.cache.List(kindPipelines) {
 			for _, ref := range decodeSpec[pipelineSpec](p.Spec).SignalSourceRefs {
 				if ref.Name == name {
 					servers = append(servers, p.Metadata.Name)
@@ -408,12 +408,12 @@ func (a *API) deltaEventFor(d Delta, reader string) deltaEvent {
 		// this console must not recompute and cannot fetch per delta per
 		// browser. A detail without them would be the page missing the half an
 		// operator opened it for, so none is sent and that one view re-reads.
-		if d.Kind != "pipelines" {
+		if d.Kind != kindPipelines {
 			det := a.DetailFor(d.Kind, d.Object)
 			ev.Detail = &det
 		}
 	}
-	if d.Kind == "conversations" {
+	if d.Kind == kindConversations {
 		row := a.ConversationRow(d.Object, reader)
 		ev.ConversationRow = &row
 		ev.ConversationView = a.ConversationView(d.Object, reader)
@@ -434,13 +434,13 @@ func (a *API) deltaEventFor(d Delta, reader string) deltaEvent {
 func (a *API) handleStream(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{fieldError: "streaming unsupported"})
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set(headerContentType, mimeEventStream)
+	w.Header().Set(headerCacheControl, "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no") // proxies must not buffer SSE
+	w.Header().Set(headerXAccelBuffering, "no") // proxies must not buffer SSE
 	w.WriteHeader(http.StatusOK)
 
 	reader := a.adapter.ReaderKey(Identity(r))

@@ -38,7 +38,10 @@
     "*.drawio",
     "docs/diagrams/*.svg",
     "**/package-lock.json",
-    "**/go.sum"
+    "go.sum",
+    "**/go.sum",
+    "go.work.sum",
+    "**/go.work.sum"
   ],
   "hostname": {
     "_": [
@@ -204,6 +207,9 @@
       "*.cilium.io",
       "googleapis.com",
       "*.googleapis.com",
+      "_comment: cloud.google.com is the Google Cloud vendor host named in a go.work.sum checksum commit message, beside googleapis.com.",
+      "cloud.google.com",
+      "*.cloud.google.com",
       "gstatic.com",
       "*.gstatic.com",
       "iconify.design",

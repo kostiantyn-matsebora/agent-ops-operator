@@ -3,8 +3,6 @@ module github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager
 go 1.26.0
 
 require (
-	github.com/ThreeDotsLabs/watermill v1.5.3
-	github.com/go-logr/logr v1.4.2
 	github.com/google/gofuzz v1.2.0
 	github.com/nats-io/nats-server/v2 v2.10.26
 	github.com/nats-io/nats.go v1.39.1
@@ -20,6 +18,11 @@ require (
 	k8s.io/client-go v0.31.0
 	sigs.k8s.io/controller-runtime v0.19.4
 	sigs.k8s.io/yaml v1.4.0
+)
+
+require (
+	github.com/ThreeDotsLabs/watermill v1.5.3 // indirect
+	github.com/go-logr/logr v1.4.2 // indirect
 )
 
 require (
@@ -44,6 +47,12 @@ require (
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-ctrlruntime v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query v0.0.2
 	github.com/kylelemons/godebug v1.1.0 // indirect
 	github.com/lithammer/shortuuid/v3 v3.0.7 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
@@ -63,11 +72,11 @@ require (
 	go.uber.org/zap v1.26.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	golang.org/x/exp v0.0.0-20230515195305-f3d0a9c9a5cc // indirect
-	golang.org/x/oauth2 v0.34.0 // indirect
+	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
-	golang.org/x/time v0.10.0 // indirect
+	golang.org/x/time v0.15.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.4.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.12.0 // indirect

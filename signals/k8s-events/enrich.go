@@ -1,6 +1,6 @@
 package main
 
-// Signal enrichment: the labels an Event cannot carry on its own.
+// managerclient.Signal enrichment: the labels an Event cannot carry on its own.
 //
 // The point of `workload` is correlation: the initiationId keys on it
 // (events.go). Keying on the involved object instead — a POD name, unique per

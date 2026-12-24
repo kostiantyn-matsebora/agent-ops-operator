@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -58,12 +59,23 @@ type ChannelAdapterReconciler struct {
 	// without one, same as every other optional dependency here — icon
 	// fetching is cosmetic.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile renders the adapter workload for one ChannelAdapter. Each step
 // below is a single named call — the "why" behind any one of them lives on
 // that step's own function, not here.
 func (r *ChannelAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileAdapter(ctx, req)
+	}
+	return command.Send[ChannelAdapterReconcilerCommand, ctrl.Result](r.Commands, ChannelAdapterReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileAdapter is the domain pass behind the Reconcile trigger, unchanged.
+func (r *ChannelAdapterReconciler) reconcileAdapter(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var adapter agentopsv1alpha1.ChannelAdapter
 	if err := r.Get(ctx, req.NamespacedName, &adapter); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
@@ -88,6 +100,16 @@ func (r *ChannelAdapterReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 	}
 
 	return ctrl.Result{}, r.patchStatus(ctx, &adapter, served, collisions, deploy)
+}
+
+// ChannelAdapterReconcilerCommand reconciles one ChannelAdapterReconciler subject by name.
+type ChannelAdapterReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *ChannelAdapterReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c ChannelAdapterReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileAdapter(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // projectServedChannelCredentials counts the Channels served by this adapter
@@ -266,6 +288,7 @@ func (r *ChannelAdapterReconciler) servedSignalAdapter(ctx context.Context,
 // the workload their servedBy points at — without that watch, granting a second
 // identity would not re-render the pod that needs the token.
 func (r *ChannelAdapterReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("channeladapter", "ChannelAdapter")
 	mapChannel := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		ch, ok := obj.(*agentopsv1alpha1.Channel)
 		if !ok || ch.Spec.Adapter == "" {

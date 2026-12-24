@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // Telegram is a minimal Bot API client for a supergroup with Topics enabled.
@@ -67,10 +70,6 @@ type tgResponse struct {
 // op goes on to make shares the same clock.
 type retryBudgetKey struct{}
 
-// defaultRetryBudget applies when the manager advertised no reclaim interval —
-// an older manager, or one that answered no delivery TTL.
-const defaultRetryBudget = 60 * time.Second
-
 // transientBackoff is spent on a call that failed with nothing TELLING us how
 // long to wait — a dial error, a timeout, or a bare 5xx with no retry_after.
 // Unlike a 429 this interval is ours to pick, not Telegram's: short, fixed,
@@ -84,7 +83,7 @@ const transientBackoff = 2 * time.Second
 //
 // d must stay below the op's delivery TTL, which the manager's acknowledgement
 // states: with no report by then the manager fails the op, so the retries stop
-// early enough to still report FAILED ourselves (Op.RetryBudget).
+// early enough to still report FAILED ourselves (channelclient.Op.RetryBudget).
 func WithRetryBudget(ctx context.Context, d time.Duration) context.Context {
 	return context.WithValue(ctx, retryBudgetKey{}, time.Now().Add(d))
 }
@@ -96,7 +95,7 @@ func retryDeadline(ctx context.Context) time.Time {
 	if dl, ok := ctx.Value(retryBudgetKey{}).(time.Time); ok {
 		return dl
 	}
-	return time.Now().Add(defaultRetryBudget)
+	return time.Now().Add(channelclient.DefaultRetryBudget)
 }
 
 // withinBudget reports whether spending wait more still lands at or before
@@ -211,7 +210,7 @@ func pause(ctx context.Context, deadline time.Time, d time.Duration, overBudget 
 	if !withinBudget(deadline, d) {
 		return overBudget
 	}
-	if !sleepCtx(ctx, d) {
+	if !sleep.Ctx(ctx, d) {
 		return ctx.Err()
 	}
 	return nil

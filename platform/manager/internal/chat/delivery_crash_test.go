@@ -2,8 +2,9 @@ package chat
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -26,7 +27,7 @@ func TestDeliveryPassToleratesACrashBetweenTheRunMarkerAndTheNote(t *testing.T) 
 		WithObjects(conv, nsChannel("c1", "slack")).Build()
 	store := newTestStore(c)
 	testRuns := newTestRuns(c)
-	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Transport: testBus()}
 	r := &Router{Client: c, Reader: c, Conversations: store, Runs: testRuns, Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
 
 	if err := testRuns.Append(ctx, "conv-1", state.Run{RunID: "run-1", Status: "ok", DeliveryTracked: true}); err != nil {
@@ -65,7 +66,7 @@ func TestDeliveryPassResendsAReplyWhoseRunMarkerNeverLanded(t *testing.T) {
 		WithObjects(conv, nsChannel("c1", "slack")).Build()
 	store := newTestStore(c)
 	testRuns := newTestRuns(c)
-	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Transport: testBus()}
 	r := &Router{Client: c, Reader: c, Conversations: store, Runs: testRuns, Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
 	if err := testRuns.Append(ctx, "conv-1", state.Run{RunID: "run-1", Status: "ok", DeliveryTracked: true}); err != nil {
 		t.Fatal(err)
@@ -93,7 +94,7 @@ func TestMarkDeliveredLeavesANoteNamingAnotherRun(t *testing.T) {
 		WithObjects(conv).Build()
 	store := newTestStore(c)
 	testRuns := newTestRuns(c)
-	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Bus: testBus()}
+	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Transport: testBus()}
 	for _, id := range []string{"run-1", "run-2"} {
 		if err := testRuns.Append(ctx, "conv-1", state.Run{RunID: id, Status: "ok"}); err != nil {
 			t.Fatal(err)

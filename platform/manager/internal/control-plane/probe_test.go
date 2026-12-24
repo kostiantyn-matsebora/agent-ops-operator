@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
 
@@ -275,10 +276,9 @@ type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errBoom }
 
-func TestReadJSONBodyReadErrorIsReturned(t *testing.T) {
+func TestDecodeJSONBodyReadErrorIsReturned(t *testing.T) {
 	req := httptest.NewRequest("PUT", "/", errReader{})
-	var v probeBody
-	if err := readJSON(req, &v); err == nil {
+	if _, err := httptransport.DecodeJSON[probeBody](req); err == nil {
 		t.Fatal("want error from unreadable body")
 	}
 }

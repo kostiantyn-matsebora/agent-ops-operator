@@ -13,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // fakeManager serves the contract endpoints the adapter consumes and records
@@ -21,7 +24,7 @@ import (
 // standing in.
 type fakeManager struct {
 	mu          sync.Mutex
-	sources     []SourceInfo
+	sources     []managerclient.SourceInfo
 	inbounds    []map[string]any
 	statuses    []map[string]any
 	failList    bool
@@ -101,7 +104,7 @@ func testAdapter(t *testing.T, f *fakeManager) *adapter {
 	t.Helper()
 	mgrSrv := f.server(t)
 	a := &adapter{
-		mgr:        NewManager(mgrSrv.URL, "tok"),
+		mgr:        managerclient.NewManager(mgrSrv.URL, "tok"),
 		sourceType: "pulse",
 		sources:    map[string]sourceState{},
 		reported:   map[string]string{},
@@ -133,7 +136,7 @@ func resolvedBody(id string) string {
 }
 
 func TestWebhookRoutingAndEventFilter(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	h := a.handler()
 
@@ -263,7 +266,7 @@ func TestWebhookInitiationIDRespectsConfiguredCorrelationStrategy(t *testing.T) 
 		{"id+startTime strategy distinguishes a re-fire", `"id+startTime"`, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &fakeManager{sources: []SourceInfo{{
+			f := &fakeManager{sources: []managerclient.SourceInfo{{
 				Name:   "pulse-default",
 				Config: json.RawMessage(`{"correlationStrategy":` + tc.strategy + `}`),
 			}}}
@@ -302,7 +305,7 @@ func TestUnrelatedPulseAlertsNeverMerge(t *testing.T) {
 	memoryThreshold := `{"event":"alert","id":"metric-threshold:memory","resource":"k8s-node-3","resourceType":"node","node":"k8s-node-3","severity":"warning","message":"memory above threshold","value":"92","startsAt":"2026-01-01T00:00:00Z"}`
 	unreachableDevice := `{"event":"alert","id":"provider-incident:8f21a","resource":"switch-12","resourceType":"device","node":"","severity":"critical","message":"device unreachable","value":"","startsAt":"2026-01-01T00:00:00Z"}`
 
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	h := a.handler()
 
@@ -333,7 +336,7 @@ func TestSourceListRefresh(t *testing.T) {
 		t.Fatalf("before refresh: %d", rec.Code)
 	}
 	f.mu.Lock()
-	f.sources = []SourceInfo{{Name: "late"}}
+	f.sources = []managerclient.SourceInfo{{Name: "late"}}
 	f.mu.Unlock()
 	a.refreshSources(context.Background())
 	if rec := post(t, h, "/webhook/late", firingBody("x")); rec.Code != 200 {
@@ -346,7 +349,7 @@ func TestSourceListRefresh(t *testing.T) {
 // get its Ready condition posted again — the new object has none — and a
 // source no longer served leaves nothing behind in the reported map.
 func TestRecreatedSourceIsReportedAgain(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	posts := func() int {
 		f.mu.Lock()
@@ -375,7 +378,7 @@ func TestRecreatedSourceIsReportedAgain(t *testing.T) {
 	}
 
 	f.mu.Lock()
-	f.sources = []SourceInfo{{Name: "pulse-default"}}
+	f.sources = []managerclient.SourceInfo{{Name: "pulse-default"}}
 	f.mu.Unlock()
 	a.refreshSources(context.Background())
 	if got := posts(); got != 2 {
@@ -397,7 +400,7 @@ func TestHealthzOK(t *testing.T) {
 // TestHandleWebhookReadBodyError closes handleWebhook's io.ReadAll error
 // branch with a body that genuinely fails to read.
 func TestHandleWebhookReadBodyError(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	req := httptest.NewRequest("POST", "/webhook/pulse-default", errReader{})
 	rec := httptest.NewRecorder()
@@ -410,7 +413,7 @@ func TestHandleWebhookReadBodyError(t *testing.T) {
 // TestHandleWebhookInvalidJSON closes handleWebhook's parsePulseEvent error
 // branch with a real malformed payload.
 func TestHandleWebhookInvalidJSON(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	rec := post(t, a.handler(), "/webhook/pulse-default", "{not-json")
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "invalid Pulse webhook JSON") {
@@ -422,7 +425,7 @@ func TestHandleWebhookInvalidJSON(t *testing.T) {
 // branches via the handler, for a body that is valid JSON but not a Pulse
 // webhook this adapter understands.
 func TestHandleWebhookMissingFieldsIs400(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 	if rec := post(t, a.handler(), "/webhook/pulse-default", `{"resource":"vm-1"}`); rec.Code != 400 {
 		t.Fatalf("missing event field should be 400: %d %s", rec.Code, rec.Body.String())
@@ -435,7 +438,7 @@ func TestHandleWebhookMissingFieldsIs400(t *testing.T) {
 // TestHandleWebhookInboundFailureIs502 closes handleWebhook's a.mgr.Inbound
 // error branch against a manager double that genuinely refuses the push.
 func TestHandleWebhookInboundFailureIs502(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}, failInbound: true}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}, failInbound: true}
 	a := testAdapter(t, f)
 	rec := post(t, a.handler(), "/webhook/pulse-default", firingBody("x"))
 	if rec.Code != 502 || !strings.Contains(rec.Body.String(), "manager rejected the signals") {
@@ -467,7 +470,7 @@ func TestReportSkipsRecordingOnFailure(t *testing.T) {
 // branch: a transient listing failure must not drop sources already known
 // to be served, or every hiccup would 404 every in-flight webhook.
 func TestRefreshSourcesKeepsPreviousOnListError(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	a := testAdapter(t, f)
 
 	f.mu.Lock()
@@ -482,7 +485,7 @@ func TestRefreshSourcesKeepsPreviousOnListError(t *testing.T) {
 
 func TestMustEnvReturnsValue(t *testing.T) {
 	t.Setenv("PULSE_TEST_MUSTENV_VAL", "present")
-	if got := mustEnv("PULSE_TEST_MUSTENV_VAL"); got != "present" {
+	if got := env.Must("PULSE_TEST_MUSTENV_VAL"); got != "present" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -492,7 +495,7 @@ func TestMustEnvReturnsValue(t *testing.T) {
 // real subprocess and asserts its exit code and stderr.
 func TestMustEnvMissingExits(t *testing.T) {
 	if os.Getenv("PULSE_TEST_MUSTENV_SUBPROCESS") == "1" {
-		mustEnv("PULSE_TEST_DOES_NOT_EXIST")
+		env.Must("PULSE_TEST_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvMissingExits")
@@ -520,11 +523,11 @@ func TestMustEnvMissingExits(t *testing.T) {
 // port at all.
 func TestEnvOrDefaults(t *testing.T) {
 	os.Unsetenv("ENVOR_TEST_KEY")
-	if got := envOr("ENVOR_TEST_KEY", "fallback"); got != "fallback" {
+	if got := env.Or("ENVOR_TEST_KEY", "fallback"); got != "fallback" {
 		t.Fatalf("expected the fallback when unset, got %q", got)
 	}
 	t.Setenv("ENVOR_TEST_KEY", "set")
-	if got := envOr("ENVOR_TEST_KEY", "fallback"); got != "set" {
+	if got := env.Or("ENVOR_TEST_KEY", "fallback"); got != "set" {
 		t.Fatalf("expected the set value to win, got %q", got)
 	}
 }
@@ -536,7 +539,7 @@ func TestEnvOrDefaults(t *testing.T) {
 // then cancels baseContext directly — main()'s own signal.NotifyContext
 // derives from it, so this stops main() exactly as a real SIGTERM would.
 func TestMainRunsUntilSignaled(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}, statusHit: make(chan string, 4)}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}, statusHit: make(chan string, 4)}
 	mgrSrv := f.server(t)
 
 	env := map[string]string{
@@ -597,10 +600,10 @@ func TestMainRunsUntilSignaled(t *testing.T) {
 // does), both touching a.sources/a.reported through the same mutex-guarded
 // paths main.go reads and writes in production.
 func TestConcurrentRefreshAndWebhookDelivery(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	mgrSrv := f.server(t)
 	a := &adapter{
-		mgr:        NewManager(mgrSrv.URL, "tok"),
+		mgr:        managerclient.NewManager(mgrSrv.URL, "tok"),
 		sourceType: "pulse",
 		sources:    map[string]sourceState{},
 		reported:   map[string]string{},
@@ -636,7 +639,7 @@ func TestConcurrentRefreshAndWebhookDelivery(t *testing.T) {
 // unknown or unserved webhook path names the source it failed to match, so a
 // misrouted Pulse delivery is diagnosable from the response alone.
 func TestUnknownSourceRefusalNamesIt(t *testing.T) {
-	f := &fakeManager{sources: []SourceInfo{{Name: "pulse-default"}}}
+	f := &fakeManager{sources: []managerclient.SourceInfo{{Name: "pulse-default"}}}
 	h := testAdapter(t, f).handler()
 
 	rec := post(t, h, "/webhook/pulse-other", firingBody("abc"))

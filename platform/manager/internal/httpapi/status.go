@@ -24,7 +24,6 @@ package httpapi
 
 import (
 	"context"
-	"net/http"
 	"sort"
 	"strings"
 	"time"
@@ -34,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
@@ -101,39 +101,6 @@ type cooldownStat struct {
 	// this is what tells them apart.
 	Suppressed int     `json:"suppressed"`
 	WindowSecs float64 `json:"windowSeconds"`
-}
-
-func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	convSlots, memberSlots, err := s.runtimeSlots(ctx)
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := statusResponse{
-		Version:      s.Version,
-		Leader:       s.leaderIdentity(ctx),
-		Now:          time.Now().UTC().Format(time.RFC3339Nano),
-		RuntimeSlots: convSlots,
-		MemberSlots:  memberSlots,
-		Queues:       []chat.QueueStat{},
-		Cooldowns:    []cooldownStat{},
-	}
-	if s.Ops != nil {
-		out.Queues = s.Ops.Stats()
-	}
-	if open, since := s.breaker().Open(); open {
-		o := &storageOutage{}
-		if !since.IsZero() {
-			o.Since = since.UTC().Format(time.RFC3339)
-			o.ForSeconds = time.Since(since).Seconds()
-		}
-		out.StorageOutage = o
-	}
-	for _, st := range s.Cooldowns.Stats() {
-		out.Cooldowns = append(out.Cooldowns, cooldownStat{Source: st.Source, Suppressed: st.Suppressed, WindowSecs: st.Window.Seconds()})
-	}
-	writeJSON(w, 200, out)
 }
 
 // leaderIdentity reads the leader-election lease holder. Best effort: the
@@ -385,18 +352,16 @@ type resolvedResponse struct {
 	Unresolved []string `json:"unresolved,omitempty"`
 }
 
-func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	name := r.PathValue("name")
+// processPipelineResolved resolves a pipeline's capability, profile, runtime,
+// toolsets and MCP servers into the console's resolved view.
+func (s *Server) processPipelineResolved(ctx context.Context, name string) (resolvedResponse, error) {
 	var p agentopsv1alpha1.Pipeline
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &p); err != nil {
-		writeJSON(w, 404, map[string]string{"error": "unknown pipeline " + name})
-		return
+		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "unknown pipeline " + name}
 	}
 	capability, err := dispatch.ResolveCapability(ctx, s.Reader, &p)
 	if err != nil {
-		writeJSON(w, 404, map[string]string{"error": "pipeline " + name + ": capability does not resolve"})
-		return
+		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "pipeline " + name + ": capability does not resolve"}
 	}
 	out := resolvedResponse{
 		Pipeline:     p.Name,
@@ -414,11 +379,19 @@ func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) 
 	} else {
 		out.Runtime = s.pipelineRuntimeName(ctx, capability, &profile)
 	}
+	s.addResolvedToolsets(ctx, &capability, &out)
+	s.addResolvedMCPServers(ctx, &capability, &out)
+	return out, nil
+}
 
-	// Composed through the SAME function dispatch uses, over the same inputs.
-	// Reimplementing composition here is the one thing this endpoint exists to
-	// prevent — the console asks precisely so a second implementation cannot
-	// drift from the one that runs.
+// addResolvedToolsets fills out's toolsets and allowed tools, reporting refs that
+// resolve to nothing.
+//
+// Composed through the SAME function dispatch uses, over the same inputs.
+// Reimplementing composition here is the one thing this endpoint exists to
+// prevent — the console asks precisely so a second implementation cannot
+// drift from the one that runs.
+func (s *Server) addResolvedToolsets(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
 	var byRef [][]string
 	if capability.Toolsets != nil {
 		for _, ref := range capability.Toolsets.Refs {
@@ -437,24 +410,28 @@ func (s *Server) handlePipelineResolved(w http.ResponseWriter, r *http.Request) 
 	if tools := dispatch.EffectiveAllowedTools(byRef); tools != "" {
 		out.AllowedTools = strings.Split(tools, ",")
 	}
+}
 
-	if capability.MCPConfigs != nil {
-		seen := map[string]bool{}
-		for _, ref := range capability.MCPConfigs.Refs {
-			out.MCPConfigs = append(out.MCPConfigs, ref.Name)
-			var cfg agentopsv1alpha1.MCPConfig
-			if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &cfg); err != nil {
-				out.Unresolved = append(out.Unresolved, "MCPConfig/"+ref.Name)
-				continue
-			}
-			for key := range cfg.Spec.Servers {
-				if !seen[key] {
-					seen[key] = true
-					out.MCPServers = append(out.MCPServers, key)
-				}
+// addResolvedMCPServers fills out's MCP configs and the server keys after the
+// later-wins overlay, reporting refs that resolve to nothing.
+func (s *Server) addResolvedMCPServers(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
+	if capability.MCPConfigs == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, ref := range capability.MCPConfigs.Refs {
+		out.MCPConfigs = append(out.MCPConfigs, ref.Name)
+		var cfg agentopsv1alpha1.MCPConfig
+		if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &cfg); err != nil {
+			out.Unresolved = append(out.Unresolved, "MCPConfig/"+ref.Name)
+			continue
+		}
+		for key := range cfg.Spec.Servers {
+			if !seen[key] {
+				seen[key] = true
+				out.MCPServers = append(out.MCPServers, key)
 			}
 		}
-		sort.Strings(out.MCPServers)
 	}
-	writeJSON(w, 200, out)
+	sort.Strings(out.MCPServers)
 }

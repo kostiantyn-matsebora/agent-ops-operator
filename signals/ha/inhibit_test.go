@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // inhibit.go carried NO test file at all before this one — Observe, Inhibited,
@@ -23,17 +25,17 @@ func TestInhibitorSuppressesMatchingConsequence(t *testing.T) {
 	}
 
 	in := newInhibitor()
-	cause := &Signal{Labels: map[string]string{"component": "hub", "house": "1"}}
+	cause := &managerclient.Signal{Labels: map[string]string{"component": "hub", "house": "1"}}
 	in.Observe("src", rs, cause)
 
-	target := &Signal{Labels: map[string]string{"component": "device", "house": "1"}}
+	target := &managerclient.Signal{Labels: map[string]string{"component": "device", "house": "1"}}
 	if !in.Inhibited("src", rs, target) {
 		t.Fatal("expected the device consequence to be inhibited by the hub cause in the same house")
 	}
 
 	// Equal binds the two: a device behind a DIFFERENT house's hub is not a
 	// consequence of this cause at all.
-	other := &Signal{Labels: map[string]string{"component": "device", "house": "2"}}
+	other := &managerclient.Signal{Labels: map[string]string{"component": "device", "house": "2"}}
 	if in.Inhibited("src", rs, other) {
 		t.Fatal("a mismatched Equal label must not be inhibited")
 	}
@@ -51,7 +53,7 @@ func TestInhibitorNeverInhibitsItself(t *testing.T) {
 	}
 
 	in := newInhibitor()
-	sig := &Signal{Labels: map[string]string{"severity": "critical"}}
+	sig := &managerclient.Signal{Labels: map[string]string{"severity": "critical"}}
 	in.Observe("src", rs, sig)
 	if in.Inhibited("src", rs, sig) {
 		t.Fatal("a signal matching both halves of one rule must not suppress itself")
@@ -72,15 +74,15 @@ func TestInhibitorPrunesExpiredCauses(t *testing.T) {
 	in := newInhibitor()
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	in.now = func() time.Time { return now }
-	in.Observe("src", rs, &Signal{Labels: map[string]string{"component": "hub"}})
+	in.Observe("src", rs, &managerclient.Signal{Labels: map[string]string{"component": "hub"}})
 
 	// Still within the TTL: the cause is active.
-	if !in.Inhibited("src", rs, &Signal{Labels: map[string]string{"component": "device"}}) {
+	if !in.Inhibited("src", rs, &managerclient.Signal{Labels: map[string]string{"component": "device"}}) {
 		t.Fatal("expected the fresh cause to still be inhibiting")
 	}
 
 	now = now.Add(activeTTL + time.Second)
-	if in.Inhibited("src", rs, &Signal{Labels: map[string]string{"component": "device"}}) {
+	if in.Inhibited("src", rs, &managerclient.Signal{Labels: map[string]string{"component": "device"}}) {
 		t.Fatal("a cause older than activeTTL must be pruned and no longer inhibit anything")
 	}
 }
@@ -94,7 +96,7 @@ func TestInhibitorNoRulesIsNoOp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	sig := &Signal{Labels: map[string]string{"x": "y"}}
+	sig := &managerclient.Signal{Labels: map[string]string{"x": "y"}}
 
 	in.Observe("src", rs, sig)
 	if in.Inhibited("src", rs, sig) {

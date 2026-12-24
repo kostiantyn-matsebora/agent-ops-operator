@@ -17,6 +17,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // ---- refreshSources -------------------------------------------------------
@@ -29,7 +32,7 @@ import (
 
 type fakeSourceServer struct {
 	mu       sync.Mutex
-	sources  []SourceInfo
+	sources  []managerclient.SourceInfo
 	statuses []map[string]any
 	// failStatus makes every status post answer 503 (still recorded), so a
 	// test can pin what the adapter does with a rejected report.
@@ -67,7 +70,7 @@ func (f *fakeSourceServer) setFailStatus(fail bool) {
 	f.failStatus = fail
 }
 
-func (f *fakeSourceServer) set(sources []SourceInfo) {
+func (f *fakeSourceServer) set(sources []managerclient.SourceInfo) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sources = sources
@@ -102,7 +105,7 @@ func TestRefreshSourcesReportsEachInvalidConfigProblem(t *testing.T) {
 	srv := httptest.NewServer(f.handler())
 	defer srv.Close()
 
-	f.set([]SourceInfo{
+	f.set([]managerclient.SourceInfo{
 		{Name: "no-config"},
 		// A CRD's opaque config field is always syntactically valid JSON on
 		// the wire (apiextensions guarantees it); "not valid JSON for the
@@ -118,7 +121,7 @@ func TestRefreshSourcesReportsEachInvalidConfigProblem(t *testing.T) {
 		{Name: "valid", Config: rawConfig(t, sourceConfig{ChatID: "1", Channel: "c"})},
 	})
 
-	a := &adapter{mgr: NewManager(srv.URL, "tok"), sourceType: "telegram",
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "tok"), sourceType: "telegram",
 		sources: map[string]servedSource{}, reported: map[string]string{}}
 	a.refreshSources(context.Background())
 
@@ -172,16 +175,16 @@ func TestRefreshSourcesRecoversAfterAFix(t *testing.T) {
 	f := &fakeSourceServer{}
 	srv := httptest.NewServer(f.handler())
 	defer srv.Close()
-	f.set([]SourceInfo{{Name: "s", Config: json.RawMessage(`{}`)}})
+	f.set([]managerclient.SourceInfo{{Name: "s", Config: json.RawMessage(`{}`)}})
 
-	a := &adapter{mgr: NewManager(srv.URL, "tok"), sourceType: "telegram",
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "tok"), sourceType: "telegram",
 		sources: map[string]servedSource{}, reported: map[string]string{}}
 	a.refreshSources(context.Background())
 	if len(f.statusesFor("s")) != 1 {
 		t.Fatal("want one problem report before the fix")
 	}
 
-	f.set([]SourceInfo{{Name: "s", Config: rawConfig(t, sourceConfig{ChatID: "1", Channel: "c"})}})
+	f.set([]managerclient.SourceInfo{{Name: "s", Config: rawConfig(t, sourceConfig{ChatID: "1", Channel: "c"})}})
 	a.refreshSources(context.Background())
 	statuses := f.statusesFor("s")
 	if len(statuses) != 2 || statuses[1]["ready"] != true {
@@ -200,10 +203,10 @@ func TestRefreshSourcesReReportsRecreatedSource(t *testing.T) {
 	f := &fakeSourceServer{}
 	srv := httptest.NewServer(f.handler())
 	defer srv.Close()
-	invalid := SourceInfo{Name: "s", Config: rawConfig(t, sourceConfig{Channel: "c"})}
-	f.set([]SourceInfo{invalid})
+	invalid := managerclient.SourceInfo{Name: "s", Config: rawConfig(t, sourceConfig{Channel: "c"})}
+	f.set([]managerclient.SourceInfo{invalid})
 
-	a := &adapter{mgr: NewManager(srv.URL, "tok"), sourceType: "telegram",
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "tok"), sourceType: "telegram",
 		sources: map[string]servedSource{}, reported: map[string]string{}}
 	a.refreshSources(context.Background())
 
@@ -213,7 +216,7 @@ func TestRefreshSourcesReReportsRecreatedSource(t *testing.T) {
 		t.Fatalf("reported = %v, want the deleted source's entry pruned", a.reported)
 	}
 
-	f.set([]SourceInfo{invalid}) // recreated, identical config
+	f.set([]managerclient.SourceInfo{invalid}) // recreated, identical config
 	a.refreshSources(context.Background())
 	statuses := f.statusesFor("s")
 	if len(statuses) != 2 {
@@ -234,9 +237,9 @@ func TestRefreshSourcesRetriesAFailedStatusReport(t *testing.T) {
 	f := &fakeSourceServer{failStatus: true}
 	srv := httptest.NewServer(f.handler())
 	defer srv.Close()
-	f.set([]SourceInfo{{Name: "s", Config: rawConfig(t, sourceConfig{ChatID: "1", Channel: "c"})}})
+	f.set([]managerclient.SourceInfo{{Name: "s", Config: rawConfig(t, sourceConfig{ChatID: "1", Channel: "c"})}})
 
-	a := &adapter{mgr: NewManager(srv.URL, "tok"), sourceType: "telegram",
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "tok"), sourceType: "telegram",
 		sources: map[string]servedSource{}, reported: map[string]string{}}
 	a.refreshSources(context.Background()) // post rejected
 	if _, ok := a.reported["s"]; ok {
@@ -260,7 +263,7 @@ func TestRefreshSourcesRetriesAFailedStatusReport(t *testing.T) {
 // transient outage must not drop live chat sources.
 func TestRefreshSourcesLeavesServedSourcesUntouchedOnAFailedList(t *testing.T) {
 	a := &adapter{
-		mgr:        NewManager("http://127.0.0.1:1", "tok"),
+		mgr:        managerclient.NewManager("http://127.0.0.1:1", "tok"),
 		sourceType: "telegram",
 		sources:    map[string]servedSource{"kept": {cfg: sourceConfig{ChatID: "1", Channel: "c"}}},
 		reported:   map[string]string{"kept": reportedReady},
@@ -284,10 +287,10 @@ func TestRefreshSourcesLeavesServedSourcesUntouchedOnAFailedList(t *testing.T) {
 func TestRegistryLoopStopsOnContextCancellation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]SourceInfo{})
+		_ = json.NewEncoder(w).Encode([]managerclient.SourceInfo{})
 	}))
 	defer srv.Close()
-	a := &adapter{mgr: NewManager(srv.URL, "tok"), sourceType: "telegram",
+	a := &adapter{mgr: managerclient.NewManager(srv.URL, "tok"), sourceType: "telegram",
 		sources: map[string]servedSource{}, reported: map[string]string{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
@@ -314,7 +317,7 @@ func TestHandlerServesHealthzAndRoutesUpdates(t *testing.T) {
 	defer mgrSrv.Close()
 
 	a := &adapter{
-		mgr: NewManager(mgrSrv.URL, "tok"), sourceType: "telegram",
+		mgr: managerclient.NewManager(mgrSrv.URL, "tok"), sourceType: "telegram",
 		sources:  map[string]servedSource{"tg-chat": {cfg: sourceConfig{ChatID: "-1001", Channel: "c"}}},
 		reported: map[string]string{},
 	}
@@ -381,7 +384,7 @@ func TestHandleUpdateDropsAnUnoriginatingUpdateWithoutCallingTheManager(t *testi
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer mgrSrv.Close()
-	a := &adapter{mgr: NewManager(mgrSrv.URL, "tok"), sources: map[string]servedSource{}, reported: map[string]string{}}
+	a := &adapter{mgr: managerclient.NewManager(mgrSrv.URL, "tok"), sources: map[string]servedSource{}, reported: map[string]string{}}
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest("POST", "/updates", strings.NewReader(`{"update_id":1,"message":{"text":"go","chat":{"id":-9999}}}`))
 	a.handleUpdate(rec, req)
@@ -398,7 +401,7 @@ func TestHandleUpdateReturnsBadGatewayWhenTheManagerRejectsInbound(t *testing.T)
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer mgrSrv.Close()
-	a := &adapter{mgr: NewManager(mgrSrv.URL, "tok"),
+	a := &adapter{mgr: managerclient.NewManager(mgrSrv.URL, "tok"),
 		sources:  map[string]servedSource{"tg-chat": {cfg: sourceConfig{ChatID: "-1001", Channel: "c"}}},
 		reported: map[string]string{}}
 	rec := httptest.NewRecorder()
@@ -418,7 +421,7 @@ func TestHandleUpdateReturnsBadGatewayWhenTheManagerRejectsInbound(t *testing.T)
 
 func TestMustEnvFatalsOnAMissingVariable(t *testing.T) {
 	if os.Getenv("BE_CRASHER") == "1" {
-		mustEnv("SIGNAL_TELEGRAM_TEST_VAR_DOES_NOT_EXIST")
+		env.Must("SIGNAL_TELEGRAM_TEST_VAR_DOES_NOT_EXIST")
 		return
 	}
 	cmd := exec.Command(os.Args[0], "-test.run=TestMustEnvFatalsOnAMissingVariable")

@@ -644,7 +644,7 @@ func (s ConversationSummary) sortKey() string {
 // The console reports them; it never edits a Pipeline.
 func UnjoinedPipelines(c *Cache, consoleChannel string) []string {
 	var out []string
-	for _, p := range c.List("pipelines") {
+	for _, p := range c.List(kindPipelines) {
 		spec := decodeSpec[pipelineSpec](p.Spec)
 		joined := false
 		for _, ref := range spec.ChannelRefs {

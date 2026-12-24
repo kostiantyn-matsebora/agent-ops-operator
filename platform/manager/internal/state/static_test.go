@@ -740,31 +740,26 @@ func TestStaticCheckGuardsTheAdapterStateAnnotationPrefix(t *testing.T) {
 // dependency must stay exactly as contained as the types it maps.
 const natsGoImportPrefix = "github.com/nats-io/nats.go"
 
-// natsBackendDir is the state store's own nats backend — one of the two
-// packages the guard excludes, test files included: a leaked import in a
-// _test.go file is the same bypass as one in ordinary code, since go test
-// still builds and links it.
+// natsBackendDir is the state store's own nats backend — the one package
+// the guard excludes, test files included: a leaked import in a _test.go
+// file is the same bypass as one in ordinary code, since go test still
+// builds and links it. The command bus's nats backend moved to the shared
+// library (lib/cqrs-command-nats, command-query-processor-library) and carries
+// its own copy of this guard there.
 const natsBackendDir = "internal/state/nats"
 
-// commandbusNatsBackendDir is the command bus's own nats backend (design
-// D-1 of async-command-bus/): the second, and last, package the guard
-// excludes. Neither of the two imports the other — the guard only keeps
-// everything ELSE from reaching nats.go.
-const commandbusNatsBackendDir = "internal/commandbus/nats"
-
 // TestOnlyTheNatsBackendImportsTheNatsClientLibrary is the static check
-// task 2.1 of nats-state-store-default asks for, extended by task 3.6 of
-// async-command-bus: nothing outside internal/state/nats or
-// internal/commandbus/nats may import nats.go or one of its subpackages.
+// task 2.1 of nats-state-store-default asks for: nothing outside
+// internal/state/nats may import nats.go or one of its subpackages.
 func TestOnlyTheNatsBackendImportsTheNatsClientLibrary(t *testing.T) {
 	root := filepath.Join("..", "..")
-	found, err := findNatsGoImports(root, natsBackendDir, commandbusNatsBackendDir)
+	found, err := findNatsGoImports(root, natsBackendDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(found) > 0 {
-		t.Fatalf("only %s and %s may import %s (design D-1 of nats-state-store-default and of async-command-bus):\n  %s",
-			natsBackendDir, commandbusNatsBackendDir, natsGoImportPrefix, strings.Join(found, "\n  "))
+		t.Fatalf("only %s may import %s (design D-1 of nats-state-store-default):\n  %s",
+			natsBackendDir, natsGoImportPrefix, strings.Join(found, "\n  "))
 	}
 }
 
@@ -848,17 +843,14 @@ func TestStaticCheckGuardsTheNatsClientLibraryImport(t *testing.T) {
 	write("internal/chat/bad_test.go", "package p\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
 	write("internal/state/nats/ok.go", "package nats\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
 	write("internal/state/nats/ok_test.go", "package nats\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
-	// commandbus/nats is the second exempt package (task 3.6 of
-	// async-command-bus); commandbus itself and any OTHER commandbus
-	// subpackage are not, and a bad import there must still be caught —
-	// the exact way a bad import under internal/state (outside
+	// Any OTHER package is not exempt, and a bad import there must still
+	// be caught — the exact way a bad import under internal/state (outside
 	// internal/state/nats) already is.
-	write("internal/commandbus/nats/ok.go", "package nats\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
-	write("internal/commandbus/bad.go", "package commandbus\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
-	write("internal/commandbus/memory/bad.go", "package memory\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
+	write("internal/other/bad.go", "package other\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
+	write("internal/other/sub/bad.go", "package sub\nimport \""+natsGoImportPrefix+"\"\nvar _ = nats.ErrInvalidArg\n")
 	write("internal/chat/ok_other.go", "package p\nimport \"github.com/nats-io/nuid\"\nvar _ = nuid.Next\n")
 
-	found, err := findNatsGoImports(root, natsBackendDir, commandbusNatsBackendDir)
+	found, err := findNatsGoImports(root, natsBackendDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -869,9 +861,9 @@ func TestStaticCheckGuardsTheNatsClientLibraryImport(t *testing.T) {
 	sort.Strings(files)
 	want := []string{
 		"internal/chat/bad.go", "internal/chat/bad_sub.go", "internal/chat/bad_test.go",
-		"internal/commandbus/bad.go", "internal/commandbus/memory/bad.go",
+		"internal/other/bad.go", "internal/other/sub/bad.go",
 	}
 	if strings.Join(files, ",") != strings.Join(want, ",") {
-		t.Fatalf("flagged %v, want %v (both backends' own files and the unrelated nuid import must not be)", files, want)
+		t.Fatalf("flagged %v, want %v (the backend's own files and the unrelated nuid import must not be)", files, want)
 	}
 }

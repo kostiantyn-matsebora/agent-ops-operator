@@ -2,17 +2,18 @@ package integration
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
@@ -160,14 +161,14 @@ func TestReopenFailsNamingAMissingProfile(t *testing.T) {
 	}
 	drainConvTasks(t)
 
-	task, err := srv.Bus.GetTask(context.Background(), taskIDs[0])
+	task, err := srv.Transport.GetTask(context.Background(), taskIDs[0])
 	if err != nil {
 		t.Fatalf("get reopen task: %v", err)
 	}
-	if task.State != commandbus.StateDead {
+	if task.State != command.StateDead {
 		t.Fatalf("reopen with a missing profile must fail terminally, got state %q", task.State)
 	}
-	if task.Code != commandbus.CodePreconditionFailed {
+	if task.Code != command.CodePreconditionFailed {
 		t.Fatalf("reopen with a missing profile must be precondition_failed, got %q", task.Code)
 	}
 	if !strings.Contains(task.Detail, "profile-that-never-existed") {

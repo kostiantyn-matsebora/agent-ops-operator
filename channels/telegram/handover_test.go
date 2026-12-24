@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // fastReports keeps the report retries from slowing a test that fails them.
@@ -28,7 +30,7 @@ type handoverManager struct {
 	srv *httptest.Server
 
 	mu        sync.Mutex
-	op        Op
+	op        channelclient.Op
 	acked     bool
 	calls     []string
 	ackStatus int // 0 = 200
@@ -36,7 +38,7 @@ type handoverManager struct {
 	reports   []map[string]string
 }
 
-func newHandoverManager(t *testing.T, op Op) *handoverManager {
+func newHandoverManager(t *testing.T, op channelclient.Op) *handoverManager {
 	t.Helper()
 	h := &handoverManager{t: t, op: op, ttlSecs: 600}
 	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +84,7 @@ func (h *handoverManager) sequence() string {
 
 func handoverAdapter(h *handoverManager, botURL string) *adapter {
 	return &adapter{
-		mgr: NewManager(h.srv.URL, "tok"), pace: newPacer(), completed: newCompletedOps(16),
+		mgr: channelclient.NewManager(h.srv.URL, "tok"), pace: newPacer(), completed: newCompletedOps(16),
 		channels: map[string]servedChannel{"tg": {
 			cfg: channelConfig{ChatID: "-100"}, gatewayURL: botURL, gatewayToken: "gw",
 		}},
@@ -105,7 +107,7 @@ func botReturning(t *testing.T, calls *[]string, status int, body string) *httpt
 // before the surface is touched, and a second read finds nothing.
 func TestDeliveryReadsAcknowledgesDeliversThenReportsDone(t *testing.T) {
 	tid := "42"
-	h := newHandoverManager(t, Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	h := newHandoverManager(t, channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	var bot []string
 	a := handoverAdapter(h, botReturning(t, &bot, 200, `{"ok":true,"result":true}`).URL)
 
@@ -130,7 +132,7 @@ func TestDeliveryReadsAcknowledgesDeliversThenReportsDone(t *testing.T) {
 func TestOpTheManagerWillNotHandOverIsNotDelivered(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusConflict} {
 		tid := "42"
-		h := newHandoverManager(t, Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+		h := newHandoverManager(t, channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 		h.ackStatus = status
 		var bot []string
 		a := handoverAdapter(h, botReturning(t, &bot, 200, `{"ok":true,"result":true}`).URL)
@@ -144,7 +146,7 @@ func TestOpTheManagerWillNotHandOverIsNotDelivered(t *testing.T) {
 // A failed acknowledgement leaves the op with the manager: no delivery, no report.
 func TestFailedAcknowledgementDeliversNothing(t *testing.T) {
 	tid := "42"
-	h := newHandoverManager(t, Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	h := newHandoverManager(t, channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	h.ackStatus = http.StatusInternalServerError
 	var bot []string
 	a := handoverAdapter(h, botReturning(t, &bot, 200, `{"ok":true,"result":true}`).URL)
@@ -160,7 +162,7 @@ func TestFailedAcknowledgementDeliversNothing(t *testing.T) {
 // ends in FAILED, reported by the adapter itself.
 func TestDeliveryThatCannotFinishInsideTheTTLReportsFailed(t *testing.T) {
 	tid := "42"
-	h := newHandoverManager(t, Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	h := newHandoverManager(t, channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	h.ttlSecs = 2 // budget under 2s; Telegram asks for 30s
 	var bot []string
 	a := handoverAdapter(h, botReturning(t, &bot, 429,
@@ -176,8 +178,8 @@ func TestDeliveryThatCannotFinishInsideTheTTLReportsFailed(t *testing.T) {
 
 // The ensure-topic topic id travels back in the done report.
 func TestEnsureTopicReportsTheNewTopicInTheDoneReport(t *testing.T) {
-	h := newHandoverManager(t, Op{ID: "topic-1", Channel: "tg", Kind: "ensure-topic", Conversation: "c1",
-		Topic: &TopicDescriptor{Conversation: "c1", Title: "t"}})
+	h := newHandoverManager(t, channelclient.Op{ID: "topic-1", Channel: "tg", Kind: "ensure-topic", Conversation: "c1",
+		Topic: &channelclient.TopicDescriptor{Conversation: "c1", Title: "t"}})
 	var bot []string
 	a := handoverAdapter(h, botReturning(t, &bot, 200, `{"ok":true,"result":{"message_thread_id":777}}`).URL)
 	a.pollOnce(context.Background())
@@ -193,7 +195,7 @@ func TestEnsureTopicReportsTheNewTopicInTheDoneReport(t *testing.T) {
 // offers the op, so a fresh process reads nothing.
 func TestRestartAfterAcknowledgementDoesNotDuplicate(t *testing.T) {
 	tid := "42"
-	h := newHandoverManager(t, Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
+	h := newHandoverManager(t, channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid})
 	var bot []string
 	botURL := botReturning(t, &bot, 200, `{"ok":true,"result":true}`).URL
 	if _, err := handoverAdapter(h, botURL).mgr.AckOp(context.Background(), "telegram", "close-1"); err != nil {

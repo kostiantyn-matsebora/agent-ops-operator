@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
 	natsserver "github.com/nats-io/nats-server/v2/server"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
@@ -147,18 +149,14 @@ func TestTheConversationStreamOverNatsCarriesCloseReadAndArchive(t *testing.T) {
 // A quiet stream must still say something, or a reader cannot tell it from a
 // connection that died without closing.
 func TestAQuietStreamWritesKeepAlives(t *testing.T) {
-	old := streamKeepAlive
-	streamKeepAlive = 30 * time.Millisecond
-	t.Cleanup(func() { streamKeepAlive = old })
-
-	s := &Server{}
+	s := &Server{StreamKeepAlive: 30 * time.Millisecond}
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
 	open := func(ctx context.Context, since state.Revision) (<-chan sseFrame, error) {
 		return make(chan sseFrame), nil // never produces a frame
 	}
 	rec := httptest.NewRecorder()
-	s.streamSSE(rec, httptest.NewRequest("GET", "/state/conversations/stream", nil).WithContext(ctx), open)
+	s.streamSSE(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/conversations/stream", http.NoBody).WithContext(ctx), open)
 	if n := strings.Count(rec.Body.String(), ": keep-alive"); n < 3 {
 		t.Fatalf("a silent stream wrote %d keep-alives in 400ms, want several: %q", n, rec.Body.String())
 	}
@@ -182,7 +180,8 @@ func TestAStreamOpenedFromTheListedRevisionIsNotToldToResync(t *testing.T) {
 	eventually := time.Now().Add(10 * time.Second)
 	for rev == "" && time.Now().Before(eventually) {
 		rec := httptest.NewRecorder()
-		s.handleStateConversationsList(rec, httptest.NewRequest("GET", "/state/conversations", nil))
+		s.ensureCommands()
+		httptransport.Query(s.Queries, decodeNoParams[ConversationsListQuery], httptransport.EncodeJSON[conversationsListResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/conversations", http.NoBody))
 		var out struct {
 			Revision string `json:"revision"`
 		}
@@ -197,7 +196,7 @@ func TestAStreamOpenedFromTheListedRevisionIsNotToldToResync(t *testing.T) {
 	sctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 	rec := httptest.NewRecorder()
-	s.handleStateConversationsStream(rec, httptest.NewRequest("GET", "/state/conversations/stream?since="+rev, nil).WithContext(sctx))
+	s.handleStateConversationsStream(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/state/conversations/stream?since="+rev, http.NoBody).WithContext(sctx))
 	if strings.Contains(rec.Body.String(), "event: resync") {
 		t.Fatalf("the stream refused the revision the listing returned (%q): %q", rev, rec.Body.String())
 	}

@@ -60,6 +60,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
 )
 
 // config is everything this process needs, and it all arrives as env. There is
@@ -204,7 +206,7 @@ func (r *router) resolveOffset(ctx context.Context) (int64, bool) {
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("offset read: %v", err)
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return 0, false
 	}
@@ -218,7 +220,7 @@ func (r *router) fetchUpdates(ctx context.Context, offset int64) ([]update, bool
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("getUpdates: %v", err)
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return nil, false
 	}
@@ -268,12 +270,5 @@ func (r *router) route(ctx context.Context, upd update) {
 	}
 	if err := r.down.Forward(ctx, r.cfg.SignalTarget, upd.Raw); err != nil {
 		log.Printf("forward update %d: %v", upd.UpdateID, err)
-	}
-}
-
-func sleepCtx(ctx context.Context, d time.Duration) {
-	select {
-	case <-ctx.Done():
-	case <-time.After(d):
 	}
 }

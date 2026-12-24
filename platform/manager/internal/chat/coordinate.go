@@ -958,7 +958,7 @@ func (r *Router) cascadeCloseMembers(ctx context.Context, parentID, reason strin
 // CloseConversationReason closes EXACTLY ONE conversation — no cascade —
 // idempotent on an already-Closed target. Exported for the command-bus
 // close cascade's own accept-time decomposition (async-command-bus design
-// D-7, internal/convtask.CloseMemberRequests): a cascade's member tasks
+// D-7, internal/conversationtask.CloseMemberRequests): a cascade's member tasks
 // close only themselves through this method, never closeWithCascade/
 // cascadeCloseMembers — the recursion those two perform now happens once,
 // at accept time, as the ordered task list itself, rather than inside any

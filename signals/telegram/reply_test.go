@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // ---- the reply lane --------------------------------------------------------
@@ -17,17 +19,17 @@ import (
 // adapter looks the topic up through GET /signal/threads and, found, posts a
 // chat signal carrying both ids. replyManagerStub plays the manager's part
 // of that exchange — the thread lookup, the inbound push, and the
-// X-Agentops-Signal-Contract header every /signal/* response carries, which
+// X-Agentops-managerclient.Signal-Contract header every /signal/* response carries, which
 // is also how this adapter learns whether it may send a reply at all
 // (design D-f).
 
 type replyManagerStub struct {
 	mu          sync.Mutex
 	contract    string // "" sends no header at all — an "older manager"
-	threads     map[string]ThreadResult
+	threads     map[string]managerclient.ThreadResult
 	threadCalls int
 	inboundSrc  string
-	inbound     []Signal
+	inbound     []managerclient.Signal
 }
 
 func (s *replyManagerStub) handler() http.Handler {
@@ -35,7 +37,7 @@ func (s *replyManagerStub) handler() http.Handler {
 	mux.HandleFunc("GET /signal/sources", func(w http.ResponseWriter, _ *http.Request) {
 		s.setHeader(w)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode([]SourceInfo{})
+		_ = json.NewEncoder(w).Encode([]managerclient.SourceInfo{})
 	})
 	mux.HandleFunc("GET /signal/threads", func(w http.ResponseWriter, r *http.Request) {
 		s.setHeader(w)
@@ -55,8 +57,8 @@ func (s *replyManagerStub) handler() http.Handler {
 	mux.HandleFunc("POST /signal/inbound", func(w http.ResponseWriter, r *http.Request) {
 		s.setHeader(w)
 		var in struct {
-			Source  string   `json:"source"`
-			Signals []Signal `json:"signals"`
+			Source  string                 `json:"source"`
+			Signals []managerclient.Signal `json:"signals"`
 		}
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &in)
@@ -75,23 +77,23 @@ func (s *replyManagerStub) setHeader(w http.ResponseWriter) {
 	v := s.contract
 	s.mu.Unlock()
 	if v != "" {
-		w.Header().Set(SignalContractHeader, v)
+		w.Header().Set(managerclient.SignalContractHeader, v)
 	}
 }
 
-func (s *replyManagerStub) setThread(channel, threadID string, res ThreadResult) {
+func (s *replyManagerStub) setThread(channel, threadID string, res managerclient.ThreadResult) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.threads == nil {
-		s.threads = map[string]ThreadResult{}
+		s.threads = map[string]managerclient.ThreadResult{}
 	}
 	s.threads[channel+"|"+threadID] = res
 }
 
-func (s *replyManagerStub) posted() (string, []Signal) {
+func (s *replyManagerStub) posted() (string, []managerclient.Signal) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.inboundSrc, append([]Signal(nil), s.inbound...)
+	return s.inboundSrc, append([]managerclient.Signal(nil), s.inbound...)
 }
 
 func (s *replyManagerStub) lookups() int {
@@ -120,7 +122,7 @@ func coldReplyAdapter(t *testing.T, stub *replyManagerStub, cfg sourceConfig) (*
 	srv := httptest.NewServer(stub.handler())
 	t.Cleanup(srv.Close)
 	a := &adapter{
-		mgr:      NewManager(srv.URL, "tok"),
+		mgr:      managerclient.NewManager(srv.URL, "tok"),
 		sources:  map[string]servedSource{"tg-chat": {cfg: cfg}},
 		reported: map[string]string{},
 	}
@@ -141,7 +143,7 @@ const topicReply = `{"update_id":100,"message":{"message_id":55,"text":"status p
 // signal, scoped to the channel the lookup used.
 func TestReplyInATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -175,7 +177,7 @@ func TestReplyInATopicReachesItsConversation(t *testing.T) {
 // messages, both delivered).
 func TestTwoRepliesAreTwoMessages(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -198,10 +200,10 @@ func TestTwoRepliesAreTwoMessages(t *testing.T) {
 
 // A re-delivered update (the router replaying it after a crash) is one
 // message: the same update_id must mint the same signalId both times, so the
-// manager's own dedup collapses it to one Signal.
+// manager's own dedup collapses it to one managerclient.Signal.
 func TestARedeliveredUpdateIsOneMessage(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -238,7 +240,7 @@ func TestMessageInAnUnknownTopicIsDropped(t *testing.T) {
 // even asked about the topic.
 func TestReplyUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -260,7 +262,7 @@ func TestReplyUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
 // extra either way.
 func TestReplyToAClosedConversationStillJustPostsTheSignal(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-closed", CorrelationID: "corr-closed"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-closed", CorrelationID: "corr-closed"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -277,12 +279,12 @@ func TestReplyToAClosedConversationStillJustPostsTheSignal(t *testing.T) {
 // ---- the version gate (design D-f) -----------------------------------------
 
 // An older manager — one whose every response carries no
-// X-Agentops-Signal-Contract header at all — gets no reply: this adapter
+// X-Agentops-managerclient.Signal-Contract header at all — gets no reply: this adapter
 // never even calls the thread lookup, since it has never seen a contract
 // recent enough to carry conversationId.
 func TestOlderManagerProducesNoReply(t *testing.T) {
 	stub := &replyManagerStub{} // no contract header, ever
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg) // the warm-up call itself sees no header
 
@@ -324,7 +326,7 @@ func TestOlderManagerStillAcceptsANewRequest(t *testing.T) {
 // yet, which must read exactly like an older manager, not like readiness.
 func TestNoPriorContractSeenHoldsBackAReply(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := coldReplyAdapter(t, stub, cfg)
 
@@ -343,7 +345,7 @@ func TestNoPriorContractSeenHoldsBackAReply(t *testing.T) {
 // message, carrying the command the control stands for as the signal's text.
 func TestSelectionInsideATopicReachesItsConversation(t *testing.T) {
 	stub := &replyManagerStub{contract: "2.7.0"}
-	stub.setThread("telegram-ops", "42", ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
 	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
 	a, _ := replyAdapter(t, stub, cfg)
 
@@ -363,5 +365,135 @@ func TestSelectionInsideATopicReachesItsConversation(t *testing.T) {
 	}
 	if sigs[0].ConversationID != "conv-abc" || sigs[0].InitiationID != "corr-abc" {
 		t.Fatalf("signal = %+v, want it addressed to conv-abc/corr-abc", sigs[0])
+	}
+}
+
+// A tap arriving with no chat on its attached message (a malformed or
+// stripped update) is dropped rather than looked up — there is nothing to
+// match a source against.
+func TestSelectionInsideATopicWithNoChatIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":301,"callback_query":{"id":"cb-topic-2","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("a chat-less tap called the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("a chat-less tap posted %d signals, want 0", len(sigs))
+	}
+}
+
+// A tap carrying data this adapter never minted (no ChoicePrefix, or the
+// prefix with nothing after it) is not a control this adapter offered, and is
+// dropped before any source or approval check.
+func TestSelectionInsideATopicWithForeignDataIsDropped(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+	}{
+		{"no prefix at all", "close"},
+		{"the prefix with nothing after it", ChoicePrefix},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &replyManagerStub{contract: "2.7.0"}
+			stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+			cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+			a, _ := replyAdapter(t, stub, cfg)
+
+			raw := `{"update_id":302,"callback_query":{"id":"cb-topic-3","data":"` + tc.data + `",
+				"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001},
+				"is_topic_message":true,"message_thread_id":42}}}`
+			rec := postReply(a, raw)
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("status = %d, want 204", rec.Code)
+			}
+			if n := stub.lookups(); n != 0 {
+				t.Fatalf("foreign callback data called the thread lookup %d times, want 0", n)
+			}
+			if _, sigs := stub.posted(); len(sigs) != 0 {
+				t.Fatalf("foreign callback data posted %d signals, want 0", len(sigs))
+			}
+		})
+	}
+}
+
+// A tap on a chat this adapter serves no source for is dropped: there is no
+// config to carry a channel or approver list, so nothing is looked up.
+func TestSelectionInsideATopicOnAnUnservedChatIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":303,"callback_query":{"id":"cb-topic-4","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-9999},
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("a tap on an unserved chat called the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("a tap on an unserved chat posted %d signals, want 0", len(sigs))
+	}
+}
+
+// An unapproved tap in a topic is dropped before any lookup, mirroring the
+// reply lane's own unapproved-sender rule.
+func TestSelectionInsideATopicUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":304,"callback_query":{"id":"cb-topic-5","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001},
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("unapproved sender's tap reached the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("unapproved sender's tap posted %d signals, want 0", len(sigs))
+	}
+}
+
+// normalizeReplySelection's own first guard — no callback message at all —
+// can never be reached through handle(), which only ever routes a callback
+// query into this function once it has already confirmed cb.Message is set
+// (main.go's own dispatch: "cb.Message != nil && cb.Message.IsTopicMessage").
+// Calling it directly is the one way to exercise that guard, the same way
+// main_test.go and this file already call a.handle directly rather than
+// going through the HTTP layer.
+func TestNormalizeReplySelectionWithNoCallbackMessageIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	upd := tgUpdate{UpdateID: 305, CallbackQuery: &struct {
+		ID      string     `json:"id"`
+		Data    string     `json:"data"`
+		From    *tgFrom    `json:"from"`
+		Message *tgMessage `json:"message"`
+	}{ID: "cb-topic-6", Data: "p:close"}}
+
+	_, _, ok := a.normalizeReplySelection(context.Background(), upd)
+	if ok {
+		t.Fatalf("normalizeReplySelection succeeded with no callback message")
 	}
 }

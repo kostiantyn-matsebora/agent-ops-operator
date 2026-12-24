@@ -10,6 +10,7 @@ import (
 
 func postContext(t *testing.T, s *Server, body string) *httptest.ResponseRecorder {
 	t.Helper()
+	s.ensureCommands()
 	req := httptest.NewRequest("POST", "/work/context", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	s.handleContextReport(rec, req)

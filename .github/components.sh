@@ -96,8 +96,10 @@ images() {
   # during the system pack — and the union above would otherwise publish
   # `agentops-stubruntime` on the next release tag and hand every matrix two
   # more components. The exclusion is asserted by a test, not trusted.
-  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -printf '%h\n'
-             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 -printf '%h\n'
+  # `lib/` is EXCLUDED the same way: the shared library modules are consumed
+  # by the components, never shipped as images of their own.
+  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -not -path './lib/*' -printf '%h\n'
+             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -not -path './lib/*' -mindepth 2 -printf '%h\n'
            } | sed 's|^\./|./|' | sort -u )"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
@@ -130,9 +132,39 @@ modules() {
     | sed 's|/go.mod$||; s|^\./||' | sort | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
+sonar_name() {
+  # The SonarCloud unit name for a module. A component that publishes an image
+  # is named by sonar-scan's own components.sh lookup, so this answers empty
+  # for it and the action's guard still applies. A lib/ module publishes no
+  # image and is named by its path, `lib/cqrs` -> `lib-cqrs`.
+  local dir="${1#./}"
+  local component
+  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .component')
+  if [ -n "$component" ]; then
+    echo ""
+  else
+    echo "${dir//\//-}"
+  fi
+}
+
+sonar_names() {
+  # Every lib module's SonarCloud name at once, computing images() once. A
+  # component that publishes an image is skipped — sonar-scan names it itself.
+  local ctx dir
+  ctx=$(images | jq -r '[.[].context]')
+  for dir in "$@"; do
+    dir="${dir#./}"
+    if ! printf '%s' "$ctx" | jq -e --arg c "./$dir" 'index($c) != null' >/dev/null; then
+      echo "${dir//\//-}"
+    fi
+  done
+}
+
 case "${1:-}" in
   images)    images ;;
   modules)   modules ;;
   platforms) platforms_for "${2:?usage: components.sh platforms <component>}" ;;
-  *) echo "usage: $0 {images|modules|platforms <component>}" >&2; exit 2 ;;
+  sonar-name) sonar_name "${2:?usage: components.sh sonar-name <module>}" ;;
+  sonar-names) shift; sonar_names "$@" ;;
+  *) echo "usage: $0 {images|modules|platforms <component>|sonar-name <module>|sonar-names <module>...}" >&2; exit 2 ;;
 esac

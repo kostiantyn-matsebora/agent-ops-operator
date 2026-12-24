@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ func TestComponentsDiscoveryExcludesTheTestTree(t *testing.T) {
 		}
 	}
 	for _, sub := range []string{"images", "modules"} {
-		out, err := exec.Command(filepath.Join(root, ".github/components.sh"), sub).Output()
+		out, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), sub).Output()
 		if err != nil {
 			t.Fatalf("components.sh %s: %v", sub, err)
 		}
@@ -41,6 +42,38 @@ func TestComponentsDiscoveryExcludesTheTestTree(t *testing.T) {
 			if err := json.Unmarshal(out, &items); err != nil || len(items) == 0 {
 				t.Fatalf("images must still list the real components: %v %s", err, out)
 			}
+		}
+	}
+}
+
+// The shared library modules are consumed by the components, never shipped
+// as images of their own — the same exclusion test/ has, asserted here.
+// modules MUST list them: they are Go modules the CI matrix tests.
+func TestComponentsDiscoveryExcludesTheLibraryTree(t *testing.T) {
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq not installed (components.sh needs it) — CI has it")
+	}
+	root := repoRoot()
+	libModules := []string{"lib/cqrs", "lib/cqrs-command", "lib/cqrs-query", "lib/cqrs-http", "lib/cqrs-command-nats", "lib/cqrs-test", "lib/cqrs-ctrlruntime"}
+	for _, dir := range libModules {
+		if _, err := os.Stat(filepath.Join(root, dir, "go.mod")); err != nil {
+			t.Fatalf("%s/go.mod must exist for this test to mean anything: %v", dir, err)
+		}
+	}
+	images, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), "images").Output()
+	if err != nil {
+		t.Fatalf("components.sh images: %v", err)
+	}
+	if strings.Contains(string(images), "lib/") {
+		t.Fatalf("components.sh images must not list anything under lib/:\n%s", images)
+	}
+	modules, err := exec.CommandContext(context.Background(), filepath.Join(root, ".github", "components.sh"), "modules").Output()
+	if err != nil {
+		t.Fatalf("components.sh modules: %v", err)
+	}
+	for _, dir := range libModules {
+		if !strings.Contains(string(modules), dir) {
+			t.Fatalf("components.sh modules must list %s:\n%s", dir, modules)
 		}
 	}
 }

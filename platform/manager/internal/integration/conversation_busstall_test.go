@@ -8,18 +8,18 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 )
 
 // stalledBus accepts nothing: every Submit waits until its context ends, the
 // way the real bus behaves while its mirror cannot catch up.
-type stalledBus struct{ commandbus.Bus }
+type stalledBus struct{ command.Transport }
 
-func (stalledBus) Submit(ctx context.Context, _ commandbus.SubmitRequest) (commandbus.Task, error) {
+func (stalledBus) Submit(ctx context.Context, _ command.SubmitRequest) (command.Task, error) {
 	<-ctx.Done()
-	return commandbus.Task{}, ctx.Err()
+	return command.Task{}, ctx.Err()
 }
 
 // Starting the agent must not wait on posting to a chat channel. A command bus
@@ -33,7 +33,7 @@ func TestAStalledCommandBusDoesNotStopAConversationFromStarting(t *testing.T) {
 	mkChanConv(t, "stall-one", "prof-stall", "chan-stall")
 
 	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs,
-		Registry: chat.NewRegistry(), Bus: stalledBus{memory.Open()}}
+		Registry: chat.NewRegistry(), Transport: stalledBus{memory.Open()}}
 	rc := reconcilerWithCap(ops, 100) // the suite leaves older waiting conversations ahead in FIFO order
 	rc.ReconcileTimeout = 5 * time.Second
 	rc.ChatBudget = 500 * time.Millisecond

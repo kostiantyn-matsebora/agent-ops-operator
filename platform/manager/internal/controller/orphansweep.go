@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -38,6 +39,9 @@ type OrphanSweeper struct {
 	Client        client.Client
 	Conversations state.Collection[state.ConversationRecord]
 	Namespace     string
+	// Commands is the shared processor the sweep runs behind its ticker
+	// trigger. main plugs it and calls RegisterCommands.
+	Commands *command.Processor
 	// LegacyConfigMapNamespaces are further namespaces whose MCP ConfigMaps are
 	// swept too, and nothing else in them: an earlier release built them in the
 	// control namespace, before runtime workloads moved to their own, and no
@@ -46,6 +50,17 @@ type OrphanSweeper struct {
 	// Interval is the period between sweeps; zero means
 	// DefaultOrphanSweepInterval.
 	Interval time.Duration
+}
+
+// OrphanSweepCommand is one sweep pass. The trigger (the leader-gated ticker)
+// sends it; the handler is the pure domain Sweep.
+type OrphanSweepCommand struct{}
+
+// RegisterCommands registers the sweep handler on the shared processor.
+func (s *OrphanSweeper) RegisterCommands() {
+	_ = command.Register(s.Commands, func(c OrphanSweepCommand) (int, error) {
+		return s.Sweep(context.Background(), time.Now())
+	})
 }
 
 // Start runs until ctx ends. It is a manager Runnable, so it runs only on the
@@ -63,7 +78,8 @@ func (s *OrphanSweeper) Start(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-t.C:
-			if n, err := s.Sweep(ctx, time.Now()); err != nil {
+			n, err := command.Send[OrphanSweepCommand, int](s.Commands, OrphanSweepCommand{})
+			if err != nil {
 				log.Error(err, "orphan sweep")
 			} else if n > 0 {
 				log.Info("deleted orphaned conversation workloads", "count", n)

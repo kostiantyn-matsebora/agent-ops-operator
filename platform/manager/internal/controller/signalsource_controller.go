@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -47,10 +48,21 @@ type SignalSourceReconciler struct {
 	// (entity-icons design D-11). Nil in a test building this reconciler
 	// without one — icon fetching is cosmetic.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile sets Served on one SignalSource.
 func (r *SignalSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileSignalSource(ctx, req)
+	}
+	return command.Send[SignalSourceReconcilerCommand, ctrl.Result](r.Commands, SignalSourceReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileSignalSource is the domain pass behind the Reconcile trigger, unchanged.
+func (r *SignalSourceReconciler) reconcileSignalSource(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var src agentopsv1alpha1.SignalSource
 	if err := r.Get(ctx, req.NamespacedName, &src); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -86,6 +98,16 @@ func (r *SignalSourceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	applyConfigValid(&src.Status.Conditions, configCond)
 	applyIcon(&src.Status.Conditions, iconOutcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, &src, patch)
+}
+
+// SignalSourceReconcilerCommand reconciles one SignalSourceReconciler subject by name.
+type SignalSourceReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *SignalSourceReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c SignalSourceReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileSignalSource(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // conditionMatches reports whether the stored condition of want's type already
@@ -159,6 +181,7 @@ func (r *SignalSourceReconciler) adapter(ctx context.Context, src *agentopsv1alp
 // mapped onto all sources (claim changes flip Wired — a Coordinator claims a
 // source exactly as a Pipeline does, design D-B).
 func (r *SignalSourceReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("signalsource", "SignalSource")
 	mapAdapter := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		a, ok := obj.(*agentopsv1alpha1.SignalAdapter)
 		if !ok {

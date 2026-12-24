@@ -1,10 +1,11 @@
 package httpapi
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 

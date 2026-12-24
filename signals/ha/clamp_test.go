@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // A full batch of records each carrying an oversized exception must still reach
@@ -20,7 +22,7 @@ func TestOversizedExceptionBatchFitsTheInboundBound(t *testing.T) {
 	a := newTestAdapter(fm)
 	exception := strings.Repeat("Traceback <module> -> raise ValueError()\n", (256<<10)/40)
 
-	sigs := make([]Signal, 0, maxBatchPerSrc)
+	sigs := make([]managerclient.Signal, 0, maxBatchPerSrc)
 	for i := 0; i < maxBatchPerSrc; i++ {
 		rec := record("homeassistant.components.hue", "boom", time.Now(), 1)
 		rec.Source[1] = json.RawMessage(fmt.Sprint(i + 1)) // a distinct location per record
@@ -54,7 +56,7 @@ func TestOversizedExceptionBatchFitsTheInboundBound(t *testing.T) {
 // A signal within its share passes untouched — the clamp is invisible until
 // it is needed.
 func TestClampLeavesASmallSignalUnchanged(t *testing.T) {
-	sig := Signal{InitiationID: "ha-logs@x", Payload: "small"}
+	sig := managerclient.Signal{InitiationID: "ha-logs@x", Payload: "small"}
 	if got := clampSignal(sig, maxEncodedSignal); got.Payload != "small" {
 		t.Fatalf("payload = %q, want it untouched", got.Payload)
 	}
@@ -64,7 +66,7 @@ func TestClampLeavesASmallSignalUnchanged(t *testing.T) {
 // note names what was kept of how much.
 func TestClampCutsOnARuneBoundary(t *testing.T) {
 	payload := strings.Repeat("é", 1000) // two bytes each
-	sig := clampSignal(Signal{InitiationID: "ha-logs@x", Payload: payload}, 501)
+	sig := clampSignal(managerclient.Signal{InitiationID: "ha-logs@x", Payload: payload}, 501)
 	if !utf8.ValidString(sig.Payload) {
 		t.Fatal("clamped payload is not valid UTF-8")
 	}
@@ -98,15 +100,30 @@ func TestClampFindsTheLongestFittingRuneBoundary(t *testing.T) {
 
 func assertClampOptimalAtEveryLimit(t *testing.T, payload string, valid bool) {
 	t.Helper()
-	base := Signal{InitiationID: "ha-logs@x", Payload: payload}
-	isBoundary := func(k int) bool { return k == len(payload) || utf8.RuneStart(payload[k]) }
+	base := managerclient.Signal{InitiationID: "ha-logs@x", Payload: payload}
+	isBoundary := runeBoundaryIn(payload)
 	sizeAt := func(k int) int {
-		return encodedLen(Signal{InitiationID: base.InitiationID, Payload: clampedPayload(payload, k)})
+		return encodedLen(managerclient.Signal{InitiationID: base.InitiationID, Payload: clampedPayload(payload, k)})
 	}
 	for limit := sizeAt(0); limit < encodedLen(base); limit++ {
 		best := bruteForceLongestFittingCut(payload, limit, isBoundary, sizeAt)
-		assertClampedAtLimitMatches(t, clampSignal(base, limit), payload, limit, isBoundary, best, valid)
+		assertClampedAtLimitMatches(t, clampSignal(base, limit), clampExpectation{payload: payload, limit: limit, best: best, valid: valid})
 	}
+}
+
+// runeBoundaryIn reports, for a cut offset into payload, whether it lands on a
+// rune boundary.
+func runeBoundaryIn(payload string) func(int) bool {
+	return func(k int) bool { return k == len(payload) || utf8.RuneStart(payload[k]) }
+}
+
+// clampExpectation is what one limit's clamp is checked against: the input,
+// the limit, the oracle's best cut, and whether the input is valid UTF-8.
+type clampExpectation struct {
+	payload string
+	limit   int
+	best    int
+	valid   bool
 }
 
 // bruteForceLongestFittingCut is the oracle assertClampOptimalAtEveryLimit
@@ -126,8 +143,10 @@ func bruteForceLongestFittingCut(payload string, limit int, isBoundary func(int)
 // the brute-force oracle's best cut: it fits, it is a rune-boundary prefix
 // of payload, it is the longest such prefix, and — for a valid-UTF-8 input —
 // the clamped payload stays valid UTF-8.
-func assertClampedAtLimitMatches(t *testing.T, got Signal, payload string, limit int, isBoundary func(int) bool, best int, valid bool) {
+func assertClampedAtLimitMatches(t *testing.T, got managerclient.Signal, want clampExpectation) {
 	t.Helper()
+	payload, limit, best, valid := want.payload, want.limit, want.best, want.valid
+	isBoundary := runeBoundaryIn(payload)
 	if n := encodedLen(got); n > limit {
 		t.Fatalf("limit %d: encoded %d bytes, over the limit", limit, n)
 	}
@@ -145,7 +164,7 @@ func assertClampedAtLimitMatches(t *testing.T, got Signal, payload string, limit
 
 // A limit too small for any of the payload keeps the note alone.
 func TestClampKeepsTheNoteWhenNothingFits(t *testing.T) {
-	sig := clampSignal(Signal{InitiationID: "ha-logs@x", Payload: strings.Repeat("x", 4096)}, 64)
+	sig := clampSignal(managerclient.Signal{InitiationID: "ha-logs@x", Payload: strings.Repeat("x", 4096)}, 64)
 	if !strings.HasPrefix(sig.Payload, "\n\n[payload clamped: 0 of 4096 bytes kept") {
 		t.Fatalf("payload = %q, want the note alone", sig.Payload)
 	}

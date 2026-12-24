@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
@@ -36,39 +37,29 @@ type ChannelReconciler struct {
 	// (entity-icons design D-11). Nil in a test building this reconciler
 	// without one — icon fetching is cosmetic.
 	IconSync *iconsync.Syncer
+	// Commands is the shared processor Reconcile sends its command on. main
+	// plugs it and calls RegisterCommands; nil (a test) reconciles directly.
+	Commands *command.Processor
 }
 
 // Reconcile sets Served on one Channel.
 func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.Commands == nil {
+		return r.reconcileChannel(ctx, req)
+	}
+	return command.Send[ChannelReconcilerCommand, ctrl.Result](r.Commands, ChannelReconcilerCommand{Name: req.Name, Namespace: req.Namespace})
+}
+
+// reconcileChannel is the domain pass behind the Reconcile trigger, unchanged.
+func (r *ChannelReconciler) reconcileChannel(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var ch agentopsv1alpha1.Channel
 	if err := r.Get(ctx, req.NamespacedName, &ch); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	cond := metav1.Condition{Type: ConditionServed, Status: metav1.ConditionFalse, Reason: "NoServingImplementation",
-		Message: fmt.Sprintf("no in-process provider or Ready ChannelAdapter named %q (hand-deployed adapters report per-channel readiness on the Ready condition)", ch.Spec.Adapter)}
-
 	// the adapter CR is both the readiness source and the schema declarer
 	adapter := r.adapter(ctx, &ch)
-
-	switch {
-	case r.Registry != nil && r.Registry.Resolve(ch.Spec.Adapter) != nil:
-		cond.Status = metav1.ConditionTrue
-		cond.Reason = "InProcessProvider"
-		cond.Message = fmt.Sprintf("adapter %q is served in-process by the manager", ch.Spec.Adapter)
-	default:
-		if adapter != nil && apimeta.IsStatusConditionTrue(adapter.Status.Conditions, ConditionReady) {
-			cond.Status = metav1.ConditionTrue
-			cond.Reason = "AdapterReady"
-			cond.Message = fmt.Sprintf("served by ChannelAdapter %q", adapter.Name)
-		} else if c := apimeta.FindStatusCondition(ch.Status.Conditions, "Ready"); c != nil && c.Status == metav1.ConditionTrue {
-			// a hand-deployed adapter (no CR) proved itself via the status
-			// contract — don't contradict it
-			cond.Status = metav1.ConditionTrue
-			cond.Reason = "AdapterReported"
-			cond.Message = "an adapter reported this channel Ready through the contract"
-		}
-	}
+	cond := r.servedCondition(&ch, adapter)
 
 	// advisory: validates spec.config against whatever schema the adapter CR
 	// declares, and changes nothing else about serving
@@ -88,6 +79,47 @@ func (r *ChannelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	applyConfigValid(&ch.Status.Conditions, configCond)
 	applyIcon(&ch.Status.Conditions, iconOutcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, &ch, patch)
+}
+
+// servedCondition decides the Served condition: an in-process provider, a
+// Ready ChannelAdapter, or an adapter's own report through the status contract.
+func (r *ChannelReconciler) servedCondition(ch *agentopsv1alpha1.Channel, adapter *agentopsv1alpha1.ChannelAdapter) metav1.Condition {
+	cond := metav1.Condition{Type: ConditionServed, Status: metav1.ConditionFalse, Reason: "NoServingImplementation",
+		Message: fmt.Sprintf("no in-process provider or Ready ChannelAdapter named %q (hand-deployed adapters report per-channel readiness on the Ready condition)", ch.Spec.Adapter)}
+
+	switch {
+	case r.Registry != nil && r.Registry.Resolve(ch.Spec.Adapter) != nil:
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "InProcessProvider"
+		cond.Message = fmt.Sprintf("adapter %q is served in-process by the manager", ch.Spec.Adapter)
+	case adapter != nil && apimeta.IsStatusConditionTrue(adapter.Status.Conditions, ConditionReady):
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "AdapterReady"
+		cond.Message = fmt.Sprintf("served by ChannelAdapter %q", adapter.Name)
+	case isReportedReady(ch.Status.Conditions):
+		// a hand-deployed adapter (no CR) proved itself via the status
+		// contract — don't contradict it
+		cond.Status = metav1.ConditionTrue
+		cond.Reason = "AdapterReported"
+		cond.Message = "an adapter reported this channel Ready through the contract"
+	}
+	return cond
+}
+
+// isReportedReady reports an adapter having marked the channel Ready itself.
+func isReportedReady(conds []metav1.Condition) bool {
+	c := apimeta.FindStatusCondition(conds, "Ready")
+	return c != nil && c.Status == metav1.ConditionTrue
+}
+
+// ChannelReconcilerCommand reconciles one ChannelReconciler subject by name.
+type ChannelReconcilerCommand struct{ Name, Namespace string }
+
+// RegisterCommands registers the reconcile handler on the shared processor.
+func (r *ChannelReconciler) RegisterCommands() {
+	_ = command.Register(r.Commands, func(c ChannelReconcilerCommand) (ctrl.Result, error) {
+		return r.reconcileChannel(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: c.Name, Namespace: c.Namespace}})
+	})
 }
 
 // servedUnchanged reports whether the Served condition already says this.
@@ -121,6 +153,7 @@ func (r *ChannelReconciler) adapter(ctx context.Context, ch *agentopsv1alpha1.Ch
 // mapped onto the channels naming that adapter (readiness transitions flip
 // Served without any Channel edit).
 func (r *ChannelReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	trackReconciler("channel", "Channel")
 	mapAdapter := func(ctx context.Context, obj client.Object) []ctrl.Request {
 		a, ok := obj.(*agentopsv1alpha1.ChannelAdapter)
 		if !ok {

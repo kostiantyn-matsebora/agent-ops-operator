@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
 )
 
 // A relist pass that reaches its batch bound inside a run of events sharing
@@ -47,7 +49,7 @@ func assertTiedRunNeverLost(t *testing.T, distinct, run int) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
 	// the emit cap is not under test here
-	a.cap = newEmitCap(passes * (distinct + run))
+	a.cap = emitcap.New(passes * (distinct + run))
 	base := mustTime(t, "2026-08-08T12:00:00Z")
 	a.sources["src"].cursor = base
 

@@ -39,6 +39,10 @@ type Entry struct {
 // cooldownHours, not at the bound.
 const MaxCooldownEntries = 200
 
+// cooldownRetention is how long an admitted id is remembered at all, however
+// long the window: older entries are pruned on every Fresh.
+const cooldownRetention = 7 * 24 * time.Hour
+
 // NewCooldown builds a store with the given cooldown window.
 func NewCooldown(ttl time.Duration) *Cooldown {
 	return &Cooldown{seen: map[string]time.Time{}, ttl: ttl, now: time.Now}
@@ -99,12 +103,18 @@ func (c *Cooldown) Fresh(ids []string) []string {
 		c.seen[id] = now
 		out = append(out, id)
 	}
+	c.prune(now)
+	return out
+}
+
+// prune drops entries older than the retention bound, keeping memory bounded.
+// The caller holds the lock.
+func (c *Cooldown) prune(now time.Time) {
 	for id, ts := range c.seen {
-		if now.Sub(ts) > 7*24*time.Hour {
+		if now.Sub(ts) > cooldownRetention {
 			delete(c.seen, id)
 		}
 	}
-	return out
 }
 
 // Stats reports how many initiationIds are currently SUPPRESSED (inside the

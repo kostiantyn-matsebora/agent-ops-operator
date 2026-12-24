@@ -38,12 +38,10 @@ func (m *Manager) StreamOps(ctx context.Context, adapter string,
 	path := fmt.Sprintf("/channel/ops/stream?adapter=%s&contract=%s", url.QueryEscape(adapter), ContractVersion)
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	req, err := http.NewRequestWithContext(streamCtx, "GET", m.BaseURL+path, nil)
+	req, err := m.newSSERequest(streamCtx, path)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.Token)
-	req.Header.Set("Accept", "text/event-stream")
 	// The ordinary client's Timeout bounds the WHOLE exchange, body included,
 	// and would cut a stream built to stay open. Liveness is the idle watchdog's.
 	stream := *m.HTTP
@@ -80,14 +78,14 @@ func (m *Manager) StreamOps(ctx context.Context, adapter string,
 // applyOpFrame dispatches one event of the op stream.
 func applyOpFrame(f sseFrame, onVocabulary func(string), handle func(*Op) error) error {
 	switch f.event {
-	case "vocabulary":
+	case sseEventVocabulary:
 		var v struct {
 			Revision string `json:"revision"`
 		}
 		if json.Unmarshal(f.data, &v) == nil && v.Revision != "" && onVocabulary != nil {
 			onVocabulary(v.Revision)
 		}
-	case "op":
+	case sseEventOp:
 		var op Op
 		if err := json.Unmarshal(f.data, &op); err != nil {
 			return fmt.Errorf("decode op event %q: %w", f.id, err)
@@ -105,7 +103,7 @@ func applyOpFrame(f sseFrame, onVocabulary func(string), handle func(*Op) error)
 // out of the log) is a harmless duplicate and is not an error.
 func (m *Manager) AckOp(ctx context.Context, adapter, id string) error {
 	path := fmt.Sprintf("/channel/ops/%s/ack?adapter=%s", url.PathEscape(id), url.QueryEscape(adapter))
-	code, err := m.do(ctx, "POST", path, nil, nil)
+	code, err := m.Do(ctx, "POST", path, nil, nil)
 	if code == http.StatusNotFound {
 		return nil
 	}

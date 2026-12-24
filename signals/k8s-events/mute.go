@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+
 	// The IANA timezone database, EMBEDDED IN THE BINARY.
 	//
 	// This image runs on gcr.io/distroless/static, which carries no zoneinfo, so
@@ -345,7 +347,7 @@ func (rs *ruleSet) WindowOpen(name string, t time.Time) bool {
 // Overlapping intervals UNION: muted when any referenced interval matches, which
 // is Alertmanager's behaviour and the only one that does not require an operator
 // to reason about ordering.
-func (rs *ruleSet) MutedBy(sig *Signal, t time.Time) string {
+func (rs *ruleSet) MutedBy(sig *managerclient.Signal, t time.Time) string {
 	for _, m := range rs.mutes {
 		if !m.interval.Matches(t) {
 			continue

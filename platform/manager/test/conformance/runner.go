@@ -83,7 +83,10 @@ func build(t *testing.T, dir string, tags ...string) string {
 	}
 	cmd := exec.Command(goBin, args...)
 	cmd.Dir = filepath.Join(repoRoot(), dir)
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
+	// GOWORK=off: the artifact under test is a standalone module that ships
+	// with its own go.mod. Some (test/fakebotapi) are not workspace members,
+	// and an active go.work refuses to build a module it does not list.
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("building %s: %v\n%s", dir, err, b)
 	}

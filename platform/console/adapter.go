@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // The console as a conforming channel adapter.
@@ -123,7 +125,7 @@ func NewAdapter(mgr *Manager, cache *Cache, transcripts *Transcripts, adapterNam
 		// Same BaseURL, a DIFFERENT credential, resolved fresh on every call
 		// (TokenFunc) rather than fixed at construction — commandToken is
 		// discovered later than this constructor runs.
-		a.cmdMgr = &Manager{BaseURL: mgr.BaseURL, HTTP: mgr.HTTP, TokenFunc: a.CommandToken}
+		a.cmdMgr = &Manager{Manager: &channelclient.Manager{BaseURL: mgr.BaseURL, HTTP: mgr.HTTP, TokenFunc: a.CommandToken}}
 	}
 	return a
 }
@@ -426,7 +428,7 @@ func (a *Adapter) ThreadFor(conversation string) (channel, thread string, ok boo
 	if ch == "" {
 		return "", "", false
 	}
-	obj := a.cache.Get("conversations", conversation)
+	obj := a.cache.Get(kindConversations, conversation)
 	if obj == nil {
 		return "", "", false
 	}

@@ -443,15 +443,25 @@ func (w *ActivityWindow) publish(e ActivityEvent) {
 	}
 }
 
+// newSSERequest builds the authenticated GET every manager event stream opens
+// with: the adapter's bearer token and an event-stream Accept.
+func (m *Manager) newSSERequest(ctx context.Context, path string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, m.BaseURL+path, http.NoBody) //nolint:gosec // BaseURL is the operator-configured manager address, never client input
+	if err != nil {
+		return nil, fmt.Errorf("build manager stream request %s: %w", path, err)
+	}
+	req.Header.Set(headerAuthorization, bearerPrefix+m.Token)
+	req.Header.Set(headerAccept, mimeEventStream)
+	return req, nil
+}
+
 // stream opens a streaming GET against the manager with no client timeout — an
 // SSE connection is long-lived by design, bounded by ctx.
 func (m *Manager) stream(ctx context.Context, path string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", m.BaseURL+path, nil)
+	req, err := m.newSSERequest(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.Token)
-	req.Header.Set("Accept", "text/event-stream")
 	client := &http.Client{Transport: m.HTTP.Transport} // no Timeout
 	resp, err := client.Do(req)
 	if err != nil {

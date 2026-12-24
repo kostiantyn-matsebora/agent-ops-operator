@@ -1,6 +1,6 @@
-// async-command-bus design D-7, task 5.3: closeCascadeRequests' own
-// end-to-end effect, beyond the pure ordering convtask.CloseMemberRequests
-// already pins (internal/convtask/cascade_test.go).
+// async-command-bus design D-7, task 5.3: closeCascadeCommands' own
+// end-to-end effect, beyond the pure ordering conversationtask.CloseMemberRequests
+// already pins (internal/conversationtask/cascade_test.go).
 package httpapi
 
 import (
@@ -8,8 +8,7 @@ import (
 	"testing"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 func closeCascadeMember(name, parent string) *agentopsv1alpha1.Conversation {
@@ -19,7 +18,7 @@ func closeCascadeMember(name, parent string) *agentopsv1alpha1.Conversation {
 	return m
 }
 
-// closeCascadeRequests lists the TARGET's own subtree and builds one
+// closeCascadeCommands lists the TARGET's own subtree and builds one
 // CascadeMember task per LIVE descendant, deepest-first, ahead of the
 // caller's own rootReq — all sharing rootName as Key.
 func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testing.T) {
@@ -28,32 +27,24 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 	leaf := closeCascadeMember("leaf-1", "mid-1")
 	s, _, _ := busServer(t, convTestChannel("c1", "slack"), root, mid, leaf)
 
-	rootReq := commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "root-task", Key: commandbus.Key("root-1"),
-		Payload: convtask.Payload{Verb: convtask.VerbClose, Conversation: "root-1"}.Encode(),
-	}
-	reqs, err := s.closeCascadeRequests(context.Background(), "root-1", "root-1", "because", rootReq)
+	final := conversationtask.CloseCommand{Conversation: "root-1"}
+	cmds, err := s.closeCascadeCommands(context.Background(), "root-1", "root-1", "because", final)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reqs) != 3 {
-		t.Fatalf("want one task per conversation in the subtree (3), got %d", len(reqs))
+	if len(cmds) != 3 {
+		t.Fatalf("want one command per conversation in the subtree (3), got %d", len(cmds))
 	}
-	for _, r := range reqs {
-		if r.Key != commandbus.Key("root-1") {
-			t.Fatalf("every cascade task must share the root's own name as Key, got %q", r.Key)
+	names := make([]string, len(cmds))
+	for i, c := range cmds {
+		cc := c.(conversationtask.CloseCommand)
+		if root := orRoot(cc); root != "root-1" {
+			t.Fatalf("every cascade command must share the root's own name as ordering key, got %q", root)
 		}
-	}
-	names := make([]string, len(reqs))
-	for i, r := range reqs {
-		p, err := convtask.Decode(r.Payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		names[i] = p.Conversation
+		names[i] = cc.Conversation
 	}
 	if names[len(names)-1] != "root-1" {
-		t.Fatalf("the root's own request must be last, got %v", names)
+		t.Fatalf("the root's own command must be last, got %v", names)
 	}
 	pos := map[string]int{}
 	for i, n := range names {
@@ -62,4 +53,12 @@ func TestCloseCascadeRequestsOrdersMembersBeforeTheRootAndSharesItsKey(t *testin
 	if pos["leaf-1"] >= pos["mid-1"] {
 		t.Fatalf("leaf-1 must precede its own parent mid-1, got %v", names)
 	}
+}
+
+// orRoot is the ordering key a CloseCommand routes on.
+func orRoot(c conversationtask.CloseCommand) string {
+	if c.Root != "" {
+		return c.Root
+	}
+	return c.Conversation
 }

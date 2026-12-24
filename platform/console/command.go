@@ -61,7 +61,7 @@ func (a *Adapter) command(ctx context.Context, verb, conversation, actor string)
 		return errNoCommandCredential
 	}
 	var out commandResponse
-	_, err := a.cmdMgr.do(ctx, "POST",
+	_, err := a.cmdMgr.Do(ctx, "POST",
 		"/command/conversations/"+url.PathEscape(conversation)+"/"+verb,
 		map[string]any{"actor": actor}, &out)
 	return err
@@ -123,7 +123,7 @@ func (a *Adapter) ReadMarks(ctx context.Context, actor string, reads []CommandRe
 	var out struct {
 		Results []CommandReadOutcome `json:"results"`
 	}
-	_, err := a.cmdMgr.do(ctx, "POST", "/command/conversations/read",
+	_, err := a.cmdMgr.Do(ctx, "POST", "/command/conversations/read",
 		map[string]any{"actor": actor, "reads": reads}, &out)
 	return out.Results, err
 }

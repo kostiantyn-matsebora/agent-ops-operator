@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // An adapter with nowhere to connect must SAY SO. The cluster-events adapter
@@ -44,7 +46,7 @@ func TestDefaults(t *testing.T) {
 		t.Fatal("backfill defaults on: a restart that skipped what happened while it was down is lossy")
 	}
 	// An empty rule list must still match, with no dwell.
-	if r, ok := f.Rule(&Signal{Labels: map[string]string{"level": "ERROR"}}); !ok || r.dwell != 0 {
+	if r, ok := f.Rule(&managerclient.Signal{Labels: map[string]string{"level": "ERROR"}}); !ok || r.dwell != 0 {
 		t.Fatalf("empty rules should compile to a catch-all with no dwell, got %+v (ok=%v)", r, ok)
 	}
 }

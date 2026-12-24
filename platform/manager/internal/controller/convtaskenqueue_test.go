@@ -1,22 +1,25 @@
 // async-command-bus task 5.4: closeBudgetExceeded and autoCloseConversation
-// ENQUEUE a "conv" task when Bus is set, and fall back to calling
+// ENQUEUE a "conv" task when Transport is set, and fall back to calling
 // chat.Router directly, inline, when it is not — every OTHER reconciler
-// test in this package builds a ConversationReconciler with no Bus at all,
+// test in this package builds a ConversationReconciler with no Transport at all,
 // and must keep working unchanged.
 package controller
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
@@ -24,32 +27,52 @@ import (
 // lookups a farewell's eachBoundThread performs — none here, since
 // claimTestConv binds no channel) — enough for CloseBudgetExceeded/
 // AutoCloseConversation's own farewell+patch, the inline fallback path
-// these tests confirm is unchanged when Bus is nil.
+// these tests confirm is unchanged when Transport is nil.
 func routerOver(c client.Client, store state.Collection[state.ConversationRecord]) *chat.Router {
-	q := &chat.OpQueue{Conversations: store, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	q := &chat.OpQueue{Conversations: store, Registry: chat.NewRegistry(), Transport: memory.Open()}
 	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: q}
+}
+
+// convProducer is the processor main plugs for the reconciler: bound to the
+// "conv" lane of bus, with the close command registered (the handler is
+// httpapi's, which this package cannot import, so a no-op stands in) and its
+// ordering key routed.
+func convProducer(t *testing.T, bus command.Transport) *command.Processor {
+	t.Helper()
+	p := command.NewProcessor(nil)
+	command.Plug(p).Transport(bus).Lane(conversationtask.Queue).Apply()
+	if err := command.Register(p, func(conversationtask.CloseCommand) (struct{}, error) { return struct{}{}, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := conversationtask.RegisterKeys(p); err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	c := fakeClaimClient(t, claimTestConv("c-1")).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Bus: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Commands: convProducer(t, bus), Router: routerOver(c, store)}
 	conv := claimRec(t, store, "c-1")
 
 	if err := r.autoCloseConversation(context.Background(), conv, 90*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	task, err := bus.Claim(context.Background(), convtask.Queue, "test")
+	task, err := bus.Claim(context.Background(), conversationtask.Queue, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := convtask.Decode(task.Payload)
-	if err != nil {
+	var p conversationtask.CloseCommand
+	if err := json.Unmarshal(task.Payload, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Verb != convtask.VerbClose || p.CloseKind != convtask.CloseAuto || p.Conversation != "c-1" {
-		t.Fatalf("want a close/auto task for c-1, got %+v", p)
+	if p.CloseKind != conversationtask.CloseAuto || p.Conversation != "c-1" || p.CascadeMember {
+		t.Fatalf("want a close/auto command for c-1, got %+v", p)
+	}
+	if task.CommandID != "auto-close:c-1" || task.Key != "c-1" {
+		t.Fatalf("want dedup id auto-close:c-1 and key c-1, got %q / %q", task.CommandID, task.Key)
 	}
 	if time.Duration(p.IdleForMS)*time.Millisecond != 90*time.Minute {
 		t.Fatalf("want the idle window round-tripped, got %dms", p.IdleForMS)
@@ -67,7 +90,7 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	c := fakeClaimClient(t, root, member).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Bus: bus, Router: routerOver(c, store)}
+	r := &ConversationReconciler{Conversations: store, Commands: convProducer(t, bus), Router: routerOver(c, store)}
 	conv := claimRec(t, store, "root-1")
 
 	if err := r.escalateBudgetExceeded(context.Background(), conv, "digest"); err != nil {
@@ -86,7 +109,7 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	// Claim blocks on an empty queue: an expired context is the "nothing there" answer.
 	cctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	if task, err := bus.Claim(cctx, convtask.Queue, "test"); err == nil {
+	if task, err := bus.Claim(cctx, conversationtask.Queue, "test"); err == nil {
 		t.Fatalf("a budget edge must submit no close task, got %+v", task)
 	}
 }
@@ -102,6 +125,6 @@ func TestAutoCloseConversationFallsBackToTheRouterWhenBusIsNil(t *testing.T) {
 	}
 	got := claimRec(t, store, "c-1")
 	if got.Phase != state.PhaseClosed {
-		t.Fatalf("with no Bus, the Router must close inline, got phase %q", got.Phase)
+		t.Fatalf("with no Transport, the Router must close inline, got phase %q", got.Phase)
 	}
 }

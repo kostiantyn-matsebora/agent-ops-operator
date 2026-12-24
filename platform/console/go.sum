@@ -1,0 +1,4 @@
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2 h1:xRsytaIZ8iL4DiJFvBkzh4k+EEwUbTzOkT6jnRZDtg0=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/baseclient v0.0.2/go.mod h1:mp7ahYyQTgWqfJXBbX0ABCo1tjFKT7wOrlwLgZdlRJw=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient v0.0.2 h1:jzmuOd2oEnJGKDnvdrK3GrQ7TTx3JYcY++3F0q1fim4=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient v0.0.2/go.mod h1:BA+3+agcBBLOpfrmkw5AJsJaJkyu436dgI8QQ63a7Lw=

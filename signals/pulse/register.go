@@ -45,6 +45,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	agentlog "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // registerConfig is the served SignalSource's spec.config, interpreted by
@@ -161,7 +164,7 @@ func validHTTPURL(raw string) error {
 // API token (required to register) and the optional HMAC signing secret,
 // both keys of the one Secret credentialsSecretRef names. One documented
 // shape: `token` and `signingSecret`, exactly as the chart renders them.
-func pulseCredential(info SourceInfo) (token, signingSecret string) {
+func pulseCredential(info managerclient.SourceInfo) (token, signingSecret string) {
 	if info.CredentialEnvPrefix == "" {
 		return "", ""
 	}
@@ -184,7 +187,7 @@ func pulseCredential(info SourceInfo) (token, signingSecret string) {
 // or invalid still enforces its configured secret, so a hand-registered
 // Pulse presenting that secret verifies exactly as an adapter-registered
 // one does, and an unsigned post is refused rather than accepted.
-func (a *adapter) reconcileRegistration(ctx context.Context, info SourceInfo) (signingSecret, correlationStrategy string) {
+func (a *adapter) reconcileRegistration(ctx context.Context, info managerclient.SourceInfo) (signingSecret, correlationStrategy string) {
 	token, signingSecret := pulseCredential(info)
 	cfg, err := parseRegisterConfig(info.Config)
 	if err != nil {
@@ -198,7 +201,7 @@ func (a *adapter) reconcileRegistration(ctx context.Context, info SourceInfo) (s
 	correlationStrategy = normalizeCorrelationStrategy(raw)
 	if raw != "" && raw != correlationStrategyID && raw != correlationStrategyIDStartTime {
 		log.Printf("source %q: unrecognized correlationStrategy %q, using %q",
-			sanitizeLogText(info.Name), sanitizeLogText(raw), correlationStrategyIDStartTime)
+			agentlog.SanitizeText(info.Name), agentlog.SanitizeText(raw), correlationStrategyIDStartTime)
 	}
 	if cfg == nil || cfg.BaseURL == "" || cfg.WebhookURL == "" {
 		a.report(ctx, info.Name, "RegistrationNotConfigured",

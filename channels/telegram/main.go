@@ -57,26 +57,19 @@ import (
 	"os/signal"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
-)
 
-// sanitizeLogText strips CR/LF from a string before it reaches a log line --
-// gosecurity:S5145's ask, since a value logged here can carry Telegram-relayed
-// content (a message's text, ultimately, or a channel name resolved at
-// runtime) that could otherwise forge a second log line. strings.ReplaceAll on
-// each of \n and \r, chained, is the rule's own documented compliant pattern
-// -- a strings.Map closure is not reliably recognized as breaking the taint
-// by the analyzer, even though it removes strictly more.
-func sanitizeLogText(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
-}
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/sleep"
+)
 
 // sanitizeLog is sanitizeLogText for an error's own text.
 func sanitizeLog(err error) string {
-	return sanitizeLogText(err.Error())
+	return logsan.SanitizeText(err.Error())
 }
 
 // channelConfig is this adapter's interpretation of Channel spec.config.
@@ -122,7 +115,7 @@ type servedChannel struct {
 }
 
 type adapter struct {
-	mgr         *Manager
+	mgr         *channelclient.Manager
 	channelType string
 	listen      string
 	// fallbackGatewayURL/Token are TELEGRAM_GATEWAY_URL/TELEGRAM_GATEWAY_TOKEN,
@@ -223,14 +216,6 @@ func (a *adapter) chatIDs() []string {
 	return out
 }
 
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
-}
-
 func main() {
 	channelType := os.Getenv("ADAPTER_NAME")
 	if channelType == "" {
@@ -241,7 +226,7 @@ func main() {
 		listen = ":8080"
 	}
 	a := &adapter{
-		mgr:                  NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:                  channelclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		channelType:          channelType,
 		fallbackGatewayURL:   os.Getenv("TELEGRAM_GATEWAY_URL"),
 		fallbackGatewayToken: os.Getenv("TELEGRAM_GATEWAY_TOKEN"),
@@ -393,7 +378,7 @@ func (a *adapter) pollOnce(ctx context.Context) {
 	if err != nil {
 		if ctx.Err() == nil {
 			log.Printf("ops poll: %s", sanitizeLog(err))
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return
 	}
@@ -407,20 +392,20 @@ func (a *adapter) pollOnce(ctx context.Context) {
 // hands it over and starts its delivery TTL; deliver it to the surface, retrying
 // until that TTL; then report DONE or FAILED. The adapter reports; nothing about
 // the surface is ever inferred by the manager.
-func (a *adapter) deliver(ctx context.Context, op *Op) {
+func (a *adapter) deliver(ctx context.Context, op *channelclient.Op) {
 	ttl, err := a.mgr.AckOp(ctx, a.channelType, op.ID)
 	switch {
-	case errors.Is(err, errOpNotOffered):
+	case errors.Is(err, channelclient.ErrOpNotOffered):
 		return // another replica of this adapter, or an earlier pass, has it
 	case err != nil:
 		// Not handed over: the manager still holds it and offers it again.
 		if ctx.Err() == nil {
 			log.Printf("acknowledge op %s: %s", op.ID, sanitizeLog(err))
-			sleepCtx(ctx, 5*time.Second)
+			sleep.Ctx(ctx, 5*time.Second)
 		}
 		return
 	}
-	op.deliveryTTL = ttl
+	op.SetDeliveryTTL(ttl)
 	// An op already delivered by this process (its done report was lost) is not
 	// delivered again: the effect happened once.
 	if tid, done := a.completed.seen(op.ID); done {
@@ -447,7 +432,7 @@ func (a *adapter) report(ctx context.Context, opID, threadID, opErr string) {
 	var err error
 	for attempt := 0; attempt < reportAttempts && ctx.Err() == nil; attempt++ {
 		if attempt > 0 {
-			sleepCtx(ctx, reportPause)
+			sleep.Ctx(ctx, reportPause)
 		}
 		if err = a.mgr.CompleteOp(ctx, opID, threadID, opErr); err == nil {
 			return
@@ -469,14 +454,16 @@ func (a *adapter) report(ctx context.Context, opID, threadID, opErr string) {
 // nothing on a live surface.
 func (a *adapter) refreshLoop(ctx context.Context) {
 	for ctx.Err() == nil {
-		sleepCtx(ctx, 60*time.Second)
+		sleep.Ctx(ctx, 60*time.Second)
 		if ctx.Err() == nil {
 			a.refreshChannels(ctx)
 		}
 	}
 }
 
-func (a *adapter) execute(ctx context.Context, op *Op) (threadID, opErr string) {
+// execute performs one op against Telegram, returning the created thread id
+// (ensure-topic only) or a failure description.
+func (a *adapter) execute(ctx context.Context, op *channelclient.Op) (threadID, opErr string) {
 	sc, ok := a.channel(op.Channel)
 	if !ok {
 		a.refreshChannels(ctx)
@@ -487,187 +474,242 @@ func (a *adapter) execute(ctx context.Context, op *Op) (threadID, opErr string) 
 	tg := a.client(sc)
 	switch op.Kind {
 	case "ensure-topic":
-		if op.Topic == nil {
-			return "", "ensure-topic without a topic descriptor"
-		}
-		// A REOPEN carries the archived topic as a hint. Telegram can
-		// un-archive, so honour it: the conversation continues in the thread it
-		// already had, with its history above the new messages. Returning the
-		// SAME id is what makes that continuity visible to the manager.
-		//
-		// Falling through to a fresh topic when un-archiving fails is
-		// deliberate — the topic may have been deleted by hand, and a reopen
-		// that failed outright would strand a conversation the manager has
-		// already moved back to Idle.
-		if prev := op.Topic.PreviousThreadID; prev != "" {
-			if n, err := strconv.ParseInt(prev, 10, 64); err == nil {
-				if err := tg.ReopenTopic(ctx, sc.cfg.ChatID, n); err == nil {
-					return prev, ""
-				}
-			}
-		}
-		id, err := tg.CreateTopic(ctx, sc.cfg.ChatID, renderTopicName(*op.Topic))
-		if err != nil {
-			return "", err.Error()
-		}
-		// POINT AT THE NEW TOPIC, for a conversation a PERSON started.
-		//
-		// Telegram cannot move somebody's client, and the person who typed the
-		// command is standing in the general surface with no sign anything
-		// happened — the answer is in a topic they have to go and find. A link
-		// is the closest a transport gets to taking them there.
-		//
-		// Only for the lanes a person initiated. An alert or a cron tick opens
-		// a topic nobody is waiting in front of, and a pointer for each would
-		// turn the general surface into a log of links.
-		//
-		// Best-effort: the topic EXISTS, and failing the op over a signpost
-		// would make the manager create a second one.
-		if op.Topic.Kind == "chat" || op.Topic.Kind == "task" {
-			if link := topicLink(sc.cfg.ChatID, id); link != "" {
-				name := renderTopicName(*op.Topic)
-				if err := tg.Send(ctx, sc.cfg.ChatID, nil,
-					`💬 <a href="`+escape(link)+`">`+escape(name)+`</a>`); err != nil {
-					log.Printf("point at topic %d: %s", id, sanitizeLog(err))
-				}
-			}
-		}
-		return strconv.FormatInt(id, 10), ""
+		return a.executeEnsureTopic(ctx, op, sc, tg)
 	case "send":
-		if op.Message == nil {
-			return "", "send without a message"
-		}
-		var tid *int64
-		if op.ThreadID != nil {
-			if n, err := strconv.ParseInt(*op.ThreadID, 10, 64); err == nil {
-				tid = &n
-			}
-		}
-		// A very large EVENT payload becomes an attachment rather than a wall of
-		// consecutive messages: a 50k alert body would otherwise arrive as a
-		// dozen chunks and bury the thread it exists to inform. Only possible
-		// because the op carries the payload inline — the adapter has no
-		// Kubernetes access to fetch it with.
-		if caption, doc, ok := asDocument(*op.Message); ok {
-			if err := tg.SendDocument(ctx, sc.cfg.ChatID, tid,
-				documentName(*op.Message), caption, doc); err != nil {
-				return "", err.Error()
-			}
-			return "", ""
-		}
-		// Render here, split here: the Bot API caps a message at 4096 and used
-		// to FAIL the whole op past it, which lost exactly the long payloads
-		// worth reading. Every chunk must land for the op to succeed.
-		//
-		// The controls hang off the LAST chunk, where the reader ends up, and
-		// the reply linkage off the first, which is the one that answers.
-		//
-		// A choice whose callback_data cannot fit the keyboard is not simply
-		// left out of it — it is folded onto that same last chunk as text, so
-		// it is never silently dropped (A5, ADA-8).
-		chunks := appendChoiceFallback(renderChunks(a.menu, *op.Message), oversizedChoices(op.Message.Choices))
-		for i, chunk := range chunks {
-			extras := SendExtras{}
-			if i == 0 {
-				extras.ReplyTo = op.Message.InReplyTo
-			}
-			if i == len(chunks)-1 {
-				extras.Keyboard = inlineKeyboard(op.Message.Choices)
-				// The ASK goes on the last chunk too — that is where the reader
-				// ends up, and it is what they are answering.
-				extras.ForceReply = op.Message.ExpectsReply
-			}
-			if err := tg.SendWith(ctx, sc.cfg.ChatID, tid, chunk, extras); err != nil {
-				return "", err.Error()
-			}
-		}
-		return "", ""
+		return a.executeSend(ctx, op, sc, tg)
 	case "delete-conversation":
-		// Three calls where one would do, and each is required by the
-		// transport: a CLOSED forum topic refuses sendMessage, so the tombstone
-		// cannot be posted without un-archiving first — and leaving the topic
-		// open afterwards would invite replies into a conversation that no
-		// longer exists, which the manager drops because the thread maps to
-		// nothing.
-		//
-		// deleteForumTopic is deliberately NOT used: the transcript above the
-		// tombstone is what a person scrolls back to after an incident, and an
-		// archived topic already refuses replies without destroying it.
-		if op.ThreadID == nil {
-			return "", "delete-conversation without a thread id"
-		}
-		tid, err := strconv.ParseInt(*op.ThreadID, 10, 64)
-		if err != nil {
-			return "", "delete-conversation: thread id " + *op.ThreadID + " is not a topic id"
-		}
-		// This SURFACE may have opted out of keeping the thread. Deleting
-		// REPLACES the tombstone rather than following it: a topic about to
-		// disappear has nobody to tell, and posting first would write into a
-		// topic the next call removes.
-		//
-		// A failure here is REPORTED, never softened into mark-and-archive.
-		// deleteForumTopic needs can_delete_messages, and falling back would
-		// make the setting mean "delete the topic, or maybe not" — leaving an
-		// operator who enabled it for tidiness with archived topics piling up
-		// and no signal that anything was wrong.
-		if sc.cfg.DeleteTopicOnConversationDelete {
-			if err := tg.DeleteTopic(ctx, sc.cfg.ChatID, tid); err != nil {
-				return "", err.Error()
-			}
-			// Leave a trace on the GENERAL surface. Deleting the topic destroys
-			// the only place this conversation was visible, and its CR is gone
-			// too — so without this line a thread simply vanishes and nothing
-			// anywhere says agent-ops did it. A person would reasonably assume
-			// somebody deleted it by hand, or that Telegram lost it.
-			//
-			// Posted AFTER the delete, never before: announcing a removal that
-			// then failed would be worse than saying nothing. One line, naming
-			// the conversation, because the topic that carried the name is what
-			// just went away.
-			if err := tg.Send(ctx, sc.cfg.ChatID, nil,
-				"🗑 Conversation <code>"+escape(op.Conversation)+
-					"</code> was deleted, and its topic removed with it."); err != nil {
-				// The topic is already gone; failing the op would ask the
-				// manager to retry a deletion that succeeded.
-				log.Printf("delete-conversation %s: topic deleted but the general-surface note failed: %s",
-					op.Conversation, sanitizeLog(err))
-			}
-			return "", ""
-		}
-		if err := tg.ReopenTopic(ctx, sc.cfg.ChatID, tid); err != nil {
-			return "", err.Error()
-		}
-		if op.Message != nil {
-			for _, chunk := range renderChunks(a.menu, *op.Message) {
-				if err := tg.Send(ctx, sc.cfg.ChatID, &tid, chunk); err != nil {
-					// Close it again even so: a topic left open after a failed
-					// tombstone is worse than a missing tombstone.
-					_ = tg.CloseTopic(ctx, sc.cfg.ChatID, tid)
-					return "", err.Error()
-				}
-			}
-		}
-		if err := tg.CloseTopic(ctx, sc.cfg.ChatID, tid); err != nil {
-			return "", err.Error()
-		}
-		return "", ""
+		return a.executeDeleteConversation(ctx, op, sc, tg)
 	case "close-topic":
-		// The conversation is gone; archive its topic. A failure is REPORTED,
-		// never retried here — the manager treats a failed close-topic as
-		// terminal, so retrying would only delay a deletion that proceeds anyway.
-		if op.ThreadID == nil {
-			return "", "close-topic without a threadId"
+		return executeCloseTopic(ctx, op, sc, tg)
+	}
+	return "", "unknown op kind " + op.Kind
+}
+
+func (a *adapter) executeEnsureTopic(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram) (threadID, opErr string) {
+	if op.Topic == nil {
+		return "", "ensure-topic without a topic descriptor"
+	}
+	if prev, ok := reopenPreviousTopic(ctx, op, sc, tg); ok {
+		return prev, ""
+	}
+	id, err := tg.CreateTopic(ctx, sc.cfg.ChatID, renderTopicName(*op.Topic))
+	if err != nil {
+		return "", err.Error()
+	}
+	pointAtNewTopic(ctx, op, sc, tg, id)
+	return strconv.FormatInt(id, 10), ""
+}
+
+// reopenPreviousTopic un-archives the topic a REOPEN carries as a hint and
+// returns its id.
+//
+// Telegram can un-archive, so honour it: the conversation continues in the
+// thread it already had, with its history above the new messages. Returning the
+// SAME id is what makes that continuity visible to the manager.
+//
+// Falling through to a fresh topic when un-archiving fails is
+// deliberate — the topic may have been deleted by hand, and a reopen
+// that failed outright would strand a conversation the manager has
+// already moved back to Idle.
+func reopenPreviousTopic(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram) (string, bool) {
+	prev := op.Topic.PreviousThreadID
+	if prev == "" {
+		return "", false
+	}
+	n, err := strconv.ParseInt(prev, 10, 64)
+	if err != nil {
+		return "", false
+	}
+	if err := tg.ReopenTopic(ctx, sc.cfg.ChatID, n); err != nil {
+		return "", false
+	}
+	return prev, true
+}
+
+// pointAtNewTopic POINTS AT THE NEW TOPIC, for a conversation a PERSON started.
+//
+// Telegram cannot move somebody's client, and the person who typed the
+// command is standing in the general surface with no sign anything
+// happened — the answer is in a topic they have to go and find. A link
+// is the closest a transport gets to taking them there.
+//
+// Only for the lanes a person initiated. An alert or a cron tick opens
+// a topic nobody is waiting in front of, and a pointer for each would
+// turn the general surface into a log of links.
+//
+// Best-effort: the topic EXISTS, and failing the op over a signpost
+// would make the manager create a second one.
+func pointAtNewTopic(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram, id int64) {
+	if op.Topic.Kind != "chat" && op.Topic.Kind != "task" {
+		return
+	}
+	link := topicLink(sc.cfg.ChatID, id)
+	if link == "" {
+		return
+	}
+	name := renderTopicName(*op.Topic)
+	if err := tg.Send(ctx, sc.cfg.ChatID, nil,
+		`💬 <a href="`+escape(link)+`">`+escape(name)+`</a>`); err != nil {
+		log.Printf("point at topic %d: %s", id, sanitizeLog(err))
+	}
+}
+
+func (a *adapter) executeSend(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram) (threadID, opErr string) {
+	if op.Message == nil {
+		return "", "send without a message"
+	}
+	var tid *int64
+	if op.ThreadID != nil {
+		if n, err := strconv.ParseInt(*op.ThreadID, 10, 64); err == nil {
+			tid = &n
 		}
-		tid, err := strconv.ParseInt(*op.ThreadID, 10, 64)
-		if err != nil {
-			return "", "close-topic threadId is not a telegram topic id: " + *op.ThreadID
-		}
-		if err := tg.CloseTopic(ctx, sc.cfg.ChatID, tid); err != nil {
+	}
+	// A very large EVENT payload becomes an attachment rather than a wall of
+	// consecutive messages: a 50k alert body would otherwise arrive as a
+	// dozen chunks and bury the thread it exists to inform. Only possible
+	// because the op carries the payload inline — the adapter has no
+	// Kubernetes access to fetch it with.
+	if caption, doc, ok := asDocument(*op.Message); ok {
+		if err := tg.SendDocument(ctx, sc.cfg.ChatID, tid,
+			documentName(*op.Message), caption, doc); err != nil {
 			return "", err.Error()
 		}
 		return "", ""
 	}
-	return "", "unknown op kind " + op.Kind
+	if err := a.sendChunks(ctx, op, sc, tg, tid); err != nil {
+		return "", err.Error()
+	}
+	return "", ""
+}
+
+// sendChunks renders and splits the op's message, and posts every chunk.
+//
+// Render here, split here: the Bot API caps a message at 4096 and used
+// to FAIL the whole op past it, which lost exactly the long payloads
+// worth reading. Every chunk must land for the op to succeed.
+//
+// The controls hang off the LAST chunk, where the reader ends up, and
+// the reply linkage off the first, which is the one that answers.
+//
+// A choice whose callback_data cannot fit the keyboard is not simply
+// left out of it — it is folded onto that same last chunk as text, so
+// it is never silently dropped (A5, ADA-8).
+func (a *adapter) sendChunks(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram, tid *int64) error {
+	chunks := appendChoiceFallback(renderChunks(a.menu, *op.Message), oversizedChoices(op.Message.Choices))
+	for i, chunk := range chunks {
+		extras := SendExtras{}
+		if i == 0 {
+			extras.ReplyTo = op.Message.InReplyTo
+		}
+		if i == len(chunks)-1 {
+			extras.Keyboard = inlineKeyboard(op.Message.Choices)
+			// The ASK goes on the last chunk too — that is where the reader
+			// ends up, and it is what they are answering.
+			extras.ForceReply = op.Message.ExpectsReply
+		}
+		if err := tg.SendWith(ctx, sc.cfg.ChatID, tid, chunk, extras); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// executeDeleteConversation takes three calls where one would do, and each is
+// required by the transport: a CLOSED forum topic refuses sendMessage, so the
+// tombstone cannot be posted without un-archiving first — and leaving the topic
+// open afterwards would invite replies into a conversation that no longer
+// exists, which the manager drops because the thread maps to nothing.
+//
+// deleteForumTopic is deliberately NOT used by default: the transcript above
+// the tombstone is what a person scrolls back to after an incident, and an
+// archived topic already refuses replies without destroying it.
+func (a *adapter) executeDeleteConversation(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram) (threadID, opErr string) {
+	if op.ThreadID == nil {
+		return "", "delete-conversation without a thread id"
+	}
+	tid, err := strconv.ParseInt(*op.ThreadID, 10, 64)
+	if err != nil {
+		return "", "delete-conversation: thread id " + *op.ThreadID + " is not a topic id"
+	}
+	// This SURFACE may have opted out of keeping the thread. Deleting
+	// REPLACES the tombstone rather than following it: a topic about to
+	// disappear has nobody to tell, and posting first would write into a
+	// topic the next call removes.
+	//
+	// A failure here is REPORTED, never softened into mark-and-archive.
+	// deleteForumTopic needs can_delete_messages, and falling back would
+	// make the setting mean "delete the topic, or maybe not" — leaving an
+	// operator who enabled it for tidiness with archived topics piling up
+	// and no signal that anything was wrong.
+	if sc.cfg.DeleteTopicOnConversationDelete {
+		return deleteTopicAndAnnounce(ctx, op, sc, tg, tid)
+	}
+	if err := a.tombstoneAndArchive(ctx, op, sc, tg, tid); err != nil {
+		return "", err.Error()
+	}
+	return "", ""
+}
+
+func deleteTopicAndAnnounce(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram, tid int64) (threadID, opErr string) {
+	if err := tg.DeleteTopic(ctx, sc.cfg.ChatID, tid); err != nil {
+		return "", err.Error()
+	}
+	// Leave a trace on the GENERAL surface. Deleting the topic destroys
+	// the only place this conversation was visible, and its CR is gone
+	// too — so without this line a thread simply vanishes and nothing
+	// anywhere says agent-ops did it. A person would reasonably assume
+	// somebody deleted it by hand, or that Telegram lost it.
+	//
+	// Posted AFTER the delete, never before: announcing a removal that
+	// then failed would be worse than saying nothing. One line, naming
+	// the conversation, because the topic that carried the name is what
+	// just went away.
+	if err := tg.Send(ctx, sc.cfg.ChatID, nil,
+		"🗑 Conversation <code>"+escape(op.Conversation)+
+			"</code> was deleted, and its topic removed with it."); err != nil {
+		// The topic is already gone; failing the op would ask the
+		// manager to retry a deletion that succeeded.
+		log.Printf("delete-conversation %s: topic deleted but the general-surface note failed: %s",
+			op.Conversation, sanitizeLog(err))
+	}
+	return "", ""
+}
+
+// tombstoneAndArchive un-archives the topic, posts the op's message into it
+// and archives it again.
+func (a *adapter) tombstoneAndArchive(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram, tid int64) error {
+	if err := tg.ReopenTopic(ctx, sc.cfg.ChatID, tid); err != nil {
+		return err
+	}
+	if op.Message != nil {
+		for _, chunk := range renderChunks(a.menu, *op.Message) {
+			if err := tg.Send(ctx, sc.cfg.ChatID, &tid, chunk); err != nil {
+				// Close it again even so: a topic left open after a failed
+				// tombstone is worse than a missing tombstone.
+				_ = tg.CloseTopic(ctx, sc.cfg.ChatID, tid)
+				return err
+			}
+		}
+	}
+	return tg.CloseTopic(ctx, sc.cfg.ChatID, tid)
+}
+
+// executeCloseTopic archives the topic of a gone conversation. The conversation
+// is gone, and a failure is REPORTED, never retried here — the manager treats a
+// failed close-topic as terminal, so retrying would only delay a deletion that
+// proceeds anyway.
+func executeCloseTopic(ctx context.Context, op *channelclient.Op, sc servedChannel, tg *Telegram) (threadID, opErr string) {
+	if op.ThreadID == nil {
+		return "", "close-topic without a threadId"
+	}
+	tid, err := strconv.ParseInt(*op.ThreadID, 10, 64)
+	if err != nil {
+		return "", "close-topic threadId is not a telegram topic id: " + *op.ThreadID
+	}
+	if err := tg.CloseTopic(ctx, sc.cfg.ChatID, tid); err != nil {
+		return "", err.Error()
+	}
+	return "", ""
 }
 
 // channelNames lists served channels sorted by name, so the pick among
@@ -716,7 +758,7 @@ func (a *adapter) handleOffsetGet(w http.ResponseWriter, r *http.Request) {
 	}
 	value, err := a.mgr.GetState(r.Context(), name, "telegram-offset")
 	if err != nil {
-		log.Printf("offset read %s: %s", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("offset read %s: %s", logsan.SanitizeText(name), sanitizeLog(err))
 		http.Error(w, "offset read failed", http.StatusBadGateway)
 		return
 	}
@@ -737,7 +779,7 @@ func (a *adapter) handleOffsetPut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.mgr.PutState(r.Context(), name, "telegram-offset", in.Value); err != nil {
-		log.Printf("offset write %s: %s", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("offset write %s: %s", logsan.SanitizeText(name), sanitizeLog(err))
 		http.Error(w, "offset write failed", http.StatusBadGateway)
 		return
 	}
@@ -747,15 +789,4 @@ func (a *adapter) handleOffsetPut(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-// sleepCtx waits, reporting false when the context ended first — which is how
-// a retry loop tells "the interval elapsed" from "we are shutting down".
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	select {
-	case <-ctx.Done():
-		return false
-	case <-time.After(d):
-		return true
-	}
 }

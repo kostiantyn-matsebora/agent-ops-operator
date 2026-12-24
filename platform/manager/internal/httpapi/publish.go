@@ -7,34 +7,36 @@ import (
 	"io"
 	"net/http"
 
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
 )
 
 // handleSignalInbound is the ACCEPT step (async-signal-ingest design D-1/
 // D-3): validate the batch, look up the source, record the "signal
 // received" receipt and apply the source's attributeFilters, then enqueue
-// one ingest-signal task per ADMITTED signal on in.signal and reply. It
+// one ingest-signal command per ADMITTED signal on in.signal and reply. It
 // answers no chat command and stores no Signal itself — the in.signal
-// consumer (HandleIngestSignalTask, ingesttask.go) does both, later, with
+// consumer (the ingest processor's handler, ingesttask.go) does both, later, with
 // the bus's own bounded retry and dead-letter record standing in for what
 // used to be the adapter's at-least-once re-send on a lost 5xx.
 //
 // The response is `202 {"invocationId","taskIds"}` plus `queued` (=
 // len(taskIds) — ACCEPTED, not stored, design D-4) and `reason` whenever
 // any signal was filtered. A fully filtered batch still replies 202, with
-// empty taskIds and queued: 0 (design D-3/Open Question 2): acceptAndEnqueue
-// runs with zero requests rather than this handler special-casing it.
+// empty taskIds and queued: 0 (design D-3/Open Question 2): postIngest
+// runs with zero commands rather than this handler special-casing it.
 func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	var in signalInboundReq
 	if err := json.Unmarshal(body, &in); err != nil || in.Source == "" || len(in.Signals) == 0 {
-		writeJSON(w, 400, map[string]string{"error": `need {"source","signals":[...]}`})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: `need {"source","signals":[...]}`})
 		return
 	}
 	if msg := validateSignals(in.Signals); msg != "" {
-		writeJSON(w, 400, map[string]string{"error": msg})
+		httptransport.WriteJSON(w, 400, map[string]string{fieldError: msg})
 		return
 	}
 	source := s.signalSource(r, w, in.Source)
@@ -59,19 +61,16 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 		s.emitDropped(source, filteredOut, activity.CodeFiltered, ReasonFiltered)
 	}
 
-	reqs := make([]commandbus.SubmitRequest, 0, len(admitted))
+	cmds := make([]any, 0, len(admitted))
 	for i := range admitted {
 		sig := admitted[i]
-		reqs = append(reqs, commandbus.SubmitRequest{
-			Queue:     SignalIngestQueue,
-			CommandID: ingestSignalCommandID(source.Name, &sig),
-			Key:       ingestSignalKey(source.Name, sig.InitiationID),
-			Payload:   ingestSignalPayload{Source: source.Name, Signal: sig}.encode(),
+		cmds = append(cmds, ingestSignalCommand{
+			Source: source.Name, Signal: sig, CommandID: string(ingestSignalCommandID(source.Name, &sig)),
 		})
 	}
-	resp, err := s.acceptAndEnqueue(r.Context(), reqs...)
+	resp, err := s.postIngest(r.Context(), cmds...)
 	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 		return
 	}
 	out := map[string]any{
@@ -82,7 +81,10 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 	if len(filteredOut) > 0 {
 		out["reason"] = ReasonFiltered
 	}
-	writeJSON(w, 202, out)
+	if len(resp.TaskIDs) > 0 {
+		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
+	}
+	httptransport.WriteJSON(w, 202, out)
 }
 
 // ingestSignalCommandID is the Submit-level dedup key for one admitted
@@ -94,21 +96,21 @@ func (s *Server) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
 // all (today's publish never deduplicated one either), so it gets a fresh
 // commandID every accept: Submit-level dedup only ever suppresses a
 // signalId redelivery, never a signalId-less one.
-func ingestSignalCommandID(sourceName string, sig *NormalizedSignal) commandbus.CommandID {
+func ingestSignalCommandID(sourceName string, sig *NormalizedSignal) command.CommandID {
 	if sig.SignalID != "" {
-		return commandbus.CommandID("ingest-signal:" + sourceName + ":" + sig.SignalID)
+		return command.CommandID("ingest-signal:" + sourceName + ":" + sig.SignalID)
 	}
 	var buf [8]byte
 	_, _ = rand.Read(buf[:])
-	return commandbus.CommandID("ingest-signal:" + hex.EncodeToString(buf[:]))
+	return command.CommandID("ingest-signal:" + hex.EncodeToString(buf[:]))
 }
 
 // ingestSignalKey is the in.signal queue's ordering Key (design D-2):
 // source plus initiationId, NUL-separated so the two can never alias — the
 // same scoping v1alpha1.SignalNameFor's own scheme uses for (source,
 // signalId).
-func ingestSignalKey(sourceName, initiationID string) commandbus.Key {
-	return commandbus.Key(sourceName + "\x00" + initiationID)
+func ingestSignalKey(sourceName, initiationID string) command.Key {
+	return command.Key(sourceName + "\x00" + initiationID)
 }
 
 // emitDropped records one signal.dropped per signal a batch lost, carrying the

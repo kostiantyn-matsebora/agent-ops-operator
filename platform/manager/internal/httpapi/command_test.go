@@ -17,10 +17,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
 )
 
 const cmdTestToken = "command-master-key"
@@ -29,7 +28,7 @@ const cmdTestToken = "command-master-key"
 // credential a cross-surface test also sets — isolation tests need two
 // real, different values, never two empty strings happening to compare
 // equal.
-func cmdServer(t *testing.T, objs ...client.Object) (*Server, client.Client, commandbus.Bus) {
+func cmdServer(t *testing.T, objs ...client.Object) (*Server, client.Client, command.Transport) {
 	t.Helper()
 	s, c, bus := busServer(t, objs...)
 	s.CommandToken = cmdTestToken
@@ -62,7 +61,7 @@ func tokenReq(s *Server, method, path, token string, body any) *httptest.Respons
 
 func TestCommandSurfaceUnconfiguredRefusesWith503(t *testing.T) {
 	s, _, _ := busServer(t) // no CommandToken set
-	rec := tokenReq(s, "POST", "/command/conversations/x/close", "anything", map[string]any{"actor": "op-1"})
+	rec := tokenReq(s, "POST", "/command/conversations/x/close", "anything", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 503 {
 		t.Fatalf("status = %d, want 503: %s", rec.Code, rec.Body.String())
 	}
@@ -82,7 +81,7 @@ func TestCommandSurfaceRefusesEveryOtherCredential(t *testing.T) {
 	}
 	for name, token := range cases {
 		t.Run(name, func(t *testing.T) {
-			rec := tokenReq(s, "POST", "/command/conversations/conv-1/close", token, map[string]any{"actor": "op-1"})
+			rec := tokenReq(s, "POST", "/command/conversations/conv-1/close", token, map[string]any{fieldActor: "op-1"})
 			if rec.Code != 401 {
 				t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body.String())
 			}
@@ -115,7 +114,7 @@ func TestCommandCredentialReachesTheCommandSurface(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
 	}
@@ -123,7 +122,7 @@ func TestCommandCredentialReachesTheCommandSurface(t *testing.T) {
 
 func TestCommandUnknownRouteIs404(t *testing.T) {
 	s, _, _ := cmdServer(t)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/frobnicate", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/frobnicate", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 404 {
 		t.Fatalf("status = %d, want 404: %s", rec.Code, rec.Body.String())
 	}
@@ -152,7 +151,7 @@ func TestCommandMissingActorIsRefused400(t *testing.T) {
 func TestCommandOversizedActorIsRefused400(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close",
-		map[string]any{"actor": strings.Repeat("a", 257)})
+		map[string]any{fieldActor: strings.Repeat("a", 257)})
 	if rec.Code != 400 {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
@@ -161,7 +160,7 @@ func TestCommandOversizedActorIsRefused400(t *testing.T) {
 func TestCommandActorWithControlCharacterIsRefused400(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close",
-		map[string]any{"actor": "op\x00-1"})
+		map[string]any{fieldActor: "op\x00-1"})
 	if rec.Code != 400 {
 		t.Fatalf("status = %d, want 400: %s", rec.Code, rec.Body.String())
 	}
@@ -201,7 +200,7 @@ func testCommandActorRecording(t *testing.T, tc actorRecordingCase, actor string
 	tc.prep(conv)
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/"+tc.path, map[string]any{"actor": actor})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/"+tc.path, map[string]any{fieldActor: actor})
 	if rec.Code != 202 {
 		t.Fatalf("status = %d, want 202: %s", rec.Code, rec.Body.String())
 	}
@@ -213,9 +212,11 @@ func testCommandActorRecording(t *testing.T, tc actorRecordingCase, actor string
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := convtask.Decode(task.Payload)
-	if err != nil {
-		t.Fatal(err)
+	var p struct {
+		Actor string `json:"actor"`
+	}
+	if uerr := json.Unmarshal(task.Payload, &p); uerr != nil {
+		t.Fatal(uerr)
 	}
 	if p.Actor != actor {
 		t.Fatalf("task payload actor = %q, want %q", p.Actor, actor)
@@ -254,7 +255,7 @@ func TestCommandReopenAcceptsThenReopens(t *testing.T) {
 	profile.Name, profile.Namespace = "prof-1", "agent-ops"
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv, profile)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -289,7 +290,7 @@ func TestCommandReopenOnAClosedMatchResolvesRatherThanNotFound(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("a Closed match must resolve and accept, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -304,7 +305,7 @@ func TestCommandReopenOnADeletionMarkedConversationIsRefusedAsUnknown(t *testing
 	conv := markDeleting(convTestBoundConv("conv-1", "c1", "t1"))
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 404 {
 		t.Fatalf("a deletion-marked record must be treated as unknown, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -314,7 +315,7 @@ func TestCommandCloseAcceptsThenCloses(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -341,7 +342,7 @@ func TestCommandCloseOfAClosedConversationIsRefused409(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 409 {
 		t.Fatalf("want 409, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -365,7 +366,7 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 	ctx := context.Background()
 	key := types.NamespacedName{Namespace: "agent-ops", Name: "conv-1"}
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("first close: want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -378,7 +379,7 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 		t.Fatalf("first close: want Closed, got %s", got.Status.Phase)
 	}
 
-	rec = cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{"actor": "op-1"})
+	rec = cmdReq(s, "POST", "/command/conversations/conv-1/reopen", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("reopen: want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -393,7 +394,7 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 		t.Fatalf("reopen: want Reopens=1, got %d", got.Status.Reopens)
 	}
 
-	rec = cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	rec = cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("second close: want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -412,7 +413,7 @@ func TestCommandCloseAfterReopenRunsAgainRatherThanDeduping(t *testing.T) {
 
 func TestCommandDeleteRefusesANotYetClosedConversationImmediately(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 409 {
 		t.Fatalf("want 409 for a conversation that is not Closed, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -426,7 +427,7 @@ func TestCommandDeleteOfADeletionMarkedConversationSucceedsWithNoTask(t *testing
 	conv := markDeleting(convTestBoundConv("conv-1", "c1", "t1"))
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("a target already on its way out is the outcome delete wanted, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -438,7 +439,7 @@ func TestCommandDeleteOfADeletionMarkedConversationSucceedsWithNoTask(t *testing
 
 func TestCommandDeleteOfAnAbsentConversationSucceedsWithNoTask(t *testing.T) {
 	s, _, _ := cmdServer(t)
-	rec := cmdReq(s, "POST", "/command/conversations/never-existed/delete", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/never-existed/delete", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202 for an already-absent conversation, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -452,7 +453,7 @@ func TestCommandDeleteAcceptsThenRemoves(t *testing.T) {
 	conv.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/delete", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -470,7 +471,7 @@ func TestCommandResetContextAcceptsThenClearsAndAnnounces(t *testing.T) {
 	conv.Status.RuntimeContextID = "ctx-123"
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reset-context", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/reset-context", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -497,7 +498,7 @@ func TestCommandConversationIDStaleIsRefused409(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close",
-		map[string]any{"actor": "op-1", "conversationId": "not-the-current-id"})
+		map[string]any{fieldActor: "op-1", "conversationId": "not-the-current-id"})
 	if rec.Code != 409 {
 		t.Fatalf("want 409, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -514,7 +515,7 @@ func TestCommandConversationIDMatchingSucceeds(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), conv)
 	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close",
-		map[string]any{"actor": "op-1", "conversationId": "conv-1"})
+		map[string]any{fieldActor: "op-1", "conversationId": "conv-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -580,9 +581,9 @@ func TestCommandReadOversizedBatchIsRefused400(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
 	reads := make([]map[string]any, MaxReadBatch+1)
 	for i := range reads {
-		reads[i] = map[string]any{"conversation": "conv-1", "channel": "c1", "readAt": "2026-08-13T10:12:04Z"}
+		reads[i] = map[string]any{fieldConversation: "conv-1", "channel": "c1", "readAt": "2026-08-13T10:12:04Z"}
 	}
-	rec := cmdReq(s, "POST", "/command/conversations/read", map[string]any{"actor": "op-1", "reads": reads})
+	rec := cmdReq(s, "POST", "/command/conversations/read", map[string]any{fieldActor: "op-1", "reads": reads})
 	if rec.Code != 400 {
 		t.Fatalf("want 400, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -598,7 +599,7 @@ func TestCommandAcceptPrecedesWork(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	s, c, bus := cmdServer(t, convTestChannel("c1", "slack"), conv)
 
-	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{"actor": "op-1"})
+	rec := cmdReq(s, "POST", "/command/conversations/conv-1/close", map[string]any{fieldActor: "op-1"})
 	if rec.Code != 202 {
 		t.Fatalf("want 202, got %d: %s", rec.Code, rec.Body.String())
 	}
@@ -617,7 +618,7 @@ func TestCommandAcceptPrecedesWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.State != commandbus.StateQueued {
+	if task.State != command.StateQueued {
 		t.Fatalf("want the task still queued right after accept, got %s", task.State)
 	}
 

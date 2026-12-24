@@ -45,22 +45,15 @@ import (
 	"sync"
 	"syscall"
 	"time"
-)
 
-// sanitizeLogText strips CR/LF from a string before it reaches a log line --
-// gosecurity:S5145's ask, since a value logged here can carry Telegram-relayed
-// content (a message's text, ultimately, or a manager response derived from
-// it) that could otherwise forge a second log line. strings.ReplaceAll on
-// each of \n and \r, chained, is the rule's own documented compliant
-// pattern -- a strings.Map closure is not reliably recognized as breaking the
-// taint by the analyzer, even though it removes strictly more.
-func sanitizeLogText(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\n", "_"), "\r", "_")
-}
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	logsan "github.com/kostiantyn-matsebora/agent-ops-operator/lib/log"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
+)
 
 // sanitizeLog is sanitizeLogText for an error's own text.
 func sanitizeLog(err error) string {
-	return sanitizeLogText(err.Error())
+	return logsan.SanitizeText(err.Error())
 }
 
 // Reserved labels every chat adapter sets. agentops.dev/channel is what lets
@@ -163,21 +156,13 @@ type tgUpdate struct {
 const ChoicePrefix = "p:"
 
 type adapter struct {
-	mgr        *Manager
+	mgr        *managerclient.Manager
 	sourceType string
 	listen     string
 
 	mu       sync.Mutex
 	sources  map[string]servedSource
 	reported map[string]string
-}
-
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
 }
 
 func main() {
@@ -190,7 +175,7 @@ func main() {
 		listen = ":8080"
 	}
 	a := &adapter{
-		mgr:        NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		listen:     listen,
 		sources:    map[string]servedSource{},
@@ -276,7 +261,7 @@ func (a *adapter) refreshSources(ctx context.Context) {
 // Called only after a successful list. A failed list prunes nothing, as it
 // keeps `sources`: entries are written only for listed names, so the map
 // cannot grow during an outage, and the first successful list prunes it.
-func (a *adapter) pruneReported(infos []SourceInfo) {
+func (a *adapter) pruneReported(infos []managerclient.SourceInfo) {
 	served := make(map[string]struct{}, len(infos))
 	for _, info := range infos {
 		served[info.Name] = struct{}{}
@@ -311,7 +296,7 @@ func (a *adapter) reportOnce(ctx context.Context, name string, ready bool, reaso
 		return
 	}
 	if err := a.mgr.ReportStatus(ctx, name, ready, reason, message); err != nil {
-		log.Printf("report status %s: %s (retried next refresh)", sanitizeLogText(name), sanitizeLog(err))
+		log.Printf("report status %s: %s (retried next refresh)", logsan.SanitizeText(name), sanitizeLog(err))
 		return
 	}
 	a.mu.Lock()
@@ -340,14 +325,14 @@ func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	res, err := a.mgr.Inbound(r.Context(), source, []Signal{sig})
+	res, err := a.mgr.Inbound(r.Context(), source, []managerclient.Signal{sig})
 	if err != nil {
-		log.Printf("inbound %s: %s", sanitizeLogText(source), sanitizeLog(err))
+		log.Printf("inbound %s: %s", logsan.SanitizeText(source), sanitizeLog(err))
 		http.Error(w, "push failed", http.StatusBadGateway)
 		return
 	}
 	if res.Reason != "" {
-		log.Printf("source %s: %s", sanitizeLogText(source), sanitizeLogText(res.Reason))
+		log.Printf("source %s: %s", logsan.SanitizeText(source), logsan.SanitizeText(res.Reason))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -360,7 +345,7 @@ func (a *adapter) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // does not hold any mapping for — channel-telegram is a separate process —
 // so it is resolved through the thread lookup instead (normalizeReply /
 // normalizeReplySelection).
-func (a *adapter) handle(ctx context.Context, upd tgUpdate) (string, Signal, bool) {
+func (a *adapter) handle(ctx context.Context, upd tgUpdate) (string, managerclient.Signal, bool) {
 	if upd.CallbackQuery != nil {
 		cb := upd.CallbackQuery
 		if cb.Message != nil && cb.Message.IsTopicMessage {
@@ -370,7 +355,7 @@ func (a *adapter) handle(ctx context.Context, upd tgUpdate) (string, Signal, boo
 	}
 	m := upd.Message
 	if m == nil || m.Chat == nil || m.Text == "" {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	if m.IsTopicMessage {
 		return a.normalizeReply(ctx, upd, m)
@@ -381,13 +366,13 @@ func (a *adapter) handle(ctx context.Context, upd tgUpdate) (string, Signal, boo
 // normalizeNewRequest applies chat-id matching and approver filtering, then
 // renders the chat signal that originates a conversation. Returns ok=false
 // when the update is not ours to originate.
-func (a *adapter) normalizeNewRequest(upd tgUpdate, m *tgMessage) (string, Signal, bool) {
+func (a *adapter) normalizeNewRequest(upd tgUpdate, m *tgMessage) (string, managerclient.Signal, bool) {
 	match, cfg, ok := a.sourceFor(m.Chat.ID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	if !approved(cfg, m.From) {
-		return "", Signal{}, false // not an approved user — ignore silently
+		return "", managerclient.Signal{}, false // not an approved user — ignore silently
 	}
 
 	// The menu inserts the transport-local spelling; the manager only knows the
@@ -407,7 +392,7 @@ func (a *adapter) normalizeNewRequest(upd tgUpdate, m *tgMessage) (string, Signa
 		text = cmd + " " + text
 	}
 
-	return match, Signal{
+	return match, managerclient.Signal{
 		// A fresh mint from the update's own delivery identity, scoped to
 		// the matched SOURCE as well as the update id: update_id is a
 		// per-bot sequence, so two SignalSources (two bot tokens, or the
@@ -440,21 +425,21 @@ func (a *adapter) normalizeNewRequest(upd tgUpdate, m *tgMessage) (string, Signa
 // command goes out with no task, and the manager answers with its own usage
 // reply on the surface the person is looking at. This adapter holds no Telegram
 // credential and could not tell them itself.
-func (a *adapter) normalizeSelection(upd tgUpdate) (string, Signal, bool) {
+func (a *adapter) normalizeSelection(upd tgUpdate) (string, managerclient.Signal, bool) {
 	cb := upd.CallbackQuery
 	if cb.Message == nil || cb.Message.Chat == nil || cb.Message.IsTopicMessage {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	name, found := strings.CutPrefix(cb.Data, ChoicePrefix)
 	if !found || name == "" {
-		return "", Signal{}, false // not a control this adapter offered
+		return "", managerclient.Signal{}, false // not a control this adapter offered
 	}
 	match, cfg, ok := a.sourceFor(cb.Message.Chat.ID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	if !approved(cfg, cb.From) {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 
 	payload := "/" + name
@@ -465,7 +450,7 @@ func (a *adapter) normalizeSelection(upd tgUpdate) (string, Signal, bool) {
 			payload += " " + orig.Text
 		}
 	}
-	return match, Signal{
+	return match, managerclient.Signal{
 		// A fresh mint from the tap's own delivery identity, scoped to the
 		// matched source for the same reason the message path is: unique
 		// per tap, so tapping twice is two requests rather than one
@@ -491,25 +476,25 @@ func (a *adapter) normalizeSelection(upd tgUpdate) (string, Signal, bool) {
 // to, and it is skipped outright — along with any reply at all — while this
 // adapter has not yet seen a manager that understands the conversationId it
 // would carry.
-func (a *adapter) normalizeReply(ctx context.Context, upd tgUpdate, m *tgMessage) (string, Signal, bool) {
+func (a *adapter) normalizeReply(ctx context.Context, upd tgUpdate, m *tgMessage) (string, managerclient.Signal, bool) {
 	match, cfg, ok := a.sourceFor(m.Chat.ID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	if !approved(cfg, m.From) {
-		return "", Signal{}, false // not an approved user — dropped before any lookup
+		return "", managerclient.Signal{}, false // not an approved user — dropped before any lookup
 	}
 	thread, ok := a.resolveThread(ctx, match, cfg.Channel, m.MessageThreadID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
-	return match, Signal{
+	return match, managerclient.Signal{
 		InitiationID:   thread.CorrelationID,
 		ConversationID: thread.ConversationID,
 		// Scoped to the update id, same as a new request's: two replies in
 		// one topic are two update ids and so two signalIds, while the
 		// router's redelivery of one crashed update repeats the same id and
-		// collapses to the one Signal it already made.
+		// collapses to the one managerclient.Signal it already made.
 		SignalID: "tg-reply-" + match + "-" + strconv.FormatInt(upd.UpdateID, 10),
 		Labels:   a.chatLabels(cfg, m.From, m.MessageID),
 		Kind:     "chat",
@@ -524,27 +509,27 @@ func (a *adapter) normalizeReply(ctx context.Context, upd tgUpdate, m *tgMessage
 // unlike the general surface's bare-command prompt, an addressed reply names
 // its conversation by id, and the tapped command is already the complete
 // text the manager interprets (D-j).
-func (a *adapter) normalizeReplySelection(ctx context.Context, upd tgUpdate) (string, Signal, bool) {
+func (a *adapter) normalizeReplySelection(ctx context.Context, upd tgUpdate) (string, managerclient.Signal, bool) {
 	cb := upd.CallbackQuery
 	if cb.Message == nil || cb.Message.Chat == nil {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	name, found := strings.CutPrefix(cb.Data, ChoicePrefix)
 	if !found || name == "" {
-		return "", Signal{}, false // not a control this adapter offered
+		return "", managerclient.Signal{}, false // not a control this adapter offered
 	}
 	match, cfg, ok := a.sourceFor(cb.Message.Chat.ID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	if !approved(cfg, cb.From) {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
 	thread, ok := a.resolveThread(ctx, match, cfg.Channel, cb.Message.MessageThreadID)
 	if !ok {
-		return "", Signal{}, false
+		return "", managerclient.Signal{}, false
 	}
-	return match, Signal{
+	return match, managerclient.Signal{
 		InitiationID:   thread.CorrelationID,
 		ConversationID: thread.ConversationID,
 		SignalID:       "tg-reply-cb-" + match + "-" + cb.ID,
@@ -560,19 +545,19 @@ func (a *adapter) normalizeReplySelection(ctx context.Context, upd tgUpdate) (st
 // an unready manager and an unknown topic read identically to the person on
 // the other end, who is told nothing either way (telegram-ingest-router: "a
 // message in an unknown topic is dropped").
-func (a *adapter) resolveThread(ctx context.Context, source, channel string, topicID int64) (ThreadResult, bool) {
+func (a *adapter) resolveThread(ctx context.Context, source, channel string, topicID int64) (managerclient.ThreadResult, bool) {
 	if !a.mgr.ReadyForReplies() {
 		log.Printf("reply on source %s held back: manager has not reported signal contract %s or later",
-			sanitizeLogText(source), MinReplyContract)
-		return ThreadResult{}, false
+			logsan.SanitizeText(source), managerclient.MinReplyContract)
+		return managerclient.ThreadResult{}, false
 	}
 	threadID := strconv.FormatInt(topicID, 10)
 	thread, err := a.mgr.LookupThread(ctx, channel, threadID)
 	if err != nil {
-		if !errors.Is(err, errThreadUnknown) {
-			log.Printf("thread lookup %s/%s: %s", sanitizeLogText(channel), threadID, sanitizeLog(err))
+		if !errors.Is(err, managerclient.ErrThreadUnknown) {
+			log.Printf("thread lookup %s/%s: %s", logsan.SanitizeText(channel), threadID, sanitizeLog(err))
 		}
-		return ThreadResult{}, false
+		return managerclient.ThreadResult{}, false
 	}
 	return thread, true
 }

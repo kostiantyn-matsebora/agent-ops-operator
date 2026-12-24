@@ -51,33 +51,33 @@ func (a *API) findings() []Finding {
 	var out []Finding
 	exists := func(kind, name string) bool { return a.cache.Get(kind, name) != nil }
 
-	for _, p := range a.cache.List("pipelines") {
+	for _, p := range a.cache.List(kindPipelines) {
 		spec := decodeSpec[pipelineSpec](p.Spec)
 		check := func(kind, name string) {
 			if name == "" || exists(kind, name) {
 				return
 			}
 			out = append(out, Finding{
-				Kind: "pipelines", Name: p.Metadata.Name, Check: CheckDanglingRef,
+				Kind: kindPipelines, Name: p.Metadata.Name, Check: CheckDanglingRef,
 				Reason: "MissingReference", Ref: Singular[kind] + "/" + name,
 				Message: "references " + Singular[kind] + " " + name + ", which does not exist",
 			})
 		}
-		check("agentprofiles", spec.ProfileRef.Name)
+		check(kindAgentProfiles, spec.ProfileRef.Name)
 		for _, ref := range spec.SignalSourceRefs {
-			check("signalsources", ref.Name)
+			check(kindSignalSources, ref.Name)
 		}
 		for _, ref := range spec.ChannelRefs {
-			check("channels", ref.Name)
+			check(kindChannels, ref.Name)
 		}
 		if spec.Toolsets != nil {
 			for _, ref := range spec.Toolsets.Refs {
-				check("mcptoolsets", ref.Name)
+				check(kindMCPToolsets, ref.Name)
 			}
 		}
 		if spec.MCPConfigs != nil {
 			for _, ref := range spec.MCPConfigs.Refs {
-				check("mcpconfigs", ref.Name)
+				check(kindMCPConfigs, ref.Name)
 			}
 		}
 	}
@@ -86,35 +86,35 @@ func (a *API) findings() []Finding {
 	// the Wired condition, so this finding exists only when that condition has
 	// not been written yet — otherwise the same problem would be listed twice.
 	claimed := a.claimedSources()
-	for _, s := range a.cache.List("signalsources") {
+	for _, s := range a.cache.List(kindSignalSources) {
 		if claimed[s.Metadata.Name] || s.Condition("Wired") != nil {
 			continue
 		}
 		out = append(out, Finding{
-			Kind: "signalsources", Name: s.Metadata.Name, Check: CheckUnclaimedSource,
+			Kind: kindSignalSources, Name: s.Metadata.Name, Check: CheckUnclaimedSource,
 			Reason:  "NoPipelineClaim",
 			Message: "no Pipeline references this source — its signals are dropped until one does",
 		})
 	}
 
-	for _, ch := range a.cache.List("channels") {
+	for _, ch := range a.cache.List(kindChannels) {
 		adapter := decodeSpec[servedSpec](ch.Spec).Adapter
-		if adapter == "" || exists("channeladapters", adapter) {
+		if adapter == "" || exists(kindChannelAdapters, adapter) {
 			continue
 		}
 		out = append(out, Finding{
-			Kind: "channels", Name: ch.Metadata.Name, Check: CheckUnservedChannel,
+			Kind: kindChannels, Name: ch.Metadata.Name, Check: CheckUnservedChannel,
 			Reason: "NoServingAdapter", Ref: "ChannelAdapter/" + adapter,
 			Message: "names adapter " + adapter + ", for which no ChannelAdapter exists",
 		})
 	}
-	for _, src := range a.cache.List("signalsources") {
+	for _, src := range a.cache.List(kindSignalSources) {
 		adapter := decodeSpec[servedSpec](src.Spec).Adapter
-		if adapter == "" || exists("signaladapters", adapter) {
+		if adapter == "" || exists(kindSignalAdapters, adapter) {
 			continue
 		}
 		out = append(out, Finding{
-			Kind: "signalsources", Name: src.Metadata.Name, Check: CheckUnservedChannel,
+			Kind: kindSignalSources, Name: src.Metadata.Name, Check: CheckUnservedChannel,
 			Reason: "NoServingAdapter", Ref: "SignalAdapter/" + adapter,
 			Message: "names adapter " + adapter + ", for which no SignalAdapter exists",
 		})
@@ -122,12 +122,12 @@ func (a *API) findings() []Finding {
 
 	// A profile whose runtimeRef resolves to nothing falls back to "default",
 	// then to bootstrap config — so this is a warning, not a failure, and says so.
-	for _, prof := range a.cache.List("agentprofiles") {
+	for _, prof := range a.cache.List(kindAgentProfiles) {
 		ref := decodeSpec[profileSpec](prof.Spec).RuntimeRef.Name
 		if ref == "" {
-			if !exists("agentruntimes", "default") {
+			if !exists(kindAgentRuntimes, "default") {
 				out = append(out, Finding{
-					Kind: "agentprofiles", Name: prof.Metadata.Name, Check: CheckProfileRuntime,
+					Kind: kindAgentProfiles, Name: prof.Metadata.Name, Check: CheckProfileRuntime,
 					Reason: "NoDefaultRuntime",
 					Message: "declares no runtimeRef and no AgentRuntime named \"default\" exists — " +
 						"runs fall back to the manager's bootstrap configuration",
@@ -135,9 +135,9 @@ func (a *API) findings() []Finding {
 			}
 			continue
 		}
-		if !exists("agentruntimes", ref) {
+		if !exists(kindAgentRuntimes, ref) {
 			out = append(out, Finding{
-				Kind: "agentprofiles", Name: prof.Metadata.Name, Check: CheckProfileRuntime,
+				Kind: kindAgentProfiles, Name: prof.Metadata.Name, Check: CheckProfileRuntime,
 				Reason: "MissingRuntime", Ref: "AgentRuntime/" + ref,
 				Message: "runtimeRef names AgentRuntime " + ref + ", which does not exist",
 			})
@@ -148,7 +148,7 @@ func (a *API) findings() []Finding {
 	// ConfigValid condition (advisory there too). Surfacing them here as a
 	// derived finding would duplicate a reported one, so they are collected from
 	// the condition instead — this is the one check the console does NOT redo.
-	for _, kind := range []string{"channels", "signalsources"} {
+	for _, kind := range []string{kindChannels, kindSignalSources} {
 		for _, obj := range a.cache.List(kind) {
 			if c := obj.Condition("ConfigValid"); c != nil && c.Status == "False" {
 				out = append(out, Finding{
@@ -173,12 +173,12 @@ func (a *API) findings() []Finding {
 // Coordinator claims must not read as unclaimed here.
 func (a *API) claimedSources() map[string]bool {
 	claimed := map[string]bool{}
-	for _, p := range a.cache.List("pipelines") {
+	for _, p := range a.cache.List(kindPipelines) {
 		for _, ref := range decodeSpec[pipelineSpec](p.Spec).SignalSourceRefs {
 			claimed[ref.Name] = true
 		}
 	}
-	for _, co := range a.cache.List("coordinators") {
+	for _, co := range a.cache.List(kindCoordinators) {
 		for _, ref := range decodeSpec[coordinatorSpec](co.Spec).SignalSourceRefs {
 			claimed[ref.Name] = true
 		}
@@ -206,133 +206,133 @@ func (a *API) inboundRefs(kind, name string) []InboundRef {
 		out = append(out, InboundRef{Kind: k, Name: n, Field: field, Icon: icon})
 	}
 
-	for _, p := range a.cache.List("pipelines") {
+	for _, p := range a.cache.List(kindPipelines) {
 		spec := decodeSpec[pipelineSpec](p.Spec)
 		icon := iconOf(p)
 		switch kind {
-		case "agentprofiles":
+		case kindAgentProfiles:
 			if spec.ProfileRef.Name == name {
-				add("pipelines", p.Metadata.Name, "profileRef", icon)
+				add(kindPipelines, p.Metadata.Name, "profileRef", icon)
 			}
-		case "signalsources":
+		case kindSignalSources:
 			for _, ref := range spec.SignalSourceRefs {
 				if ref.Name == name {
-					add("pipelines", p.Metadata.Name, "signalSourceRefs", icon)
+					add(kindPipelines, p.Metadata.Name, "signalSourceRefs", icon)
 				}
 			}
-		case "channels":
+		case kindChannels:
 			for _, ref := range spec.ChannelRefs {
 				if ref.Name == name {
-					add("pipelines", p.Metadata.Name, "channelRefs", icon)
+					add(kindPipelines, p.Metadata.Name, "channelRefs", icon)
 				}
 			}
-		case "mcptoolsets":
+		case kindMCPToolsets:
 			if spec.Toolsets != nil {
 				for _, ref := range spec.Toolsets.Refs {
 					if ref.Name == name {
-						add("pipelines", p.Metadata.Name, "toolsets.refs", icon)
+						add(kindPipelines, p.Metadata.Name, "toolsets.refs", icon)
 					}
 				}
 			}
-		case "mcpconfigs":
+		case kindMCPConfigs:
 			if spec.MCPConfigs != nil {
 				for _, ref := range spec.MCPConfigs.Refs {
 					if ref.Name == name {
-						add("pipelines", p.Metadata.Name, "mcpConfigs.refs", icon)
+						add(kindPipelines, p.Metadata.Name, "mcpConfigs.refs", icon)
 					}
 				}
 			}
-		case "agentcapabilities":
+		case kindAgentCapabilities:
 			if spec.CapabilityRef != nil && spec.CapabilityRef.Name == name {
-				add("pipelines", p.Metadata.Name, "capabilityRef", icon)
+				add(kindPipelines, p.Metadata.Name, "capabilityRef", icon)
 			}
 		}
 	}
-	for _, co := range a.cache.List("coordinators") {
+	for _, co := range a.cache.List(kindCoordinators) {
 		spec := decodeSpec[coordinatorSpec](co.Spec)
 		icon := iconOf(co)
 		switch kind {
-		case "agentprofiles":
+		case kindAgentProfiles:
 			if spec.AgentRef == nil && spec.ProfileRef.Name == name {
-				add("coordinators", co.Metadata.Name, "profileRef", icon)
+				add(kindCoordinators, co.Metadata.Name, "profileRef", icon)
 			}
-		case "signalsources":
+		case kindSignalSources:
 			for _, ref := range spec.SignalSourceRefs {
 				if ref.Name == name {
-					add("coordinators", co.Metadata.Name, "signalSourceRefs", icon)
+					add(kindCoordinators, co.Metadata.Name, "signalSourceRefs", icon)
 				}
 			}
-		case "channels":
+		case kindChannels:
 			for _, ref := range spec.ChannelRefs {
 				if ref.Name == name {
-					add("coordinators", co.Metadata.Name, "channelRefs", icon)
+					add(kindCoordinators, co.Metadata.Name, "channelRefs", icon)
 				}
 			}
-		case "mcptoolsets":
+		case kindMCPToolsets:
 			if spec.AgentRef == nil && spec.Toolsets != nil {
 				for _, ref := range spec.Toolsets.Refs {
 					if ref.Name == name {
-						add("coordinators", co.Metadata.Name, "toolsets.refs", icon)
+						add(kindCoordinators, co.Metadata.Name, "toolsets.refs", icon)
 					}
 				}
 			}
-		case "mcpconfigs":
+		case kindMCPConfigs:
 			if spec.AgentRef == nil && spec.MCPConfigs != nil {
 				for _, ref := range spec.MCPConfigs.Refs {
 					if ref.Name == name {
-						add("coordinators", co.Metadata.Name, "mcpConfigs.refs", icon)
+						add(kindCoordinators, co.Metadata.Name, "mcpConfigs.refs", icon)
 					}
 				}
 			}
-		case "agentcapabilities":
+		case kindAgentCapabilities:
 			if spec.AgentRef != nil && spec.AgentRef.Name == name {
-				add("coordinators", co.Metadata.Name, "capabilityRef", icon)
+				add(kindCoordinators, co.Metadata.Name, "capabilityRef", icon)
 			}
 			for _, entry := range spec.Agents {
 				if entry.CapabilityRef != nil && entry.CapabilityRef.Name == name {
-					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].capabilityRef", icon)
+					add(kindCoordinators, co.Metadata.Name, "agents["+entry.Name+"].capabilityRef", icon)
 				}
 			}
-		case "coordinators":
+		case kindCoordinators:
 			for _, entry := range spec.Agents {
 				if entry.CoordinatorRef != nil && entry.CoordinatorRef.Name == name {
-					add("coordinators", co.Metadata.Name, "agents["+entry.Name+"].coordinatorRef", icon)
+					add(kindCoordinators, co.Metadata.Name, "agents["+entry.Name+"].coordinatorRef", icon)
 				}
 			}
 		}
 	}
 	switch kind {
-	case "channeladapters", "signaladapters":
-		served := "channels"
-		if kind == "signaladapters" {
-			served = "signalsources"
+	case kindChannelAdapters, kindSignalAdapters:
+		served := kindChannels
+		if kind == kindSignalAdapters {
+			served = kindSignalSources
 		}
 		for _, obj := range a.cache.List(served) {
 			if decodeSpec[servedSpec](obj.Spec).Adapter == name {
 				add(served, obj.Metadata.Name, "adapter", iconOf(obj))
 			}
 		}
-		if kind == "channeladapters" {
+		if kind == kindChannelAdapters {
 			// an externally-served SignalAdapter points AT a ChannelAdapter
-			for _, sa := range a.cache.List("signaladapters") {
+			for _, sa := range a.cache.List(kindSignalAdapters) {
 				var spec struct {
 					ServedBy *struct{ Name string } `json:"servedBy,omitempty"`
 				}
 				_ = json.Unmarshal(sa.Spec, &spec)
 				if spec.ServedBy != nil && spec.ServedBy.Name == name {
-					add("signaladapters", sa.Metadata.Name, "servedBy", iconOf(sa))
+					add(kindSignalAdapters, sa.Metadata.Name, "servedBy", iconOf(sa))
 				}
 			}
 		}
-	case "agentruntimes":
-		for _, prof := range a.cache.List("agentprofiles") {
+	case kindAgentRuntimes:
+		for _, prof := range a.cache.List(kindAgentProfiles) {
 			if decodeSpec[profileSpec](prof.Spec).RuntimeRef.Name == name {
-				add("agentprofiles", prof.Metadata.Name, "runtimeRef", iconOf(prof))
+				add(kindAgentProfiles, prof.Metadata.Name, "runtimeRef", iconOf(prof))
 			}
 		}
-		for _, capObj := range a.cache.List("agentcapabilities") {
+		for _, capObj := range a.cache.List(kindAgentCapabilities) {
 			if ref := decodeSpec[agentCapabilitySpec](capObj.Spec).RuntimeRef; ref != nil && ref.Name == name {
-				add("agentcapabilities", capObj.Metadata.Name, "runtimeRef", iconOf(capObj))
+				add(kindAgentCapabilities, capObj.Metadata.Name, "runtimeRef", iconOf(capObj))
 			}
 		}
 	}
@@ -388,9 +388,9 @@ type InventoryRow struct {
 }
 
 func (a *API) handleInventory(w http.ResponseWriter, r *http.Request) {
-	kind := r.PathValue("kind")
+	kind := r.PathValue(pathKind)
 	if !knownKind(kind) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown kind " + kind})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: "unknown kind " + kind})
 		return
 	}
 	byObject := map[string]int{}
@@ -474,10 +474,10 @@ func (a *API) entityIcons() map[string]string {
 func kindColumns(o *Object) map[string]string {
 	cols := map[string]string{}
 	switch o.Kind {
-	case "pipelines":
+	case kindPipelines:
 		spec := decodeSpec[pipelineSpec](o.Spec)
 		cols["sources"] = joinRefs(spec.SignalSourceRefs)
-		cols["channels"] = joinRefs(spec.ChannelRefs)
+		cols[kindChannels] = joinRefs(spec.ChannelRefs)
 		if spec.CapabilityRef != nil {
 			cols["capability"] = spec.CapabilityRef.Name
 			break
@@ -490,7 +490,7 @@ func kindColumns(o *Object) map[string]string {
 		if spec.MCPConfigs != nil {
 			cols["mcpConfigs"] = joinRefs(spec.MCPConfigs.Refs)
 		}
-	case "channels", "signalsources":
+	case kindChannels, kindSignalSources:
 		cols["adapter"] = decodeSpec[servedSpec](o.Spec).Adapter
 		if c := o.Condition("Served"); c != nil {
 			cols["served"] = c.Status
@@ -498,13 +498,13 @@ func kindColumns(o *Object) map[string]string {
 		if c := o.Condition("Wired"); c != nil {
 			cols["wired"] = c.Status
 		}
-	case "agentprofiles":
+	case kindAgentProfiles:
 		spec := decodeSpec[profileSpec](o.Spec)
 		cols["runtime"] = spec.RuntimeRef.Name
 		if spec.Repository != nil {
 			cols["repository"] = spec.Repository.URL
 		}
-	case "channeladapters", "signaladapters":
+	case kindChannelAdapters, kindSignalAdapters:
 		var spec struct {
 			Image    string `json:"image,omitempty"`
 			ServedBy *struct {
@@ -517,19 +517,19 @@ func kindColumns(o *Object) map[string]string {
 		if spec.ServedBy != nil {
 			cols["servedBy"] = spec.ServedBy.Kind + "/" + spec.ServedBy.Name
 		}
-	case "agentruntimes":
+	case kindAgentRuntimes:
 		var spec struct {
 			Image string `json:"image,omitempty"`
 		}
 		_ = json.Unmarshal(o.Spec, &spec)
 		cols["image"] = spec.Image
-	case "mcptoolsets":
+	case kindMCPToolsets:
 		var spec struct {
 			Tools []string `json:"tools,omitempty"`
 		}
 		_ = json.Unmarshal(o.Spec, &spec)
 		cols["tools"] = strings.Join(spec.Tools, ", ")
-	case "mcpconfigs":
+	case kindMCPConfigs:
 		var spec struct {
 			Servers map[string]json.RawMessage `json:"servers,omitempty"`
 		}
@@ -540,7 +540,7 @@ func kindColumns(o *Object) map[string]string {
 		}
 		sort.Strings(keys)
 		cols["servers"] = strings.Join(keys, ", ")
-	case "signals":
+	case kindSignals:
 		spec := decodeSpec[signalSpec](o.Spec)
 		status := decodeSpec[signalStatus](o.Status)
 		cols["source"] = spec.SourceRef.Name
@@ -549,7 +549,7 @@ func kindColumns(o *Object) map[string]string {
 		if status.Reason != "" {
 			cols["reason"] = status.Reason
 		}
-	case "conversations":
+	case kindConversations:
 		v := conversationView(o)
 		cols["phase"] = v.Status.Phase
 		cols["profile"] = v.Spec.ProfileRef.Name
@@ -559,7 +559,7 @@ func kindColumns(o *Object) map[string]string {
 		if v.Spec.CausedBy != nil {
 			cols["causedBy"] = v.Spec.CausedBy.Parent
 		}
-	case "agentcapabilities":
+	case kindAgentCapabilities:
 		spec := decodeSpec[agentCapabilitySpec](o.Spec)
 		cols["profile"] = spec.ProfileRef.Name
 		if spec.RuntimeRef != nil {
@@ -571,7 +571,7 @@ func kindColumns(o *Object) map[string]string {
 		if spec.MCPConfigs != nil {
 			cols["mcpConfigs"] = joinRefs(spec.MCPConfigs.Refs)
 		}
-	case "coordinators":
+	case kindCoordinators:
 		spec := decodeSpec[coordinatorSpec](o.Spec)
 		cols["sources"] = joinRefs(spec.SignalSourceRefs)
 		cols["escalatesTo"] = joinRefs(spec.ChannelRefs)
@@ -639,18 +639,18 @@ func (a *API) DetailFor(kind string, obj *Object) Detail {
 }
 
 func (a *API) handleDetail(w http.ResponseWriter, r *http.Request) {
-	kind, name := r.PathValue("kind"), r.PathValue("name")
+	kind, name := r.PathValue(pathKind), r.PathValue(pathName)
 	if !knownKind(kind) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown kind " + kind})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: "unknown kind " + kind})
 		return
 	}
 	obj := a.cache.Get(kind, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": Singular[kind] + " " + name + " not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: Singular[kind] + " " + name + " not found"})
 		return
 	}
 	out := a.DetailFor(kind, obj)
-	if kind == "pipelines" {
+	if kind == kindPipelines {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
 		if res, err := a.mgr.Resolved(ctx, name); err == nil {
@@ -697,13 +697,13 @@ func objectYAML(o *Object) string {
 // summaryLine is the one key fact per kind worth showing in a list.
 func summaryLine(o *Object) string {
 	switch o.Kind {
-	case "pipelines":
+	case kindPipelines:
 		return pipelineSummary(decodeSpec[pipelineSpec](o.Spec))
-	case "channels", "signalsources":
+	case kindChannels, kindSignalSources:
 		if adapter := decodeSpec[servedSpec](o.Spec).Adapter; adapter != "" {
 			return "adapter " + adapter
 		}
-	case "signals":
+	case kindSignals:
 		status := decodeSpec[signalStatus](o.Status)
 		if status.Reason != "" {
 			return strings.ToLower(status.Phase) + " (" + status.Reason + ")"
@@ -711,12 +711,12 @@ func summaryLine(o *Object) string {
 		if status.Phase != "" {
 			return strings.ToLower(status.Phase)
 		}
-	case "agentprofiles":
+	case kindAgentProfiles:
 		spec := decodeSpec[profileSpec](o.Spec)
 		if spec.RuntimeRef.Name != "" {
 			return "runtime " + spec.RuntimeRef.Name
 		}
-	case "conversations":
+	case kindConversations:
 		v := conversationView(o)
 		if v.Spec.CausedBy != nil {
 			return "member of " + v.Spec.CausedBy.Parent
@@ -724,12 +724,12 @@ func summaryLine(o *Object) string {
 		if v.Status.Phase != "" {
 			return strings.ToLower(v.Status.Phase)
 		}
-	case "agentcapabilities":
+	case kindAgentCapabilities:
 		spec := decodeSpec[agentCapabilitySpec](o.Spec)
 		if spec.ProfileRef.Name != "" {
 			return "profile " + spec.ProfileRef.Name
 		}
-	case "coordinators":
+	case kindCoordinators:
 		spec := decodeSpec[coordinatorSpec](o.Spec)
 		return plural(len(spec.Agents), "agent")
 	}
@@ -765,7 +765,7 @@ func knownKind(kind string) bool {
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(headerContentType, mimeJSON)
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
 }

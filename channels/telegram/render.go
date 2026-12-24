@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"sync/atomic"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // Rendering is the ADAPTER'S job, and this file is all of it for Telegram.
@@ -316,9 +318,9 @@ func quote(inner string) string {
 //     render in their docs must see their own text arrive.
 //   - a SIGNAL is not prose at all. Its structured fields are the message and
 //     renderSignal builds a card from them.
-func agentBlocks(m Message) []Block {
+func agentBlocks(m channelclient.Message) []Block {
 	switch m.Kind {
-	case MsgAnswer, MsgNotice:
+	case channelclient.MsgAnswer, channelclient.MsgNotice:
 		return Parse(m.Body)
 	}
 	return nil
@@ -408,18 +410,18 @@ func splitOversizeBlock(b string) []string {
 // An unknown kind renders its body rather than nothing: a manager that adds a
 // fifth kind should degrade to plain prose here, not silently post an empty
 // message.
-func renderMessage(mn *menu, m Message) string {
+func renderMessage(mn *menu, m channelclient.Message) string {
 	switch m.Kind {
-	case MsgSignal:
+	case channelclient.MsgSignal:
 		return renderSignal(m)
-	case MsgRelay:
+	case channelclient.MsgRelay:
 		who := m.Origin
 		if m.Sender != "" {
 			who = m.Origin + "/" + m.Sender
 		}
 		// A relayed message is somebody's OWN words. Never rewritten.
 		return "💬 <b>" + escape(who) + "</b>: " + markdownToHTML(m.Body)
-	case MsgAnswer:
+	case channelclient.MsgAnswer:
 		if r := renderBlocks(agentBlocks(m)); len(r) > 0 {
 			return strings.Join(r, "\n\n")
 		}
@@ -429,7 +431,7 @@ func renderMessage(mn *menu, m Message) string {
 	default:
 		// A NOTICE MAY CARRY THE GRAMMAR — a failed run that explained itself
 		// leaves as one, and that explanation is the longest thing an agent
-		// produces. Manager-composed prose parses to one block, same result.
+		// produces. channelclient.Manager-composed prose parses to one block, same result.
 		if r := renderBlocks(agentBlocks(m)); len(r) > 0 {
 			return mn.rewriteCommands(strings.Join(r, "\n\n"))
 		}
@@ -444,7 +446,7 @@ func renderMessage(mn *menu, m Message) string {
 // renderSignal composes the event card: a heading naming the route, the labels
 // as a compact block, then the payload in a code block because it is a machine
 // document and proportional text mangles it.
-func renderSignal(m Message) string {
+func renderSignal(m channelclient.Message) string {
 	var b strings.Builder
 	head := m.Title
 	if head == "" {
@@ -492,7 +494,7 @@ func renderSignal(m Message) string {
 // The lane prefix and the source come first because they are what makes a list
 // of topics scannable; the title is what gets cut when something must be. Plain
 // text, never HTML — Telegram takes no markup in a topic name.
-func renderTopicName(t TopicDescriptor) string {
+func renderTopicName(t channelclient.TopicDescriptor) string {
 	name := strings.TrimSpace(t.Title)
 	if t.Source != "" {
 		name = "[" + t.Source + "] " + name
@@ -640,8 +642,8 @@ const signalCaptionTitleLimit = 200
 // Only `signal` qualifies. An agent's answer is prose written to be read in the
 // thread — attaching it would hide the deliverable behind a download — while a
 // signal payload is a machine document that is already being quoted verbatim.
-func asDocument(m Message) (caption, content string, ok bool) {
-	if m.Kind != MsgSignal || len(m.Body) <= documentThreshold {
+func asDocument(m channelclient.Message) (caption, content string, ok bool) {
+	if m.Kind != channelclient.MsgSignal || len(m.Body) <= documentThreshold {
 		return "", "", false
 	}
 	head := m
@@ -669,7 +671,7 @@ func asDocument(m Message) (caption, content string, ok bool) {
 
 // documentName names the attachment after what it is about, so a thread full of
 // them stays navigable.
-func documentName(m Message) string {
+func documentName(m channelclient.Message) string {
 	base := m.Source
 	if base == "" {
 		base = "signal"
@@ -682,9 +684,9 @@ func documentName(m Message) string {
 //
 // One function because the two used to be one call to splitHTML, and a second
 // call site that forgot the block path would post an answer as a wall again.
-func renderChunks(mn *menu, m Message) []string {
+func renderChunks(mn *menu, m channelclient.Message) []string {
 	if r := renderBlocks(agentBlocks(m)); len(r) > 0 {
-		if m.Kind == MsgNotice {
+		if m.Kind == channelclient.MsgNotice {
 			for i := range r {
 				r[i] = mn.rewriteCommands(r[i])
 			}
@@ -699,7 +701,7 @@ func renderChunks(mn *menu, m Message) []string {
 // choiceFallbackLine renders one offered choice as text — for a choice whose
 // callback_data cannot fit Telegram's keyboard, so it is never silently
 // dropped (ADA-8, A5).
-func choiceFallbackLine(c Choice) string {
+func choiceFallbackLine(c channelclient.Choice) string {
 	label := c.Label
 	if label == "" {
 		label = c.Command
@@ -712,7 +714,7 @@ func choiceFallbackLine(c Choice) string {
 // that could not become a button, which must survive even when the control
 // cannot (A5). Appended to that chunk when it still fits the message limit,
 // sent as its own chunk when it does not.
-func appendChoiceFallback(chunks []string, overflow []Choice) []string {
+func appendChoiceFallback(chunks []string, overflow []channelclient.Choice) []string {
 	if len(overflow) == 0 || len(chunks) == 0 {
 		return chunks
 	}

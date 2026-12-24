@@ -21,6 +21,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 // repoContextFixture lays out every file kind RT-5's "repository context"
@@ -83,7 +85,7 @@ func TestRepoContextOmitLoadsNoRepositoryContext(t *testing.T) {
 	s := &scripted{replies: []Message{text("ok")}}
 	a := agentOver(t, ws, s)
 
-	res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", RepoContext: "omit"})
+	res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", RepoContext: "omit"})
 	if res.Status != "succeeded" {
 		t.Fatalf("%+v", res)
 	}
@@ -106,7 +108,7 @@ func TestRepoContextAbsentBehavesIdenticallyToOmit(t *testing.T) {
 	run := func(repoContext string) [][]Message {
 		s := &scripted{replies: []Message{text("ok")}}
 		a := agentOver(t, ws, s)
-		res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", RepoContext: repoContext})
+		res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", RepoContext: repoContext})
 		if res.Status != "succeeded" {
 			t.Fatalf("repoContext=%q: %+v", repoContext, res)
 		}
@@ -147,7 +149,7 @@ func TestRepoContextNeverSuppressesTheNamedAgentDefinition(t *testing.T) {
 	for _, repoContext := range []string{"omit", "", "load"} {
 		s := &scripted{replies: []Message{text("ok")}}
 		a := agentOver(t, ws, s)
-		res := a.Run(context.Background(), WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", Agent: "ops", RepoContext: repoContext})
+		res := a.Run(context.Background(), workclient.WorkUnit{RunID: "r1", Convo: "c", PromptText: "q", Agent: "ops", RepoContext: repoContext})
 		if res.Status != "succeeded" {
 			t.Fatalf("repoContext=%q: %+v", repoContext, res)
 		}
@@ -158,7 +160,7 @@ func TestRepoContextNeverSuppressesTheNamedAgentDefinition(t *testing.T) {
 }
 
 // TestRepoContextFieldOmitemptyMirrorsDispatch pins the wire shape this
-// runtime's local mirror of WorkUnit must keep in step with
+// runtime's local mirror of workclient.WorkUnit must keep in step with
 // internal/dispatch.WorkUnit: sent only for "omit", absent entirely for
 // "load" or unset (the same convention toolsMode's own absent-means-merge
 // uses), so an old manager/runtime pair and a new one agree on what silence
@@ -171,7 +173,7 @@ func TestRepoContextFieldOmitemptyMirrorsDispatch(t *testing.T) {
 		{"omit", true},
 		{"", false},
 	} {
-		raw, err := json.Marshal(WorkUnit{RunID: "r1", RepoContext: tc.repoContext})
+		raw, err := json.Marshal(workclient.WorkUnit{RunID: "r1", RepoContext: tc.repoContext})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1710,6 +1710,22 @@
         "replacement",
         "gone"
       ]
+    },
+    {
+      "id": "accept-and-enqueue-helper",
+      "pattern": "\\bacceptAndEnqueue\\b",
+      "says": "the accept is the command processor's accept behind Post, bound over HTTP by the transport's async binding. An endpoint carries no accept code of its own (command-query-processor-library)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "replaced",
+        "replacement",
+        "used to",
+        "gone"
+      ]
     }
   ]
 }

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -28,12 +29,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
@@ -137,7 +138,7 @@ func TestMain(m *testing.M) {
 // testOps builds the channel plumbing against the envtest client; the queue's
 // registry is empty, so every channel type behaves as adapter-served.
 func testOps() *chat.OpQueue {
-	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
 }
 
 func reconciler() *controller.ConversationReconciler {
@@ -198,11 +199,11 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 	acts := activity.New(512)
 	rt := runtimepod.Config{ContextPVC: "test-context"}
 	// async-command-bus task 6: built BEFORE ops (and handed to it below) so
-	// OpQueue shares the exact same Bus the Server's own "conv" queue side
-	// carries — see the Bus field's own comment further down for why a
+	// OpQueue shares the exact same Transport the Server's own "conv" queue side
+	// carries — see the Transport field's own comment further down for why a
 	// fresh one per Server is the right model.
 	bus := memory.Open()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Bus: bus}
+	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
 	srv := &httpapi.Server{
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
@@ -234,13 +235,13 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// never nats, these are fast in-process envtest tests. Every accept
 		// handler in internal/httpapi (reopen, delete, reset-context,
 		// channel-inbound, coordinate/close, coordinate/escalate) calls
-		// s.Bus.Submit unconditionally, so this must never be nil here, exactly
+		// s.Transport.Submit unconditionally, so this must never be nil here, exactly
 		// as it is never nil in a real install. Fresh per Server, matching the
 		// Cooldowns/Ops pattern above: a test standing in for "a restart"
 		// builds a second apiServer() and gets a second, empty bus, which is
 		// the right model for memory's own "tests and local development only"
 		// backend.
-		Bus: bus,
+		Transport: bus,
 	}
 	lastServer = srv
 	return srv, acts
@@ -267,25 +268,25 @@ var pendingSignalRouteBefore map[string]bool
 
 // drainConvTasks is the "conv" queue's own analogue of postSignal's own
 // consumeNewSignals: an accept handler only ENQUEUES a task
-// (acceptAndEnqueue, internal/httpapi/accept.go) — the work itself runs on
-// whichever replica's consumer.Pool next claims it (HandleConvTask), and no
+// (postCommands, internal/httpapi/accept.go) — the work itself runs on
+// whichever replica's consumer.Pool next claims it (the conversation processor's Dispatch), and no
 // manager process runs in these tests to do that claiming. drainConvTasks
 // stands in for that pool, running every task currently pending or scheduled
-// on httpapi.ConvQueue (and anything draining them enqueues in turn, e.g. a
+// on httpapi.ConversationQueue (and anything draining them enqueues in turn, e.g. a
 // close cascade's own member tasks) to completion, against lastServer — the
-// same API server whose Bus the test just posted to.
+// same API server whose Transport the test just posted to.
 //
-// Built on the REAL consumer.Pool (internal/commandbus/consumer), not a
+// Built on the REAL consumer.Pool (lib/cqrs-command/consumer), not a
 // hand-rolled claim/handle/settle loop: Pool.settleOrFail's own mapping from
 // a handler's returned error to the bus's recorded ErrorCode (consumer.
-// WithCode's wrapped code vs. commandbus.ParseErrorCode's fallback) is not
+// WithCode's wrapped code vs. command.ParseErrorCode's fallback) is not
 // reconstructable from outside the package (CodedError carries no exported
 // accessor), so reusing the pool is what keeps a terminal code (forbidden,
 // not_found, precondition_failed) going straight to Dead here exactly as it
 // does in production, rather than silently falling back to a retryable
 // internal and masking a slow, backoff-laden drain behind a wrong code.
 //
-// The wait is for the ACTUAL drained state (commandbus.Bus.Stats showing no
+// The wait is for the ACTUAL drained state (command.Transport.Stats showing no
 // pending, running or scheduled task on the queue), polled rather than
 // slept for a guessed duration — the one difference from a fixed sleep that
 // keeps this deterministic: the pool runs in its own goroutine for exactly
@@ -294,11 +295,11 @@ var pendingSignalRouteBefore map[string]bool
 func drainConvTasks(t *testing.T) {
 	t.Helper()
 	srv := lastServer
-	if srv == nil || srv.Bus == nil {
+	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Bus: srv.Bus, Queue: httpapi.ConvQueue, Handler: srv.HandleConvTask,
+		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.ConversationProcessor().Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -312,7 +313,7 @@ func drainConvTasks(t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(context.Background(), httpapi.ConvQueue, commandbus.KindDefault)
+		stats, err := srv.Transport.Stats(context.Background(), httpapi.ConversationQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -337,7 +338,7 @@ func drainConvTasks(t *testing.T) {
 // D-1/D-5): handleSignalInbound (accept.go/publish.go) only ENQUEUES one
 // ingest-signal task per admitted signal now — the store itself
 // (HandleIngestSignalTask, ingesttask.go) runs later, on whichever
-// replica's consumer.Pool next claims it, same as HandleConvTask. No
+// replica's consumer.Pool next claims it, same as HandleConversationTask. No
 // manager process runs in these tests to do that claiming, so
 // drainIngestTasks stands in for it, running every task currently pending
 // or scheduled on httpapi.SignalIngestQueue to completion against
@@ -354,11 +355,11 @@ func drainIngestTasks(t *testing.T) {
 func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	t.Helper()
 	srv := lastServer
-	if srv == nil || srv.Bus == nil {
+	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Bus: srv.Bus, Queue: httpapi.SignalIngestQueue, Handler: srv.HandleIngestSignalTask,
+		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.IngestProcessor().Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -372,7 +373,7 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Bus.Stats(ctx, httpapi.SignalIngestQueue, commandbus.KindDefault)
+		stats, err := srv.Transport.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -397,10 +398,10 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	}
 }
 
-// acceptedTaskIDs decodes an accept handler's response body (acceptAndEnqueue's
+// acceptedTaskIDs decodes an accept handler's response body (acceptCommands's
 // own {"invocationId","taskIds",...} shape, async-command-bus design D-9) and
 // returns its taskIds — the handle a test needs to read one task's own
-// outcome back (commandbus.Bus.GetTask) once drainConvTasks has run it.
+// outcome back (command.Transport.GetTask) once drainConvTasks has run it.
 func acceptedTaskIDs(t *testing.T, rec *httptest.ResponseRecorder) []string {
 	t.Helper()
 	var out struct {
@@ -436,11 +437,11 @@ func reconcile(t *testing.T, name string) {
 	}
 }
 
-// convoID reads a Conversation's own backend-minted UID off the real API
+// conversationID reads a Conversation's own backend-minted UID off the real API
 // server — the value a runtime pod is actually handed as CONVO_ID and polls
 // /work and reports /work/done with, never the display Name a test fixture
 // is addressed by (conversation-identity Decision 1/7).
-func convoID(t *testing.T, name string) string {
+func conversationID(t *testing.T, name string) string {
 	t.Helper()
 	var conv agentopsv1alpha1.Conversation
 	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {

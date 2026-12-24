@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/emitcap"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // This file closes gaps on main.go's own lifecycle helpers — the watcher
@@ -14,34 +17,12 @@ import (
 // only ever exercised indirectly through deliver()/refreshSources(), plus a
 // handful of pure helpers nothing called directly.
 
-func TestEnvIntParsesFallsBackAndIgnoresGarbage(t *testing.T) {
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 42 {
-		t.Fatalf("unset: got %d want 42", got)
-	}
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "17")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 17 {
-		t.Fatalf("set: got %d want 17", got)
-	}
-	t.Setenv("K8SEVENTS_TEST_ENVINT", "not-a-number")
-	if got := envInt("K8SEVENTS_TEST_ENVINT", 42); got != 42 {
-		t.Fatalf("unparsable: got %d want fallback 42", got)
-	}
-}
-
 func TestScopeNameNamesEmptyAsAllNamespaces(t *testing.T) {
 	if got := scopeName(""); got != "all namespaces" {
 		t.Fatalf("empty scope: got %q", got)
 	}
 	if got := scopeName("prod"); got != "prod" {
 		t.Fatalf("named scope must pass through unchanged: got %q", got)
-	}
-}
-
-func TestMustEnvReturnsTheValueWhenSet(t *testing.T) {
-	t.Setenv("K8SEVENTS_TEST_MUSTENV", "a-value")
-	if got := mustEnv("K8SEVENTS_TEST_MUSTENV"); got != "a-value" {
-		t.Fatalf("mustEnv: got %q", got)
 	}
 }
 
@@ -194,7 +175,7 @@ func TestNodeCacheWatcherIsSingularAcrossScopes(t *testing.T) {
 		},
 		reported: map[string]string{}, watchers: map[string]context.CancelFunc{},
 		cacheWatchers: map[string]context.CancelFunc{}, inhibit: newInhibitor(), drain: newDrainTracker(),
-		cap: newEmitCap(defaultEmitPerMin),
+		cap: emitcap.New(emitcap.DefaultPerMin),
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -229,7 +210,7 @@ func TestReportNodeAccessErrorDoesNotFailTheSource(t *testing.T) {
 		}
 		<-r.Context().Done()
 	}))
-	mgr := newFakeManager(SourceInfo{Name: "src", Config: json.RawMessage(`{}`)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "src", Config: json.RawMessage(`{}`)})
 	a := newTestAdapter(mgr.start(t), k, "src", mustFilter(t, `{}`))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -361,7 +342,7 @@ func TestReportDrainActiveAndReleased(t *testing.T) {
 	mgr := newFakeManager()
 	a := newTestAdapter(mgr.start(t), nil, "src", mustFilter(t, `{}`))
 	c := draining(t, "node-a")
-	sig := &Signal{Labels: map[string]string{}}
+	sig := &managerclient.Signal{Labels: map[string]string{}}
 	a.drain.Suppress("src", "node-a", mustRules(t, Route{}), c, sig, time.Now())
 	a.drain.Suppress("src", "node-a", mustRules(t, Route{}), c, sig, time.Now())
 
@@ -467,7 +448,7 @@ func TestRunDrainSweepEscalatesOnItsOwnTimer(t *testing.T) {
 	a := newTestAdapter(mgr.start(t), nil, "src", f)
 	a.cache.put(&objectInfo{Kind: "Node", Name: "node-a", Unschedulable: true})
 	a.cache.markSynced()
-	a.drain.Suppress("src", "node-a", f.rules, a.cache, &Signal{Labels: map[string]string{}}, time.Now())
+	a.drain.Suppress("src", "node-a", f.rules, a.cache, &managerclient.Signal{Labels: map[string]string{}}, time.Now())
 	// The next tick is dwellTick (5s) away, well past waitFor's 3s budget, so
 	// this must already be past the 1ms bound by the FIRST tick.
 	time.Sleep(10 * time.Millisecond)
@@ -567,7 +548,7 @@ func (e errTest) Error() string { return string(e) }
 // warning compileRules already detects must reach the source's Ready report.
 func TestShadowedRuleWarningIsReportedOnReady(t *testing.T) {
 	cfg := `{"rules":[{"for":"3m"},{"matchers":["reason=\"BackOff\""],"for":"5m"}]}`
-	mgr := newFakeManager(SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
 	a := newTestAdapter(mgr.start(t), nil, "unused", mustFilter(t, `{}`))
 	a.sources = map[string]*servedSource{}
 
@@ -591,7 +572,7 @@ func TestShadowedRuleWarningIsReportedOnReady(t *testing.T) {
 // A well-ordered rule set adds nothing to the Ready report.
 func TestNoRuleWarningLeavesTheReadyMessagePlain(t *testing.T) {
 	cfg := `{"rules":[{"matchers":["reason=\"BackOff\""],"for":"5m"},{"for":"3m"}]}`
-	mgr := newFakeManager(SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
+	mgr := newFakeManager(managerclient.SourceInfo{Name: "events", Config: json.RawMessage(cfg)})
 	a := newTestAdapter(mgr.start(t), nil, "unused", mustFilter(t, `{}`))
 	a.sources = map[string]*servedSource{}
 

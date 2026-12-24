@@ -114,9 +114,9 @@ func TestPublishEveryAdmittedSignalIsItsOwnSignal(t *testing.T) {
 	s, c := sigServer(t, source)
 
 	code, resp := respBody(t, s, source.Name,
-		map[string]any{"initiationId": "same", "payload": "a"},
-		map[string]any{"initiationId": "same", "payload": "b"},
-		map[string]any{"initiationId": "other", "payload": "c"},
+		map[string]any{fieldInitiationID: "same", "payload": "a"},
+		map[string]any{fieldInitiationID: "same", "payload": "b"},
+		map[string]any{fieldInitiationID: "other", "payload": "c"},
 	)
 	if code != 202 || resp["queued"] != float64(3) {
 		t.Fatalf("want 202 queued=3, got %d %v", code, resp)
@@ -130,7 +130,7 @@ func TestPublishEveryAdmittedSignalIsItsOwnSignal(t *testing.T) {
 func TestPublishSignalIDDeduplicates(t *testing.T) {
 	source := sigTestSource("dup-src", "dup-adapter")
 	s, c := sigServer(t, source)
-	sig := map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"}
+	sig := map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"}
 
 	// The FIRST accept actually enqueues; drain it once so the Signal exists.
 	code, resp := respBody(t, s, source.Name, sig)
@@ -176,8 +176,8 @@ func TestPublishSameSignalIDTwiceInOneBatchYieldsOne(t *testing.T) {
 	s, c := sigServer(t, source)
 
 	code, resp := respBody(t, s, source.Name,
-		map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"},
-		map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"},
+		map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"},
+		map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"},
 	)
 	if code != 202 || resp["queued"] != float64(2) {
 		t.Fatalf("want 202 queued=2 (both accepted), got %d %v", code, resp)
@@ -205,7 +205,7 @@ func TestPublishSameSignalIDTwiceInOneBatchYieldsOne(t *testing.T) {
 func TestPublishResendAfterRoutedChangesNothing(t *testing.T) {
 	source := sigTestSource("routed-src", "routed-adapter")
 	s, c := sigServer(t, source)
-	sig := map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"}
+	sig := map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"}
 	_, resp0 := respBody(t, s, source.Name, sig)
 	drainAllIngestTasks(t, s, taskIDCount(resp0))
 
@@ -268,7 +268,7 @@ func TestPublishSameSignalIDOnTwoSourcesYieldsTwoSignals(t *testing.T) {
 	a, b := sigTestSource("src-a", "ad"), sigTestSource("src-b", "ad")
 	s, c := sigServer(t, a, b)
 	for _, src := range []string{a.Name, b.Name} {
-		_, resp := respBody(t, s, src, map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"})
+		_, resp := respBody(t, s, src, map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"})
 		drainAllIngestTasks(t, s, taskIDCount(resp))
 	}
 	sigs := listSignals(t, c)
@@ -281,8 +281,8 @@ func TestPublishSameInitiationIDDifferentSignalIDsAreTwoMessages(t *testing.T) {
 	source := sigTestSource("two-src", "ad")
 	s, c := sigServer(t, source)
 	_, resp := respBody(t, s, source.Name,
-		map[string]any{"initiationId": "i-1", "signalId": "m-1", "payload": "x"},
-		map[string]any{"initiationId": "i-1", "signalId": "m-2", "payload": "y"})
+		map[string]any{fieldInitiationID: "i-1", "signalId": "m-1", "payload": "x"},
+		map[string]any{fieldInitiationID: "i-1", "signalId": "m-2", "payload": "y"})
 	drainAllIngestTasks(t, s, taskIDCount(resp))
 	if n := len(listSignals(t, c)); n != 2 {
 		t.Fatalf("want 2 Signals, got %d", n)
@@ -292,7 +292,7 @@ func TestPublishSameInitiationIDDifferentSignalIDsAreTwoMessages(t *testing.T) {
 func TestPublishWithoutSignalIDDoesNotDeduplicate(t *testing.T) {
 	source := sigTestSource("nodedup-src", "ad")
 	s, c := sigServer(t, source)
-	sig := map[string]any{"initiationId": "i-1", "payload": "x"}
+	sig := map[string]any{fieldInitiationID: "i-1", "payload": "x"}
 	// A signal with no signalId gets a FRESH CommandID every accept
 	// (ingestSignalCommandID), so each resend is its own task — no Submit-
 	// level dedup to interfere with here, unlike the signalId cases above.
@@ -319,8 +319,8 @@ func TestPublishInvalidSignalIDRefusesTheWholeBatch(t *testing.T) {
 			source := sigTestSource("badid-src", "ad")
 			s, c := sigServer(t, source)
 			code, resp := respBody(t, s, source.Name,
-				map[string]any{"initiationId": "i-0", "payload": "fine"},
-				map[string]any{"initiationId": "i-1", "signalId": id, "payload": "x"})
+				map[string]any{fieldInitiationID: "i-0", "payload": "fine"},
+				map[string]any{fieldInitiationID: "i-1", "signalId": id, "payload": "x"})
 			if code != 400 || !strings.Contains(fmt.Sprint(resp["error"]), "signalId") {
 				t.Fatalf("want 400 naming signalId, got %d %v", code, resp)
 			}
@@ -333,7 +333,7 @@ func TestPublishInvalidSignalIDRefusesTheWholeBatch(t *testing.T) {
 	source := sigTestSource("okid-src", "ad")
 	s, _ := sigServer(t, source)
 	if code, resp := respBody(t, s, source.Name,
-		map[string]any{"initiationId": "i-1", "signalId": strings.Repeat("a", 256), "payload": "x"}); code != 202 {
+		map[string]any{fieldInitiationID: "i-1", "signalId": strings.Repeat("a", 256), "payload": "x"}); code != 202 {
 		t.Fatalf("a 256-byte signalId is valid: %d %v", code, resp)
 	}
 }

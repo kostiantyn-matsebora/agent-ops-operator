@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strconv"
 )
 
@@ -19,11 +20,11 @@ import (
 // so there is nothing here for this file to widen for them.
 
 // podsKind is the one Kinds/InstallKinds entry this file treats specially.
-const podsKind = "pods"
+const podsKind = kindPods
 
 // podsAcrossNamespaces wraps the control-namespace Kube client every other
 // kind already uses and adds a second, conversations-namespace one, used for
-// "pods" alone. A single-namespace release builds both from the SAME
+// kindPods alone. A single-namespace release builds both from the SAME
 // namespace (main.go), so this is still exactly one list and one watch in
 // substance — merging two identical sources — never a branch on whether the
 // pair differs.
@@ -80,7 +81,7 @@ func (p *podsAcrossNamespaces) Get(ctx context.Context, kind, name string) (*Obj
 		return obj, nil
 	}
 	var apiErr *apiError
-	if errors.As(err, &apiErr) && apiErr.Code == 404 {
+	if errors.As(err, &apiErr) && apiErr.Code == http.StatusNotFound {
 		return p.conversations.Get(ctx, kind, name)
 	}
 	return nil, err

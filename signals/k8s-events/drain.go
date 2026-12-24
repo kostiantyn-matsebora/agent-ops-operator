@@ -4,6 +4,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // Drain awareness: the fourth suppression axis. While a node is deliberately
@@ -115,7 +117,7 @@ func newDrainTracker() *drainTracker {
 // draining right now — an ordinary event on an ordinary node must never leave
 // a per-node entry behind for the sweep to later puzzle over.
 func (dt *drainTracker) Suppress(
-	source, node string, rs *ruleSet, cache *objectCache, sig *Signal, now time.Time,
+	source, node string, rs *ruleSet, cache *objectCache, sig *managerclient.Signal, now time.Time,
 ) bool {
 	if rs == nil || !rs.drainSuppress || node == "" {
 		return false

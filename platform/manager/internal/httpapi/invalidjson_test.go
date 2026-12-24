@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 )
 
 // Malformed JSON bodies are refused with the same message across every
@@ -13,10 +15,11 @@ import (
 // handler reads anything before the body parse.
 func TestMalformedBodyIsRefusedWithoutReadingAnything(t *testing.T) {
 	s := &Server{}
+	s.ensureCommands()
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"handleWorkDone":      s.handleWorkDone,
-		"handleChannelOpDone": s.handleChannelOpDone,
+		"handleWorkDone":      httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply]),
+		"handleChannelOpDone": httptransport.Sync(s.Commands, s.decodeChannelOpDone, encodeSyncJSON[okReply]),
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("POST", "/work/done", strings.NewReader("{not json"))

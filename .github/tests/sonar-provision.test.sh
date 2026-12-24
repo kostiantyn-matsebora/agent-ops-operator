@@ -2,8 +2,9 @@
 # The project list the provisioning call carries, and the quality gate it is
 # asked for separately.
 #
-# Every component is a project, and so is ONE thing that is not a component:
-# the workflow's own scripts. The list is what ci.yml's "project must exist"
+# Every component is a project, and so is everything else that is analysed but
+# publishes no image: the workflow's own scripts, and each lib/ module (named
+# by its path, `lib/cqrs` -> `lib-cqrs`). The list is what ci.yml's "project must exist"
 # assertion is measured against, so a name missing here fails a job later with
 # a message pointing back at this script.
 . "$(dirname "$0")/lib.sh"
@@ -42,8 +43,24 @@ assert_equals "" "$missing"
 it "carries the scripts unit, which is not a component"
 assert_contains "$out" "org_agent-ops-operator_scripts"
 
-it "carries exactly the components plus that one"
-assert_equals "$((n_components + 1))" "$(printf '%s\n' "$out" | grep -c '_agent-ops-operator_')"
+# A module is a project of its own when no image is built from its directory.
+libs=$("$ROOT/.github/components.sh" modules | jq -r --argjson i "$("$ROOT/.github/components.sh" images)" \
+  '.[] | select(. as $d | [$i[].context | ltrimstr("./")] | index($d) | not) | gsub("/"; "-")')
+n_libs=$(printf '%s\n' "$libs" | grep -c .)
+
+it "carries every module that publishes no image, named by its path"
+missing=""
+for l in $libs; do
+  case "$out" in *"org_agent-ops-operator_$l"*) ;; *) missing="$missing $l" ;; esac
+done
+assert_equals "" "$missing"
+assert_contains "$out" "org_agent-ops-operator_lib-cqrs-command-nats"
+
+it "carries exactly the components, the libs and scripts"
+assert_equals "$((n_components + n_libs + 1))" "$(printf '%s\n' "$out" | grep -c '_agent-ops-operator_')"
+
+it "never names a lib after a component, or a component by its path"
+assert_equals "" "$(printf '%s\n' "$out" | grep -E '_agent-ops-operator_(platform|signals|runtimes|channels|gateways)-' || true)"
 
 it "names it by the component pattern, inside the monorepo binding"
 assert_equals "agentops-scripts" "$(jq -r '.projects[] | select(.projectKey | endswith("_scripts")) | .projectName' "$CURL_BODY")"
@@ -90,7 +107,21 @@ make_tree() {
   cp "$ROOT/.github/scripts/sonar-provision.sh" "$dir/.github/scripts/"
   cat > "$dir/.github/components.sh" <<'CS'
 #!/usr/bin/env sh
-echo '[{"component":"manager"},{"component":"console"}]'
+case "${1:-}" in
+  modules) echo '["platform/manager","platform/console","lib/cqrs"]' ;;
+  sonar-name)
+    case "${2:-}" in
+      lib/*) printf '%s\n' "$2" | tr '/' '-' ;;
+    esac ;;
+  sonar-names)
+    shift
+    for m in "$@"; do
+      case "$m" in
+        lib/*) printf '%s\n' "$m" | tr '/' '-' ;;
+      esac
+    done ;;
+  *) echo '[{"component":"manager","context":"./platform/manager"},{"component":"console","context":"./platform/console"}]' ;;
+esac
 CS
   chmod +x "$dir/.github/components.sh"
   echo "$dir"

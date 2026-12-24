@@ -88,13 +88,13 @@ func (f ConversationFilter) matches(s ConversationSummary, now float64) bool {
 func parseFilter(r *http.Request) ConversationFilter {
 	q := r.URL.Query()
 	f := ConversationFilter{
-		Phase: q.Get("phase"), Pipeline: q.Get("pipeline"), Profile: q.Get("profile"),
-		Channel: q.Get("channel"), Search: q.Get("q"),
+		Phase: q.Get(paramPhase), Pipeline: q.Get(paramPipeline), Profile: q.Get(paramProfile),
+		Channel: q.Get(paramChannel), Search: q.Get(paramSearch),
 	}
-	f.Errored, _ = strconv.ParseBool(q.Get("errored"))
-	f.Unread, _ = strconv.ParseBool(q.Get("unread"))
-	f.Mine, _ = strconv.ParseBool(q.Get("mine"))
-	if v, err := strconv.ParseFloat(q.Get("maxAgeSeconds"), 64); err == nil {
+	f.Errored, _ = strconv.ParseBool(q.Get(paramErrored))
+	f.Unread, _ = strconv.ParseBool(q.Get(paramUnread))
+	f.Mine, _ = strconv.ParseBool(q.Get(paramMine))
+	if v, err := strconv.ParseFloat(q.Get(paramMaxAgeSeconds), 64); err == nil {
 		f.MaxAge = v
 	}
 	return f
@@ -109,10 +109,10 @@ const conversationPageSize = 50
 // non-negative offset.
 func parsePaging(q url.Values) (limit, offset int) {
 	limit = conversationPageSize
-	if n, err := strconv.Atoi(q.Get("limit")); err == nil && n > 0 && n <= 500 {
+	if n, err := strconv.Atoi(q.Get(paramLimit)); err == nil && n > 0 && n <= 500 {
 		limit = n
 	}
-	offset, _ = strconv.Atoi(q.Get("offset"))
+	offset, _ = strconv.Atoi(q.Get(paramOffset))
 	if offset < 0 {
 		offset = 0
 	}
@@ -123,8 +123,8 @@ func (a *API) handleConversations(w http.ResponseWriter, r *http.Request) {
 	filter := parseFilter(r)
 	limit, offset := parsePaging(r.URL.Query())
 
-	pipelines := a.cache.List("pipelines")
-	coordinators := a.cache.List("coordinators")
+	pipelines := a.cache.List(kindPipelines)
+	coordinators := a.cache.List(kindCoordinators)
 	consoleChannel := a.adapter.PrimaryChannel()
 	// Unreadness is answered for WHOEVER IS ASKING. With no salt projected, or
 	// under a shared token, this is "" and every viewer gets the channel-wide
@@ -133,7 +133,7 @@ func (a *API) handleConversations(w http.ResponseWriter, r *http.Request) {
 	var all []ConversationSummary
 	parents := map[string]string{}
 	scopes := map[string]int{}
-	convs := a.cache.List("conversations")
+	convs := a.cache.List(kindConversations)
 	ids := conversationNamesByID(convs)
 	for _, o := range convs {
 		s := summarize(o, pipelines, coordinators, consoleChannel, reader, a.transcripts)
@@ -163,7 +163,7 @@ func (a *API) handleConversations(w http.ResponseWriter, r *http.Request) {
 	// would immediately throw away. The inbox's per-scope badges ride along —
 	// same reasoning as unreadTotal: computed over every conversation, never
 	// narrowed by the filter this same request may also carry.
-	if ok, _ := strconv.ParseBool(r.URL.Query().Get("count")); ok {
+	if ok, _ := strconv.ParseBool(r.URL.Query().Get(paramCount)); ok {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items": []ConversationSummary{}, "total": total,
 			"unreadTotal": unreadTotal,
@@ -247,8 +247,8 @@ func accumulateScopeCounts(scopes map[string]int, s ConversationSummary) {
 
 func (a *API) conversationFacets() map[string][]string {
 	phases, profiles, pipelines, channels := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
-	pipelineObjs := a.cache.List("pipelines")
-	for _, o := range a.cache.List("conversations") {
+	pipelineObjs := a.cache.List(kindPipelines)
+	for _, o := range a.cache.List(kindConversations) {
 		v := conversationView(o)
 		if v.Status.Phase != "" {
 			phases[v.Status.Phase] = true
@@ -279,10 +279,10 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func (a *API) handleConversation(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	obj := a.cache.Get("conversations", name)
+	name := r.PathValue(pathName)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "conversation " + name + " not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: "conversation " + name + " not found"})
 		return
 	}
 	out := a.ConversationView(obj, a.adapter.ReaderKey(Identity(r)))
@@ -348,8 +348,8 @@ func (a *API) handleChannelFeed(w http.ResponseWriter, r *http.Request) {
 // answer it produced arrives once, as a message, rather than again inside every
 // later delta.
 func (a *API) ConversationView(obj *Object, reader string) map[string]any {
-	summary := summarize(obj, a.cache.List("pipelines"), a.cache.List("coordinators"), a.adapter.PrimaryChannel(), reader, a.transcripts)
-	nameTheParent(&summary, conversationNamesByID(a.cache.List("conversations")))
+	summary := summarize(obj, a.cache.List(kindPipelines), a.cache.List(kindCoordinators), a.adapter.PrimaryChannel(), reader, a.transcripts)
+	nameTheParent(&summary, conversationNamesByID(a.cache.List(kindConversations)))
 	// Per-run model/tool-call diagnostics, derived here so the STREAMED view
 	// carries them exactly as the REST snapshot does. This used to run only in
 	// handleConversation, so the moment any delta touched an open
@@ -384,7 +384,7 @@ func (a *API) ConversationView(obj *Object, reader string) map[string]any {
 		// readable; there is just nothing left to reply to.
 		"archived": archived,
 	}
-	if pod := a.cache.Get("pods", summary.RuntimePod); pod != nil {
+	if pod := a.cache.Get(kindPods, summary.RuntimePod); pod != nil {
 		ps := decodeSpec[podStatusView](pod.Status)
 		out["runtimePodStatus"] = map[string]any{
 			"phase": ps.Phase, "problem": podProblem(ps), "node": decodeSpec[podSpecView](pod.Spec).NodeName,
@@ -404,8 +404,8 @@ func (a *API) ConversationView(obj *Object, reader string) map[string]any {
 // agent message, and a delta that carried thousands of them per change would be
 // heavier than the re-fetch it replaces.
 func (a *API) ConversationRow(obj *Object, reader string) ConversationSummary {
-	s := summarize(obj, a.cache.List("pipelines"), a.cache.List("coordinators"), a.adapter.PrimaryChannel(), reader, a.transcripts)
-	nameTheParent(&s, conversationNamesByID(a.cache.List("conversations")))
+	s := summarize(obj, a.cache.List(kindPipelines), a.cache.List(kindCoordinators), a.adapter.PrimaryChannel(), reader, a.transcripts)
+	nameTheParent(&s, conversationNamesByID(a.cache.List(kindConversations)))
 	s.RunCount = len(s.Runs)
 	s.Runs = nil
 	return s
@@ -459,10 +459,10 @@ type ConversationGraph struct {
 }
 
 func (a *API) handleConversationGraph(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	obj := a.cache.Get("conversations", name)
+	name := r.PathValue(pathName)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "conversation " + name + " not found"})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: "conversation " + name + " not found"})
 		return
 	}
 	writeJSON(w, http.StatusOK, a.conversationGraph(obj))
@@ -478,10 +478,10 @@ func (a *API) handleConversationGraph(w http.ResponseWriter, r *http.Request) {
 // of a per-conversation graph is precisely that it does not.
 func (a *API) conversationGraph(obj *Object) ConversationGraph {
 	v := conversationView(obj)
-	convID := nodeID("conversations", obj.Metadata.Name)
+	convID := nodeID(kindConversations, obj.Metadata.Name)
 	g := ConversationGraph{}
 	g.Nodes = []Node{{
-		ID: convID, Kind: "conversations", Name: obj.Metadata.Name,
+		ID: convID, Kind: kindConversations, Name: obj.Metadata.Name,
 		Health: HealthNone,
 	}}
 	g.Edges = []Edge{}
@@ -503,44 +503,44 @@ func (a *API) conversationGraph(obj *Object) ConversationGraph {
 	}
 
 	profile := v.Spec.ProfileRef.Name
-	addRef("agentprofiles", profile, "answers", convID)
-	if prof := a.cache.Get("agentprofiles", profile); prof != nil {
+	addRef(kindAgentProfiles, profile, "answers", convID)
+	if prof := a.cache.Get(kindAgentProfiles, profile); prof != nil {
 		runtime := decodeSpec[profileSpec](prof.Spec).RuntimeRef.Name
-		if runtime == "" && a.cache.Get("agentruntimes", "default") != nil {
+		if runtime == "" && a.cache.Get(kindAgentRuntimes, "default") != nil {
 			runtime = "default"
 		}
-		addRef("agentruntimes", runtime, "uses", nodeID("agentprofiles", profile))
+		addRef(kindAgentRuntimes, runtime, "uses", nodeID(kindAgentProfiles, profile))
 	}
 	for _, ref := range v.Spec.ChannelRefs {
-		addRef("channels", ref.Name, "posts", convID)
-		if ch := a.cache.Get("channels", ref.Name); ch != nil {
+		addRef(kindChannels, ref.Name, "posts", convID)
+		if ch := a.cache.Get(kindChannels, ref.Name); ch != nil {
 			if adapter := decodeSpec[servedSpec](ch.Spec).Adapter; adapter != "" {
-				addRef("channeladapters", adapter, "served-by", nodeID("channels", ref.Name))
+				addRef(kindChannelAdapters, adapter, "served-by", nodeID(kindChannels, ref.Name))
 			}
 		}
 	}
 	// The capability layer the conversation MATERIALIZED — the whole reason this
 	// graph is built from recorded bindings.
 	for _, ref := range v.Spec.Toolsets.refs() {
-		addRef("mcptoolsets", ref, "uses", convID)
+		addRef(kindMCPToolsets, ref, "uses", convID)
 	}
 	for _, ref := range v.Spec.MCPConfigs.refs() {
-		addRef("mcpconfigs", ref, "uses", convID)
+		addRef(kindMCPConfigs, ref, "uses", convID)
 	}
 	if v.Status.RuntimePod != "" {
-		if pod := a.cache.Get("pods", v.Status.RuntimePod); pod != nil {
+		if pod := a.cache.Get(kindPods, v.Status.RuntimePod); pod != nil {
 			g.Nodes = append(g.Nodes, Node{
-				ID: nodeID("pods", v.Status.RuntimePod), Kind: "pods", Name: v.Status.RuntimePod,
+				ID: nodeID(kindPods, v.Status.RuntimePod), Kind: kindPods, Name: v.Status.RuntimePod,
 				Health: podHealth(pod),
 			})
-			g.Edges = append(g.Edges, Edge{From: convID, To: nodeID("pods", v.Status.RuntimePod), Kind: "uses"})
+			g.Edges = append(g.Edges, Edge{From: convID, To: nodeID(kindPods, v.Status.RuntimePod), Kind: "uses"})
 		}
 	}
 
 	g.Events = a.activity.ForConversation(obj.Metadata.Name)
-	g.Pipeline = AttributePipeline(obj, a.cache.List("pipelines"))
+	g.Pipeline = AttributePipeline(obj, a.cache.List(kindPipelines))
 	if g.Pipeline != "" {
-		if p := a.cache.Get("pipelines", g.Pipeline); p != nil {
+		if p := a.cache.Get(kindPipelines, g.Pipeline); p != nil {
 			g.Drift = wiringDrift(decodeSpec[pipelineSpec](p.Spec), v)
 			g.Diverged = len(g.Drift) > 0
 		}
@@ -636,17 +636,17 @@ type startRequest struct {
 func (a *API) handleStart(w http.ResponseWriter, r *http.Request) {
 	var in startRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"task":"…"}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"task":"…"}`})
 		return
 	}
 	if strings.TrimSpace(in.Task) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "task is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "task is required"})
 		return
 	}
 	if a.originator == nil {
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "this console holds no signal identity, so it cannot start conversations",
-			"fix":   "declare a SignalAdapter with servedBy pointing at this ChannelAdapter, plus a SignalSource",
+			fieldError: "this console holds no signal identity, so it cannot start conversations",
+			"fix":      "declare a SignalAdapter with servedBy pointing at this ChannelAdapter, plus a SignalSource",
 		})
 		return
 	}
@@ -658,17 +658,17 @@ func (a *API) handleStart(w http.ResponseWriter, r *http.Request) {
 		// One console holds ONE signal identity, so it can originate from one
 		// source. Naming another is refused rather than silently redirected.
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "this console originates only from source " + a.originator.Source(),
+			fieldError: "this console originates only from source " + a.originator.Source(),
 		})
 		return
 	}
 	// Refuse BEFORE posting when nothing claims the source, so the operator gets
 	// the Wired=False reason rather than a signal that vanishes.
-	if src := a.cache.Get("signalsources", source); src != nil {
+	if src := a.cache.Get(kindSignalSources, source); src != nil {
 		if c := src.Condition("Wired"); c != nil && c.Status != "True" {
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"error":  "this console's signal source is not claimed by any Ready Pipeline, so nothing would answer",
-				"reason": c.Reason, "message": c.Message,
+				fieldError: "this console's signal source is not claimed by any Ready Pipeline, so nothing would answer",
+				"reason":   c.Reason, "message": c.Message,
 				"fix": "add " + source + " to a Ready Pipeline's signalSourceRefs",
 			})
 			return
@@ -687,13 +687,13 @@ func (a *API) handleStart(w http.ResponseWriter, r *http.Request) {
 		a.adapter.ReaderKey(Identity(r)), in.Task, FreshInitiationID())
 	if err != nil {
 		log.Printf("origination failed: %s", sanitizeLog(err))
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]string{fieldError: err.Error()})
 		return
 	}
 	if reason != "" {
 		// The manager dropped it and said why. That reason is the answer, not an
 		// error to translate.
-		writeJSON(w, http.StatusConflict, map[string]string{"error": reason})
+		writeJSON(w, http.StatusConflict, map[string]string{fieldError: reason})
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{
@@ -707,17 +707,17 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"text":"…"}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"text":"…"}`})
 		return
 	}
 	if strings.TrimSpace(in.Text) == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "text is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "text is required"})
 		return
 	}
-	name := r.PathValue("name")
-	obj := a.cache.Get("conversations", name)
+	name := r.PathValue(pathName)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: errNoSuchConversation})
 		return
 	}
 	// Joined is checked FIRST: an observed conversation's refusal must say how
@@ -725,14 +725,14 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 	// conversation this console can never reply to anyway.
 	if _, _, ok := a.adapter.ThreadFor(name); !ok {
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
+			fieldError: "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
 		})
 		return
 	}
 	correlationID := conversationView(obj).Spec.CorrelationID
 	if correlationID == "" {
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "this conversation predates correlation ids, so a reply cannot be routed to it",
+			fieldError: "this conversation predates correlation ids, so a reply cannot be routed to it",
 		})
 		return
 	}
@@ -746,12 +746,12 @@ func (a *API) handleSend(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, errNotJoined) {
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"error": "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
+				fieldError: "this conversation has no console thread — add the console channel to its pipeline's channels[] to join it",
 			})
 			return
 		}
 		log.Printf("reply signal: %s", sanitizeLog(err))
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "sending failed"})
+		writeJSON(w, http.StatusBadGateway, map[string]string{fieldError: "sending failed"})
 		return
 	}
 	// Your own message advances YOUR OWN watermark and nobody else's. Without
@@ -772,11 +772,11 @@ func (a *API) stampRead(r *http.Request, name string) {
 	if reader == "" {
 		return
 	}
-	obj := a.cache.Get("conversations", name)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
 		return
 	}
-	s := summarize(obj, a.cache.List("pipelines"), a.cache.List("coordinators"), a.adapter.PrimaryChannel(), reader, a.transcripts)
+	s := summarize(obj, a.cache.List(kindPipelines), a.cache.List(kindCoordinators), a.adapter.PrimaryChannel(), reader, a.transcripts)
 	if s.ConsoleThread == "" {
 		return
 	}
@@ -837,11 +837,11 @@ type CloseResult struct {
 func (a *API) handleBulkClose(w http.ResponseWriter, r *http.Request) {
 	var in closeRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"names":["…"]}`})
 		return
 	}
 	if len(in.Names) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "names is required"})
 		return
 	}
 	// The cap is the list page size, enforced HERE and not only in the selection
@@ -849,7 +849,7 @@ func (a *API) handleBulkClose(w http.ResponseWriter, r *http.Request) {
 	// what the client sends.
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "a close batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
+			fieldError: "a close batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
 		return
 	}
@@ -877,7 +877,7 @@ func (a *API) handleBulkClose(w http.ResponseWriter, r *http.Request) {
 // taken from cached CR state — the client supplies names and a flag, nothing
 // else.
 func (a *API) closeOne(r *http.Request, name string, includeWorking bool, identity string) CloseResult {
-	obj := a.cache.Get("conversations", name)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed,
 			Reason: "no such conversation — it may already have been closed"}
@@ -927,16 +927,16 @@ type markReadRequest struct {
 func (a *API) decodeMarkRead(w http.ResponseWriter, r *http.Request) (markReadRequest, bool) {
 	var in markReadRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"names":["…"]}`})
 		return in, false
 	}
 	if len(in.Names) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "names is required"})
 		return in, false
 	}
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "a read batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
+			fieldError: "a read batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
 		return in, false
 	}
@@ -956,7 +956,7 @@ func (a *API) buildMarkReadReports(names []string, mc markContext) ([]ReadReport
 	reports := make([]ReadReport, 0, len(names))
 	results := make([]ReadResult, 0, len(names))
 	for _, name := range names {
-		obj := a.cache.Get("conversations", name)
+		obj := a.cache.Get(kindConversations, name)
 		if obj == nil {
 			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
 				Reason: errNoSuchConversation})
@@ -1022,8 +1022,8 @@ func (a *API) handleMarkRead(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mc := markContext{
-		pipelines:      a.cache.List("pipelines"),
-		coordinators:   a.cache.List("coordinators"),
+		pipelines:      a.cache.List(kindPipelines),
+		coordinators:   a.cache.List(kindCoordinators),
 		consoleChannel: a.adapter.PrimaryChannel(),
 		reader:         a.adapter.ReaderKey(Identity(r)),
 	}
@@ -1043,23 +1043,23 @@ type markUnreadRequest struct {
 func (a *API) decodeMarkUnread(w http.ResponseWriter, r *http.Request) (markUnreadRequest, string, bool) {
 	var in markUnreadRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"names":["…"]}`})
 		return in, "", false
 	}
 	if len(in.Names) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "names is required"})
 		return in, "", false
 	}
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "an unread batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
+			fieldError: "an unread batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
 		return in, "", false
 	}
 	reader := a.adapter.ReaderKey(Identity(r))
 	if reader == "" {
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "this console has no reader salt projected, so there is no per-person mark to rewind",
+			fieldError: "this console has no reader salt projected, so there is no per-person mark to rewind",
 		})
 		return in, "", false
 	}
@@ -1072,7 +1072,7 @@ func (a *API) buildMarkUnreadReports(names []string, mc markContext) ([]ReadRepo
 	reports := make([]ReadReport, 0, len(names))
 	results := make([]ReadResult, 0, len(names))
 	for _, name := range names {
-		obj := a.cache.Get("conversations", name)
+		obj := a.cache.Get(kindConversations, name)
 		if obj == nil {
 			results = append(results, ReadResult{Name: name, Outcome: closeOutcomeFailed,
 				Reason: errNoSuchConversation})
@@ -1111,8 +1111,8 @@ func (a *API) handleMarkUnread(w http.ResponseWriter, r *http.Request) {
 	}
 
 	mc := markContext{
-		pipelines:      a.cache.List("pipelines"),
-		coordinators:   a.cache.List("coordinators"),
+		pipelines:      a.cache.List(kindPipelines),
+		coordinators:   a.cache.List(kindCoordinators),
 		consoleChannel: a.adapter.PrimaryChannel(),
 		reader:         reader,
 	}
@@ -1208,7 +1208,7 @@ func (a *API) handleVocabulary(w http.ResponseWriter, r *http.Request) {
 	// worse than one built from a second source, and this path offers exactly
 	// what the old endpoint did.
 	out := []Entry{}
-	for _, p := range a.cache.List("pipelines") {
+	for _, p := range a.cache.List(kindPipelines) {
 		if c := p.Condition("Ready"); c == nil || c.Status != "True" {
 			continue
 		}
@@ -1252,16 +1252,16 @@ const deleteOutcomeDeleted = "deleted"
 func (a *API) handleBulkDelete(w http.ResponseWriter, r *http.Request) {
 	var in closeRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `need {"names":["…"]}`})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: `need {"names":["…"]}`})
 		return
 	}
 	if len(in.Names) == 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "names is required"})
+		writeJSON(w, http.StatusBadRequest, map[string]string{fieldError: "names is required"})
 		return
 	}
 	if len(in.Names) > conversationPageSize {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "a delete batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
+			fieldError: "a delete batch is limited to " + strconv.Itoa(conversationPageSize) + " conversations",
 		})
 		return
 	}
@@ -1286,7 +1286,7 @@ func (a *API) handleBulkDelete(w http.ResponseWriter, r *http.Request) {
 // deleteOne decides and performs one conversation's deletion. Every decision is
 // taken from cached CR state; the client supplies names and nothing else.
 func (a *API) deleteOne(r *http.Request, name, identity string) CloseResult {
-	obj := a.cache.Get("conversations", name)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
 		return CloseResult{Name: name, Outcome: closeOutcomeFailed,
 			Reason: "no such conversation — it may already have been deleted"}
@@ -1323,30 +1323,30 @@ func (a *API) deleteOne(r *http.Request, name, identity string) CloseResult {
 // handleReopen brings ONE closed conversation back. Per-row on purpose: a bulk
 // reopen would re-materialise threads across every bound channel at once.
 func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	obj := a.cache.Get("conversations", name)
+	name := r.PathValue(pathName)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: errNoSuchConversation})
 		return
 	}
 	if phase := conversationView(obj).Status.Phase; !strings.EqualFold(phase, "Closed") {
 		writeJSON(w, http.StatusConflict, map[string]string{
-			"error": "only a closed conversation can be reopened; this one is " + strings.ToLower(phase)})
+			fieldError: "only a closed conversation can be reopened; this one is " + strings.ToLower(phase)})
 		return
 	}
 	if a.adapter.PrimaryChannel() == "" {
-		writeJSON(w, http.StatusForbidden, map[string]string{"error": notJoinedReason})
+		writeJSON(w, http.StatusForbidden, map[string]string{fieldError: notJoinedReason})
 		return
 	}
 	if err := a.adapter.Reopen(r.Context(), name, Identity(r)); err != nil {
 		if errors.Is(err, errNoCommandCredential) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{fieldError: noCommandReason})
 			return
 		}
 		// The manager refuses a reopen whose wiring is gone and NAMES the
 		// missing object; pass that through rather than flattening it, because
 		// "reopen failed" sends nobody anywhere.
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusConflict, map[string]string{fieldError: err.Error()})
 		return
 	}
 	log.Printf("console write: action=reopen identity=%s conversation=%s", Identity(r), name)
@@ -1358,21 +1358,21 @@ func (a *API) handleReopen(w http.ResponseWriter, r *http.Request) {
 // beside close/reopen/delete. No thread/joined check: a context reset names
 // no channel at all, and the command layer's reach is the credential alone.
 func (a *API) handleResetContext(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	obj := a.cache.Get("conversations", name)
+	name := r.PathValue(pathName)
+	obj := a.cache.Get(kindConversations, name)
 	if obj == nil {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": errNoSuchConversation})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: errNoSuchConversation})
 		return
 	}
 	if err := a.adapter.ResetContext(r.Context(), name, Identity(r)); err != nil {
 		if errors.Is(err, errNoCommandCredential) {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": noCommandReason})
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{fieldError: noCommandReason})
 			return
 		}
 		// The manager refuses a reset it cannot perform and NAMES why (no
 		// context ever promised, already running); pass that through rather
 		// than flattening it, matching reopen's own error-passthrough.
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusConflict, map[string]string{fieldError: err.Error()})
 		return
 	}
 	log.Printf("console write: action=reset-context identity=%s conversation=%s", Identity(r), name)

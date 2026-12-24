@@ -153,22 +153,22 @@ func stepFor(window time.Duration) time.Duration {
 // set — NOT 200 with an empty series, which the UI could only render as "there
 // was no traffic".
 func (a *API) handleHistory(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("chart")
+	name := r.PathValue(pathChart)
 	query, ok := historicalCharts[name]
 	if !ok {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown chart " + name})
+		writeJSON(w, http.StatusNotFound, map[string]string{fieldError: "unknown chart " + name})
 		return
 	}
 	if a.metricsBackend() == nil {
 		writeJSON(w, http.StatusNotImplemented, map[string]any{
-			"error":     "no metrics backend is configured, so windows beyond the activity buffer are unavailable",
+			fieldError:  "no metrics backend is configured, so windows beyond the activity buffer are unavailable",
 			"fix":       "set console.metrics.url to a Prometheus/VictoriaMetrics query endpoint",
 			"available": false,
 		})
 		return
 	}
 	window := 6 * time.Hour
-	if v := r.URL.Query().Get("windowSeconds"); v != "" {
+	if v := r.URL.Query().Get(paramWindowSeconds); v != "" {
 		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
 			window = time.Duration(secs) * time.Second
 		}
@@ -177,7 +177,7 @@ func (a *API) handleHistory(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	series, err := a.metricsBackend().QueryRange(ctx, query, window, stepFor(window))
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "available": true})
+		writeJSON(w, http.StatusBadGateway, map[string]any{fieldError: err.Error(), "available": true})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/workclient"
 )
 
 const version = "0.1.0"
@@ -46,13 +48,13 @@ func logf(format string, a ...any) { fmt.Fprintf(os.Stdout, format+"\n", a...) }
 
 // runUnit builds this unit's own registry and runs it. The workspace itself
 // is no longer this process's concern: workspace-sync populates it before
-// this pod ever starts.
-func runUnit(ctx context.Context, builtins Builtins, mcpc *MCPClient, agent *Agent, unit WorkUnit, logf func(string, ...any)) RunResult {
+// this pod ever starts. Registry listing logs through the agent's own Logf.
+func runUnit(ctx context.Context, builtins Builtins, mcpc *MCPClient, agent *Agent, unit workclient.WorkUnit) workclient.RunResult {
 	// A registry PER UNIT: the built-ins, plus whatever the MCP servers list
 	// now that the proxy has seen this unit's grants.
 	agent.Registry = NewRegistry()
 	builtins.Register(agent.Registry)
-	mcpc.ListTools(ctx, agent.Registry, logf)
+	mcpc.ListTools(ctx, agent.Registry, agent.Logf)
 	return agent.Run(ctx, unit)
 }
 
@@ -117,7 +119,7 @@ func main() {
 		ModelCanCallTools: info.Tools || err != nil || !info.Present, // unknown is not "cannot"
 		Store:             &ContextStore{Dir: filepath.Join(home, ".agentops", "contexts"), Sleep: time.Sleep},
 		Out:               os.Stdout, Logf: logf}
-	control := &Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
+	control := &workclient.Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
 
 	lastWork := time.Now()
 	for {
@@ -138,7 +140,7 @@ func main() {
 			agent.ModelCanCallTools = info.Tools || !info.Present
 			agent.Model = ollama.Model
 		}
-		res := runUnit(ctx, builtins, mcpc, agent, *unit, logf)
+		res := runUnit(ctx, builtins, mcpc, agent, *unit)
 		lastWork = time.Now()
 		fmt.Fprintf(os.Stdout, "\n=== RESULT (%s) ===\n%s\n", res.Status, res.Result)
 		if err := control.Report(ctx, unit.RunID, res, time.Sleep); err != nil {

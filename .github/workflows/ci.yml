@@ -260,10 +260,23 @@ jobs:
         run: |
           npm run test:coverage
           sed -i 's#^SF:#SF:ui/#' coverage/lcov.info
+      # THE UNIT NAME, FROM components.sh sonar-name. A module that publishes an
+      # image keeps that component's name (what the action derives itself); a
+      # lib/ module publishes none, and a directory components.sh lists is a
+      # directory the release tags — so it is named by its path, `lib/cqrs` ->
+      # `lib-cqrs`. sonar-provision.sh calls the same subcommand.
+      - id: unit
+        working-directory: .
+        env:
+          MODULE: ${{ matrix.module }}
+        run: |
+          set -euo pipefail
+          echo "name=$(./.github/components.sh sonar-name "$MODULE")" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/sonar-scan
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         with:
           dir: ${{ matrix.module }}
+          name: ${{ steps.unit.outputs.name }}
           token: ${{ secrets.SONAR_TOKEN }}
           organization: ${{ secrets.SONAR_ORG }}
           pr: ${{ inputs.pr }}

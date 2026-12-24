@@ -3,9 +3,12 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -44,7 +47,8 @@ func TestHandleStatusCountsSlotsFromLivePodsNotStatus(t *testing.T) {
 	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", http.NoBody))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -92,12 +96,13 @@ func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(memberPod, memberA, memberB, plain).Build()
 	s := &Server{
 		Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c,
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Namespaces:             namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		MaxActiveConversations: 5, MaxActiveMembers: 2, Version: "test",
 	}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", http.NoBody))
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -127,7 +132,8 @@ func TestHandleStatusExcludesClosedConversationsFromWaiting(t *testing.T) {
 	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", http.NoBody))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.RuntimeSlots.Waiting != 0 {
@@ -146,7 +152,8 @@ func TestHandleStatusReportsAnOpenStorageBreaker(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	s.handleStatus(rec, httptest.NewRequest("GET", "/status", nil))
+	s.ensureCommands()
+	httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/status", http.NoBody))
 	var out statusResponse
 	mustUnmarshal(t, rec.Body.Bytes(), &out)
 	if out.StorageOutage == nil || out.StorageOutage.Since == "" || out.StorageOutage.ForSeconds < 0 {
@@ -223,10 +230,11 @@ func TestHandlePipelineResolvedUnknownPipeline(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
 	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 
-	req := httptest.NewRequest("GET", "/pipelines/nope/resolved", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/pipelines/nope/resolved", http.NoBody)
 	req.SetPathValue("name", "nope")
 	rec := httptest.NewRecorder()
-	s.handlePipelineResolved(rec, req)
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])(rec, req)
 	if rec.Code != 404 {
 		t.Fatalf("status = %d, want 404", rec.Code)
 	}
@@ -303,10 +311,11 @@ func TestHandlePipelineResolvedComposesToolsetsAndMCPConfigs(t *testing.T) {
 
 func decodeResolved(t *testing.T, s *Server, name string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest("GET", "/pipelines/"+name+"/resolved", nil)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/pipelines/"+name+"/resolved", http.NoBody)
 	req.SetPathValue("name", name)
 	rec := httptest.NewRecorder()
-	s.handlePipelineResolved(rec, req)
+	s.ensureCommands()
+	httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])(rec, req)
 	return rec
 }
 

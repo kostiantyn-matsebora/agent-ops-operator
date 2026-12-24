@@ -59,7 +59,7 @@ type taskStateWire struct {
 // openTaskStream opens GET /state/tasks/stream, retrying until accepted —
 // the same idiom openStateStream (state_stream_restart_test.go) already
 // uses for /state/conversations/stream, over the new surface task 5.8
-// added. No `since`: a zero resume starts from now (Bus.Feed's own doc
+// added. No `since`: a zero resume starts from now (Transport.Feed's own doc
 // comment), exactly what every flow below wants — only events THIS test
 // causes.
 func openTaskStream(t *testing.T, ctx context.Context, e *Env, auth string) *http.Response {
@@ -338,7 +338,7 @@ func TestAsyncLifecycleSignalCloseDeleteTasksSucceedInOrder(t *testing.T) {
 // comment, a "FAN-OUT of /close, deliberately, and not a manager-side
 // batch verb" — one independent POST /command/conversations/{name}/close
 // per target (channel-output-only's command surface, design D-a), each
-// minting its OWN invocationId at accept.go's acceptAndEnqueue. The ONLY
+// minting its OWN invocationId at accept.go's acceptCommands. The ONLY
 // place this change shares one invocationId across more than one
 // SubmitRequest is a CASCADE (design D-7): one root's own causedBy
 // subtree, never N conversations a person multi-selected. So task 9.3's
@@ -520,7 +520,7 @@ func TestAsyncCascadeDeleteSettlesMembersBeforeParent(t *testing.T) {
 
 	order := awaitSettleOrder(t, frames, accepted.TaskIDs)
 	// accepted.TaskIDs is already deepest-first, root last
-	// (deleteCascadeRequests/convtask.CascadeOrder) — the stream's own
+	// (deleteCascadeRequests/conversationtask.CascadeOrder) — the stream's own
 	// arrival order must match it exactly.
 	for i, uid := range accepted.TaskIDs {
 		if order[i] != uid {

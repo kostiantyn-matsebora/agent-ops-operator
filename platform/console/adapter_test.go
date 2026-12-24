@@ -21,10 +21,9 @@ import (
 // fakeManager serves the slice of the contract the console consumes and
 // records everything it was told.
 type fakeManager struct {
-	mu       sync.Mutex
-	ops      []Op
-	next     int
-	done     []map[string]string
+	mu   sync.Mutex
+	ops  []Op
+	done []map[string]string
 	// inbound records every chat signal posted to /signal/inbound — both an
 	// origination and a reply travel this one path now (channel-output-only
 	// retired /channel/inbound). Each entry carries the signal's own fields

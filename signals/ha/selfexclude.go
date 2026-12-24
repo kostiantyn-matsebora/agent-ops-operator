@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"sync/atomic"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/selfexclude"
 )
 
 // Self-exclusion: agent-ops never ingests its own machinery as a signal.
@@ -86,11 +88,8 @@ func (s *selfExcluder) learnUser(u currentUser) {
 // need no configuration rather than to no rule at all.
 func (s *selfExcluder) Excludes(rec *logRecord) (bool, string) {
 	// 1. marker — no read, holds with a cold session
-	haystack := strings.ToLower(rec.Name + " " + rec.Location() + " " + rec.Text())
-	for _, m := range ownMarkers {
-		if strings.Contains(haystack, m) {
-			return true, "record names agent-ops (" + m + ")"
-		}
+	if m, ok := selfexclude.Marker(ownMarkers, rec.Name, rec.Location(), rec.Text()); ok {
+		return true, "record names agent-ops (" + m + ")"
 	}
 
 	// 2. agent surface — no read either, and the one that breaks the loop
@@ -110,7 +109,7 @@ func (s *selfExcluder) Excludes(rec *logRecord) (bool, string) {
 			if needle == "" {
 				continue
 			}
-			if strings.Contains(haystack, strings.ToLower(needle)) {
+			if _, ok := selfexclude.Marker([]string{strings.ToLower(needle)}, rec.Name, rec.Location(), rec.Text()); ok {
 				return true, "record names this adapter's own Home Assistant user"
 			}
 		}

@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // testAdapter stands in for the manager. It fails the test outright if
@@ -26,7 +28,7 @@ func testAdapter(t *testing.T, channels map[string]channelConfig) *adapter {
 	t.Cleanup(srv.Close)
 
 	a := &adapter{
-		mgr:      NewManager(srv.URL, "test-token"),
+		mgr:      channelclient.NewManager(srv.URL, "test-token"),
 		channels: map[string]servedChannel{},
 		reported: map[string]string{},
 		clients:  map[string]*Telegram{},
@@ -56,7 +58,7 @@ func TestOffsetRoundTripsThroughTheStateAPI(t *testing.T) {
 	defer srv.Close()
 
 	a := &adapter{
-		mgr:      NewManager(srv.URL, "test-token"),
+		mgr:      channelclient.NewManager(srv.URL, "test-token"),
 		channels: map[string]servedChannel{"telegram-ops": {cfg: channelConfig{ChatID: "-1001"}}},
 		reported: map[string]string{},
 	}
@@ -136,7 +138,7 @@ func TestCompletedCloseTopicIsNeverReplayed(t *testing.T) {
 	defer tg.Close()
 
 	tid := "42"
-	op := Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid}
+	op := channelclient.Op{ID: "close-1", Channel: "tg", Kind: "close-topic", ThreadID: &tid}
 	a := &adapter{
 		mgr: opAndFailingComplete(t, op), pace: newPacer(), completed: newCompletedOps(16),
 		channels: map[string]servedChannel{"tg": {
@@ -172,8 +174,8 @@ func TestDeleteConversationReopensPostsAndClosesAgain(t *testing.T) {
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
-	msg := Message{Kind: MsgNotice, Body: "This conversation has been deleted."}
-	_, opErr := a.execute(context.Background(), &Op{
+	msg := channelclient.Message{Kind: channelclient.MsgNotice, Body: "This conversation has been deleted."}
+	_, opErr := a.execute(context.Background(), &channelclient.Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "conv-1",
 		ThreadID: &tid, Message: &msg,
 	})
@@ -202,7 +204,7 @@ func TestDeleteConversationReopensPostsAndClosesAgain(t *testing.T) {
 func TestDeleteConversationWithoutAThreadIsReported(t *testing.T) {
 	a := testAdapter(t, map[string]channelConfig{"tg": {ChatID: "-100"}})
 	a.clients["|"] = NewTelegram("http://unused", "gw-token")
-	if _, opErr := a.execute(context.Background(), &Op{
+	if _, opErr := a.execute(context.Background(), &channelclient.Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "conv-1",
 	}); opErr == "" {
 		t.Fatal("a delete-conversation with no thread id must be reported, not silently ignored")
@@ -225,8 +227,8 @@ func TestDeleteConversationDeletesTheTopicWhenOptedIn(t *testing.T) {
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
-	msg := Message{Kind: MsgNotice, Body: "gone"}
-	if _, opErr := a.execute(context.Background(), &Op{
+	msg := channelclient.Message{Kind: channelclient.MsgNotice, Body: "gone"}
+	if _, opErr := a.execute(context.Background(), &channelclient.Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "conv-1",
 		ThreadID: &tid, Message: &msg,
 	}); opErr != "" {
@@ -261,7 +263,7 @@ func TestDeleteTopicFailureIsReportedNotSoftened(t *testing.T) {
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
-	_, opErr := a.execute(context.Background(), &Op{
+	_, opErr := a.execute(context.Background(), &channelclient.Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "conv-1", ThreadID: &tid,
 	})
 	if opErr == "" {
@@ -292,9 +294,9 @@ func TestEachSurfaceFollowsItsOwnConfig(t *testing.T) {
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
-	msg := Message{Kind: MsgNotice, Body: "gone"}
-	op := func(ch string) *Op {
-		return &Op{Kind: "delete-conversation", Channel: ch, Conversation: "c", ThreadID: &tid, Message: &msg}
+	msg := channelclient.Message{Kind: channelclient.MsgNotice, Body: "gone"}
+	op := func(ch string) *channelclient.Op {
+		return &channelclient.Op{Kind: "delete-conversation", Channel: ch, Conversation: "c", ThreadID: &tid, Message: &msg}
 	}
 	a.execute(context.Background(), op("keeps"))
 	keepCalls := len(calls)
@@ -326,7 +328,7 @@ func TestServedChannelConfigIsRefreshed(t *testing.T) {
 	defer srv.Close()
 
 	a := &adapter{
-		mgr: NewManager(srv.URL, "t"), channelType: "telegram",
+		mgr: channelclient.NewManager(srv.URL, "t"), channelType: "telegram",
 		fallbackGatewayURL: "http://gateway.test", fallbackGatewayToken: "gw-token",
 		channels: map[string]servedChannel{}, reported: map[string]string{},
 	}
@@ -364,7 +366,7 @@ func TestDeletingTheTopicLeavesATraceOnTheGeneralSurface(t *testing.T) {
 	a.clients["|"] = NewTelegram(tg.URL, "gw-token")
 
 	tid := "42"
-	if _, opErr := a.execute(context.Background(), &Op{
+	if _, opErr := a.execute(context.Background(), &channelclient.Op{
 		Kind: "delete-conversation", Channel: "tg", Conversation: "alert-abc123", ThreadID: &tid,
 	}); opErr != "" {
 		t.Fatalf("delete-conversation: %s", opErr)

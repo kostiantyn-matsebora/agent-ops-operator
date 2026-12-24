@@ -755,7 +755,7 @@ of, from `chart/charts/nats/values.yaml`:
 | Key | Default | Consequence |
 |---|---|---|
 | `nats.replicas` | `3`, or `1` under demo mode | NATS server pods. Outside demo mode it cannot be less than `3`, and may be more. Scaling the pods never changes how many copies each stream keeps |
-| `nats.storageReplicas` | `3`, or `1` under demo mode | how many servers keep a copy of each stream, for the state store and for the command bus on the same servers. It cannot exceed `nats.replicas`. The manager passes it through and has no default of its own. Streams that exist are brought to the new value on the manager's next start |
+| `nats.storageReplicas` | `3`, or `1` under demo mode | how many servers keep a copy of each stream, for the state store and for the command processor on the same servers. It cannot exceed `nats.replicas`. The manager passes it through and has no default of its own. Streams that exist are brought to the new value on the manager's next start |
 | `nats.persistence.size` | `10Gi` | each server's own store directory |
 | `nats.persistence.storageClassName` | `""` | the cluster's default provisioner — same convention as `persistence.context` above |
 | `nats.auth.user` | `""` | an explicit username. Left empty, it is the literal `nats`, never generated |
@@ -775,10 +775,11 @@ Every value here, and the rest the dependency takes, is in
 [`chart/charts/nats/values.yaml`](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/chart/charts/nats/values.yaml)
 — this section names only what you are likely to set.
 
-### Command bus
+### Command processor
 
 Where the manager accepts work durably and runs it later, on any replica —
-independent of the state store above.
+independent of the state store above. The `commandBus.*` keys keep their names:
+a chart key is a published interface, not prose.
 
 | Key | Default | Consequence |
 |---|---|---|
@@ -799,9 +800,9 @@ It also holds a conversation's later messages longer behind a message the adapte
 window and the park cool-off are compiled-in starting values, one set per
 queue, with no chart or environment override yet.
 
-#### The command bus's NATS
+#### The command processor's NATS
 
-**By default, with the state store on `nats`, the command bus uses its NATS server and credential, and you set nothing.** Its buckets are separate from the state store's, on the same server.
+**By default, with the state store on `nats`, the command processor uses its NATS server and credential, and you set nothing.** Its buckets are separate from the state store's, on the same server.
 
 With the `kube` state store there is no server to share, so the default renders the dedicated bundle.
 
@@ -813,7 +814,7 @@ The dedicated bundle comes from `chart/charts/commandbus/values.yaml` — not a 
 |---|---|---|
 | `commandBus.nats.enabled` | `null` | unset shares the state store's NATS. `true` renders a dedicated bundle |
 | `commandBus.nats.url` | `""` | an external server instead of the shared or dedicated one. Mutually exclusive with a dedicated bundle |
-| `commandBus.nats.replicas` | `3` | servers in the dedicated command bus bundle, and the copies each of its streams keeps. On the shared state servers the bus follows `nats.storageReplicas` instead. Behind an external `commandBus.nats.url` the manager sends no count |
+| `commandBus.nats.replicas` | `3` | servers in the dedicated command processor bundle, and the copies each of its streams keeps. On the shared state servers the command processor follows `nats.storageReplicas` instead. Behind an external `commandBus.nats.url` the manager sends no count |
 | `commandBus.nats.persistence.size` | `10Gi` | each server's own store directory |
 | `commandBus.nats.persistence.storageClassName` | `""` | the cluster's default provisioner |
 | `commandBus.nats.auth.user` | `""` | an explicit username |
@@ -852,7 +853,7 @@ Every value here, and the rest the dependency takes, is in
 | `signalTtlRouted` | `8h` | how long a `Routed` signal is kept, from `status.completedAt` |
 | `signalTtlDropped` | `4h` | the same for `Dropped` |
 | `signalTtlFailed` | `72h` | the same for `Failed` |
-| `claimStalenessSeconds` | `90` | **retired, kept rendering, no longer read.** Used to bound a reconciler-held dispatch claim the command bus's own dedup now makes unnecessary |
+| `claimStalenessSeconds` | `90` | **retired, kept rendering, no longer read.** Used to bound a reconciler-held dispatch claim the command processor's own dedup now makes unnecessary |
 
 ### The agent's power
 

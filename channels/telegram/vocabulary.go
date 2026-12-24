@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/channelclient"
 )
 
 // THE MENU IS THE ENTRY POINT.
@@ -66,7 +68,7 @@ func spellForTelegram(name string) (string, bool) {
 // registered and the manager's own usage replies correct a command used in the
 // wrong place. That division is deliberate: the menu offers, the replies
 // correct.
-func commandsFor(v Vocabulary) []BotCommand {
+func commandsFor(v channelclient.Vocabulary) []BotCommand {
 	var builtins, pipelines []BotCommand
 	for _, e := range v.Entries {
 		spelled, ok := spellForTelegram(e.Name)
@@ -442,7 +444,7 @@ const telegramMaxCallbackData = 64
 // A choice whose callback payload will not fit is left out of the keyboard. It
 // is not lost: the prose the manager wrote names every choice and its addressed
 // form, which is the same fallback a transport with no controls at all gets.
-func inlineKeyboard(choices []Choice) any {
+func inlineKeyboard(choices []channelclient.Choice) any {
 	if len(choices) == 0 {
 		return nil
 	}
@@ -466,15 +468,15 @@ func inlineKeyboard(choices []Choice) any {
 
 // fitsCallbackData reports whether a choice's command, encoded the way
 // inlineKeyboard encodes it, stays inside Telegram's callback_data cap.
-func fitsCallbackData(c Choice) bool {
+func fitsCallbackData(c channelclient.Choice) bool {
 	return len(choicePrefix+strings.TrimPrefix(c.Command, "/")) <= telegramMaxCallbackData
 }
 
 // oversizedChoices reports which offered choices inlineKeyboard left out of
 // the keyboard because their callback_data would not fit. They are not lost
 // (ADA-8): the caller renders them as text instead (A5).
-func oversizedChoices(choices []Choice) []Choice {
-	var out []Choice
+func oversizedChoices(choices []channelclient.Choice) []channelclient.Choice {
+	var out []channelclient.Choice
 	for _, c := range choices {
 		if !fitsCallbackData(c) {
 			out = append(out, c)

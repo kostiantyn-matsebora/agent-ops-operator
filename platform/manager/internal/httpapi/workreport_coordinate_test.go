@@ -3,20 +3,21 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
@@ -38,7 +39,7 @@ func memberWorkReportServer(t *testing.T, parent *agentopsv1alpha1.Conversation,
 		WithObjects(objs...).
 		WithStatusSubresource(member, parent).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}, member
 }
@@ -115,7 +116,7 @@ func TestHandleWorkDoneLogsWhenRoutingToTheParentFails(t *testing.T) {
 		WithStatusSubresource(member, parent).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	wrapped := listFailsForID{store, "parent-uid-1"}
-	q := &chat.OpQueue{Conversations: wrapped, Runs: runs, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	q := &chat.OpQueue{Conversations: wrapped, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
 		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
@@ -213,7 +214,7 @@ func rootWorkReportServer(t *testing.T, root *agentopsv1alpha1.Conversation) *Se
 		WithObjects(objs...).
 		WithStatusSubresource(root).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Bus: memory.Open()}
+	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}
 }
@@ -398,7 +399,7 @@ func TestHandleWorkDoneSecondMissEscalatesWithTheDigest(t *testing.T) {
 // escalated.
 func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	s := rootWorkReportServer(t, judgedRoot(false, inputOf("i1", agentopsv1alpha1.OriginMember)))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r1", "status": "succeeded", "result": "hm"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r1", "status": "succeeded", "result": "hm"}); rec.Code != 200 {
 		t.Fatalf("first run: %d %s", rec.Code, rec.Body.String())
 	}
 	if n := len(managerInputs(getRoot(t, s))); n != 1 {
@@ -408,7 +409,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	// The person replies before the corrective turn runs; the next run
 	// consumes BOTH the corrective input and the reply.
 	dispatchNextRun(t, s, "r2", inputOf("c1", agentopsv1alpha1.OriginChannel))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r2", "status": "succeeded", "result": "here is my answer"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r2", "status": "succeeded", "result": "here is my answer"}); rec.Code != 200 {
 		t.Fatalf("second run: %d %s", rec.Code, rec.Body.String())
 	}
 	got := getRoot(t, s)
@@ -422,7 +423,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	// A member's result arrives, the root concludes again without a move: a
 	// first miss, since the person's reply sat between the two.
 	dispatchNextRun(t, s, "r3", inputOf("i3", agentopsv1alpha1.OriginMember))
-	if rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r3", "status": "succeeded", "result": "hm again"}); rec.Code != 200 {
+	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r3", "status": "succeeded", "result": "hm again"}); rec.Code != 200 {
 		t.Fatalf("third run: %d %s", rec.Code, rec.Body.String())
 	}
 	got = getRoot(t, s)
@@ -562,7 +563,7 @@ func TestHandleWorkDoneDoesNotJudgeTheRunThatReachesMaxTurns(t *testing.T) {
 	root.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxTurns: 2, Turns: 1}
 	s := rootWorkReportServer(t, root)
 
-	rec := postWorkDone(t, s, map[string]any{"convo": "root-1", "runId": "r1", "status": "succeeded", "result": "a verdict"})
+	rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r1", "status": "succeeded", "result": "a verdict"})
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}

@@ -63,7 +63,7 @@ COPY package.json package-lock.json /srv/
 # overwritten in place with a same-major bump that satisfies npm's own range
 # on it (minimatch wants brace-expansion ^5.0.5, node-gyp wants undici
 # ^6.25.0, node-gyp/pacote/libnpmdiff want tar ^7.4.3 or newer, socks wants
-# ip-address ^10.1.1) -- `npm pack` pulls the fixed tarball straight from the
+# ip-address ^10.1.1, make-fetch-happen wants http-cache-semantics ^4.1.1) -- `npm pack` pulls the fixed tarball straight from the
 # registry, no extra file to commit. Re-check each range before ever bumping
 # npm past this pin, since a new npm version may resolve a different
 # transitive version, and re-verify against a Trivy scan that the CVE each
@@ -83,7 +83,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
     npm ci --omit=dev --no-audit --no-fund --ignore-scripts && \
     NPM_ROOT="$(npm root -g)/npm/node_modules" && \
     cd /tmp && \
-    for entry in brace-expansion@5.0.12 undici@6.29.1 ip-address@10.7.2 tar@8.1.3; do \
+    for entry in brace-expansion@5.0.12 undici@6.29.1 ip-address@10.7.2 http-cache-semantics@4.3.0 tar@8.1.3; do \
       pkg="$(echo "$entry" | cut -d@ -f1)" && \
       tgz="$(npm pack --silent "$entry")" && \
       rm -rf "$NPM_ROOT/$pkg" && tar xzf "$tgz" && mv package "$NPM_ROOT/$pkg" && \

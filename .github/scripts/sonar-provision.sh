@@ -27,6 +27,12 @@
 # pattern. It is appended here rather than taught to components.sh, because a
 # directory that program lists is a directory the release tags.
 #
+# THE lib/ MODULES ARE PROJECTS TOO, NAMED BY THEIR PATH. A Go module that
+# publishes no image has no component name, so it is `lib/cqrs-command` ->
+# `lib-cqrs-command`: every module `components.sh modules` lists whose
+# directory is not an image context. ci.yml's `modules` job computes the same
+# name at the call site; both derive from that one listing.
+#
 # THE GATE STAGE IS OPT-IN (`--gate`), AND UNDER THE PARAGRAPH ABOVE IT HAS TO
 # BE. CI calls this script ITSELF for a project that does not exist, and the
 # scan step now FAILS the component's job on the gate's verdict — so a script
@@ -112,11 +118,26 @@ inst="${SONAR_ORG}/agent-ops-operator|1324376362"
 # The whole list, then the arguments as a filter over it — so a name that is
 # not a project this repository owns cannot be provisioned by typing it.
 wanted='[]'; [ $# -eq 0 ] || wanted=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
-body=$(.github/components.sh images | jq -c --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" '{
+modules=$(.github/components.sh modules)
+# The project name list, derived ONCE: every component, scripts, and every
+# module that publishes no image (named by its path). Both stages use it.
+names=$(.github/components.sh images | jq -r '.[].component')
+names="${names}
+scripts"
+# A library module's project name comes from components.sh sonar-names, the one
+# place that derives it, so the provisioner and the scan cannot drift. It
+# computes the component list once for the whole module set.
+libnames=$(.github/components.sh sonar-names $(printf '%s' "$modules" | jq -r '.[]'))
+if [ -n "$libnames" ]; then
+  names="${names}
+${libnames}"
+fi
+body=$(printf '%s\n' "$names" | jq -Rsc --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" '
+  split("\n") | map(select(length > 0))
+  | {
   addAsFavorite: false, newCodeDefinitionType: "days", newCodeDefinitionValue: "30",
   organization: $o,
-  projects: [(.[] | .component), "scripts"
-             | select(($w | length) == 0 or IN($w[]))
+  projects: [.[] | select(($w | length) == 0 or IN($w[]))
              | {installationKey: $i,
                 projectKey: ($o + "_agent-ops-operator_" + .),
                 projectName: ("agentops-" + .)}]}')
@@ -222,8 +243,10 @@ fi
 # would leave the rest judged by whatever they were on. `scripts` is
 # assigned separately, to `GATE_UNENFORCED` rather than `agentops` --
 # see the constant's own comment for why.
-.github/components.sh images | jq -r --arg o "$SONAR_ORG" \
-  '(.[] | .component) | $o + "_agent-ops-operator_" + .' | while read -r key; do
+printf '%s\n' "$names" | while read -r name; do
+  # scripts is assigned separately, to the unenforced gate, below.
+  [ "$name" = "scripts" ] && continue
+  key="${SONAR_ORG}_agent-ops-operator_${name}"
   current=$(sq GET qualitygates/get_by_project "organization=$SONAR_ORG" "project=$key" \
     | jq -r '.qualityGate.name // empty')
   if [ "$current" = "$GATE" ]; then

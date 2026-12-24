@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/stateclient"
 )
 
 func env(key, def string) string {
@@ -52,6 +54,13 @@ func envDuration(key string, def time.Duration) time.Duration {
 	return def
 }
 
+// Defaults and bounds, named so the chart's knobs and this file agree.
+const (
+	defaultMaxDeletions = 50
+	defaultSessionGrace = 7 * 24 * time.Hour
+	runTimeout          = 15 * time.Minute
+)
+
 func main() {
 	namespace := env("POD_NAMESPACE", "")
 	if namespace == "" {
@@ -59,8 +68,8 @@ func main() {
 	}
 	opts := Options{
 		DryRun:       envBool("DRY_RUN", true), // safe by default; the chart decides
-		MaxDeletions: envInt("MAX_DELETIONS", 50),
-		SessionGrace: envDuration("SESSION_GRACE", 7*24*time.Hour),
+		MaxDeletions: envInt("MAX_DELETIONS", defaultMaxDeletions),
+		SessionGrace: envDuration("SESSION_GRACE", defaultSessionGrace),
 	}
 	workspaceRoot := env("WORKSPACE_ROOT", "")
 	sessionsRoot := env("SESSIONS_ROOT", "")
@@ -73,14 +82,23 @@ func main() {
 	if stateReadToken == "" {
 		log.Fatal("STATE_READ_TOKEN is required")
 	}
-	lister := NewState(managerURL, stateReadToken)
+	lister := stateclient.NewState(managerURL, stateReadToken)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
+	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 
 	if opts.DryRun {
 		log.Print("DRY RUN — nothing will be removed")
 	}
+	failed := runJobs(ctx, lister, opts, workspaceRoot, sessionsRoot)
+	cancel() // released before os.Exit, which would skip a deferred call
+	if failed {
+		os.Exit(1)
+	}
+	fmt.Fprintln(os.Stderr, "housekeeping complete")
+}
+
+// runJobs reclaims workspaces then sessions and reports whether either failed.
+func runJobs(ctx context.Context, lister Lister, opts Options, workspaceRoot, sessionsRoot string) bool {
 	var failed bool
 	for _, job := range []struct {
 		name string
@@ -104,8 +122,5 @@ func main() {
 		}
 		log.Print(rep.String())
 	}
-	if failed {
-		os.Exit(1)
-	}
-	fmt.Fprintln(os.Stderr, "housekeeping complete")
+	return failed
 }

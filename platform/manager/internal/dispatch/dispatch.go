@@ -397,6 +397,27 @@ func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 	return unit, ids, ok, err
 }
 
+// Fixed text and layouts of a work unit's prompt and run id.
+const (
+	recurrenceNoticeHead = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n"
+	recurrenceNoticeTail = "\n```\nRe-assess with your previous context: has anything changed? Update the diagnosis or proposed fix if needed; keep it short if nothing changed."
+	inputBatchSeparator  = "\n---\n"
+	runIDLayout          = "2006-01-02T15-04-05-000Z"
+	resumeRunIDSuffix    = "-resume"
+)
+
+// unitBuild is what every input type's lane shares while one work unit is
+// assembled: the conversation, the unit under construction and the names the
+// lane templates put in front of the model.
+type unitBuild struct {
+	c               *state.ConversationRecord
+	unit            WorkUnit
+	agentName       string
+	runID           string
+	taskPromptFile  string
+	replyPromptFile string
+}
+
 func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
 	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
 
@@ -408,8 +429,33 @@ func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 		return WorkUnit{}, nil, false, nil
 	}
 	first := pending[0]
+	b := newUnitBuild(c, profile, tools, first, now)
 
-	runID := now.UTC().Format("2006-01-02T15-04-05-000Z")
+	var (
+		unit WorkUnit
+		ids  []string
+		err  error
+	)
+	switch first.Type {
+	case state.InputTask, state.InputJob:
+		unit, ids, err = b.freshTask(first, resolve, b.taskPromptFile)
+	case state.InputAlert:
+		unit, ids, err = b.alertUnit(first, resolve)
+	case state.InputReply, state.InputRecurrence:
+		unit, ids, err = b.replyUnit(pending, resolve, contextID)
+	default:
+		return WorkUnit{}, nil, false, fmt.Errorf("unknown input type %q", first.Type)
+	}
+	if err != nil {
+		return WorkUnit{}, nil, false, err
+	}
+	return unit, ids, true, nil
+}
+
+// newUnitBuild resolves everything a unit carries regardless of its input
+// type: the profile's fields, the agent identity and the prompt files.
+func newUnitBuild(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
+	first state.InputItem, now time.Time) *unitBuild {
 	unit := WorkUnit{
 		Convo:        c.ID,
 		ThreadID:     singleThread(c),
@@ -450,90 +496,90 @@ func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 	if c.AgentFile != nil {
 		unit.AgentFile = workspacePath(c.Repositories, c.AgentFile.Repo, c.AgentFile.Path)
 	}
-	// prompt/replyPrompt resolve ONCE, against this conversation's own
-	// snapshot, whatever lane ends up using them — a `<repo>:<path>`
-	// qualifier (design D7) is parsed here and nowhere else.
-	taskPromptFile := resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile)
-	replyPromptFile := resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile)
-
-	switch first.Type {
-	case state.InputTask, state.InputJob:
-		payload, err := resolve(first)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		unit.RunID = runID
-		framed{
-			promptFile: taskPromptFile,
-			template:   taskTemplate,
-			vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     []state.InputItem{first},
-			inputBlock: quoteBlock(payload),
-		}.into(&unit, isRoot(c))
-		return unit, []string{first.ID}, true, nil
-
-	case state.InputAlert:
-		payload, err := resolve(first)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		unit.RunID = runID
-		framed{
-			promptFile: taskPromptFile,
-			template:   investigateTemplate,
-			vars:       map[string]string{"AGENT_NAME": agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     []state.InputItem{first},
-			inputBlock: jsonFence(payload),
-		}.into(&unit, isRoot(c))
-		return unit, []string{first.ID}, true, nil
-
-	case state.InputReply, state.InputRecurrence:
-		if contextID == "" {
-			// nothing to continue — degrade to a task around the text (v0.6
-			// behavior). Reached both before the first run has produced a handle
-			// and in a deployment that cannot carry context at all, where the
-			// handle is withheld deliberately.
-			payload, err := resolve(first)
-			if err != nil {
-				return WorkUnit{}, nil, false, err
-			}
-			unit.RunID = runID
-			framed{
-				template:   taskTemplate,
-				vars:       map[string]string{"AGENT_NAME": agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
-				inputs:     []state.InputItem{first},
-				inputBlock: quoteBlock(payload),
-			}.into(&unit, isRoot(c))
-			return unit, []string{first.ID}, true, nil
-		}
-		batch, texts, err := batchSameType(pending, resolve)
-		if err != nil {
-			return WorkUnit{}, nil, false, err
-		}
-		ids := make([]string, 0, len(batch))
-		for _, in := range batch {
-			ids = append(ids, in.ID)
-		}
-		joined := strings.Join(texts, "\n---\n")
-		if first.Type == state.InputRecurrence {
-			joined = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n" +
-				joined + "\n```\nRe-assess with your previous context: has anything changed? Update the diagnosis or proposed fix if needed; keep it short if nothing changed."
-		}
-		unit.RunID = runID + "-resume"
-		// Both names for one release: the current one, and the retired spelling
-		// so a runtime image upgrades independently of the manager.
-		unit.RuntimeContextID = contextID
-		unit.ResumeSessionID = contextID
-		framed{
-			promptFile: replyPromptFile,
-			template:   replyTemplate,
-			vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
-			inputs:     batch,
-			inputBlock: quoteBlock(joined),
-		}.into(&unit, isRoot(c))
-		return unit, ids, true, nil
+	return &unitBuild{
+		c:         c,
+		unit:      unit,
+		agentName: agentName,
+		runID:     now.UTC().Format(runIDLayout),
+		// prompt/replyPrompt resolve ONCE, against this conversation's own
+		// snapshot, whatever lane ends up using them — a `<repo>:<path>`
+		// qualifier (design D7) is parsed here and nowhere else.
+		taskPromptFile:  resolvePromptPath(profile.Spec.Prompt, c.Repositories, c.AgentFile),
+		replyPromptFile: resolvePromptPath(profile.Spec.ReplyPrompt, c.Repositories, c.AgentFile),
 	}
-	return WorkUnit{}, nil, false, fmt.Errorf("unknown input type %q", first.Type)
+}
+
+// freshTask frames one input's text as a new task run. promptFile is the
+// profile's own prompt, "" for the built-in lane.
+func (b *unitBuild) freshTask(first state.InputItem, resolve PayloadResolver, promptFile string) (WorkUnit, []string, error) {
+	payload, err := resolve(first)
+	if err != nil {
+		return WorkUnit{}, nil, err
+	}
+	b.unit.RunID = b.runID
+	framed{
+		promptFile: promptFile,
+		template:   taskTemplate,
+		vars:       map[string]string{"AGENT_NAME": b.agentName, "USER_TASK": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     []state.InputItem{first},
+		inputBlock: quoteBlock(payload),
+	}.into(&b.unit, isRoot(b.c))
+	return b.unit, []string{first.ID}, nil
+}
+
+// alertUnit frames a signal input as an investigation run.
+func (b *unitBuild) alertUnit(first state.InputItem, resolve PayloadResolver) (WorkUnit, []string, error) {
+	payload, err := resolve(first)
+	if err != nil {
+		return WorkUnit{}, nil, err
+	}
+	b.unit.RunID = b.runID
+	framed{
+		promptFile: b.taskPromptFile,
+		template:   investigateTemplate,
+		vars:       map[string]string{"AGENT_NAME": b.agentName, "SIGNAL_JSON": payload, "ALERTS_JSON": payload, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     []state.InputItem{first},
+		inputBlock: jsonFence(payload),
+	}.into(&b.unit, isRoot(b.c))
+	return b.unit, []string{first.ID}, nil
+}
+
+// replyUnit frames a reply or recurrence as a resume of the conversation's
+// context, batching the consecutive inputs of the same type.
+func (b *unitBuild) replyUnit(pending []state.InputItem, resolve PayloadResolver, contextID string) (WorkUnit, []string, error) {
+	first := pending[0]
+	if contextID == "" {
+		// nothing to continue — degrade to a task around the text (v0.6
+		// behavior). Reached both before the first run has produced a handle
+		// and in a deployment that cannot carry context at all, where the
+		// handle is withheld deliberately.
+		return b.freshTask(first, resolve, "")
+	}
+	batch, texts, err := batchSameType(pending, resolve)
+	if err != nil {
+		return WorkUnit{}, nil, err
+	}
+	ids := make([]string, 0, len(batch))
+	for _, in := range batch {
+		ids = append(ids, in.ID)
+	}
+	joined := strings.Join(texts, inputBatchSeparator)
+	if first.Type == state.InputRecurrence {
+		joined = recurrenceNoticeHead + joined + recurrenceNoticeTail
+	}
+	b.unit.RunID = b.runID + resumeRunIDSuffix
+	// Both names for one release: the current one, and the retired spelling
+	// so a runtime image upgrades independently of the manager.
+	b.unit.RuntimeContextID = contextID
+	b.unit.ResumeSessionID = contextID
+	framed{
+		promptFile: b.replyPromptFile,
+		template:   replyTemplate,
+		vars:       map[string]string{"USER_REPLY": joined, "AGENT_NAME": b.agentName, "DELIVERY_INSTRUCTIONS": deliverySection},
+		inputs:     batch,
+		inputBlock: quoteBlock(joined),
+	}.into(&b.unit, isRoot(b.c))
+	return b.unit, ids, nil
 }
 
 // batchSameType collects the consecutive pending inputs sharing the first one's

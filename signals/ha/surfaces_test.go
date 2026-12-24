@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // ---- configuration ----------------------------------------------------------
@@ -191,7 +193,7 @@ func TestSensorFaultIsReportedWithItsIntegration(t *testing.T) {
 	if len(posted) != 2 {
 		t.Fatalf("expected exactly the two faulting sensors, got %d: %+v", len(posted), posted)
 	}
-	byEntity := map[string]Signal{}
+	byEntity := map[string]managerclient.Signal{}
 	for _, s := range posted {
 		byEntity[s.Labels["location"]] = s
 	}

@@ -161,7 +161,7 @@ func actDriveTopicAndDispatch(t *testing.T, ctx context.Context, srv *httpapi.Se
 // reports it succeeded.
 func actDispatchAndComplete(t *testing.T, h http.Handler, convName string) {
 	t.Helper()
-	id := convoID(t, convName)
+	id := conversationID(t, convName)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/work?convo="+id+"&wait=0", nil))
 	if rec.Code != 200 {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
 func stateTasksReq(s *Server, method, path string) *httptest.ResponseRecorder {
@@ -24,16 +24,16 @@ func TestStateTasksSurfaceRefusesWithoutABus(t *testing.T) {
 	s := &Server{AdapterToken: "master"}
 	for _, path := range []string{"/state/tasks", "/state/tasks/x", "/state/dead-letters"} {
 		if rec := stateTasksReq(s, "GET", path); rec.Code != 503 {
-			t.Fatalf("%s: want 503 with no Bus configured, got %d: %s", path, rec.Code, rec.Body.String())
+			t.Fatalf("%s: want 503 with no Transport configured, got %d: %s", path, rec.Code, rec.Body.String())
 		}
 	}
 }
 
 func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 	s, _, bus := busServer(t)
-	if _, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -66,9 +66,9 @@ func TestStateTasksListReportsPerQueueStats(t *testing.T) {
 
 func TestStateTaskGetServesOneTaskByID(t *testing.T) {
 	s, _, bus := busServer(t)
-	task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+	task, err := bus.Submit(context.Background(), command.SubmitRequest{
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -99,19 +99,19 @@ func TestStateTaskGetReports404ForAnUnknownID(t *testing.T) {
 
 func TestStateDeadLettersListsADeadTask(t *testing.T) {
 	s, _, bus := busServer(t)
-	task, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbReopen, Conversation: "nope"}.Encode(),
+	task, err := bus.Submit(context.Background(), command.SubmitRequest{
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: cmdPayload(conversationtask.ReopenCommand{Conversation: "nope"}),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	claimed, err := bus.Claim(context.Background(), ConvQueue, "test")
+	claimed, err := bus.Claim(context.Background(), ConversationQueue, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := bus.Fail(context.Background(), claimed.UID, claimed.Lease.Token,
-		commandbus.CodePreconditionFailed, "refused"); err != nil {
+		command.CodePreconditionFailed, "refused"); err != nil {
 		t.Fatal(err)
 	}
 	rec := stateTasksReq(s, "GET", "/state/dead-letters")
@@ -153,11 +153,17 @@ func TestStateTasksStreamDeliversAPutFrameForANewSubmission(t *testing.T) {
 	t.Cleanup(func() { resp.Body.Close() })
 	frames := sseFrames(resp.Body)
 
-	if _, err := bus.Submit(context.Background(), commandbus.SubmitRequest{
-		Queue: ConvQueue, CommandID: "c1", Key: "root",
-		Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "x"}.Encode(),
+	if _, err := bus.Submit(context.Background(), command.SubmitRequest{
+		Queue: ConversationQueue, CommandID: "c1", Key: "root",
+		Payload: cmdPayload(conversationtask.DeleteCommand{Conversation: "x"}),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	waitForPut(t, frames, "the new submission", `"queue":"conv"`)
+}
+
+// cmdPayload is a typed command's wire bytes, as the processor's Post marshals them.
+func cmdPayload(cmd any) []byte {
+	b, _ := json.Marshal(cmd)
+	return b
 }

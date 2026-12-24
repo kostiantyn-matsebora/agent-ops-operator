@@ -10,6 +10,7 @@ container, one directory, grouped by runtime role.
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
 | `gateways/` | `telegram` | no agent-ops contract |
+| `lib/` | `cqrs` `cqrs-command` `cqrs-query` `cqrs-http` `cqrs-command-nats` `cqrs-test` `cqrs-ctrlruntime`, the contract clients, helper libs | shared libraries, NOT components |
 | `test/` | `stubruntime` `fakebotapi` `fixtures` | NOT components — excluded by `components.sh`, asserted by test |
 
 - **PATH = PUBLISHED IDENTITY.** Plural group → singular prefix, singular
@@ -28,8 +29,11 @@ container, one directory, grouped by runtime role.
   lets 9 components share one Dockerfile while building only from their own
   dir. An own Dockerfile (`manager`, `console`, `egress-proxy`,
   `runtime-claude`) always wins. Shared binary path is `/app`, forced.
-- **Self-contained modules** — stdlib only, nothing outside
-  `platform/manager/` imports its `api/`/`internal/`.
+- **Self-contained modules** — a component imports only its own tree and
+  `lib/`, never another component. Nothing outside `platform/manager/`
+  imports its `api/`/`internal/`. The `lib/` contract clients re-declare the
+  wire types they speak, never import them. A `lib/` module is a shared
+  library, consumed through a tagged `require` and, for local work, `go.work`.
 - **`test/` is excluded from discovery** (`-not -path`) — its two images
   would otherwise publish. Suites live in the manager's module
   (`test/conformance`, `test/system`, build-tag gated).
@@ -52,11 +56,28 @@ Own Go module, the only one with dependencies.
 | `internal/httpapi/` | `/work`, `/channel/*`, `/signal/*`. NO origination endpoint (`POST /task` deleted) |
 | `internal/chat/` | Provider/Registry, OpQueue (`ensure-topic`\|`send`\|`close-topic`\|`delete-conversation`), Router. `OpQueue` is bus-backed over one `out.<channel>` queue per Channel, never its own in-memory queue. `FanOutThread` is the one fan-out point. `Read`/`Acknowledge`/`Complete` are the adapter-facing get, ack, done contract |
 | `internal/dispatch/` | input → work-unit, `templates/format.md` is the mandatory output format |
-| `internal/commandbus/` | accept-and-run-later contract, independent of `internal/state` — `conv`/`in.signal`/`out.<channel>` queues, closed error-code vocabulary. `nats` (JetStream messages, task records in a key-value bucket, sequential convoy queues) and `memory` backends, `conformance/` the suite both pass. Only `commandbus/nats` and `internal/state/nats` may import `nats.go`. `consumer/` the generic claim-handle-settle pool `conv`/`in.signal` run on, and in-process channel providers: it bounds each message by a handler timeout and renews its lease while the handler runs. `out.<channel>` is a hand-over queue (`Peek`/`Acknowledge`, a delivery TTL, no bus retry) read by adapters over `/channel/ops` |
+| `internal/conversationtask/` | the per-verb typed commands and pure handlers, registered on the command processor and run through its `Send`/`Post` contracts, with no verb switch. `conv`/`in.signal` run as regular/convoy queues, `out.<channel>` as a hand-over queue read by adapters over `/channel/ops` |
 | `internal/mcpcompile/` | bound MCPConfigs → `mcp.json`. Raw hand-written `mcp.json` is EXCLUSIVE |
 | `internal/state/` | the GENERIC state contract — `Collection[T]`/`Expiring[T]`/`Appended[P,T]`/`Blobs`, one closed inventory `Stores` (conversations, runs, signals, cooldowns, receipts, adapter state, blobs). `kube/` and `nats/` the shipped backends, one generic constructor (`kube.Open[T]`/`OpenStores`) over per-kind layouts. `conformance/` the suite every backend passes to exist (and the bench), walked once per field of `Stores`. The manager reaches every kind of state through it, never the Kubernetes client directly |
 | `internal/integration/` | envtest suite, real API server, no kubelet |
 | `config/samples/` | example CRs only |
+
+### `lib/` — the shared libraries
+
+| Module | Is |
+|---|---|
+| `cqrs` | base contracts, shared by every processor |
+| `cqrs-command` | the command processor — sync `Send` and async `Post`, its `Transport`, `command.Accept`, the conformance suite and the `memory` backend |
+| `cqrs-query` | the query processor |
+| `cqrs-http` | HTTP and SSE bindings, `Async`/`AsyncBatch` accept |
+| `cqrs-command-nats` | the JetStream `Transport`. Only it and `internal/state/nats` import `nats.go` |
+| `cqrs-test` | the test harness |
+| `cqrs-ctrlruntime` | the controller-runtime binding |
+| `baseclient`, `managerclient`, `channelclient`, `stateclient`, `mcpclient`, `workclient` | one client per contract over a shared base |
+| `env`, `sleep`, `log`, `emitcap`, `pending`, `selfexclude`, `mcpserver` | generic mechanics a component must not re-implement |
+
+- A component is domain handlers plus a thin trigger.
+- A sync command or query is a pure `func(C)(R, error)` handler.
 
 ### Runtimes
 

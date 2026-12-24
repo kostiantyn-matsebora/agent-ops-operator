@@ -4,34 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/convtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 )
 
-func TestNewInvocationIDIsUnique(t *testing.T) {
-	seen := map[string]bool{}
-	for i := 0; i < 500; i++ {
-		id := newInvocationID()
-		if id == "" {
-			t.Fatal("an invocationId must never be empty")
-		}
-		if seen[id] {
-			t.Fatalf("invocationId %q repeated", id)
-		}
-		seen[id] = true
-	}
-}
-
-// acceptAndEnqueue stamps ONE invocationId onto every request in a batch
-// (design D-9 step 7/D-7's cascade), and returns a taskId per request, in
-// submission order.
-func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
+func TestPostCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 	s, _, _ := busServer(t)
-	resp, err := s.acceptAndEnqueue(context.Background(),
-		commandbus.SubmitRequest{Queue: ConvQueue, CommandID: "c1", Key: "root",
-			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "a"}.Encode()},
-		commandbus.SubmitRequest{Queue: ConvQueue, CommandID: "c2", Key: "root",
-			Payload: convtask.Payload{Verb: convtask.VerbDelete, Conversation: "root"}.Encode()},
+	resp, err := s.postCommands(context.Background(),
+		conversationtask.DeleteCommand{Conversation: "a", Root: "root"},
+		conversationtask.DeleteCommand{Conversation: "root", Root: "root"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -43,22 +23,45 @@ func TestAcceptAndEnqueueStampsOneInvocationIDAcrossABatch(t *testing.T) {
 		t.Fatalf("want two distinct non-empty taskIds, got %v", resp.TaskIDs)
 	}
 	// Submitted tasks actually carry that invocationId — verified by reading
-	// the first one back.
-	task, err := s.Bus.GetTask(context.Background(), resp.TaskIDs[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if task.InvocationID != resp.InvocationID {
-		t.Fatalf("task.InvocationID = %q, want %q", task.InvocationID, resp.InvocationID)
+	// the first one back — and each the deterministic dedup id and ordering
+	// key its command declares.
+	for i, want := range []struct{ id, key string }{{"delete:a", "root"}, {"delete:root", "root"}} {
+		task, err := s.Transport.GetTask(context.Background(), resp.TaskIDs[i])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.InvocationID != resp.InvocationID {
+			t.Fatalf("task.InvocationID = %q, want %q", task.InvocationID, resp.InvocationID)
+		}
+		if string(task.CommandID) != want.id || string(task.Key) != want.key {
+			t.Fatalf("task %d = id %q key %q, want id %q key %q", i, task.CommandID, task.Key, want.id, want.key)
+		}
 	}
 }
 
-// A CommandID missing is a producer bug, not a transient failure — Submit's
-// own ErrInvalidRequest surfaces rather than being swallowed.
-func TestAcceptAndEnqueuePropagatesASubmitFailure(t *testing.T) {
+// A repeated dedup id inside the window is suppressed by the queue, not
+// performed twice: the second post answers with the first's task.
+func TestPostCommandsDeduplicatesARepeatedCommandByItsOwnID(t *testing.T) {
 	s, _, _ := busServer(t)
-	if _, err := s.acceptAndEnqueue(context.Background(),
-		commandbus.SubmitRequest{Queue: ConvQueue, Key: "root", Payload: []byte("{}")}); err == nil {
-		t.Fatal("want an error for a request missing its CommandID")
+	first, err := s.postCommands(context.Background(), conversationtask.EscalateCommand{Conversation: "c", Reason: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.postCommands(context.Background(), conversationtask.EscalateCommand{Conversation: "c", Reason: "r"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.TaskIDs[0] != second.TaskIDs[0] {
+		t.Fatalf("a repeat of escalate:c must answer with the first task, got %v then %v", first.TaskIDs, second.TaskIDs)
+	}
+}
+
+// A command no handler is registered for is a producer bug, not a transient
+// failure — the processor's own refusal surfaces rather than being swallowed.
+func TestPostCommandsRefusesAnUnregisteredCommand(t *testing.T) {
+	s, _, _ := busServer(t)
+	type stranger struct{}
+	if _, err := s.postCommands(context.Background(), stranger{}); err == nil {
+		t.Fatal("want an error for a command type nothing registered")
 	}
 }

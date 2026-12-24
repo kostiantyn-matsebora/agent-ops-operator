@@ -83,13 +83,13 @@ func spaHandler(fsys http.FileSystem, stat fs.FS) http.Handler {
 			name = "index.html"
 		}
 
-		w.Header().Set("Cache-Control", cacheControl(name))
+		w.Header().Set(headerCacheControl, cacheControl(name))
 		// An ETag is what turns `no-cache` into a 304 rather than a refetch.
 		// Derived from the CONTENT, because an embedded file has no modtime to
 		// derive anything from.
 		if tag := etags[name]; tag != "" {
 			w.Header().Set("ETag", tag)
-			if match := r.Header.Get("If-None-Match"); match == tag {
+			if match := r.Header.Get(headerIfNoneMatch); match == tag {
 				w.WriteHeader(http.StatusNotModified)
 				return
 			}
@@ -101,12 +101,12 @@ func spaHandler(fsys http.FileSystem, stat fs.FS) http.Handler {
 				// would otherwise sniff the gzip stream and label it
 				// application/x-gzip, which a browser downloads rather than
 				// runs.
-				w.Header().Set("Content-Type", contentType(name))
+				w.Header().Set(headerContentType, contentType(name))
 				w.Header().Set("Content-Encoding", "gzip")
 				// The response varies by request header, so a shared cache must
 				// key on it or it will hand a gzip body to a client that asked
 				// for none.
-				w.Header().Add("Vary", "Accept-Encoding")
+				w.Header().Add("Vary", headerAcceptEncoding)
 				r = r.Clone(r.Context())
 				r.URL.Path = "/" + name + ".gz"
 				files.ServeHTTP(w, r)
@@ -121,7 +121,7 @@ func spaHandler(fsys http.FileSystem, stat fs.FS) http.Handler {
 // anything that names gzip at all gets it, and a q=0 refusal is rare enough
 // that the cost of being wrong is one uncompressed-looking response.
 func acceptsGzip(r *http.Request) bool {
-	return strings.Contains(r.Header.Get("Accept-Encoding"), "gzip")
+	return strings.Contains(r.Header.Get(headerAcceptEncoding), "gzip")
 }
 
 // contentType maps an asset's extension to its type, because the compressed

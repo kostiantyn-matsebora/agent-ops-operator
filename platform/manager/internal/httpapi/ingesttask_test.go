@@ -1,5 +1,5 @@
 // Tests for ingesttask.go: the "in.signal" queue's own consumer
-// (HandleIngestSignalTask, answerCommands, publishOne, signalNameFromTask) —
+// (ingestSignal, answerCommands, publishOne, signalNameFromTask) —
 // everything that used to run inside POST /signal/inbound (publish.go) and
 // now runs later, on whichever replica's consumer.Pool next claims the task
 // (async-signal-ingest design D-5/D-8). publish_test.go and signals_test.go
@@ -9,34 +9,75 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus/memory"
 )
 
 // isCoded reports whether a handler attached a commandbus error code (a
 // terminal failure) rather than returning a plain, retried error.
 func isCoded(err error) bool {
 	var ce *consumer.CodedError
-	return errors.As(err, &ce)
+	var qe *cqrs.Error // the processor's own refusal (an unreadable payload) carries its code too
+	return errors.As(err, &ce) || errors.As(err, &qe)
+}
+
+// ingestKind is the task kind an ingest command is posted under: its type name.
+const ingestKind = "httpapi.ingestSignalCommand"
+
+// encode is the command's wire bytes, as the processor's Post marshals them. A
+// hand-built command with no CommandID gets a fixed one, since the handler
+// refuses a command that carries none (a real producer always sets it).
+func (c ingestSignalCommand) encode() []byte {
+	if c.CommandID == "" {
+		c.CommandID = "cmd-test"
+	}
+	b, _ := json.Marshal(c)
+	return b
+}
+
+// dispatchIngest runs a claimed task through the ingest processor's Dispatch,
+// the handler main hands the in.signal pool. A task with no Kind is an ingest
+// task, since that is the only command the lane carries.
+func dispatchIngest(s *Server, task command.Task) error {
+	if task.Kind == "" {
+		task.Kind = ingestKind
+	}
+	return s.IngestProcessor().Dispatch(context.Background(), task)
+}
+
+func TestIngestSignalWithoutACommandIDIsTerminal(t *testing.T) {
+	source := sigTestSource("no-id-src", "ad")
+	s, c := sigServer(t, source)
+	raw, _ := json.Marshal(ingestSignalCommand{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}})
+	err := dispatchIngest(s, command.Task{UID: "t-0", Payload: raw})
+	if err == nil || !isCoded(err) {
+		t.Fatalf("want a coded (terminal) refusal for a command with no commandId, got %v", err)
+	}
+	if n := len(listSignals(t, c)); n != 0 {
+		t.Fatalf("nothing may be stored without a dedup identity, got %d", n)
+	}
 }
 
 func TestHandleIngestSignalTaskUnreadablePayloadIsTerminal(t *testing.T) {
 	s, _ := sigServer(t, sigTestSource("bad-src", "ad"))
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-1", Payload: []byte("{not json")})
+	err := dispatchIngest(s, command.Task{UID: "t-1", Payload: []byte("{not json")})
 	if err == nil || !isCoded(err) {
 		t.Fatalf("want a coded (terminal) error, got %v", err)
 	}
@@ -44,8 +85,8 @@ func TestHandleIngestSignalTaskUnreadablePayloadIsTerminal(t *testing.T) {
 
 func TestHandleIngestSignalTaskMissingSourceIsTerminalAndStoresNothing(t *testing.T) {
 	s, c := sigServer(t, sigTestSource("present-src", "ad"))
-	p := ingestSignalPayload{Source: "gone-src", Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-2", Payload: p.encode()})
+	p := ingestSignalCommand{Source: "gone-src", Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
+	err := dispatchIngest(s, command.Task{UID: "t-2", Payload: p.encode()})
 	if err == nil || !isCoded(err) {
 		t.Fatalf("want a coded (terminal) error, got %v", err)
 	}
@@ -61,9 +102,9 @@ func TestHandleIngestSignalTaskSourceReadFailureIsRetryable(t *testing.T) {
 			return apierrors.NewInternalError(errors.New("apiserver down"))
 		}}).Build()
 	s := &Server{Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Signals: testSignals(t, c, sigTestNamespace),
-		Activity: activity.New(16), Bus: memory.Open()}
-	p := ingestSignalPayload{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
-	err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: "t-3", Payload: p.encode()})
+		Activity: activity.New(16), Transport: memory.Open()}
+	p := ingestSignalCommand{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
+	err := dispatchIngest(s, command.Task{UID: "t-3", Payload: p.encode()})
 	if err == nil || isCoded(err) {
 		t.Fatalf("want a plain (retried) error, got %v", err)
 	}
@@ -84,31 +125,31 @@ func TestChatChannelNilWhenUnnamedOrUnknown(t *testing.T) {
 }
 
 // drainOneIngestTask claims exactly one task off SignalIngestQueue and runs
-// HandleIngestSignalTask against it DIRECTLY, settling or failing it on the
+// the ingest processor's Dispatch against it DIRECTLY, settling or failing it on the
 // bus by hand — the in.signal counterpart of busutil_test.go's
 // drainOneConvTask, for a test that only wants the handler's own returned
-// error. Every sigServer-built Server shares its OpQueue's Bus with s.Bus
+// error. Every sigServer-built Server shares its OpQueue's Transport with s.Transport
 // (signals_test.go's own sigServer), so there is no separate bus parameter
 // to thread through.
-func drainOneIngestTask(t *testing.T, s *Server) (commandbus.Task, error) {
+func drainOneIngestTask(t *testing.T, s *Server) (command.Task, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	task, err := s.Bus.Claim(ctx, SignalIngestQueue, "test")
+	task, err := s.Transport.Claim(ctx, SignalIngestQueue, "test")
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	handleErr := s.HandleIngestSignalTask(context.Background(), task)
+	handleErr := dispatchIngest(s, task)
 	leaseToken := ""
 	if task.Lease != nil {
 		leaseToken = task.Lease.Token
 	}
 	if handleErr == nil {
-		if err := s.Bus.Settle(context.Background(), task.UID, leaseToken); err != nil {
+		if err := s.Transport.Settle(context.Background(), task.UID, leaseToken); err != nil {
 			t.Fatalf("settle: %v", err)
 		}
-	} else if err := s.Bus.Fail(context.Background(), task.UID, leaseToken,
-		commandbus.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
+	} else if err := s.Transport.Fail(context.Background(), task.UID, leaseToken,
+		command.ParseErrorCode(handleErr.Error()), handleErr.Error()); err != nil {
 		t.Fatalf("fail: %v", err)
 	}
 	return task, handleErr
@@ -117,7 +158,7 @@ func drainOneIngestTask(t *testing.T, s *Server) (commandbus.Task, error) {
 // drainAllIngestTasks drains n tasks off SignalIngestQueue in submission
 // order, failing the test on the first handler error — the common case
 // where a test cares only about the eventual effect, matching
-// acceptendpoints_test.go's drainAllConvTasks for ConvQueue.
+// acceptendpoints_test.go's drainAllConvTasks for ConversationQueue.
 func drainAllIngestTasks(t *testing.T, s *Server, n int) {
 	t.Helper()
 	for i := 0; i < n; i++ {
@@ -149,7 +190,7 @@ func TestHandleIngestSignalTaskFailedStoreFailsTheTaskAndARetrySucceeds(t *testi
 	s := &Server{
 		Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
 		Conversations: testConversations(t, c, sigTestNamespace), Signals: testSignals(t, c, sigTestNamespace),
-		Activity: activity.New(16), Bus: memory.Open(),
+		Activity: activity.New(16), Transport: memory.Open(),
 	}
 
 	rec := postSig(s, source.Name, []map[string]any{{"initiationId": "i-1", "signalId": "m-1", "payload": "x"}})
@@ -178,7 +219,7 @@ func TestHandleIngestSignalTaskFailedStoreFailsTheTaskAndARetrySucceeds(t *testi
 }
 
 // chatChannelObj and chatPost moved from publish_test.go — answerCommands
-// (design D-5) now runs in HandleIngestSignalTask, not handleSignalInbound.
+// (design D-5) now runs in ingestSignal, not handleSignalInbound.
 func chatChannelObj(name, adapter string) *agentopsv1alpha1.Channel {
 	ch := &agentopsv1alpha1.Channel{}
 	ch.Name, ch.Namespace = name, sigTestNamespace
@@ -268,13 +309,13 @@ func TestHandleIngestSignalTaskAddressedAndPlainChatAreStoredVerbatim(t *testing
 func TestHandleIngestSignalTaskSignalIDRedeliveryAcrossDifferentTasksDeduplicates(t *testing.T) {
 	source := sigTestSource("dup-consumer-src", "ad")
 	s, c := sigServer(t, source)
-	payload := ingestSignalPayload{
+	payload := ingestSignalCommand{
 		Source: source.Name,
 		Signal: NormalizedSignal{InitiationID: "i-1", SignalID: "m-1", Payload: "x"},
 	}.encode()
 
 	for _, uid := range []string{"task-a", "task-b"} {
-		if err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: uid, Payload: payload}); err != nil {
+		if err := dispatchIngest(s, command.Task{UID: uid, Payload: payload}); err != nil {
 			t.Fatalf("task %s: %v", uid, err)
 		}
 	}
@@ -298,13 +339,13 @@ func TestHandleIngestSignalTaskLogFilteredFalseDoesNotSuppressTheDuplicateEvent(
 	source := sigTestSource("attrfilter-dup-src", "attrfilter-t")
 	source.Spec.LogFiltered = falsePtr()
 	s, c := sigServer(t, source)
-	payload := ingestSignalPayload{
+	payload := ingestSignalCommand{
 		Source: source.Name,
 		Signal: NormalizedSignal{InitiationID: "attrfilter-dup-1", SignalID: "m-1", Payload: "hello"},
 	}.encode()
 
 	for _, uid := range []string{"task-a", "task-b"} {
-		if err := s.HandleIngestSignalTask(context.Background(), commandbus.Task{UID: uid, Payload: payload}); err != nil {
+		if err := dispatchIngest(s, command.Task{UID: uid, Payload: payload}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -324,28 +365,31 @@ func TestHandleIngestSignalTaskLogFilteredFalseDoesNotSuppressTheDuplicateEvent(
 	}
 }
 
-// TestHandleIngestSignalTaskRedeliveryOfTheSameTaskUIDCreatesOneSignal pins
-// design D-6: a signal with NO signalId is named from the task's own UID
-// (signalNameFromTask), so a redelivery of the exact same task — a lease
-// lapse, or the bus's own retry after an ambiguous failure — derives the
-// SAME name and Create's AlreadyExists dedups it too, same as a
+// TestHandleIngestSignalTaskRedeliveryOfTheSameCommandCreatesOneSignal pins
+// design D-6: a signal with NO signalId is named from its task's own UID
+// (signalNameFromTask; the consumer's Dispatch stashes the UID in the
+// invocation ctx the handler reads), so a redelivery of the exact same task —
+// a lease lapse, or the bus's own retry after an ambiguous failure — derives
+// the SAME name and Create's AlreadyExists dedups it too, same as a
 // sender-given signalId already did.
-func TestHandleIngestSignalTaskRedeliveryOfTheSameTaskUIDCreatesOneSignal(t *testing.T) {
+func TestHandleIngestSignalTaskRedeliveryOfTheSameCommandCreatesOneSignal(t *testing.T) {
 	source := sigTestSource("redeliver-src", "ad")
 	s, c := sigServer(t, source)
-	task := commandbus.Task{UID: "task-uid-fixed", Payload: ingestSignalPayload{
-		Source: source.Name,
-		Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}, // no SignalID
-	}.encode()}
+	cmd := ingestSignalCommand{
+		Source:    source.Name,
+		Signal:    NormalizedSignal{InitiationID: "i-1", Payload: "x"}, // no SignalID
+		CommandID: "ingest-signal:fixed",
+	}
+	task := command.Task{UID: "task-uid-fixed", Payload: cmd.encode()}
 
 	for i := 0; i < 2; i++ {
-		if err := s.HandleIngestSignalTask(context.Background(), task); err != nil {
+		if err := dispatchIngest(s, task); err != nil {
 			t.Fatalf("delivery %d: %v", i, err)
 		}
 	}
 	sigs := listSignals(t, c)
 	if len(sigs) != 1 {
-		t.Fatalf("a redelivered task (same UID) must create exactly one Signal, got %d", len(sigs))
+		t.Fatalf("a redelivered task (same command id) must create exactly one Signal, got %d", len(sigs))
 	}
 	if want := signalNameFromTask(task.UID); sigs[0].Name != want {
 		t.Fatalf("name = %q, want the task-derived %q", sigs[0].Name, want)

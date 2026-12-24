@@ -147,7 +147,7 @@ func (s *Server) emitRunCalls(ctx context.Context, conv *state.ConversationRecor
 			Kind: activity.KindModelCall, From: from,
 			Pipeline: pipeline, Conversation: conv.Name, RunID: runID,
 			Detail: t.Model,
-			Data: withCounts(map[string]string{"model": t.Model, "stopReason": t.StopReason},
+			Data: withCounts(map[string]string{fieldModel: t.Model, "stopReason": t.StopReason},
 				map[string]*int64{"tokensIn": t.TokensIn, "tokensOut": t.TokensOut,
 					"cacheReadTokens": t.CacheReadTokens, "cacheCreationTokens": t.CacheCreationTokens}),
 		}
@@ -161,7 +161,7 @@ func (s *Server) emitRunCalls(ctx context.Context, conv *state.ConversationRecor
 			Kind: activity.KindToolCall, From: from,
 			Pipeline: pipeline, Conversation: conv.Name, RunID: runID,
 			Detail: c.Tool,
-			Data: withCounts(map[string]string{"tool": c.Tool, "server": c.Server},
+			Data: withCounts(map[string]string{fieldTool: c.Tool, "server": c.Server},
 				map[string]*int64{"resultBytes": c.ResultBytes}),
 		}
 		if c.Server != "" {

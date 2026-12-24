@@ -163,8 +163,8 @@ func buildComponents(c *Cache, t *Topology) {
 	workloads := map[string]string{} // "<kind>/<name>" -> component id
 
 	manager := set.ensure(RoleManager, RoleManager)
-	if d := c.Get("deployments", managerDeployment); d != nil {
-		manager.Workload = nodeID("deployments", managerDeployment)
+	if d := c.Get(kindDeployments, managerDeployment); d != nil {
+		manager.Workload = nodeID(kindDeployments, managerDeployment)
 		manager.Image = firstImage(decodeSpec[deploySpecView](d.Spec).Template.Spec)
 		workloads[manager.Workload] = manager.ID
 		addSidecars(set, decodeSpec[deploySpecView](d.Spec).Template.Spec)
@@ -175,8 +175,8 @@ func buildComponents(c *Cache, t *Topology) {
 	addMCPServers(c, set, workloads)
 	addRepositories(c, set)
 
-	for _, d := range c.List("deployments") {
-		key := nodeID("deployments", d.Metadata.Name)
+	for _, d := range c.List(kindDeployments) {
+		key := nodeID(kindDeployments, d.Metadata.Name)
 		if _, claimed := workloads[key]; claimed {
 			continue
 		}
@@ -188,13 +188,13 @@ func buildComponents(c *Cache, t *Topology) {
 		comp.Workload, comp.Image = key, firstImage(decodeSpec[deploySpecView](d.Spec).Template.Spec)
 		workloads[key] = comp.ID
 	}
-	for _, cj := range c.List("cronjobs") {
+	for _, cj := range c.List(kindCronJobs) {
 		role, name := RoleWorkload, cj.Metadata.Name
 		if cj.Metadata.Name == housekeepingCronJob {
 			role, name = RoleHousekeeping, RoleHousekeeping
 		}
 		comp := set.ensure(role, name)
-		comp.Workload = nodeID("cronjobs", cj.Metadata.Name)
+		comp.Workload = nodeID(kindCronJobs, cj.Metadata.Name)
 		comp.Image = firstImage(decodeSpec[cronJobSpecView](cj.Spec).JobTemplate.Spec.Template.Spec)
 		workloads[comp.Workload] = comp.ID
 	}
@@ -242,9 +242,9 @@ func addSidecars(set *componentSet, spec podSpecView) {
 // addAdapters makes each adapter CR a component, with its workload, and each
 // declared external a component joined to it.
 func addAdapters(c *Cache, set *componentSet, workloads map[string]string) {
-	for _, kind := range []string{"channeladapters", "signaladapters"} {
+	for _, kind := range []string{kindChannelAdapters, kindSignalAdapters} {
 		role, prefix := RoleChannelAdapter, channelAdapterPrefix
-		if kind == "signaladapters" {
+		if kind == kindSignalAdapters {
 			role, prefix = RoleSignalAdapter, signalAdapterPrefix
 		}
 		for _, obj := range c.List(kind) {
@@ -255,8 +255,8 @@ func addAdapters(c *Cache, set *componentSet, workloads map[string]string) {
 			comp.implement(nodeID(kind, obj.Metadata.Name))
 			if spec.ServedBy != nil && spec.ServedBy.Name != "" {
 				comp.ServedBy = componentID(RoleChannelAdapter, spec.ServedBy.Name)
-			} else if c.Get("deployments", prefix+obj.Metadata.Name) != nil {
-				comp.Workload = nodeID("deployments", prefix+obj.Metadata.Name)
+			} else if c.Get(kindDeployments, prefix+obj.Metadata.Name) != nil {
+				comp.Workload = nodeID(kindDeployments, prefix+obj.Metadata.Name)
 				workloads[comp.Workload] = comp.ID
 			}
 			for _, ext := range spec.Externals {
@@ -281,7 +281,7 @@ func addAdapters(c *Cache, set *componentSet, workloads map[string]string) {
 // addRuntimeImages makes each declared runtime's image a component. Two
 // runtimes on one image are one component implementing both.
 func addRuntimeImages(c *Cache, set *componentSet) {
-	for _, rt := range c.List("agentruntimes") {
+	for _, rt := range c.List(kindAgentRuntimes) {
 		image := decodeSpec[runtimeSpec](rt.Spec).Image
 		if image == "" {
 			continue
@@ -289,7 +289,7 @@ func addRuntimeImages(c *Cache, set *componentSet) {
 		comp := set.ensure(RoleRuntimeImage, image)
 		comp.Image = image
 		comp.Harness, comp.Vendor = runtimeFacts(image)
-		comp.implement(nodeID("agentruntimes", rt.Metadata.Name))
+		comp.implement(nodeID(kindAgentRuntimes, rt.Metadata.Name))
 	}
 }
 
@@ -297,16 +297,16 @@ func addRuntimeImages(c *Cache, set *componentSet) {
 // its key — the name a tool call's hop carries. A server whose URL host is a
 // Deployment in this namespace runs as that Deployment.
 func addMCPServers(c *Cache, set *componentSet, workloads map[string]string) {
-	for _, cfg := range c.List("mcpconfigs") {
+	for _, cfg := range c.List(kindMCPConfigs) {
 		for key, srv := range decodeSpec[mcpConfigSpecView](cfg.Spec).Servers {
 			comp := set.ensure(RoleMCPServer, key)
-			comp.implement(nodeID("mcpconfigs", cfg.Metadata.Name))
+			comp.implement(nodeID(kindMCPConfigs, cfg.Metadata.Name))
 			if comp.URL == "" {
 				comp.URL = srv.URL
 			}
 			if host := serviceOf(srv.URL); host != "" && comp.Workload == "" {
-				if d := c.Get("deployments", host); d != nil {
-					comp.Workload = nodeID("deployments", host)
+				if d := c.Get(kindDeployments, host); d != nil {
+					comp.Workload = nodeID(kindDeployments, host)
 					comp.Image = firstImage(decodeSpec[deploySpecView](d.Spec).Template.Spec)
 					workloads[comp.Workload] = comp.ID
 				}
@@ -328,14 +328,14 @@ func serviceOf(raw string) string {
 }
 
 func addRepositories(c *Cache, set *componentSet) {
-	for _, p := range c.List("agentprofiles") {
+	for _, p := range c.List(kindAgentProfiles) {
 		repo := decodeSpec[profileSpec](p.Spec).Repository
 		if repo == nil || repo.URL == "" {
 			continue
 		}
 		comp := set.ensure(RoleRepository, repo.URL)
 		comp.URL = repo.URL
-		comp.implement(nodeID("agentprofiles", p.Metadata.Name))
+		comp.implement(nodeID(kindAgentProfiles, p.Metadata.Name))
 	}
 }
 
@@ -343,13 +343,13 @@ func addRepositories(c *Cache, set *componentSet) {
 // pod runs the image of its worker container, and its sidecars are counted
 // on their own components.
 func buildPods(c *Cache, set *componentSet, workloads map[string]string) []Pod {
-	pipelines := c.List("pipelines")
+	pipelines := c.List(kindPipelines)
 	out := []Pod{}
-	for _, obj := range c.List("pods") {
+	for _, obj := range c.List(kindPods) {
 		spec := decodeSpec[podSpecView](obj.Spec)
 		status := decodeSpec[podStatusView](obj.Status)
 		pod := Pod{
-			ID: nodeID("pods", obj.Metadata.Name), Name: obj.Metadata.Name,
+			ID: nodeID(kindPods, obj.Metadata.Name), Name: obj.Metadata.Name,
 			ClusterNode: spec.NodeName, Phase: status.Phase,
 			Health: podHealth(obj), Reason: podProblem(status), Containers: []Container{},
 		}
@@ -378,7 +378,7 @@ func buildPods(c *Cache, set *componentSet, workloads map[string]string) []Pod {
 		if runtimePod {
 			if conv := obj.Metadata.Labels[runtimePodConversation]; conv != "" {
 				pod.Conversation = conv
-				if o := c.Get("conversations", conv); o != nil {
+				if o := c.Get(kindConversations, conv); o != nil {
 					pod.Pipeline = AttributePipeline(o, pipelines)
 				}
 			}

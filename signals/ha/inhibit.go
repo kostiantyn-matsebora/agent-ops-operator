@@ -3,6 +3,8 @@ package main
 import (
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // Inhibition: suppress the CONSEQUENCES of a cause that is already reported.
@@ -40,7 +42,7 @@ func newInhibitor() *inhibitor {
 // Observe records a signal as a potential cause when it matches any rule's
 // sourceMatchers. Every signal is offered: a cause is only a cause relative to
 // a rule.
-func (in *inhibitor) Observe(source string, rs *ruleSet, sig *Signal) {
+func (in *inhibitor) Observe(source string, rs *ruleSet, sig *managerclient.Signal) {
 	if rs == nil || len(rs.inhibits) == 0 {
 		return
 	}
@@ -56,7 +58,7 @@ func (in *inhibitor) Observe(source string, rs *ruleSet, sig *Signal) {
 }
 
 // Inhibited reports whether this signal is a consequence of an active cause.
-func (in *inhibitor) Inhibited(source string, rs *ruleSet, sig *Signal) bool {
+func (in *inhibitor) Inhibited(source string, rs *ruleSet, sig *managerclient.Signal) bool {
 	if rs == nil || len(rs.inhibits) == 0 {
 		return false
 	}
@@ -67,18 +69,27 @@ func (in *inhibitor) Inhibited(source string, rs *ruleSet, sig *Signal) bool {
 	in.active[source] = causes
 
 	for _, ir := range rs.inhibits {
-		if !allMatch(ir.target, labels) {
-			continue
+		if ruleInhibits(ir, causes, labels) {
+			return true
 		}
-		for _, c := range causes {
-			// A cause must not inhibit itself: a signal matching both halves of
-			// a rule would otherwise suppress the very thing being reported.
-			if allMatch(ir.source, labels) {
-				continue
-			}
-			if equalLabels(ir.equal, c.labels, labels) {
-				return true
-			}
+	}
+	return false
+}
+
+// ruleInhibits reports whether one rule, given the active causes, suppresses a
+// signal carrying labels.
+func ruleInhibits(ir compiledInhibit, causes []activeCause, labels map[string]string) bool {
+	if !allMatch(ir.target, labels) {
+		return false
+	}
+	// A cause must not inhibit itself: a signal matching both halves of a rule
+	// would otherwise suppress the very thing being reported.
+	if allMatch(ir.source, labels) {
+		return false
+	}
+	for _, c := range causes {
+		if equalLabels(ir.equal, c.labels, labels) {
+			return true
 		}
 	}
 	return false

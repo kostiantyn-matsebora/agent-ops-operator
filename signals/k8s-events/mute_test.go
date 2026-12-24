@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // The time axis. Every case here is a clock arithmetic test against an INJECTED
@@ -46,7 +48,7 @@ func at(t *testing.T, loc, stamp string) time.Time {
 
 func TestMuteInsideAndOutsideTheWindow(t *testing.T) {
 	rs := mustCompile(t, nightly("UTC"))
-	sig := &Signal{Labels: map[string]string{"reason": "NodeNotReady"}}
+	sig := &managerclient.Signal{Labels: map[string]string{"reason": "NodeNotReady"}}
 
 	for _, tc := range []struct {
 		stamp string
@@ -70,7 +72,7 @@ func TestMuteInsideAndOutsideTheWindow(t *testing.T) {
 // was written for, on a date nobody chose, at an hour nobody is watching.
 func TestWindowFollowsLocalTimeAcrossDST(t *testing.T) {
 	rs := mustCompile(t, nightly("Europe/Kyiv"))
-	sig := &Signal{}
+	sig := &managerclient.Signal{}
 
 	// Kyiv is UTC+3 in summer and UTC+2 in winter. Both of these are 04:10
 	// LOCAL, and they are different UTC instants.
@@ -101,7 +103,7 @@ func TestWeekdayAndDateSelection(t *testing.T) {
 		}},
 		MuteTimeIntervals: []MuteTimeInterval{{Name: "weekday-mornings"}},
 	})
-	sig := &Signal{}
+	sig := &managerclient.Signal{}
 
 	// 2026-08-11 is a Tuesday; 2026-08-15 is a Saturday.
 	if rs.MutedBy(sig, at(t, "UTC", "2026-08-11 04:30")) == "" {
@@ -129,11 +131,11 @@ func TestMatchersNarrowWhatAWindowSilences(t *testing.T) {
 	})
 	inside := at(t, "UTC", "2026-08-11 04:10")
 
-	connectivity := &Signal{Labels: map[string]string{"reason": "NodeNotReady"}}
+	connectivity := &managerclient.Signal{Labels: map[string]string{"reason": "NodeNotReady"}}
 	if rs.MutedBy(connectivity, inside) == "" {
 		t.Error("the reasons the outage produces must be muted")
 	}
-	oom := &Signal{Labels: map[string]string{"reason": "OOMKilling"}}
+	oom := &managerclient.Signal{Labels: map[string]string{"reason": "OOMKilling"}}
 	if w := rs.MutedBy(oom, inside); w != "" {
 		t.Errorf("an unrelated failure must still be heard inside the window, got muted by %q", w)
 	}
@@ -149,7 +151,7 @@ func TestOverlappingIntervalsUnion(t *testing.T) {
 		},
 		MuteTimeIntervals: []MuteTimeInterval{{Name: "a"}, {Name: "b"}},
 	})
-	sig := &Signal{}
+	sig := &managerclient.Signal{}
 
 	for _, stamp := range []string{"2026-08-11 04:05", "2026-08-11 04:15", "2026-08-11 04:45"} {
 		if rs.MutedBy(sig, at(t, "UTC", stamp)) == "" {
@@ -197,7 +199,7 @@ func TestMidnightSpanIsTwoEntries(t *testing.T) {
 		}},
 		MuteTimeIntervals: []MuteTimeInterval{{Name: "overnight"}},
 	})
-	sig := &Signal{}
+	sig := &managerclient.Signal{}
 
 	for _, stamp := range []string{"2026-08-11 23:55", "2026-08-11 00:05"} {
 		if rs.MutedBy(sig, at(t, "UTC", stamp)) == "" {
@@ -223,7 +225,7 @@ func TestDaysOfMonthSelectionIncludingCountingFromMonthEnd(t *testing.T) {
 		}},
 		MuteTimeIntervals: []MuteTimeInterval{{Name: "month-boundaries"}},
 	})
-	sig := &Signal{}
+	sig := &managerclient.Signal{}
 
 	if rs.MutedBy(sig, at(t, "UTC", "2026-08-01 12:00")) == "" {
 		t.Error("the 1st must be muted by the 1:2 range")
@@ -243,7 +245,7 @@ func TestDaysOfMonthSelectionIncludingCountingFromMonthEnd(t *testing.T) {
 // No windows configured is the default, and must cost nothing.
 func TestNoIntervalsMutesNothing(t *testing.T) {
 	rs := mustCompile(t, Route{})
-	if rs.MutedBy(&Signal{}, time.Now()) != "" {
+	if rs.MutedBy(&managerclient.Signal{}, time.Now()) != "" {
 		t.Error("a source with no time intervals must mute nothing")
 	}
 }

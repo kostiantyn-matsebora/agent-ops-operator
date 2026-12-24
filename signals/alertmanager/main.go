@@ -53,6 +53,9 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/env"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // amAlert is one entry of the standard Alertmanager webhook payload.
@@ -76,7 +79,7 @@ type amPayload struct {
 }
 
 type adapter struct {
-	mgr        *Manager
+	mgr        *managerclient.Manager
 	sourceType string
 	podNS      string // downward-API namespace ("" only when hand-deployed without it)
 	listen     string
@@ -86,14 +89,6 @@ type adapter struct {
 	mu       sync.Mutex
 	sources  map[string]string // source name -> credentialEnvPrefix ("" = open)
 	reported map[string]string // last reported reason|message (avoid spam)
-}
-
-func mustEnv(key string) string {
-	v := os.Getenv(key)
-	if v == "" {
-		log.Fatalf("missing required env %s", key)
-	}
-	return v
 }
 
 // baseContext supplies the parent for main's signal-derived context. A test
@@ -114,7 +109,7 @@ func main() {
 	}
 	kube, kubeReason := newInClusterClient(sourceType)
 	a := &adapter{
-		mgr:        NewManager(mustEnv("MANAGER_URL"), mustEnv("ADAPTER_TOKEN")),
+		mgr:        managerclient.NewManager(env.Must("MANAGER_URL"), env.Must("ADAPTER_TOKEN")),
 		sourceType: sourceType,
 		podNS:      os.Getenv("POD_NAMESPACE"),
 		listen:     listen,
@@ -177,7 +172,7 @@ func (a *adapter) refreshSources(ctx context.Context) {
 // returns the Ready reason/message to publish. A source is served either way:
 // the webhook is live whether or not the sender could be configured for it,
 // so registration trouble reports instructions rather than unserving.
-func (a *adapter) reconcileRegistration(ctx context.Context, info SourceInfo) (string, string) {
+func (a *adapter) reconcileRegistration(ctx context.Context, info managerclient.SourceInfo) (string, string) {
 	reg, err := parseRegister(info.Config)
 	if err != nil {
 		// a block that does not parse is never an absent one: say what failed
@@ -369,12 +364,12 @@ func (a *adapter) handleWebhook(w http.ResponseWriter, r *http.Request) {
 // digest is the hash of the raw request body; Alertmanager re-delivers a
 // failed notification byte-identical, so it makes each alert's signalId stable
 // across the retry and different for any changed body.
-func normalize(payload amPayload, digest string) []Signal {
+func normalize(payload amPayload, digest string) []managerclient.Signal {
 	initiationID := payload.GroupKey
 	if initiationID == "" {
 		initiationID = groupLabelsFallbackID(payload.GroupLabels)
 	}
-	var signals []Signal
+	var signals []managerclient.Signal
 	for i, alert := range payload.Alerts {
 		if alert.Status != "firing" {
 			continue
@@ -388,7 +383,7 @@ func normalize(payload amPayload, digest string) []Signal {
 			"startsAt": alert.StartsAt, "generatorURL": alert.GeneratorURL,
 		}
 		payloadJSON, _ := json.MarshalIndent(payloadDoc, "", "  ")
-		signals = append(signals, Signal{
+		signals = append(signals, managerclient.Signal{
 			InitiationID: initiationID,
 			SignalID:     signalID(digest, alert.Fingerprint, i),
 			Labels:       alert.Labels,

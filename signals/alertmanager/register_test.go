@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
 // fakeAPI stands in for the Kubernetes API server: it stores one
@@ -232,7 +234,7 @@ func TestReconcileRegistrationReportsInstructions(t *testing.T) {
 	a.podNS, a.listen = "agent-ops", ":8080"
 
 	// no register block → plain served message naming the webhook
-	reason, msg := a.reconcileRegistration(context.Background(), SourceInfo{Name: "plain"})
+	reason, msg := a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "plain"})
 	if reason != "AdapterReady" || !strings.Contains(msg, "/webhook/plain") {
 		t.Fatalf("plain source: %s %s", reason, msg)
 	}
@@ -240,7 +242,7 @@ func TestReconcileRegistrationReportsInstructions(t *testing.T) {
 	// register block but no cluster access → served + manual instructions
 	cfg := json.RawMessage(`{"register":{"namespace":"monitoring"}}`)
 	a.kube, a.kubeReason = nil, "ServiceAccount token not mounted"
-	reason, msg = a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	reason, msg = a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if reason != "RegistrationManual" {
 		t.Fatalf("expected manual degradation, got %s", reason)
 	}
@@ -253,7 +255,7 @@ func TestReconcileRegistrationReportsInstructions(t *testing.T) {
 	// granting access heals on the next pass
 	api := &fakeAPI{}
 	a.kube = api.client(t)
-	reason, msg = a.reconcileRegistration(context.Background(), SourceInfo{Name: "vm-alerts", Config: cfg})
+	reason, msg = a.reconcileRegistration(context.Background(), managerclient.SourceInfo{Name: "vm-alerts", Config: cfg})
 	if reason != "AdapterReady" || !strings.Contains(msg, "monitoring/agentops-vm-alerts") {
 		t.Fatalf("expected registered report: %s %s", reason, msg)
 	}
@@ -280,7 +282,7 @@ func TestRegistrationDefaultsToAdapterNamespace(t *testing.T) {
 	a.kube = api.client(t)
 
 	reason, msg := a.reconcileRegistration(context.Background(),
-		SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{}}`)})
+		managerclient.SourceInfo{Name: "vm-alerts", Config: json.RawMessage(`{"register":{}}`)})
 	if reason != "AdapterReady" || !strings.Contains(msg, "agent-ops/agentops-vm-alerts") {
 		t.Fatalf("expected registration in the adapter's own namespace: %s %s", reason, msg)
 	}

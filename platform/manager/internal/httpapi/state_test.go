@@ -2,10 +2,12 @@ package httpapi
 
 import (
 	"context"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -85,7 +87,8 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 		req.SetPathValue("channel", "c1")
 		req.SetPathValue("key", "key")
 		rec := httptest.NewRecorder()
-		s.handleStatePut(rec, req)
+		s.ensureCommands()
+		httptransport.Sync(s.Commands, s.decodeStatePut, encodeSyncJSON[okReply])(rec, req)
 		if rec.Code != 400 {
 			t.Fatalf("status = %d, want 400", rec.Code)
 		}
@@ -98,7 +101,8 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 		req := httptest.NewRequest("PUT", "/channel/c1/status", strings.NewReader("{not json"))
 		req.SetPathValue("name", "c1")
 		rec := httptest.NewRecorder()
-		s.handleChannelStatus(rec, req)
+		s.ensureCommands()
+		httptransport.Sync(s.Commands, s.decodeChannelStatus, encodeSyncJSON[okReply])(rec, req)
 		if rec.Code != 400 {
 			t.Fatalf("status = %d, want 400", rec.Code)
 		}

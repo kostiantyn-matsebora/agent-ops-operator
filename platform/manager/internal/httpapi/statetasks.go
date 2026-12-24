@@ -11,16 +11,17 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/commandbus"
+	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
-// taskWire is one commandbus.Task, rendered field-for-field — the same
+// taskWire is one command.Task, rendered field-for-field — the same
 // "published field names, no metadata" rule state.go's conversation/signal
 // wire types follow.
 type taskWire struct {
@@ -51,7 +52,7 @@ type taskLeaseWire struct {
 
 // orNilTime returns nil for the zero time.Time, &t otherwise — the same
 // "absent means never happened" rule state.go's timeWire follows for a
-// *time.Time field, applied to commandbus.Task's own plain (non-pointer)
+// *time.Time field, applied to command.Task's own plain (non-pointer)
 // time.Time fields.
 func orNilTime(t time.Time) *time.Time {
 	if t.IsZero() {
@@ -60,7 +61,7 @@ func orNilTime(t time.Time) *time.Time {
 	return &t
 }
 
-func newTaskWire(t commandbus.Task) taskWire {
+func newTaskWire(t command.Task) taskWire {
 	w := taskWire{
 		UID: t.UID, CommandID: string(t.CommandID), Queue: string(t.Queue), Kind: string(t.Kind),
 		Key: string(t.Key), InvocationID: t.InvocationID, State: string(t.State),
@@ -75,39 +76,24 @@ func newTaskWire(t commandbus.Task) taskWire {
 	return w
 }
 
-// busUnavailable answers 503 for every handler below when no Bus was wired
+// busUnavailable answers 503 for every handler below when no Transport was wired
 // — the same "unconfigured is unauthorized/unavailable" posture
 // AdapterToken's own absence already gets, rather than a nil-pointer panic.
 func (s *Server) busUnavailable(w http.ResponseWriter) bool {
-	if s.Bus == nil {
-		writeJSON(w, 503, map[string]string{"error": "command bus not configured"})
+	if s.Transport == nil {
+		httptransport.WriteJSON(w, 503, map[string]string{fieldError: "command bus not configured"})
 		return true
 	}
 	return false
 }
 
 // handleStateTaskGet serves GET /state/tasks/{id} — a direct
-// commandbus.Bus.GetTask, same shape /state/conversations/{name} already
+// command.Transport.GetTask, same shape /state/conversations/{name} already
 // gives a single record.
-func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r) {
-		return
-	}
-	task, err := s.Bus.GetTask(r.Context(), r.PathValue("id"))
-	if err != nil {
-		code := 500
-		if errors.Is(err, commandbus.ErrNotFound) {
-			code = 404
-		}
-		writeJSON(w, code, map[string]string{"error": err.Error()})
-		return
-	}
-	writeJSON(w, 200, newTaskWire(task))
-}
 
 // handleStateTasksList serves GET /state/tasks.
 //
-// commandbus.Bus (sections 1-4 of this change, not this section's to edit)
+// command.Transport (sections 1-4 of this change, not this section's to edit)
 // exposes Submit/Claim/Settle/Fail/GetTask/DeadLetters/Feed/Stats — no
 // method lists every currently-queued-or-running task. Feed only resumes
 // strictly after a Sequence and treats a zero resume as "from now" (its own
@@ -115,51 +101,17 @@ func (s *Server) handleStateTaskGet(w http.ResponseWriter, r *http.Request) {
 // cannot replay history back to "every task that exists right now" either.
 //
 // This is a GENUINE INTERFACE GAP, not a shortcut taken here: a true flat
-// item list (what /state/conversations gives) needs a Bus method this
+// item list (what /state/conversations gives) needs a Transport method this
 // change's bus package does not carry yet. Reported in this change's
-// hand-back rather than added to internal/commandbus from this package,
+// hand-back rather than added to lib/cqrs-command from this package,
 // per this role's own boundary. What IS buildable from the existing
 // contract — Stats, one call per (queue, kind) pair in DefaultInventory —
 // is served instead, so the endpoint exists and is useful (queue depth,
 // oldest-pending age) without pretending to be the list it is not.
-func (s *Server) handleStateTasksList(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r) {
-		return
-	}
-	type statWire struct {
-		Queue            string `json:"queue"`
-		Kind             string `json:"kind,omitempty"`
-		Pending          int    `json:"pending"`
-		Scheduled        int    `json:"scheduled"`
-		Running          int    `json:"running"`
-		Dead             int    `json:"dead"`
-		Parked           int    `json:"parked"`
-		OldestPendingAge string `json:"oldestPendingAge,omitempty"`
-	}
-	out := struct {
-		Stats []statWire `json:"stats"`
-	}{}
-	for _, decl := range commandbus.DefaultInventory() {
-		st, err := s.Bus.Stats(r.Context(), decl.Queue, decl.Kind)
-		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": err.Error()})
-			return
-		}
-		sw := statWire{
-			Queue: string(decl.Queue), Kind: string(decl.Kind), Pending: st.Pending,
-			Scheduled: st.Scheduled, Running: st.Running, Dead: st.Dead, Parked: st.Parked,
-		}
-		if st.OldestPendingAge > 0 {
-			sw.OldestPendingAge = st.OldestPendingAge.String()
-		}
-		out.Stats = append(out.Stats, sw)
-	}
-	writeJSON(w, 200, out)
-}
 
 // handleStateTasksStream serves GET /state/tasks/stream?since= — the same
 // resumable-SSE shape state.go's streamSSE already gives the conversation
-// and signal feeds, over commandbus.Bus.Feed instead of state.Watch.
+// and signal feeds, over command.Transport.Feed instead of state.Watch.
 // Ordered by Sequence (design D-2/D-14 2.6's own "gap-free resumable
 // feed"), carried as the frame's own `id` exactly as a Revision is — the
 // numeric Sequence rendered as a decimal string, since state.Revision
@@ -178,7 +130,7 @@ func (s *Server) handleStateTasksStream(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			return nil, err
 		}
-		feed, err := s.Bus.Feed(ctx, seq)
+		feed, err := s.Transport.Feed(ctx, seq)
 		if err != nil {
 			return nil, err
 		}
@@ -186,7 +138,7 @@ func (s *Server) handleStateTasksStream(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func parseSequence(raw string) (commandbus.Sequence, error) {
+func parseSequence(raw string) (command.Sequence, error) {
 	if raw == "" {
 		return 0, nil
 	}
@@ -194,10 +146,10 @@ func parseSequence(raw string) (commandbus.Sequence, error) {
 	if err != nil {
 		return 0, err
 	}
-	return commandbus.Sequence(n), nil
+	return command.Sequence(n), nil
 }
 
-func translateTaskFeed(feed <-chan commandbus.TaskEvent) <-chan sseFrame {
+func translateTaskFeed(feed <-chan command.TaskEvent) <-chan sseFrame {
 	out := make(chan sseFrame)
 	go func() {
 		defer close(out)
@@ -214,20 +166,5 @@ func translateTaskFeed(feed <-chan commandbus.TaskEvent) <-chan sseFrame {
 }
 
 // handleStateDeadLetters serves GET /state/dead-letters?queue= — a direct
-// commandbus.Bus.DeadLetters, queue optional (empty = across every queue,
+// command.Transport.DeadLetters, queue optional (empty = across every queue,
 // the same convention DeadLetters' own doc comment states).
-func (s *Server) handleStateDeadLetters(w http.ResponseWriter, r *http.Request) {
-	if s.busUnavailable(w) || !onlyParams(w, r, "queue") {
-		return
-	}
-	tasks, err := s.Bus.DeadLetters(r.Context(), commandbus.Queue(r.URL.Query().Get("queue")))
-	if err != nil {
-		writeJSON(w, 500, map[string]string{"error": err.Error()})
-		return
-	}
-	out := make([]taskWire, 0, len(tasks))
-	for _, t := range tasks {
-		out = append(out, newTaskWire(t))
-	}
-	writeJSON(w, 200, map[string]any{"items": out})
-}
