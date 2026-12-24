@@ -13,7 +13,7 @@
 - [x] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
 - [x] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
 - [x] 2.5 Define the base contracts in `cqrs` (Command, Query, Meta, PageRequest, QueryResponse, Error, ErrorCode) and the Execution handle in `cqrs-command`. Verify: unit tests build each contract, a command carries its command id, key and correlation id, a query response with both data and an error is refused, a page request carries a limit and an offset, and an error code outside the closed set of eight is refused.
-- [x] 2.6 Release the five modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
+- [x] 2.6 Release the seven modules with tags and make the manager require those versions. Verify: an image build of the manager resolves them with no `go.work`.
 - [x] 2.7 Build `lib/cqrs-test` (package `cqrstest`): a wired harness — command processor over the in-memory transport, query processor, middleware, registration helpers, and a magic method that runs a handler on the payload and returns the result. A handler test is mode-agnostic: create the command/query, call one method, assert the result (design D15). Async, convoy and generic behaviour are tested once in the framework, not per command.
 - [x] 2.8 Build `lib/cqrs-ctrlruntime` (package `ctrlruntime`): the controller-runtime binding registering reconcile handlers on the command processor, with unit tests. Verify: `go test ./...` passes and statement coverage meets the quality gate floor.
 
@@ -55,7 +55,7 @@
 
 ## 7. Unit tests
 
-- [x] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's five and every adopting component. Verify: exit 0 in each.
+- [x] 7.1 Run `go build ./... && go vet ./... && go test ./...` in every module touched, the library's seven and every adopting component. Verify: exit 0 in each.
 - [x] 7.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
 - [x] 7.3 Run `go test -race` over the library, `internal/httpapi/...` and `internal/controller/...`. Verify: no race reported by this change.
 - [x] 7.4 Check that a stdlib-only component still lists no third-party dependency. Verify: its `go.mod` has no `require` of a third-party module.
