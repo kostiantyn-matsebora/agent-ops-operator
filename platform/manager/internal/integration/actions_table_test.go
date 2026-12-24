@@ -120,7 +120,7 @@ func TestActionTableRoutes(t *testing.T) {
 // registry with the Reconcilers table, both directions.
 func TestActionTableReconcilers(t *testing.T) {
 	doc := readActionsDoc(t)
-	rows := parseTable(t, doc, "| Controller | Kind |")
+	rows := parseTable(t, doc, "| Controller | CRD kind |")
 
 	mgr, err := ctrl.NewManager(testEnv.Config, ctrl.Options{
 		Scheme:                 scheme,
