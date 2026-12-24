@@ -146,6 +146,17 @@ curl -sf -u "$SONAR_TOKEN:" -X POST -H 'Content-Type: application/json' \
   "$API/alm_integration/provision_monorepo_projects" --data "$body" </dev/null \
   | jq -r '.projects[].projectKey'
 
+# THE MONOREPO ENDPOINT DROPS THE NEW-CODE DEFINITION. The body above carries
+# days/30, but provision_monorepo_projects ignores it. A fresh project then has
+# no leak period, and the gate's new-code conditions fail on its first branch
+# analysis even at full coverage. Set the period on every provisioned project.
+# api/settings/set is idempotent, so a re-run only re-asserts the same value.
+printf '%s' "$body" | jq -r '.projects[].projectKey' | while IFS= read -r pkey; do
+  [ -n "$pkey" ] || continue
+  sq POST settings/set "component=$pkey" "key=sonar.leak.period" "value=30" >/dev/null
+  sq POST settings/set "component=$pkey" "key=sonar.leak.period.type" "value=days" >/dev/null
+done
+
 # --- stage 2: the gate ------------------------------------------------------
 
 if [ "$with_gate" != true ]; then
