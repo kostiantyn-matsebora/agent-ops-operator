@@ -103,7 +103,7 @@ func (s *Server) busUnavailable(w http.ResponseWriter) bool {
 // This is a GENUINE INTERFACE GAP, not a shortcut taken here: a true flat
 // item list (what /state/conversations gives) needs a Transport method this
 // change's bus package does not carry yet. Reported in this change's
-// hand-back rather than added to internal/commandbus from this package,
+// hand-back rather than added to lib/cqrs-command from this package,
 // per this role's own boundary. What IS buildable from the existing
 // contract — Stats, one call per (queue, kind) pair in DefaultInventory —
 // is served instead, so the endpoint exists and is useful (queue depth,

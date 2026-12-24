@@ -57,7 +57,7 @@ processors are the public nouns.
 | `lib/cqrs-test` | `cqrstest` | the wired test harness the processors' suites share (D15) | none |
 | `lib/cqrs-ctrlruntime` | `ctrlruntime` | the controller-runtime binding registering reconcile handlers on the command processor | controller-runtime |
 
-Five modules stay stdlib-only, so the 14 stdlib-only components gain no
+Five modules stay stdlib-only, so the 15 stdlib-only components gain no
 dependency. Only the manager imports `cqrs-command-nats`.
 
 A query-only consumer carries no command machinery at all. The module

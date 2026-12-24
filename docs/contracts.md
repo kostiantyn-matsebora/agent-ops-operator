@@ -471,7 +471,7 @@ this surface instead, and carry no RBAC on either kind.
 | `GET /state/signals` | the whole set, each record with `expiresAt`, and the revision to resume the feed from |
 | `GET /state/signals/stream?since=` | the signal half of the stream above |
 | `GET /state/tasks` | the command processor's per-`(queue, kind)` statistics — pending, scheduled, running and dead counts, the oldest pending task's age — never a flat listing of every task |
-| `GET /state/tasks/{id}` | one task by its Transport-minted UID, 404 if unknown or already swept out of retention |
+| `GET /state/tasks/{id}` | one task by its transport-minted UID, 404 if unknown or already swept out of retention |
 | `GET /state/tasks/stream?since=` | SSE: one frame per task state transition in log order, each frame's `id:` the log position to resume from |
 | `GET /state/dead-letters` | every task the command processor has given up on, oldest first |
 
@@ -560,7 +560,7 @@ token that does not derive at all is 401.
 **Every replica serves `/state/`**, leader or not. A store read needs no
 leader.
 
-`GET /channel/ops`, `GET /channel/ops/stream`, `POST /channel/ops/{id}/ack` and `POST /channel/ops/{id}/done` join `/healthz` and `/state/` in bypassing the leader-proxy, alongside them. The command processor (below) makes that queue Transport-backed rather than leader-held, so any replica answers a read, a stream, a hand-over or a report directly.
+`GET /channel/ops`, `GET /channel/ops/stream`, `POST /channel/ops/{id}/ack` and `POST /channel/ops/{id}/done` join `/healthz` and `/state/` in bypassing the leader-proxy, alongside them. The command processor (below) makes that queue transport-backed rather than leader-held, so any replica answers a read, a stream, a hand-over or a report directly.
 
 The stream is the push form of the read for receipt-only adapters, specified in [the channel adapter contract](contracts/channel-adapter.md#get-channelopsstream).
 
@@ -570,7 +570,9 @@ Every other endpoint still proxies to the leader.
 
 **A `202` or `200` from one of these endpoints means accepted, not
 performed.** The manager validates the request, durably enqueues it as a typed
-command on the command processor, and replies. The accept is the library's own
+command on the command processor, and replies.
+
+The accept is the library's own
 (`command.Accept`, bound over HTTP by `cqrs-http`'s `Async`), never code an
 endpoint carries itself. The work itself runs later, on whichever replica
 next claims it.

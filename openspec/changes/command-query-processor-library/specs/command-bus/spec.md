@@ -77,7 +77,7 @@ path only. A sync command is not a task and SHALL NOT appear in either.
 ### Requirement: An async execution is trackable to its status
 The execution identifier `Post` returns SHALL be readable through the
 task-status query. The HTTP accept's `202` and Location link are the
-`cqrs-library` inbound transport's requirement, stated there once.
+`cqrs-http` inbound transport's requirement, stated there once.
 
 #### Scenario: An execution identifier reads back through the task-status query
 - **WHEN** an async command is posted and its execution identifier is read through the task-status query

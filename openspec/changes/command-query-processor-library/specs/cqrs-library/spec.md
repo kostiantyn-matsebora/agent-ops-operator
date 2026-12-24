@@ -6,7 +6,7 @@ seven modules:
 - `cqrs` — the shared contracts, middleware and client.
 - `cqrs-command` — the command processor.
 - `cqrs-query` — the query processor.
-- `cqrs-command-nats` — the NATS async extension.
+- `cqrs-command-nats` — the async transport extension.
 - `cqrs-http` — the inbound HTTP transport.
 - `cqrs-test` — the test harness the processors' suites share.
 - `cqrs-ctrlruntime` — the controller-runtime binding for reconcile handlers.
@@ -20,7 +20,7 @@ in the processors.
 ### Requirement: The processor modules have no third-party dependency
 The `cqrs`, `cqrs-command`, `cqrs-query`, `cqrs-http` and `cqrs-test` modules
 SHALL import only the standard library. Anything that needs a third-party
-package, such as the NATS messaging backend, SHALL be a separate module
+package, such as a messaging-broker backend, SHALL be a separate module
 (`cqrs-command-nats`).
 
 A component that imports only the stdlib modules SHALL NOT gain a
@@ -35,12 +35,12 @@ third-party dependency from them.
 - **THEN** its module still lists no third-party dependency
 
 ### Requirement: Moving the async machinery into the library changes no behaviour
-The async machinery — its task model, consumer pool, memory and NATS
+The async machinery — its task model, consumer pool, memory and broker
 transports and conformance suite — SHALL pass the same tests before and
 after it moves into the library.
 
 #### Scenario: The conformance suite passes on both transports after the move
-- **WHEN** the conformance suite runs against the memory and NATS transports from the library
+- **WHEN** the conformance suite runs against the memory and broker transports from the library
 - **THEN** every scenario that passed before the move passes
 
 ### Requirement: A query runs through a separate query processor module
@@ -212,6 +212,20 @@ An error SHALL carry a code and a detail. The code SHALL be one of:
 #### Scenario: The error code set is closed
 - **WHEN** a handler returns an error
 - **THEN** its code is one of the closed set, and the library refuses a code outside it
+
+### Requirement: The query processor exposes a streaming contract
+The query processor SHALL expose a streaming contract `ExecuteStream` beside
+`Execute`. A streaming query SHALL deliver events over a feed the caller
+ranges, and the feed SHALL close when the query ends or the connection
+context stops.
+
+#### Scenario: A streaming query delivers events over a feed
+- **WHEN** a streaming query is executed
+- **THEN** its events arrive over the returned feed, and the feed closes when the query ends
+
+#### Scenario: A stopped connection context ends the feed
+- **WHEN** the connection context of a streaming query is cancelled
+- **THEN** the feed closes
 
 ### Requirement: The test harness wires the processors for handler tests
 The `cqrs-test` module SHALL provide a wired harness — a command processor

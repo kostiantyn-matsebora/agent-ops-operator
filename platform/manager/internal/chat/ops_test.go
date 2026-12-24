@@ -937,7 +937,7 @@ func TestCompleteFailsTheTaskWhenTheHandlerWriteFailsDespiteAdapterSuccess(t *te
 // Stats() aggregates over the three out.<channel> kinds and reports WHICH op
 // and WHICH conversation is oldest in each of the queued/claimed buckets —
 // the identities command.QueueStats gained for exactly this (task 6's
-// own extension to internal/commandbus/stats.go).
+// own extension to lib/cqrs-command-nats/stats.go).
 func TestStatsReportsPerAdapterIdentities(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()

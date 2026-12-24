@@ -276,7 +276,7 @@ var pendingSignalRouteBefore map[string]bool
 // close cascade's own member tasks) to completion, against lastServer — the
 // same API server whose Transport the test just posted to.
 //
-// Built on the REAL consumer.Pool (internal/commandbus/consumer), not a
+// Built on the REAL consumer.Pool (lib/cqrs-command/consumer), not a
 // hand-rolled claim/handle/settle loop: Pool.settleOrFail's own mapping from
 // a handler's returned error to the bus's recorded ErrorCode (consumer.
 // WithCode's wrapped code vs. command.ParseErrorCode's fallback) is not

@@ -119,14 +119,17 @@ inst="${SONAR_ORG}/agent-ops-operator|1324376362"
 # not a project this repository owns cannot be provisioned by typing it.
 wanted='[]'; [ $# -eq 0 ] || wanted=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
 modules=$(.github/components.sh modules)
-body=$(.github/components.sh images | jq -c --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" --argjson m "$modules" '
+# The project name list, derived ONCE: every component, scripts, and every
+# module that publishes no image (named by its path). Both stages use it.
+names=$(.github/components.sh images | jq -r --argjson m "$modules" '
   ([.[].context | ltrimstr("./")]) as $ctx
+  | (.[] | .component), "scripts", ($m[] | select(. as $d | $ctx | index($d) | not) | gsub("/"; "-"))')
+body=$(printf '%s\n' "$names" | jq -Rsc --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" '
+  split("\n") | map(select(length > 0))
   | {
   addAsFavorite: false, newCodeDefinitionType: "days", newCodeDefinitionValue: "30",
   organization: $o,
-  projects: [(.[] | .component), "scripts",
-             ($m[] | select(. as $d | $ctx | index($d) | not) | gsub("/"; "-"))
-             | select(($w | length) == 0 or IN($w[]))
+  projects: [.[] | select(($w | length) == 0 or IN($w[]))
              | {installationKey: $i,
                 projectKey: ($o + "_agent-ops-operator_" + .),
                 projectName: ("agentops-" + .)}]}')
@@ -232,10 +235,10 @@ fi
 # would leave the rest judged by whatever they were on. `scripts` is
 # assigned separately, to `GATE_UNENFORCED` rather than `agentops` --
 # see the constant's own comment for why.
-.github/components.sh images | jq -r --arg o "$SONAR_ORG" --argjson m "$modules" \
-  '([.[].context | ltrimstr("./")]) as $ctx
-   | (.[] | .component), ($m[] | select(. as $d | $ctx | index($d) | not) | gsub("/"; "-"))
-   | $o + "_agent-ops-operator_" + .' | while read -r key; do
+printf '%s\n' "$names" | while read -r name; do
+  # scripts is assigned separately, to the unenforced gate, below.
+  [ "$name" = "scripts" ] && continue
+  key="${SONAR_ORG}_agent-ops-operator_${name}"
   current=$(sq GET qualitygates/get_by_project "organization=$SONAR_ORG" "project=$key" \
     | jq -r '.qualityGate.name // empty')
   if [ "$current" = "$GATE" ]; then

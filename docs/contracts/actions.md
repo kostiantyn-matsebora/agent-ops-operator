@@ -105,7 +105,7 @@ a command's write target. A query with neither fails the table test.
 | POST | `/coordinate/open-roots` | query | coordinatorToken | 200 `{"roots"}` · 400 · 401 · 403 · 500 | state store Conversations (open roots) |
 | PUT | `/control-plane/probes/{name}` | command · sync | controlPlaneToken | 200 `{"ok":true}` · 400 · 500 · 503 | probe ConfigMap in the control namespace |
 | GET | `/control-plane/probes/{name}` | query | controlPlaneToken | 200 `{"name","key","value"}` · 400 · 404 · 500 · 503 | probe ConfigMap in the control namespace |
-| ANY | `/control-plane/` | query | controlPlaneToken | 404 `{"error"}` | nothing — catch-all for unknown kinds |
+| ANY | `/control-plane/` | query | controlPlaneToken | 404 `{"error"}` | the request path — no kind matches, catch-all 404 |
 
 **Leader proxy.** On a non-leader replica every route above is reverse-proxied
 to the leader except `/healthz`, `/state/*`, `/channel/ops`,
