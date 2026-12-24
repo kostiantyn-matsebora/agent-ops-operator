@@ -219,11 +219,13 @@ The action table (`docs/contracts/actions.md`) gains a module column here. Its r
 
 The least coupled module moves first so the pattern is proved cheaply. `conversations` moves last because every other module calls it.
 
+**The start gate was overridden (owner, 2026-12-25).** The branch opens before #537 and the four bumps merge. They land on the branch as they merge. Step 4's `conversations` move waits for #537's record, and its inventory is re-run then. Every other module moves first.
+
 ## Risks / Trade-offs
 
 - **[A behaviour changes by accident in a move this large]** → tests move with their code and their assertions are not edited. The action table pins every response. The full tiers are recorded before and compared after.
 - **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. The first task counts them.
-- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, and the prerequisites merge first.
+- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The bumps land on the branch as they merge.
 - **[Extractable is claimed and not true]** → the module start test composes each module alone. A remote sender for sync commands is stated as not built.
 - **[The record types cannot leave `internal/state`]** → the spike in step 1 decides before any module moves. If they cannot, they stay in the foundation as a storage schema and D6's ownership is enforced by the collections a module is given.
 - **[The size limits are wrong]** → the first task measures before the numbers bind.

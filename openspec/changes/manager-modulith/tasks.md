@@ -1,6 +1,6 @@
 ## 1. Prerequisites and inventory, before any code moves
 
-- [ ] 1.1 Confirm #537 has merged, and the four manager dependency bumps with them (#362, #313, #315, #361). #540 merged in #623 and `platform/manager/go.mod` already requires the library. Verify: `gh pr list --state merged` shows #537 and each bump.
+- [ ] 1.1 Merge #537 and the four manager dependency bumps (#362, #313, #315, #361) into this branch as they land. The owner overrode the start gate on 2026-12-25: the branch opens before them, and section 10 (`conversations`) is written only after #537's record is on the branch. Verify: `gh pr list --state merged` shows each, and the branch contains them.
 - [ ] 1.2 Inventory the handlers #540 section 5 already wrote: every command, query and binding, and the package each sits in. Verify: the inventory is written in `design.md` D3, and each module section names the handlers it moves.
 - [ ] 1.3 Record the baseline run: unit, envtest, conformance and the system pack, with test counts and coverage per package. Verify: the results are committed as `openspec/changes/manager-modulith/baseline-run.md`.
 - [ ] 1.4 Extract the manager's call graph between today's packages and count calls across each of design D3's proposed boundaries. Verify: the counts are written in `design.md` D3.
