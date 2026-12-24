@@ -123,9 +123,14 @@ mode by which one it calls — not a mode argument, not a registration flag.
 | `Post[C]` | durably submits to the async transport | an `Execution` handle (the task id) to track. Dedup, lease, retry, hand-over as today |
 
 Registration carries the handler plus the ASYNC DELIVERY POLICY (queue,
-ordering key, attempts, dedup window) — not a sync/async flag. `Send`
-ignores the policy. `Post` is today's `Bus.Submit` returning the id, so the
-async delivery is unchanged and the conformance suite still proves it.
+ordering key, attempts, dedup window) — not a sync/async flag. `Send` ignores
+the policy.
+
+D16 supersedes this registration shape: `Register` binds the handler alone,
+the policy living in the transport's routing inventory.
+
+`Post` is today's `Bus.Submit` returning the id, so the async delivery is
+unchanged and the conformance suite still proves it.
 
 A sync command does not touch the async transport. A transport outage does
 not stop it. Handlers are mode-agnostic — the processor owns the envelope

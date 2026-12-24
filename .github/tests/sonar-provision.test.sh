@@ -113,6 +113,13 @@ case "${1:-}" in
     case "${2:-}" in
       lib/*) printf '%s\n' "$2" | tr '/' '-' ;;
     esac ;;
+  sonar-names)
+    shift
+    for m in "$@"; do
+      case "$m" in
+        lib/*) printf '%s\n' "$m" | tr '/' '-' ;;
+      esac
+    done ;;
   *) echo '[{"component":"manager","context":"./platform/manager"},{"component":"console","context":"./platform/console"}]' ;;
 esac
 CS

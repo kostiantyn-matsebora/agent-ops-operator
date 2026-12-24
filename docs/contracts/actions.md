@@ -35,6 +35,8 @@ reads without changing, so it is a query.
 
 Auth names the wrapper guarding the route. Every wrapper answers 401 on a
 wrong token and 503 when its credential is unset, before the handler runs.
+`coordinatorToken` is the one exception: its per-conversation token is checked
+inside the handler.
 
 | Auth | Credential |
 |---|---|

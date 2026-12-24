@@ -8,7 +8,7 @@
 
 ## 2. The seven modules, with the async machinery moved in unchanged
 
-- [x] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all five, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
+- [x] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images (all seven, with `cqrs-test` and `cqrs-ctrlruntime` from 2.7/2.8). Verify: `components.sh modules` lists all seven, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
 - [x] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.
 - [x] 2.3 Point the manager at the library. Verify: the manager builds and its full suite passes, including envtest.
 - [x] 2.4 Run the conformance suite on the memory and NATS transports, and the three-node cluster test, from the library. Verify: the results match the results before the move.
