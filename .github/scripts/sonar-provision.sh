@@ -124,15 +124,14 @@ modules=$(.github/components.sh modules)
 names=$(.github/components.sh images | jq -r '.[].component')
 names="${names}
 scripts"
-# A library module's project name comes from components.sh sonar-name, the one
-# place that derives it, so the provisioner and the scan cannot drift.
-for m in $(printf '%s' "$modules" | jq -r '.[]'); do
-  n=$(.github/components.sh sonar-name "$m")
-  if [ -n "$n" ]; then
-    names="${names}
-${n}"
-  fi
-done
+# A library module's project name comes from components.sh sonar-names, the one
+# place that derives it, so the provisioner and the scan cannot drift. It
+# computes the component list once for the whole module set.
+libnames=$(.github/components.sh sonar-names $(printf '%s' "$modules" | jq -r '.[]'))
+if [ -n "$libnames" ]; then
+  names="${names}
+${libnames}"
+fi
 body=$(printf '%s\n' "$names" | jq -Rsc --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" '
   split("\n") | map(select(length > 0))
   | {

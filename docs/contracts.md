@@ -573,7 +573,7 @@ performed.** The manager validates the request, durably enqueues it as a typed
 command on the command processor, and replies.
 
 The accept is the library's own
-(the command processor's accept behind `Post`, bound over HTTP by the transport's async binding), never code an
+(the command processor's accept behind `Post`, bound over HTTP by the transport's async binding), never code that an
 endpoint carries itself. The work itself runs later, on whichever replica
 next claims it.
 

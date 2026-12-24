@@ -150,7 +150,7 @@ commandBus:
       secretName: agentops-commandbus-credentials
     # The rendered bundle's own StatefulSet replica count AND the
     # `--routes` peer list it is sized from — matching
-    # internal/commandbus/nats's own DefaultReplicas (3).
+    # lib/cqrs-command-nats's own DefaultReplicas (3).
     #
     # NOT WIRED to the manager as an env var, unlike the stateStore
     # bundle's own NATS_REPLICAS: confirmed against

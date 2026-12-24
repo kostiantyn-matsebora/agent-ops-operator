@@ -147,10 +147,24 @@ sonar_name() {
   fi
 }
 
+sonar_names() {
+  # Every lib module's SonarCloud name at once, computing images() once. A
+  # component that publishes an image is skipped — sonar-scan names it itself.
+  local ctx dir
+  ctx=$(images | jq -r '[.[].context]')
+  for dir in "$@"; do
+    dir="${dir#./}"
+    if ! printf '%s' "$ctx" | jq -e --arg c "./$dir" 'index($c) != null' >/dev/null; then
+      echo "${dir//\//-}"
+    fi
+  done
+}
+
 case "${1:-}" in
   images)    images ;;
   modules)   modules ;;
   platforms) platforms_for "${2:?usage: components.sh platforms <component>}" ;;
   sonar-name) sonar_name "${2:?usage: components.sh sonar-name <module>}" ;;
-  *) echo "usage: $0 {images|modules|platforms <component>|sonar-name <module>}" >&2; exit 2 ;;
+  sonar-names) shift; sonar_names "$@" ;;
+  *) echo "usage: $0 {images|modules|platforms <component>|sonar-name <module>|sonar-names <module>...}" >&2; exit 2 ;;
 esac

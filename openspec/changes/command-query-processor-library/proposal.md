@@ -57,7 +57,7 @@ The design settles each. None is guessed here.
 | New `lib/cqrs-ctrlruntime` | the controller-runtime binding registering reconcile handlers on the command processor |
 | `platform/manager/` | imports the library. HTTP routes become wire-shape-preserving bindings on `cqrs-http`. The nine reconcilers and the sweeps become command handlers behind their triggers |
 | Other Go components | every Go component routes its own actions through the library. The first task lists them |
-| The message contracts | new types in `cqrs`, reusing `Kind` and `ErrorCode` verbatim. `Queue`, `Key`, `CommandID` live in `cqrs-command`. The spec lists the seven existing codes and adds none |
+| The message contracts | new types in `cqrs`, reusing `Kind` and `ErrorCode` verbatim. `Queue`, `Key`, `CommandID` live in `cqrs-command`. The spec lists the eight existing codes and adds none |
 | `.github/components.sh` | `lib/` is modules that are not images, like `test/` |
 | Module releases | the seven modules need their own versions and tags |
 | `docs/` reference | `contracts.md`, `concepts.md`, `testing.md`, `CHANGELOG.md`, and the new `docs/contracts/actions.md` |
