@@ -28,6 +28,29 @@ func actionsDocPath() string {
 // docRow is one parsed markdown table row, cells trimmed and unbackticked.
 type docRow []string
 
+// moduleNames is the closed set of owners an action row may name (design D3).
+// A row whose module is empty or outside this set fails the table test.
+var moduleNames = map[string]bool{
+	"conversations": true,
+	"runtimes":      true,
+	"signals":       true,
+	"channels":      true,
+	"coordination":  true,
+	"wiring":        true,
+	"foundation":    true,
+}
+
+func checkModule(t *testing.T, label, module string) {
+	t.Helper()
+	if module == "" || module == "—" {
+		t.Errorf("%s: action row names no module", label)
+		return
+	}
+	if !moduleNames[module] {
+		t.Errorf("%s: module %q is not one of the manager's modules", label, module)
+	}
+}
+
 // parseTable reads the markdown table whose header row starts with header,
 // returning its data rows (the separator row skipped). It stops at the first
 // line that is not a table row.
@@ -87,10 +110,11 @@ func TestActionTableRoutes(t *testing.T) {
 
 	docKeys := map[string]bool{}
 	for _, row := range rows {
-		if len(row) != 6 {
-			t.Fatalf("route row wants 6 cells (Method, Path, Kind, Auth, Response, Reads/writes): %v", row)
+		if len(row) != 7 {
+			t.Fatalf("route row wants 7 cells (Method, Path, Kind, Auth, Response, Reads/writes, Module): %v", row)
 		}
-		method, path, kind, auth, _, source := row[0], row[1], row[2], row[3], row[4], row[5]
+		method, path, kind, auth, _, source, module := row[0], row[1], row[2], row[3], row[4], row[5], row[6]
+		checkModule(t, method+" "+path, module)
 		if method == "ANY" {
 			method = "" // the catch-all registers for every method
 		}
@@ -156,9 +180,10 @@ func TestActionTableReconcilers(t *testing.T) {
 
 	docKeys := map[string]string{} // controller name -> kind
 	for _, row := range rows {
-		if len(row) != 5 {
-			t.Fatalf("reconciler row wants 5 cells (Controller, Kind, Trigger, Leader-gated, Changes): %v", row)
+		if len(row) != 6 {
+			t.Fatalf("reconciler row wants 6 cells (Controller, Kind, Trigger, Leader-gated, Changes, Module): %v", row)
 		}
+		checkModule(t, "reconciler "+row[0], row[5])
 		docKeys[row[0]] = row[1]
 	}
 	for _, info := range controller.RegisteredReconcilers() {
@@ -174,5 +199,28 @@ func TestActionTableReconcilers(t *testing.T) {
 	}
 	for name := range docKeys {
 		t.Errorf("action table names reconciler %q, but nothing registers it", name)
+	}
+}
+
+// TestActionTableSweepsAndQueues requires every sweep, timer, runnable and
+// queue-message row to name its owning module (design D3). These tables are
+// not compared with a registration registry — the module column is the claim
+// the move honours, and an empty or unknown module fails the build.
+func TestActionTableSweepsAndQueues(t *testing.T) {
+	doc := readActionsDoc(t)
+	for _, tc := range []struct {
+		header string
+		label  string
+	}{
+		{"| Name | Trigger |", "sweep/runnable"},
+		{"| Queue | Delivery |", "queue"},
+	} {
+		rows := parseTable(t, doc, tc.header)
+		for _, row := range rows {
+			if len(row) < 2 {
+				t.Fatalf("%s row wants a name and a module: %v", tc.label, row)
+			}
+			checkModule(t, tc.label+" "+row[0], row[len(row)-1])
+		}
 	}
 }

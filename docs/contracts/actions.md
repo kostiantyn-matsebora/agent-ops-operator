@@ -52,62 +52,66 @@ inside the handler.
 The Reads / writes column names a query's read model or source of truth, and
 a command's write target. A query with neither fails the table test.
 
-| Method | Path | Kind | Auth | Response today | Reads / writes |
-|---|---|---|---|---|---|
-| GET | `/healthz` | query | none | 200 `{"ok":true}` | this pod's liveness |
-| GET | `/work` | command · sync | none | 200 work unit · 204 wait timeout · 400 missing convo · 500 | claims an input, sets the inflight run |
-| POST | `/work/done` | command · sync | none | 200 `{"ok":true}` · 400 · 404 · 409 · 500 | records the run, clears inflight, moves phase |
-| POST | `/work/context` | command · sync | none | 204 · 400 plain text · 500 plain text | records context telemetry, patches status |
-| GET | `/channel/ops` | query | adapterAuth | 200 one op · 204 wait timeout · 400 · 403 · 503 | bus hand-over queue `out.<channel>` (peek) |
-| GET | `/channel/ops/stream` | query | adapterAuth | 200 SSE op/vocabulary events · 400 · 403 · 404 · 500 | bus hand-over queue, receipt adapters only |
-| POST | `/channel/ops/{id}/ack` | command · sync | adapterAuth | 200 `{"ok","deliveryTtlSeconds","consumed"}` · 400 · 403 · 404 · 409 · 503 | bus acknowledgement (hand-over or consume) |
-| POST | `/channel/ops/{id}/done` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 | bus completion report |
-| POST | `/channel/inbound` | retired | adapterAuth | 410 `{"error","replacement"}` · 404 past grace · 401 | nothing — replacement `POST /signal/inbound` (kind chat) |
-| POST | `/channel/conversations/{name}/reopen` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/reopen` |
-| POST | `/channel/conversations/{name}/delete` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/delete` |
-| POST | `/channel/conversations/{name}/reset-context` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/reset-context` |
-| GET | `/channel/channels` | query | adapterAuth | 200 `[{name,config,credentialEnvPrefix}]` · 400 · 403 · 500 | Channel CRs naming the adapter (informer cache) |
-| GET | `/channel/vocabulary` | query | adapterAuth | 200 vocabulary + revision header · 503 | chat Router vocabulary |
-| GET | `/channel/state/{channel}/{key}` | query | adapterAuth | 200 `{"value"}` · 403 · 404 · 500 | state store AdapterState |
-| PUT | `/channel/state/{channel}/{key}` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | state store AdapterState |
-| POST | `/channel/channels/{name}/status` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | Channel status condition |
-| POST | `/channel/read` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/read` |
-| POST | `/command/conversations/{name}/close` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues `conv` tasks (close cascade) |
-| POST | `/command/conversations/{name}/reopen` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues a `conv` task |
-| POST | `/command/conversations/{name}/delete` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues `conv` tasks (delete cascade) |
-| POST | `/command/conversations/{name}/reset-context` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues a `conv` task |
-| POST | `/command/conversations/read` | command · sync | commandAuth | 200 `{"results","marked","skipped","failed"}` · 400 · 500 | thread read watermarks (monotonic, clamped) |
-| POST | `/signal/inbound` | command · async | signalAuth | 202 `{"invocationId","taskIds","queued","reason"?}` · 400 · 404 · 500 | enqueues one `in.signal` task per admitted signal |
-| GET | `/signal/sources` | query | signalAuth | 200 `[{name,config,credentialEnvPrefix}]` · 400 · 403 · 500 | SignalSource CRs naming the adapter (informer cache) |
-| GET | `/signal/state/{source}/{key}` | query | signalAuth | 200 `{"value"}` · 403 · 404 · 500 | state store AdapterState |
-| PUT | `/signal/state/{source}/{key}` | command · sync | signalAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | state store AdapterState |
-| POST | `/signal/sources/{name}/status` | command · sync | signalAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | SignalSource status condition |
-| GET | `/signal/threads` | query | signalAuth | 200 `{"conversationId","correlationId"}` · 400 · 404 · 409 · 500 | conversation record by channel thread |
-| GET | `/state/conversations` | query | stateAuth | 200 `{"revision","items"}` · 400 · 500 | state store Conversations |
-| GET | `/state/conversations/stream` | query | stateAuth | 200 SSE put/delete/bookmark/resync · 400 · 500 | state store Conversations watch |
-| GET | `/state/conversations/{name}` | query | stateAuth | 200 conversation record · 400 · 404 · 500 | state store Conversations + Runs |
-| GET | `/state/signals` | query | stateAuth | 200 `{"revision","items"}` · 400 · 500 | state store Signals |
-| GET | `/state/signals/stream` | query | stateAuth | 200 SSE put/delete/bookmark/resync · 400 · 500 | state store Signals watch |
-| GET | `/state/icons` | query | stateAuth | 200 raw icon bytes · 400 · 404 · 500 | state store Icons |
-| GET | `/state/tasks` | query | stateAuth | 200 `{"stats"}` · 400 · 500 · 503 | command bus queue stats |
-| GET | `/state/tasks/stream` | query | stateAuth | 200 SSE task events · 400 · 500 · 503 | command bus task feed |
-| GET | `/state/tasks/{id}` | query | stateAuth | 200 task record · 400 · 404 · 500 · 503 | command bus task records |
-| GET | `/state/dead-letters` | query | stateAuth | 200 `{"items"}` · 400 · 500 · 503 | command bus dead letters |
-| GET | `/activity` | query | anyAdapterAuth | 200 `{"events","cursor","resync"}` · 503 | in-process activity ring buffer |
-| GET | `/activity/stream` | query | anyAdapterAuth | 200 SSE activity/resync events · 500 · 503 | in-process activity ring buffer |
-| POST | `/activity` | command · sync | anyAdapterAuth | 202 `{"ok":true}` · 400 · 403 · 503 | in-process activity ring buffer |
-| GET | `/status` | query | anyAdapterAuth | 200 version/leader/slots/queues/cooldowns/storageOutage · 500 | pod lists, bus stats, cooldown book, breaker |
-| GET | `/pipelines/{name}/resolved` | query | anyAdapterAuth | 200 resolved wiring · 404 | Pipeline + capability resolution (informer cache) |
-| POST | `/coordinate/invoke` | command · sync | coordinatorToken | 200 `{"member","status"}` · 400 · 401 · 403 · 409 · 500 | creates or attaches a member conversation |
-| POST | `/coordinate/close` | command · async | coordinatorToken | 200 `{"ok","invocationId","taskIds"}` · 400 · 401 · 403 · 500 | enqueues `conv` close tasks for descendants |
-| POST | `/coordinate/escalate` | command · async | coordinatorToken | 200 `{"ok","invocationId","taskIds"}` · 400 · 401 · 403 · 500 | enqueues a `conv` escalate task |
-| POST | `/coordinate/read` | query | coordinatorToken | 200 conversation projection(s) · 400 · 401 · 403 · 404 · 500 | state store Conversations (subtree-bound) |
-| POST | `/coordinate/agents` | query | coordinatorToken | 200 `{"agents"}` · 400 · 401 · 403 · 500 | Coordinator wiring (informer cache) |
-| POST | `/coordinate/tree` | query | coordinatorToken | 200 nested tree projection · 400 · 401 · 403 · 404 · 500 | state store Conversations (subtree) |
-| POST | `/coordinate/open-roots` | query | coordinatorToken | 200 `{"roots"}` · 400 · 401 · 403 · 500 | state store Conversations (open roots) |
-| PUT | `/control-plane/probes/{name}` | command · sync | controlPlaneToken | 200 `{"ok":true}` · 400 · 500 · 503 | probe ConfigMap in the control namespace |
-| GET | `/control-plane/probes/{name}` | query | controlPlaneToken | 200 `{"name","key","value"}` · 400 · 404 · 500 · 503 | probe ConfigMap in the control namespace |
-| ANY | `/control-plane/` | query | controlPlaneToken | 404 `{"error"}` | the request path — no kind matches, catch-all 404 |
+The Module column names the module that owns the action. Every row names one
+of the manager's modules or the foundation. An empty or unknown module fails
+the table test.
+
+| Method | Path | Kind | Auth | Response today | Reads / writes | Module |
+|---|---|---|---|---|---| --- |
+| GET | `/healthz` | query | none | 200 `{"ok":true}` | this pod's liveness | foundation |
+| GET | `/work` | command · sync | none | 200 work unit · 204 wait timeout · 400 missing convo · 500 | claims an input, sets the inflight run | conversations |
+| POST | `/work/done` | command · sync | none | 200 `{"ok":true}` · 400 · 404 · 409 · 500 | records the run, clears inflight, moves phase | conversations |
+| POST | `/work/context` | command · sync | none | 204 · 400 plain text · 500 plain text | records context telemetry, patches status | conversations |
+| GET | `/channel/ops` | query | adapterAuth | 200 one op · 204 wait timeout · 400 · 403 · 503 | bus hand-over queue `out.<channel>` (peek) | channels |
+| GET | `/channel/ops/stream` | query | adapterAuth | 200 SSE op/vocabulary events · 400 · 403 · 404 · 500 | bus hand-over queue, receipt adapters only | channels |
+| POST | `/channel/ops/{id}/ack` | command · sync | adapterAuth | 200 `{"ok","deliveryTtlSeconds","consumed"}` · 400 · 403 · 404 · 409 · 503 | bus acknowledgement (hand-over or consume) | channels |
+| POST | `/channel/ops/{id}/done` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 | bus completion report | channels |
+| POST | `/channel/inbound` | retired | adapterAuth | 410 `{"error","replacement"}` · 404 past grace · 401 | nothing — replacement `POST /signal/inbound` (kind chat) | channels |
+| POST | `/channel/conversations/{name}/reopen` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/reopen` | channels |
+| POST | `/channel/conversations/{name}/delete` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/delete` | channels |
+| POST | `/channel/conversations/{name}/reset-context` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/{name}/reset-context` | channels |
+| GET | `/channel/channels` | query | adapterAuth | 200 `[{name,config,credentialEnvPrefix}]` · 400 · 403 · 500 | Channel CRs naming the adapter (informer cache) | channels |
+| GET | `/channel/vocabulary` | query | adapterAuth | 200 vocabulary + revision header · 503 | chat Router vocabulary | channels |
+| GET | `/channel/state/{channel}/{key}` | query | adapterAuth | 200 `{"value"}` · 403 · 404 · 500 | state store AdapterState | channels |
+| PUT | `/channel/state/{channel}/{key}` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | state store AdapterState | channels |
+| POST | `/channel/channels/{name}/status` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | Channel status condition | channels |
+| POST | `/channel/read` | retired | adapterAuth | 410 · 404 past grace · 401 | nothing — replacement `POST /command/conversations/read` | channels |
+| POST | `/command/conversations/{name}/close` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues `conv` tasks (close cascade) | conversations |
+| POST | `/command/conversations/{name}/reopen` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues a `conv` task | conversations |
+| POST | `/command/conversations/{name}/delete` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues `conv` tasks (delete cascade) | conversations |
+| POST | `/command/conversations/{name}/reset-context` | command · async | commandAuth | 202 `{"ok","invocationId","taskIds"}` · 400 · 404 · 409 · 500 | enqueues a `conv` task | conversations |
+| POST | `/command/conversations/read` | command · sync | commandAuth | 200 `{"results","marked","skipped","failed"}` · 400 · 500 | thread read watermarks (monotonic, clamped) | conversations |
+| POST | `/signal/inbound` | command · async | signalAuth | 202 `{"invocationId","taskIds","queued","reason"?}` · 400 · 404 · 500 | enqueues one `in.signal` task per admitted signal | signals |
+| GET | `/signal/sources` | query | signalAuth | 200 `[{name,config,credentialEnvPrefix}]` · 400 · 403 · 500 | SignalSource CRs naming the adapter (informer cache) | signals |
+| GET | `/signal/state/{source}/{key}` | query | signalAuth | 200 `{"value"}` · 403 · 404 · 500 | state store AdapterState | signals |
+| PUT | `/signal/state/{source}/{key}` | command · sync | signalAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | state store AdapterState | signals |
+| POST | `/signal/sources/{name}/status` | command · sync | signalAuth | 200 `{"ok":true}` · 400 · 403 · 404 · 500 | SignalSource status condition | signals |
+| GET | `/signal/threads` | query | signalAuth | 200 `{"conversationId","correlationId"}` · 400 · 404 · 409 · 500 | conversation record by channel thread | signals |
+| GET | `/state/conversations` | query | stateAuth | 200 `{"revision","items"}` · 400 · 500 | state store Conversations | conversations |
+| GET | `/state/conversations/stream` | query | stateAuth | 200 SSE put/delete/bookmark/resync · 400 · 500 | state store Conversations watch | conversations |
+| GET | `/state/conversations/{name}` | query | stateAuth | 200 conversation record · 400 · 404 · 500 | state store Conversations + Runs | conversations |
+| GET | `/state/signals` | query | stateAuth | 200 `{"revision","items"}` · 400 · 500 | state store Signals | signals |
+| GET | `/state/signals/stream` | query | stateAuth | 200 SSE put/delete/bookmark/resync · 400 · 500 | state store Signals watch | signals |
+| GET | `/state/icons` | query | stateAuth | 200 raw icon bytes · 400 · 404 · 500 | state store Icons | foundation |
+| GET | `/state/tasks` | query | stateAuth | 200 `{"stats"}` · 400 · 500 · 503 | command bus queue stats | foundation |
+| GET | `/state/tasks/stream` | query | stateAuth | 200 SSE task events · 400 · 500 · 503 | command bus task feed | foundation |
+| GET | `/state/tasks/{id}` | query | stateAuth | 200 task record · 400 · 404 · 500 · 503 | command bus task records | foundation |
+| GET | `/state/dead-letters` | query | stateAuth | 200 `{"items"}` · 400 · 500 · 503 | command bus dead letters | foundation |
+| GET | `/activity` | query | anyAdapterAuth | 200 `{"events","cursor","resync"}` · 503 | in-process activity ring buffer | foundation |
+| GET | `/activity/stream` | query | anyAdapterAuth | 200 SSE activity/resync events · 500 · 503 | in-process activity ring buffer | foundation |
+| POST | `/activity` | command · sync | anyAdapterAuth | 202 `{"ok":true}` · 400 · 403 · 503 | in-process activity ring buffer | foundation |
+| GET | `/status` | query | anyAdapterAuth | 200 version/leader/slots/queues/cooldowns/storageOutage · 500 | pod lists, bus stats, cooldown book, breaker | foundation |
+| GET | `/pipelines/{name}/resolved` | query | anyAdapterAuth | 200 resolved wiring · 404 | Pipeline + capability resolution (informer cache) | wiring |
+| POST | `/coordinate/invoke` | command · sync | coordinatorToken | 200 `{"member","status"}` · 400 · 401 · 403 · 409 · 500 | creates or attaches a member conversation | coordination |
+| POST | `/coordinate/close` | command · async | coordinatorToken | 200 `{"ok","invocationId","taskIds"}` · 400 · 401 · 403 · 500 | enqueues `conv` close tasks for descendants | coordination |
+| POST | `/coordinate/escalate` | command · async | coordinatorToken | 200 `{"ok","invocationId","taskIds"}` · 400 · 401 · 403 · 500 | enqueues a `conv` escalate task | coordination |
+| POST | `/coordinate/read` | query | coordinatorToken | 200 conversation projection(s) · 400 · 401 · 403 · 404 · 500 | state store Conversations (subtree-bound) | coordination |
+| POST | `/coordinate/agents` | query | coordinatorToken | 200 `{"agents"}` · 400 · 401 · 403 · 500 | Coordinator wiring (informer cache) | coordination |
+| POST | `/coordinate/tree` | query | coordinatorToken | 200 nested tree projection · 400 · 401 · 403 · 404 · 500 | state store Conversations (subtree) | coordination |
+| POST | `/coordinate/open-roots` | query | coordinatorToken | 200 `{"roots"}` · 400 · 401 · 403 · 500 | state store Conversations (open roots) | coordination |
+| PUT | `/control-plane/probes/{name}` | command · sync | controlPlaneToken | 200 `{"ok":true}` · 400 · 500 · 503 | probe ConfigMap in the control namespace | foundation |
+| GET | `/control-plane/probes/{name}` | query | controlPlaneToken | 200 `{"name","key","value"}` · 400 · 404 · 500 · 503 | probe ConfigMap in the control namespace | foundation |
+| ANY | `/control-plane/` | query | controlPlaneToken | 404 `{"error"}` | the request path — no kind matches, catch-all 404 | foundation |
 
 **Leader proxy.** On a non-leader replica every route above is reverse-proxied
 to the leader except `/healthz`, `/state/*`, `/channel/ops`,
@@ -127,22 +131,22 @@ Every reconciler is a command trigger: a watch event builds a reconcile
 command carrying the object key, and the reconcile logic runs in the
 command's handler. All reconcilers run only on the leader-elected replica.
 
-| Controller | CRD kind | Trigger | Leader-gated | Changes |
-|---|---|---|---|---|
-| channeladapter | ChannelAdapter | watch | yes | adapter Deployment, conditions |
-| channel | Channel | watch | yes | chat registry, adapter-state release, conditions |
-| signaladapter | SignalAdapter | watch | yes | adapter Deployment, conditions |
-| signalsource | SignalSource | watch | yes | cooldown/receipt/state release, conditions |
-| pipeline | Pipeline | watch | yes | validation, bound claims, Ready condition |
-| agentcapability | AgentCapability | watch | yes | validation, conditions |
-| coordinator | Coordinator | watch | yes | validation, workspace resolution, Ready condition |
-| conversation | Conversation | state feed + pod watch | yes | admission, pods, ConfigMaps, phases, timers |
-| signal | Signal | state feed | yes | routing, cooldowns, TTLs, notices |
-| iconsync-agentcapability | AgentCapability | watch | yes | IconFetched condition, icon bytes |
-| iconsync-agentprofile | AgentProfile | watch | yes | IconFetched condition, icon bytes |
-| iconsync-agentruntime | AgentRuntime | watch | yes | IconFetched condition, icon bytes |
-| iconsync-mcpconfig | MCPConfig | watch | yes | IconFetched condition, icon bytes |
-| iconsync-mcptoolset | MCPToolset | watch | yes | IconFetched condition, icon bytes |
+| Controller | CRD kind | Trigger | Leader-gated | Changes | Module |
+|---|---|---|---|---| --- |
+| channeladapter | ChannelAdapter | watch | yes | adapter Deployment, conditions | channels |
+| channel | Channel | watch | yes | chat registry, adapter-state release, conditions | channels |
+| signaladapter | SignalAdapter | watch | yes | adapter Deployment, conditions | signals |
+| signalsource | SignalSource | watch | yes | cooldown/receipt/state release, conditions | signals |
+| pipeline | Pipeline | watch | yes | validation, bound claims, Ready condition | wiring |
+| agentcapability | AgentCapability | watch | yes | validation, conditions | wiring |
+| coordinator | Coordinator | watch | yes | validation, workspace resolution, Ready condition | coordination |
+| conversation | Conversation | state feed + pod watch | yes | admission, pods, ConfigMaps, phases, timers | conversations |
+| signal | Signal | state feed | yes | routing, cooldowns, TTLs, notices | signals |
+| iconsync-agentcapability | AgentCapability | watch | yes | IconFetched condition, icon bytes | foundation |
+| iconsync-agentprofile | AgentProfile | watch | yes | IconFetched condition, icon bytes | foundation |
+| iconsync-agentruntime | AgentRuntime | watch | yes | IconFetched condition, icon bytes | foundation |
+| iconsync-mcpconfig | MCPConfig | watch | yes | IconFetched condition, icon bytes | foundation |
+| iconsync-mcptoolset | MCPToolset | watch | yes | IconFetched condition, icon bytes | foundation |
 
 The conversation reconciler also carries the **auto-close and auto-delete
 timers**: an idle or closed conversation past its configured age enqueues a
@@ -152,16 +156,16 @@ registrations.
 
 ## Sweeps, timers and other runnables
 
-| Name | Trigger | Leader-gated | Changes |
-|---|---|---|---|
-| OrphanSweeper | ticker, 5 min, nats state backend only | yes | deletes runtime pods and MCP ConfigMaps whose record is gone |
-| commandBusSweep (`nats.Bus.Run`) | ticker | no — explicit `NeedLeaderElection() false` | sweeps consumed tasks, lapsed leases, dead letters, idle convoy queues |
-| OpQueue.Run | watch-fed mirror + wake channel | yes — bare `RunnableFunc` default | maintains the op mirror read model, runs in-process channel pools |
-| conv consumer pool | bus claim loop on `conv` | yes — bare `RunnableFunc` default | runs HandleConvTask (queue-message trigger) |
-| in.signal consumer pool | bus claim loop on `in.signal` | yes — bare `RunnableFunc` default | runs HandleIngestSignalTask (queue-message trigger) |
-| kube state store Run | informer/watch loop, kube backend only | yes — bare `RunnableFunc` default | maintains the state store's cached view |
-| nats state store Run | mirror loop, nats backend only | yes — bare `RunnableFunc` default | maintains the state store's mirrored view |
-| nats state importer | one-shot on election | yes — waits on `Elected()` | imports Kubernetes state into the nats store once |
+| Name | Trigger | Leader-gated | Changes | Module |
+|---|---|---|---| --- |
+| OrphanSweeper | ticker, 5 min, nats state backend only | yes | deletes runtime pods and MCP ConfigMaps whose record is gone | conversations |
+| commandBusSweep (`nats.Bus.Run`) | ticker | no — explicit `NeedLeaderElection() false` | sweeps consumed tasks, lapsed leases, dead letters, idle convoy queues | foundation |
+| OpQueue.Run | watch-fed mirror + wake channel | yes — bare `RunnableFunc` default | maintains the op mirror read model, runs in-process channel pools | channels |
+| conv consumer pool | bus claim loop on `conv` | yes — bare `RunnableFunc` default | runs HandleConvTask (queue-message trigger) | conversations |
+| in.signal consumer pool | bus claim loop on `in.signal` | yes — bare `RunnableFunc` default | runs HandleIngestSignalTask (queue-message trigger) | signals |
+| kube state store Run | informer/watch loop, kube backend only | yes — bare `RunnableFunc` default | maintains the state store's cached view | foundation |
+| nats state store Run | mirror loop, nats backend only | yes — bare `RunnableFunc` default | maintains the state store's mirrored view | foundation |
+| nats state importer | one-shot on election | yes — waits on `Elected()` | imports Kubernetes state into the nats store once | foundation |
 
 **Leader-gating note.** controller-runtime gates a bare `manager.RunnableFunc`
 on leader election by default — it implements no `NeedLeaderElection`. The
@@ -181,8 +185,8 @@ A queue message is a trigger too: the consumer pool claims a task and calls
 the registered handler. The delivery mode is the queue's, declared once in
 the bus inventory — the caller never chooses it.
 
-| Queue | Delivery | Handler | Action |
-|---|---|---|---|
-| `conv` | regular | HandleConvTask | conversation verbs: close, exit, reopen, delete, reset-context, escalate, auto-close |
-| `in.signal` | regular | HandleIngestSignalTask | stores one admitted signal, then routes it |
-| `out.<channel>` | hand-over | adapter over `/channel/ops`, or the in-process provider for a receipt adapter | one outbound message: stable, ephemeral, topic or delete-conversation |
+| Queue | Delivery | Handler | Action | Module |
+|---|---|---|---| --- |
+| `conv` | regular | HandleConvTask | conversation verbs: close, exit, reopen, delete, reset-context, escalate, auto-close | conversations |
+| `in.signal` | regular | HandleIngestSignalTask | stores one admitted signal, then routes it | signals |
+| `out.<channel>` | hand-over | adapter over `/channel/ops`, or the in-process provider for a receipt adapter | one outbound message: stable, ephemeral, topic or delete-conversation | channels |
