@@ -162,7 +162,7 @@ There SHALL NOT be a string kind the caller keeps in sync with the payload.
 
 The processor SHALL derive the Meta itself:
 
-- the ordering key from the `Route` extractor
+- for `Post`, the ordering key from the `Route` extractor (`Send` ignores it)
 - a command id (the transport's idempotency key, else generated)
 - a correlation id from the transport's trace context
 

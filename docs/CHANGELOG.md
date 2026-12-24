@@ -27,7 +27,7 @@ for the source and the reference material beside this file.
 - **Every async manager verb is a typed command with a pure handler.** The
   families moved are `close`, `reopen`, `delete`, `reset-context`, `exit`,
   `coordinate-close`, `escalate` and `signal-inbound`. Each is registered
-  once and consumed through `processor.Dispatch`, with no verb switch.
+  once and consumed through `Post`, with no verb switch.
 - **The accept is the library's.** `command.Accept`, bound over HTTP by
   `cqrs-http`'s `Async` and `AsyncBatch`, replaces the per-endpoint accept
   code. A `202` still means accepted, not performed. No wire contract moves.

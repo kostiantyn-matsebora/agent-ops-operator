@@ -86,13 +86,13 @@ A local build in the repo uses a `go.work` file, which no Dockerfile reads. A re
 
 **Spike result (task 1.2, verified).** Option A stands.
 
-- The tag `lib/commandbus/v0.0.1` was pushed. `proxy.golang.org` served its zip, and the checksum database verified it.
+- The tag `lib/commandbus/v0.0.1` was pushed (the spike's name, since renamed `lib/cqrs-command`). `proxy.golang.org` served its zip, and the checksum database verified it.
 - A throwaway image build of `signals/cron` from its own directory resolved the module inside the container, with no `go.work`.
 
 Two findings the adoption must carry:
 
 - The shared recipe `.github/docker/go-module.Dockerfile` copies `go.mod` but not `go.sum`. A component with a dependency needs `go.sum` in the image, so the recipe gains `COPY go.mod go.sum ./`.
-- The core's `go` directive is a floor for every consumer: `go get` of a module requiring go 1.26 upgrades a go 1.23 consumer's directive. Adopting components bump their directive to the core's.
+- `lib/cqrs`'s `go` directive is a floor for every consumer: `go get` of a module requiring go 1.26 upgrades a go 1.23 consumer's directive. Adopting components bump their directive to `lib/cqrs`'s.
 
 The committed `go.work` lists the library modules and the manager. CI's per-module runs find it and work in workspace mode, which tests the branch's own library code — the intended behaviour while a tag lags the branch.
 
@@ -274,7 +274,7 @@ already has.
 
 `Kind`, `ErrorCode`, `Queue`, `Key` and `CommandID` live in `cqrs` — the
 shared vocabulary. `Meta` carries `CommandID` and `Key`, so they must sit
-with it in the core, not in the command module (which would be a cycle).
+with it in `lib/cqrs`, not in the command module (which would be a cycle).
 
 They are string types. A query-only consumer carries the vocabulary but no
 command machinery. The payload becomes typed for a handler, and stays bytes

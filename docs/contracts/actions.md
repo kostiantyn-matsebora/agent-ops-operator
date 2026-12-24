@@ -125,7 +125,7 @@ Every reconciler is a command trigger: a watch event builds a reconcile
 command carrying the object key, and the reconcile logic runs in the
 command's handler. All reconcilers run only on the leader-elected replica.
 
-| Controller | Kind | Trigger | Leader-gated | Changes |
+| Controller | CRD kind | Trigger | Leader-gated | Changes |
 |---|---|---|---|---|
 | channeladapter | ChannelAdapter | watch | yes | adapter Deployment, conditions |
 | channel | Channel | watch | yes | chat registry, adapter-state release, conditions |

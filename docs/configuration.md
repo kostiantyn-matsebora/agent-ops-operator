@@ -778,7 +778,8 @@ Every value here, and the rest the dependency takes, is in
 ### Command processor
 
 Where the manager accepts work durably and runs it later, on any replica —
-independent of the state store above.
+independent of the state store above. The `commandBus.*` keys keep their names:
+a chart key is a published interface, not prose.
 
 | Key | Default | Consequence |
 |---|---|---|

@@ -345,7 +345,7 @@ tests.
   kept alive, an idle convoy queue removed and made again, and a settle from
   another handle ending redelivery.
 - **The bench prints real round-trip numbers for each**, same convention as
-  the state store's own: `go test -bench=. ./lib/cqrs-command/...`.
+  the state store's own: `go test -bench=. ./lib/cqrs-command/... ./lib/cqrs-command-nats/...`.
 
 ## The command processor's system lanes
 
