@@ -367,3 +367,133 @@ func TestSelectionInsideATopicReachesItsConversation(t *testing.T) {
 		t.Fatalf("signal = %+v, want it addressed to conv-abc/corr-abc", sigs[0])
 	}
 }
+
+// A tap arriving with no chat on its attached message (a malformed or
+// stripped update) is dropped rather than looked up — there is nothing to
+// match a source against.
+func TestSelectionInsideATopicWithNoChatIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":301,"callback_query":{"id":"cb-topic-2","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("a chat-less tap called the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("a chat-less tap posted %d signals, want 0", len(sigs))
+	}
+}
+
+// A tap carrying data this adapter never minted (no ChoicePrefix, or the
+// prefix with nothing after it) is not a control this adapter offered, and is
+// dropped before any source or approval check.
+func TestSelectionInsideATopicWithForeignDataIsDropped(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+	}{
+		{"no prefix at all", "close"},
+		{"the prefix with nothing after it", ChoicePrefix},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &replyManagerStub{contract: "2.7.0"}
+			stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+			cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+			a, _ := replyAdapter(t, stub, cfg)
+
+			raw := `{"update_id":302,"callback_query":{"id":"cb-topic-3","data":"` + tc.data + `",
+				"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001},
+				"is_topic_message":true,"message_thread_id":42}}}`
+			rec := postReply(a, raw)
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("status = %d, want 204", rec.Code)
+			}
+			if n := stub.lookups(); n != 0 {
+				t.Fatalf("foreign callback data called the thread lookup %d times, want 0", n)
+			}
+			if _, sigs := stub.posted(); len(sigs) != 0 {
+				t.Fatalf("foreign callback data posted %d signals, want 0", len(sigs))
+			}
+		})
+	}
+}
+
+// A tap on a chat this adapter serves no source for is dropped: there is no
+// config to carry a channel or approver list, so nothing is looked up.
+func TestSelectionInsideATopicOnAnUnservedChatIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":303,"callback_query":{"id":"cb-topic-4","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-9999},
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("a tap on an unserved chat called the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("a tap on an unserved chat posted %d signals, want 0", len(sigs))
+	}
+}
+
+// An unapproved tap in a topic is dropped before any lookup, mirroring the
+// reply lane's own unapproved-sender rule.
+func TestSelectionInsideATopicUnapprovedSenderIsDroppedBeforeAnyLookup(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	stub.setThread("telegram-ops", "42", managerclient.ThreadResult{ConversationID: "conv-abc", CorrelationID: "corr-abc"})
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops", Approvers: []int64{7}}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	raw := `{"update_id":304,"callback_query":{"id":"cb-topic-5","data":"p:close",
+		"from":{"id":42},"message":{"message_id":9,"chat":{"id":-1001},
+		"is_topic_message":true,"message_thread_id":42}}}`
+	rec := postReply(a, raw)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	if n := stub.lookups(); n != 0 {
+		t.Fatalf("unapproved sender's tap reached the thread lookup %d times, want 0", n)
+	}
+	if _, sigs := stub.posted(); len(sigs) != 0 {
+		t.Fatalf("unapproved sender's tap posted %d signals, want 0", len(sigs))
+	}
+}
+
+// normalizeReplySelection's own first guard — no callback message at all —
+// can never be reached through handle(), which only ever routes a callback
+// query into this function once it has already confirmed cb.Message is set
+// (main.go's own dispatch: "cb.Message != nil && cb.Message.IsTopicMessage").
+// Calling it directly is the one way to exercise that guard, the same way
+// main_test.go and this file already call a.handle directly rather than
+// going through the HTTP layer.
+func TestNormalizeReplySelectionWithNoCallbackMessageIsDropped(t *testing.T) {
+	stub := &replyManagerStub{contract: "2.7.0"}
+	cfg := sourceConfig{ChatID: "-1001", Channel: "telegram-ops"}
+	a, _ := replyAdapter(t, stub, cfg)
+
+	upd := tgUpdate{UpdateID: 305, CallbackQuery: &struct {
+		ID      string     `json:"id"`
+		Data    string     `json:"data"`
+		From    *tgFrom    `json:"from"`
+		Message *tgMessage `json:"message"`
+	}{ID: "cb-topic-6", Data: "p:close"}}
+
+	_, _, ok := a.normalizeReplySelection(context.Background(), upd)
+	if ok {
+		t.Fatalf("normalizeReplySelection succeeded with no callback message")
+	}
+}
