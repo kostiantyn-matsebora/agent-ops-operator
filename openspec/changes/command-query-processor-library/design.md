@@ -315,9 +315,9 @@ logging wrap every handler, sync and async alike.
 
 ### D12. Package names and the call shape (task 1.5)
 
-Five modules, short package names: `cqrs`, `command`, `query`, `nats`,
-`httptransport` (D1). Go has no generic methods, so the typed calls are
-TOP-LEVEL GENERIC FUNCTIONS over a processor value.
+Seven modules, short package names: `cqrs`, `command`, `query`, `nats`,
+`httptransport`, `cqrstest`, `ctrlruntime` (D1). Go has no generic methods, so
+the typed calls are TOP-LEVEL GENERIC FUNCTIONS over a processor value.
 
 **Handlers are pure business logic.** A handler receives the typed PAYLOAD
 only — no context, no meta. The processor and middleware own the context

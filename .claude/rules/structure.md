@@ -31,8 +31,9 @@ container, one directory, grouped by runtime role.
   `runtime-claude`) always wins. Shared binary path is `/app`, forced.
 - **Self-contained modules** — a component imports only its own tree and
   `lib/`, never another component. Nothing outside `platform/manager/`
-  imports its `api/`/`internal/`. A `lib/` module is a shared library,
-  consumed through a tagged `require` and, for local work, `go.work`.
+  imports its `api/`/`internal/`. The `lib/` contract clients re-declare the
+  wire types they speak, never import them. A `lib/` module is a shared
+  library, consumed through a tagged `require` and, for local work, `go.work`.
 - **`test/` is excluded from discovery** (`-not -path`) — its two images
   would otherwise publish. Suites live in the manager's module
   (`test/conformance`, `test/system`, build-tag gated).

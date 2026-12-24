@@ -18,15 +18,16 @@ in the processors.
 ## ADDED Requirements
 
 ### Requirement: The processor modules have no third-party dependency
-The `cqrs`, `cqrs-command` and `cqrs-query` modules SHALL import only the
-standard library. Anything that needs a third-party package, such as the
-NATS messaging backend, SHALL be a separate module (`cqrs-command-nats`).
+The `cqrs`, `cqrs-command`, `cqrs-query`, `cqrs-http` and `cqrs-test` modules
+SHALL import only the standard library. Anything that needs a third-party
+package, such as the NATS messaging backend, SHALL be a separate module
+(`cqrs-command-nats`).
 
 A component that imports only the stdlib modules SHALL NOT gain a
 third-party dependency from them.
 
 #### Scenario: The processor modules build on the standard library alone
-- **WHEN** the dependency list of `cqrs`, `cqrs-command` or `cqrs-query` is taken
+- **WHEN** the dependency list of `cqrs`, `cqrs-command`, `cqrs-query`, `cqrs-http` or `cqrs-test` is taken
 - **THEN** the list is empty
 
 #### Scenario: A stdlib-only component stays stdlib-only
@@ -190,7 +191,7 @@ An error SHALL carry a code and a detail. The code SHALL be one of:
 
 #### Scenario: The queue never leaves the transport
 - **WHEN** a command is posted async
-- **THEN** the processor submits to its bound lane without naming a queue, and the transport owns the lane's broker shape
+- **THEN** the processor submits to its bound queue, and the transport owns the queue's broker shape
 
 #### Scenario: A sync command returns its result
 - **WHEN** a sync command succeeds
@@ -211,3 +212,20 @@ An error SHALL carry a code and a detail. The code SHALL be one of:
 #### Scenario: The error code set is closed
 - **WHEN** a handler returns an error
 - **THEN** its code is one of the closed set, and the library refuses a code outside it
+
+### Requirement: The test harness wires the processors for handler tests
+The `cqrs-test` module SHALL provide a wired harness — a command processor
+over the in-memory transport, a query processor, middleware and registration
+helpers — so a handler test is mode-agnostic.
+
+#### Scenario: A handler test runs through the harness
+- **WHEN** a handler test creates a command or query and calls the harness
+- **THEN** the handler runs on the payload and the result is returned without the test naming a transport
+
+### Requirement: The controller-runtime binding registers reconcile handlers
+The `cqrs-ctrlruntime` module SHALL register reconcile handlers on the
+command processor through controller-runtime, keeping the handler pure.
+
+#### Scenario: A reconcile handler is registered through the binding
+- **WHEN** a reconcile handler is registered through `cqrs-ctrlruntime`
+- **THEN** it runs on the command processor under the controller-runtime lifecycle

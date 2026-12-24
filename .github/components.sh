@@ -132,9 +132,25 @@ modules() {
     | sed 's|/go.mod$||; s|^\./||' | sort | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
+sonar_name() {
+  # The SonarCloud unit name for a module. A component that publishes an image
+  # is named by sonar-scan's own components.sh lookup, so this answers empty
+  # for it and the action's guard still applies. A lib/ module publishes no
+  # image and is named by its path, `lib/cqrs` -> `lib-cqrs`.
+  local dir="${1#./}"
+  local component
+  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .component')
+  if [ -n "$component" ]; then
+    echo ""
+  else
+    echo "${dir//\//-}"
+  fi
+}
+
 case "${1:-}" in
   images)    images ;;
   modules)   modules ;;
   platforms) platforms_for "${2:?usage: components.sh platforms <component>}" ;;
-  *) echo "usage: $0 {images|modules|platforms <component>}" >&2; exit 2 ;;
+  sonar-name) sonar_name "${2:?usage: components.sh sonar-name <module>}" ;;
+  *) echo "usage: $0 {images|modules|platforms <component>|sonar-name <module>}" >&2; exit 2 ;;
 esac

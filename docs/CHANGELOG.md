@@ -35,7 +35,8 @@ for the source and the reference material beside this file.
   chart's `commandBus` values keep their names.
 - **Every Go component is a domain handler plus a thin trigger.** The manager
   and each adapter, signal, gateway and platform component consume `lib/` for
-  env, sleep, logging, retry, emit caps, SSE and auth instead of their own copies.
+  env, sleep, logging, emit caps and pending, plus the clients' retry and the
+  HTTP binding's SSE and auth helpers, instead of their own copies.
 
 ## [29.0.0] — 2026-12-19
 

@@ -75,10 +75,10 @@ path only. A sync command is not a task and SHALL NOT appear in either.
 - **THEN** the message is read by an adapter, acknowledged, and reported done or failed, and the transport never redelivers it after the acknowledgement
 
 ### Requirement: An async execution is trackable to its status
-An async route SHALL answer accepted with a link to the execution's
-status. The execution identifier `Post` returns SHALL be readable through
-the task-status query.
+The execution identifier `Post` returns SHALL be readable through the
+task-status query. The HTTP accept's `202` and Location link are the
+`cqrs-library` inbound transport's requirement, stated there once.
 
-#### Scenario: An async HTTP route answers accepted with a status link
-- **WHEN** an async command route accepts a request
-- **THEN** it answers 202 Accepted with a Location link to the execution's task status
+#### Scenario: An execution identifier reads back through the task-status query
+- **WHEN** an async command is posted and its execution identifier is read through the task-status query
+- **THEN** the query returns the execution's task record
