@@ -554,8 +554,51 @@ SHALL report them on one table.
 - **THEN** it reports the same measurements for `nats` and `memory`
 
 ### Requirement: The command processor exposes two contracts
-The command processor SHALL expose a sync contract `Send` and an async
-contract `Post`. The caller SHALL choose the mode by which contract it
+ The
+command
+ processor
+is
+the
+`
+cqrs
+-command`
+module
+,
+the
+public
+face
+over
+this
+bus
+.
+Its
+async
+path
+is
+the
+bus
+this
+spec
+contracts
+.
+
+The
+command
+processor
+SHALL
+expose
+a
+sync
+contract
+`
+Send`
+and
+an
+async
+contract
+`
+Post`
+. The caller SHALL choose the mode by which contract it
 calls. There SHALL NOT be a mode argument and SHALL NOT be a mode flag on
 the registration.
 
@@ -571,7 +614,7 @@ the async transport and SHALL NOT create a task record.
 again. A sync handler SHALL therefore be safe to run twice.
 
 `Post` SHALL durably submit the command and SHALL return an execution
-handle carrying the command execution identifier. It SHALL answer once the
+handle carrying the task uid. It SHALL answer once the
 command is durably accepted, not once it is performed.
 
 #### Scenario: A sync command returns the handler's result
@@ -592,7 +635,7 @@ command is durably accepted, not once it is performed.
 
 #### Scenario: An async command returns a trackable execution
 - **WHEN** a command is posted with `Post`
-- **THEN** the call returns an execution handle carrying the command execution identifier
+- **THEN** the call returns an execution handle carrying the task uid
 
 #### Scenario: The caller chooses by contract, not by argument
 - **WHEN** a caller sends a command
@@ -621,10 +664,11 @@ path only. A sync command is not a task and SHALL NOT appear in either.
 - **THEN** the message is read by an adapter, acknowledged, and reported done or failed, and the transport never redelivers it after the acknowledgement
 
 ### Requirement: An async execution is trackable to its status
-The execution identifier `Post` returns SHALL be readable through the
-task-status query. The HTTP accept's `202` and Location link are the
-`cqrs-http` inbound transport's requirement, stated there once.
+The task uid `Post` returns SHALL be readable through the
+task-status query. The HTTP accept's `202` and Location link are stated once
+in the `cqrs-library` spec's requirement "The inbound HTTP transport is a
+separate shared module" (`openspec/specs/cqrs-library/spec.md`).
 
 #### Scenario: An execution identifier reads back through the task-status query
-- **WHEN** an async command is posted and its execution identifier is read through the task-status query
+- **WHEN** an async command is posted and its task uid is read through the task-status query
 - **THEN** the query returns the execution's task record

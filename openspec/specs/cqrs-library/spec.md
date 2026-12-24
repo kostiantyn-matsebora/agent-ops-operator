@@ -73,6 +73,10 @@ SHALL NOT import another component's `internal` package.
 - **WHEN** a component imports another component's `internal` package
 - **THEN** a check fails and names the import
 
+### Requirement: The library is a versioned module
+The library SHALL be consumed as a tagged module version. A local build MAY
+use a workspace file that no image build reads.
+
 #### Scenario: The library is a versioned module
 - **WHEN** a component requires the library
 - **THEN** it requires a tagged version, and a local build may use a workspace file that no image build reads

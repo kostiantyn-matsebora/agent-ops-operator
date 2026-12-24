@@ -424,6 +424,8 @@ it "sets the days/30 leak period the monorepo endpoint drops, on every project"
 assert_contains "$(cat "$CALLS")" "settings/set"
 assert_contains "$(cat "$CALLS")" "key=sonar.leak.period"
 assert_contains "$(cat "$CALLS")" "key=sonar.leak.period.type"
+assert_contains "$(cat "$CALLS")" "value=30"
+assert_contains "$(cat "$CALLS")" "value=days"
 assert_contains "$(cat "$CALLS")" "component=o_agent-ops-operator_manager"
 
 it "makes NO quality-gate call at all"
