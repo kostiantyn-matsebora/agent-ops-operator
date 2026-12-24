@@ -4,7 +4,7 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 | Fact | Where |
 |---|---|
-| The repo has 16 Go modules. 14 have no third-party dependency. Only `platform/manager` (73) and `runtimes/ollama` (8) have any | `go.mod` of each, from `.github/components.sh modules` |
+| The repo has 17 Go modules. 15 have no third-party dependency. Only `platform/manager` (73) and `runtimes/ollama` (8) have any | `go.mod` of each, from `.github/components.sh modules` |
 | Each component builds from its own directory. No Dockerfile shares code from another directory, and no `go.mod` has a `replace` | the Dockerfiles and `go.mod` files |
 | The Bus is `platform/manager/internal/commandbus`. A Go module cannot import another module's `internal/` | the language |
 | The Bus's routing is a function from a queue name to a mode: regular, convoy or hand-over | `internal/commandbus/nats/wm_pubsub.go` |
@@ -230,7 +230,7 @@ the manager, its own actions, and what it sends to the manager:
 | platform/workspace-sync | init container → `CloneRepos` command | nothing |
 | runtimes/ollama | work long-poll → query (the claim is the manager's command). Run loop → command. Report → command | `GET /work`, `POST /work/done` |
 
-Fifteen of the sixteen are stdlib-only. Only `runtimes/ollama` carries
+Fifteen of the sixteen components beside the manager are stdlib-only. Only `runtimes/ollama` carries
 third-party dependencies. Eight hand-write a `manager.go` with the same `do`
 helper: the six signal adapters, `channels/telegram`, `platform/console`.
 
@@ -490,6 +490,14 @@ bounds the invocation. The handler and the caller never see it.
 **The queue never leaves the transport.** A processor binds to a transport
 at construction. The transport owns its lanes — NATS subjects and convoy
 queues, another broker its own shape.
+
+The async delivery policy D4 names (queue, attempts, dedup window) is the
+transport's routing inventory (`WithRouting`). `Route` declares the ordering
+key.
+
+`Register` binds the handler alone. The policy lives in the transport, so
+D16's payload-only registration carries D4's policy through the transport
+entry rather than a registration argument.
 
 `Submit`/`Claim` take no processor-supplied queue. `Queue` is
 transport-internal. The ordering `Key` stays processor-level: an abstraction

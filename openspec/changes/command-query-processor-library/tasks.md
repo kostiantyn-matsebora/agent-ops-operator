@@ -6,7 +6,7 @@
 - [x] 1.4 Decide with the user whether the library includes the client side, and whether the processors take middleware. Verify: `design.md` D8 and the open questions are updated.
 - [x] 1.5 Settle the package names and the call shape, given that Go has no generic methods. Verify: `design.md` shows the final shape.
 
-## 2. The five modules, with the async machinery moved in unchanged
+## 2. The seven modules, with the async machinery moved in unchanged
 
 - [x] 2.1 Create the library as five modules — `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` (stdlib-only) and `lib/cqrs-command-nats` (the NATS extension) — and add `lib/` to `.github/components.sh` as modules that are not images. Verify: `components.sh modules` lists all five, `components.sh images` lists none, and the four stdlib modules' dependency lists are empty.
 - [x] 2.2 Move the async machinery (task model, consumer pool, memory transport, conformance suite, entrylog, hand-over contract) into `cqrs-command`, the Watermill publisher/subscriber/convoy controller/records into `cqrs-command-nats`, and the shared contracts into `cqrs`. Verify: no behaviour change (imports plus identifier renames only), and every test in every module passes.

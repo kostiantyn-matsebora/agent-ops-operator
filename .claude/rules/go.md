@@ -32,10 +32,11 @@ paths:
 
 ### Design
 
-- **DRY — every piece of knowledge lives in one place.** Generic mechanics live
-  in the libs. An application holds only its domain. A helper identical to a
-  library function is deleted, not kept beside it. The same rule spelled into
-  two handlers is one constant or one function, never two copies.
+- **DRY — every piece of knowledge lives in one place.**
+  - Generic mechanics live in the libs. An application holds only its domain.
+  - A helper identical to a library function is deleted, not kept beside it.
+  - The same rule spelled into two handlers is one constant or one function,
+    never two copies.
 - **KISS — the plain version wins.** No abstraction the problem does not
   force. The simplest code that satisfies the contract.
 - **YAGNI — build what is needed now.** No speculative API, no unused helper, no

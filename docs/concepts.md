@@ -2184,7 +2184,7 @@ payload is not copied into the conversation object.
     re-deriving the missing append, exactly as a missing delivery is.
 - **The command processor's queue logs** — accepted work, independent of the state
   store. The chart selects a backend with `commandBus.backend` (see
-  [configuration](configuration.md#command-bus), the chart section keeps its
+  [configuration](configuration.md#the-command-processors-nats), the chart section keeps its
   `commandBus` name). `nats`, the default, shares
   the state store's server or runs a clustered one of its own. `memory`, one
   process's heap, is for tests only.

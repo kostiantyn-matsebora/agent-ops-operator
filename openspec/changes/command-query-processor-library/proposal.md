@@ -52,7 +52,7 @@ The design settles each. None is guessed here.
 
 | Area | Change |
 |---|---|
-| New `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http` | stdlib-only — the contracts, middleware and client, the command processor with its async machinery, the query processor, and the inbound HTTP transport |
+| New `lib/cqrs`, `lib/cqrs-command`, `lib/cqrs-query`, `lib/cqrs-http`, `lib/cqrs-test` | stdlib-only — the contracts, middleware and client, the command processor with its async machinery, the query processor, the inbound HTTP transport, and the test harness |
 | New `lib/cqrs-command-nats` | the NATS and Watermill async extension, moved out of `platform/manager/internal/commandbus`. Only the manager imports it |
 | `platform/manager/` | imports the library. HTTP routes become wire-shape-preserving bindings on `cqrs-http`. The nine reconcilers and the sweeps become command handlers behind their triggers |
 | Other Go components | every Go component routes its own actions through the library. The first task lists them |

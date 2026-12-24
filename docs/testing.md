@@ -323,7 +323,7 @@ walks `Stores` — failing, and naming the queue, if one is declared with no
 matching coverage.
 
 The `lib/cqrs-test` harness wires the processors for mode-agnostic handler
-tests (design D15).
+tests.
 
 | Decides | Cannot decide |
 |---|---|
