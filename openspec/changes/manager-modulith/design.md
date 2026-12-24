@@ -4,17 +4,18 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 | Fact | Where |
 |---|---|
-| The manager's `internal/` holds about 40 000 lines of code and 56 000 lines of tests | `platform/manager/internal` |
-| Five packages hold most of it: `state` (9400), `httpapi` (6600), `commandbus` (6200), `controller` (5800), `chat` (5100) | line counts, tests excluded |
-| `state` and `commandbus` import nothing else under `internal/`, and each has backends and a conformance suite | `go list` import graph |
-| `httpapi` imports 16 of the manager's own packages, `controller` 14 and `chat` 11 | `go list` import graph |
-| `state.ConversationRecord` and `state.SignalRecord` are named in `chat` (83 places), `controller` (80), `httpapi` (49) and `signalroute` (27) | grep |
+| The manager's `internal/` holds about 38 000 lines of code and 61 000 lines of tests | `platform/manager/internal` |
+| Four packages hold most of it: `state` (10 000), `httpapi` (8300), `controller` (6800), `chat` (5300). The bus is now `lib/cqrs-command` and `lib/cqrs-command-nats` | line counts, tests excluded |
+| `state` imports nothing else under `internal/`, and has two backends and a conformance suite | `go list` import graph |
+| `httpapi` imports 13 of the manager's own packages, `controller` 14 and `chat` 8 | `go list` import graph |
+| `state.ConversationRecord` and `state.SignalRecord` are named in `chat` (88 places), `controller` (94), `httpapi` (82) and `signalroute` (27) | grep |
+| The manager's routes, sweeps and reconcilers are already commands and queries behind triggers. `internal/conversationtask` holds the conversation verb commands | #540 section 5, merged in #623 |
 | `state.Stores` is one closed inventory of seven fields, opened by one function per backend over per-kind layouts | `internal/state/stores.go`, `internal/state/kube/open.go` |
-| `command-query-processor-library` defines three layers: triggers, the application layer (the processors and message contracts) and handlers | its `design.md` D10 |
-| That change makes sync or async a property of the command, which the caller cannot choose | its `design.md` D4 |
+| `command-query-processor-library` defines three layers: triggers, the application layer (the processors and message contracts) and handlers | its archived `design.md` D10 |
+| That change makes sync or async a property of the command, which the caller cannot choose | its archived `design.md` D4 |
 | `ardanlabs/service` layers a service as `api`, `app`, `business` and `foundation`, forbids one domain importing another, and states the rules in agent skills | its `AGENTS.md` and `.agents/skills/` |
 | That starter kit's CI runs tests, `go vet`, `staticcheck` and `govulncheck`. It checks no import rule | its `.circleci/config.yml` |
-| No workflow in this repository runs a Go linter | grep over `.github/workflows/` |
+| The Go gate runs `golangci-lint` per module on the lines a change adds, with `staticcheck`, `funlen` (60 lines, 40 statements) and three `depguard` import rules. It reports through `ci-green` | `.golangci.yml`, `.github/actions/go-lint` |
 | The review's `file-reviewer` reads one file with no other file in view | `.claude/agents/file-reviewer.md` |
 
 ## Goals / Non-Goals
@@ -77,14 +78,14 @@ The first task confirms this table against the real call graph and writes the fi
 
 | Module | Owns today's | Kinds it reconciles |
 |---|---|---|
-| `conversations` | `dispatch`, `convtask`, `namewords`, `storagebreaker`, the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
+| `conversations` | `dispatch`, `conversationtask`, `namewords`, `storagebreaker`, the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
 | `runtimes` | `runtimepod`, `mcpcompile`, runtime start, mediation, drain, workspace validation | none. It builds pods for `conversations` |
 | `signals` | `ingest`, `signalroute`, the signal reconciler and release, `/signal/*` | `SignalSource`, `SignalAdapter` |
 | `channels` | `chat` except coordination and pipelines, `/channel/*`, adapter workloads | `Channel`, `ChannelAdapter` |
 | `coordination` | `chat/coordinate.go`, `httpapi/coordinate.go`, the coordinator reconciler | `Coordinator` |
 | `wiring` | `addressing`, `configschema`, `chat/pipelines.go`, capability and reference validation | `Pipeline`, `AgentCapability` |
 
-`activity`, `metrics`, `control-plane`, `namespace` and `cachescope` go to the foundation.
+`activity`, `metrics`, `control-plane`, `namespace`, `cachescope`, `iconfetch` and `iconsync` go to the foundation. `iconfetch` and `iconsync` arrived with entity-icons after the first cut. Task 1.5 confirms their home.
 
 **The rule that settles a doubtful boundary.** Two things that call each other on every request are one module. A boundary costs a serialised message each way, so it belongs where calls are rare.
 
@@ -146,7 +147,7 @@ The record types (`ConversationRecord`, `SignalRecord` and the rest) and their p
 
 ### D9. A reconciler is a trigger of the module that owns the kind
 
-The controller-runtime `Reconcile` stays a trigger. It sends the module's reconcile command and maps the result to a requeue, as #540's D6 states. Leader election still gates it.
+The controller-runtime `Reconcile` is already a trigger that sends a reconcile command (#540). It stays one, and moves to the module that owns the kind. It maps the result to a requeue, as #540's D6 states. Leader election still gates it.
 
 `internal/controller` and `internal/httpapi` stop existing as packages. Their files move to the `trigger/` of the module each serves. A small foundation package keeps the HTTP mux, auth and the leader proxy.
 
@@ -167,10 +168,11 @@ The controller-runtime `Reconcile` stays a trigger. It sends the module's reconc
 |---|---|---|
 | Import check | a package imports upward, or imports another module's non-contract package, or is listed in no module | `ci-green` |
 | Size limits | a function passes 100 lines or a non-test file passes 600 | `ci-green` |
-| Go lint | `staticcheck -checks=all` reports on the manager | `ci-green` |
 | Module start test | a module, composed alone with the memory bus and its own state, fails to start, or a call to an absent module panics instead of refusing | the manager's unit tests |
 
-The import check is a script under `.github/scripts/` with its own tests, reading `go list -json`. It prints file, line and rule.
+**Lint is the existing Go gate.** `.golangci.yml` runs `golangci-lint` per module on the lines a change adds. It already reports through `ci-green`. This change adds no linter job.
+
+The import check is a script under `.github/scripts/` with its own tests, reading `go list -json`. It prints file, line and rule. The gate's three `depguard` rules stay. The import check adds the module and layer edges they do not name.
 
 During the branch the check reads a **baseline** of known violations.
 
@@ -178,7 +180,7 @@ During the branch the check reads a **baseline** of known violations.
 - A baseline entry that no longer occurs fails, so the baseline only shrinks.
 - The last task deletes the baseline and the code that reads it. The merged check has no exception path.
 
-The two size numbers are a starting point. The first task measures the manager against them and records the final values here.
+The two size numbers are a starting point. The first task measures the manager against them and records the final values here. They are a whole-tree ceiling. The gate's `funlen` already judges added lines, stricter, and stays. The size check catches what predates the gate.
 
 `platform/manager/Makefile` gets `test`, `lint` and `layers` targets. CI, the skills and the role agents all call these, so there is one spelling of each command.
 
@@ -197,7 +199,7 @@ The skills are adapted from `ardanlabs/service`'s `layered-architecture-types`, 
 | Work | Done in |
 |---|---|
 | the library, the sync mode, the query processor, the action table | #540, sections 1 to 4 |
-| the manager's routes, sweeps and reconcilers become handlers | **here**, one module at a time. #540's section 5 is removed and points here |
+| the manager's routes, sweeps and reconcilers become handlers | #540, section 5, merged in #623. This change moves each handler into its module, one module at a time |
 | the other Go components adopt the library | #540, section 6 |
 | conversation inputs move to a convoy queue | #537, before this change starts |
 

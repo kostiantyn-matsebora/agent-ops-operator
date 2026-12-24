@@ -2,11 +2,13 @@
 
 ### Requirement: Every pull request checks the manager's structure
 
-CI SHALL run three structural checks on a pull request that touches the manager, and each SHALL report through the always-present check:
+CI SHALL check the manager's structure on a pull request that touches the manager, and each check SHALL report through the always-present check:
 
 - the import check, against the manager's table of modules and layers
 - the size limits on functions and non-test files
-- a Go linter over the manager's module
+- the Go linter, which is the existing per-module Go gate
+
+The import check and the size limits are new. The Go gate already judges the lines a change adds, and this change adds no linter job.
 
 Each check SHALL print the file, the line and the rule it failed, and never a suppressed or summarised count alone.
 

@@ -1,10 +1,10 @@
 ## 1. Prerequisites and inventory, before any code moves
 
-- [ ] 1.1 Confirm #537 and #540 (sections 1 to 4 and 6) have merged, and the four manager dependency bumps with them. Verify: `gh pr list --state merged` shows each, and `platform/manager/go.mod` requires the library.
-- [ ] 1.2 Remove section 5 from `openspec/changes/command-query-processor-library/tasks.md` and point its design D9 steps 5 and 6 at this change. Verify: `openspec validate command-query-processor-library` passes and a grep finds the pointer.
+- [ ] 1.1 Confirm #537 has merged, and the four manager dependency bumps with them (#362, #313, #315, #361). #540 merged in #623 and `platform/manager/go.mod` already requires the library. Verify: `gh pr list --state merged` shows #537 and each bump.
+- [ ] 1.2 Inventory the handlers #540 section 5 already wrote: every command, query and binding, and the package each sits in. Verify: the inventory is written in `design.md` D3, and each module section names the handlers it moves.
 - [ ] 1.3 Record the baseline run: unit, envtest, conformance and the system pack, with test counts and coverage per package. Verify: the results are committed as `openspec/changes/manager-modulith/baseline-run.md`.
 - [ ] 1.4 Extract the manager's call graph between today's packages and count calls across each of design D3's proposed boundaries. Verify: the counts are written in `design.md` D3.
-- [ ] 1.5 Settle the three doubtful boundaries and whether `activity` is foundation, using the counts. Verify: `design.md` D3 and D6 hold the final tables with no row marked first cut.
+- [ ] 1.5 Settle the three doubtful boundaries, whether `activity` is foundation, and where `iconfetch` and `iconsync` go, using the counts. Verify: `design.md` D3 and D6 hold the final tables with no row marked first cut.
 - [ ] 1.6 Add a module column to `docs/contracts/actions.md` for every route, reconciler, sweep and timer. Verify: the table's own test fails on a row with no module.
 - [ ] 1.7 Spike the record types and per-kind layouts leaving `internal/state` for one kind, on both backends. Verify: the state conformance suite passes for that kind, and the answer is written in `design.md` D6.
 - [ ] 1.8 Measure every function and non-test file against the 100 and 600 line limits. Verify: the count of each over the limit and the final limits are written in `design.md` D11.
@@ -16,8 +16,8 @@
 - [ ] 2.3 Add the baseline to the import check, where a new violation fails and a stale entry fails. Verify: tests cover both, and the check passes on today's tree with the generated baseline.
 - [ ] 2.4 Write the size check for functions and non-test files, with the same baseline rules. Verify: its tests cover a function over the limit, a file over the limit and a generated file.
 - [ ] 2.5 Add `platform/manager/Makefile` with `test`, `lint` and `layers` targets. Verify: each target runs from a clean clone inside the Go container against this worktree.
-- [ ] 2.6 Add the import check, the size check and `staticcheck -checks=all` to `ci.yml` and to `ci-green`'s `needs:`, filtered to the manager and the checks' own files. Verify: the `ci-discover` test covers the filter, and a pull request touching only `docs/` skips all three.
-- [ ] 2.7 Fix or baseline what `staticcheck` reports on the manager today. Verify: `make lint` exits 0 in this worktree.
+- [ ] 2.6 Add the import check and the size check to `ci.yml` and to `ci-green`'s `needs:`, filtered to the manager and the checks' own files. The Go gate already reports through `ci-green`. Verify: the `ci-discover` test covers the filter, and a pull request touching only `docs/` skips both.
+- [ ] 2.7 Point `make lint` at the existing Go gate (`.golangci.yml`, the added-lines ratchet). Verify: `make lint` exits 0 in this worktree.
 
 ## 3. The rules for every author — deployment-engineer
 
@@ -39,14 +39,14 @@
 
 - [ ] 5.1 Write `wiring/contract` and prove every type survives an encode and decode. Verify: the round-trip test covers every exported contract type.
 - [ ] 5.2 Move the domain rules from `addressing`, `configschema`, `capability_validate.go` and `expectedrefs.go` into `wiring/domain`. Verify: their tests pass with only imports changed.
-- [ ] 5.3 Write the module's handlers for its routes and its two reconcilers, and move those triggers into `wiring/trigger`. Verify: the action table's recorded responses are unchanged and each reconciler's envtest passes.
+- [ ] 5.3 Move the module's existing handlers and bindings into `wiring/handler` and its triggers into `wiring/trigger`, splitting any rule a handler holds into `wiring/domain`. Verify: the action table's recorded responses are unchanged and each reconciler's envtest passes.
 - [ ] 5.4 Add `wiring/module.go` and compose it in `cmd/manager`. Verify: the module start test passes for `wiring`, and its baseline entries are gone.
 
 ## 6. Module `signals` — backend-developer
 
 - [ ] 6.1 Write `signals/contract` and its round-trip test. Verify: the test covers every exported contract type.
 - [ ] 6.2 Move `ingest` and the rules of `signalroute` into `signals/domain`, and the signal, cooldown and receipt record types into `signals/store`. Verify: the cooldown and routing tests pass, and the state conformance suite passes for the three collections.
-- [ ] 6.3 Write the handlers for `/signal/*`, the `in.signal` consumer, the signal release and the two reconcilers, and move those triggers. Verify: the recorded responses are unchanged and each envtest passes.
+- [ ] 6.3 Move the existing handlers for `/signal/*`, the `in.signal` consumer, the signal release and the two reconcilers into `signals/handler`, and their triggers into `signals/trigger`. Split any rule a handler holds into `signals/domain`. Verify: the recorded responses are unchanged and each envtest passes.
 - [ ] 6.4 Replace every read of another module's state with that module's query. Verify: the import check reports no cross-module edge from `signals`.
 - [ ] 6.5 Add `signals/module.go` and compose it. Verify: the module start test passes for `signals`, and its baseline entries are gone.
 
@@ -54,7 +54,7 @@
 
 - [ ] 7.1 Write `channels/contract` and its round-trip test. Verify: the test covers every exported contract type.
 - [ ] 7.2 Split `chat/ops.go`, `router.go`, `fanout.go`, `handover.go`, `delivery.go` and `message.go` into `channels/domain` and `channels/handler`. Verify: no function exceeds the size limit and the chat tests pass.
-- [ ] 7.3 Write the handlers for `/channel/*` and the two reconcilers, and move those triggers. Verify: the recorded responses are unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` passes.
+- [ ] 7.3 Move the existing handlers for `/channel/*` and the two reconcilers into `channels/handler`, and their triggers into `channels/trigger`. Split any rule a handler holds into `channels/domain`. Verify: the recorded responses are unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` passes.
 - [ ] 7.4 Keep `FanOutThread` the one fan-out point, as one handler. Verify: a grep finds one enqueue path to `out.<channel>`.
 - [ ] 7.5 Add `channels/module.go` and compose it. Verify: the module start test passes for `channels`, and its baseline entries are gone.
 
@@ -62,23 +62,23 @@
 
 - [ ] 8.1 Write `coordination/contract` and its round-trip test. Verify: the test covers every exported contract type.
 - [ ] 8.2 Move the rules of `chat/coordinate.go` into `coordination/domain`, including the cycle walk and the per-level budgets. Verify: the coordination tests pass with only imports changed.
-- [ ] 8.3 Write the handlers for `/coordinate/*` and the coordinator reconciler, and move those triggers. Verify: the recorded responses are unchanged, and the scope check still runs before any cascade is enqueued.
+- [ ] 8.3 Move the existing handlers for `/coordinate/*` and the coordinator reconciler into `coordination/handler`, and their triggers into `coordination/trigger`. Verify: the recorded responses are unchanged, and the scope check still runs before any cascade is enqueued.
 - [ ] 8.4 Add `coordination/module.go` and compose it. Verify: the module start test passes for `coordination`, and its baseline entries are gone.
 
 ## 9. Module `runtimes` — backend-developer
 
 - [ ] 9.1 Write `runtimes/contract` with the pod request as plain data, and its round-trip test. Verify: the contract names no `ConversationRecord` and no CRD type.
-- [ ] 9.2 Move `runtimepod` and `mcpcompile` into `runtimes/domain`, and runtime start, mediation, drain and workspace validation into its handlers. Verify: the pod builder's fixtures produce byte-identical pods.
+- [ ] 9.2 Move `runtimepod` and `mcpcompile` into `runtimes/domain`, and the existing runtime start, mediation, drain and workspace validation handlers into `runtimes/handler`. Verify: the pod builder's fixtures produce byte-identical pods.
 - [ ] 9.3 Add `runtimes/module.go` and compose it. Verify: the module start test passes for `runtimes`, and its baseline entries are gone.
 
 ## 10. Module `conversations` — backend-developer
 
 - [ ] 10.1 Write `conversations/contract` and its round-trip test. Verify: the test covers every exported contract type.
-- [ ] 10.2 Move the conversation and run record types into `conversations/store`, and `dispatch`, `convtask`, `namewords` and `storagebreaker` into `conversations/domain`. Verify: the dispatch fixtures pass unchanged and the state conformance suite passes.
-- [ ] 10.3 Split `ConversationReconciler.reconcile` into the reconcile command's handler and domain functions. Verify: no function exceeds the size limit and the conversation envtest suite passes unchanged.
-- [ ] 10.4 Write the handlers for `/work`, `/work/done`, `/work/context` and the conversation verbs, and move those triggers. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
+- [ ] 10.2 Move the conversation and run record types into `conversations/store`, and `dispatch`, `conversationtask`, `namewords` and `storagebreaker` into `conversations/domain`. Verify: the dispatch fixtures pass unchanged and the state conformance suite passes.
+- [ ] 10.3 Split the registered reconcile handler into domain functions. The `Reconcile` trigger is already a thin `Send` (#540). Verify: no function exceeds the size limit and the conversation envtest suite passes unchanged.
+- [ ] 10.4 Move the existing handlers for `/work`, `/work/done`, `/work/context` and the conversation verbs (`internal/conversationtask` and the `httpapi` bindings) into `conversations/handler`, and their triggers into `conversations/trigger`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
 - [ ] 10.5 Move the admission gate, the slots and the two pools into the module. Verify: the capacity tests pass unchanged.
-- [ ] 10.6 Move the orphan sweep and the remaining sweeps and timers behind their triggers. Verify: each sweep's tests pass unchanged.
+- [ ] 10.6 Move the orphan sweep and the remaining sweeps and timers, already commands behind their triggers (#540), into the module. Verify: each sweep's tests pass unchanged.
 - [ ] 10.7 Add `conversations/module.go` and compose it. Verify: the module start test passes for `conversations`, and its baseline entries are gone.
 
 ## 11. The composition and the old packages — backend-developer
