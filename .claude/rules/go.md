@@ -36,8 +36,8 @@ paths:
   in the libs. An application holds only its domain. A helper identical to a
   library function is deleted, not kept beside it. The same rule spelled into
   two handlers is one constant or one function, never two copies.
-- **KISS — the plain version wins.** No clever one-liner, no abstraction the
-  problem does not force. The simplest code that satisfies the contract.
+- **KISS — the plain version wins.** No abstraction the problem does not
+  force. The simplest code that satisfies the contract.
 - **YAGNI — build what is needed now.** No speculative API, no unused helper, no
   wrapper kept for a caller that does not exist. Delete it. Git keeps history.
 - **Accept interfaces, return structs.** The interface is declared by the consumer, small, and named for the behaviour.

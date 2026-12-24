@@ -193,17 +193,8 @@ An error SHALL carry a code and a detail. The code SHALL be one of:
 - **WHEN** a command is posted async
 - **THEN** the processor submits to its bound queue, and the transport owns the queue's broker shape
 
-#### Scenario: A sync command returns its result
-- **WHEN** a sync command succeeds
-- **THEN** `Send` returns the handler's typed result
-
-#### Scenario: An async command returns an execution handle
-- **WHEN** an async command is accepted
-- **THEN** `Post` returns an execution handle carrying the command execution identifier
-
-#### Scenario: A refusal carries an error and no result
-- **WHEN** a handler refuses a command
-- **THEN** the call returns an error with a code from the closed set and no result
+The `Send`/`Post` contract, its execution handle and its refusal scenarios
+are the command-bus capability's requirement, stated there once.
 
 #### Scenario: A query response carries a page
 - **WHEN** a query returns a list

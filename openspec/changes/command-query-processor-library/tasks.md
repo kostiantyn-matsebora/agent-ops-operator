@@ -36,7 +36,7 @@
 - [x] 5.2 Add the execution-status tracking endpoint to `cqrs-http` (a query over the task log). Verify: a posted command's status is readable by its execution id.
 - [x] 5.3 Move one sync command end to end onto a binding to prove the shape. Verify: its recorded response from 1.1 is unchanged.
 - [x] 5.4 Move the sync small writes: channel and signal state and status, mark read, `POST /activity`. Verify: the recorded responses are unchanged and they run with the async transport stopped.
-- [x] 5.5 Move the already-async commands to `Post` bindings: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`. Verify: the recorded responses are unchanged, and each answers 202 with a status link.
+- [x] 5.5 Move the already-async commands to `Post` bindings: `/command/conversations/{name}/reopen|delete|reset-context`, `POST /signal/inbound`, and the retired `POST /channel/inbound` (410 replacement). Verify: the recorded responses are unchanged, and each answers 202 with a status link.
 - [x] 5.6 Move the coordinator and runtime commands: `invoke`, close, escalate, `/work/done`, `/work/context`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
 - [x] 5.7 Move the queries onto bindings and name each one's read model or source of truth in the action table. Verify: the action table test fails on a query with neither.
 - [x] 5.8 Remove `acceptAndEnqueue` and the per-endpoint accept code. Verify: a grep finds neither.
