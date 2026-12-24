@@ -33,6 +33,37 @@ func TestTimeoutFailsAnOverrunningHandler(t *testing.T) {
 	}
 }
 
+func TestLogRunsAroundASuccessfulHandlerAndReadsTheStashedInvocation(t *testing.T) {
+	inv := Invocation{Kind: "widget.create", CommandID: "cmd-log-1", CorrelationID: "corr-log-1"}
+	ctx := WithInvocation(context.Background(), inv)
+
+	h := Chain([]Middleware{Log()}, func(ctx context.Context, req any) (any, error) {
+		return "ok", nil
+	})
+	res, err := h(ctx, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res != "ok" {
+		t.Fatalf("result: %v", res)
+	}
+}
+
+func TestLogPassesThroughAFailingHandlersErrorWithNoStashedInvocation(t *testing.T) {
+	want := &Error{Code: CodeNotFound, Detail: "missing"}
+	h := Chain([]Middleware{Log()}, func(ctx context.Context, req any) (any, error) {
+		return nil, want
+	})
+	res, err := h(context.Background(), nil)
+	if res != nil {
+		t.Fatalf("result: %v", res)
+	}
+	var e *Error
+	if !errors.As(err, &e) || e != want {
+		t.Fatalf("want the handler's own error passed through, got %v", err)
+	}
+}
+
 func TestChainAppliesInOrder(t *testing.T) {
 	var order []string
 	mw := func(name string) Middleware {

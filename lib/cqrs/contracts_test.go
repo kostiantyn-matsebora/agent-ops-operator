@@ -1,6 +1,9 @@
 package cqrs
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestMetaCarriesDeliveryAndTracingIdentity(t *testing.T) {
 	m := Meta{CommandID: "cmd-1", Key: "conv-a", CorrelationID: "corr-1"}
@@ -27,6 +30,48 @@ func TestRefusalCarriesErrorAndNoData(t *testing.T) {
 	both := QueryResponse[string]{Data: "rows", Err: &Error{Code: CodeConflict, Detail: "x"}}
 	if err := both.Validate(); err == nil {
 		t.Fatal("a query response with both data and an error must be refused")
+	}
+}
+
+func TestWrapKeepsTheUnderlyingCauseReachableThroughErrorsIs(t *testing.T) {
+	cause := errors.New("underlying domain failure")
+	wrapped := Wrap(CodeConflict, "could not apply", cause)
+
+	if wrapped.Code != CodeConflict || wrapped.Detail != "could not apply" {
+		t.Fatalf("wrapped: %+v", wrapped)
+	}
+	if !errors.Is(wrapped, cause) {
+		t.Fatal("errors.Is must still reach the domain cause through Wrap")
+	}
+	if got := wrapped.Unwrap(); !errors.Is(got, cause) {
+		t.Fatalf("unwrap: got %v, want %v", got, cause)
+	}
+}
+
+func TestErrorStringCombinesCodeAndDetail(t *testing.T) {
+	e := &Error{Code: CodeNotFound, Detail: "widget 1 not found"}
+	if got, want := e.Error(), "not_found: widget 1 not found"; got != want {
+		t.Fatalf("error string: got %q, want %q", got, want)
+	}
+}
+
+func TestNilErrorIsSafeForErrorUnwrapAndValidate(t *testing.T) {
+	var e *Error
+	if e.Error() != "" {
+		t.Fatalf("nil error string: got %q", e.Error())
+	}
+	if e.Unwrap() != nil {
+		t.Fatalf("nil error unwrap: got %v", e.Unwrap())
+	}
+	if err := e.Validate(); err != nil {
+		t.Fatalf("nil error validate: %v", err)
+	}
+}
+
+func TestErrorWithNoCauseUnwrapsToNil(t *testing.T) {
+	e := &Error{Code: CodeInternal, Detail: "boom"}
+	if e.Unwrap() != nil {
+		t.Fatalf("unwrap with no cause: got %v", e.Unwrap())
 	}
 }
 
