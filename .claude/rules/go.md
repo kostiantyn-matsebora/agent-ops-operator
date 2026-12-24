@@ -74,6 +74,7 @@ paths:
   - A named constant for JSON field, path and query parameter names.
   - A named constant for SSE event, queue and env var names.
   - A typed constant with `iota` for a closed enum.
+  - Reviewer-enforced — no lint tool catches a repeated literal.
   - A field renamed in one handler and missed in another is the failure.
 - **A named type for a domain value.** `type ConversationID string` beats a bare `string`.
 - **Check every type assertion with the comma-ok form.**

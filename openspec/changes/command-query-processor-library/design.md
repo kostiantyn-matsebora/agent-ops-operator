@@ -270,7 +270,7 @@ already has.
 | **Sync result** | `Send` returns the handler's typed result `R`, or a refusal |
 | **Execution** | `Post` returns the command execution identifier (the task id) to read status back, plus its queue and kind |
 | **Query response** | the typed data and a page: limit, offset and total. A refusal carries an error and no data |
-| **Error** | a code from the closed set of seven, and a detail |
+| **Error** | a code from the closed set of eight, and a detail |
 
 `Kind`, `ErrorCode`, `Queue`, `Key` and `CommandID` live in `cqrs` — the
 shared vocabulary. `Meta` carries `CommandID` and `Key`, so they must sit
@@ -354,7 +354,7 @@ func Execute[Q, D any](p *Processor, ctx context.Context, q Query[Q]) (QueryResp
 | `cqrs.Query[Q]` | cqrs | `Kind` + `Params Q` (pagination params live in `Q`). The handler receives only `Q` |
 | `cqrs.Meta` | cqrs | `Kind`, `CommandID`, `Key`, `CorrelationID` — the processor's, never the handler's |
 | `cqrs.QueryResponse[D]` | cqrs | data `D`, page (limit, offset, total), error — never data and error together |
-| `cqrs.Error` | cqrs | a code from the closed set of seven, and a detail |
+| `cqrs.Error` | cqrs | a code from the closed set of eight, and a detail |
 | `cqrs.Kind`, `cqrs.Queue`, `cqrs.Key`, `cqrs.CommandID`, `cqrs.ErrorCode` | cqrs | the shared string vocabulary and the closed code set |
 
 The registry stores each handler erased to `cqrs.HandlerFunc`
@@ -401,8 +401,10 @@ It owns the mechanics every route shares:
 - decode the request, call the processor (`Send`/`Post`/`Execute`), encode
   the response.
 - map a `cqrs.ErrorCode` to an HTTP status (`not_found`→404,
-  `forbidden`→403, `conflict`→409, `unavailable`→503, `invalid_command`→400,
-  `precondition_failed`→400, `internal`→500).
+  `unauthorized`→401, `forbidden`→403, `conflict`→409, `unavailable`→503,
+  `invalid_command`→400, `precondition_failed`→400, `internal`→500).
+  `precondition_failed` stays 400 because the frozen wire contract answers a
+  refused precondition as a bad request, not 412.
 - async semantics: `Post` → 202 Accepted with a `Location` link to the
   execution's task status.
 - the tracking endpoint: read an execution's status (a query over the task
