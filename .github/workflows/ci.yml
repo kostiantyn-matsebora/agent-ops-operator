@@ -272,8 +272,13 @@ jobs:
         run: |
           set -euo pipefail
           name=$(./.github/components.sh images | jq -r --arg c "./$MODULE" '.[] | select(.context == $c) | .component')
-          [ -n "$name" ] || name=${MODULE//\//-}
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if [ -n "$name" ]; then
+            # A component: leave the name unset so sonar-scan derives it and
+            # its components.sh guard still applies.
+            echo "name=" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${MODULE//\//-}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/sonar-scan
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
         with:

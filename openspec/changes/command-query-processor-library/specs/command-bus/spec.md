@@ -3,7 +3,7 @@
 The command processor gives a component one way to run a command, now in
 the calling process or later through the async transport, by the contract
 the caller chooses. It is the command half of the shared library
-(`lib/cqrs-command`). The query half is separate (`cqrs-library`).
+(`cqrs-command`). The query half is separate (`cqrs-query`).
 
 ## ADDED Requirements
 
@@ -14,8 +14,8 @@ calls. There SHALL NOT be a mode argument and SHALL NOT be a mode flag on
 the registration.
 
 A command type SHALL be registered with one handler and an async delivery
-policy (queue, ordering key, attempts, dedup window). `Send` SHALL ignore
-the policy. `Post` SHALL use it.
+policy (queue, the `Route` ordering-key extractor, attempts, dedup window).
+`Send` SHALL ignore the policy. `Post` SHALL use it.
 
 `Send` SHALL run the handler in the process that called it and SHALL return
 the handler's typed result or refusal in the same call. It SHALL NOT use

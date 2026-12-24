@@ -38,7 +38,7 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 ### D1. The library's shape
 
-One library, in a new `lib/` group, as FIVE modules split by concern. The
+One library, in a new `lib/` group, as SEVEN modules split by concern. The
 processors are the public nouns.
 
 - The async transport is the command module's implementation, never a
@@ -54,8 +54,10 @@ processors are the public nouns.
 | `lib/cqrs-query` | `query` | the QueryProcessor: `Execute`, its own registry. Requires `cqrs`, NEVER `cqrs-command` | none |
 | `lib/cqrs-command-nats` | `nats` | the NATS/Watermill async extension implementing the command module's transport point | Watermill, nats.go |
 | `lib/cqrs-http` | `httptransport` | the inbound HTTP transport: execution + tracking, wire-shape-preserving bindings, error→status, 202+Location. Requires `cqrs`, `cqrs-command`, `cqrs-query` | none |
+| `lib/cqrs-test` | `cqrstest` | the wired test harness the processors' suites share (D15) | none |
+| `lib/cqrs-ctrlruntime` | `ctrlruntime` | the controller-runtime binding registering reconcile handlers on the command processor | controller-runtime |
 
-Four modules stay stdlib-only, so the 14 stdlib-only components gain no
+Five modules stay stdlib-only, so the 14 stdlib-only components gain no
 dependency. Only the manager imports `cqrs-command-nats`.
 
 A query-only consumer carries no command machinery at all. The module

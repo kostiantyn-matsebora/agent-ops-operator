@@ -322,6 +322,9 @@ closed queue inventory once each, exactly as the state store's own suite
 walks `Stores` — failing, and naming the queue, if one is declared with no
 matching coverage.
 
+The `lib/cqrs-test` harness wires the processors for mode-agnostic handler
+tests (design D15).
+
 | Decides | Cannot decide |
 |---|---|
 | durable accept, idempotent submit, dedup across every task state, park then release, FIFO with a retry keeping its place, serialization per key under parallel consumers, lease completion through a second handle, lease-lapse redelivery, bounded retry into dead, TTL expiry counting as settled, the hand-over (a peek changes nothing, an idempotent acknowledgement, a final failure), a submit that is one write under a racing consumer, a gap-free resumable feed, dead-letter listing, per-queue statistics | latency or throughput under load, or anything only a real server decides |

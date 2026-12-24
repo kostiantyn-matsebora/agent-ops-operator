@@ -1714,7 +1714,7 @@
     {
       "id": "accept-and-enqueue-helper",
       "pattern": "\\bacceptAndEnqueue\\b",
-      "says": "an endpoint carries no accept code of its own: the accept is the command processor's command.Accept, bound over HTTP by cqrs-http Async/AsyncBatch (command-query-processor-library)",
+      "says": "the accept is the command processor's command.Accept, bound over HTTP by cqrs-http Async/AsyncBatch. An endpoint carries no accept code of its own (command-query-processor-library)",
       "allow": [
         "removed",
         "retired",
