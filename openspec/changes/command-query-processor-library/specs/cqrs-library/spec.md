@@ -176,8 +176,8 @@ A query response SHALL carry its data and the page it returns, with the
 total. A refusal SHALL carry an error and SHALL NOT carry data.
 
 An error SHALL carry a code and a detail. The code SHALL be one of:
-`not_found`, `precondition_failed`, `forbidden`, `conflict`, `unavailable`,
-`invalid_command`, `internal`.
+`not_found`, `precondition_failed`, `unauthorized`, `forbidden`, `conflict`,
+`unavailable`, `invalid_command`, `internal`.
 
 #### Scenario: A handler receives the payload only
 - **WHEN** a command or query handler runs
