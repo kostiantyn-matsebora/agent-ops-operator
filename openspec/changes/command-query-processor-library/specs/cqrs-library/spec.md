@@ -1,13 +1,15 @@
 ## Purpose
 
 A library the components share for running commands and queries. It is
-five modules:
+seven modules:
 
 - `cqrs` — the shared contracts, middleware and client.
 - `cqrs-command` — the command processor.
 - `cqrs-query` — the query processor.
 - `cqrs-command-nats` — the NATS async extension.
 - `cqrs-http` — the inbound HTTP transport.
+- `cqrs-test` — the test harness the processors' suites share.
+- `cqrs-ctrlruntime` — the controller-runtime binding for reconcile handlers.
 
 The processors are the public nouns. The async transport is the command
 module's implementation. The HTTP transport is its own module, not embedded
@@ -105,6 +107,10 @@ introduce a uniform envelope.
 #### Scenario: A component sends through the library's client
 - **WHEN** a component sends a command or query to the manager
 - **THEN** it calls the library's typed client, and the request carries the route's own path and body shape
+
+#### Scenario: An HTTP error becomes a typed refusal
+- **WHEN** the manager answers a command or query with an error status
+- **THEN** the client returns a typed error carrying the route's error code, never a raw status or body
 
 ### Requirement: The inbound HTTP transport is a separate shared module
 The library SHALL provide an inbound HTTP transport in a module separate

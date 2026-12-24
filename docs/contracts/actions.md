@@ -109,14 +109,15 @@ a command's write target. A query with neither fails the table test.
 
 **Leader proxy.** On a non-leader replica every route above is reverse-proxied
 to the leader except `/healthz`, `/state/*`, `/channel/ops`,
-`/channel/ops/stream` and `/channel/ops/{id}/ack` and `/done`. A failed proxy
-attempt falls through to the local handler. The exemption is a property of
-the route, never of its kind.
+`/channel/ops/stream`, `/channel/ops/{id}/ack` and `/channel/ops/{id}/done`. A
+failed proxy attempt falls through to the local handler. The exemption is a
+property of the route, never of its kind.
 
-**Retired routes.** The five retired routes perform nothing. They answer 410
-naming their replacement for one manager release after channel-output-only,
-then 404 once `CHANNEL_V3_GRACE_OVER` is set. They stay registered behind
-`adapterAuth`, so an unauthenticated caller still sees 401 first.
+**Retired routes.** The five retired routes are not actions — they perform
+nothing. They answer 410 naming their replacement for one manager release
+after channel-output-only, then 404 once `CHANNEL_V3_GRACE_OVER` is set. They
+stay registered behind `adapterAuth`, so an unauthenticated caller still sees
+401 first.
 
 ## Reconcilers
 

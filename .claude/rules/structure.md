@@ -66,7 +66,7 @@ Own Go module, the only one with dependencies.
 | Module | Is |
 |---|---|
 | `cqrs` | base contracts, shared by every processor |
-| `cqrs-command` | the async command processor, its `Transport`, `command.Accept`, the conformance suite and the `memory` backend |
+| `cqrs-command` | the command processor — sync `Send` and async `Post`, its `Transport`, `command.Accept`, the conformance suite and the `memory` backend |
 | `cqrs-query` | the query processor |
 | `cqrs-http` | HTTP and SSE bindings, `Async`/`AsyncBatch` accept |
 | `cqrs-command-nats` | the JetStream `Transport`. Only it and `internal/state/nats` import `nats.go` |

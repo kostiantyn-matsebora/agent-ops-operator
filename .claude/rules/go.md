@@ -68,11 +68,12 @@ paths:
 
 - **One job per function.** Early returns, guard clauses, nesting no deeper than four.
 - **No boolean flag arguments.** Two behaviours are two functions.
-- **No magic strings — anywhere, even used once.** A named constant for every
-  wire and protocol string: JSON field names, path and query parameter names,
-  SSE event names, queue names, env var names. A typed constant with `iota` for
-  a closed enum. The wire contract is named in one place, never spelled at each
-  use — a field renamed in one handler and missed in another is the failure.
+- **No magic strings — anywhere, even used once.** Name every wire and
+  protocol string once, never spell it at each use.
+  - A named constant for JSON field, path and query parameter names.
+  - A named constant for SSE event, queue and env var names.
+  - A typed constant with `iota` for a closed enum.
+  - A field renamed in one handler and missed in another is the failure.
 - **A named type for a domain value.** `type ConversationID string` beats a bare `string`.
 - **Check every type assertion with the comma-ok form.**
 - **Preallocate a slice or map whose size is known.**

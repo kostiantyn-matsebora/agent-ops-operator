@@ -90,6 +90,8 @@ groups:
         url: /guides/command-bus/
   - title: Specifications
     entries:
+      - title: Actions
+        url: /contracts/actions/
       - title: AgentRuntime
         url: /contracts/runtime/
       - title: ChannelAdapter

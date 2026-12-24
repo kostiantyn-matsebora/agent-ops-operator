@@ -325,6 +325,11 @@ handler is unaware of its surroundings and wiring.
 Its I/O uses `context.Background()`. The processor still bounds the
 invocation through its timeout, abandoning an overrunning handler.
 
+> **Superseded by D16.** The call carries the payload only — no `Command[C]`
+> wrapper, no ctx — and the processor derives Meta itself. The signatures and
+> the meta-building claim below are the earlier shape, kept for the decision's
+> history.
+
 ```go
 // Registration — the handler is pure: payload in, result out. No ctx, no meta.
 // The queue selects the async delivery policy from the transport's inventory.

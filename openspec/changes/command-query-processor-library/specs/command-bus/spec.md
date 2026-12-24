@@ -57,7 +57,7 @@ The async transport SHALL deliver a posted command as it does today:
 
 - **regular.** Competing consumers, no ordering across keys.
 - **convoy.** One consumer and one message in flight per key, keys in parallel.
-- **hand-over.** An adapter reads with peek and acknowledge, a delivery TTL, no bus retry.
+- **hand-over.** An adapter reads with peek and acknowledge, a delivery TTL, no transport retry.
 
 The requirements on task states and on the task log apply to the async
 path only. A sync command is not a task and SHALL NOT appear in either.
