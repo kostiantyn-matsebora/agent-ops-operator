@@ -17,11 +17,21 @@ tmp=$(mktemp -d)
 mkdir -p "$tmp/bin"; export CURL_BODY="$tmp/body"
 cat > "$tmp/bin/curl" <<'STUB'
 #!/usr/bin/env bash
+# --data answers with the body it was sent (the provisioning body under test).
+# The leak-period calls go through sq, which reads -o and -w: answer those with
+# an empty body and a 200 so the stage-1 run completes.
+out=""; want_code=""
 while [ $# -gt 0 ]; do
-  case "$1" in --data) printf '%s' "$2" > "$CURL_BODY"; printf '%s' "$2"; exit 0 ;; esac
+  case "$1" in
+    --data) printf '%s' "$2" > "$CURL_BODY"; printf '%s' "$2"; exit 0 ;;
+    -o) out="$2"; shift ;;
+    -w) want_code=1; shift ;;
+  esac
   shift
 done
-echo '{}'
+if [ -n "$out" ]; then printf '{}' > "$out"; else printf '{}'; fi
+[ -n "$want_code" ] && printf '200'
+exit 0
 STUB
 chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH"
@@ -409,6 +419,14 @@ run "$F"
 
 it "provisions the projects with no --gate"
 assert_contains "$OUT" "o_agent-ops-operator_manager"
+
+it "sets the days/30 leak period the monorepo endpoint drops, on every project"
+assert_contains "$(cat "$CALLS")" "settings/set"
+assert_contains "$(cat "$CALLS")" "key=sonar.leak.period"
+assert_contains "$(cat "$CALLS")" "key=sonar.leak.period.type"
+assert_contains "$(cat "$CALLS")" "value=30"
+assert_contains "$(cat "$CALLS")" "value=days"
+assert_contains "$(cat "$CALLS")" "component=o_agent-ops-operator_manager"
 
 it "makes NO quality-gate call at all"
 assert_not_contains "$(cat "$CALLS")" "qualitygates"
