@@ -72,28 +72,53 @@ Moving a module to its own service is then moving one directory and writing one 
 
 Rejected: layer first, as the starter kit has it (`app/domain/<x>app`, `business/domain/<x>bus`). A module would be spread over three trees, and extraction would be a search.
 
-### D3. The modules, as a first cut
+### D3. The modules, settled against the call graph
 
-The first task confirms this table against the real call graph and writes the final one here.
+Task 1.4 extracted the import graph (`go list -json`) and counted the calls across each doubtful boundary. These are the final tables.
 
 | Module | Owns today's | Kinds it reconciles |
 |---|---|---|
-| `conversations` | `dispatch`, `conversationtask`, `namewords`, `storagebreaker`, the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
+| `conversations` | `dispatch`, `conversationtask`, `namewords`, `storagebreaker`, `chat/router.go` (chat origination), `signalroute/conversation.go` (signal origination), the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
 | `runtimes` | `runtimepod`, `mcpcompile`, runtime start, mediation, drain, workspace validation | none. It builds pods for `conversations` |
-| `signals` | `ingest`, `signalroute`, the signal reconciler and release, `/signal/*` | `SignalSource`, `SignalAdapter` |
-| `channels` | `chat` except coordination and pipelines, `/channel/*`, adapter workloads | `Channel`, `ChannelAdapter` |
+| `signals` | `ingest`, `signalroute/route.go` (Admit/Route), the signal reconciler and release, `/signal/*` | `SignalSource`, `SignalAdapter` |
+| `channels` | `chat` delivery (`ops.go`, `fanout.go`, `handover.go`, `delivery.go`, `message.go`, `moves.go`, `provider.go`, `token.go`, `vocabulary.go`), `/channel/*` | `Channel`, `ChannelAdapter` |
 | `coordination` | `chat/coordinate.go`, `httpapi/coordinate.go`, the coordinator reconciler | `Coordinator` |
-| `wiring` | `addressing`, `configschema`, `chat/pipelines.go`, capability and reference validation | `Pipeline`, `AgentCapability` |
+| `wiring` | `addressing`, `configschema`, `chat/claimant.go`, `chat/pipelines.go`, `chat/addressed.go`, `capability_validate.go`, `expectedrefs.go` | `Pipeline`, `AgentCapability` |
 
-`activity`, `metrics`, `control-plane`, `namespace`, `cachescope`, `iconfetch` and `iconsync` go to the foundation. `iconfetch` and `iconsync` arrived with entity-icons after the first cut. Task 1.5 confirms their home.
+**Foundation.** `activity`, `metrics`, `control-plane`, `namespace`, `cachescope`, `iconfetch`, `iconsync`, the generic half of `state` with its backends, the HTTP mux/auth/leader proxy, and the shared adapter workload renderer (`controller/adapterworkload.go`).
 
 **The rule that settles a doubtful boundary.** Two things that call each other on every request are one module. A boundary costs a serialised message each way, so it belongs where calls are rare.
 
-Three boundaries are doubtful and the first task decides each by counting calls:
+The three doubtful boundaries, decided by the counts:
 
-- `runtimes` against `conversations`, since every reconcile builds a pod.
-- The adapter workload code, which `ChannelAdapter` and `SignalAdapter` share.
-- `AdapterState`, which both `/channel/state` and `/signal/state` write.
+| Boundary | Count | Decision |
+|---|---|---|
+| `runtimes` against `conversations` | 43 external `runtimepod.X` references, 15 of them naming/labels (`PodName`, `Label*`) | KEEP separate. The calls are one-way (`runtimepod` imports only `mcpcompile`+`state`) and per pod provisioning, not per request. Naming/labels move to the kernel, leaving the real `Build`/`ResolveFor`/`SnapshotFor` calls behind a sync query |
+| adapter workload shared by `ChannelAdapter`/`SignalAdapter` | 3 call sites (channeladapter 1, signaladapter 2) | FOUNDATION. 332 lines of fixed-posture workload rendering, no per-kind rules. A module contract for three rare calls earns nothing |
+| `AdapterState`, written by `/channel/state` and `/signal/state` | 39 references across `httpapi` + `controller` | FOUNDATION-owned. An opaque per-adapter KV mechanism, not either module's domain state. Both reach it through a foundation service, never through each other (D6) |
+
+`activity` is foundation: a declared-lossy telemetry ring buffer, observed by `metrics` and read by `httpapi`, owning no kind. `iconfetch`/`iconsync` are foundation: a shared icon-resolution mechanism called from many kinds' reconcilers, owning no kind of its own.
+
+**Origination is conversations, not channels or signals.**
+
+- `chat/router.go` (986 lines) and `signalroute/conversation.go` create conversations. They move to `conversations`.
+- The signals module keeps the routing decision (`route.go` Admit/Route).
+- The channels module keeps delivery.
+- `signalroute`'s 48 calls into `chat`/`dispatch`/`runtimepod`/`namewords` are not a boundary problem. The origination half moves to conversations. The routing half reaches conversations through a command.
+
+**The handlers #540 already wrote (task 1.2 inventory).** Every route is a binding over a registered command or query. The move relocates each registration and its handler into the owning module. None is written again.
+
+| Surface | Registrations today | Target module |
+|---|---|---|
+| Conversation verbs (close/exit/reopen/delete/reset-context/escalate) | `conversationtask` commands, the `conv` queue consumer (`main.go`), `httpapi/conversationtasks.go` bindings | conversations |
+| Reconcile handlers (9 kinds) | `command.Register` in each `*_controller.go` | the kind's owning module |
+| `/work`, `/work/done`, `/work/context` | `httpapi/workdone_commands.go`, `contextreport_commands.go`, `handleWork` | conversations |
+| `/signal/*`, the `in.signal` consumer | `httpapi/signal_commands.go`, `api.IngestProcessor()`, `signalroute` | signals |
+| `/channel/*`, ops ack/done, state, read, status | `httpapi/ops_commands.go`, `state_commands.go`, `read_commands.go`, `status_commands.go`, chat delivery | channels |
+| `/coordinate/*` | `httpapi/coordinate_queries.go`, the coordinate commands | coordination |
+| `/pipelines/{name}/resolved`, the wiring queries | `httpapi/pipeline_queries.go`, `channels_queries.go` | wiring |
+| Orphan sweep | `controller/orphansweep.go` | conversations |
+| `/state/*` reads | `httpapi/queries.go`, `state_commands.go` | the owning module serves its kind. `tasks`/`activity`/`status` are foundation |
 
 ### D4. A module is a contract and a private implementation
 
@@ -119,13 +144,13 @@ The caller cannot tell where the handler runs. That is the property #540's D4 al
 
 Each field of `state.Stores` gets one owner. The owner reads and writes it directly. Every other module reads it through a query and changes it through a command.
 
-| Store field | Owner (first cut) |
+| Store field | Owner |
 |---|---|
 | `Conversations`, `Runs`, `Blobs` | `conversations` |
 | `Signals`, `Cooldowns`, `Receipts` | `signals` |
-| `AdapterState` | decided with D3's third doubtful boundary |
+| `AdapterState` | the foundation (a shared mechanism, D3) |
 
-The split is not final until `AdapterState` has an owner. Until D3's third doubtful boundary is decided, `AdapterState` stays in the foundation and no module receives it.
+`AdapterState` is the foundation's: an opaque per-adapter KV both adapter kinds write. They reach it through a foundation service, never through each other and never as a collection of their own. Every other collection belongs to exactly one module.
 
 A module's composition entry receives its own collections, never the whole `Stores`. So reaching another module's state does not compile.
 
@@ -180,7 +205,23 @@ During the branch the check reads a **baseline** of known violations.
 - A baseline entry that no longer occurs fails, so the baseline only shrinks.
 - The last task deletes the baseline and the code that reads it. The merged check has no exception path.
 
-The two size numbers are a starting point. The first task measures the manager against them and records the final values here. They are a whole-tree ceiling. The gate's `funlen` already judges added lines, stricter, and stays. The size check catches what predates the gate.
+The two size numbers are a starting point. They are a whole-tree ceiling. The gate's `funlen` already judges added lines, stricter, and stays. The size check catches what predates the gate.
+
+**Measured (task 1.8).** 206 non-test non-generated files, 2225 functions and closures. **6** pass 100 lines, **14** pass 600. The limits stay **100** and **600**.
+
+#540's conversion already split the large entry-point functions. What remains is file size. The worst, each split into its module's layers by the move:
+
+| File | Lines | Module that splits it |
+|---|---|---|
+| `controller/conversation_controller.go` | 2053 | conversations |
+| `httpapi/server.go` | 1778 | foundation + every module's trigger |
+| `chat/ops.go` | 1603 | channels |
+| `api/v1alpha1/conversation_types.go` | 1374 | CRD types, split across files in place |
+| `chat/coordinate.go` | 1067 | coordination |
+| `chat/router.go` | 986 | conversations |
+| `cmd/manager/main.go` | 783 | the composition (D8) |
+
+The six functions over 100 lines: `main` (563), `NewFakeManager` (131), `OpenStores` (119), `createRuntimePod` (116), `valuesYAML` (111), `toRecord` (102).
 
 `platform/manager/Makefile` gets `test`, `lint` and `layers` targets. CI, the skills and the role agents all call these, so there is one spelling of each command.
 

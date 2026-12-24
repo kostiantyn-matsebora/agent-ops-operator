@@ -65,9 +65,11 @@ The caller SHALL NOT be able to tell whether the handler runs in its own process
 
 ### Requirement: A module owns its state
 
-Each collection of the state store SHALL have exactly one owning module. The owner SHALL read and write it directly. Every other module SHALL read it through a query and change it through a command.
+Each collection of the state store SHALL have exactly one owner. The owner is a module, or the foundation for a shared mechanism collection.
 
-A module SHALL be given its own collections and no others when it is composed.
+The owner SHALL read and write it directly. Every other module SHALL read a module-owned collection through a query and change it through a command.
+
+A module SHALL be given its own collections and no others when it is composed. A foundation-owned collection SHALL be reached through a foundation service, never handed to a module as its own.
 
 Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
@@ -75,6 +77,11 @@ Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
 - **WHEN** code in one module names a collection another module owns
 - **THEN** it does not compile, because the module was never given that collection
+
+#### Scenario: A shared mechanism collection
+
+- **WHEN** a channel adapter and a signal adapter both write `AdapterState`
+- **THEN** each reaches it through the foundation service that owns it, and neither imports the other
 
 #### Scenario: An outside reader
 
