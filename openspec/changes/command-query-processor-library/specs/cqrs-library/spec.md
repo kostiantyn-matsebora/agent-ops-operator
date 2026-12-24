@@ -169,10 +169,8 @@ The processor SHALL derive the Meta itself:
 A query call SHALL carry its params payload only. A paginated result SHALL
 report its own page, which the response echoes.
 
-`Send` SHALL return the handler's typed result, or a refusal. `Post` SHALL
-return an execution handle carrying the command execution identifier to
-read status back. There SHALL NOT be a single sum-type command response
-the caller branches on.
+There SHALL NOT be a single sum-type command response the caller branches
+on.
 
 A query response SHALL carry its data and the page it returns, with the
 total. A refusal SHALL carry an error and SHALL NOT carry data.

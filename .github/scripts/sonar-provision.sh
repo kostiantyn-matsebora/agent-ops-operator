@@ -121,9 +121,18 @@ wanted='[]'; [ $# -eq 0 ] || wanted=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
 modules=$(.github/components.sh modules)
 # The project name list, derived ONCE: every component, scripts, and every
 # module that publishes no image (named by its path). Both stages use it.
-names=$(.github/components.sh images | jq -r --argjson m "$modules" '
-  ([.[].context | ltrimstr("./")]) as $ctx
-  | (.[] | .component), "scripts", ($m[] | select(. as $d | $ctx | index($d) | not) | gsub("/"; "-"))')
+names=$(.github/components.sh images | jq -r '.[].component')
+names="${names}
+scripts"
+# A library module's project name comes from components.sh sonar-name, the one
+# place that derives it, so the provisioner and the scan cannot drift.
+for m in $(printf '%s' "$modules" | jq -r '.[]'); do
+  n=$(.github/components.sh sonar-name "$m")
+  if [ -n "$n" ]; then
+    names="${names}
+${n}"
+  fi
+done
 body=$(printf '%s\n' "$names" | jq -Rsc --arg o "$SONAR_ORG" --arg i "$inst" --argjson w "$wanted" '
   split("\n") | map(select(length > 0))
   | {

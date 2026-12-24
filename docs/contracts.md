@@ -606,7 +606,7 @@ enqueues one `ingest-signal` task per admitted signal, then replies. See [the
 HTTP API section](#http-api) below.
 
 - Its own queue is `in.signal`, not `conv`.
-- Any replica may accept it, since `in.signal` is Transport-backed.
+- Any replica may accept it, since `in.signal` is transport-backed.
 
 A refusal that depends only on a cheap read against the request itself
 still answers immediately: `delete` of a conversation that is not yet
@@ -896,7 +896,7 @@ applies the source's `attributeFilters`, and durably enqueues one
 `ingest-signal` task per admitted signal on `in.signal`, before replying
 `202 {invocationId, taskIds, queued, reason?}`.
 
-- Any replica may accept, since `in.signal` is Transport-backed.
+- Any replica may accept, since `in.signal` is transport-backed.
 - The `in.signal` consumer answers an in-place chat command, or creates the
   signal's own `Signal` CR. A `Signal` may not exist yet when the response
   is written.

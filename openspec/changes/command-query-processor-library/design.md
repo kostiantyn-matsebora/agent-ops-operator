@@ -491,6 +491,9 @@ bounds the invocation. The handler and the caller never see it.
 at construction. The transport owns its lanes — NATS subjects and convoy
 queues, another broker its own shape.
 
+D10 and D12's `cqrs.Queue` type is superseded here. The queue is
+transport-internal, never a processor-level type.
+
 The async delivery policy D4 names (queue, attempts, dedup window) is the
 transport's routing inventory (`WithRouting`). `Route` declares the ordering
 key.

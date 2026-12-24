@@ -775,7 +775,7 @@ Every value here, and the rest the dependency takes, is in
 [`chart/charts/nats/values.yaml`](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/chart/charts/nats/values.yaml)
 — this section names only what you are likely to set.
 
-### Command bus
+### Command processor
 
 Where the manager accepts work durably and runs it later, on any replica —
 independent of the state store above.
@@ -852,7 +852,7 @@ Every value here, and the rest the dependency takes, is in
 | `signalTtlRouted` | `8h` | how long a `Routed` signal is kept, from `status.completedAt` |
 | `signalTtlDropped` | `4h` | the same for `Dropped` |
 | `signalTtlFailed` | `72h` | the same for `Failed` |
-| `claimStalenessSeconds` | `90` | **retired, kept rendering, no longer read.** Used to bound a reconciler-held dispatch claim the command bus's own dedup now makes unnecessary |
+| `claimStalenessSeconds` | `90` | **retired, kept rendering, no longer read.** Used to bound a reconciler-held dispatch claim the command processor's own dedup now makes unnecessary |
 
 ### The agent's power
 

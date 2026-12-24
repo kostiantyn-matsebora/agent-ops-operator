@@ -14,8 +14,8 @@ calls. There SHALL NOT be a mode argument and SHALL NOT be a mode flag on
 the registration.
 
 A command type SHALL be registered with one handler and an async delivery
-policy (queue, the `Route` ordering-key extractor, attempts, dedup window).
-`Send` SHALL ignore the policy. `Post` SHALL use it.
+policy (`command.Policy`: queue, the `Route` ordering-key extractor, attempts,
+dedup window). `Send` SHALL ignore the policy. `Post` SHALL use it.
 
 `Send` SHALL run the handler in the process that called it and SHALL return
 the handler's typed result or refusal in the same call. It SHALL NOT use

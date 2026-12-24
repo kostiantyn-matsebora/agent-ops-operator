@@ -109,6 +109,10 @@ make_tree() {
 #!/usr/bin/env sh
 case "${1:-}" in
   modules) echo '["platform/manager","platform/console","lib/cqrs"]' ;;
+  sonar-name)
+    case "${2:-}" in
+      lib/*) printf '%s\n' "$2" | tr '/' '-' ;;
+    esac ;;
   *) echo '[{"component":"manager","context":"./platform/manager"},{"component":"console","context":"./platform/console"}]' ;;
 esac
 CS
