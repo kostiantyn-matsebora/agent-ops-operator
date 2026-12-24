@@ -554,51 +554,11 @@ SHALL report them on one table.
 - **THEN** it reports the same measurements for `nats` and `memory`
 
 ### Requirement: The command processor exposes two contracts
- The
-command
- processor
-is
-the
-`
-cqrs
--command`
-module
-,
-the
-public
-face
-over
-this
-bus
-.
-Its
-async
-path
-is
-the
-bus
-this
-spec
-contracts
-.
+The command processor is the `cqrs-command` module, the public face over
+this bus. Its async path is the bus this spec contracts.
 
-The
-command
-processor
-SHALL
-expose
-a
-sync
-contract
-`
-Send`
-and
-an
-async
-contract
-`
-Post`
-. The caller SHALL choose the mode by which contract it
+The command processor SHALL expose a sync contract `Send` and an async
+contract `Post`. The caller SHALL choose the mode by which contract it
 calls. There SHALL NOT be a mode argument and SHALL NOT be a mode flag on
 the registration.
 
@@ -669,6 +629,6 @@ task-status query. The HTTP accept's `202` and Location link are stated once
 in the `cqrs-library` spec's requirement "The inbound HTTP transport is a
 separate shared module" (`openspec/specs/cqrs-library/spec.md`).
 
-#### Scenario: An execution identifier reads back through the task-status query
+#### Scenario: A task uid reads back through the task-status query
 - **WHEN** an async command is posted and its task uid is read through the task-status query
 - **THEN** the query returns the execution's task record
