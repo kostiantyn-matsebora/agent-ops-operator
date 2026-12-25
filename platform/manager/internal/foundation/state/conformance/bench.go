@@ -200,15 +200,6 @@ func BenchStores(b *testing.B, open func() state.Stores) {
 			return AppendedOpen[state.ConversationRecord, state.Run]{Parent: s.Conversations, Items: s.Runs}
 		}, runFixture)
 	})
-	b.Run("Signals", func(b *testing.B) {
-		Bench(b, func() state.Collection[state.SignalRecord] { return open().Signals }, state.StoreDeclarations.Signals, signalFixture)
-	})
-	b.Run("Cooldowns", func(b *testing.B) {
-		Bench(b, func() state.Collection[state.CooldownWindow] { return open().Cooldowns }, state.StoreDeclarations.Cooldowns, cooldownFixture)
-	})
-	b.Run("Receipts", func(b *testing.B) {
-		Bench(b, func() state.Collection[state.Received] { return open().Receipts }, state.StoreDeclarations.Receipts, receiptFixture)
-	})
 	b.Run("AdapterState", func(b *testing.B) {
 		Bench(b, func() state.Collection[string] { return open().AdapterState }, state.StoreDeclarations.AdapterState, adapterStateFixture)
 	})

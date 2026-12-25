@@ -72,6 +72,10 @@ import (
 	"sync"
 	"time"
 
+	signalsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain"
+
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -90,7 +94,6 @@ import (
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
@@ -113,7 +116,7 @@ type Server struct {
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
 	// Signals is the only way publication stores a Signal.
-	Signals state.Expiring[state.SignalRecord]
+	Signals state.Expiring[signalstore.SignalRecord]
 	// Icons is the only way GET /state/icons/{ref} reaches a fetched icon's
 	// stored bytes (entity-icons design D-11). Nil is usable: every lookup
 	// then reports not-found, same as an empty library.
@@ -156,11 +159,8 @@ type Server struct {
 	Commands     *command.Processor
 	commandsOnce sync.Once
 	// conversationOnce guards the conversation verbs' registration on Commands
-	// (ConversationProcessor); ingest is the "in.signal" lane's own processor,
-	// built on first use (IngestProcessor).
+	// (ConversationProcessor).
 	conversationOnce sync.Once
-	ingestOnce       sync.Once
-	ingest           *command.Processor
 
 	// Queries is the query processor the converted read routes run through.
 	// Built lazily alongside Commands (ensureCommands).
@@ -218,7 +218,7 @@ type Server struct {
 	// Cooldowns is the leader's per-source cooldown map the consumer pool
 	// shares, read here only to report on it (GET /status, the metrics
 	// sample). Nil is usable and reports nothing.
-	Cooldowns *ingest.CooldownBook
+	Cooldowns *signalsdomain.CooldownBook
 
 	// StorageBreaker judges whether unreachable context is one conversation's
 	// loss or an install-wide outage. SHARED with the reconciler, which feeds

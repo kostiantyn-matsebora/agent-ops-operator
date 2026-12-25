@@ -42,9 +42,10 @@ func TestNoBucketAllowsAReadFromAReplicaThatMayLag(t *testing.T) {
 	}
 
 	b := openBackend(t, conn, scope)
+	kindsOf(b)
 	check("after the first open")
 	b.Close()
 
-	openBackend(t, conn, scope)
+	kindsOf(openBackend(t, conn, scope))
 	check("after a second open")
 }

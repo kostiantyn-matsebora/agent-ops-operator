@@ -3,8 +3,8 @@ package kube
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
-	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -15,9 +15,54 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
+func asSource(obj client.Object) *agentopsv1alpha1.SignalSource {
+	return obj.(*agentopsv1alpha1.SignalSource)
+}
+
+// sourceKey locates a record keyed by a source's name: the source itself.
+func sourceKey(key state.Key) (string, string, error) { return string(key), "", nil }
+
+func newSignalSource(t *testing.T, ns, name string) *agentopsv1alpha1.SignalSource {
+	t.Helper()
+	src := &agentopsv1alpha1.SignalSource{}
+	src.Name, src.Namespace = name, ns
+	src.Spec.Adapter = "cron"
+	if err := wwClient.Create(context.Background(), src); err != nil {
+		t.Fatalf("create source: %v", err)
+	}
+	return src
+}
+
+// statusPartLayout is the shape every module-owned part kind takes: one
+// string stored in a SignalSource's status, written by a status patch. It
+// stands in for the shipped kinds so the generic part machinery's own failure
+// branches stay tested beside the backend.
+func statusPartLayout() Layout[string] {
+	read := func(obj client.Object) (string, bool) {
+		n := asSource(obj).Status.ReceivedTotal
+		return strconv.FormatInt(n, 10), n != 0
+	}
+	return Layout[string]{
+		Decl:    state.Decl[string]{Name: "status-part-test"},
+		New:     func() client.Object { return &agentopsv1alpha1.SignalSource{} },
+		NewList: func() client.ObjectList { return &agentopsv1alpha1.SignalSourceList{} },
+		Part: &Part[string]{
+			Locate: sourceKey,
+			Read:   func(obj client.Object, _ string) (string, bool) { return read(obj) },
+			Write: func(obj client.Object, _, v string) {
+				n, _ := strconv.ParseInt(v, 10, 64)
+				asSource(obj).Status.ReceivedTotal = n + 1
+			},
+			Clear:     func(obj client.Object, _ string) { asSource(obj).Status.ReceivedTotal = 0 },
+			Enumerate: func(client.Object) []Entry[string] { return nil },
+			Status:    true,
+		},
+	}
+}
+
 var errInjectedKube = errors.New("kube test: injected failure")
 
-// brokenVisibilityPartLayout is CooldownLayout's own shape, except its Read
+// brokenVisibilityPartLayout is a status-part layout's own shape, except its Read
 // can never see what Write just stored — the only way to drive
 // partCollection.Create into reporting "stored part is not visible" (part.go)
 // through the public Layout/Part extension point, since every shipped
@@ -104,11 +149,11 @@ func TestPartCreateReportsAGenuineWriteFailure(t *testing.T) {
 			return errInjectedKube
 		},
 	})
-	store, err := Open(ic, ns, CooldownLayout())
+	store, err := Open(ic, ns, statusPartLayout())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	window := state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "i1", At: time.Now()}}}
+	window := "i1"
 	if _, _, err := store.Create(context.Background(), state.Key(src.Name), window); !errors.Is(err, errInjectedKube) {
 		t.Fatalf("Create = %v, want the write failure propagated, never swallowed as a conflict", err)
 	}
@@ -128,11 +173,11 @@ func TestPartCreateGivesUpAfterRepeatedConflicts(t *testing.T) {
 			return apierrors.NewConflict(schema.GroupResource{Group: "agentops.dev", Resource: "signalsources"}, obj.GetName(), errInjectedKube)
 		},
 	})
-	store, err := Open(ic, ns, CooldownLayout())
+	store, err := Open(ic, ns, statusPartLayout())
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	window := state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "i1", At: time.Now()}}}
+	window := "i1"
 	if _, _, err := store.Create(context.Background(), state.Key(src.Name), window); err == nil {
 		t.Fatal("Create succeeded under endless contention")
 	} else if errors.Is(err, state.ErrConflict) {

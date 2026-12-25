@@ -32,17 +32,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 )
 
 // LeaseName is the controller-runtime leader-election lease this manager holds
 // — the LeaderElectionID from cmd/manager. Reading its holder answers "which
 // replica is reconciling", a fact no CR of ours carries.
-const LeaseName = controller.LeaderLeaseName
+const LeaseName = signalscontract.LeaderLeaseName
 
 // statusResponse is the manager's own state. Deliberately carries no CR spec or
 // status: everything here is process memory or a count over pods.

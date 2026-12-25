@@ -17,9 +17,6 @@ import (
 var exercisedStoresFields = map[string]bool{
 	"Conversations": true,
 	"Runs":          true,
-	"Signals":       true,
-	"Cooldowns":     true,
-	"Receipts":      true,
 	"AdapterState":  true,
 	"Blobs":         true,
 	"Icons":         true,
@@ -45,18 +42,6 @@ func RunStores(t *testing.T, open func() state.Stores) {
 			s := open()
 			return AppendedOpen[state.ConversationRecord, state.Run]{Parent: s.Conversations, Items: s.Runs}
 		}, runFixture)
-	})
-	t.Run("Signals", func(t *testing.T) {
-		RunExpiring(t, requireField(t, open, "Signals", func(s state.Stores) state.Expiring[state.SignalRecord] { return s.Signals }),
-			state.StoreDeclarations.Signals, signalFixture)
-	})
-	t.Run("Cooldowns", func(t *testing.T) {
-		Run(t, requireField(t, open, "Cooldowns", func(s state.Stores) state.Collection[state.CooldownWindow] { return s.Cooldowns }),
-			state.StoreDeclarations.Cooldowns, cooldownFixture)
-	})
-	t.Run("Receipts", func(t *testing.T) {
-		Run(t, requireField(t, open, "Receipts", func(s state.Stores) state.Collection[state.Received] { return s.Receipts }),
-			state.StoreDeclarations.Receipts, receiptFixture)
 	})
 	t.Run("AdapterState", func(t *testing.T) {
 		Run(t, requireField(t, open, "AdapterState", func(s state.Stores) state.Collection[string] { return s.AdapterState }),

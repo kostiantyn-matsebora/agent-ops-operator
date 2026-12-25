@@ -168,9 +168,33 @@ type SourceNames interface {
 // an old-version replica may still be writing (design D-10, step 3).
 const DefaultImportPassInterval = 30 * time.Second
 
+// ImportKind is one module-owned kind's share of the one-time import. The
+// foundation cannot name the kind's record type, so the owner supplies the
+// copy and calls CopyRecord for each record.
+type ImportKind func(ctx context.Context, im *Importer) error
+
+// Copy is one record a module hands CopyRecord: the kind it belongs to, its
+// key, the version it was read at, the record and the collection it goes to.
+type Copy[T any] struct {
+	Kind          string
+	Key           state.Key
+	SourceVersion state.Revision
+	Record        T
+	Dest          state.Collection[T]
+}
+
+// CopyRecord copies one record by the design's re-copy rule (copyRecord) for a
+// module that owns the kind.
+func CopyRecord[T any](ctx context.Context, im *Importer, c Copy[T]) error {
+	return copyRecord(ctx, im.Dest, c.Kind, c.Key, c.SourceVersion, c.Record, c.Dest)
+}
+
 // Importer runs the one-time import (design D-10). Source is read-only in
 // practice: every field of it is only ever Get/List/Append/Grow'd from.
 type Importer struct {
+	// Kinds are the share of the import the modules own: each copies the
+	// collections of the kind it owns, through CopyRecord, in the order given.
+	Kinds        []ImportKind
 	Source       state.Stores
 	SourceNames  SourceNames
 	Dest         *Backend
@@ -236,11 +260,10 @@ func (im *Importer) pass(ctx context.Context) error {
 	if err := im.importConversationsAndRuns(ctx); err != nil {
 		return fmt.Errorf("nats: import conversations: %w", err)
 	}
-	if err := im.importSignals(ctx); err != nil {
-		return fmt.Errorf("nats: import signals: %w", err)
-	}
-	if err := im.importCooldownsAndReceipts(ctx); err != nil {
-		return fmt.Errorf("nats: import cooldowns and receipts: %w", err)
+	for _, kind := range im.Kinds {
+		if err := kind(ctx, im); err != nil {
+			return fmt.Errorf("nats: %w", err)
+		}
 	}
 	if err := im.importAdapterState(ctx); err != nil {
 		return fmt.Errorf("nats: import adapter state: %w", err)
@@ -326,49 +349,6 @@ func (im *Importer) importBlobs(ctx context.Context, conv state.ConversationReco
 			return err
 		}
 		if err := im.Dest.Stores.Blobs.Put(ctx, input.PayloadRef, blob); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (im *Importer) importSignals(ctx context.Context) error {
-	sigs, err := im.Source.Signals.List(ctx, state.SignalAll, "")
-	if err != nil {
-		return err
-	}
-	for _, sig := range sigs {
-		key := state.Key(sig.Name)
-		_, sourceRev, err := im.Source.Signals.Get(ctx, key)
-		if err != nil {
-			continue
-		}
-		if err := copyRecord(ctx, im.Dest, "signals", key, sourceRev, sig, im.Dest.Stores.Signals); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (im *Importer) importCooldownsAndReceipts(ctx context.Context) error {
-	names, err := im.SourceNames.SignalSourceNames(ctx)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		key := state.Key(name)
-		if window, rev, err := im.Source.Cooldowns.Get(ctx, key); err == nil {
-			if err := copyRecord(ctx, im.Dest, "cooldowns", key, rev, window, im.Dest.Stores.Cooldowns); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, state.ErrNotFound) {
-			return err
-		}
-		if received, rev, err := im.Source.Receipts.Get(ctx, key); err == nil {
-			if err := copyRecord(ctx, im.Dest, "receipts", key, rev, received, im.Dest.Stores.Receipts); err != nil {
-				return err
-			}
-		} else if !errors.Is(err, state.ErrNotFound) {
 			return err
 		}
 	}

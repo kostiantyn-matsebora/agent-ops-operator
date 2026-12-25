@@ -47,7 +47,7 @@ func TestImporterFreshInstallImportsNothingButWritesTheMarker(t *testing.T) {
 		t.Fatalf("Imported before Run = %v, %v, want false, nil", imported, err)
 	}
 
-	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 	if err := im.Run(ctx); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -83,14 +83,14 @@ func seedSource(t testing.TB, source *Backend) (convKey, sourceKey state.Key, bl
 	if err := source.Stores.Runs.Append(ctx, convKey, state.Run{RunID: "run-1", Status: "succeeded"}); err != nil {
 		t.Fatalf("seed run: %v", err)
 	}
-	if _, _, err := source.Stores.Signals.Create(ctx, "sig-a", state.SignalRecord{SourceRef: "src-a", Adapter: "cron", InitiationID: "init-1"}); err != nil {
+	if _, _, err := kindsOf(source).Signals.Create(ctx, "sig-a", testSignalRecord{SourceRef: "src-a", Adapter: "cron", InitiationID: "init-1"}); err != nil {
 		t.Fatalf("seed signal: %v", err)
 	}
 	sourceKey = "src-a"
-	if _, _, err := source.Stores.Cooldowns.Create(ctx, sourceKey, state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "init-1", At: time.Now().UTC().Truncate(time.Second)}}}); err != nil {
+	if _, _, err := kindsOf(source).Cooldowns.Create(ctx, sourceKey, testCooldownWindow{Entries: []testCooldownEntry{{InitiationID: "init-1", At: time.Now().UTC().Truncate(time.Second)}}}); err != nil {
 		t.Fatalf("seed cooldown: %v", err)
 	}
-	if _, _, err := source.Stores.Receipts.Create(ctx, sourceKey, state.Received{Total: 3}); err != nil {
+	if _, _, err := kindsOf(source).Receipts.Create(ctx, sourceKey, testReceived{Total: 3}); err != nil {
 		t.Fatalf("seed receipt: %v", err)
 	}
 	return convKey, sourceKey, blobKey
@@ -104,6 +104,7 @@ func TestImporterUpgradeKeepsEveryKind(t *testing.T) {
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
 
 	im := &Importer{
+		Kinds:  []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))},
 		Source: source.Stores,
 		SourceNames: &fakeSourceNames{
 			sourceNames:  []string{string(sourceKey)},
@@ -143,15 +144,15 @@ func assertImportedEveryKind(t *testing.T, dest *Backend, convKey, sourceKey, bl
 	if err != nil || blob.Payload != "do the thing" {
 		t.Fatalf("blob = %+v, %v", blob, err)
 	}
-	sig, _, err := dest.Stores.Signals.Get(ctx, "sig-a")
+	sig, _, err := kindsOf(dest).Signals.Get(ctx, "sig-a")
 	if err != nil || sig.InitiationID != "init-1" {
 		t.Fatalf("signal = %+v, %v", sig, err)
 	}
-	cooldown, _, err := dest.Stores.Cooldowns.Get(ctx, sourceKey)
+	cooldown, _, err := kindsOf(dest).Cooldowns.Get(ctx, sourceKey)
 	if err != nil || len(cooldown.Entries) != 1 {
 		t.Fatalf("cooldown = %+v, %v", cooldown, err)
 	}
-	received, _, err := dest.Stores.Receipts.Get(ctx, sourceKey)
+	received, _, err := kindsOf(dest).Receipts.Get(ctx, sourceKey)
 	if err != nil || received.Total != 3 {
 		t.Fatalf("received = %+v, %v", received, err)
 	}
@@ -166,7 +167,7 @@ func TestImporterRepeatedPassNeverDuplicatesAnAlreadyImportedRun(t *testing.T) {
 	source := newFakeSource(t)
 	convKey, _, _ := seedSource(t, source)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
-	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 
 	// "An interrupted import is repaired": two passes, same as a process
 	// restarted mid-import, must settle on exactly one copy of everything.
@@ -186,13 +187,13 @@ func TestImporterLateOldReplicaWriteIsCaughtByTheFinalPass(t *testing.T) {
 	ctx := context.Background()
 	source := newFakeSource(t)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
-	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 
 	if err := im.pass(ctx); err != nil {
 		t.Fatalf("first pass: %v", err)
 	}
 	// An old-version replica writes after the first pass, before the final one.
-	if _, _, err := source.Stores.Signals.Create(ctx, "sig-late", state.SignalRecord{SourceRef: "src-a", Adapter: "cron", InitiationID: "late"}); err != nil {
+	if _, _, err := kindsOf(source).Signals.Create(ctx, "sig-late", testSignalRecord{SourceRef: "src-a", Adapter: "cron", InitiationID: "late"}); err != nil {
 		t.Fatalf("late signal: %v", err)
 	}
 	if _, _, err := source.Stores.Conversations.Create(ctx, "conv-late", state.ConversationRecord{ProfileRef: "p"}); err != nil {
@@ -202,7 +203,7 @@ func TestImporterLateOldReplicaWriteIsCaughtByTheFinalPass(t *testing.T) {
 		t.Fatalf("final pass: %v", err)
 	}
 
-	if _, _, err := dest.Stores.Signals.Get(ctx, "sig-late"); err != nil {
+	if _, _, err := kindsOf(dest).Signals.Get(ctx, "sig-late"); err != nil {
 		t.Fatalf("late signal not imported: %v", err)
 	}
 	if _, _, err := dest.Stores.Conversations.Get(ctx, "conv-late"); err != nil {
@@ -215,7 +216,7 @@ func TestImporterNeverOverwritesANewVersionWrite(t *testing.T) {
 	source := newFakeSource(t)
 	convKey, _, _ := seedSource(t, source)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
-	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 
 	if err := im.pass(ctx); err != nil {
 		t.Fatalf("first pass: %v", err)
@@ -275,7 +276,7 @@ func TestImporterDoesNotRunAgainOnceTheMarkerExists(t *testing.T) {
 	ctx := context.Background()
 	source := newFakeSource(t)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
-	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: &fakeSourceNames{}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 	if err := im.Run(ctx); err != nil {
 		t.Fatalf("first Run: %v", err)
 	}
@@ -311,7 +312,7 @@ func TestImporterPropagatesASourceNamesFailure(t *testing.T) {
 	source := newFakeSource(t)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
 	wantErr := errors.New("boom")
-	im := &Importer{Source: source.Stores, SourceNames: failingSourceNames{err: wantErr}, Dest: dest}
+	im := &Importer{Source: source.Stores, SourceNames: failingSourceNames{err: wantErr}, Dest: dest, Kinds: []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))}}
 	if err := im.Run(ctx); !errors.Is(err, wantErr) {
 		t.Fatalf("Run error = %v, want it to wrap %v", err, wantErr)
 	}

@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
@@ -55,7 +57,7 @@ func (s *Server) listConversations(_ ConversationsListQuery) (conversationsListR
 
 // listSignals projects every stored signal.
 func (s *Server) listSignals(_ SignalsListQuery) (signalsListResponse, error) {
-	listed, err := s.Signals.List(context.Background(), state.SignalAll, "")
+	listed, err := s.Signals.List(context.Background(), signalstore.SignalAll, "")
 	if err != nil {
 		return signalsListResponse{}, err
 	}

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
@@ -54,13 +56,13 @@ func testRuns(t *testing.T, c client.WithWatch, ns string) state.Appended[state.
 
 func testBlobs(c client.WithWatch, ns string) state.Blobs { return kube.OpenBlobs(c, ns) }
 
-func testSignals(t *testing.T, c client.WithWatch, ns string) state.Expiring[state.SignalRecord] {
+func testSignals(t *testing.T, c client.WithWatch, ns string) state.Expiring[signalstore.SignalRecord] {
 	t.Helper()
-	signals, err := kube.OpenExpiring(c, ns, kube.SignalLayout())
+	owned, _, err := signalstore.OpenKube(c, kernel.Namespaces{Control: ns, Conversations: ns})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return signals
+	return owned.Signals
 }
 
 func testAdapterState(t *testing.T, c client.WithWatch, ns string) state.Collection[string] {

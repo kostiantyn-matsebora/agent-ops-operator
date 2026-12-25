@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain/phase"
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -12,8 +15,8 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
 
-func chatSig(payload string) *state.SignalRecord {
-	return &state.SignalRecord{Kind: "chat", Payload: payload}
+func chatSig(payload string) *signalstore.SignalRecord {
+	return &signalstore.SignalRecord{Kind: "chat", Payload: payload}
 }
 
 func TestAddressedTargetParsesOnlyAChatTaskForNamedTarget(t *testing.T) {
@@ -43,8 +46,8 @@ func TestAddressedTargetParsesOnlyAChatTaskForNamedTarget(t *testing.T) {
 }
 
 func TestInputNameIsDerivedFromTheSignalAndClaimant(t *testing.T) {
-	p := state.SignalClaimant{Kind: state.ClaimantKindPipeline, Name: "ops"}
-	c := state.SignalClaimant{Kind: state.ClaimantKindCoordinator, Name: "ops"}
+	p := signalstore.SignalClaimant{Kind: phase.ClaimantKindPipeline, Name: "ops"}
+	c := signalstore.SignalClaimant{Kind: phase.ClaimantKindCoordinator, Name: "ops"}
 	first, again := InputName("sig-1", p), InputName("sig-1", p)
 	if first != again {
 		t.Fatal("must be deterministic")

@@ -49,10 +49,10 @@ const guardedAnnotationPrefix = "agentops.dev/adapter-state-"
 
 // adapterStateReleaseExemptFile is the ONE call site outside the kube backend
 // allowed to name the prefix: the owning reconciler's release of a deleted
-// Channel's or SignalSource's own keys (internal/controller/adapterstate_release.go),
+// Channel's or SignalSource's own keys (internal/foundation/adapterkit/release.go),
 // which must read the object's own annotations directly because AdapterState
 // declares no index to list them (task 5.2).
-const adapterStateReleaseExemptFile = "internal/controller/adapterstate_release.go"
+const adapterStateReleaseExemptFile = "internal/foundation/adapterkit/release.go"
 
 // A violation is one reference to a guarded type outside the allowed places.
 type violation struct {
@@ -248,10 +248,15 @@ func guardedKindLiteral(e ast.Expr) (string, bool) {
 }
 
 // allowedDir names the places a guarded type may appear: the backend, the API
-// types' own package and the black-box suites that drive a running manager.
+// types' own package, the black-box suites that drive a running manager, and
+// the store of a module that owns the kind (manager-modulith design D6: the
+// signals module maps its own Signal records onto the objects the kube backend
+// stores, through that backend's generic layout).
 func allowedDir(rel string) bool {
 	return rel == "internal/foundation/state/kube" || rel == "api" || rel == "test" ||
-		strings.HasPrefix(rel, "internal/foundation/state/kube/") || strings.HasPrefix(rel, "api/") || strings.HasPrefix(rel, "test/")
+		rel == "internal/signals/store" ||
+		strings.HasPrefix(rel, "internal/foundation/state/kube/") || strings.HasPrefix(rel, "api/") || strings.HasPrefix(rel, "test/") ||
+		strings.HasPrefix(rel, "internal/signals/store/")
 }
 
 func violationsIn(path, rel string, kindNames map[string]string) ([]violation, error) {

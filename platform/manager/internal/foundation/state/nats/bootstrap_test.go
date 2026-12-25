@@ -27,7 +27,7 @@ func blockStream(t *testing.T, conn *Conn, name string) {
 
 func TestOpeningFailsNamingTheBucketThatCannotBeCreated(t *testing.T) {
 	conn := sharedTestConn(t)
-	kinds := []string{bucketConversations, bucketRuns, bucketSignals, bucketCooldowns, bucketReceipts, bucketAdapterState}
+	kinds := []string{bucketConversations, bucketRuns, bucketAdapterState}
 	for _, kind := range kinds {
 		t.Run(kind, func(t *testing.T) {
 			scope := newScope(t)
@@ -35,6 +35,19 @@ func TestOpeningFailsNamingTheBucketThatCannotBeCreated(t *testing.T) {
 			_, err := OpenStores(context.Background(), conn, scope)
 			if err == nil || !strings.Contains(err.Error(), bucketName(scope, kind)) {
 				t.Fatalf("OpenStores = %v, want a failure naming %q", err, bucketName(scope, kind))
+			}
+		})
+	}
+	// A kind a module owns is bootstrapped by its own opener, naming the bucket
+	// the same way.
+	for _, kind := range []string{bucketSignals, bucketCooldowns, bucketReceipts} {
+		t.Run("module kind "+kind, func(t *testing.T) {
+			scope := newScope(t)
+			b := openBackend(t, conn, scope)
+			blockStream(t, conn, kvStreamName(bucketName(scope, kind)))
+			_, err := OpenCollection(context.Background(), b, kind, Layout[testReceived]{Decl: state.Decl[testReceived]{Name: kind}})
+			if err == nil || !strings.Contains(err.Error(), bucketName(scope, kind)) {
+				t.Fatalf("OpenCollection = %v, want a failure naming %q", err, bucketName(scope, kind))
 			}
 		})
 	}
@@ -64,13 +77,13 @@ func TestConnectPassesCredentialsAndTheTimeout(t *testing.T) {
 func TestAnExpiredRecordWhoseDeleteFailsIsLeftForTheNextSweep(t *testing.T) {
 	b := openBackend(t, sharedTestConn(t), newScope(t))
 	ctx := shortCtx(t)
-	signals := b.signals
+	signals := kindsOf(b).signalsColl
 	exp, err := newExpiring(signals, 0)
 	if err != nil || exp.sweepInterval != DefaultSweepInterval {
 		t.Fatalf("newExpiring with no interval = %v, %v, want the default", exp.sweepInterval, err)
 	}
 	past := time.Now().Add(-time.Hour)
-	if _, _, err := b.Stores.Signals.Create(ctx, "stale", state.SignalRecord{SourceRef: "s", ExpiresAt: &past}); err != nil {
+	if _, _, err := kindsOf(b).Signals.Create(ctx, "stale", testSignalRecord{SourceRef: "s", ExpiresAt: &past}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	eventually(t, "the mirror saw the signal", func() bool { _, ok := signals.mirror.snapshot()["stale"]; return ok })

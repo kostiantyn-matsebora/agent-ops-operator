@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // typeCheckWithSnippet type-checks this package's non-test files plus one
@@ -55,16 +54,15 @@ func TestInventoryTypesRefuseWhatAKindLacks(t *testing.T) {
 	cases := []struct {
 		name, body, wantErr string // wantErr "" means the snippet must compile
 	}{
-		{"the control reads compile", ctxImport + `func f(s Stores) { s.Conversations.List(context.Background(), ByPhase, "Idle"); s.Signals.List(context.Background(), SignalBySource, "x") }`, ""},
+		{"the control reads compile", ctxImport + `func f(s Stores) { s.Conversations.List(context.Background(), ByPhase, "Idle") }`, ""},
 		{"runs append and grow compile", ctxImport + `func f(s Stores) { _ = s.Runs.Append(context.Background(), "c", Run{}); _ = s.Runs.Grow(context.Background(), "c", "r", Run{}) }`, ""},
 		{"conversations have no Append", ctxImport + `func f(s Stores) { _ = s.Conversations.Append }`, "Append"},
 		{"conversations have no Grow", ctxImport + `func f(s Stores) { _ = s.Conversations.Grow }`, "Grow"},
 		{"conversations have no expiry", ctxImport + `func f(s Stores) { _ = s.Conversations.Expiry }`, "Expiry"},
-		{"signals have no Append", ctxImport + `func f(s Stores) { _ = s.Signals.Append }`, "Append"},
-		{"a conversation index does not list signals", ctxImport + `func f(s Stores) { s.Signals.List(context.Background(), ByPhase, "Idle") }`, "ByPhase"},
-		{"a signal index does not list conversations", ctxImport + `func f(s Stores) { s.Conversations.List(context.Background(), SignalAll, "") }`, "SignalAll"},
+		{"adapter state has no Append", ctxImport + `func f(s Stores) { _ = s.AdapterState.Append }`, "Append"},
+		{"a conversation index does not list adapter state", ctxImport + `func f(s Stores) { s.AdapterState.List(context.Background(), ByPhase, "Idle") }`, "ByPhase"},
 		{"runs are not a collection", ctxImport + `func f(s Stores) { _ = s.Runs.Get }`, "Get"},
-		{"only signals expire in the inventory", ctxImport + `func f(s Stores) { _ = s.Cooldowns.Expiry }`, "Expiry"},
+		{"nothing in the inventory expires", ctxImport + `func f(s Stores) { _ = s.AdapterState.Expiry }`, "Expiry"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,34 +107,6 @@ func TestStatePackageImportsNothingFromKubernetes(t *testing.T) {
 	}
 }
 
-func TestSignalIndexesPartitionByPhaseAndSource(t *testing.T) {
-	live := &SignalRecord{SourceRef: "a", InitiationID: "i", Phase: SignalPending}
-	absent := &SignalRecord{SourceRef: "a", InitiationID: "i"}
-	done := &SignalRecord{SourceRef: "a", InitiationID: "i", Phase: SignalRouted}
-	for _, tc := range []struct {
-		idx      Index[SignalRecord]
-		rec      *SignalRecord
-		want     string
-		isListed bool
-	}{
-		{SignalNonTerminalBySource, live, "a", true},
-		{SignalNonTerminalBySource, absent, "a", true},
-		{SignalNonTerminalBySource, done, "", false},
-		{SignalNonTerminalByInitiation, live, IndexValue("a", "i"), true},
-		{SignalNonTerminalByInitiation, done, "", false},
-		{SignalBySource, done, "a", true},
-		{SignalAll, done, "", true},
-	} {
-		v, ok := tc.idx.Value(tc.rec)
-		if ok != tc.isListed || (ok && v != tc.want) {
-			t.Errorf("%s on %q: got (%q, %v), want (%q, %v)", tc.idx.Name(), tc.rec.Phase, v, ok, tc.want, tc.isListed)
-		}
-	}
-	if IndexValue("a", "bc") == IndexValue("ab", "c") {
-		t.Fatal("different part lists must not share a value")
-	}
-}
-
 func TestConversationIndexesReadTheRecordsOwnFields(t *testing.T) {
 	r := &ConversationRecord{ID: "the-id", CorrelationID: "cid", PipelineRef: "p", Phase: PhaseIdle, NameBase: "base", CausedBy: &Provenance{Parent: "root"}}
 	for _, tc := range []struct {
@@ -163,12 +133,8 @@ func TestStoreDeclarationsAreCompleteAndDeclareTheirIndexes(t *testing.T) {
 	if !d.Conversations.Declares(ByPhase) || d.Conversations.Declares(NewIndex("undeclared", ByAll.value)) {
 		t.Fatal("an index is declared by name")
 	}
-	if len(d.Signals.Indexes) != 4 || d.Signals.Expiry == nil || d.Conversations.Expiry != nil {
-		t.Fatal("signals declare four indexes and an expiry; conversations expire never")
-	}
-	exp := time.Unix(10, 0)
-	if got := d.Signals.Expiry(&SignalRecord{ExpiresAt: &exp}); got == nil || !got.Equal(exp) {
-		t.Fatal("the signal expiry reads ExpiresAt")
+	if d.Conversations.Expiry != nil {
+		t.Fatal("conversations expire never")
 	}
 	names := map[string]bool{}
 	v := reflect.ValueOf(d)

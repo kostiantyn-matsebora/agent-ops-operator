@@ -26,6 +26,11 @@ func samples() map[string]any {
 			Toolsets: []string{"ts"}, MCPConfigs: []string{"mc"},
 			MCPServers: []string{"a", "z"}, Unresolved: []string{"MCPToolset/ghost"},
 		},
+		"Claimant":         Claimant{Kind: ClaimantPipeline, Name: "ops", Profile: "prof"},
+		"ResolveClaimants": ResolveClaimants{Source: "src"},
+		"Claimants":        Claimants{Items: []Claimant{{Kind: ClaimantPipeline, Name: "ops"}, {Kind: ClaimantCoordinator, Name: "fleet"}}},
+		"ResolveClaimant":  ResolveClaimant{Name: "ops", Kind: ClaimantPipeline},
+		"ResolvedClaimant": ResolvedClaimant{Found: true, Claimant: Claimant{Kind: ClaimantCoordinator, Name: "fleet"}},
 	}
 }
 

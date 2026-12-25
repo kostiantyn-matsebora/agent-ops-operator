@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -52,9 +54,9 @@ func TestARecurrenceSignalResetsTheRootsBudget(t *testing.T) {
 	}
 
 	deps := Deps{Reader: c, Conversations: store, Runs: runs, Blobs: kube.OpenBlobs(c, "ns"), Namespace: "ns"}
-	sig := &state.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "tuya offline", SourceRef: "ha-logs"}
-	if err := appendInput(ctx, deps, claimant, &conv, sig, state.InputRecurrence); err != nil {
-		t.Fatal(err)
+	sig := &signalstore.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "tuya offline", SourceRef: "ha-logs"}
+	if appendErr := appendInput(ctx, deps, inputDelivery{claimant: claimant, conv: &conv, sig: sig, inputType: state.InputRecurrence}); appendErr != nil {
+		t.Fatal(appendErr)
 	}
 
 	got, _, err := store.Get(ctx, "root")

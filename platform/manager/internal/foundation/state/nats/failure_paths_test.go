@@ -89,8 +89,8 @@ func deadBackend(t *testing.T) *Backend {
 	// under a watch that is still being created races inside the client.
 	ctx := shortCtx(t)
 	for _, ready := range []func(context.Context) error{
-		b.conversations.mirror.waitReady, b.signals.mirror.waitReady, b.cooldowns.mirror.waitReady,
-		b.receipts.mirror.waitReady, b.adapterState.mirror.waitReady,
+		b.conversations.mirror.waitReady, kindsOf(b).signalsColl.mirror.waitReady, kindsOf(b).cooldownsColl.mirror.waitReady,
+		kindsOf(b).receiptsColl.mirror.waitReady, b.adapterState.mirror.waitReady,
 	} {
 		if err := ready(ctx); err != nil {
 			t.Fatalf("mirror never became ready: %v", err)
@@ -294,15 +294,15 @@ func TestLayoutsExposeTheIdentityAndHoldTheyDeclare(t *testing.T) {
 	if got := l.Hold.DeletionRequestedAt(&rec); got == nil || !got.Equal(now) {
 		t.Fatalf("DeletionRequestedAt = %v", got)
 	}
-	sig := state.SignalRecord{ID: "sid", CreatedAt: now}
-	if id, at := SignalsLayout().Identity.Get(&sig); id != "sid" || !at.Equal(now) {
+	sig := testSignalRecord{ID: "sid", CreatedAt: now}
+	if id, at := testSignalsLayout().Identity.Get(&sig); id != "sid" || !at.Equal(now) {
 		t.Fatalf("signal identity = %q %v", id, at)
 	}
 }
 
 func TestOnlyAnExpiringKindCanBeWrappedAsOne(t *testing.T) {
 	b := openBackend(t, sharedTestConn(t), newScope(t))
-	if _, err := newExpiring(b.cooldowns, 0); err == nil {
+	if _, err := newExpiring(kindsOf(b).cooldownsColl, 0); err == nil {
 		t.Fatal("wrapped a kind with no expiry as an expiring one")
 	}
 	if _, err := newAppended[state.ConversationRecord, state.Run](b.conversations, nil, b.conn.js, b.runsKV, "x", state.Decl[state.Run]{Name: "runs"}); err == nil {
@@ -484,13 +484,13 @@ func TestAnExpiredRecordIsGoneToWriters(t *testing.T) {
 	b := openBackend(t, sharedTestConn(t), newScope(t))
 	ctx := shortCtx(t)
 	past := time.Now().Add(-time.Hour)
-	if _, _, err := b.Stores.Signals.Create(ctx, "old", state.SignalRecord{SourceRef: "s", ExpiresAt: &past}); err != nil {
+	if _, _, err := kindsOf(b).Signals.Create(ctx, "old", testSignalRecord{SourceRef: "s", ExpiresAt: &past}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := b.Stores.Signals.Update(ctx, "old", "1", state.SignalRecord{}); !errors.Is(err, state.ErrNotFound) {
+	if _, err := kindsOf(b).Signals.Update(ctx, "old", "1", testSignalRecord{}); !errors.Is(err, state.ErrNotFound) {
 		t.Fatalf("Update of an expired record = %v, want ErrNotFound", err)
 	}
-	if err := b.Stores.Signals.Delete(ctx, "old"); err != nil {
+	if err := kindsOf(b).Signals.Delete(ctx, "old"); err != nil {
 		t.Fatalf("Delete of an expired record = %v, want nil", err)
 	}
 }
@@ -739,5 +739,3 @@ func mustKeys(t *testing.T, b *Backend, parent string) []string {
 	}
 	return keys
 }
-
-func signalFixtureForRetry() state.SignalRecord { return state.SignalRecord{SourceRef: "s"} }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
+
 	corev1 "k8s.io/api/core/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,7 +54,7 @@ func reconcilePipeline(t *testing.T, name string) *agentopsv1alpha1.Pipeline {
 
 func reconcileSignalSource(t *testing.T, name string) *agentopsv1alpha1.SignalSource {
 	t.Helper()
-	rc := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	rc := signalSourceReconciler()
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
 		t.Fatal(err)
@@ -152,7 +154,7 @@ func TestPipelineValidationAndSharing(t *testing.T) {
 	// the source names BOTH servers on Wired — the count is what tells an
 	// operator how many conversations one signal will open
 	src := reconcileSignalSource(t, "pipe-src")
-	wired := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionWired)
+	wired := apimeta.FindStatusCondition(src.Status.Conditions, signalscontract.ConditionWired)
 	if wired == nil || wired.Status != "True" ||
 		!strings.Contains(wired.Message, "pipe-ok") || !strings.Contains(wired.Message, "pipe-second") {
 		t.Fatalf("Wired must name every serving pipeline: %+v", wired)

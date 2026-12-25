@@ -19,11 +19,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
-// ConditionServed answers "does anything serve this channel's type" — the
-// channel-level diagnosis for ops silently queueing forever (e.g. a typo'd
-// spec.type).
-const ConditionServed = "Served"
-
 // ChannelReconciler keeps the Served condition current on every Channel.
 type ChannelReconciler struct {
 	client.Client
@@ -126,17 +121,6 @@ func (r *ChannelReconciler) RegisterCommands() {
 func servedUnchanged(conds []metav1.Condition, want metav1.Condition) bool {
 	existing := apimeta.FindStatusCondition(conds, ConditionServed)
 	return existing != nil && existing.Status == want.Status && existing.Reason == want.Reason
-}
-
-// configValidUnchanged reports whether ConfigValid already matches, including
-// the "should be absent" case.
-func configValidUnchanged(conds []metav1.Condition, want *metav1.Condition) bool {
-	existing := apimeta.FindStatusCondition(conds, ConditionConfigValid)
-	if want == nil {
-		return existing == nil
-	}
-	return existing != nil && existing.Status == want.Status &&
-		existing.Reason == want.Reason && existing.Message == want.Message
 }
 
 // adapter resolves the ChannelAdapter the channel names in spec.adapter — the

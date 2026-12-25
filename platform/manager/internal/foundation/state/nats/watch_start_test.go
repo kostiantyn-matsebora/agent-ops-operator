@@ -140,7 +140,7 @@ func TestNoWatchConsumerIsOpenedWithTheNewPolicy(t *testing.T) {
 
 	for name, open := range map[string]func() error{
 		"conversations": func() error { _, err := b.Stores.Conversations.Watch(ctx, ""); return err },
-		"signals":       func() error { _, err := b.Stores.Signals.Watch(ctx, ""); return err },
+		"signals":       func() error { _, err := kindsOf(b).Signals.Watch(ctx, ""); return err }, //nolint:contextcheck // the stand-in kinds open on their own background context
 	} {
 		if err := open(); err != nil {
 			t.Fatalf("Watch %s: %v", name, err)

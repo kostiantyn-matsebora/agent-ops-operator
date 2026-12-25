@@ -7,7 +7,6 @@
     "file internal/chat/ops.go",
     "file internal/chat/router.go",
     "file internal/controller/conversation_controller.go",
-    "file internal/controller/signal_controller.go",
     "file internal/dispatch/dispatch.go",
     "file internal/foundation/state/conformance/appended.go",
     "file internal/foundation/state/conformance/collection.go",
@@ -18,7 +17,6 @@
     "function cmd/manager/main.go main",
     "function internal/controller/conversation_controller.go ConversationReconciler.createRuntimePod",
     "function internal/foundation/state/kube/mapping.go toRecord",
-    "function internal/foundation/state/nats/open.go OpenStores",
     "function test/conformance/fakemanager.go NewFakeManager",
     "function test/system/install.go InstallValues.valuesYAML"
   ]

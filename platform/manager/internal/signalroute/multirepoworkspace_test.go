@@ -9,6 +9,8 @@ import (
 	"context"
 	"testing"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -66,7 +68,7 @@ func TestCreateConversationSnapshotsRepositoriesFromTheProfile(t *testing.T) {
 	}
 
 	deps := Deps{Reader: fakeClient, Conversations: store, Namespace: mrwNS}
-	sig := &state.SignalRecord{Kind: kindChat, Payload: "do the thing", InitiationID: "init-1"}
+	sig := &signalstore.SignalRecord{Kind: kindChat, Payload: "do the thing", InitiationID: "init-1"}
 
 	conv, err := createConversation(ctx, deps, claimant, sig)
 	if err != nil {
@@ -125,7 +127,7 @@ func TestCreateConversationWithNoRepositoriesAnywhereSnapshotsNothing(t *testing
 		t.Fatalf("resolve claimant: %v, %v", claimant, err)
 	}
 	deps := Deps{Reader: fakeClient, Conversations: store, Namespace: mrwNS}
-	sig := &state.SignalRecord{Kind: kindChat, Payload: "hi", InitiationID: "init-2"}
+	sig := &signalstore.SignalRecord{Kind: kindChat, Payload: "hi", InitiationID: "init-2"}
 
 	conv, err := createConversation(ctx, deps, claimant, sig)
 	if err != nil {

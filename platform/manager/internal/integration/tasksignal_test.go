@@ -107,7 +107,7 @@ func TestTaskSignalNeedsNoChannelLabel(t *testing.T) {
 	rec := taskSignal(t, srv, "src-tasknochan", "tnc-1", "check the cluster", nil)
 	if rec.Code != 202 {
 		t.Fatalf("a task carries no %s label and must still be accepted: %d %s",
-			httpapi.LabelChatChannel, rec.Code, rec.Body.String())
+			agentopsv1alpha1.LabelChatChannel, rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
 	convs := convsForProfile(t, "prof-tasknochan")

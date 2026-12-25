@@ -32,7 +32,7 @@ func TestNewNatsStoresWiresTheBackend(t *testing.T) {
 	srv := startTestNats(t)
 	t.Setenv("NATS_URL", srv.ClientURL())
 	t.Setenv("NATS_REPLICAS", "1")
-	stores, err := newNatsStores(testManager(t), testNamespaces)
+	stores, _, err := newNatsStores(testManager(t), testNamespaces)
 	if err != nil {
 		t.Fatalf("newNatsStores: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestNewNatsStoresWiresTheBackend(t *testing.T) {
 func TestNewNatsStoresKeepsWaitingForAnUnreachableServer(t *testing.T) {
 	t.Setenv("NATS_URL", "nats://127.0.0.1:1")
 	requireKeepsWaiting(t, func() error {
-		_, err := newNatsStores(testManager(t), testNamespaces)
+		_, _, err := newNatsStores(testManager(t), testNamespaces)
 		return err
 	})
 }
@@ -64,7 +64,7 @@ func requireKeepsWaiting(t *testing.T, start func() error) {
 }
 
 func TestNewKubeStoresWiresTheBackend(t *testing.T) {
-	stores, err := newKubeStores(testManager(t), testNamespaces)
+	stores, _, err := newKubeStores(testManager(t), testNamespaces)
 	if err != nil {
 		t.Fatalf("newKubeStores: %v", err)
 	}
@@ -78,10 +78,10 @@ func TestNewStateStoresDispatchesBothBackends(t *testing.T) {
 	t.Setenv("NATS_URL", srv.ClientURL())
 	t.Setenv("NATS_REPLICAS", "1")
 	mgr := testManager(t)
-	if _, err := newStateStores(backendKube, mgr, testNamespaces); err != nil {
+	if _, _, err := newStateStores(backendKube, mgr, testNamespaces); err != nil {
 		t.Fatalf("kube: %v", err)
 	}
-	if _, err := newStateStores(backendNats, mgr, testNamespaces); err != nil {
+	if _, _, err := newStateStores(backendNats, mgr, testNamespaces); err != nil {
 		t.Fatalf("nats: %v", err)
 	}
 }

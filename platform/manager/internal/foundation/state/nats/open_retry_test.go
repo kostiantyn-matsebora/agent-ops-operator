@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // A failed open must not leave the mirrors of the buckets it did create
@@ -38,7 +40,7 @@ func TestAFailedOpenLeavesNothingRunning(t *testing.T) {
 func TestOpenStoresWhenReadyWaitsOutAServerThatCannotYetPlaceABucket(t *testing.T) {
 	conn := sharedTestConn(t)
 	scope := newScope(t)
-	name := kvStreamName(bucketName(scope, bucketSignals))
+	name := kvStreamName(bucketName(scope, bucketAdapterState))
 	blockStream(t, conn, name)
 	go func() {
 		time.Sleep(300 * time.Millisecond)
@@ -56,7 +58,7 @@ func TestOpenStoresWhenReadyWaitsOutAServerThatCannotYetPlaceABucket(t *testing.
 	if time.Since(start) < 250*time.Millisecond {
 		t.Fatal("it opened before the blocker was lifted")
 	}
-	if _, _, err := b.Stores.Signals.Create(ctx, "after-the-wait", signalFixtureForRetry()); err != nil {
+	if _, _, err := b.Stores.AdapterState.Create(ctx, state.AdapterStateKey(state.SurfaceChannel, "c", "after-the-wait"), "v"); err != nil {
 		t.Fatalf("the opened backend does not work: %v", err)
 	}
 }
@@ -64,11 +66,11 @@ func TestOpenStoresWhenReadyWaitsOutAServerThatCannotYetPlaceABucket(t *testing.
 func TestOpenStoresWhenReadyGivesUpWithTheCallerAndNamesTheLastRefusal(t *testing.T) {
 	conn := sharedTestConn(t)
 	scope := newScope(t)
-	blockStream(t, conn, kvStreamName(bucketName(scope, bucketCooldowns)))
+	blockStream(t, conn, kvStreamName(bucketName(scope, bucketRuns)))
 	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
 	defer cancel()
 	_, err := OpenStoresWhenReady(ctx, conn, scope, 0) // zero takes the default interval
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), bucketName(scope, bucketCooldowns)) {
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), bucketName(scope, bucketRuns)) {
 		t.Fatalf("OpenStoresWhenReady = %v, want the deadline naming the bucket that refused", err)
 	}
 }

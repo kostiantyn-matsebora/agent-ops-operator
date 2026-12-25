@@ -218,7 +218,7 @@ func (r *ChannelAdapterReconciler) reconcileWorkload(ctx context.Context, adapte
 func (r *ChannelAdapterReconciler) patchStatus(ctx context.Context,
 	adapter *agentopsv1alpha1.ChannelAdapter, served int, collisions []string, deploy *appsv1.Deployment) error {
 
-	_, schemaCond := compileDeclaredSchema(adapter.Spec.ConfigSchema)
+	schemaCond := declaredSchemaCondition(adapter.Spec.ConfigSchema)
 	patch := client.MergeFrom(adapter.DeepCopy())
 	applySchemaCondition(&adapter.Status.Conditions, schemaCond)
 	adapter.Status.ServedChannels = int32(served)

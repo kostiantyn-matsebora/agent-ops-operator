@@ -28,15 +28,16 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
@@ -274,7 +275,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	stores, err := newStateStores(backend, mgr, namespaces)
+	stores, signalCollections, err := newStateStores(backend, mgr, namespaces)
 	if err != nil {
 		setupLog.Error(err, "state store", "backend", backend)
 		os.Exit(1)
@@ -384,42 +385,6 @@ func main() {
 	channelReconciler.RegisterCommands()
 	if err = channelReconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "channel controller")
-		os.Exit(1)
-	}
-
-	// SignalAdapter lifecycle: the signal sibling of the channel adapter stack
-	// (inbound-only contract; same workload machinery and security posture).
-	signalAdapterReconciler := &controller.SignalAdapterReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		ManagerURL:  controlURL,
-		MasterToken: adapterToken,
-		// The identity an adapter naming none runs as. The CHART owns the name.
-		FloorServiceAccount: os.Getenv(controller.FloorServiceAccountEnv),
-		// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
-		// value, equal to POD_NAMESPACE in a single-namespace release. Channel
-		// adapters get no such field — they carry no runtime-pod concern.
-		ConversationNamespace: namespaces.Conversations,
-		IconSync:              iconSync,
-		Commands:              commands,
-	}
-	signalAdapterReconciler.RegisterCommands()
-	if err = signalAdapterReconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "signaladapter controller")
-		os.Exit(1)
-	}
-	signalSourceReconciler := &controller.SignalSourceReconciler{
-		Client:       mgr.GetClient(),
-		Signals:      stores.Signals,
-		Cooldowns:    stores.Cooldowns,
-		Receipts:     stores.Receipts,
-		AdapterState: stores.AdapterState,
-		IconSync:     iconSync,
-		Commands:     commands,
-	}
-	signalSourceReconciler.RegisterCommands()
-	if err = signalSourceReconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "signalsource controller")
 		os.Exit(1)
 	}
 
@@ -612,48 +577,57 @@ func main() {
 		}
 	}
 
-	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11): one
-	// controller, so both go through ONE work queue, and — like every
-	// reconciler here — it runs only while this process holds the Lease. The
-	// cooldown map is shared with the HTTP surface that reports on it;
-	// Runtime/MaxQueued are the SAME bootstrap config and backlog bound the
-	// conversation reconciler resolves against, so a consumer can never
-	// disagree with it about what a claimant's conversation looks like.
-	cooldowns := ingest.NewCooldownBook()
-	signalReconciler := &controller.SignalReconciler{
-		Client:          mgr.GetClient(),
-		Reader:          mgr.GetAPIReader(),
-		Conversations:   stores.Conversations,
-		Runs:            stores.Runs,
-		Blobs:           stores.Blobs,
-		Signals:         stores.Signals,
-		CooldownWindows: stores.Cooldowns,
-		Receipts:        stores.Receipts,
-		// SignalSource, the Lease and every claimant it resolves are all
-		// control-plane reads.
-		Namespace: namespaces.Control,
-		Activity:  acts,
-		Ops:       ops,
-		Cooldowns: cooldowns,
-		Runtime:   reconciler.Runtime,
-		MaxQueued: envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50),
-		Identity:  replicaIdentity,
-		// Chart values, never constants. Zero (unset, unparseable or
-		// non-positive) falls back to each Default*; a bad duration also logs
-		// a warning naming the variable (envDurationOr).
-		Concurrency:   envInt("SIGNAL_CONSUMER_CONCURRENCY", controller.DefaultSignalConsumerConcurrency),
-		RetryDeadline: envDurationOr("SIGNAL_RETRY_DEADLINE", controller.DefaultSignalRetryDeadline),
-		MaxPerSource:  envInt("MAX_SIGNALS_PER_SOURCE", controller.DefaultMaxSignalsPerSource),
-		TTLRouted:     envDurationOr("SIGNAL_TTL_ROUTED", controller.DefaultSignalTTLRouted),
-		TTLDropped:    envDurationOr("SIGNAL_TTL_DROPPED", controller.DefaultSignalTTLDropped),
-		TTLFailed:     envDurationOr("SIGNAL_TTL_FAILED", controller.DefaultSignalTTLFailed),
-		Commands:      commands,
-	}
-	signalReconciler.RegisterCommands()
-	if err = signalReconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "signal controller")
-		os.Exit(1)
-	}
+	// The signals module: the SignalSource and SignalAdapter reconcilers, the
+	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11), the
+	// /signal/inbound accept step and the in.signal queue's consumer. One
+	// consumer controller, so housekeeping and routing go through ONE work
+	// queue, and — like every reconciler here — it runs only while this process
+	// holds the Lease. The cooldown map is shared with the HTTP surface that
+	// reports on it. What it asks of the modules around it — claims, the
+	// backlog, an origination, a notice — is answered by the transitional
+	// bridges below, over the existing code, until those modules own it.
+	cooldowns := signals.NewCooldownBook()
+	exitOnSetupError("signal bridges", registerSignalBridges(commands, queries, signalBridgeDeps{
+		Reader: mgr.GetAPIReader(), Namespaces: namespaces, Conversations: stores.Conversations, Runs: stores.Runs,
+		Blobs: stores.Blobs, Activity: acts, Runtime: reconciler.Runtime,
+		MaxQueued: envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50), Router: router, Ops: ops,
+	}))
+	exitOnSetupError("signals module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
+		signals.Entry(signals.Deps{
+			Client:       mgr.GetClient(),
+			Reader:       mgr.GetAPIReader(),
+			Scheme:       mgr.GetScheme(),
+			Namespaces:   namespaces,
+			Collections:  signalCollections,
+			AdapterState: stores.AdapterState,
+			Activity:     acts,
+			IconSync:     iconSync,
+			Cooldowns:    cooldowns,
+			SchemaChecks: wiring.SchemaChecks(),
+			Identity:     replicaIdentity,
+			// Chart values, never constants. Zero (unset, unparseable or
+			// non-positive) falls back to each Default*; a bad duration also logs
+			// a warning naming the variable (envDurationOr).
+			Concurrency: envInt("SIGNAL_CONSUMER_CONCURRENCY", signals.DefaultConsumerConcurrency),
+			Bounds: signals.Bounds{
+				RetryDeadline: envDurationOr("SIGNAL_RETRY_DEADLINE", signals.DefaultRetryDeadline),
+				MaxPerSource:  envInt("MAX_SIGNALS_PER_SOURCE", signals.DefaultMaxPerSource),
+				TTLRouted:     envDurationOr("SIGNAL_TTL_ROUTED", signals.DefaultTTLRouted),
+				TTLDropped:    envDurationOr("SIGNAL_TTL_DROPPED", signals.DefaultTTLDropped),
+				TTLFailed:     envDurationOr("SIGNAL_TTL_FAILED", signals.DefaultTTLFailed),
+			},
+			Adapter: signals.Adapter{
+				ManagerURL:  controlURL,
+				MasterToken: adapterToken,
+				DeriveToken: chat.DeriveSignalAdapterToken,
+				// The identity an adapter naming none runs as. The CHART owns the name.
+				FloorServiceAccount: os.Getenv(adapterkit.FloorServiceAccountEnv),
+				// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal
+				// value, equal to POD_NAMESPACE in a single-namespace release. Channel
+				// adapters get no such field — they carry no runtime-pod concern.
+				ConversationNamespace: namespaces.Conversations,
+			},
+		})))
 
 	api := &httpapi.Server{
 		Client:        mgr.GetClient(),
@@ -661,7 +635,7 @@ func main() {
 		Conversations: stores.Conversations,
 		Runs:          stores.Runs,
 		Blobs:         stores.Blobs,
-		Signals:       stores.Signals,
+		Signals:       signalCollections.Signals,
 		Icons:         stores.Icons,
 		AdapterState:  stores.AdapterState,
 		Namespaces:    namespaces,
@@ -735,18 +709,6 @@ func main() {
 		os.Exit(1)
 	}
 	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
-
-	// The "in.signal" queue's consumer.Pool (async-signal-ingest task 2.1):
-	// same shape as convPool above, on every replica, sized by the same
-	// commandTransportConsumerConcurrency knob. The ingest processor, bound to
-	// the "in.signal" lane, Dispatches what handleSignalInbound's own
-	// publish/answerCommands split moved into.
-	signalPool, err := consumer.New(consumer.Config{
-		Transport: bus, Queue: httpapi.SignalIngestQueue, Handler: api.IngestProcessor().Dispatch,
-		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
-	})
-	exitOnSetupError("in.signal task consumer", err)
-	exitOnSetupError("in.signal task consumer", mgr.Add(manager.RunnableFunc(signalPool.Run)))
 
 	// The metric set observes the activity log and samples the same in-memory
 	// state GET /status reports, into the registry already serving :9090. The

@@ -25,6 +25,8 @@ import (
 	"net/http"
 	"time"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
@@ -279,7 +281,7 @@ type signalWire struct {
 	Status              signalStatusWire `json:"status"`
 }
 
-func newSignalWire(r *state.SignalRecord, rev state.Revision) signalWire {
+func newSignalWire(r *signalstore.SignalRecord, rev state.Revision) signalWire {
 	return signalWire{
 		Name: r.Name, ID: r.ID, Revision: string(rev), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt,
 		Spec: signalSpecWire{
@@ -295,7 +297,7 @@ func newSignalWire(r *state.SignalRecord, rev state.Revision) signalWire {
 	}
 }
 
-func claimantsWire(in []state.SignalClaimant) []agentopsv1alpha1.SignalClaimant {
+func claimantsWire(in []signalstore.SignalClaimant) []agentopsv1alpha1.SignalClaimant {
 	if len(in) == 0 {
 		return nil
 	}
@@ -429,7 +431,7 @@ func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.Con
 	return out
 }
 
-func translateSignalFeed(feed <-chan state.Event[state.SignalRecord]) <-chan sseFrame {
+func translateSignalFeed(feed <-chan state.Event[signalstore.SignalRecord]) <-chan sseFrame {
 	out := make(chan sseFrame)
 	go func() {
 		defer close(out)

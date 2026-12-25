@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"strings"
 
+	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	wiringcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
@@ -68,7 +70,7 @@ func (s *Server) routes() []route {
 		{"POST", "/command/conversations/{name}/delete", "commandAuth", s.handleCommandDelete},
 		{"POST", "/command/conversations/{name}/reset-context", "commandAuth", s.handleCommandResetContext},
 		{"POST", "/command/conversations/read", "commandAuth", httptransport.Sync(s.Commands, s.decodeCommandRead, encodeSyncJSON[CommandReadResult])},
-		{"POST", "/signal/inbound", "signalAuth", s.handleSignalInbound},
+		{"POST", "/signal/inbound", "signalAuth", httptransport.Sync(s.Commands, signalstrigger.DecodeInbound, signalstrigger.EncodeAccepted)},
 		{"GET", "/signal/sources", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalSources, httptransport.EncodeJSON[[]adapterBoundOut])},
 		{"GET", "/signal/state/{source}/{key}", "signalAuth", httptransport.Query(s.Queries, s.decodeSignalStateGet, httptransport.EncodeJSON[adapterStateValue])},
 		{"PUT", "/signal/state/{source}/{key}", "signalAuth", httptransport.Sync(s.Commands, s.decodeSignalStatePut, encodeSyncJSON[okReply])},

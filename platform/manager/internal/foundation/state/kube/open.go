@@ -23,8 +23,8 @@ type Backend struct {
 // OpenStores opens every field of state.Stores, scoped to the namespace pair
 // (split-conversation-namespace): Conversations, Runs and Blobs open in
 // ns.Conversations — conversation-scoped state, under the placement rule.
-// Signals, Cooldowns, Receipts, AdapterState and Icons open in ns.Control,
-// beside every other control-plane kind — an icon's reference is declared on
+// AdapterState and Icons open in ns.Control, beside every other control-plane
+// kind (the signals module opens its own collections there the same way) — an icon's reference is declared on
 // a control-namespace object (entity-icons design D-11). The sweeps are not
 // started: Run does that, once the caller has somewhere to run them.
 //
@@ -40,18 +40,6 @@ func OpenStores(c client.WithWatch, ns kernel.Namespaces, opts ...Option) (*Back
 	if err != nil {
 		return nil, err
 	}
-	signals, err := OpenExpiring(c, ns.Control, SignalLayout(), opts...)
-	if err != nil {
-		return nil, err
-	}
-	cooldowns, err := Open(c, ns.Control, CooldownLayout(), opts...)
-	if err != nil {
-		return nil, err
-	}
-	receipts, err := Open(c, ns.Control, ReceiptLayout(), opts...)
-	if err != nil {
-		return nil, err
-	}
 	adapterState, err := OpenAdapterState(c, ns.Control, opts...)
 	if err != nil {
 		return nil, err
@@ -60,14 +48,10 @@ func OpenStores(c client.WithWatch, ns kernel.Namespaces, opts ...Option) (*Back
 		Stores: state.Stores{
 			Conversations: conversations,
 			Runs:          runs,
-			Signals:       signals,
-			Cooldowns:     cooldowns,
-			Receipts:      receipts,
 			AdapterState:  adapterState,
 			Blobs:         OpenBlobs(c, ns.Conversations, opts...),
 			Icons:         OpenIconLibrary(c, ns.Control, opts...),
 		},
-		sweeps: []interface{ Run(context.Context) }{signals},
 	}, nil
 }
 

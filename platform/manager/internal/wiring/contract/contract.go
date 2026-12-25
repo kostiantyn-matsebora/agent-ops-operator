@@ -60,3 +60,43 @@ type PipelineResolved struct {
 	// its wiring says it can.
 	Unresolved []string `json:"unresolved,omitempty"`
 }
+
+// Claimant kinds, the two wiring kinds that claim a signal source.
+const (
+	ClaimantPipeline    = "Pipeline"
+	ClaimantCoordinator = "Coordinator"
+)
+
+// Claimant is a Pipeline or Coordinator as the signals module sees it: which
+// kind, its name, and the profile answering for it.
+type Claimant struct {
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Profile string `json:"profile,omitempty"`
+}
+
+// ResolveClaimants asks which Ready Pipelines and Coordinators claim a signal
+// source, Pipelines first, each half in its stable order.
+type ResolveClaimants struct {
+	Source string `json:"source"`
+}
+
+// Claimants answers a ResolveClaimants.
+type Claimants struct {
+	Items []Claimant `json:"items"`
+}
+
+// ResolveClaimant reads one claimant. With Kind empty it is an addressed name,
+// looked up as a Pipeline then a Coordinator: a plain read by name, no claim
+// check and no Ready check. With Kind set it reads that kind alone.
+type ResolveClaimant struct {
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// ResolvedClaimant answers a ResolveClaimant. Found is false when neither
+// exists — the consumer's Skipped condition.
+type ResolvedClaimant struct {
+	Found    bool     `json:"found"`
+	Claimant Claimant `json:"claimant,omitempty"`
+}

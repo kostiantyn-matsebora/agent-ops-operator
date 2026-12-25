@@ -18,9 +18,6 @@ import (
 const (
 	bucketConversations = "conversations"
 	bucketRuns          = "runs"
-	bucketSignals       = "signals"
-	bucketCooldowns     = "cooldowns"
-	bucketReceipts      = "receipts"
 	bucketAdapterState  = "adapterstate"
 	objectStoreBlobs    = "blobs"
 	objectStoreIcons    = "icons"
@@ -101,8 +98,8 @@ func kvStreamName(bucket string) string { return "KV_" + bucket }
 
 // Backend is the nats backend as the manager wires it: the closed inventory
 // over one Conn, every bucket and the object store created with the
-// configured replica count, and the expiry sweep the Signals field needs
-// running beside the manager — the nats analogue of kube.Backend.
+// configured replica count, and the expiry sweeps the modules' own expiring
+// collections need running beside the manager — the nats analogue of kube.Backend.
 type Backend struct {
 	// Stores is the inventory, every field implemented by this backend.
 	Stores state.Stores
@@ -116,9 +113,6 @@ type Backend struct {
 	// raw-envelope write path.
 	adapterStateKV jetstream.KeyValue
 	conversations  *collection[state.ConversationRecord]
-	signals        *collection[state.SignalRecord]
-	cooldowns      *collection[state.CooldownWindow]
-	receipts       *collection[state.Received]
 	adapterState   *collection[string]
 	runsKV         jetstream.KeyValue
 	runsMirrorStop func() // ends the runs items mirror's watch
@@ -129,6 +123,10 @@ type Backend struct {
 	iconsStore jetstream.ObjectStore
 
 	sweeps []interface{ Run(context.Context) }
+	// stops end the mirror watch of each collection a module opened beside the
+	// inventory (OpenCollection), so Close reaches them too.
+	stops []func()
+	cfg   openConfig
 
 	// owned removes what a conversation owns outside its record (cascade.go).
 	owned *children
@@ -141,7 +139,7 @@ type Backend struct {
 func OpenStores(ctx context.Context, conn *Conn, scope string, opts ...Option) (_ *Backend, err error) {
 	cfg := newOpenConfig(opts)
 	replicas := conn.cfg.replicas()
-	b := &Backend{conn: conn, scope: scope}
+	b := &Backend{conn: conn, scope: scope, cfg: cfg}
 
 	// Each bucket's mirror starts its watch the moment its collection is built.
 	// A later bucket failing must not leave the earlier ones running: a caller
@@ -176,31 +174,6 @@ func OpenStores(ctx context.Context, conn *Conn, scope string, opts ...Option) (
 
 	runsAppended.limit = state.RunHistoryLimit
 	stops = append(stops, runsAppended.items.stop)
-
-	signalsKV, signalsBucket, err := b.bootstrapKV(ctx, bucketSignals, replicas)
-	if err != nil {
-		return nil, err
-	}
-	signalsColl := newCollection[state.SignalRecord](conn.js, signalsKV, signalsBucket, kvStreamName(signalsBucket), SignalsLayout())
-	stops = append(stops, signalsColl.mirror.stop)
-	signalsExpiring, err := newExpiring(signalsColl, cfg.sweepInterval)
-	if err != nil {
-		return nil, err
-	}
-
-	cooldownsKV, cooldownsBucket, err := b.bootstrapKV(ctx, bucketCooldowns, replicas)
-	if err != nil {
-		return nil, err
-	}
-	cooldowns := newCollection[state.CooldownWindow](conn.js, cooldownsKV, cooldownsBucket, kvStreamName(cooldownsBucket), CooldownsLayout())
-	stops = append(stops, cooldowns.mirror.stop)
-
-	receiptsKV, receiptsBucket, err := b.bootstrapKV(ctx, bucketReceipts, replicas)
-	if err != nil {
-		return nil, err
-	}
-	receipts := newCollection[state.Received](conn.js, receiptsKV, receiptsBucket, kvStreamName(receiptsBucket), ReceiptsLayout())
-	stops = append(stops, receipts.mirror.stop)
 
 	adapterStateKV, adapterStateBucket, err := b.bootstrapKV(ctx, bucketAdapterState, replicas)
 	if err != nil {
@@ -238,20 +211,17 @@ func OpenStores(ctx context.Context, conn *Conn, scope string, opts ...Option) (
 	b.Stores = state.Stores{
 		Conversations: conversations,
 		Runs:          runsAppended,
-		Signals:       signalsExpiring,
-		Cooldowns:     cooldowns,
-		Receipts:      receipts,
 		AdapterState:  adapterState,
 		Blobs:         newBlobs(blobsStore),
 		Icons:         newIconLibrary(iconsStore),
 	}
-	b.adapterStateKV, b.conversations, b.signals, b.cooldowns, b.receipts, b.adapterState = adapterStateKV, conversations, signalsColl, cooldowns, receipts, adapterState
+	b.adapterStateKV, b.conversations, b.adapterState = adapterStateKV, conversations, adapterState
 	b.runsKV, b.blobsStore, b.iconsStore = runsKV, blobsStore, iconsStore
 	b.runsMirrorStop = runsAppended.items.stop
 	owned := &children{conversations: conversations, runsKV: runsKV, runs: runsAppended, runLimit: runsAppended.limit, blobs: blobsStore, now: time.Now}
 	b.owned = owned
 	conversations.onRemoved = owned.removed
-	b.sweeps = []interface{ Run(context.Context) }{signalsExpiring, sweepEvery{owned, cfg.orphanInterval}}
+	b.sweeps = []interface{ Run(context.Context) }{sweepEvery{owned, cfg.orphanInterval}}
 	// Best effort: a bucket that could not be removed now is removed on the next
 	// open, and must never keep the stores from opening.
 	b.Retired, _ = b.retireLegacyBuckets(ctx)
@@ -310,11 +280,11 @@ func (b *Backend) Run(ctx context.Context) {
 // goroutine and subscription per scenario.
 func (b *Backend) Close() {
 	b.conversations.mirror.stop()
-	b.signals.mirror.stop()
-	b.cooldowns.mirror.stop()
-	b.receipts.mirror.stop()
 	b.adapterState.mirror.stop()
 	b.runsMirrorStop()
+	for _, stop := range b.stops {
+		stop()
+	}
 }
 
 // DefaultOrphanSweepInterval is how often the orphan sweep looks for runs and
@@ -371,3 +341,41 @@ const DefaultOpenAttemptTimeout = 15 * time.Second
 
 // DefaultOpenRetryInterval is how long OpenStoresWhenReady waits between attempts.
 const DefaultOpenRetryInterval = 3 * time.Second
+
+// OpenCollection opens a collection a module owns, over its own bucket named
+// base, from the module's own layout (manager-modulith design D6): the
+// per-kind opener beside OpenStores' closed inventory, symmetric to
+// kube.Open. Its mirror ends with the backend's Close.
+func OpenCollection[T any](ctx context.Context, b *Backend, base string, l Layout[T]) (state.Collection[T], error) {
+	c, err := openKind(ctx, b, base, l)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// OpenExpiring is OpenCollection for a kind whose declaration carries an
+// expiry. Its sweep runs with the backend's Run.
+func OpenExpiring[T any](ctx context.Context, b *Backend, base string, l Layout[T]) (state.Expiring[T], error) {
+	c, err := openKind(ctx, b, base, l)
+	if err != nil {
+		return nil, err
+	}
+	e, err := newExpiring(c, b.cfg.sweepInterval)
+	if err != nil {
+		c.mirror.stop()
+		return nil, err
+	}
+	b.sweeps = append(b.sweeps, e)
+	return e, nil
+}
+
+func openKind[T any](ctx context.Context, b *Backend, base string, l Layout[T]) (*collection[T], error) {
+	kv, bucket, err := b.bootstrapKV(ctx, base, b.conn.cfg.replicas())
+	if err != nil {
+		return nil, err
+	}
+	c := newCollection[T](b.conn.js, kv, bucket, kvStreamName(bucket), l)
+	b.stops = append(b.stops, c.mirror.stop)
+	return c, nil
+}

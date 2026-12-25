@@ -44,11 +44,11 @@
 
 ## 6. Module `signals` — backend-developer
 
-- [ ] 6.1 Write `signals/contract` and its round-trip test. Verify: the test covers every exported contract type.
-- [ ] 6.2 Move `ingest` and the rules of `signalroute` into `signals/domain`, and the signal, cooldown and receipt record types into `signals/store`. Verify: the cooldown and routing tests pass, and the state conformance suite passes for the three collections.
-- [ ] 6.3 Move the existing handlers for `/signal/*`, the `in.signal` consumer, the signal release and the two reconcilers into `signals/handler`, and their triggers into `signals/trigger`. Split any rule a handler holds into `signals/domain`. Verify: the recorded responses are unchanged and each envtest passes.
-- [ ] 6.4 Replace every read of another module's state with that module's query. Verify: the import check reports no cross-module edge from `signals`.
-- [ ] 6.5 Add `signals/module.go` and compose it. Verify: the module start test passes for `signals`, and its baseline entries are gone.
+- [x] 6.1 Write `signals/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [x] 6.2 Move `ingest` and the rules of `signalroute` into `signals/domain`, and the signal, cooldown and receipt record types into `signals/store`. Verify: the cooldown and routing tests pass, and the state conformance suite passes for the three collections.
+- [x] 6.3 Move the existing handlers for `/signal/*`, the `in.signal` consumer, the signal release and the two reconcilers into `signals/handler`, and their triggers into `signals/trigger`. Split any rule a handler holds into `signals/domain`. Verify: the recorded responses are unchanged and each envtest passes.
+- [x] 6.4 Replace every read of another module's state with that module's query. Verify: the import check reports no cross-module edge from `signals`.
+- [x] 6.5 Add `signals/module.go` and compose it. Verify: the module start test passes for `signals`, and its baseline entries are gone.
 
 ## 7. Module `channels` — backend-developer
 

@@ -131,11 +131,12 @@ func (adapterNamesFail) AdapterStateEntries(context.Context) ([]AdapterStateEntr
 // seeded is a source holding every kind, an empty destination, and the
 // importer between them.
 type seeded struct {
-	im   *Importer
-	dest *Backend
-	conv state.Key
-	src  state.Key
-	blob state.Key
+	source *Backend
+	im     *Importer
+	dest   *Backend
+	conv   state.Key
+	src    state.Key
+	blob   state.Key
 }
 
 func newSeeded(t *testing.T) *seeded {
@@ -144,7 +145,9 @@ func newSeeded(t *testing.T) *seeded {
 	conv, src, blob := seedSource(t, source)
 	dest := openBackend(t, sharedTestConn(t), newScope(t))
 	return &seeded{
+		source: source,
 		im: &Importer{
+			Kinds:       []ImportKind{testImportKind(kindsOf(source), kindsOf(dest))},
 			Source:      source.Stores,
 			SourceNames: &fakeSourceNames{sourceNames: []string{string(src)}, adapterState: []AdapterStateEntry{{Key: state.AdapterStateKey(state.SurfaceChannel, "chan-a", "cursor"), Value: "42"}}},
 			Dest:        dest,
@@ -195,25 +198,25 @@ func TestImportSurfacesEveryFailureOfEveryStage(t *testing.T) {
 			s.dest.Stores.Conversations = &faultColl[state.ConversationRecord]{Collection: s.dest.Stores.Conversations, createErr: errInjected}
 		}, "import conversations"},
 		{"listing the source's signals", func(s *seeded) {
-			s.im.Source.Signals = &faultExpiring{Expiring: s.im.Source.Signals, listErr: errInjected}
+			kindsOf(s.source).Signals = &faultExpiring{Expiring: kindsOf(s.source).Signals, listErr: errInjected}
 		}, "import signals"},
 		{"creating a signal in the destination", func(s *seeded) {
-			s.dest.Stores.Signals = &faultExpiring{Expiring: s.dest.Stores.Signals, createErr: errInjected}
+			kindsOf(s.dest).Signals = &faultExpiring{Expiring: kindsOf(s.dest).Signals, createErr: errInjected}
 		}, "import signals"},
 		{"listing the source names", func(s *seeded) {
 			s.im.SourceNames = failingSourceNames{err: errInjected}
 		}, "import cooldowns"},
 		{"reading a source's cooldown window", func(s *seeded) {
-			s.im.Source.Cooldowns = &faultColl[state.CooldownWindow]{Collection: s.im.Source.Cooldowns, getErr: errInjected}
+			kindsOf(s.source).Cooldowns = &faultColl[testCooldownWindow]{Collection: kindsOf(s.source).Cooldowns, getErr: errInjected}
 		}, "import cooldowns"},
 		{"reading a source's receipts", func(s *seeded) {
-			s.im.Source.Receipts = &faultColl[state.Received]{Collection: s.im.Source.Receipts, getErr: errInjected}
+			kindsOf(s.source).Receipts = &faultColl[testReceived]{Collection: kindsOf(s.source).Receipts, getErr: errInjected}
 		}, "import cooldowns"},
 		{"creating a cooldown window in the destination", func(s *seeded) {
-			s.dest.Stores.Cooldowns = &faultColl[state.CooldownWindow]{Collection: s.dest.Stores.Cooldowns, createErr: errInjected}
+			kindsOf(s.dest).Cooldowns = &faultColl[testCooldownWindow]{Collection: kindsOf(s.dest).Cooldowns, createErr: errInjected}
 		}, "import cooldowns"},
 		{"creating receipts in the destination", func(s *seeded) {
-			s.dest.Stores.Receipts = &faultColl[state.Received]{Collection: s.dest.Stores.Receipts, createErr: errInjected}
+			kindsOf(s.dest).Receipts = &faultColl[testReceived]{Collection: kindsOf(s.dest).Receipts, createErr: errInjected}
 		}, "import cooldowns"},
 		{"listing adapter state", func(s *seeded) {
 			s.im.SourceNames = &adapterNamesFail{fakeSourceNames{sourceNames: []string{string(s.src)}}}
@@ -253,27 +256,27 @@ func TestImportSurfacesEveryFailureOfEveryStage(t *testing.T) {
 
 // faultExpiring wraps the signals capability.
 type faultExpiring struct {
-	state.Expiring[state.SignalRecord]
+	state.Expiring[testSignalRecord]
 	listErr, getErr, createErr error
 }
 
-func (f *faultExpiring) List(ctx context.Context, idx state.Index[state.SignalRecord], v string) ([]state.SignalRecord, error) {
+func (f *faultExpiring) List(ctx context.Context, idx state.Index[testSignalRecord], v string) ([]testSignalRecord, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
 	return f.Expiring.List(ctx, idx, v)
 }
 
-func (f *faultExpiring) Get(ctx context.Context, k state.Key) (state.SignalRecord, state.Revision, error) {
+func (f *faultExpiring) Get(ctx context.Context, k state.Key) (testSignalRecord, state.Revision, error) {
 	if f.getErr != nil {
-		return state.SignalRecord{}, "", f.getErr
+		return testSignalRecord{}, "", f.getErr
 	}
 	return f.Expiring.Get(ctx, k)
 }
 
-func (f *faultExpiring) Create(ctx context.Context, k state.Key, r state.SignalRecord) (state.SignalRecord, state.Revision, error) {
+func (f *faultExpiring) Create(ctx context.Context, k state.Key, r testSignalRecord) (testSignalRecord, state.Revision, error) {
 	if f.createErr != nil {
-		return state.SignalRecord{}, "", f.createErr
+		return testSignalRecord{}, "", f.createErr
 	}
 	return f.Expiring.Create(ctx, k, r)
 }
@@ -282,14 +285,14 @@ func TestImportSkipsARecordThatVanishedBetweenTheListAndTheRead(t *testing.T) {
 	ctx := context.Background()
 	s := newSeeded(t)
 	s.im.Source.Conversations = &faultColl[state.ConversationRecord]{Collection: s.im.Source.Conversations, getErr: state.ErrNotFound}
-	s.im.Source.Signals = &faultExpiring{Expiring: s.im.Source.Signals, getErr: state.ErrNotFound}
+	kindsOf(s.source).Signals = &faultExpiring{Expiring: kindsOf(s.source).Signals, getErr: state.ErrNotFound}
 	if err := s.im.Run(ctx); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	if _, _, err := s.dest.Stores.Conversations.Get(ctx, s.conv); !errors.Is(err, state.ErrNotFound) {
 		t.Fatalf("a conversation that could not be read was imported: %v", err)
 	}
-	if _, _, err := s.dest.Stores.Signals.Get(ctx, "sig-a"); !errors.Is(err, state.ErrNotFound) {
+	if _, _, err := kindsOf(s.dest).Signals.Get(ctx, "sig-a"); !errors.Is(err, state.ErrNotFound) {
 		t.Fatalf("a signal that could not be read was imported: %v", err)
 	}
 }
@@ -401,7 +404,7 @@ func TestImportFailsOnTheFinalPassToo(t *testing.T) {
 	s.im.OldReplicaPresent = func(context.Context) (bool, error) {
 		calls++
 		// After the first pass, break the source: the final pass must fail.
-		s.im.Source.Signals = &faultExpiring{Expiring: s.im.Source.Signals, listErr: errInjected}
+		kindsOf(s.source).Signals = &faultExpiring{Expiring: kindsOf(s.source).Signals, listErr: errInjected} //nolint:contextcheck // the stand-in kinds open on their own background context
 		return calls < 2, nil
 	}
 	wantFailure(t, s.im.Run(ctx), "import signals")
@@ -420,22 +423,22 @@ func TestCopyRecordRefusesACorruptMark(t *testing.T) {
 	if _, err := b.adapterStateKV.Put(ctx, importTrackKey("cooldowns", "k"), []byte("not json")); err != nil {
 		t.Fatalf("seed mark: %v", err)
 	}
-	err := copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{}, b.Stores.Cooldowns)
+	err := copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{}, kindsOf(b).Cooldowns)
 	wantFailure(t, err, "decode import mark")
 }
 
 func TestCopyRecordSurfacesAFailedLookupOfTheDestination(t *testing.T) {
 	ctx := context.Background()
 	b := openMarks(t)
-	dest := &faultColl[state.CooldownWindow]{Collection: b.Stores.Cooldowns, getErr: errInjected}
-	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{}, dest), "import get")
+	dest := &faultColl[testCooldownWindow]{Collection: kindsOf(b).Cooldowns, getErr: errInjected}
+	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{}, dest), "import get")
 }
 
 func TestCopyRecordTreatsAnAlreadyExistingRecordAsDone(t *testing.T) {
 	ctx := context.Background()
 	b := openMarks(t)
-	dest := &faultColl[state.CooldownWindow]{Collection: b.Stores.Cooldowns, getErr: state.ErrNotFound, createErr: state.ErrAlreadyExists}
-	if err := copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{}, dest); err != nil {
+	dest := &faultColl[testCooldownWindow]{Collection: kindsOf(b).Cooldowns, getErr: state.ErrNotFound, createErr: state.ErrAlreadyExists}
+	if err := copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{}, dest); err != nil {
 		t.Fatalf("copyRecord = %v, want nil: another writer got there first", err)
 	}
 }
@@ -443,26 +446,26 @@ func TestCopyRecordTreatsAnAlreadyExistingRecordAsDone(t *testing.T) {
 func TestCopyRecordSurfacesAFailedCreate(t *testing.T) {
 	ctx := context.Background()
 	b := openMarks(t)
-	dest := &faultColl[state.CooldownWindow]{Collection: b.Stores.Cooldowns, getErr: state.ErrNotFound, createErr: errInjected}
-	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{}, dest), "import create")
+	dest := &faultColl[testCooldownWindow]{Collection: kindsOf(b).Cooldowns, getErr: state.ErrNotFound, createErr: errInjected}
+	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{}, dest), "import create")
 }
 
 // recopy sets up a record imported at source version "1", ready for a pass
 // that sees version "2".
-func recopy(t *testing.T) (*Backend, state.Collection[state.CooldownWindow]) {
+func recopy(t *testing.T) (*Backend, state.Collection[testCooldownWindow]) {
 	t.Helper()
 	ctx := context.Background()
 	b := openMarks(t)
-	if err := copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "a"}}}, b.Stores.Cooldowns); err != nil {
+	if err := copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{Entries: []testCooldownEntry{{InitiationID: "a"}}}, kindsOf(b).Cooldowns); err != nil {
 		t.Fatalf("first copy: %v", err)
 	}
-	return b, b.Stores.Cooldowns
+	return b, kindsOf(b).Cooldowns
 }
 
 func TestCopyRecordRecopiesAChangedSourceWhileNothingElseWrote(t *testing.T) {
 	ctx := context.Background()
 	b, dest := recopy(t)
-	next := state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "b"}}}
+	next := testCooldownWindow{Entries: []testCooldownEntry{{InitiationID: "b"}}}
 	if err := copyRecord(ctx, b, "cooldowns", "k", "2", next, dest); err != nil {
 		t.Fatalf("recopy: %v", err)
 	}
@@ -471,7 +474,7 @@ func TestCopyRecordRecopiesAChangedSourceWhileNothingElseWrote(t *testing.T) {
 		t.Fatalf("record = %+v, want the new version", got)
 	}
 	// And the same version again is a no-op.
-	if err := copyRecord(ctx, b, "cooldowns", "k", "2", state.CooldownWindow{}, dest); err != nil {
+	if err := copyRecord(ctx, b, "cooldowns", "k", "2", testCooldownWindow{}, dest); err != nil {
 		t.Fatalf("repeat: %v", err)
 	}
 	got, _, _ = dest.Get(ctx, "k")
@@ -483,29 +486,29 @@ func TestCopyRecordRecopiesAChangedSourceWhileNothingElseWrote(t *testing.T) {
 func TestCopyRecordLosesARaceQuietlyAndFailsOnAnythingElse(t *testing.T) {
 	ctx := context.Background()
 	b, dest := recopy(t)
-	conflicted := &faultColl[state.CooldownWindow]{Collection: dest, updateErr: state.ErrConflict}
-	if err := copyRecord(ctx, b, "cooldowns", "k", "2", state.CooldownWindow{}, conflicted); err != nil {
+	conflicted := &faultColl[testCooldownWindow]{Collection: dest, updateErr: state.ErrConflict}
+	if err := copyRecord(ctx, b, "cooldowns", "k", "2", testCooldownWindow{}, conflicted); err != nil {
 		t.Fatalf("a conflict = %v, want nil: the next pass tries again", err)
 	}
-	broken := &faultColl[state.CooldownWindow]{Collection: dest, updateErr: errInjected}
-	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "2", state.CooldownWindow{}, broken), "import update")
+	broken := &faultColl[testCooldownWindow]{Collection: dest, updateErr: errInjected}
+	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "2", testCooldownWindow{}, broken), "import update")
 }
 
 func TestCopyRecordSurfacesAFailedMarkAfterARecopy(t *testing.T) {
 	ctx := context.Background()
 	b, dest := recopy(t)
 	b.adapterStateKV = &faultKV{KeyValue: b.adapterStateKV, putErrOn: "_import.", err: errInjected}
-	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "2", state.CooldownWindow{}, dest), "write import mark")
+	wantFailure(t, copyRecord(ctx, b, "cooldowns", "k", "2", testCooldownWindow{}, dest), "write import mark")
 }
 
 func TestCopyRecordNeverOverwritesWhatTheLiveManagerWrote(t *testing.T) {
 	ctx := context.Background()
 	b, dest := recopy(t)
 	_, rev, _ := dest.Get(ctx, "k")
-	if _, err := dest.Update(ctx, "k", rev, state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "live"}}}); err != nil {
+	if _, err := dest.Update(ctx, "k", rev, testCooldownWindow{Entries: []testCooldownEntry{{InitiationID: "live"}}}); err != nil {
 		t.Fatalf("live write: %v", err)
 	}
-	if err := copyRecord(ctx, b, "cooldowns", "k", "2", state.CooldownWindow{}, dest); err != nil {
+	if err := copyRecord(ctx, b, "cooldowns", "k", "2", testCooldownWindow{}, dest); err != nil {
 		t.Fatalf("copyRecord: %v", err)
 	}
 	got, _, _ := dest.Get(ctx, "k")
@@ -517,13 +520,13 @@ func TestCopyRecordNeverOverwritesWhatTheLiveManagerWrote(t *testing.T) {
 func TestCopyRecordWithNoMarkLeavesAnExistingRecordAlone(t *testing.T) {
 	ctx := context.Background()
 	b := openMarks(t)
-	if _, _, err := b.Stores.Cooldowns.Create(ctx, "k", state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "pre"}}}); err != nil {
+	if _, _, err := kindsOf(b).Cooldowns.Create(ctx, "k", testCooldownWindow{Entries: []testCooldownEntry{{InitiationID: "pre"}}}); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if err := copyRecord(ctx, b, "cooldowns", "k", "1", state.CooldownWindow{}, b.Stores.Cooldowns); err != nil {
+	if err := copyRecord(ctx, b, "cooldowns", "k", "1", testCooldownWindow{}, kindsOf(b).Cooldowns); err != nil {
 		t.Fatalf("copyRecord: %v", err)
 	}
-	got, _, _ := b.Stores.Cooldowns.Get(ctx, "k")
+	got, _, _ := kindsOf(b).Cooldowns.Get(ctx, "k")
 	if got.Entries[0].InitiationID != "pre" {
 		t.Fatalf("record = %+v, a record the import did not write was overwritten", got)
 	}

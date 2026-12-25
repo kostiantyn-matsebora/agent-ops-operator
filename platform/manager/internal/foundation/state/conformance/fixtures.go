@@ -97,58 +97,6 @@ func conversationIndexPool() []Keyed[state.ConversationRecord] {
 	}
 }
 
-// signalFixture drives RunExpiring over Stores.Signals. Edit's marker -1 is
-// the one convention expiring.go relies on: a negative marker sets a past
-// expiry instead of touching Attempts, since a time.Time has no int
-// representation the way every other status field here does. Attempts,
-// not Reason, carries the marker: Reason is a closed enum of drop reasons
-// (agentops.dev_signals.yaml) and rejects an arbitrary int.
-var signalFixture = Fixture[state.SignalRecord]{
-	New: func() state.SignalRecord {
-		return state.SignalRecord{SourceRef: "fixture-source", Adapter: "cron", InitiationID: "fixture-init", Attempts: -1}
-	},
-	Edit: func(rec state.SignalRecord, marker int) state.SignalRecord {
-		if marker < 0 {
-			past := time.Now().Add(time.Duration(marker) * time.Hour)
-			rec.ExpiresAt = &past
-			return rec
-		}
-		rec.Attempts = int32(marker)
-		return rec
-	},
-	Marker: func(rec state.SignalRecord) int { return int(rec.Attempts) },
-	Key:    func(label string) state.Key { return state.Key("sig-" + label) },
-	KeyOf:  func(rec state.SignalRecord) state.Key { return state.Key(rec.Name) },
-
-	Indexed: signalIndexPool(),
-
-	Identity: &IdentityFixture[state.SignalRecord]{
-		ID:        func(rec state.SignalRecord) string { return rec.ID },
-		CreatedAt: func(rec state.SignalRecord) time.Time { return rec.CreatedAt },
-		Forge: func(rec state.SignalRecord) state.SignalRecord {
-			rec.ID, rec.CreatedAt = "forged", time.Unix(1, 0)
-			return rec
-		},
-	},
-}
-
-// signalIndexPool partitions every one of
-// state.StoreDeclarations.Signals.Indexes: SignalAll (everything),
-// SignalNonTerminalBySource and SignalNonTerminalByInitiation (sig-idx-b is
-// terminal and excluded from both), SignalBySource (every phase, sig-idx-b
-// included).
-func signalIndexPool() []Keyed[state.SignalRecord] {
-	rec := func(name, source, init, phase string) state.SignalRecord {
-		return state.SignalRecord{Name: name, SourceRef: source, Adapter: "cron", InitiationID: init, Phase: phase}
-	}
-	return []Keyed[state.SignalRecord]{
-		{Key: "sig-idx-a", Record: rec("sig-idx-a", idxSourceA, idxInitX, "")},
-		{Key: "sig-idx-b", Record: rec("sig-idx-b", idxSourceA, idxInitX, state.SignalRouted)},
-		{Key: "sig-idx-c", Record: rec("sig-idx-c", idxSourceA, "idx-init-y", "")},
-		{Key: "sig-idx-d", Record: rec("sig-idx-d", "idx-source-b", idxInitX, "")},
-	}
-}
-
 // runFixture drives RunAppended over Stores.Runs. Edit's marker is the name
 // of one channel Grow marks delivered, except the two reserved names below,
 // which flip the booleans mergeRunEdit also only ever grows — so Effects
@@ -191,45 +139,6 @@ var runFixture = AppendedFixture[state.ConversationRecord, state.Run]{
 	ParentIndex:   state.ByPhase,
 	IndexBefore:   "",
 	IndexAfter:    state.PhaseClosed,
-}
-
-// cooldownFixture drives Run over Stores.Cooldowns. The whole window is
-// replaced on every write (design D-3: "a replace writes all of it"), so
-// Edit ignores rec entirely and Marker reads the one entry's InitiationID —
-// Key always names FixtureSourceName, the one SignalSource every leaf's
-// fresh open() provisions.
-var cooldownFixture = Fixture[state.CooldownWindow]{
-	New: func() state.CooldownWindow {
-		return state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: "seed", At: time.Now().UTC().Truncate(time.Second)}}}
-	},
-	Edit: func(_ state.CooldownWindow, marker int) state.CooldownWindow {
-		return state.CooldownWindow{Entries: []state.CooldownEntry{{InitiationID: strconv.Itoa(marker), At: time.Now().UTC().Truncate(time.Second)}}}
-	},
-	Marker: func(rec state.CooldownWindow) int {
-		if len(rec.Entries) == 0 {
-			return -999
-		}
-		return intMarker(rec.Entries[0].InitiationID)
-	},
-	Key: func(string) state.Key { return state.Key(FixtureSourceName) },
-}
-
-// receiptFixture drives Run over Stores.Receipts. New's Total is -1, distinct
-// from every marker Edit ever writes (0 and up): a write landing is proved
-// by the revision moving, and a same-valued write (New's baseline happening
-// to equal a scenario's first marker) would patch no actual difference and
-// never move it.
-var receiptFixture = Fixture[state.Received]{
-	New: func() state.Received {
-		now := time.Now().UTC().Truncate(time.Second)
-		return state.Received{Total: -1, Last: &now}
-	},
-	Edit: func(_ state.Received, marker int) state.Received {
-		now := time.Now().UTC().Truncate(time.Second)
-		return state.Received{Total: int64(marker), Last: &now}
-	},
-	Marker: func(rec state.Received) int { return int(rec.Total) },
-	Key:    func(string) state.Key { return state.Key(FixtureSourceName) },
 }
 
 // adapterStateFixture drives Run over Stores.AdapterState: the record IS the

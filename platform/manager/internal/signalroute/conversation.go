@@ -7,8 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain/phase"
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -36,45 +40,47 @@ func oneShot(kind string) bool { return kind == kindChat || kind == kindTask }
 // routeOneClaimant attempts one claimant's own routing workflow for sig:
 // reuse an open conversation it already originated whose correlationId
 // equals the signal's initiationId, or create one, then append the message.
-// Returns waiting=true when the create was refused because the pending
+// The outcome is refused-full when the create was refused because the pending
 // backlog is full — the caller leaves that claimant Routing (design D-13).
 //
 // Idempotent end to end: the lookup reads the API server, so a conversation a
 // crashed pass created is found, and the input is written under a name
 // derived from the Signal and claimant, so a repeated pass appends nothing
 // twice (design D-5).
-func routeOneClaimant(ctx context.Context, deps Deps, claimant chat.Claimant, sig *state.SignalRecord) (conversation string, waiting bool, err error) {
+func routeOneClaimant(ctx context.Context, deps Deps, claimant chat.Claimant, sig *signalstore.SignalRecord) (conversation, outcome string, err error) {
 	conv, err := findReusableConversation(ctx, deps.Conversations, claimant, sig.InitiationID)
 	if err != nil {
-		return "", false, err
+		return "", "", err
 	}
 
 	inputType := inputTypeForKind(sig.Kind)
+	outcome = conversationscontract.OutcomeReused
 	if conv == nil {
 		full, err := BacklogFull(ctx, deps.Conversations, deps.MaxQueued)
 		if err != nil {
-			return "", false, err
+			return "", "", err
 		}
 		if full {
-			return "", true, nil
+			return "", conversationscontract.OutcomeRefusedFull, nil
 		}
 		conv, err = createConversation(ctx, deps, claimant, sig)
 		if err != nil {
-			return "", false, err
+			return "", "", err
 		}
+		outcome = conversationscontract.OutcomeCreated
 	} else if conv.ContextID() != "" {
 		inputType = state.InputRecurrence // same problem/job, resume with context
 	}
 
-	if err := appendInput(ctx, deps, claimant, conv, sig, inputType); err != nil {
-		return "", false, err
+	if err := appendInput(ctx, deps, inputDelivery{claimant: claimant, conv: conv, sig: sig, inputType: inputType}); err != nil {
+		return "", "", err
 	}
-	return conv.Name, false, nil
+	return conv.Name, outcome, nil
 }
 
 // messageOf is the text routed to the agent: the signal's payload verbatim,
 // or — for an addressed chat message — the task after `/<name> `.
-func messageOf(sig *state.SignalRecord) (text string, addressed bool) {
+func messageOf(sig *signalstore.SignalRecord) (text string, addressed bool) {
 	if _, task, ok := AddressedTarget(sig); ok {
 		return task, true
 	}
@@ -150,7 +156,7 @@ func nameKindForSignal(kind string) string {
 // titleForSignal picks the conversation title: the signal's own Title if it
 // set one, else — for a one-shot kind, whose payload IS the request — a
 // title derived from it, else the source's own name.
-func titleForSignal(sourceName string, sig *state.SignalRecord) string {
+func titleForSignal(sourceName string, sig *signalstore.SignalRecord) string {
 	if sig.Title != "" {
 		return sig.Title
 	}
@@ -192,7 +198,7 @@ func wordsForSignal(sourceName, title string) string {
 // execution wiring ONCE. Returns nil, nil only when the backlog is full is
 // checked by the caller — this function is never asked to create while
 // full.
-func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, sig *state.SignalRecord) (*state.ConversationRecord, error) {
+func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, sig *signalstore.SignalRecord) (*state.ConversationRecord, error) {
 	sourceName := sig.SourceRef
 
 	title := titleForSignal(sourceName, sig)
@@ -241,13 +247,7 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 	} else {
 		conv.PipelineRef = claimant.GetName()
 	}
-	// Only for a person on a chat surface: an alert has no reader, and a
-	// machine posting a task is not owed a read mark.
-	if sig.Kind == kindChat && sig.Reader != "" {
-		if ch := sig.Labels[agentopsv1alpha1.LabelChatChannel]; ch != "" {
-			conv.OriginReader = &state.OriginReader{Channel: ch, Key: sig.Reader}
-		}
-	}
+	conv.OriginReader = originReaderOf(sig)
 	// A Coordinator-rooted conversation's own resource ceiling is STATUS, and
 	// a record carries spec and status alike, so it rides the one Create.
 	if budget := claimant.SnapshotBudget(); budget != nil {
@@ -285,9 +285,9 @@ func withChannel(refs []state.Ref, name string) []state.Ref {
 // repeated pass finds the delivery it already made rather than making
 // another. Pipeline and Coordinator share a namespace and may share a name,
 // hence the kind letter.
-func InputName(sigName string, ref state.SignalClaimant) string {
+func InputName(sigName string, ref signalstore.SignalClaimant) string {
 	kind := "p"
-	if ref.Kind == state.ClaimantKindCoordinator {
+	if ref.Kind == phase.ClaimantKindCoordinator {
 		kind = "c"
 	}
 	return sigName + "-" + kind + "-" + ref.Name
@@ -325,13 +325,37 @@ func queuedInput(conv *state.ConversationRecord, blobKey string) bool {
 	return false
 }
 
+// originReaderOf is the reader a read mark is owed to: only a person on a chat
+// surface has one — an alert has no reader, and a machine posting a task is not
+// owed a read mark.
+func originReaderOf(sig *signalstore.SignalRecord) *state.OriginReader {
+	if sig.Kind != kindChat || sig.Reader == "" {
+		return nil
+	}
+	ch := sig.Labels[agentopsv1alpha1.LabelChatChannel]
+	if ch == "" {
+		return nil
+	}
+	return &state.OriginReader{Channel: ch, Key: sig.Reader}
+}
+
+// inputDelivery is one message to queue: whose it is, where it goes and which
+// kind of input it is.
+type inputDelivery struct {
+	claimant  chat.Claimant
+	conv      *state.ConversationRecord
+	sig       *signalstore.SignalRecord
+	inputType string
+}
+
 // appendInput records sig's message as a blob under its derived name and
 // queues it on the conversation, re-reading the record on a lost race
 // (state.Mutate). A delivery that already happened (an earlier pass of the
 // same Signal and claimant) is left alone.
-func appendInput(ctx context.Context, deps Deps, claimant chat.Claimant, conv *state.ConversationRecord, sig *state.SignalRecord, inputType string) error {
+func appendInput(ctx context.Context, deps Deps, in inputDelivery) error {
+	claimant, conv, sig, inputType := in.claimant, in.conv, in.sig, in.inputType
 	sourceName := sig.SourceRef
-	ciName := InputName(sig.Name, claimantOf(claimant))
+	ciName := InputName(sig.Name, claimantRef(claimant))
 	text, _ := messageOf(sig)
 
 	fresh, _, err := deps.Conversations.Get(ctx, state.Key(conv.Name))
@@ -400,4 +424,15 @@ func orDefault(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// claimantRef renders a chat.Claimant as the snapshot entry a record keeps —
+// the two ClaimantKind vocabularies differ in case (chat's is lowercase, the
+// record's is capitalized).
+func claimantRef(c chat.Claimant) signalstore.SignalClaimant {
+	kind := phase.ClaimantKindPipeline
+	if c.ClaimantKind() == chat.ClaimantCoordinator {
+		kind = phase.ClaimantKindCoordinator
+	}
+	return signalstore.SignalClaimant{Kind: kind, Name: c.GetName(), State: phase.ClaimantRouting}
 }

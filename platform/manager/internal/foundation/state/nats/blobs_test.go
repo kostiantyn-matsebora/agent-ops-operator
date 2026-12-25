@@ -68,15 +68,15 @@ func TestBlobGetOfAMissingKeyIsNotFoundAndDeleteIsIdempotent(t *testing.T) {
 
 func TestExpiringExpiryReadsTheDeclaredInstant(t *testing.T) {
 	b := openBackend(t, sharedTestConn(t), newScope(t))
-	exp, ok := b.Stores.Signals.(*Expiring[state.SignalRecord])
+	exp, ok := kindsOf(b).Signals.(*Expiring[testSignalRecord])
 	if !ok {
-		t.Fatalf("Signals is %T, want *Expiring[SignalRecord]", b.Stores.Signals)
+		t.Fatalf("Signals is %T, want *Expiring[SignalRecord]", kindsOf(b).Signals)
 	}
 	at := time.Now().Add(time.Hour)
-	if got := exp.Expiry(state.SignalRecord{ExpiresAt: &at}); got == nil || !got.Equal(at) {
+	if got := exp.Expiry(testSignalRecord{ExpiresAt: &at}); got == nil || !got.Equal(at) {
 		t.Fatalf("Expiry = %v, want %v", got, at)
 	}
-	if got := exp.Expiry(state.SignalRecord{}); got != nil {
+	if got := exp.Expiry(testSignalRecord{}); got != nil {
 		t.Fatalf("Expiry of a record with none = %v, want nil", got)
 	}
 }

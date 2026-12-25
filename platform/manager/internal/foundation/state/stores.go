@@ -1,8 +1,7 @@
 package state
 
-import "time"
-
-// Stores is the closed inventory of what the store holds (design D-1): one
+// Stores is the closed inventory of what the foundation's own store holds
+// (design D-1): one
 // typed field per kind of state, and nothing else. Each field's type names
 // exactly the capabilities that kind has, so a capability a kind lacks is not
 // callable on it — Conversations cannot expire, Signals cannot append — and an
@@ -25,15 +24,6 @@ type Stores struct {
 	// conversation's name. Grow merges a delivery marker onto a run under
 	// RunsDecl.Merge.
 	Runs Appended[ConversationRecord, Run]
-	// Signals are the durable messages of admitted signals. Terminal ones
-	// expire.
-	Signals Expiring[SignalRecord]
-	// Cooldowns holds one window per signal source, keyed by the source's
-	// name. A source with nothing recorded reads not found.
-	Cooldowns Collection[CooldownWindow]
-	// Receipts holds one counter per signal source, keyed by the source's
-	// name. A source that counted nothing reads not found.
-	Receipts Collection[Received]
 	// AdapterState holds the one string an adapter persists per surface and
 	// key, keyed by AdapterStateKey. The last write wins.
 	AdapterState Collection[string]
@@ -51,9 +41,6 @@ type Stores struct {
 type Declarations struct {
 	Conversations Decl[ConversationRecord]
 	Runs          Decl[Run]
-	Signals       Decl[SignalRecord]
-	Cooldowns     Decl[CooldownWindow]
-	Receipts      Decl[Received]
 	AdapterState  Decl[string]
 }
 
@@ -117,32 +104,6 @@ var (
 	ByAll = NewIndex("all", func(*ConversationRecord) (string, bool) { return "", true })
 )
 
-// The signal indexes (design D-2). A terminal record is bounded by rate times
-// TTL and never returned by a non-terminal index, so a flapping source does not
-// slow the per-source cap. A signal whose phase is absent counts as
-// non-terminal.
-var (
-	// SignalAll lists every visible signal: the consumer's initial pass after
-	// a leader change reads it. Value: "".
-	SignalAll = NewIndex("all", func(*SignalRecord) (string, bool) { return "", true })
-	// SignalNonTerminalBySource lists one source's signals that are not
-	// terminal, the set the per-source cap counts. Value: the source.
-	SignalNonTerminalBySource = NewIndex("nonTerminalBySource", func(r *SignalRecord) (string, bool) {
-		return r.SourceRef, !r.Terminal()
-	})
-	// SignalNonTerminalByInitiation lists one conversation's non-terminal
-	// signals on one source: the earlier messages a signal must wait for.
-	// Value: IndexValue(source, initiationId).
-	SignalNonTerminalByInitiation = NewIndex("nonTerminalByInitiation", func(r *SignalRecord) (string, bool) {
-		return IndexValue(r.SourceRef, r.InitiationID), !r.Terminal()
-	})
-	// SignalBySource lists one source's signals in ANY phase, the set the
-	// release of a deleted source removes. Value: the source.
-	SignalBySource = NewIndex("bySource", func(r *SignalRecord) (string, bool) {
-		return r.SourceRef, true
-	})
-)
-
 // RunHistoryLimit is how many runs a conversation keeps. When one more is
 // appended, the oldest falls off, in every backend: a long-lived conversation
 // must not grow without limit, and a caller whose run aged out learns it from
@@ -161,13 +122,6 @@ var StoreDeclarations = Declarations{
 		ID:    func(r *Run) string { return r.RunID },
 		Merge: mergeRunEdit,
 	},
-	Signals: Decl[SignalRecord]{
-		Name:    "signals",
-		Indexes: []Index[SignalRecord]{SignalAll, SignalNonTerminalBySource, SignalNonTerminalByInitiation, SignalBySource},
-		Expiry:  func(r *SignalRecord) *time.Time { return r.ExpiresAt },
-	},
-	Cooldowns:    Decl[CooldownWindow]{Name: "cooldowns"},
-	Receipts:     Decl[Received]{Name: "receipts"},
 	AdapterState: Decl[string]{Name: "adapterState"},
 }
 

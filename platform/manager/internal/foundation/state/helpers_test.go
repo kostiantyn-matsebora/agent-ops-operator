@@ -227,17 +227,19 @@ func TestWatermarksAreOpaqueStringsComparedAtFullPrecision(t *testing.T) {
 // Mutate is generic over the record: the same loop serves a kind that is not a
 // conversation, and creates nothing when the key is absent.
 func TestMutateIsGenericOverTheRecordType(t *testing.T) {
-	s := newCASStore(CooldownWindow{})
+	type entry struct{ InitiationID string }
+	type window struct{ Entries []entry }
+	s := newCASStore(window{})
 	raced := false
-	s.beforeUpdate = func(c *casStore[CooldownWindow]) {
+	s.beforeUpdate = func(c *casStore[window]) {
 		if !raced {
 			raced = true
-			c.rec.Entries = append(c.rec.Entries, CooldownEntry{InitiationID: "theirs"})
+			c.rec.Entries = append(c.rec.Entries, entry{InitiationID: "theirs"})
 			c.rev++
 		}
 	}
-	got, err := Mutate(context.Background(), s, "src", func(w *CooldownWindow) error {
-		w.Entries = append(w.Entries, CooldownEntry{InitiationID: "mine"})
+	got, err := Mutate(context.Background(), s, "src", func(w *window) error {
+		w.Entries = append(w.Entries, entry{InitiationID: "mine"})
 		return nil
 	})
 	if err != nil || len(got.Entries) != 2 || s.updates != 1 {

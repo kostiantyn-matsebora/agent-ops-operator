@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -436,12 +438,12 @@ func TestStateSignalsListIncludesTheRecord(t *testing.T) {
 	srv := apiServer()
 
 	name := "state-list-sig"
-	if _, _, err := stores.Signals.Create(ctx, state.Key(name), state.SignalRecord{
+	if _, _, err := signalCollections.Signals.Create(ctx, state.Key(name), signalstore.SignalRecord{
 		Name: name, SourceRef: "state-list-src", Adapter: "cron", InitiationID: name,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = stores.Signals.Delete(context.Background(), state.Key(name)) })
+	t.Cleanup(func() { _ = signalCollections.Signals.Delete(context.Background(), state.Key(name)) })
 
 	rec := adapterReq(srv, "GET", "/state/signals", nil, testMasterToken)
 	if rec.Code != 200 {
@@ -498,15 +500,15 @@ func TestStateSignalsStreamResyncsOnUnknownSinceThenCarriesPutAndDelete(t *testi
 	}
 
 	name := "state-stream-sig"
-	if _, _, err := stores.Signals.Create(ctx, state.Key(name), state.SignalRecord{
+	if _, _, err := signalCollections.Signals.Create(ctx, state.Key(name), signalstore.SignalRecord{
 		Name: name, SourceRef: "state-stream-src", Adapter: "cron", InitiationID: name,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = stores.Signals.Delete(context.Background(), state.Key(name)) })
+	t.Cleanup(func() { _ = signalCollections.Signals.Delete(context.Background(), state.Key(name)) })
 	readSSEEventNamed(t, r, "put", name)
 
-	if err := stores.Signals.Delete(ctx, state.Key(name)); err != nil {
+	if err := signalCollections.Signals.Delete(ctx, state.Key(name)); err != nil {
 		t.Fatal(err)
 	}
 	readSSEEventNamed(t, r, "delete", name)

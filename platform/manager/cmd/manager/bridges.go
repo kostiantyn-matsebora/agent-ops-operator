@@ -1,0 +1,58 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
+)
+
+// signalBridgeDeps is what the transitional bridges answer from: the existing
+// conversation, routing and chat code, which the signals module reaches only
+// through the contracts below.
+type signalBridgeDeps struct {
+	Reader        client.Reader
+	Namespaces    kernel.Namespaces
+	Conversations state.Collection[state.ConversationRecord]
+	Runs          state.Appended[state.ConversationRecord, state.Run]
+	Blobs         state.Blobs
+	Activity      *activity.Log
+	Runtime       runtimepod.Config
+	MaxQueued     int
+	Router        *chat.Router
+	Ops           *chat.OpQueue
+}
+
+// registerSignalBridges registers, on the shared processors, the parts of the
+// conversations and channels contracts the signals module asks. They wrap the
+// code that exists today and are replaced by the modules' own handlers when
+// sections 7 (channels) and 10 (conversations) land. The wiring contract's
+// claimant queries are the wiring module's own.
+func registerSignalBridges(commands *command.Processor, queries *query.Processor, d signalBridgeDeps) error {
+	originator := &signalroute.Originator{Deps: signalroute.Deps{
+		Conversations: d.Conversations, Runs: d.Runs, Blobs: d.Blobs, Reader: d.Reader,
+		Namespace: d.Namespaces.Control, Activity: d.Activity, Runtime: d.Runtime, MaxQueued: d.MaxQueued,
+	}}
+	channels := &chat.SignalBridge{Reader: d.Reader, Namespace: d.Namespaces.Control, Router: d.Router, Ops: d.Ops}
+	if err := errors.Join(
+		command.RegisterWithContext(commands, originator.Originate),
+		command.RegisterWithContext(commands, channels.Notify),
+		command.RegisterWithContext(commands, channels.Answer),
+		command.RegisterWithContext(commands, channels.DeliverReply),
+		query.Register(queries, originator.Backlog),
+		query.Register(queries, channels.ChannelExists),
+		query.Register(queries, channels.ChatText),
+	); err != nil {
+		return fmt.Errorf("register the transitional signal bridges: %w", err)
+	}
+	return nil
+}

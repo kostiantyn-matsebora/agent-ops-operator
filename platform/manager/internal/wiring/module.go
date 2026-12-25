@@ -13,9 +13,11 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/configschema"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
@@ -86,9 +88,33 @@ func register(env module.Env, d Deps) error {
 	}
 	capabilities := &handler.AgentCapabilities{Client: d.Client}
 	resolver := &handler.Resolver{Reader: d.Reader, Control: d.Namespaces.Control}
+	claimants := &handler.Claimants{Reader: d.Reader, Control: d.Namespaces.Control}
 	return errors.Join(
 		command.Register(env.Commands, pipelines.Reconcile),
 		command.Register(env.Commands, capabilities.Reconcile),
 		query.Register(env.Queries, resolver.Resolve),
+		query.Register(env.Queries, claimants.ForSource),
+		query.Register(env.Queries, claimants.One),
 	)
+}
+
+// SchemaChecks answers the adapter schema questions — does a configSchema
+// compile, does a config conform — with this module's own rule, for the modules
+// that render adapters and are handed it rather than importing it.
+func SchemaChecks() adapterkit.SchemaChecks { return schemaChecks{} }
+
+type schemaChecks struct{}
+
+func (schemaChecks) Compile(raw []byte) error {
+	_, err := configschema.Compile(raw)
+	return err
+}
+
+func (schemaChecks) Violations(raw, config []byte) (string, bool, error) {
+	schema, err := configschema.Compile(raw)
+	if err != nil {
+		return "", false, err
+	}
+	violations := configschema.Validate(schema, config)
+	return configschema.Summarize(violations, 0), len(violations) == 0, nil
 }

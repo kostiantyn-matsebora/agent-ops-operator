@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
+
 	appsv1 "k8s.io/api/apps/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -162,7 +164,7 @@ func TestChannelConfigValidLifecycle(t *testing.T) {
 // The signal side mirrors it, and a violation must not disturb Served/Wired.
 func TestSignalSourceConfigValidIsAdvisory(t *testing.T) {
 	ctx := context.Background()
-	srcRec := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	srcRec := signalSourceReconciler()
 	reconcileSrc := func(name string) {
 		t.Helper()
 		if _, err := srcRec.Reconcile(ctx, ctrl.Request{
@@ -196,7 +198,7 @@ func TestSignalSourceConfigValidIsAdvisory(t *testing.T) {
 		t.Fatalf("source with no config should violate a required field: %+v", c)
 	}
 	// advisory: wiring is untouched by the violation
-	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, controller.ConditionWired) {
+	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, signalscontract.ConditionWired) {
 		t.Fatalf("ConfigValid=False must not affect Wired: %+v", src.Status.Conditions)
 	}
 }

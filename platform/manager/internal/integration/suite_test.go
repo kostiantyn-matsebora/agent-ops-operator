@@ -16,6 +16,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
+	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
+
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,7 +45,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -60,6 +65,9 @@ var (
 	// production wires it (state-store design D-4): every Get carries the
 	// revision its Update compares against, so a test never reads a stale one.
 	stores state.Stores
+
+	// signalCollections are the signals module's own collections over the same client.
+	signalCollections signalstore.Collections
 
 	// storeClient is the same WithWatch client `stores` was opened over,
 	// package-level so a namespace-split test (namespacesplit_test.go) can
@@ -128,6 +136,10 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	stores = backend.Stores
+	signalCollections, _, err = signalstore.OpenKube(storeClient, kernel.Namespaces{Control: ns, Conversations: ns})
+	if err != nil {
+		panic(err)
+	}
 
 	code := m.Run()
 	stopRoutingCache()
@@ -208,7 +220,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
 		Client: routingClient, Reader: k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: stores.Signals,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: signalCollections.Signals,
 		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
 		// The wiring module's query, which the resolved route asks.
@@ -232,7 +244,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		MaxActiveConversations: 5,
 		// The consumer shares it, as in production: a fresh Server is a fresh
 		// cooldown, which is how a test stands in for "outside the window".
-		Cooldowns: ingest.NewCooldownBook(),
+		Cooldowns: signals.NewCooldownBook(),
 		// A fresh, in-memory command bus (async-command-bus design D-1) —
 		// never nats, these are fast in-process envtest tests. Every accept
 		// handler in internal/httpapi (reopen, delete, reset-context,
@@ -245,6 +257,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// backend.
 		Transport: bus,
 	}
+	composeSignals(srv, routingClient, bus, acts)
 	lastServer = srv
 	return srv, acts
 }
@@ -254,6 +267,36 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 // the leader's consumer pool — which a test with no manager running stands in
 // for by reconciling the Signals a post created, synchronously.
 var lastServer *httpapi.Server
+
+// lastIngest is the in.signal consumer the signals module composed beside
+// lastServer — what the leader's pool is in production.
+var lastIngest module.Trigger
+
+// composeSignals composes the signals module over the API server just built,
+// as cmd/manager does: its accept handler on the server's command processor
+// (so /signal/inbound reaches it), its consumer pool kept to drain the lane.
+func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport, acts *activity.Log) {
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(bus).Lane(command.QueueConversation).Apply()
+	queries := srv.Queries
+	srv.Commands = commands
+	peerBridges{
+		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs,
+		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops,
+	}.register(commands, queries, ns)
+	triggers, err := signals.Entry(signals.Deps{
+		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Collections: signalCollections,
+		Activity: acts, Cooldowns: srv.Cooldowns, Identity: "integration-replica",
+	})(module.Env{Commands: commands, Queries: queries, Bus: bus})
+	if err != nil {
+		panic(err)
+	}
+	for _, tr := range triggers {
+		if _, ok := tr.(*signalstrigger.Ingest); ok {
+			lastIngest = tr
+		}
+	}
+}
 
 // pendingSignalRouteBefore is the signalNames() snapshot taken immediately
 // before the most recent POST /signal/inbound, recorded by rawAdapterReq
@@ -343,7 +386,7 @@ func drainConvTasks(t *testing.T) {
 // replica's consumer.Pool next claims it, same as HandleConversationTask. No
 // manager process runs in these tests to do that claiming, so
 // drainIngestTasks stands in for it, running every task currently pending
-// or scheduled on httpapi.SignalIngestQueue to completion against
+// or scheduled on command.QueueSignal to completion against
 // lastServer, then — once the queue has actually drained, the point at
 // which the Signals a post implied finally exist — standing in for the
 // leader's separate SIGNAL ROUTING consumer too, exactly as a plain 200
@@ -360,22 +403,16 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
-	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.IngestProcessor().Dispatch,
-		Concurrency: 1, ConsumerID: "test-drain",
-	})
-	if err != nil {
-		t.Fatalf("drainIngestTasks: %v", err)
-	}
+	ingest := lastIngest
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pool.Run(runCtx)
+		_ = ingest.Start(runCtx)
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Transport.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
+		stats, err := srv.Transport.Stats(ctx, command.QueueSignal, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
