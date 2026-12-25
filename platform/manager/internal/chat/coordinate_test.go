@@ -16,6 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -34,7 +35,7 @@ func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...cli
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
 		WithObjects(objs...).
 		WithInterceptorFuncs(withAutoUID(funcs)).Build()
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
+	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
 	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
 }
 

@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -978,7 +979,7 @@ func (r *Router) closeConversationReason(ctx context.Context, conv *state.Conver
 		"and I will start a fresh conversation, or reopen this one from the console to continue "+
 		"with its history.", reason)
 	r.eachBoundThread(ctx, conv, "", func(ch *agentopsv1alpha1.Channel, tid *string) {
-		r.Ops.EnqueueFarewell(ctx, ch, conv, tid, Notice(farewell))
+		r.Ops.EnqueueFarewell(ctx, ch, conv, tid, channelsdomain.Notice(farewell))
 	})
 	now := time.Now()
 	return state.IgnoreNotFound(state.Patch(ctx, r.Conversations, conv, func(rec *state.ConversationRecord) {

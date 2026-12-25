@@ -9,7 +9,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -51,10 +52,10 @@ func deliveryConv(t *testing.T, name, profile string, channels ...string) *agent
 }
 
 // answersFor returns the agent answers among a batch of ops.
-func answersFor(ops []chat.Op) []chat.Op {
-	var out []chat.Op
+func answersFor(ops []channelshandler.Op) []channelshandler.Op {
+	var out []channelshandler.Op
 	for _, op := range ops {
-		if op.Kind == chat.OpSend && op.Message != nil && op.Message.Kind == chat.MsgAnswer {
+		if op.Kind == channelsdomain.OpSend && op.Message != nil && op.Message.Kind == channelsdomain.MsgAnswer {
 			out = append(out, op)
 		}
 	}
@@ -83,10 +84,10 @@ func runNamed(t *testing.T, conv *agentopsv1alpha1.Conversation, runID string) *
 }
 
 // completeOps finishes ops the caller already claimed, as a healthy adapter would.
-func completeOps(t *testing.T, srv *httpapi.Server, ops []chat.Op) {
+func completeOps(t *testing.T, srv *httpapi.Server, ops []channelshandler.Op) {
 	t.Helper()
 	for _, op := range ops {
-		rec := adapterReq(srv, "POST", "/channel/ops/"+op.ID+"/done", chat.OpResult{}, testMasterToken)
+		rec := adapterReq(srv, "POST", "/channel/ops/"+op.ID+"/done", channelsdomain.OpResult{}, testMasterToken)
 		if rec.Code != 200 {
 			t.Fatalf("complete %s: %d %s", op.ID, rec.Code, rec.Body.String())
 		}
@@ -125,7 +126,7 @@ func TestRestartBetweenCompletionAndDeliveryReDerivesTheReply(t *testing.T) {
 	if body := answers[0].Message.Body; body != "scaled `api` to 3" {
 		t.Fatalf("re-derived reply must say what the run said, got %q", body)
 	}
-	if id := answers[0].ID; id != chat.RunReplyOpID(conv.Name, "chan-deliver", "r-lost") {
+	if id := answers[0].ID; id != channelsdomain.RunReplyOpID(conv.Name, "chan-deliver", "r-lost") {
 		t.Fatalf("reply op id must be stable per conversation×channel×run, got %q", id)
 	}
 

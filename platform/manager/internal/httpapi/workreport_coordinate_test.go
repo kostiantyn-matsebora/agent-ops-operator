@@ -16,6 +16,8 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
@@ -39,7 +41,7 @@ func memberWorkReportServer(t *testing.T, parent *agentopsv1alpha1.Conversation,
 		WithObjects(objs...).
 		WithStatusSubresource(member, parent).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}, member
 }
@@ -116,7 +118,7 @@ func TestHandleWorkDoneLogsWhenRoutingToTheParentFails(t *testing.T) {
 		WithStatusSubresource(member, parent).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	wrapped := listFailsForID{store, "parent-uid-1"}
-	q := &chat.OpQueue{Conversations: wrapped, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: wrapped, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
@@ -214,7 +216,7 @@ func rootWorkReportServer(t *testing.T, root *agentopsv1alpha1.Conversation) *Se
 		WithObjects(objs...).
 		WithStatusSubresource(root).Build()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}
 }
@@ -242,7 +244,7 @@ func inputOf(id string, kind agentopsv1alpha1.OriginKind) agentopsv1alpha1.Input
 
 func correctiveInput() agentopsv1alpha1.InputItem {
 	in := inputOf("m1", agentopsv1alpha1.OriginManager)
-	in.Origin.Name = chat.MoveRuleName
+	in.Origin.Name = channelsdomain.MoveRuleName
 	return in
 }
 
@@ -348,7 +350,7 @@ func TestHandleWorkDoneFirstMissAppendsTheCorrectiveInput(t *testing.T) {
 		t.Fatalf("want exactly one corrective input, got %+v", got.Spec.Inputs)
 	}
 	in := appended[0]
-	if in.Type != agentopsv1alpha1.InputReply || in.Origin.Name != chat.MoveRuleName || in.ID != chat.MoveInputID("root-1", "r1") {
+	if in.Type != agentopsv1alpha1.InputReply || in.Origin.Name != channelsdomain.MoveRuleName || in.ID != channelsdomain.MoveInputID("root-1", "r1") {
 		t.Fatalf("the corrective input is an ordinary task of origin {manager, move-per-turn}, idempotent per run: %+v", in)
 	}
 	for _, want := range []string{"without a move", "invoke", "escalate", "close", "triage, fixer"} {

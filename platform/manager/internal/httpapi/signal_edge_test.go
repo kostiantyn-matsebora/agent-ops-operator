@@ -21,6 +21,8 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -60,7 +62,7 @@ func sigServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Ops: q, Activity: acts}
 	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Signals: testSignals(t, c, sigTestNamespace), Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
 		Ops: q, Router: router, Activity: acts, Transport: bus, Commands: commands}
@@ -224,7 +226,7 @@ func TestSignalThreadsRefusesADerivedChannelToken(t *testing.T) {
 	s, _ := sigServer(t, ch, adapter)
 
 	req := httptest.NewRequestWithContext(context.Background(), "GET", "/signal/threads?channel="+ch.Name+"&threadId=t1", http.NoBody)
-	req.Header.Set("Authorization", "Bearer "+chat.DeriveAdapterToken(s.AdapterToken, adapter.Name))
+	req.Header.Set("Authorization", "Bearer "+channelsdomain.DeriveAdapterToken(s.AdapterToken, adapter.Name))
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, req)
 	if rec.Code != 401 {

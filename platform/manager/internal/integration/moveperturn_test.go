@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
@@ -39,7 +39,7 @@ func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
 
 	// The append `/work/done` performs on a first miss, through the same
 	// Router helper, admitted by the real schema's widened origin enum.
-	inputID := chat.MoveInputID(root.Name, "r1")
+	inputID := channelsdomain.MoveInputID(root.Name, "r1")
 	if err := srv.Router.AppendManagerInput(context.Background(), root.Name, inputID,
 		"Your last turn ended without a move."); err != nil {
 		t.Fatalf("append manager input: %v", err)
@@ -47,7 +47,7 @@ func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
 	got := getConv(t, root.Name)
 	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Origin == nil ||
 		got.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginManager ||
-		got.Spec.Inputs[0].Origin.Name != chat.MoveRuleName {
+		got.Spec.Inputs[0].Origin.Name != channelsdomain.MoveRuleName {
 		t.Fatalf("the manager-origin input must round-trip through the real schema, got %+v", got.Spec.Inputs)
 	}
 
@@ -57,10 +57,10 @@ func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
 		t.Fatalf("want exactly one input-delivery op for the one bound channel, got %d", len(cards))
 	}
 	card := cards[0]
-	if card.ID != chat.InputOpID(root.Name, inputID, "mpt-desk") {
+	if card.ID != channelsdomain.InputOpID(root.Name, inputID, "mpt-desk") {
 		t.Fatalf("the delivery must take the existing stable input op id, got %q", card.ID)
 	}
-	if card.Message.OriginKind != agentopsv1alpha1.OriginManager || card.Message.Source != chat.MoveRuleName {
+	if card.Message.OriginKind != string(agentopsv1alpha1.OriginManager) || card.Message.Source != channelsdomain.MoveRuleName {
 		t.Fatalf("the card must be attributed to the manager's rule, got kind=%q source=%q",
 			card.Message.OriginKind, card.Message.Source)
 	}

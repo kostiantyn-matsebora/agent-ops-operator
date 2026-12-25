@@ -35,10 +35,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	"errors"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
@@ -149,8 +153,8 @@ func TestMain(m *testing.M) {
 
 // testOps builds the channel plumbing against the envtest client; the queue's
 // registry is empty, so every channel type behaves as adapter-served.
-func testOps() *chat.OpQueue {
-	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
+func testOps() *channelshandler.OpQueue {
+	return &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 }
 
 func reconciler() *controller.ConversationReconciler {
@@ -163,7 +167,7 @@ func reconciler() *controller.ConversationReconciler {
 // and still counts as live, and a small shared cap would silently park an
 // unrelated test's conversation in Pending with no topic and no pod. Capacity
 // behavior gets its own reconciler with an explicit cap (capacity_test.go).
-func reconcilerWithOps(ops *chat.OpQueue) *controller.ConversationReconciler {
+func reconcilerWithOps(ops *channelshandler.OpQueue) *controller.ConversationReconciler {
 	return reconcilerWithCap(ops, 100)
 }
 
@@ -172,8 +176,8 @@ func reconcilerWithOps(ops *chat.OpQueue) *controller.ConversationReconciler {
 // the same margin reconcilerWithOps gives the conversations pool) — nothing
 // here is testing member admission, so it must never pend one on this
 // reconciler's zero value (separate-member-slot-pool).
-func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationReconciler {
-	return reconcilerWithPoolCaps(ops, cap, 100)
+func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *controller.ConversationReconciler {
+	return reconcilerWithPoolCaps(ops, conversationCap, 100)
 }
 
 // reconcilerWithPoolCaps wires BOTH independent pools' own caps
@@ -181,7 +185,7 @@ func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationRecon
 // actually about the split (member pool admission, FIFO and eviction
 // scoping) need control over both ceilings at once, which reconcilerWithCap's
 // single parameter cannot express.
-func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
+func reconcilerWithPoolCaps(ops *channelshandler.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
@@ -215,7 +219,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 	// carries — see the Transport field's own comment further down for why a
 	// fresh one per Server is the right model.
 	bus := memory.Open()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
+	ops := &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
 	srv := &httpapi.Server{
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
@@ -284,6 +288,12 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs,
 		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops,
 	}.register(commands, queries, ns)
+	if _, err := channels.Entry(channels.Deps{
+		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Ops: srv.Ops,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Registry: channelshandler.NewRegistry(),
+	})(module.Env{Commands: commands, Queries: queries, Bus: bus}); err != nil {
+		panic(err)
+	}
 	triggers, err := signals.Entry(signals.Deps{
 		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Collections: signalCollections,
 		Activity: acts, Cooldowns: srv.Cooldowns, Identity: "integration-replica",
@@ -799,5 +809,21 @@ func TestAgentRuntimeSelection(t *testing.T) {
 	}
 	if !ttlSeen {
 		t.Fatalf("runtime TTL not applied: %+v", c.Env)
+	}
+}
+
+// serveChannelDelivery answers a server's /channel/ops/{id}/ack and /done from
+// the queue the server holds now, for a test that swaps it after the server was
+// built: the channels module registered them over the queue it was given.
+func serveChannelDelivery(srv *httpapi.Server) {
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(srv.Transport).Lane(command.QueueConversation).Apply()
+	srv.Commands = commands
+	deliver := &channelshandler.Deliver{Queue: srv.Ops}
+	if err := errors.Join(
+		command.RegisterWithContext(commands, deliver.Acknowledge),
+		command.RegisterWithContext(commands, deliver.Complete),
+	); err != nil {
+		panic(err)
 	}
 }

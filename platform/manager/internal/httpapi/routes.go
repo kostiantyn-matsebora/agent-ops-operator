@@ -7,6 +7,8 @@ import (
 	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
+	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	wiringcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
@@ -48,8 +50,8 @@ func (s *Server) routes() []route {
 		{"POST", "/work/context", "none", s.handleContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
-		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpAck, encodeSyncJSON[ackReply])},
-		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelOpDone, encodeSyncJSON[okReply])},
+		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, channelstrigger.DecodeAcknowledge, channelstrigger.EncodeAcknowledged)},
+		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, channelstrigger.DecodeComplete, channelstrigger.EncodeOK[channelscontract.OpCompleted])},
 		// RETIRED (design D-f): kept registered, still behind adapterAuth so an
 		// unauthenticated caller still sees 401, but every handler now answers
 		// 410 (then 404 past RetiredRoutesGraceOver) and performs nothing.
@@ -61,7 +63,7 @@ func (s *Server) routes() []route {
 		{"GET", "/channel/vocabulary", "adapterAuth", httptransport.Query(s.Queries, decodeIgnoringParams[VocabularyQuery], s.encodeVocabulary)},
 		{"GET", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Query(s.Queries, s.decodeStateGet, httptransport.EncodeJSON[adapterStateValue])},
 		{"PUT", "/channel/state/{channel}/{key}", "adapterAuth", httptransport.Sync(s.Commands, s.decodeStatePut, encodeSyncJSON[okReply])},
-		{"POST", "/channel/channels/{name}/status", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelStatus, encodeSyncJSON[okReply])},
+		{"POST", "/channel/channels/{name}/status", "adapterAuth", httptransport.Sync(s.Commands, s.decodeChannelStatus, channelstrigger.EncodeOK[channelscontract.ChannelStatusSet])},
 		{"POST", "/channel/read", "adapterAuth", s.handleChannelRead}, // RETIRED, see above
 		// /command/*: conversation-commands' own surface, the fourth credential
 		// (commandAuth). Reach is the credential alone — see command.go.

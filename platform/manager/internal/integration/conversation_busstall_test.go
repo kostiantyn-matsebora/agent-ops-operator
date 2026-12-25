@@ -10,7 +10,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // stalledBus accepts nothing: every Submit waits until its context ends, the
@@ -32,8 +32,8 @@ func TestAStalledCommandBusDoesNotStopAConversationFromStarting(t *testing.T) {
 	mkChannel(t, "chan-stall", "tg-stall")
 	mkChanConv(t, "stall-one", "prof-stall", "chan-stall")
 
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs,
-		Registry: chat.NewRegistry(), Transport: stalledBus{memory.Open()}}
+	ops := &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs,
+		Registry: channelshandler.NewRegistry(), Transport: stalledBus{memory.Open()}}
 	rc := reconcilerWithCap(ops, 100) // the suite leaves older waiting conversations ahead in FIFO order
 	rc.ReconcileTimeout = 5 * time.Second
 	rc.ChatBudget = 500 * time.Millisecond

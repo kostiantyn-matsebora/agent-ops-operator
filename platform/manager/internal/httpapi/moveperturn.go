@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -131,7 +131,7 @@ func (s *Server) actOnMiss(ctx context.Context, conv *state.ConversationRecord,
 // appends it once.
 func (s *Server) appendCorrectiveInput(ctx context.Context, conv *state.ConversationRecord, runID string) bool {
 	text := correctiveInputText(s.coordinatorRoster(ctx, conv))
-	if err := s.Router.AppendManagerInput(ctx, conv.Name, chat.MoveInputID(conv.Name, runID), text); err != nil {
+	if err := s.Router.AppendManagerInput(ctx, conv.Name, channelsdomain.MoveInputID(conv.Name, runID), text); err != nil {
 		log.FromContext(ctx).Info("appending the corrective input after a turn without a move",
 			"conversation", conv.Name, "runId", runID, "error", err.Error())
 		return false
@@ -189,7 +189,7 @@ func correctiveInputText(roster []string) string {
 // who was available, and what the last run said, bounded.
 func secondMissDigest(roster []string, result string) string {
 	digest := "The coordinating agent ended two turns in a row without invoking, escalating or closing (" +
-		chat.MoveRuleName + "). Roster: " + rosterPhrase(roster) + "."
+		channelsdomain.MoveRuleName + "). Roster: " + rosterPhrase(roster) + "."
 	if last := strings.TrimSpace(result); last != "" {
 		digest += " Its last result: " + truncateRunes(last, maxDigestResultRunes)
 	}

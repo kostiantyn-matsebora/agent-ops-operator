@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
+	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
+	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 )
 
 // Malformed JSON bodies are refused with the same message across every
@@ -19,7 +21,7 @@ func TestMalformedBodyIsRefusedWithoutReadingAnything(t *testing.T) {
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
 		"handleWorkDone":      httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply]),
-		"handleChannelOpDone": httptransport.Sync(s.Commands, s.decodeChannelOpDone, encodeSyncJSON[okReply]),
+		"handleChannelOpDone": httptransport.Sync(s.Commands, channelstrigger.DecodeComplete, channelstrigger.EncodeOK[channelscontract.OpCompleted]),
 	} {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest("POST", "/work/done", strings.NewReader("{not json"))

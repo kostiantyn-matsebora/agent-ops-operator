@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -157,8 +158,8 @@ func (q *OpQueue) consume(ctx context.Context, entry claimEntry) {
 	delete(q.claimed, op.ID)
 	q.mu.Unlock()
 
-	res := OpResult{}
-	if op.Kind == OpEnsureTopic && op.ThreadID != nil {
+	res := domain.OpResult{}
+	if op.Kind == domain.OpEnsureTopic && op.ThreadID != nil {
 		res.ThreadID = *op.ThreadID
 	}
 	done := completedEvent(op, res)

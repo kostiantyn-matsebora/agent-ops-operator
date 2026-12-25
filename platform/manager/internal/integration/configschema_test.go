@@ -14,7 +14,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 const chatSchema = `{"type":"object","properties":{"chatId":{"type":"string"},` +
@@ -62,31 +63,31 @@ func TestAdapterSchemaCompileCheck(t *testing.T) {
 
 	var a agentopsv1alpha1.ChannelAdapter
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sch-adapter"}, &a)
-	if apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionSchemaValid) != nil {
+	if apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionSchemaValid) != nil {
 		t.Fatal("no declaration must mean no SchemaValid condition")
 	}
 
 	setChannelAdapterSchema(t, "sch-adapter", chatSchema)
 	reconcileAdapter(t, "sch-adapter")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sch-adapter"}, &a)
-	if !apimeta.IsStatusConditionTrue(a.Status.Conditions, controller.ConditionSchemaValid) {
+	if !apimeta.IsStatusConditionTrue(a.Status.Conditions, adapterkit.ConditionSchemaValid) {
 		t.Fatalf("compilable schema should report SchemaValid=True: %+v", a.Status.Conditions)
 	}
 
 	setChannelAdapterSchema(t, "sch-adapter", `{"type":"objekt"}`)
 	reconcileAdapter(t, "sch-adapter")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sch-adapter"}, &a)
-	c := apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionSchemaValid)
-	if c == nil || c.Status != "False" || c.Reason != controller.ReasonInvalidSchema {
+	c := apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionSchemaValid)
+	if c == nil || c.Status != "False" || c.Reason != adapterkit.ReasonInvalidSchema {
 		t.Fatalf("broken schema should report SchemaValid=False/InvalidSchema: %+v", a.Status.Conditions)
 	}
 	// the workload is untouched by a bad schema
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns,
-		Name: controller.AdapterDeploymentName("sch-adapter")}, &deploy); err != nil {
+		Name: channelshandler.AdapterDeploymentName("sch-adapter")}, &deploy); err != nil {
 		t.Fatalf("an invalid schema must not block the Deployment: %v", err)
 	}
-	if !apimeta.IsStatusConditionTrue(a.Status.Conditions, controller.ConditionDeployed) {
+	if !apimeta.IsStatusConditionTrue(a.Status.Conditions, adapterkit.ConditionDeployed) {
 		t.Fatalf("Deployed must be unaffected: %+v", a.Status.Conditions)
 	}
 }
@@ -94,7 +95,7 @@ func TestAdapterSchemaCompileCheck(t *testing.T) {
 // ConfigValid is advisory and appears only when there is a contract to check.
 func TestChannelConfigValidLifecycle(t *testing.T) {
 	ctx := context.Background()
-	chanRec := &controller.ChannelReconciler{Client: k8sClient}
+	chanRec := channelReconciler(nil)
 	reconcileChan := func(name string) {
 		t.Helper()
 		if _, err := chanRec.Reconcile(ctx, ctrl.Request{
@@ -109,15 +110,15 @@ func TestChannelConfigValidLifecycle(t *testing.T) {
 
 	// nothing declared → no condition at all ("no contract", not "unknown")
 	reconcileChan("cv-ok")
-	if c := channelCondition(t, "cv-ok", controller.ConditionConfigValid); c != nil {
+	if c := channelCondition(t, "cv-ok", adapterkit.ConditionConfigValid); c != nil {
 		t.Fatalf("undeclared schema must leave ConfigValid absent: %+v", c)
 	}
 
 	// declaring a schema re-validates CRs that already exist
 	setChannelAdapterSchema(t, "cv-adapter", chatSchema)
 	reconcileChan("cv-ok")
-	c := channelCondition(t, "cv-ok", controller.ConditionConfigValid)
-	if c == nil || c.Status != "True" || c.Reason != controller.ReasonSchemaValidated {
+	c := channelCondition(t, "cv-ok", adapterkit.ConditionConfigValid)
+	if c == nil || c.Status != "True" || c.Reason != adapterkit.ReasonSchemaValidated {
 		t.Fatalf("conforming config should report ConfigValid=True: %+v", c)
 	}
 
@@ -130,33 +131,33 @@ func TestChannelConfigValidLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileChan("cv-bad")
-	c = channelCondition(t, "cv-bad", controller.ConditionConfigValid)
-	if c == nil || c.Status != "False" || c.Reason != controller.ReasonSchemaViolation {
+	c = channelCondition(t, "cv-bad", adapterkit.ConditionConfigValid)
+	if c == nil || c.Status != "False" || c.Reason != adapterkit.ReasonSchemaViolation {
 		t.Fatalf("violating config should report ConfigValid=False: %+v", c)
 	}
 	if !strings.Contains(c.Message, "chatId") && !strings.Contains(c.Message, "feedThreadId") {
 		t.Fatalf("message should name the offending field(s): %q", c.Message)
 	}
-	if served := channelCondition(t, "cv-bad", controller.ConditionServed); served == nil {
+	if served := channelCondition(t, "cv-bad", adapterkit.ConditionServed); served == nil {
 		t.Fatal("Served must still be evaluated for a violating channel")
 	}
 
 	// an uncompilable schema disables validation rather than reporting failure
 	setChannelAdapterSchema(t, "cv-adapter", `{"type":"objekt"}`)
 	reconcileChan("cv-ok")
-	if c := channelCondition(t, "cv-ok", controller.ConditionConfigValid); c != nil {
+	if c := channelCondition(t, "cv-ok", adapterkit.ConditionConfigValid); c != nil {
 		t.Fatalf("uncompilable schema must clear ConfigValid: %+v", c)
 	}
 
 	// removing the declaration clears the condition too
 	setChannelAdapterSchema(t, "cv-adapter", chatSchema)
 	reconcileChan("cv-ok")
-	if channelCondition(t, "cv-ok", controller.ConditionConfigValid) == nil {
+	if channelCondition(t, "cv-ok", adapterkit.ConditionConfigValid) == nil {
 		t.Fatal("precondition: condition should be present again")
 	}
 	setChannelAdapterSchema(t, "cv-adapter", "")
 	reconcileChan("cv-ok")
-	if c := channelCondition(t, "cv-ok", controller.ConditionConfigValid); c != nil {
+	if c := channelCondition(t, "cv-ok", adapterkit.ConditionConfigValid); c != nil {
 		t.Fatalf("removing the declaration must clear ConfigValid: %+v", c)
 	}
 }
@@ -193,7 +194,7 @@ func TestSignalSourceConfigValidIsAdvisory(t *testing.T) {
 	reconcileSrc("cvs-src")
 	var src agentopsv1alpha1.SignalSource
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "cvs-src"}, &src)
-	c := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionConfigValid)
+	c := apimeta.FindStatusCondition(src.Status.Conditions, adapterkit.ConditionConfigValid)
 	if c == nil || c.Status != "False" || !strings.Contains(c.Message, "schedule") {
 		t.Fatalf("source with no config should violate a required field: %+v", c)
 	}

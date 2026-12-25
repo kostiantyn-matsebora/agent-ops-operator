@@ -25,6 +25,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
@@ -34,6 +35,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -311,33 +313,27 @@ func main() {
 	// cluster's charts cannot drift apart.
 	acts := activity.New(envInt("ACTIVITY_BUFFER", activity.DefaultSize))
 
-	registry := chat.NewRegistry()
+	registry := channels.NewRegistry()
 	// async-command-bus task 6: OpQueue's own Enqueue*/Claim/Complete are now
 	// thin wrappers over the SAME Transport the "conv" consumer.Pool below claims
 	// from — Concurrency sizes OpQueue.Run's own in-process consumer.Pool(s)
 	// (registered below), reusing the one knob every pool in this process
 	// already shares.
-	ops := &chat.OpQueue{
+	ops := channels.NewQueue(channels.QueueDeps{
 		Conversations: stores.Conversations, Runs: stores.Runs, Registry: registry, Activity: acts,
 		Transport: bus, Concurrency: consumer.ConcurrencyFromEnv(), ReceiptAdapters: command.ReceiptAdaptersFromEnv(),
-	}
-	// One queue per Channel resource (design D-10): an adapter's poll drains the
-	// queue of every Channel naming it. The informer cache answers which, so a
-	// replica that has just restarted claims at once instead of waiting for the
-	// bus feed to show it a channel.
-	// Wiring-only read: every Channel this answers from is a control-plane CR.
-	ops.ChannelsFor = channelsForAdapter(mgr.GetClient(), namespaces.Control)
+		// One queue per Channel resource (design D-10): an adapter's poll drains the
+		// queue of every Channel naming it. The informer cache answers which, so a
+		// replica that has just restarted claims at once instead of waiting for the
+		// bus feed to show it a channel. Wiring-only read: every Channel this
+		// answers from is a control-plane CR.
+		ChannelsFor: channelsForAdapter(mgr.GetClient(), namespaces.Control),
+	})
 	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespaces, Ops: ops, Activity: acts}
 	// CONTROL_URL keeps addressing the manager's own FQDN in the CONTROL
 	// namespace always — a runtime pod dials out of the conversations
 	// namespace to reach it, never the reverse.
 	controlURL := env("CONTROL_URL", inClusterScheme+"://agentops-manager."+namespaces.Control+".svc.cluster.local:8080")
-
-	// OpQueue.Run (task 6): the watch-fed Pending/Settled/Stats mirror, plus
-	// one consumer.Pool per Registry-registered in-process channel type —
-	// on EVERY replica, never gated on leader election, the same posture
-	// the "conv" pool below already has.
-	exitOnSetupError("channel op queue", mgr.Add(manager.RunnableFunc(ops.Run)))
 
 	// D-11's icon fetch: ICON_FETCH_ENABLED=false leaves iconSync nil, and
 	// every reconciler below treats a nil *iconsync.Syncer as a no-op —
@@ -356,38 +352,6 @@ func main() {
 		})
 	}
 
-	// ChannelAdapter lifecycle: adapters are plugged in as CRs; the reconciler
-	// owns their Deployments (zero-RBAC SA, derived contract token, projected
-	// per-channel credentials — all kubelet-resolved, zero Secret API reads).
-	channelAdapterReconciler := &controller.ChannelAdapterReconciler{
-		Client:      mgr.GetClient(),
-		Scheme:      mgr.GetScheme(),
-		ManagerURL:  controlURL,
-		MasterToken: adapterToken,
-		// The identity an adapter naming none runs as. The CHART owns the name.
-		FloorServiceAccount:   os.Getenv(controller.FloorServiceAccountEnv),
-		ConversationNamespace: namespaces.Conversations,
-		IconSync:              iconSync,
-		Commands:              commands,
-	}
-	channelAdapterReconciler.RegisterCommands()
-	if err = channelAdapterReconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "channeladapter controller")
-		os.Exit(1)
-	}
-	channelReconciler := &controller.ChannelReconciler{
-		Client:       mgr.GetClient(),
-		Registry:     registry,
-		AdapterState: stores.AdapterState,
-		IconSync:     iconSync,
-		Commands:     commands,
-	}
-	channelReconciler.RegisterCommands()
-	if err = channelReconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "channel controller")
-		os.Exit(1)
-	}
-
 	// The wiring module (Pipeline, AgentCapability): validation-only
 	// reconcilers, plus the resolved-wiring query. Routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
@@ -401,6 +365,40 @@ func main() {
 			Namespaces:      namespaces,
 			IconSync:        iconSync,
 			WorkspaceLayout: controller.WorkspaceLayoutProblem,
+		})))
+
+	// The channels module (Channel, ChannelAdapter): the Served and workload
+	// reconcilers, the op queue's loop, and the get/ack/done delivery of an op
+	// to an adapter. Adapters are plugged in as CRs; the handler owns their
+	// Deployments (zero-RBAC SA, derived contract token, projected per-channel
+	// credentials — all kubelet-resolved, zero Secret API reads).
+	exitOnSetupError("channels module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
+		channels.Entry(channels.Deps{
+			Client:        mgr.GetClient(),
+			Reader:        mgr.GetAPIReader(),
+			Scheme:        mgr.GetScheme(),
+			Namespaces:    namespaces,
+			Ops:           ops,
+			Conversations: stores.Conversations,
+			Runs:          stores.Runs,
+			Blobs:         stores.Blobs,
+			PipelineName: func(ctx context.Context, conv *state.ConversationRecord) string {
+				if p := chat.PipelineForConversation(ctx, mgr.GetAPIReader(), namespaces.Control, conv); p != nil {
+					return p.Name
+				}
+				return ""
+			},
+			AdapterState: stores.AdapterState,
+			Registry:     registry,
+			IconSync:     iconSync,
+			SchemaChecks: wiring.SchemaChecks(),
+			Adapter: channels.Adapter{
+				ManagerURL:  controlURL,
+				MasterToken: adapterToken,
+				// The identity an adapter naming none runs as. The CHART owns the name.
+				FloorServiceAccount:   os.Getenv(adapterkit.FloorServiceAccountEnv),
+				ConversationNamespace: namespaces.Conversations,
+			},
 		})))
 
 	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
@@ -619,7 +617,7 @@ func main() {
 			Adapter: signals.Adapter{
 				ManagerURL:  controlURL,
 				MasterToken: adapterToken,
-				DeriveToken: chat.DeriveSignalAdapterToken,
+				DeriveToken: channels.DeriveSignalAdapterToken,
 				// The identity an adapter naming none runs as. The CHART owns the name.
 				FloorServiceAccount: os.Getenv(adapterkit.FloorServiceAccountEnv),
 				// CONVERSATION_NAMESPACE (signal-adapter-lifecycle ADP-10): a literal

@@ -7,7 +7,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -40,7 +40,7 @@ func (s *Server) announceContextReset(ctx context.Context, conv *state.Conversat
 		if err := s.Reader.Get(ctx, key, &ch); err != nil {
 			continue // channel gone: nobody left to tell
 		}
-		s.Ops.EnqueueMessage(ctx, &ch, conv, conv.ThreadFor(ref), chat.Warn(
+		s.Ops.EnqueueMessage(ctx, &ch, conv, conv.ThreadFor(ref), channelsdomain.Warn(
 			"This conversation's stored context was reset by an operator. "+
 				"Its previous memory is gone, and the next message starts fresh."))
 	}

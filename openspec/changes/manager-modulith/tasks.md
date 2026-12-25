@@ -52,11 +52,11 @@
 
 ## 7. Module `channels` — backend-developer
 
-- [ ] 7.1 Write `channels/contract` and its round-trip test. Verify: the test covers every exported contract type.
-- [ ] 7.2 Split `chat/ops.go`, `router.go`, `fanout.go`, `handover.go`, `delivery.go` and `message.go` into `channels/domain` and `channels/handler`. Verify: no function exceeds the size limit and the chat tests pass.
-- [ ] 7.3 Move the existing handlers for `/channel/*` and the two reconcilers into `channels/handler`, and their triggers into `channels/trigger`. Split any rule a handler holds into `channels/domain`. Verify: the recorded responses are unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` passes.
-- [ ] 7.4 Keep `FanOutThread` the one fan-out point, as one handler. Verify: a grep finds one enqueue path to `out.<channel>`.
-- [ ] 7.5 Add `channels/module.go` and compose it. Verify: the module start test passes for `channels`, and its baseline entries are gone.
+- [x] 7.1 Write `channels/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [x] 7.2 Split the chat delivery files (`ops.go`, `fanout.go`, `handover.go`, `delivery.go`, `message.go`, `moves.go`, `provider.go`, `token.go`, `vocabulary.go`) into `channels/domain` and `channels/handler`. `router.go` is origination and belongs to conversations (§10). `coordinate.go` belongs to coordination (§8). Neither moves here. Verify: no function exceeds the size limit and the chat delivery tests pass.
+- [x] 7.3 Move the existing handlers for `/channel/*` and the two reconcilers into `channels/handler`, and their triggers into `channels/trigger`. Split any rule a handler holds into `channels/domain`. Verify: the recorded responses are unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` passes.
+- [x] 7.4 Keep `FanOutThread` the one fan-out point, as one handler. Verify: a grep finds one enqueue path to `out.<channel>`.
+- [x] 7.5 Add `channels/module.go` and compose it. Verify: the module start test passes for `channels`, and its baseline entries are gone.
 
 ## 8. Module `coordination` — backend-developer
 

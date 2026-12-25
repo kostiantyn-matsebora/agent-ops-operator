@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"time"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // claimStuckFirst polls until it holds the stuck channel's first op, which it
@@ -19,7 +20,7 @@ func claimStuckFirst(t *testing.T, q *OpQueue, ctx context.Context) *Op {
 			t.Fatal("the stuck channel's op never became claimable")
 		}
 		if held.Channel == "live" {
-			q.Complete(ctx, held.ID, OpResult{})
+			q.Complete(ctx, held.ID, domain.OpResult{})
 		}
 	}
 	return held
@@ -32,12 +33,12 @@ func TestEachChannelHasItsOwnQueue(t *testing.T) {
 	bus := testBus()
 	q := &OpQueue{Registry: NewRegistry(), Transport: bus}
 	ctx := context.Background()
-	q.EnqueueMessage(ctx, testChannel("home-telegram", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
-	q.EnqueueMessage(ctx, testChannel("work-telegram", "telegram"), nil, nil, Notice("general"))
+	q.EnqueueMessage(ctx, testChannel("home-telegram", "telegram"), crRec(testConv("conv-1")), nil, domain.Notice("hi"))
+	q.EnqueueMessage(ctx, testChannel("work-telegram", "telegram"), nil, nil, domain.Notice("general"))
 
 	for queue, key := range map[command.Queue]command.Key{
 		"out.home-telegram": "conv-1",
-		"out.work-telegram": generalKey,
+		"out.work-telegram": domain.GeneralKey,
 	} {
 		st, err := bus.Stats(ctx, queue, command.KindOutEphemeral)
 		if err != nil || st.Pending != 1 || st.OldestPendingKey != key {
@@ -58,10 +59,10 @@ func TestAChannelThatNeverAcknowledgesDelaysNoOtherChannelOfTheAdapter(t *testin
 	conv := crRec(testConv("conv-1"))
 	tid := "t"
 
-	q.EnqueueInputDelivery(ctx, stuck, conv, "a", &tid, Notice("a"))
-	q.EnqueueInputDelivery(ctx, stuck, conv, "b", &tid, Notice("b"))
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: stuck, ThreadID: &tid}, conv, "a", domain.Notice("a"))
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: stuck, ThreadID: &tid}, conv, "b", domain.Notice("b"))
 	for _, id := range []string{"1", "2", "3"} {
-		q.EnqueueInputDelivery(ctx, live, conv, id, &tid, Notice(id))
+		q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: live, ThreadID: &tid}, conv, id, domain.Notice(id))
 	}
 
 	// The poll takes stuck's first op and its consumer never acknowledges.
@@ -74,7 +75,7 @@ func TestAChannelThatNeverAcknowledgesDelaysNoOtherChannelOfTheAdapter(t *testin
 		}
 		got = append(got, op.ID)
 	}
-	live3 := []string{InputOpID("conv-1", "1", "live"), InputOpID("conv-1", "2", "live"), InputOpID("conv-1", "3", "live")}
+	live3 := []string{domain.InputOpID("conv-1", "1", "live"), domain.InputOpID("conv-1", "2", "live"), domain.InputOpID("conv-1", "3", "live")}
 	if len(got) == 0 || got[len(got)-1] != live3[2] {
 		t.Fatalf("live's entries must all arrive, got %v", got)
 	}
@@ -95,7 +96,7 @@ func TestClaimRotatesAcrossAnAdaptersChannels(t *testing.T) {
 	tid := "t"
 	for i, conv := range []string{"conv-a", "conv-b", "conv-c", "conv-d"} {
 		for _, ch := range []string{"one", "two"} {
-			q.EnqueueInputDelivery(ctx, testChannel(ch, "telegram"), crRec(testConv(conv)), string(rune('0'+i)), &tid, Notice("x"))
+			q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: testChannel(ch, "telegram"), ThreadID: &tid}, crRec(testConv(conv)), string(rune('0'+i)), domain.Notice("x"))
 		}
 	}
 	seen := map[string]int{}
@@ -115,9 +116,9 @@ func TestClaimRotatesAcrossAnAdaptersChannels(t *testing.T) {
 func TestStatsAggregateAnAdaptersChannelQueues(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
-	q.EnqueueMessage(ctx, testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, Notice("a"))
-	q.EnqueueMessage(ctx, testChannel("two", "telegram"), crRec(testConv("conv-2")), nil, Notice("b"))
-	q.EnqueueMessage(ctx, testChannel("desk", "console"), crRec(testConv("conv-3")), nil, Notice("c"))
+	q.EnqueueMessage(ctx, testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, domain.Notice("a"))
+	q.EnqueueMessage(ctx, testChannel("two", "telegram"), crRec(testConv("conv-2")), nil, domain.Notice("b"))
+	q.EnqueueMessage(ctx, testChannel("desk", "console"), crRec(testConv("conv-3")), nil, domain.Notice("c"))
 
 	byAdapter := map[string]QueueStat{}
 	for _, st := range q.Stats() {
@@ -142,7 +143,7 @@ func TestAReplicaLearnsAChannelFromTheFeed(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	time.Sleep(50 * time.Millisecond) // the feed starts from now
 
-	producer.EnqueueMessage(ctx, testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
+	producer.EnqueueMessage(ctx, testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, domain.Notice("hi"))
 
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -163,7 +164,7 @@ func TestAReplicaLearnsAChannelFromTheFeed(t *testing.T) {
 func TestClaimUsesTheChannelResolver(t *testing.T) {
 	bus := testBus()
 	producer := &OpQueue{Registry: NewRegistry(), Transport: bus}
-	producer.EnqueueMessage(context.Background(), testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, Notice("hi"))
+	producer.EnqueueMessage(context.Background(), testChannel("one", "telegram"), crRec(testConv("conv-1")), nil, domain.Notice("hi"))
 
 	fresh := &OpQueue{Registry: NewRegistry(), Transport: bus,
 		ChannelsFor: func(_ context.Context, adapter string) []string {

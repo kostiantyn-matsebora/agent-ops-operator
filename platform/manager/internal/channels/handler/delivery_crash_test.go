@@ -1,14 +1,13 @@
-package chat
+package handler
 
 import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -28,7 +27,6 @@ func TestDeliveryPassToleratesACrashBetweenTheRunMarkerAndTheNote(t *testing.T) 
 	store := newTestStore(c)
 	testRuns := newTestRuns(c)
 	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Transport: testBus()}
-	r := &Router{Client: c, Reader: c, Conversations: store, Runs: testRuns, Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
 
 	if err := testRuns.Append(ctx, "conv-1", state.Run{RunID: "run-1", Status: "ok", DeliveryTracked: true}); err != nil {
 		t.Fatal(err)
@@ -38,7 +36,8 @@ func TestDeliveryPassToleratesACrashBetweenTheRunMarkerAndTheNote(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	r.FanOutThread(ctx, recOf(t, store, "conv-1"))
+	runs, _ := testRuns.List(ctx, "conv-1")
+	FanOutThread(ctx, Env{Reader: c, Blobs: newTestBlobs(c), Conversations: store, Namespace: testNS}, q, recOf(t, store, "conv-1"), runs)
 
 	if ops := drain(q, "slack"); len(ops) != 0 {
 		t.Fatalf("a reply recorded delivered must not be sent again, got %+v", ops)
@@ -67,12 +66,12 @@ func TestDeliveryPassResendsAReplyWhoseRunMarkerNeverLanded(t *testing.T) {
 	store := newTestStore(c)
 	testRuns := newTestRuns(c)
 	q := &OpQueue{Conversations: store, Runs: testRuns, Registry: NewRegistry(), Transport: testBus()}
-	r := &Router{Client: c, Reader: c, Conversations: store, Runs: testRuns, Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
 	if err := testRuns.Append(ctx, "conv-1", state.Run{RunID: "run-1", Status: "ok", DeliveryTracked: true}); err != nil {
 		t.Fatal(err)
 	}
 
-	r.FanOutThread(ctx, recOf(t, store, "conv-1"))
+	runs, _ := testRuns.List(ctx, "conv-1")
+	FanOutThread(ctx, Env{Reader: c, Blobs: newTestBlobs(c), Conversations: store, Namespace: testNS}, q, recOf(t, store, "conv-1"), runs)
 
 	if ops := drain(q, "slack"); len(ops) != 1 {
 		t.Fatalf("an undelivered reply must be re-derived, got %+v", ops)
@@ -101,13 +100,13 @@ func TestMarkDeliveredLeavesANoteNamingAnotherRun(t *testing.T) {
 		}
 	}
 
-	if err := q.markDelivered(ctx, &Op{ID: RunReplyOpID("conv-1", "c1", "run-2"), Conversation: "conv-1", Channel: "c1"}); err != nil {
+	if err := q.markDelivered(ctx, &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-2"), Conversation: "conv-1", Channel: "c1"}); err != nil {
 		t.Fatal(err)
 	}
 	if b := recOf(t, store, "conv-1").Thread("c1"); b == nil || b.UndeliveredReply != "run-1" {
 		t.Fatalf("run-2 delivered must not clear the note naming run-1, got %+v", b)
 	}
-	if err := q.markDelivered(ctx, &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}); err != nil {
+	if err := q.markDelivered(ctx, &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}); err != nil {
 		t.Fatal(err)
 	}
 	if b := recOf(t, store, "conv-1").Thread("c1"); b == nil || b.UndeliveredReply != "" {

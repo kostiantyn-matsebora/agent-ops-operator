@@ -23,8 +23,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 // mkServedSignalAdapter creates a SignalAdapter with no image, served by a
@@ -100,8 +101,8 @@ func TestExternallyServedAdapterCreatesNoWorkload(t *testing.T) {
 	}
 
 	a := signalAdapterOf(t, "sb-served")
-	ready := apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionReady)
-	if ready == nil || ready.Status != metav1.ConditionTrue || ready.Reason != controller.ReasonServedBy {
+	ready := apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionReady)
+	if ready == nil || ready.Status != metav1.ConditionTrue || ready.Reason != adapterkit.ReasonServedBy {
 		t.Fatalf("want Ready=True/ServedBy, got %+v", ready)
 	}
 }
@@ -125,7 +126,7 @@ func TestSourceOfAnExternallyServedAdapterResolvesServed(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sb-src"}, &src); err != nil {
 		t.Fatal(err)
 	}
-	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatalf("Served must resolve for an externally-served adapter: %+v", src.Status.Conditions)
 	}
 }
@@ -139,15 +140,15 @@ func TestServingPodCarriesBothIdentities(t *testing.T) {
 
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("sb-two-id")}, &deploy); err != nil {
+		types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("sb-two-id")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{}
 	for _, e := range deploy.Spec.Template.Spec.Containers[0].Env {
 		env[e.Name] = e.Value
 	}
-	wantChannel := chat.DeriveAdapterToken(testMasterToken, "sb-two-id")
-	wantSignal := chat.DeriveSignalAdapterToken(testMasterToken, "sb-two-id-signal")
+	wantChannel := channelsdomain.DeriveAdapterToken(testMasterToken, "sb-two-id")
+	wantSignal := channelsdomain.DeriveSignalAdapterToken(testMasterToken, "sb-two-id-signal")
 	if env["ADAPTER_TOKEN"] != wantChannel {
 		t.Fatalf("channel token missing: %+v", env)
 	}
@@ -201,7 +202,7 @@ func TestClearingServedByRemovesTheSignalToken(t *testing.T) {
 
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx,
-		types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("sb-clear")}, &deploy); err != nil {
+		types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("sb-clear")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range deploy.Spec.Template.Spec.Containers[0].Env {
@@ -298,7 +299,7 @@ func TestDanglingServedByIsDiagnosable(t *testing.T) {
 	reconcileSignalAdapter(t, "sb-dangling")
 
 	a := signalAdapterOf(t, "sb-dangling")
-	ready := apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionReady)
+	ready := apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionReady)
 	if ready == nil || ready.Status != metav1.ConditionFalse {
 		t.Fatalf("want Ready=False for a dangling servedBy, got %+v", ready)
 	}

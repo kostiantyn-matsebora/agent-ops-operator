@@ -7,6 +7,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 func pipeline(name, profile string, ready bool) *agentopsv1alpha1.Pipeline {
@@ -37,13 +38,13 @@ func coordinator(name, profile string, ready bool) *agentopsv1alpha1.Coordinator
 	return co
 }
 
-func find(v Vocabulary, name string) (Entry, bool) {
+func find(v channelsdomain.Vocabulary, name string) (channelsdomain.Entry, bool) {
 	for _, e := range v.Entries {
 		if e.Name == name {
 			return e, true
 		}
 	}
-	return Entry{}, false
+	return channelsdomain.Entry{}, false
 }
 
 // The built-ins and their POSITIONS are the contract a surface filters on, so
@@ -53,17 +54,17 @@ func TestVocabularyPinsBuiltinsAndPositions(t *testing.T) {
 	r, _, _ := closeFixture(t)
 	v := r.Vocabulary(context.Background())
 
-	for name, want := range map[string]Position{
-		"pipelines": PositionGeneral,
-		"help":      PositionGeneral,
-		"exit":      PositionThread,
-		"close":     PositionThread,
+	for name, want := range map[string]channelsdomain.Position{
+		"pipelines": channelsdomain.PositionGeneral,
+		"help":      channelsdomain.PositionGeneral,
+		"exit":      channelsdomain.PositionThread,
+		"close":     channelsdomain.PositionThread,
 	} {
 		e, ok := find(v, name)
 		if !ok {
 			t.Fatalf("builtin %q missing from vocabulary", name)
 		}
-		if e.Kind != KindBuiltin {
+		if e.Kind != channelsdomain.KindBuiltin {
 			t.Fatalf("builtin %q: kind %q", name, e.Kind)
 		}
 		if e.Position != want {
@@ -91,7 +92,7 @@ func TestVocabularyPublishesOnlyReadyPipelines(t *testing.T) {
 	if !ok {
 		t.Fatal("ready pipeline missing")
 	}
-	if e.Kind != KindPipeline || e.Position != PositionGeneral {
+	if e.Kind != channelsdomain.KindPipeline || e.Position != channelsdomain.PositionGeneral {
 		t.Fatalf("pipeline entry: kind=%q position=%q", e.Kind, e.Position)
 	}
 	if e.Profile != "k8s-engineer" || e.Description != "k8s-engineer" {
@@ -115,7 +116,7 @@ func TestVocabularyPublishesOnlyReadyCoordinators(t *testing.T) {
 	if !ok {
 		t.Fatal("ready coordinator missing")
 	}
-	if e.Kind != KindCoordinator || e.Position != PositionGeneral {
+	if e.Kind != channelsdomain.KindCoordinator || e.Position != channelsdomain.PositionGeneral {
 		t.Fatalf("coordinator entry: kind=%q position=%q", e.Kind, e.Position)
 	}
 	if e.Profile != "responder" || e.Description != "responder" {
@@ -136,11 +137,11 @@ func TestVocabularyMergesPipelinesAndCoordinatorsByName(t *testing.T) {
 	)
 	v := r.Vocabulary(context.Background())
 	pipe, ok := find(v, "z-pipe")
-	if !ok || pipe.Kind != KindPipeline {
+	if !ok || pipe.Kind != channelsdomain.KindPipeline {
 		t.Fatalf("pipeline entry missing or wrong kind: %+v", pipe)
 	}
 	co, ok := find(v, "a-coord")
-	if !ok || co.Kind != KindCoordinator {
+	if !ok || co.Kind != channelsdomain.KindCoordinator {
 		t.Fatalf("coordinator entry missing or wrong kind: %+v", co)
 	}
 	var pipeIdx, coIdx int

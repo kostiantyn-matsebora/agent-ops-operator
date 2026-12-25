@@ -10,7 +10,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
@@ -119,16 +119,16 @@ func TestAFailedRunsReasonReachesTheThread(t *testing.T) {
 	}
 
 	ops := drainOps(t, srv, "tg-cont")
-	var msg *chat.Message
+	var msg *channelsdomain.Message
 	for i := range ops {
-		if ops[i].Kind == chat.OpSend && ops[i].Message != nil {
+		if ops[i].Kind == channelsdomain.OpSend && ops[i].Message != nil {
 			msg = ops[i].Message
 		}
 	}
 	if msg == nil {
 		t.Fatal("a failed run must still reach the bound thread")
 	}
-	if msg.Kind != chat.MsgNotice || msg.Level != chat.NoticeWarn {
+	if msg.Kind != channelsdomain.MsgNotice || msg.Level != channelsdomain.NoticeWarn {
 		t.Fatalf("a failure is a warning notice, got kind=%s level=%s", msg.Kind, msg.Level)
 	}
 	// The bare "run failed (failed)" is what made the old fallback look kind.

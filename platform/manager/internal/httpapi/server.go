@@ -86,6 +86,8 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
@@ -140,7 +142,7 @@ type Server struct {
 	// Channel adapter contract. AdapterToken guards /channel/*; empty
 	// disables the surface (503) — the manager reads it from env, never from
 	// the Secret API.
-	Ops          *chat.OpQueue
+	Ops          *channelshandler.OpQueue
 	Router       *chat.Router
 	AdapterToken string
 
@@ -1208,8 +1210,8 @@ func (s *Server) auth() httpmux.Auth {
 				Control:        s.Namespaces.Control,
 			}
 		},
-		ChannelToken: chat.DeriveAdapterToken,
-		SignalToken:  chat.DeriveSignalAdapterToken,
+		ChannelToken: channelsdomain.DeriveAdapterToken,
+		SignalToken:  channelsdomain.DeriveSignalAdapterToken,
 	}
 }
 
@@ -1260,16 +1262,16 @@ func adapterParam(w http.ResponseWriter, r *http.Request) (string, bool) {
 // door, and the 400 names the version to build against, exactly as the retired
 // `?type=` parameter names its replacement.
 //
-// chat.PreviousContractVersion ("3") is also served for one manager release
+// channelsdomain.PreviousContractVersion ("3") is also served for one manager release
 // (design D-f): s.RetiredRoutesGraceOver false (the default) accepts it
-// identically to chat.ContractVersion; once true, "3" is refused with this
+// identically to channelsdomain.ContractVersion; once true, "3" is refused with this
 // same 400, naming "4" as the version to build against.
 func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
 	got := r.URL.Query().Get(queryContract)
-	if got == chat.ContractVersion {
+	if got == channelsdomain.ContractVersion {
 		return true
 	}
-	if got == chat.PreviousContractVersion && !s.RetiredRoutesGraceOver {
+	if got == channelsdomain.PreviousContractVersion && !s.RetiredRoutesGraceOver {
 		return true
 	}
 	detail := "this adapter declared no outbound contract version"
@@ -1280,7 +1282,7 @@ func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
 		"%s; the manager serves %q. Ops carry a TYPED message (op.message{kind,body,…}) and a topic "+
 			"descriptor (op.topic{…}), never rendered text — an adapter reading op.text would post empty "+
 			"messages. Render the message kinds and request /channel/ops?adapter=…&contract=%s",
-		detail, chat.ContractVersion, chat.ContractVersion)})
+		detail, channelsdomain.ContractVersion, channelsdomain.ContractVersion)})
 	return false
 }
 

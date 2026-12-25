@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -17,7 +18,7 @@ var transportMarkup = []string{"<b>", "</b>", "<i>", "<code>", "<pre>", "&lt;", 
 // assertNoMarkup fails when a message the manager composed carries transport
 // markup. Run across EVERY message-producing path rather than the ones this
 // change happened to touch — the leak was a habit, and a habit comes back.
-func assertNoMarkup(t *testing.T, where string, m Message) {
+func assertNoMarkup(t *testing.T, where string, m domain.Message) {
 	t.Helper()
 	for _, field := range []string{m.Body, m.Title, m.Origin, m.Sender, m.Source, m.Pipeline} {
 		for _, bad := range transportMarkup {
@@ -31,15 +32,15 @@ func assertNoMarkup(t *testing.T, where string, m Message) {
 func TestManagerComposesNoTransportMarkup(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		msg  Message
+		msg  domain.Message
 	}{
-		{"notice", Notice("🔧 On it…")},
-		{"warn", Warn("⚠️ Usage: `/ops <task>`")},
-		{"answer", AnswerMessage("**done** — restarted `api`", StatusSucceeded)},
-		{"relay", RelayMessage("telegram", "kim", "and the disks?")},
-		{"signal", SignalMessage("prod-oncall", "vm-alerts", "DiskFull", "conv-in-1",
+		{"notice", domain.Notice("🔧 On it…")},
+		{"warn", domain.Warn("⚠️ Usage: `/ops <task>`")},
+		{"answer", domain.AnswerMessage("**done** — restarted `api`", domain.StatusSucceeded)},
+		{"relay", domain.RelayMessage("telegram", "kim", "and the disks?")},
+		{"signal", domain.SignalMessage("prod-oncall", "vm-alerts", "DiskFull", "conv-in-1",
 			map[string]string{"namespace": "prod"},
-			"node/1 root filesystem at 97%", agentopsv1alpha1.OriginSignal).WithSeverity(agentopsv1alpha1.SeverityWarning)},
+			"node/1 root filesystem at 97%", string(agentopsv1alpha1.OriginSignal)).WithSeverity(string(agentopsv1alpha1.SeverityWarning))},
 	} {
 		assertNoMarkup(t, tc.name, tc.msg)
 	}
@@ -53,7 +54,7 @@ func TestOpsCarryStructuredPayloads(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 
-	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), domain.TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
 	op := q.Claim("slack")
 	if op == nil || op.Topic == nil {
 		t.Fatalf("ensure-topic must carry a descriptor: %+v", op)
@@ -62,9 +63,9 @@ func TestOpsCarryStructuredPayloads(t *testing.T) {
 		t.Fatalf("descriptor: %+v", op.Topic)
 	}
 
-	q.EnqueueMessage(ctx, ch, crRec(nil), nil, Warn("careful"))
+	q.EnqueueMessage(ctx, ch, crRec(nil), nil, domain.Warn("careful"))
 	op = q.Claim("slack")
-	if op == nil || op.Message == nil || op.Message.Kind != MsgNotice || op.Message.Level != NoticeWarn {
+	if op == nil || op.Message == nil || op.Message.Kind != domain.MsgNotice || op.Message.Level != domain.NoticeWarn {
 		t.Fatalf("send must carry a typed message: %+v", op)
 	}
 }
@@ -77,12 +78,12 @@ func TestInputCardDedupsButOrdinarySendsDoNot(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 	thread := "t-1"
-	card := SignalMessage("", "vm-alerts", "DiskFull", "", nil, "boom", agentopsv1alpha1.OriginSignal)
+	card := domain.SignalMessage("", "vm-alerts", "DiskFull", "", nil, "boom", string(agentopsv1alpha1.OriginSignal))
 
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "in-1", &thread, card)
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "in-1", &thread, card) // reconcile repeat
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-1", card)
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-1", card) // reconcile repeat
 	first := q.Claim("slack")
-	if first == nil || first.ID != InputOpID("conv-1", "in-1", "c1") {
+	if first == nil || first.ID != domain.InputOpID("conv-1", "in-1", "c1") {
 		t.Fatalf("input card id: %+v", first)
 	}
 	if again := q.Claim("slack"); again != nil {
@@ -90,13 +91,13 @@ func TestInputCardDedupsButOrdinarySendsDoNot(t *testing.T) {
 	}
 	// still deduped AFTER completion — this is the half a fresh-id send lacks,
 	// and without it every reconcile would repost the alert
-	q.Complete(ctx, first.ID, OpResult{})
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "in-1", &thread, card)
+	q.Complete(ctx, first.ID, domain.OpResult{})
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-1", card)
 	if again := q.Claim("slack"); again != nil {
 		t.Fatalf("input card reposted after completion: %+v", again)
 	}
 	// a DIFFERENT input on the same conversation is a different card
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "in-2", &thread, card)
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-2", card)
 	if op := q.Claim("slack"); op == nil {
 		t.Fatal("a second input must get its own card")
 	}
@@ -104,13 +105,13 @@ func TestInputCardDedupsButOrdinarySendsDoNot(t *testing.T) {
 	// × channel, design D-2 — here "" × "c1"), so the first must settle
 	// before the second is claimable; that per-key ordering is orthogonal
 	// to dedup, which is the only thing this test is pinning.
-	q.EnqueueMessage(ctx, ch, crRec(nil), &thread, Notice("same words"))
-	q.EnqueueMessage(ctx, ch, crRec(nil), &thread, Notice("same words"))
+	q.EnqueueMessage(ctx, ch, crRec(nil), &thread, domain.Notice("same words"))
+	q.EnqueueMessage(ctx, ch, crRec(nil), &thread, domain.Notice("same words"))
 	firstNotice := q.Claim("slack")
 	if firstNotice == nil {
 		t.Fatal("repeated notices must both be delivered")
 	}
-	q.Complete(ctx, firstNotice.ID, OpResult{})
+	q.Complete(ctx, firstNotice.ID, domain.OpResult{})
 	secondNotice := q.Claim("slack")
 	if secondNotice == nil {
 		t.Fatal("repeated notices must both be delivered")
@@ -204,13 +205,13 @@ func TestOriginSurfaceAndSender(t *testing.T) {
 func TestAgentTextIsPassedThroughUnaltered(t *testing.T) {
 	raw := "<title>\nDisk filling\n</title>\n<details>\nthe long tail\n</details>"
 
-	if got := AnswerMessage(raw, StatusSucceeded).Body; got != raw {
+	if got := domain.AnswerMessage(raw, domain.StatusSucceeded).Body; got != raw {
 		t.Errorf("an answer was rewritten:\n got  %q\n want %q", got, raw)
 	}
 	// A failed run that explained itself leaves as a notice, and that body is
 	// the agent's too.
 	failed := RunReplyMessage(&state.Run{Status: "failed", Result: raw})
-	if failed.Kind != MsgNotice || failed.Level != NoticeWarn {
+	if failed.Kind != domain.MsgNotice || failed.Level != domain.NoticeWarn {
 		t.Fatalf("a failed run with an explanation is a warn notice: %+v", failed)
 	}
 	if failed.Body != raw {
@@ -218,7 +219,7 @@ func TestAgentTextIsPassedThroughUnaltered(t *testing.T) {
 	}
 	// A signal is a card, and its payload is never touched either.
 	typed := "why won't\n<details>\nwork in my docs?\n</details>"
-	if got := SignalMessage("p", "src", "", "", nil, typed, agentopsv1alpha1.OriginSignal).Body; got != typed {
+	if got := domain.SignalMessage("p", "src", "", "", nil, typed, string(agentopsv1alpha1.OriginSignal)).Body; got != typed {
 		t.Errorf("a signal payload was rewritten:\n got  %q\n want %q", got, typed)
 	}
 }

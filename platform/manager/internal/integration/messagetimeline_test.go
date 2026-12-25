@@ -9,7 +9,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -198,9 +199,9 @@ func TestDeliveryIsDecidedPerSurfaceNotPerTransport(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		reconcileWithOps(t, srv, conv.Name)
 	}
-	var relays []chat.Op
+	var relays []channelshandler.Op
 	for _, op := range drainOps(t, srv, "tg-twosurf") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			relays = append(relays, op)
 		}
 	}
@@ -284,9 +285,9 @@ func TestSurfaceThatDoesNotEchoReceivesItsOwnUsersMessages(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		reconcileWithOps(t, srv, conv.Name)
 	}
-	var relays []chat.Op
+	var relays []channelshandler.Op
 	for _, op := range drainOps(t, srv, "viewer-adapter") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			relays = append(relays, op)
 		}
 	}
@@ -298,7 +299,7 @@ func TestSurfaceThatDoesNotEchoReceivesItsOwnUsersMessages(t *testing.T) {
 		reconcileWithOps(t, srv, conv.Name)
 	}
 	for _, op := range drainOps(t, srv, "viewer-adapter") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			t.Fatalf("re-derivation must dedup on the stable op id: %+v", op)
 		}
 	}

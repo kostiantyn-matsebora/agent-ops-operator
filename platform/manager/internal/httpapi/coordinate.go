@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -69,7 +69,7 @@ func (s *Server) callerConversation(ctx context.Context, id, token string) (*sta
 	if conv.CoordinatorRef == "" {
 		return nil, errWrongToken
 	}
-	want := chat.DeriveCoordinatorToken(s.AdapterToken, conv.CoordinatorRef, conv.Name)
+	want := channelsdomain.DeriveCoordinatorToken(s.AdapterToken, conv.CoordinatorRef, conv.Name)
 	if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
 		return nil, errWrongToken
 	}
@@ -104,7 +104,7 @@ func (s *Server) callerActingForCoordinator(ctx context.Context, id, token strin
 	if err != nil || scope.Name == "" {
 		return nil, errWrongToken
 	}
-	want := chat.DeriveCoordinatorToken(s.AdapterToken, scope.Name, conv.Name)
+	want := channelsdomain.DeriveCoordinatorToken(s.AdapterToken, scope.Name, conv.Name)
 	if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
 		return nil, errWrongToken
 	}
@@ -121,7 +121,7 @@ func (s *Server) callerChannel(ctx context.Context, name, token string) (*agento
 	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &ch); err != nil {
 		return nil, errWrongToken
 	}
-	want := chat.DeriveChannelReaderToken(s.AdapterToken, ch.Name)
+	want := channelsdomain.DeriveChannelReaderToken(s.AdapterToken, ch.Name)
 	if subtle.ConstantTimeCompare([]byte(token), []byte(want)) != 1 {
 		return nil, errWrongToken
 	}

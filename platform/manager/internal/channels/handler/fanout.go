@@ -1,43 +1,25 @@
-package chat
+package handler
 
 import (
 	"context"
 	"sort"
-	"time"
 
 	"k8s.io/apimachinery/pkg/types"
 
+	"fmt"
+
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
-// reopenNoticeText is what a reopened conversation says on every bound thread.
-const reopenNoticeText = "↩️ Conversation reopened — this thread is live again, with everything above it intact. " +
-	"Reply here to continue."
-
-// entryKind names what a thread entry is. The order of the constants is the
-// tiebreak between entries stamped the same instant: a reopen opens the
-// stretch, an escalation precedes the reply of the run it happened in, and a
-// run's reply precedes an input received no earlier than it finished.
-type entryKind int
-
-const (
-	entryReopenNotice entryKind = iota
-	entryEscalation
-	entryRunReply
-	entryInput
-)
-
-// threadEntry is one owed line of a conversation's thread.
+// threadEntry is one owed line of a conversation's thread: its place in causal
+// order (domain.Slot) and the record fact it carries.
 type threadEntry struct {
-	kind entryKind
-	// at is when it happened. undated entries (a run with no recorded finish)
-	// sort after everything that has a time, which is where the reconciler
-	// backstop always delivered them.
-	at      time.Time
-	undated bool
-	input   *state.InputItem
-	run     *state.Run
+	domain.Slot
+	input *state.InputItem
+	run   *state.Run
 }
 
 // fanOutTarget is one bound channel a thread entry may be delivered to.
@@ -128,21 +110,21 @@ func boundTargets(ctx context.Context, env Env, conv *state.ConversationRecord) 
 func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEntry {
 	var entries []threadEntry
 	if conv.Reopens > 0 {
-		entries = append(entries, threadEntry{kind: entryReopenNotice})
+		entries = append(entries, threadEntry{Slot: domain.Slot{Kind: domain.SlotReopenNotice}})
 	}
 	if conv.EscalatedAt != nil {
-		entries = append(entries, threadEntry{kind: entryEscalation, at: *conv.EscalatedAt})
+		entries = append(entries, threadEntry{Slot: domain.Slot{Kind: domain.SlotEscalation, At: *conv.EscalatedAt}})
 	}
 	for i := range runs {
 		run := &runs[i]
 		if !run.DeliveryTracked {
 			continue
 		}
-		e := threadEntry{kind: entryRunReply, run: run}
+		e := threadEntry{Slot: domain.Slot{Kind: domain.SlotRunReply}, run: run}
 		if run.FinishedAt != nil {
-			e.at = *run.FinishedAt
+			e.At = *run.FinishedAt
 		} else {
-			e.undated = true
+			e.Undated = true
 		}
 		entries = append(entries, e)
 	}
@@ -151,18 +133,9 @@ func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEn
 		if item.Origin == nil { // predates provenance: delivered nowhere
 			continue
 		}
-		entries = append(entries, threadEntry{kind: entryInput, at: item.ReceivedAt, input: item})
+		entries = append(entries, threadEntry{Slot: domain.Slot{Kind: domain.SlotInput, At: item.ReceivedAt}, input: item})
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		if a.undated != b.undated {
-			return b.undated
-		}
-		if !a.at.Equal(b.at) {
-			return a.at.Before(b.at)
-		}
-		return a.kind < b.kind
-	})
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Before(entries[j].Slot) })
 	return entries
 }
 
@@ -177,18 +150,18 @@ type fanOut struct {
 
 // deliver enqueues one entry to every target that should show it.
 func (f *fanOut) deliver(ctx context.Context, e threadEntry) {
-	switch e.kind {
-	case entryReopenNotice:
+	switch e.Kind {
+	case domain.SlotReopenNotice:
 		f.eachThread(func(ch *agentopsv1alpha1.Channel, tid *string) {
-			f.ops.EnqueueReopenNotice(ctx, ch, f.conv, tid, Notice(reopenNoticeText))
+			f.ops.EnqueueReopenNotice(ctx, ch, f.conv, tid, domain.Notice(domain.ReopenNoticeText))
 		})
-	case entryEscalation:
+	case domain.SlotEscalation:
 		f.eachThread(func(ch *agentopsv1alpha1.Channel, tid *string) {
-			f.ops.EnqueueEscalationMessage(ctx, ch, f.conv, tid, Notice(f.conv.EscalationMessage))
+			f.ops.EnqueueEscalationMessage(ctx, ch, f.conv, tid, domain.Notice(f.conv.EscalationMessage))
 		})
-	case entryRunReply:
+	case domain.SlotRunReply:
 		f.deliverRunReply(ctx, e.run)
-	case entryInput:
+	case domain.SlotInput:
 		f.deliverInput(ctx, e.input)
 	}
 }
@@ -230,7 +203,7 @@ func (f *fanOut) deliverRunReply(ctx context.Context, run *state.Run) {
 		if t.threadID == "" || t.channel == nil {
 			continue
 		}
-		f.ops.EnqueueRunReply(ctx, t.channel, f.conv, run.RunID, &t.threadID, msg)
+		f.ops.EnqueueRunReply(ctx, ThreadTarget{Channel: t.channel, ThreadID: &t.threadID}, f.conv, run.RunID, msg)
 	}
 }
 
@@ -240,7 +213,50 @@ func (f *fanOut) deliverInput(ctx context.Context, item *state.InputItem) {
 	msg, surface, echoes := f.pass.inputMessage(ctx, item)
 	f.eachThread(func(ch *agentopsv1alpha1.Channel, tid *string) {
 		if item.DeliverTo(ch.Name, surface, echoes) {
-			f.ops.EnqueueInputDelivery(ctx, ch, f.conv, item.ID, tid, msg)
+			f.ops.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: tid}, f.conv, item.ID, msg)
 		}
 	})
+}
+
+// SettleDeliveredNote clears a thread's undelivered-reply note when it names
+// the run that is recorded delivered there. markDelivered writes the run marker
+// and then the note as two writes, and a crash between them leaves the note
+// naming a reply that did arrive; both delivery passes (the fan-out and the
+// reconciler backstop) call this for a run they skip as delivered. A note
+// naming a DIFFERENT run is left alone: that reply is genuinely owed. Best
+// effort: the note is observable bookkeeping, never what decides whether a
+// reply is owed.
+func SettleDeliveredNote(ctx context.Context, conversations state.Collection[state.ConversationRecord], conv *state.ConversationRecord, channel, runID string) {
+	if b := conv.Thread(channel); b == nil || b.UndeliveredReply != runID {
+		return
+	}
+	_ = clearUndeliveredNote(ctx, conversations, state.Key(conv.Name), channel, runID)
+}
+
+// FanOut is FanOutThread as a command handler, for a caller that holds a
+// conversation's name rather than its record: it reads the record and its runs,
+// then calls the one function every producer shares. It adds no enqueue path of
+// its own.
+type FanOut struct {
+	Env           Env
+	Ops           *OpQueue
+	Conversations state.Collection[state.ConversationRecord]
+	Runs          state.Appended[state.ConversationRecord, state.Run]
+}
+
+// Handle fans out the named conversation's thread. A run list that cannot be
+// read delivers the entries that need none; the reconcile re-derives the rest.
+func (h *FanOut) Handle(ctx context.Context, c contract.FanOutThread) (contract.ThreadFannedOut, error) {
+	conv, _, err := h.Conversations.Get(ctx, state.Key(c.Conversation))
+	if err != nil {
+		return contract.ThreadFannedOut{}, fmt.Errorf("read conversation %q to fan out its thread: %w", c.Conversation, err)
+	}
+	runs, _ := h.Runs.List(ctx, state.Key(c.Conversation))
+	owed := FanOutThread(ctx, h.Env, h.Ops, &conv, runs)
+	out := contract.ThreadFannedOut{}
+	for ch := range owed {
+		out.Owed = append(out.Owed, ch)
+	}
+	sort.Strings(out.Owed)
+	return out, nil
 }

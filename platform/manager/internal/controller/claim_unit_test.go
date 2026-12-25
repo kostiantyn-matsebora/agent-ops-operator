@@ -16,7 +16,8 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -107,7 +108,7 @@ func TestEnsureTopicsDispatchesUnconditionallyDedupedByTheBus(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
-	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "me", Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "me", Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
 	if pending, err := r.ensureTopics(context.Background(), rec); err != nil || !pending {
@@ -144,7 +145,7 @@ func TestEnsureTopicsDispatchIsIndifferentToReplicaIdentity(t *testing.T) {
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
 	bus := memory.Open()
-	ops := &chat.OpQueue{Registry: chat.NewRegistry(), Transport: bus}
+	ops := &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: bus}
 
 	leaderA := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "leader-a", Ops: ops}
 	leaderB := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "leader-b", Ops: ops}
@@ -175,7 +176,7 @@ func TestEnsureTopicsCarriesThePreviousThreadIDOnReopen(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
-	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "me", Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, ReplicaIdentity: "me", Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 	pending, err := r.ensureTopics(context.Background(), claimRec(t, r.Conversations, "conv-1"))
 	if err != nil || !pending {
@@ -209,7 +210,7 @@ func TestFanOutThreadRunReplySkipsAClaimOnlyPlaceholder(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
-	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
 	r.fanOutThread(context.Background(), rec, claimRuns(t, r.Runs, "conv-1"))
@@ -234,7 +235,7 @@ func TestFanOutThreadRunReplyDeliversOnceTheThreadIsReal(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
-	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
 	r.fanOutThread(context.Background(), rec, claimRuns(t, r.Runs, "conv-1"))
@@ -267,7 +268,7 @@ func TestFanOutThreadRunReplySettlesANoteLeftByACrashAfterTheRunMarker(t *testin
 			ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 			ch.Spec.Adapter = "slack"
 			c := fakeClaimClient(t, conv, ch).Build()
-			r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+			r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 			rec := claimRec(t, r.Conversations, "conv-1")
 			r.fanOutThread(context.Background(), rec, claimRuns(t, r.Runs, "conv-1"))
@@ -303,7 +304,7 @@ func TestRunReplyIsEnqueuedBeforeAnInputReceivedAfterItFinished(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
-	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &chat.OpQueue{Registry: chat.NewRegistry(), Transport: memory.Open()}}
+	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
 	runs := claimRuns(t, r.Runs, "conv-1")
@@ -313,7 +314,7 @@ func TestRunReplyIsEnqueuedBeforeAnInputReceivedAfterItFinished(t *testing.T) {
 	if first == nil || !strings.HasPrefix(first.ID, "send:") {
 		t.Fatalf("the run's reply must be claimed first, got %+v", first)
 	}
-	r.Ops.Complete(context.Background(), first.ID, chat.OpResult{})
+	r.Ops.Complete(context.Background(), first.ID, channelsdomain.OpResult{})
 	second := claimOp(r.Ops, "slack")
 	if second == nil || !strings.HasPrefix(second.ID, "input:") {
 		t.Fatalf("the hand-back input must follow the reply, got %+v", second)

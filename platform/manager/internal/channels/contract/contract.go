@@ -1,10 +1,13 @@
 // Package contract is what the channels module accepts and answers to the
 // modules around it: the questions a signal asks about a chat surface, the
-// delivery of a notice on it, and the in-place answer of a chat command. It
-// carries plain data — no CRD type, no client (manager-modulith design D4).
-// Only the part another module needs is here; the module's own verbs arrive
-// with the module (section 7).
+// delivery of a notice on it, the in-place answer of a chat command, and the
+// module's own verbs — its reconcile commands, the get/ack/done delivery of an
+// op to an adapter, an adapter's status report and the one fan-out of a
+// conversation's thread. It carries plain data — no CRD type, no client
+// (manager-modulith design D4).
 package contract
+
+import "time"
 
 // ChannelQuery asks whether a Channel exists.
 type ChannelQuery struct {
@@ -76,4 +79,91 @@ const (
 // Answered answers an AnswerCommand.
 type Answered struct {
 	Outcome string `json:"outcome"`
+}
+
+// ReconcileChannel sets Served (and the advisory ConfigValid and IconFetched)
+// on one Channel by its key, or releases nothing of one that is gone — its
+// adapter-state keys are released by the trigger.
+type ReconcileChannel struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// ReconcileChannelAdapter renders the workload of one ChannelAdapter by its
+// key.
+type ReconcileChannelAdapter struct {
+	Name      string `json:"name"`
+	Namespace string `json:"namespace"`
+}
+
+// ReconcileResult is what a reconcile command answers: when to look again. The
+// zero value is "done until something changes".
+type ReconcileResult struct {
+	RequeueAfter time.Duration `json:"requeueAfter,omitempty"`
+}
+
+// AcknowledgeOp hands one offered op over to the adapter that read it
+// (POST /channel/ops/{id}/ack). From the acknowledgement the manager never
+// sends the message again.
+//
+// An acknowledgement the queue refuses is answered with the command library's
+// codes: a message the queue does not hold is not_found, one held but not yet
+// offered is conflict, and an unreachable bus is unavailable.
+type AcknowledgeOp struct {
+	Adapter string `json:"adapter"`
+	ID      string `json:"id"`
+}
+
+// OpAcknowledged answers an AcknowledgeOp: how long the adapter has to report,
+// or that the manager consumed the message at the acknowledgement.
+type OpAcknowledged struct {
+	// Consumed is true for a receipt adapter: the manager consumed the message
+	// at the acknowledgement and nothing further is to be reported.
+	Consumed bool `json:"consumed"`
+	// DeliveryTTLSeconds is how long the adapter has to report done or failed;
+	// with no report by then the manager fails the message and never resends
+	// it. Zero when Consumed.
+	DeliveryTTLSeconds int `json:"deliveryTtlSeconds"`
+}
+
+// CompleteOp reports an acknowledged op's outcome (POST /channel/ops/{id}/done).
+// A report with an empty ThreadID and Error is a valid success: it is how
+// close-topic reports, and how any op says "done, nothing to report".
+type CompleteOp struct {
+	ID       string `json:"id"`
+	ThreadID string `json:"threadId,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// OpCompleted answers a CompleteOp. Duplicate completions are legal
+// (at-least-once delivery), so a CompleteOp always succeeds.
+type OpCompleted struct{}
+
+// SetChannelStatus is an adapter's report of whether a Channel it serves
+// works (POST /channel/channels/{name}/status).
+type SetChannelStatus struct {
+	Channel string `json:"channel"`
+	Ready   bool   `json:"ready"`
+	// Reason overrides the verdict's default reason when set.
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// ChannelStatusSet answers a SetChannelStatus.
+type ChannelStatusSet struct{}
+
+// FanOutThread enqueues every thread entry a conversation owes — each input,
+// each tracked run's reply, the escalation digest and the reopen notice — to
+// the queue of every bound channel, in the order they happened. It is the one
+// fan-out point: no other command enqueues a thread entry. The conversation is
+// read by its name, with its runs, when the command runs.
+type FanOutThread struct {
+	Conversation string `json:"conversation"`
+}
+
+// ThreadFannedOut answers a FanOutThread.
+type ThreadFannedOut struct {
+	// Owed names every channel still owed a run reply, which the reconcile the
+	// thread triggers comes back for.
+	Owed []string `json:"owed,omitempty"`
 }

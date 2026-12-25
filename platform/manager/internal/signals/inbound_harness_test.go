@@ -18,6 +18,7 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
@@ -45,7 +46,7 @@ type inbound struct {
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
 	Signals       state.Expiring[signalstore.SignalRecord]
-	Ops           *chat.OpQueue
+	Ops           *channelshandler.OpQueue
 	Router        *chat.Router
 	Activity      *activity.Log
 	Transport     command.Transport
@@ -90,7 +91,7 @@ func newInbound(t *testing.T, c client.WithWatch) *inbound {
 	}
 	acts := activity.New(64)
 	bus := memory.Open()
-	q := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
+	q := &channelshandler.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Namespaces: ns, Ops: q, Activity: acts}
 	in := &inbound{
 		Reader: c, Client: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
@@ -160,7 +161,7 @@ func acceptedIDs(t *testing.T, rec *httptest.ResponseRecorder) []string {
 
 // claimOp is what an adapter does in two calls: read the oldest message, then
 // acknowledge it. Nil when nothing is offered.
-func claimOp(q *chat.OpQueue, adapter string) *chat.Op {
+func claimOp(q *channelshandler.OpQueue, adapter string) *channelshandler.Op {
 	ctx := context.Background()
 	for _, op := range q.Read(ctx, adapter, 1) {
 		if _, err := q.Acknowledge(ctx, adapter, op.ID); err == nil {

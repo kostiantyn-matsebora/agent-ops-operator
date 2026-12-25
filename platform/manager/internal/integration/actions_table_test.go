@@ -18,6 +18,7 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
@@ -165,8 +166,8 @@ func TestActionTableReconcilers(t *testing.T) {
 		name string
 		fn   func(ctrl.Manager) error
 	}{
-		{"channeladapter", (&controller.ChannelAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
-		{"channel", (&controller.ChannelReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"channeladapter", (&channelstrigger.Adapter{Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"channel", (&channelstrigger.Channel{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"signaladapter", (&signalstrigger.Adapter{Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"signalsource", (&signalstrigger.Source{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"pipeline", (&wiringtrigger.Pipeline{Reader: mgr.GetClient()}).SetupWithManager},

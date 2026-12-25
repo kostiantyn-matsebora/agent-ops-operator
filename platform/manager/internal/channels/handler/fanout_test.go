@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"

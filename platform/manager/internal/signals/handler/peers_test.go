@@ -8,6 +8,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -20,7 +21,7 @@ import (
 // wiring module's claimant queries, and the conversation and chat code behind
 // the conversations and channels contracts. A test of the handler is then a
 // test of what it makes of their answers.
-func composePeers(t *testing.T, c client.Client, stores state.Stores, acts *activity.Log, ops *chat.OpQueue) Peers {
+func composePeers(t *testing.T, c client.Client, stores state.Stores, acts *activity.Log, ops *channelshandler.OpQueue) Peers {
 	t.Helper()
 	commands := command.NewProcessor(nil)
 	queries := query.NewProcessor()

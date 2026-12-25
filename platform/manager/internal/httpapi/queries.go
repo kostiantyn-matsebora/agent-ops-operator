@@ -11,7 +11,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -98,7 +98,7 @@ func (s *Server) readStatus(_ StatusQuery) (statusResponse, error) {
 		Now:           time.Now().UTC().Format(time.RFC3339Nano),
 		RuntimeSlots:  convSlots,
 		MemberSlots:   memberSlots,
-		Queues:        []chat.QueueStat{},
+		Queues:        []channelshandler.QueueStat{},
 		Cooldowns:     s.cooldownStats(),
 		StorageOutage: s.storageOutageView(),
 	}

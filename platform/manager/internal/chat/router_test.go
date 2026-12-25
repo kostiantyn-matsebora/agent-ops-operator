@@ -14,6 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
 )
@@ -81,7 +83,7 @@ func assignUIDs(objs []client.Object) {
 }
 
 // closeFixture builds a conversation bound to two channels, each with a thread.
-func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, client.Client) {
+func closeFixture(t *testing.T, objs ...client.Object) (*Router, *channelshandler.OpQueue, client.Client) {
 	t.Helper()
 	assignUIDs(objs)
 	// WithStatusSubresource: closing is a STATUS write now, and the fake client
@@ -94,7 +96,7 @@ func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, clien
 	// async-command-bus task 6: OpQueue is bus-backed now, even in a test
 	// that never touches the bus directly — a fresh, unshared memory bus per
 	// fixture, exactly like every other OpQueue test in this package.
-	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
+	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
 	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
 }
 
@@ -116,10 +118,10 @@ func boundConv(name string, channels ...string) *agentopsv1alpha1.Conversation {
 	return c
 }
 
-func drain(q *OpQueue, adapter string) []*Op {
-	var out []*Op
+func drain(q *channelshandler.OpQueue, adapter string) []*channelshandler.Op {
+	var out []*channelshandler.Op
 	for {
-		op := q.Claim(adapter)
+		op := claim(q, adapter)
 		if op == nil {
 			return out
 		}
@@ -135,15 +137,15 @@ func drain(q *OpQueue, adapter string) []*Op {
 // default because several tests depend on the opposite — observing state
 // AFTER a claim but BEFORE any completion (e.g. an undelivered-reply note
 // that must survive re-derivation, not just re-queueing).
-func drainCompleting(q *OpQueue, adapter string) []*Op {
-	var out []*Op
+func drainCompleting(q *channelshandler.OpQueue, adapter string) []*channelshandler.Op {
+	var out []*channelshandler.Op
 	for {
-		op := q.Claim(adapter)
+		op := claim(q, adapter)
 		if op == nil {
 			return out
 		}
 		out = append(out, op)
-		q.Complete(context.Background(), op.ID, OpResult{})
+		q.Complete(context.Background(), op.ID, channelsdomain.OpResult{})
 	}
 }
 
@@ -178,7 +180,7 @@ func TestCloseInThreadClosesAndSaysGoodbyeOnEveryChannel(t *testing.T) {
 		if len(ops) != 1 {
 			t.Fatalf("%s: want one farewell op, got %d", tc.adapter, len(ops))
 		}
-		if ops[0].Kind != OpSend || ops[0].ThreadID == nil || *ops[0].ThreadID != tc.thread {
+		if ops[0].Kind != channelsdomain.OpSend || ops[0].ThreadID == nil || *ops[0].ThreadID != tc.thread {
 			t.Fatalf("%s: farewell op %+v", tc.adapter, ops[0])
 		}
 		if !strings.Contains(opBody(ops[0]), "closed") {
@@ -341,7 +343,7 @@ func TestIsCloseCommand(t *testing.T) {
 
 // opBody is the message body an op would render from, or "" when the op carries
 // no message. Tests assert on MEANING now — the markup is the adapter's.
-func opBody(op *Op) string {
+func opBody(op *channelshandler.Op) string {
 	if op == nil || op.Message == nil {
 		return ""
 	}
@@ -398,7 +400,7 @@ func TestReopenNoticeReachesEveryBoundThread(t *testing.T) {
 // the listing has never held one. It keeps WORKING — it is published in installs
 // already — but nothing offers, registers or prints it.
 
-func listingBody(t *testing.T, r *Router, q *OpQueue, text string) string {
+func listingBody(t *testing.T, r *Router, q *channelshandler.OpQueue, text string) string {
 	t.Helper()
 	cmd, ok := addressing.Parse(text)
 	if !ok {
@@ -506,7 +508,7 @@ func TestPipelineNamedAfterACommandIsUnreachable(t *testing.T) {
 	if len(list.Items) != 0 {
 		t.Fatalf("shadowing pipeline started %d conversation(s)", len(list.Items))
 	}
-	for _, name := range ReservedCommands() {
+	for _, name := range channelsdomain.ReservedCommands() {
 		if name == "" {
 			t.Fatal("reserved set holds an empty name")
 		}

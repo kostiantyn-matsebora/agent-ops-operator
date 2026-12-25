@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
@@ -62,8 +63,8 @@ type statusResponse struct {
 	MemberSlots runtimeSlots `json:"members"`
 	// Queues are per-adapter op depths with the identity of the oldest stuck
 	// item — the "which one" that a metric label must never carry.
-	Queues    []chat.QueueStat `json:"queues"`
-	Cooldowns []cooldownStat   `json:"cooldowns"`
+	Queues    []channelshandler.QueueStat `json:"queues"`
+	Cooldowns []cooldownStat              `json:"cooldowns"`
 	// StorageOutage reports that context storage is being treated as
 	// unavailable install-wide: work is HELD, not failed, and no runtime pods
 	// are provisioned until it clears.

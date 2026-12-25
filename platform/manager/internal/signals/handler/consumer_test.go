@@ -22,7 +22,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
@@ -48,7 +48,7 @@ type sigEnv struct {
 	// kicked collects the passes housekeeping asked the work queue for.
 	kicked chan string
 	acts   *activity.Log
-	ops    *chat.OpQueue
+	ops    *channelshandler.OpQueue
 	now    time.Time
 }
 
@@ -69,7 +69,7 @@ func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := &chat.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: memory.Open()}
+	ops := &channelshandler.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: memory.Open()}
 	owned, _, err := signalstore.OpenKube(c, kernel.Namespaces{Control: sigNS, Conversations: sigNS})
 	if err != nil {
 		t.Fatal(err)

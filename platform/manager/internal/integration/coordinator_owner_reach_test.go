@@ -12,7 +12,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -61,7 +61,7 @@ func TestCoordinateOpenRootsAuthenticatesAPlainMemberOverTheRealAPI(t *testing.T
 	}
 
 	srv := apiServer()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-oproots", reaper.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-oproots", reaper.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/open-roots", token, map[string]any{"conversation": string(reaper.UID)})
 	if rec.Code != 200 {
 		t.Fatalf("open-roots: %d %s", rec.Code, rec.Body.String())
@@ -121,7 +121,7 @@ func TestCoordinateCloseWidenedBoundOverTheRealAPI(t *testing.T) {
 	siblingMember := mkMember(t, "co-wclose-incident-member", "prof-wclose-co", string(secondSibling.UID), "endpoint-check")
 
 	srv := apiServer()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-wclose", reaper.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-wclose", reaper.Name)
 
 	// The reaper closes the sibling root it did not directly cause.
 	rec := postCoordinateReq(t, srv, "/coordinate/close", token,

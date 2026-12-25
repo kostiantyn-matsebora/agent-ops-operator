@@ -14,7 +14,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
@@ -149,7 +150,7 @@ func actDriveTopicAndDispatch(t *testing.T, ctx context.Context, srv *httpapi.Se
 	if rec.Code != 200 {
 		t.Fatalf("ensure-topic op not queued: %d", rec.Code)
 	}
-	var topicOp chat.Op
+	var topicOp channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &topicOp)
 	if rec = adapterReq(srv, "POST", "/channel/ops/"+topicOp.ID+"/done",
 		map[string]any{"threadId": "thread-act"}, testMasterToken); rec.Code != 200 {
@@ -495,7 +496,7 @@ func TestStatusReportsOpQueueState(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "chan-status"}, &ch); err != nil {
 		t.Fatal(err)
 	}
-	srv.Ops.EnqueueEnsureTopic(ctx, &ch, recOf(t, conv.Name), chat.TopicDescriptor{})
+	srv.Ops.EnqueueEnsureTopic(ctx, &ch, recOf(t, conv.Name), channelsdomain.TopicDescriptor{})
 
 	st := getStatus(t, srv)
 	q := queueFor(st, "status-adapter")
@@ -681,5 +682,5 @@ func mkChannelAdapter(t *testing.T, name string) {
 }
 
 func adapterTokenFor(name string) string {
-	return chat.DeriveAdapterToken(testMasterToken, name)
+	return channelsdomain.DeriveAdapterToken(testMasterToken, name)
 }

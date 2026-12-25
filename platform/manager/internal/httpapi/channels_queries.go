@@ -15,8 +15,8 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 type ChannelListQuery struct{ Adapter string }
@@ -101,7 +101,7 @@ func projectForAdapter(bindings []adapterBinding, adapter string) []adapterBound
 			o.Config = b.config.Raw
 		}
 		if b.hasSecrets {
-			o.CredentialEnvPrefix = controller.CredentialEnvPrefix(b.name)
+			o.CredentialEnvPrefix = adapterkit.CredentialEnvPrefix(b.name)
 		}
 		out = append(out, o)
 	}
@@ -133,9 +133,9 @@ func errThreadUnknown(q SignalThreadsQuery) error {
 }
 
 // readVocabulary serves the router's current vocabulary.
-func (s *Server) readVocabulary(_ VocabularyQuery) (chat.Vocabulary, error) {
+func (s *Server) readVocabulary(_ VocabularyQuery) (channelsdomain.Vocabulary, error) {
 	if s.Router == nil {
-		return chat.Vocabulary{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no chat router configured"}
+		return channelsdomain.Vocabulary{}, &cqrs.Error{Code: cqrs.CodeUnavailable, Detail: "no chat router configured"}
 	}
 	return s.Router.Vocabulary(context.Background()), nil
 }
@@ -177,7 +177,7 @@ func (s *Server) decodeSignalThreads(r *http.Request) (SignalThreadsQuery, error
 
 // encodeVocabulary stamps the vocabulary revision header beside the body, so
 // an adapter can tell a change without parsing it.
-func (s *Server) encodeVocabulary(w http.ResponseWriter, resp cqrs.QueryResponse[chat.Vocabulary]) {
+func (s *Server) encodeVocabulary(w http.ResponseWriter, resp cqrs.QueryResponse[channelsdomain.Vocabulary]) {
 	w.Header().Set(VocabularyRevisionHeader, resp.Data.Revision)
 	httptransport.WriteJSON(w, http.StatusOK, resp.Data)
 }

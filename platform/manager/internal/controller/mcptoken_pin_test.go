@@ -7,6 +7,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
@@ -19,9 +20,9 @@ import (
 // both and prove they never drift apart.
 func TestDeriveCoordinatorTokenMatchesChatPackage(t *testing.T) {
 	got := runtimepod.DeriveCoordinatorToken("master-key", "co-a", "root-1")
-	want := chat.DeriveCoordinatorToken("master-key", "co-a", "root-1")
+	want := channelsdomain.DeriveCoordinatorToken("master-key", "co-a", "root-1")
 	if got != want {
-		t.Fatalf("runtimepod.DeriveCoordinatorToken diverged from chat.DeriveCoordinatorToken: got %q, want %q", got, want)
+		t.Fatalf("runtimepod.DeriveCoordinatorToken diverged from channelsdomain.DeriveCoordinatorToken: got %q, want %q", got, want)
 	}
 }
 

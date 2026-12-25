@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -51,7 +52,7 @@ func TestTryFinishEnsureTopicRecordsAnAdapterError(t *testing.T) {
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
 	err := q.finishEnsureTopic(context.Background(),
-		&Op{Conversation: "conv-1", Channel: "c1"}, OpResult{Error: "rate limited"})
+		&Op{Conversation: "conv-1", Channel: "c1"}, domain.OpResult{Error: "rate limited"})
 	if err == nil || !strings.Contains(err.Error(), "rate limited") {
 		t.Fatalf("err=%v, want an error naming the adapter's own message", err)
 	}
@@ -78,7 +79,7 @@ func TestTryFinishEnsureTopicRecordsAMissingThreadID(t *testing.T) {
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
 	err := q.finishEnsureTopic(context.Background(),
-		&Op{Conversation: "conv-1", Channel: "c1"}, OpResult{})
+		&Op{Conversation: "conv-1", Channel: "c1"}, domain.OpResult{})
 	if err == nil || !strings.Contains(err.Error(), "without a thread id") {
 		t.Fatalf("err=%v, want an error naming the missing thread id", err)
 	}
@@ -106,7 +107,7 @@ func TestTryFinishEnsureTopicAppendsABindingWhenNoneExistedAtAll(t *testing.T) {
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
 	err := q.finishEnsureTopic(context.Background(),
-		&Op{Conversation: "conv-1", Channel: "c1"}, OpResult{ThreadID: "t1"})
+		&Op{Conversation: "conv-1", Channel: "c1"}, domain.OpResult{ThreadID: "t1"})
 	if err != nil {
 		t.Fatalf("err=%v, want success", err)
 	}
@@ -138,7 +139,7 @@ func TestTryFinishEnsureTopicReestablishesAnArchivedThread(t *testing.T) {
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
 	err := q.finishEnsureTopic(context.Background(),
-		&Op{Conversation: "conv-1", Channel: "c1"}, OpResult{ThreadID: "new-thread"})
+		&Op{Conversation: "conv-1", Channel: "c1"}, domain.OpResult{ThreadID: "new-thread"})
 	if err != nil {
 		t.Fatalf("err=%v, want success", err)
 	}
@@ -173,7 +174,7 @@ func TestMarkUndeliveredRecordsTheRunOnTheChannelsBinding(t *testing.T) {
 		WithObjects(conv).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
-	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
+	op := &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	if err := q.markUndelivered(context.Background(), op); err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestMarkUndeliveredIsANoOpWithNoBindingYet(t *testing.T) {
 		WithObjects(conv).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
-	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
+	op := &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	if err := q.markUndelivered(context.Background(), op); err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +220,7 @@ func TestMarkUndeliveredToleratesAMissingConversation(t *testing.T) {
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
-	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
+	op := &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	if err := q.markUndelivered(context.Background(), op); err != nil {
 		t.Fatalf("a missing conversation must not error: %v", err)
 	}
@@ -244,7 +245,7 @@ func TestMarkUndeliveredReturnsANonConflictPatchError(t *testing.T) {
 		}).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry(), Transport: testBus()}
 
-	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
+	op := &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	if err := q.markUndelivered(context.Background(), op); err == nil || !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want the patch error returned, not retried", err)
 	}
@@ -252,9 +253,9 @@ func TestMarkUndeliveredReturnsANonConflictPatchError(t *testing.T) {
 	// Complete must not panic when the mark itself fails -- the bus task is
 	// Failed regardless, from Complete's own res.Error branch.
 	ch := testChannel("c1", "slack")
-	q.EnqueueRunReply(context.Background(), ch, crRec(testConv("conv-1")), "run-1", nil, AnswerMessage("a", "s"))
+	q.EnqueueRunReply(context.Background(), ThreadTarget{Channel: ch, ThreadID: nil}, crRec(testConv("conv-1")), "run-1", domain.AnswerMessage("a", "s"))
 	q.Claim("slack")
-	q.Complete(context.Background(), op.ID, OpResult{Error: "sendMessage: Too Many Requests"})
+	q.Complete(context.Background(), op.ID, domain.OpResult{Error: "sendMessage: Too Many Requests"})
 }
 
 // Every retry conflicting is the abandoned-after-5-attempts case: markUndelivered
@@ -274,7 +275,7 @@ func TestMarkUndeliveredGivesUpAfterRepeatedConflicts(t *testing.T) {
 		}).Build()
 	q := &OpQueue{Conversations: newTestStore(c), Registry: NewRegistry()}
 
-	op := &Op{ID: RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
+	op := &Op{ID: domain.RunReplyOpID("conv-1", "c1", "run-1"), Conversation: "conv-1", Channel: "c1"}
 	err := q.markUndelivered(context.Background(), op)
 	if err == nil || !strings.Contains(err.Error(), "conflict") || !strings.Contains(err.Error(), "run-1") {
 		t.Fatalf("err = %v, want a conflict error naming the run", err)
@@ -285,16 +286,16 @@ func TestEnsureTopicDedupsByConversation(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
-	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{})
-	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{}) // reconcile-driven repeat
-	if op := q.Claim("slack"); op == nil || op.ID != "topic:conv-1:uid-conv-1:c1" || op.Kind != OpEnsureTopic {
+	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), domain.TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), domain.TopicDescriptor{}) // reconcile-driven repeat
+	if op := q.Claim("slack"); op == nil || op.ID != "topic:conv-1:uid-conv-1:c1" || op.Kind != domain.OpEnsureTopic {
 		t.Fatalf("first claim: %+v", op)
 	}
 	if op := q.Claim("slack"); op != nil {
 		t.Fatalf("duplicate ensure-topic not deduped: %+v", op)
 	}
 	// still deduped while claimed
-	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(testConv("conv-1")), domain.TopicDescriptor{})
 	if op := q.Claim("slack"); op != nil {
 		t.Fatalf("re-enqueue while claimed must dedup: %+v", op)
 	}
@@ -320,7 +321,7 @@ func TestEnsureTopicDoesNotDedupAcrossDifferentConversationsSharingAName(t *test
 	ch := testChannel("c1", "slack")
 
 	first := testConv("chat-echo-console")
-	q.EnqueueEnsureTopic(ctx, ch, crRec(first), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(first), domain.TopicDescriptor{})
 	op := q.Claim("slack")
 	if op == nil {
 		t.Fatal("first conversation's ensure-topic never queued")
@@ -336,7 +337,7 @@ func TestEnsureTopicDoesNotDedupAcrossDifferentConversationsSharingAName(t *test
 	// A second, distinct object (different UID) reuses the exact same name.
 	second := testConv("chat-echo-console")
 	second.UID = types.UID("uid-chat-echo-console-reborn")
-	q.EnqueueEnsureTopic(ctx, ch, crRec(second), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(second), domain.TopicDescriptor{})
 	if op := q.Claim("slack"); op == nil {
 		t.Fatal("a conversation reusing a deleted one's name must still get its own ensure-topic queued")
 	}
@@ -352,9 +353,9 @@ func TestClaimIsFIFOAndTypeScoped(t *testing.T) {
 	ctx := context.Background()
 	slack := testChannel("s", "slack")
 	teams := testChannel("m", "teams")
-	q.EnqueueMessage(ctx, slack, crRec(nil), nil, Notice("one"))
-	q.EnqueueMessage(ctx, slack, crRec(nil), nil, Notice("two"))
-	q.EnqueueMessage(ctx, teams, crRec(nil), nil, Notice("other"))
+	q.EnqueueMessage(ctx, slack, crRec(nil), nil, domain.Notice("one"))
+	q.EnqueueMessage(ctx, slack, crRec(nil), nil, domain.Notice("two"))
+	q.EnqueueMessage(ctx, teams, crRec(nil), nil, domain.Notice("other"))
 
 	first := q.Claim("slack")
 	if first == nil || first.Message.Body != "one" {
@@ -363,13 +364,13 @@ func TestClaimIsFIFOAndTypeScoped(t *testing.T) {
 	if op := q.Claim("slack"); op != nil {
 		t.Fatalf("a second op sharing the first's Key must not be claimable before it settles: %+v", op)
 	}
-	q.Complete(ctx, first.ID, OpResult{})
+	q.Complete(ctx, first.ID, domain.OpResult{})
 
 	second := q.Claim("slack")
 	if second == nil || second.Message.Body != "two" {
 		t.Fatalf("fifo second: %+v", second)
 	}
-	q.Complete(ctx, second.ID, OpResult{})
+	q.Complete(ctx, second.ID, domain.OpResult{})
 
 	if op := q.Claim("slack"); op != nil {
 		t.Fatalf("teams op leaked into slack: %+v", op)
@@ -424,14 +425,14 @@ func TestAcknowledgedOpWithNoReportIsFailedNeverReclaimed(t *testing.T) {
 func TestCompleteIsIdempotentForSends(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
-	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, Notice("hello"))
+	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, domain.Notice("hello"))
 	op := q.Claim("slack")
-	q.Complete(ctx, op.ID, OpResult{})
+	q.Complete(ctx, op.ID, domain.OpResult{})
 	if q.Pending(op.ID) {
 		t.Fatal("op still pending after complete")
 	}
-	q.Complete(ctx, op.ID, OpResult{}) // duplicate done — must not panic or resurrect
-	q.Complete(ctx, "never-existed", OpResult{})
+	q.Complete(ctx, op.ID, domain.OpResult{}) // duplicate done — must not panic or resurrect
+	q.Complete(ctx, "never-existed", domain.OpResult{})
 	if q.Pending(op.ID) {
 		t.Fatal("duplicate complete resurrected op")
 	}
@@ -440,20 +441,20 @@ func TestCompleteIsIdempotentForSends(t *testing.T) {
 // A run reply is DERIVED, so its id must round-trip: completion maps the op
 // back to the run it delivers with nothing but the id.
 func TestRunReplyOpIDRoundTrips(t *testing.T) {
-	id := RunReplyOpID("conv-1", "chan-a", "run-7")
-	conv, channel, run, ok := ParseRunReplyOpID(id)
-	if !ok || conv != "conv-1" || channel != "chan-a" || run != "run-7" {
-		t.Fatalf("round trip: %q -> %q/%q/%q ok=%v", id, conv, channel, run, ok)
+	id := domain.RunReplyOpID("conv-1", "chan-a", "run-7")
+	got, ok := domain.ParseRunReplyOpID(id)
+	if !ok || got.Conversation != "conv-1" || got.Channel != "chan-a" || got.RunID != "run-7" {
+		t.Fatalf("round trip: %q -> %+v ok=%v", id, got, ok)
 	}
 	// A run id containing ':' keeps its tail — object names cannot, so the
 	// REMAINDER is the run rather than the third field.
-	if _, _, run, _ := ParseRunReplyOpID(RunReplyOpID("c", "ch", "a:b")); run != "a:b" {
-		t.Fatalf("run id with a colon lost its tail: %q", run)
+	if tail, _ := domain.ParseRunReplyOpID(domain.RunReplyOpID("c", "ch", "a:b")); tail.RunID != "a:b" {
+		t.Fatalf("run id with a colon lost its tail: %q", tail.RunID)
 	}
 	// Ephemeral sends share the prefix and must NOT be mistaken for replies —
 	// marking one delivered would attribute an ack to a run.
 	for _, other := range []string{"send:1a", "topic:conv-1:chan-a", "input:conv-1:in-1:chan-a", ""} {
-		if _, _, _, ok := ParseRunReplyOpID(other); ok {
+		if _, ok := domain.ParseRunReplyOpID(other); ok {
 			t.Fatalf("%q must not parse as a run reply", other)
 		}
 	}
@@ -466,10 +467,10 @@ func TestRunReplyDedupsWhilePendingAndAfterCompletion(t *testing.T) {
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
-	msg := AnswerMessage("done", "succeeded")
+	msg := domain.AnswerMessage("done", "succeeded")
 
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg)
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg) // reconcile-driven repeat
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg)
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg) // reconcile-driven repeat
 	op := q.Claim("slack")
 	if op == nil || op.ID != "send:conv-1:c1:run-1" {
 		t.Fatalf("first claim: %+v", op)
@@ -477,12 +478,12 @@ func TestRunReplyDedupsWhilePendingAndAfterCompletion(t *testing.T) {
 	if dup := q.Claim("slack"); dup != nil {
 		t.Fatalf("duplicate reply not deduped: %+v", dup)
 	}
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg) // re-enqueue while claimed
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg) // re-enqueue while claimed
 	if dup := q.Claim("slack"); dup != nil {
 		t.Fatalf("re-enqueue while claimed must dedup: %+v", dup)
 	}
 	// An ack for the same conversation is EPHEMERAL and must still get through.
-	q.EnqueueMessage(ctx, ch, crRec(nil), &tid, Notice("working on it"))
+	q.EnqueueMessage(ctx, ch, crRec(nil), &tid, domain.Notice("working on it"))
 	if ack := q.Claim("slack"); ack == nil || ack.Message.Body != "working on it" {
 		t.Fatalf("an ack must never be suppressed by reply dedup: %+v", ack)
 	}
@@ -500,7 +501,7 @@ func TestCloseTopicOpIsEnqueuedPerChannelAndSettlesOnce(t *testing.T) {
 	q.EnqueueCloseTopic(ctx, slack, "9876", crRec(testConv("conv-1")))
 
 	op := q.Claim("slack")
-	if op == nil || op.ID != CloseTopicOpID("conv-1", "uid-conv-1", "c1") || op.Kind != OpCloseTopic {
+	if op == nil || op.ID != domain.CloseTopicOpID("conv-1", "uid-conv-1", "c1") || op.Kind != domain.OpCloseTopic {
 		t.Fatalf("close-topic claim: %+v", op)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "9876" || op.Conversation != "conv-1" {
@@ -510,12 +511,12 @@ func TestCloseTopicOpIsEnqueuedPerChannelAndSettlesOnce(t *testing.T) {
 		t.Fatalf("re-enqueue while pending must dedup: %+v", dup)
 	}
 	// delivery is by adapter name: the sibling channel's op is its own
-	if other := q.Claim("teams"); other == nil || other.ID != CloseTopicOpID("conv-1", "uid-conv-1", "c2") {
+	if other := q.Claim("teams"); other == nil || other.ID != domain.CloseTopicOpID("conv-1", "uid-conv-1", "c2") {
 		t.Fatalf("sibling channel op: %+v", other)
 	}
 
 	// empty completion body == archived
-	q.Complete(ctx, op.ID, OpResult{})
+	q.Complete(ctx, op.ID, domain.OpResult{})
 	if q.Pending(op.ID) {
 		t.Fatal("close-topic still pending after completion")
 	}
@@ -540,7 +541,7 @@ func TestFailedCloseTopicIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	ch := testChannel("c1", "slack")
 	q.EnqueueCloseTopic(ctx, ch, "9876", crRec(testConv("conv-1")))
 	op := q.Claim("slack")
-	q.Complete(ctx, op.ID, OpResult{Error: "closeForumTopic: chat not found"})
+	q.Complete(ctx, op.ID, domain.OpResult{Error: "closeForumTopic: chat not found"})
 	if q.Pending(op.ID) || q.Settled(op.ID) {
 		t.Fatal("a failed close-topic is final: neither pending nor settled")
 	}
@@ -550,7 +551,7 @@ func TestFailedCloseTopicIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	if again == nil {
 		t.Fatal("a failed close-topic must be re-derivable once the cool-off passes: the thread is still owed an archive")
 	}
-	if again.ID != CloseTopicOpID("conv-1", "uid-conv-1", "c1") {
+	if again.ID != domain.CloseTopicOpID("conv-1", "uid-conv-1", "c1") {
 		t.Fatalf("re-derived op must keep the stable id: %+v", again)
 	}
 }
@@ -572,7 +573,7 @@ func TestCloseTopicAndDeleteConversationOpIDsDoNotCollideAcrossTwoLivesOfOneName
 
 	q.EnqueueCloseTopic(ctx, ch, "T-1", firstLife)
 	first := q.Claim("slack")
-	q.Complete(ctx, first.ID, OpResult{})
+	q.Complete(ctx, first.ID, domain.OpResult{})
 	if !q.Settled(first.ID) {
 		t.Fatal("first life's close-topic must settle")
 	}
@@ -589,11 +590,11 @@ func TestCloseTopicAndDeleteConversationOpIDsDoNotCollideAcrossTwoLivesOfOneName
 	// conversation name, design D-17/the command bus's convoy queue) would
 	// otherwise block the delete-conversation op below, which is a separate
 	// concern from the id-collision this test is proving.
-	q.Complete(ctx, second.ID, OpResult{})
+	q.Complete(ctx, second.ID, domain.OpResult{})
 
 	q.EnqueueDeleteConversation(ctx, ch, "T-1", firstLife)
 	firstGone := q.Claim("slack")
-	q.Complete(ctx, firstGone.ID, OpResult{})
+	q.Complete(ctx, firstGone.ID, domain.OpResult{})
 	if !q.Settled(firstGone.ID) {
 		t.Fatal("first life's delete-conversation must settle")
 	}
@@ -613,13 +614,13 @@ type fakeProvider struct {
 	sends []string
 }
 
-func (f *fakeProvider) EnsureTopic(ctx context.Context, topic TopicDescriptor) (string, error) {
+func (f *fakeProvider) EnsureTopic(ctx context.Context, topic domain.TopicDescriptor) (string, error) {
 	return "T-1", nil
 }
 
 // An in-process provider RENDERS like any adapter — it receives the semantic
 // message, not text — so this fake records what it would have composed.
-func (f *fakeProvider) Send(ctx context.Context, threadID *string, msg Message) error {
+func (f *fakeProvider) Send(ctx context.Context, threadID *string, msg domain.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.sends = append(f.sends, msg.Body)
@@ -641,7 +642,7 @@ func TestInProcessProviderServesRegisteredType(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = q.Run(ctx) }()
 
-	q.EnqueueMessage(context.Background(), testChannel("w", "web"), nil, nil, Notice("hi there"))
+	q.EnqueueMessage(context.Background(), testChannel("w", "web"), nil, nil, domain.Notice("hi there"))
 
 	deadline := time.Now().Add(3 * time.Second)
 	for {
@@ -678,7 +679,7 @@ func TestFarewellIsPostedOncePerClose(t *testing.T) {
 	tid := "9876"
 
 	for i := 0; i < 3; i++ {
-		q.EnqueueFarewell(ctx, ch, crRec(conv), &tid, Notice("goodbye"))
+		q.EnqueueFarewell(ctx, ch, crRec(conv), &tid, domain.Notice("goodbye"))
 	}
 	ops := drainOps(q, "slack")
 	if len(ops) != 1 {
@@ -687,12 +688,12 @@ func TestFarewellIsPostedOncePerClose(t *testing.T) {
 	// Complete it: design D-2 blocks the NEXT op sharing this conversation×
 	// channel Key (the reopen's own farewell, below) until this one settles.
 	for _, op := range ops {
-		q.Complete(ctx, op.ID, OpResult{})
+		q.Complete(ctx, op.ID, domain.OpResult{})
 	}
 
 	// ...but a conversation closed, REOPENED and closed again is owed a second.
 	conv.Status.Reopens = 1
-	q.EnqueueFarewell(ctx, ch, crRec(conv), &tid, Notice("goodbye again"))
+	q.EnqueueFarewell(ctx, ch, crRec(conv), &tid, domain.Notice("goodbye again"))
 	if ops := drainOps(q, "slack"); len(ops) != 1 {
 		t.Fatalf("a close after a reopen must post its own farewell, got %d", len(ops))
 	}
@@ -746,20 +747,20 @@ func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
-	msg := AnswerMessage("the answer", "succeeded")
+	msg := domain.AnswerMessage("the answer", "succeeded")
 
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg)
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg)
 	op := q.Claim("slack")
 	if op == nil {
 		t.Fatal("no reply queued")
 	}
-	q.Complete(ctx, op.ID, OpResult{Error: "sendMessage: Too Many Requests: retry after 30"})
+	q.Complete(ctx, op.ID, domain.OpResult{Error: "sendMessage: Too Many Requests: retry after 30"})
 	if q.Pending(op.ID) || q.Settled(op.ID) {
 		t.Fatal("a failed send is final (design D-17): neither pending nor settled")
 	}
 
-	backing.Advance(6 * time.Minute)                                          // past the park cool-off
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg) // the reconciler backstop
+	backing.Advance(6 * time.Minute)                                                                           // past the park cool-off
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg) // the reconciler backstop
 	again := q.Claim("slack")
 	if again == nil {
 		t.Fatal("a failed send must be re-derivable once its backoff elapses: the answer is still owed to the thread")
@@ -770,8 +771,8 @@ func TestFailedSendIsFinalAndReDerivableAfterTheCoolOff(t *testing.T) {
 
 	// ...and a SUCCESSFUL one still dedups, or the backstop would repost every
 	// answer on every reconcile.
-	q.Complete(ctx, again.ID, OpResult{})
-	q.EnqueueRunReply(ctx, ch, crRec(testConv("conv-1")), "run-1", &tid, msg)
+	q.Complete(ctx, again.ID, domain.OpResult{})
+	q.EnqueueRunReply(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "run-1", msg)
 	if dup := q.Claim("slack"); dup != nil {
 		t.Fatalf("a delivered reply must stay deduped: %+v", dup)
 	}
@@ -786,17 +787,17 @@ func TestFailedInputCardIsReDerivable(t *testing.T) {
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
-	card := SignalMessage("k8s-ops", "cluster-events", "PodCrashLooping", "i1", nil, "the alert body", agentopsv1alpha1.OriginSignal)
+	card := domain.SignalMessage("k8s-ops", "cluster-events", "PodCrashLooping", "i1", nil, "the alert body", string(agentopsv1alpha1.OriginSignal))
 
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "i1", &tid, card)
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "i1", card)
 	op := q.Claim("slack")
 	if op == nil {
 		t.Fatal("no card queued")
 	}
-	q.Complete(ctx, op.ID, OpResult{Error: "sendMessage: Too Many Requests: retry after 30"})
+	q.Complete(ctx, op.ID, domain.OpResult{Error: "sendMessage: Too Many Requests: retry after 30"})
 
 	backing.Advance(6 * time.Minute)
-	q.EnqueueInputDelivery(ctx, ch, crRec(testConv("conv-1")), "i1", &tid, card)
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "i1", card)
 	again := q.Claim("slack")
 	if again == nil {
 		t.Fatal("a failed input card must be re-derivable: the thread never opened with its event")
@@ -827,7 +828,7 @@ func TestFailedDeleteConversationRetriesThenResubmitsImmediatelyOnceDead(t *test
 		if op == nil {
 			t.Fatalf("attempt %d: no delete-conversation queued", i+1)
 		}
-		q.Complete(ctx, op.ID, OpResult{Error: "sendMessage: chat not found"})
+		q.Complete(ctx, op.ID, domain.OpResult{Error: "sendMessage: chat not found"})
 		backing.Advance(6 * time.Second) // past the fixed 5s backoff
 		q.EnqueueDeleteConversation(ctx, ch, "9876", crRec(testConv("conv-1")))
 	}
@@ -861,7 +862,7 @@ func TestOpsCarryTheOwningIdentityAndCorrelationID(t *testing.T) {
 	// Every one of the next three ops shares conv-with-id × c1 as its Key
 	// (design D-2: Key is conversation × channel, the SAME for every op
 	// kind on that pair) — each must settle before the next is claimable.
-	q.EnqueueEnsureTopic(ctx, ch, crRec(withID), TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(withID), domain.TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
 	op := q.Claim("slack")
 	if op == nil || op.ConversationID != wantID || op.CorrelationID != "corr-77" {
 		t.Fatalf("ensure-topic must carry both the identity and the correlationId: %+v", op)
@@ -876,7 +877,7 @@ func TestOpsCarryTheOwningIdentityAndCorrelationID(t *testing.T) {
 	}
 	settleClaimed(t, q, op.ID)
 
-	q.EnqueueMessage(ctx, ch, crRec(withID), &tid, Notice("hello"))
+	q.EnqueueMessage(ctx, ch, crRec(withID), &tid, domain.Notice("hello"))
 	if op := q.Claim("slack"); op == nil || op.ConversationID != wantID || op.CorrelationID != "corr-77" {
 		t.Fatalf("a message bound to a conversation must carry its identity and correlationId: %+v", op)
 	}
@@ -884,13 +885,13 @@ func TestOpsCarryTheOwningIdentityAndCorrelationID(t *testing.T) {
 	// no correlationId to adopt — legacy conversation, never backfilled. The
 	// identity is still carried: ID is always backend-minted.
 	legacy := testConv("conv-legacy")
-	q.EnqueueEnsureTopic(ctx, ch, crRec(legacy), TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(legacy), domain.TopicDescriptor{Source: "vm-alerts", Kind: "alert"})
 	if op := q.Claim("slack"); op == nil || op.ConversationID != string(legacy.UID) || op.CorrelationID != "" {
 		t.Fatalf("a legacy conversation's op must carry its identity but no correlationId: %+v", op)
 	}
 
 	// no conversation at all — a general-surface notice
-	q.EnqueueMessage(ctx, ch, crRec(nil), nil, Notice("unwired source dropped a signal"))
+	q.EnqueueMessage(ctx, ch, crRec(nil), nil, domain.Notice("unwired source dropped a signal"))
 	if op := q.Claim("slack"); op == nil || op.ConversationID != "" || op.CorrelationID != "" || op.Conversation != "" {
 		t.Fatalf("a conversation-less notice must carry neither name, identity nor correlationId: %+v", op)
 	}
@@ -919,12 +920,12 @@ func TestCompleteFailsTheTaskWhenTheHandlerWriteFailsDespiteAdapterSuccess(t *te
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 
-	q.EnqueueEnsureTopic(ctx, ch, crRec(conv), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, ch, crRec(conv), domain.TopicDescriptor{})
 	op := q.Claim("slack")
 	if op == nil {
 		t.Fatal("no ensure-topic queued")
 	}
-	q.Complete(ctx, op.ID, OpResult{ThreadID: "t1"}) // the adapter succeeded
+	q.Complete(ctx, op.ID, domain.OpResult{ThreadID: "t1"}) // the adapter succeeded
 
 	if q.Pending(op.ID) {
 		t.Fatal("a handler-write failure must Fail the task (final), not leave it pending")
@@ -948,8 +949,8 @@ func TestStatsReportsPerAdapterIdentities(t *testing.T) {
 	// conv-claimed's op is submitted FIRST, so the one Claim call below
 	// (oldest-first ordering, design D-2) deterministically takes it,
 	// leaving conv-queued's op the only one still sitting in the queue.
-	q.EnqueueMessage(ctx, ch, crRec(testConv("conv-claimed")), nil, Notice("claimed"))
-	q.EnqueueMessage(ctx, ch, crRec(testConv("conv-queued")), nil, Notice("queued"))
+	q.EnqueueMessage(ctx, ch, crRec(testConv("conv-claimed")), nil, domain.Notice("claimed"))
+	q.EnqueueMessage(ctx, ch, crRec(testConv("conv-queued")), nil, domain.Notice("queued"))
 
 	claimed := q.Claim("slack")
 	if claimed == nil || claimed.Conversation != "conv-claimed" {
@@ -984,9 +985,9 @@ func TestStatsReportsPerAdapterIdentities(t *testing.T) {
 func TestStatsOmitsAnAdapterWithNothingOutstanding(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ctx := context.Background()
-	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, Notice("hi"))
+	q.EnqueueMessage(ctx, testChannel("s", "slack"), nil, nil, domain.Notice("hi"))
 	op := q.Claim("slack")
-	q.Complete(ctx, op.ID, OpResult{})
+	q.Complete(ctx, op.ID, domain.OpResult{})
 
 	for _, st := range q.Stats() {
 		if st.Adapter == "slack" {

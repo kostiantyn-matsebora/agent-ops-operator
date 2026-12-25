@@ -1,11 +1,4 @@
-package chat
-
-import (
-	"strings"
-
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-)
+package domain
 
 // THE MANAGER COMPOSES MEANING; ADAPTERS COMPOSE PRESENTATION.
 //
@@ -155,7 +148,7 @@ type Message struct {
 	// (signal-severity) — one of critical/error/warning/info — OMITTED
 	// wherever that input carried none, the same posture as Labels. An
 	// adapter with no use for it renders the rest of the card unchanged.
-	Severity agentopsv1alpha1.Severity `json:"severity,omitempty"`
+	Severity string `json:"severity,omitempty"`
 
 	// InputRef names the ConversationInput holding the full payload, so an
 	// adapter can cite where the event lives for anyone with cluster access.
@@ -175,7 +168,7 @@ type Message struct {
 	// exchange (the invoke card, straight from the member's own conversation)
 	// and needs to skip presenting this generic card for the same content a
 	// second time; every other adapter has no such view and is unaffected.
-	OriginKind agentopsv1alpha1.OriginKind `json:"originKind,omitempty"`
+	OriginKind string `json:"originKind,omitempty"`
 
 	// ---- any kind ----
 
@@ -274,7 +267,7 @@ type TopicDescriptor struct {
 // renders a CARD from them — the block grammar never applies to it, and its
 // payload is a machine document or a person's typed words either way.
 func SignalMessage(pipeline, source, title, inputRef string, labels map[string]string,
-	body string, originKind agentopsv1alpha1.OriginKind) Message {
+	body string, originKind string) Message {
 	return Message{
 		Kind: MsgSignal, Pipeline: pipeline, Source: source, Title: title,
 		Labels: labels, InputRef: inputRef, Body: body, OriginKind: originKind,
@@ -282,7 +275,7 @@ func SignalMessage(pipeline, source, title, inputRef string, labels map[string]s
 }
 
 // WithSeverity returns the message carrying the signal's declared severity.
-func (m Message) WithSeverity(severity agentopsv1alpha1.Severity) Message {
+func (m Message) WithSeverity(severity string) Message {
 	m.Severity = severity
 	return m
 }
@@ -294,36 +287,6 @@ func (m Message) WithSeverity(severity agentopsv1alpha1.Severity) Message {
 // how this contract has always treated markdown.
 func AnswerMessage(body, status string) Message {
 	return Message{Kind: MsgAnswer, Body: body, Status: status}
-}
-
-// RunReplyMessage builds what a completed run says on a bound thread, FROM THE
-// RECORDED RUN ALONE. That is the point: `/work/done` and the reconciler
-// backstop must compose the same message from the same facts, or a re-derived
-// reply would differ from the one it replaces.
-//
-// A run that produced nothing is a FAILURE to report, not an answer to render —
-// it goes out as a notice so an adapter styles it as one rather than presenting
-// an empty agent reply.
-func RunReplyMessage(run *state.Run) Message {
-	body := strings.TrimSpace(run.Result)
-	switch {
-	case run.Status != "succeeded" && body != "":
-		// A FAILED run that said why. Its result is the explanation — "this
-		// conversation cannot be continued", a refusal, a diagnosis — and
-		// discarding it in favour of "run failed" is exactly the inarticulate
-		// failure that made answering-without-context look like the lesser evil.
-		// The reader gets the reason; the level still says something went wrong.
-		// The body is the agent's own text and reaches the adapter as written —
-		// an adapter parses it exactly as it parses an answer, because the
-		// grammar follows the TEXT and not the message kind.
-		return Warn(body)
-	case run.Status != "succeeded":
-		return Warn("❌ run failed (" + run.Status + ")")
-	case body == "":
-		return Warn("❌ run finished without output")
-	default:
-		return AnswerMessage(body, run.Status)
-	}
 }
 
 // RelayMessage builds a user message mirrored onto a sibling channel.

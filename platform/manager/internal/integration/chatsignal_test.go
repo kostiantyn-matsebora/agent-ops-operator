@@ -13,7 +13,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -207,9 +208,9 @@ func TestUnclaimedChatSourceDropsAndTellsTheUser(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("expected a send op carrying the drop reason: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || !strings.Contains(opBody(op), "src-unwired") {
+	if op.Kind != channelsdomain.OpSend || !strings.Contains(opBody(op), "src-unwired") {
 		t.Fatalf("drop reason must name the unwired source: %+v", op)
 	}
 }
@@ -275,9 +276,9 @@ func TestChatCommandsAnswerWithoutCreatingConversations(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("/agents must emit a send op: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || !strings.Contains(opBody(op), "/cmd-pipe") {
+	if op.Kind != channelsdomain.OpSend || !strings.Contains(opBody(op), "/cmd-pipe") {
 		t.Fatalf("listing must name addressable pipelines: %+v", op)
 	}
 

@@ -9,7 +9,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 const (
@@ -56,7 +56,7 @@ func TestControlPlaneRefusesTheAdapterToken(t *testing.T) {
 // is itself derived from the same master key ADAPTER_TOKEN holds.
 func TestControlPlaneRefusesTheCoordinatorToken(t *testing.T) {
 	s := cpTestServer(t)
-	coordinatorToken := chat.DeriveCoordinatorToken(cpTestAdapterToken, "co-a", "root-1")
+	coordinatorToken := channelsdomain.DeriveCoordinatorToken(cpTestAdapterToken, "co-a", "root-1")
 	rec := cpRequest(s, "GET", "/control-plane/probes/p1", coordinatorToken, "")
 	if rec.Code != 401 {
 		t.Fatalf("status = %d, want 401: %s", rec.Code, rec.Body.String())

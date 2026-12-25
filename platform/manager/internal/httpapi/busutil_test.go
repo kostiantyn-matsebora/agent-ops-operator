@@ -12,10 +12,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"errors"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 )
 
@@ -69,11 +72,22 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 	// async-command-bus task 6: OpQueue shares the SAME Transport as the Server's
 	// own "conv" queue side, exactly as cmd/manager wires one Transport value
 	// into both.
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Transport: bus,
+	}
+	// The channels module's ack and done, which the /channel/ops/{id}/* routes
+	// send to; cmd/manager registers them through channels.Entry.
+	s.Commands = command.NewProcessor(nil)
+	command.Plug(s.Commands).Transport(bus).Lane(command.QueueConversation).Apply()
+	deliver := &channelshandler.Deliver{Queue: q}
+	if err := errors.Join(
+		command.RegisterWithContext(s.Commands, deliver.Acknowledge),
+		command.RegisterWithContext(s.Commands, deliver.Complete),
+	); err != nil {
+		t.Fatal(err)
 	}
 	return s, c, bus
 }
@@ -150,7 +164,7 @@ func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus command.Transport
 
 // claimOp is what an adapter does in two calls: read the oldest message, then
 // acknowledge it (design D-17). Nil when nothing is offered.
-func claimOp(q *chat.OpQueue, adapter string) *chat.Op {
+func claimOp(q *channelshandler.OpQueue, adapter string) *channelshandler.Op {
 	ctx := context.Background()
 	for _, op := range q.Read(ctx, adapter, 1) {
 		if _, err := q.Acknowledge(ctx, adapter, op.ID); err == nil {

@@ -8,6 +8,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -29,7 +30,7 @@ type signalBridgeDeps struct {
 	Runtime       runtimepod.Config
 	MaxQueued     int
 	Router        *chat.Router
-	Ops           *chat.OpQueue
+	Ops           *channels.OpQueue
 }
 
 // registerSignalBridges registers, on the shared processors, the parts of the
@@ -42,15 +43,15 @@ func registerSignalBridges(commands *command.Processor, queries *query.Processor
 		Conversations: d.Conversations, Runs: d.Runs, Blobs: d.Blobs, Reader: d.Reader,
 		Namespace: d.Namespaces.Control, Activity: d.Activity, Runtime: d.Runtime, MaxQueued: d.MaxQueued,
 	}}
-	channels := &chat.SignalBridge{Reader: d.Reader, Namespace: d.Namespaces.Control, Router: d.Router, Ops: d.Ops}
+	bridge := &chat.SignalBridge{Reader: d.Reader, Namespace: d.Namespaces.Control, Router: d.Router, Ops: d.Ops}
 	if err := errors.Join(
 		command.RegisterWithContext(commands, originator.Originate),
-		command.RegisterWithContext(commands, channels.Notify),
-		command.RegisterWithContext(commands, channels.Answer),
-		command.RegisterWithContext(commands, channels.DeliverReply),
+		command.RegisterWithContext(commands, bridge.Notify),
+		command.RegisterWithContext(commands, bridge.Answer),
+		command.RegisterWithContext(commands, bridge.DeliverReply),
 		query.Register(queries, originator.Backlog),
-		query.Register(queries, channels.ChannelExists),
-		query.Register(queries, channels.ChatText),
+		query.Register(queries, bridge.ChannelExists),
+		query.Register(queries, bridge.ChatText),
 	); err != nil {
 		return fmt.Errorf("register the transitional signal bridges: %w", err)
 	}

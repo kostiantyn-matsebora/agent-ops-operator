@@ -17,6 +17,8 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -45,7 +47,7 @@ func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	bus := memory.Open()
 	// async-command-bus task 6: shares the SAME Transport as the Server below.
-	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
@@ -109,7 +111,7 @@ func TestHandleCoordinateInvokeRefusesTheWrongToken(t *testing.T) {
 func TestHandleCoordinateInvokeRefusesADeletionMarkedCaller(t *testing.T) {
 	root := markDeleting(coordRoot("root-1", "co-a"))
 	s, _ := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"})
@@ -130,7 +132,7 @@ func TestHandleCoordinateInvokeSucceedsWithTheDerivedToken(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	s, c := coordServer(t, co, root, capability, profile)
 
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"})
 	if rec.Code != 200 {
@@ -161,7 +163,7 @@ func TestHandleCoordinateCloseEnforcesOneHopReach(t *testing.T) {
 	grandchild.Name, grandchild.Namespace = "grandchild-1", "agent-ops"
 	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "member-1", Entry: "helper"}
 	s, c := coordServer(t, coordCoordinator("co-a"), root, member, grandchild)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	// The direct member: allowed. Accept stays 200, but the close is now
 	// deferred into taskCloseCoordinated — the conversation is still open
@@ -191,7 +193,7 @@ func TestHandleCoordinateCloseEnforcesOneHopReach(t *testing.T) {
 	grandOf2.Name, grandOf2.Namespace = "grandchild-2", "agent-ops"
 	grandOf2.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "member-2", Entry: "helper"}
 	s2, c2 := coordServer(t, coordCoordinator("co-a"), root2, memberOf2, grandOf2)
-	token2 := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-2")
+	token2 := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-2")
 	rec2 := postCoordinate(s2, "/coordinate/close", token2,
 		map[string]any{fieldConversation: "root-2", "target": "grandchild-2", "reason": "trying to reach too far"})
 	if rec2.Code != 200 {
@@ -217,7 +219,7 @@ func TestHandleCoordinateEscalatePostsIntoTheAlreadyBoundThreadOnTheUncausedRoot
 	ch.Name, ch.Namespace = "ops-desk", "agent-ops"
 	ch.Spec.Adapter = "telegram"
 	s, c := coordServer(t, coordCoordinator("co-a"), root, ch)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/escalate", token,
 		map[string]any{fieldConversation: "root-1", "message": "3 members failed"})
@@ -247,7 +249,7 @@ func TestHandleCoordinateReadChannelReaderProjection(t *testing.T) {
 	other.Name, other.Namespace = "conv-2", "agent-ops"
 	s, _ := coordServer(t, ch, conv, other)
 
-	token := chat.DeriveChannelReaderToken(coordTestMasterKey, "voice-desk")
+	token := channelsdomain.DeriveChannelReaderToken(coordTestMasterKey, "voice-desk")
 	rec := postCoordinate(s, "/coordinate/read", token, map[string]any{fieldChannel: "voice-desk"})
 	if rec.Code != 200 {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
@@ -268,7 +270,7 @@ func TestHandleCoordinateReadRefusesOutOfScope(t *testing.T) {
 	unrelated := &agentopsv1alpha1.Conversation{}
 	unrelated.Name, unrelated.Namespace = "unrelated-1", "agent-ops"
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, unrelated)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "unrelated-1"})
@@ -286,7 +288,7 @@ func TestHandleCoordinateReadReachesAClosedMember(t *testing.T) {
 	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
 	member.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "member-1"})
@@ -304,7 +306,7 @@ func TestHandleCoordinateReadRefusesADeletionMarkedTarget(t *testing.T) {
 	member.Name, member.Namespace = "member-1", "agent-ops"
 	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "member-1"})
@@ -326,7 +328,7 @@ func TestHandleCoordinateReadReachesADescendantAtAnyDepth(t *testing.T) {
 	grandchild.Name, grandchild.Namespace = "grandchild-1", "agent-ops"
 	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "member-1", Entry: "helper"}
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member, grandchild)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "member-1"})
@@ -379,7 +381,7 @@ func TestHandleCoordinateReadReturns500WhenTheAncestryCannotBeRead(t *testing.T)
 	grandchild.Name, grandchild.Namespace = "grandchild-1", "agent-ops"
 	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "member-1", Entry: "helper"}
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member, grandchild)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	s.Conversations = listFailsConversations{Collection: s.Conversations, okID: "root-1"}
 
 	rec := postCoordinate(s, "/coordinate/read", token,
@@ -461,7 +463,7 @@ func TestCallerChannelRefusesAWrongToken(t *testing.T) {
 
 func TestHandleCoordinateInvokeRejectsMissingFields(t *testing.T) {
 	s, _ := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker"})
 	if rec.Code != 400 {
@@ -471,7 +473,7 @@ func TestHandleCoordinateInvokeRejectsMissingFields(t *testing.T) {
 
 func TestHandleCoordinateInvokePropagatesAnUnknownAgentRefusal(t *testing.T) {
 	s, _ := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "nope", "task": "do it"})
 	if rec.Code != 403 {
@@ -482,7 +484,7 @@ func TestHandleCoordinateInvokePropagatesAnUnknownAgentRefusal(t *testing.T) {
 func TestHandleCoordinateInvokeReports500ForAnUnrecognizedRouterError(t *testing.T) {
 	root := coordRoot("root-1", "co-missing") // names a Coordinator that does not exist
 	s, _ := coordServer(t, root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-missing", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-missing", "root-1")
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"})
 	if rec.Code != 500 {
@@ -501,7 +503,7 @@ func TestHandleCoordinateInvokeReportsAttachedOnReuse(t *testing.T) {
 	})
 	root := coordRoot("root-1", "co-a")
 	s, _ := coordServer(t, co, root, capability, profile)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	first := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "first"})
@@ -524,7 +526,7 @@ func TestHandleCoordinateInvokeReportsAttachedOnReuse(t *testing.T) {
 
 func TestHandleCoordinateCloseRejectsMissingReason(t *testing.T) {
 	s, _ := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/close", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 400 {
 		t.Fatalf("want 400 for a missing reason, got %d: %s", rec.Code, rec.Body.String())
@@ -550,7 +552,7 @@ func TestHandleCoordinateCloseOfAClosedMemberStillResolves(t *testing.T) {
 	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
 	member.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "root-1", "target": "member-1", "reason": "already done"})
@@ -569,7 +571,7 @@ func TestHandleCoordinateCloseOfADeletionMarkedTargetIsANoOpOnceProcessed(t *tes
 	member.Name, member.Namespace = "member-1", "agent-ops"
 	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "worker"}
 	s, c := coordServer(t, coordCoordinator("co-a"), root, member)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "root-1", "target": "member-1", "reason": "done"})
@@ -588,7 +590,7 @@ func TestHandleCoordinateCloseDefaultsTargetToTheCaller(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	root.Spec.Signal = &agentopsv1alpha1.SignalProvenance{SourceRef: &agentopsv1alpha1.ObjectRef{Name: "alerts"}}
 	s, c := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token, map[string]any{fieldConversation: "root-1", "reason": "done"})
 	if rec.Code != 200 {
@@ -609,7 +611,7 @@ func TestHandleCoordinateEscalateOnAClosedCallerStillResolves(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	root.Status.Phase = agentopsv1alpha1.ConversationClosed
 	s, c := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/escalate", token, map[string]any{fieldConversation: "root-1", "message": "still here"})
 	if rec.Code != 200 {
@@ -629,7 +631,7 @@ func TestHandleCoordinateEscalateOnAClosedCallerStillResolves(t *testing.T) {
 func TestHandleCoordinateEscalateRefusesADeletionMarkedCaller(t *testing.T) {
 	root := markDeleting(coordRoot("root-1", "co-a"))
 	s, _ := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/escalate", token, map[string]any{fieldConversation: "root-1", "message": "help"})
 	if rec.Code != 401 {
@@ -639,7 +641,7 @@ func TestHandleCoordinateEscalateRefusesADeletionMarkedCaller(t *testing.T) {
 
 func TestHandleCoordinateEscalateRejectsMissingMessage(t *testing.T) {
 	s, _ := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/escalate", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 400 {
 		t.Fatalf("want 400 for a missing message, got %d: %s", rec.Code, rec.Body.String())
@@ -695,7 +697,7 @@ func TestHandleCoordinateReadDefaultsTargetToTheCallerItself(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	root.Spec.Title = "the root"
 	s, _ := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 200 {
@@ -712,7 +714,7 @@ func TestHandleCoordinateReadDefaultsTargetToTheCallerItself(t *testing.T) {
 
 func TestHandleCoordinateReadRefusesAMissingTarget(t *testing.T) {
 	s, _ := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "does-not-exist"})
 	if rec.Code != 404 {
@@ -726,7 +728,7 @@ func TestHandleCoordinateReadRefusesADanglingAncestryChain(t *testing.T) {
 	target.Name, target.Namespace = "target-1", "agent-ops"
 	target.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "does-not-exist", Entry: "worker"}
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, target)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "target-1"})
@@ -741,7 +743,7 @@ func TestHandleCoordinateInvokeRefusesAChannelReaderToken(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, ch)
 
-	token := chat.DeriveChannelReaderToken(coordTestMasterKey, "voice-desk")
+	token := channelsdomain.DeriveChannelReaderToken(coordTestMasterKey, "voice-desk")
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"})
 	if rec.Code != 401 {
@@ -766,7 +768,7 @@ func TestHandleCoordinateAgentsListsTheCallersOwnEntries(t *testing.T) {
 	)
 	root := coordRoot("root-1", "co-a")
 	s, _ := coordServer(t, co, root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/agents", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 200 {
@@ -796,7 +798,7 @@ func TestHandleCoordinateTreeDefaultsToTheCallersOwnSubtree(t *testing.T) {
 	member := coordMember("member-1", "root-1", "worker")
 	grandchild := coordMember("grandchild-1", "member-1", "helper")
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, member, grandchild)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/tree", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 200 {
@@ -819,7 +821,7 @@ func TestHandleCoordinateTreeRefusesATargetOutsideTheCallersSubtree(t *testing.T
 	stranger := &agentopsv1alpha1.Conversation{}
 	stranger.Name, stranger.Namespace = "stranger-1", "agent-ops"
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, stranger)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/tree", token,
 		map[string]any{fieldConversation: "root-1", "target": "stranger-1"})
@@ -846,7 +848,7 @@ func TestHandleCoordinateOpenRootsAuthenticatesAPlainMemberViaItsAncestorRoot(t 
 	incident := coordRoot("incident-1", "co-a")
 	s, _ := coordServer(t, coordCoordinator("co-a"), root, reaper, incident)
 
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
 	rec := postCoordinate(s, "/coordinate/open-roots", token, map[string]any{fieldConversation: "reaper-1"})
 	if rec.Code != 200 {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
@@ -912,7 +914,7 @@ func TestHandleCoordinateCloseWidenedBoundPermitsAPlainMemberToCloseASiblingRoot
 	}
 	s, c := coordServer(t, coordCoordinator("co-a"), root, reaper, incident)
 
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "reaper-1", "target": "incident-1", "reason": "resolved by the reaper"})
 	if rec.Code != 200 {
@@ -933,7 +935,7 @@ func TestHandleCoordinateCloseWidenedBoundRefusesTheCallersOwnAncestorRoot(t *te
 	reaper := coordMember("reaper-1", "root-1", "reaper")
 	s, c := coordServer(t, coordCoordinator("co-a"), root, reaper)
 
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "reaper-1", "target": "root-1", "reason": "trying to close my own root"})
 	// Accept still succeeds (200): the widened-scope refusal is no longer a
@@ -966,7 +968,7 @@ func TestHandleCoordinateCloseAncestorReChecksAMemberInvokedAfterAccept(t *testi
 	root.Spec.Signal = &agentopsv1alpha1.SignalProvenance{SourceRef: &agentopsv1alpha1.ObjectRef{Name: "alerts"}}
 	member := coordMember("member-1", "root-1", "worker")
 	s, c := coordServer(t, coordCoordinator("co-a"), root, member)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "root-1", "reason": "done"})
@@ -1046,7 +1048,7 @@ func assertMoved(t *testing.T, c client.Client, name string, want bool) {
 func TestHandleCoordinateInvokeStampsTheMoveOnTheCallersInflightRun(t *testing.T) {
 	objs := append(workerCoordinator("co-a"), coordRootInflight("root-1", "co-a", "r1"))
 	s, c := coordServer(t, objs...)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"})
@@ -1062,7 +1064,7 @@ func TestHandleCoordinateInvokeStampsTheMoveOnTheCallersInflightRun(t *testing.T
 func TestHandleCoordinateInvokeThatAttachesStampsTheMove(t *testing.T) {
 	objs := append(workerCoordinator("co-a"), coordRootInflight("root-1", "co-a", "r1"))
 	s, c := coordServer(t, objs...)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	if rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "worker", "task": "do it"}); rec.Code != 200 {
@@ -1098,7 +1100,7 @@ func TestHandleCoordinateInvokeThatAttachesStampsTheMove(t *testing.T) {
 func TestHandleCoordinateRefusedInvokeStampsNothing(t *testing.T) {
 	objs := append(workerCoordinator("co-a"), coordRootInflight("root-1", "co-a", "r1"))
 	s, c := coordServer(t, objs...)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/invoke", token,
 		map[string]any{fieldConversation: "root-1", "agent": "nobody", "task": "do it"})
@@ -1111,7 +1113,7 @@ func TestHandleCoordinateRefusedInvokeStampsNothing(t *testing.T) {
 func TestHandleCoordinateAgentsIsAReadAndStampsNothing(t *testing.T) {
 	objs := append(workerCoordinator("co-a"), coordRootInflight("root-1", "co-a", "r1"))
 	s, c := coordServer(t, objs...)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/agents", token, map[string]any{fieldConversation: "root-1"})
 	if rec.Code != 200 {
@@ -1122,7 +1124,7 @@ func TestHandleCoordinateAgentsIsAReadAndStampsNothing(t *testing.T) {
 
 func TestHandleCoordinateEscalateStampsTheMove(t *testing.T) {
 	s, c := coordServer(t, coordCoordinator("co-a"), coordRootInflight("root-1", "co-a", "r1"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/escalate", token,
 		map[string]any{fieldConversation: "root-1", "message": "need a person"})
@@ -1138,7 +1140,7 @@ func TestHandleCoordinateCloseOnSelfStampsTheMove(t *testing.T) {
 	root := coordRootInflight("root-1", "co-a", "r1")
 	root.Spec.Signal = &agentopsv1alpha1.SignalProvenance{SourceRef: &agentopsv1alpha1.ObjectRef{Name: "alerts"}}
 	s, c := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "root-1", "reason": "nothing left to do"})
@@ -1163,7 +1165,7 @@ func TestHandleCoordinateCloseOnSelfStampsTheMove(t *testing.T) {
 // nothing is stamped — and nothing panics.
 func TestHandleCoordinateVerbWithNoInflightRunStampsNothing(t *testing.T) {
 	s, c := coordServer(t, coordCoordinator("co-a"), coordRoot("root-1", "co-a"))
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	rec := postCoordinate(s, "/coordinate/escalate", token,
 		map[string]any{fieldConversation: "root-1", "message": "need a person"})
@@ -1184,7 +1186,7 @@ func TestHandleCoordinateCloseStampsTheMoveEvenWhenItsTaskLaterFails(t *testing.
 	reaper := coordMember("reaper-1", "root-1", "reaper")
 	reaper.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: "r1"}
 	s, c := coordServer(t, coordCoordinator("co-a"), root, reaper)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "reaper-1")
 
 	rec := postCoordinate(s, "/coordinate/close", token,
 		map[string]any{fieldConversation: "reaper-1", "target": "root-1", "reason": "trying to close my own root"})
@@ -1217,7 +1219,7 @@ func TestHandleCoordinateAuthenticatesTheCallerByItsSystemID(t *testing.T) {
 	root := coordRoot("root-1", "co-a")
 	root.UID = "0b1c-system-id"
 	s, _ := coordServer(t, coordCoordinator("co-a"), root)
-	token := chat.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
+	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
 
 	for _, path := range []string{"/coordinate/agents", "/coordinate/read", "/coordinate/tree"} {
 		if rec := postCoordinate(s, path, token, map[string]any{fieldConversation: "0b1c-system-id"}); rec.Code != 200 {

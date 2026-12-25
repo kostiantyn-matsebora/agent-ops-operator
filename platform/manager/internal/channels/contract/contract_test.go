@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 )
 
 // samples holds one populated value per exported contract type. The coverage
@@ -24,6 +25,18 @@ func samples() map[string]any {
 		"Notified":      Notified{},
 		"AnswerCommand": AnswerCommand{Channel: "tg", Text: "/help", Sender: "p", Message: "m-1", Reader: "r"},
 		"Answered":      Answered{Outcome: OutcomeAnswered},
+
+		"ReconcileChannel":        ReconcileChannel{Name: "tg", Namespace: "agent-ops"},
+		"ReconcileChannelAdapter": ReconcileChannelAdapter{Name: "telegram", Namespace: "agent-ops"},
+		"ReconcileResult":         ReconcileResult{RequeueAfter: 30 * time.Second},
+		"AcknowledgeOp":           AcknowledgeOp{Adapter: "telegram", ID: "input:c1:in-1:tg"},
+		"OpAcknowledged":          OpAcknowledged{Consumed: false, DeliveryTTLSeconds: 600},
+		"CompleteOp":              CompleteOp{ID: "topic:c1:uid:tg", ThreadID: "t-1", Error: "rate limited"},
+		"OpCompleted":             OpCompleted{},
+		"SetChannelStatus":        SetChannelStatus{Channel: "tg", Ready: true, Reason: "AdapterReady", Message: "ok"},
+		"ChannelStatusSet":        ChannelStatusSet{},
+		"FanOutThread":            FanOutThread{Conversation: "conv-1"},
+		"ThreadFannedOut":         ThreadFannedOut{Owed: []string{"tg"}},
 	}
 }
 

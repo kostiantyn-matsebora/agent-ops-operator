@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -21,6 +22,11 @@ type Env struct {
 	// Nil settles none.
 	Conversations state.Collection[state.ConversationRecord]
 	Namespace     string
+	// PipelineName names the Pipeline a conversation was opened by, for the
+	// signal card. It is origination's read (the wiring module's), handed in so
+	// delivery never reaches for it. Nil, or an answer of "", leaves the card's
+	// pipeline empty — "not determinable", as ever.
+	PipelineName func(ctx context.Context, conv *state.ConversationRecord) string
 }
 
 // deliveryPass is the state one FanOutThread call carries across inputs.
@@ -35,17 +41,17 @@ type deliveryPass struct {
 // inputMessage composes one input's delivery: the message every destination
 // shows, the surface the input was typed on, and whether that surface's
 // transport shows its own messages back (so DeliverTo can withhold it there).
-func (p *deliveryPass) inputMessage(ctx context.Context, item *state.InputItem) (msg Message, surface string, echoes bool) {
-	body, inputRef, labels, severity := item.Payload, "", map[string]string(nil), agentopsv1alpha1.Severity("")
+func (p *deliveryPass) inputMessage(ctx context.Context, item *state.InputItem) (msg domain.Message, surface string, echoes bool) {
+	body, inputRef, labels, severity := item.Payload, "", map[string]string(nil), ""
 	if blob, ok := InputPayload(ctx, p.env.Blobs, item); ok {
-		body, inputRef, labels, severity = blob.Payload, string(item.PayloadRef), blob.Labels, agentopsv1alpha1.Severity(blob.Severity)
+		body, inputRef, labels, severity = blob.Payload, string(item.PayloadRef), blob.Labels, blob.Severity
 	}
 	surface = item.OriginSurface(labels)
 	echoes = p.surfaceEchoes(ctx, surface)
 	if item.TypedByAPerson() {
-		return RelayMessage(surface, item.OriginSender(labels), body), surface, echoes
+		return domain.RelayMessage(surface, item.OriginSender(labels), body), surface, echoes
 	}
-	msg = SignalMessage(p.pipelineName(ctx), item.Origin.Name, p.conv.Title, inputRef, labels, body, agentopsv1alpha1.OriginKind(item.Origin.Kind)).WithSeverity(severity)
+	msg = domain.SignalMessage(p.pipelineName(ctx), item.Origin.Name, p.conv.Title, inputRef, labels, body, item.Origin.Kind).WithSeverity(severity)
 	return msg, surface, echoes
 }
 
@@ -65,8 +71,8 @@ func (p *deliveryPass) surfaceEchoes(ctx context.Context, surface string) bool {
 // pipelineName is one lookup per pass, and only when a card needs it.
 func (p *deliveryPass) pipelineName(ctx context.Context) string {
 	if !p.resolved {
-		if pl := PipelineForConversation(ctx, p.env.Reader, p.env.Namespace, p.conv); pl != nil {
-			p.pipeline = pl.Name
+		if p.env.PipelineName != nil {
+			p.pipeline = p.env.PipelineName(ctx, p.conv)
 		}
 		p.resolved = true
 	}

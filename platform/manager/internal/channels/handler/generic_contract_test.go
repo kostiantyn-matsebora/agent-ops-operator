@@ -1,12 +1,14 @@
-package chat
+package handler
 
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // The get / ack / done-or-failed contract with a delivery TTL is the default for
@@ -23,8 +25,8 @@ func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	var ids []string
 	for i := 0; i < 3; i++ {
 		conv := crRec(testConv(fmt.Sprintf("conv-%d", i)))
-		q.EnqueueInputDelivery(ctx, ch, conv, "in", &tid, Notice(fmt.Sprint(i)))
-		ids = append(ids, InputOpID(conv.Name, "in", "zz-chan"))
+		q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, conv, "in", domain.Notice(strconv.Itoa(i)))
+		ids = append(ids, domain.InputOpID(conv.Name, "in", "zz-chan"))
 	}
 
 	// GET changes nothing, and a reader that died is replaced by one that reads
@@ -53,7 +55,7 @@ func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	if _, err := q.Acknowledge(ctx, madeUpAdapter, ids[2]); err != nil {
 		t.Fatal(err)
 	}
-	q.Complete(ctx, ids[1], OpResult{})
+	q.Complete(ctx, ids[1], domain.OpResult{})
 	if !q.Settled(ids[1]) {
 		t.Fatal("done must settle")
 	}
@@ -65,7 +67,7 @@ func TestAnyNewAdapterGetsTheFullGenericContractWithNoCodeChange(t *testing.T) {
 	if got := readIDs(q, madeUpAdapter); len(got) != 0 {
 		t.Fatalf("a failed message was sent again: %v", got)
 	}
-	q.Complete(ctx, ids[0], OpResult{}) // a late report changes nothing
+	q.Complete(ctx, ids[0], domain.OpResult{}) // a late report changes nothing
 	if q.Settled(ids[0]) {
 		t.Fatal("a report after the TTL must not settle a failed message")
 	}
@@ -89,12 +91,12 @@ func TestTheReceiptExceptionIsPurelyConfigured(t *testing.T) {
 		q := &OpQueue{Registry: NewRegistry(), Transport: testBus(), ReceiptAdapters: tc.receipt}
 		tid := "t"
 		conv := crRec(testConv("c1"))
-		q.EnqueueInputDelivery(ctx, testChannel("ch", tc.adapter), conv, "in", &tid, Notice("x"))
-		r, err := q.Acknowledge(ctx, tc.adapter, InputOpID("c1", "in", "ch"))
+		q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: testChannel("ch", tc.adapter), ThreadID: &tid}, conv, "in", domain.Notice("x"))
+		r, err := q.Acknowledge(ctx, tc.adapter, domain.InputOpID("c1", "in", "ch"))
 		if err != nil || r.Consumed != tc.consumed {
 			t.Errorf("adapter %q receipt set %v: ack = %+v %v, want consumed=%v", tc.adapter, tc.receipt, r, err, tc.consumed)
 		}
-		if tc.consumed != q.Settled(InputOpID("c1", "in", "ch")) {
+		if tc.consumed != q.Settled(domain.InputOpID("c1", "in", "ch")) {
 			t.Errorf("adapter %q receipt set %v: settled at the ack = %v, want %v", tc.adapter, tc.receipt, !tc.consumed, tc.consumed)
 		}
 	}

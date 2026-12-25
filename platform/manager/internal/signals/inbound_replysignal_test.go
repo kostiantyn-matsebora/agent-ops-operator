@@ -20,7 +20,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -426,10 +427,10 @@ func TestAddressedReplyExcludesOriginButReachesOtherBoundChannels(t *testing.T) 
 	}
 	drainAllIngestTasks(t, s, len(acceptedIDs(t, rec)))
 
-	if op := findOpKind(s.Ops, "origin-type", chat.MsgRelay); op != nil {
+	if op := findOpKind(s.Ops, "origin-type", channelsdomain.MsgRelay); op != nil {
 		t.Fatalf("the origin channel must receive no relay of its own message, got %+v", op)
 	}
-	op := findOpKind(s.Ops, "other-type", chat.MsgRelay)
+	op := findOpKind(s.Ops, "other-type", channelsdomain.MsgRelay)
 	if op == nil {
 		t.Fatal("the other bound channel must receive the reply as a relay")
 	}
@@ -442,7 +443,7 @@ func TestAddressedReplyExcludesOriginButReachesOtherBoundChannels(t *testing.T) 
 // for one of kind — every op it reads is acknowledged, same as claimOp,
 // since a test reading past the one it wants must not leave it stranded for
 // a later Read in the same test to see twice.
-func findOpKind(q *chat.OpQueue, adapter string, kind chat.MessageKind) *chat.Op {
+func findOpKind(q *channelshandler.OpQueue, adapter string, kind channelsdomain.MessageKind) *channelshandler.Op {
 	ctx := context.Background()
 	for _, op := range q.Read(ctx, adapter, 10) {
 		if _, err := q.Acknowledge(ctx, adapter, op.ID); err != nil {
@@ -480,7 +481,7 @@ func TestReplyToClosedConversationPostsNoticeAndStaysClosed(t *testing.T) {
 	if op == nil || op.Message == nil {
 		t.Fatal("the labelled surface must be told")
 	}
-	if op.Message.Kind != chat.MsgNotice || !strings.Contains(op.Message.Body, "closed") || !strings.Contains(op.Message.Body, "Reopen") {
+	if op.Message.Kind != channelsdomain.MsgNotice || !strings.Contains(op.Message.Body, "closed") || !strings.Contains(op.Message.Body, "Reopen") {
 		t.Fatalf("notice must name the conversation closed and name reopen, got %+v", op.Message)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "t1" {

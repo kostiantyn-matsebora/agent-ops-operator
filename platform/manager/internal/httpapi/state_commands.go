@@ -43,11 +43,9 @@ func (s *Server) ensureCommands() {
 			s.Queries = query.NewProcessor()
 		}
 		s.registerStateCommands()
-		s.registerStatusCommands()
 		s.registerSignalCommands()
 		s.registerActivityCommands()
 		s.registerReadCommands()
-		s.registerOpsCommands()
 		s.registerWorkDoneCommands()
 		s.registerContextReportCommands()
 		s.registerStateQueries()

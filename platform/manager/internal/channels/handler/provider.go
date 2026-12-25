@@ -5,11 +5,13 @@
 // inbound messages into Conversations. Concrete transports (Telegram, Slack, …)
 // live outside the manager as adapters; see channels/telegram/ for the
 // reference implementation.
-package chat
+package handler
 
 import (
 	"context"
 	"sync"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // Provider is an in-process channel implementation bound to one Channel.
@@ -23,10 +25,10 @@ type Provider interface {
 	// EnsureTopic creates a conversation thread and returns its id (opaque
 	// string in the channel type's own id space). The provider names the thread
 	// from the descriptor, within whatever limits its surface has.
-	EnsureTopic(ctx context.Context, topic TopicDescriptor) (string, error)
+	EnsureTopic(ctx context.Context, topic domain.TopicDescriptor) (string, error)
 	// Send renders and posts one semantic message; nil threadID targets the
 	// channel's general surface.
-	Send(ctx context.Context, threadID *string, msg Message) error
+	Send(ctx context.Context, threadID *string, msg domain.Message) error
 }
 
 // TopicCloser is the optional half of Provider: an in-process implementation

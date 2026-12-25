@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -123,7 +123,7 @@ func TestFanOutThreadCarriesOriginKindOnTheComposedSignal(t *testing.T) {
 	if len(ops) != 1 {
 		t.Fatalf("want the member-result still delivered, got %d ops: %+v", len(ops), ops)
 	}
-	if ops[0].Message == nil || ops[0].Message.OriginKind != agentopsv1alpha1.OriginMember {
+	if ops[0].Message == nil || ops[0].Message.OriginKind != string(agentopsv1alpha1.OriginMember) {
 		t.Fatalf("want OriginKind = %q on the composed card, got %+v", agentopsv1alpha1.OriginMember, ops[0].Message)
 	}
 }
@@ -164,7 +164,7 @@ func TestFanOutThreadCarriesSeverityFromTheConversationInput(t *testing.T) {
 	if len(ops) != 1 || ops[0].Message == nil {
 		t.Fatalf("want one card delivered, got %d ops: %+v", len(ops), ops)
 	}
-	if ops[0].Message.Severity != agentopsv1alpha1.SeverityWarning {
+	if ops[0].Message.Severity != string(agentopsv1alpha1.SeverityWarning) {
 		t.Fatalf("want severity %q on the composed card, got %+v", agentopsv1alpha1.SeverityWarning, ops[0].Message)
 	}
 	raw, err := json.Marshal(ops[0].Message)

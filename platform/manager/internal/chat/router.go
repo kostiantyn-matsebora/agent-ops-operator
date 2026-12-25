@@ -46,6 +46,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
@@ -71,7 +73,7 @@ type Router struct {
 	// AgentRuntime, Channel) names Namespaces.Control; the one pod read
 	// (ReleaseRuntime) names Namespaces.Conversations.
 	Namespaces kernel.Namespaces
-	Ops        *OpQueue
+	Ops        *channelshandler.OpQueue
 	// Activity records the inbound hop. Nil is inert.
 	Activity *activity.Log
 	// Runtime is the bootstrap runtime config — the same value httpapi.Server
@@ -128,7 +130,7 @@ func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Chan
 	if busy {
 		ack = "⏳ Noted — I'll pick this up as soon as the current step finishes."
 	}
-	r.FanOutSend(ctx, conv, Notice(ack))
+	r.FanOutSend(ctx, conv, channelsdomain.Notice(ack))
 	return nil
 }
 
@@ -178,17 +180,17 @@ func (r *Router) HandleAddressedReply(ctx context.Context, ch *agentopsv1alpha1.
 // profile's repository, and the listing has never contained one. Publishing
 // that word into a transport's own command menu — which is what the vocabulary
 // now does — would carve the wrong noun into every install's composer.
-const ListCommand = "pipelines"
+const ListCommand = channelsdomain.ListCommand
 
 // RetiredListCommand is the former name. It keeps WORKING, because it is
 // published in installs already and a dead command is a poor way to learn about
 // a rename — but nothing offers it, registers it or prints it, so nobody learns
 // it from us again.
-const RetiredListCommand = "agents"
+const RetiredListCommand = channelsdomain.RetiredListCommand
 
 // CloseCommand is the name /close parses to — a "pipeline" that ends a
 // conversation rather than starting one.
-const CloseCommand = "close"
+const CloseCommand = channelsdomain.CloseCommand
 
 // isCloseCommand recognises /close and its bot-suffixed form (/close@SomeBot).
 // Deliberately strict about trailing text: "/close the incident once you have
@@ -205,7 +207,7 @@ func isCloseCommand(text string) bool {
 // the conversation open, /close ends the conversation and archives its thread.
 // That is why both are named in the Pipeline listing and in every reply either
 // one produces.
-const ExitCommand = "exit"
+const ExitCommand = channelsdomain.ExitCommand
 
 // isExitCommand recognises /exit and its bot-suffixed form, with the same
 // strictness as /close: "/exit the maintenance window once the rollout drains"
@@ -239,7 +241,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 		// reaped as Succeeded, which clears Inflight, which makes the input
 		// pending again and RE-RUNS work that may already have acted. /close
 		// already owns abandonment, and owns it safely.
-		r.FanOutSend(ctx, conv, Warn(fmt.Sprintf(
+		r.FanOutSend(ctx, conv, channelsdomain.Warn(fmt.Sprintf(
 			"⚠️ Not released — run `%s` is still in progress, and releasing the runtime "+
 				"now would stall it and then repeat it. Wait for it to finish, or use "+
 				"`/close` to abandon the run and end the conversation.",
@@ -247,7 +249,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 		return nil
 	}
 	if dispatch.NeedsWorker(conv) {
-		r.FanOutSend(ctx, conv, Warn(
+		r.FanOutSend(ctx, conv, channelsdomain.Warn(
 			"⚠️ Not released — there is still queued work, so the runtime would be "+
 				"recreated immediately and nothing would be freed. Try again once the "+
 				"agent has caught up."))
@@ -262,7 +264,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 		// The desired state already holds. Not an error, and worth saying: the
 		// difference between "released it" and "there was nothing running" is the
 		// difference between a command that worked and one that was ignored.
-		r.FanOutSend(ctx, conv, Notice(
+		r.FanOutSend(ctx, conv, channelsdomain.Notice(
 			"💤 Nothing to release — this conversation has no runtime running. "+
 				"It stays open; the next message starts one."))
 		return nil
@@ -270,7 +272,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 	if err := client.IgnoreNotFound(r.Client.Delete(ctx, &pod)); err != nil {
 		return err
 	}
-	r.FanOutSend(ctx, conv, Notice(r.releaseText(ctx, conv)))
+	r.FanOutSend(ctx, conv, channelsdomain.Notice(r.releaseText(ctx, conv)))
 	return nil
 }
 
@@ -382,7 +384,7 @@ func (r *Router) closeConversation(ctx context.Context, conv *state.Conversation
 		// FIRST: a thread that simply stops is indistinguishable from a fault,
 		// so a lost farewell is worse than a suppressed duplicate.
 		r.eachBoundThread(ctx, conv, "", func(ch *agentopsv1alpha1.Channel, tid *string) {
-			r.Ops.EnqueueFarewell(ctx, ch, conv, tid, Notice(farewell))
+			r.Ops.EnqueueFarewell(ctx, ch, conv, tid, channelsdomain.Notice(farewell))
 		})
 		now := time.Now()
 		if err := state.IgnoreNotFound(state.Patch(ctx, r.Conversations, conv, func(rec *state.ConversationRecord) {
@@ -592,20 +594,20 @@ func (r *Router) handleListPipelines(ctx context.Context, ch *agentopsv1alpha1.C
 	// is now an ordinary configuration — a source is shareable — and a bare
 	// list of names is not enough to choose between them.
 	lines := make([]string, 0, len(entries))
-	choices := make([]Choice, 0, len(entries))
+	choices := make([]channelsdomain.Choice, 0, len(entries))
 	for _, e := range entries {
 		line := "• `/" + e.Name + "`"
 		if e.Profile != "" {
 			line += " — " + e.Profile
 		}
 		lines = append(lines, line)
-		choices = append(choices, Choice{Label: e.Name, Command: "/" + e.Name})
+		choices = append(choices, channelsdomain.Choice{Label: e.Name, Command: "/" + e.Name})
 	}
 	sort.Strings(lines)
 	// Both thread commands are named TOGETHER, with the difference spelled
 	// out. Two commands one word apart, one of which archives a thread, are
 	// exactly the pair nobody should have to guess between.
-	msg := Notice("🤖 **Pipelines**\n" + strings.Join(lines, "\n") +
+	msg := channelsdomain.Notice("🤖 **Pipelines**\n" + strings.Join(lines, "\n") +
 		"\n\nUsage: `/<pipeline> <task>` — each call gets its own topic.\n" +
 		"Inside a conversation's own thread: `/exit` releases its runtime and keeps " +
 		"the conversation, `/close` ends the conversation and archives the thread.")
@@ -637,7 +639,7 @@ func (r *Router) resolveClaimant(ctx context.Context, name string) (Claimant, er
 // deliberately originating a conversation, so it is owed the same read-mark
 // treatment on the thread it opens.
 func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel, cmd addressing.Command, sender, messageID, reader string) error {
-	if isListCommand(cmd.Pipeline) {
+	if channelsdomain.IsListCommand(cmd.Pipeline) {
 		return r.handleListPipelines(ctx, ch)
 	}
 	if notice, isThreadOnly := threadOnlyCommandNotice(cmd.Pipeline); isThreadOnly {
@@ -649,7 +651,7 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 		return err
 	}
 	if claimant == nil {
-		r.Ops.EnqueueMessage(ctx, ch, nil, nil, Warn(fmt.Sprintf(
+		r.Ops.EnqueueMessage(ctx, ch, nil, nil, channelsdomain.Warn(fmt.Sprintf(
 			"⚠️ Unknown pipeline or coordinator **%s** — see `/%s`.", cmd.Pipeline, ListCommand)))
 		return nil
 	}
@@ -669,18 +671,18 @@ func (r *Router) HandleCommand(ctx context.Context, ch *agentopsv1alpha1.Channel
 // something inside a conversation's own thread. Reached from a general
 // surface, where typing one is an obvious mistake rather than a typo of a
 // pipeline name, so the answer is usage, not "unknown pipeline".
-func threadOnlyCommandNotice(command string) (Message, bool) {
+func threadOnlyCommandNotice(command string) (channelsdomain.Message, bool) {
 	switch command {
 	case CloseCommand:
 		// There is no conversation on a general surface to end.
-		return Warn("⚠️ `/close` ends a conversation — send it inside that " +
+		return channelsdomain.Warn("⚠️ `/close` ends a conversation — send it inside that " +
 			"conversation's own thread. Nothing was closed."), true
 	case ExitCommand:
 		// Likewise no runtime to release.
-		return Warn("⚠️ `/exit` releases a conversation's runtime — send it " +
+		return channelsdomain.Warn("⚠️ `/exit` releases a conversation's runtime — send it " +
 			"inside that conversation's own thread. Nothing was released."), true
 	}
-	return Message{}, false
+	return channelsdomain.Message{}, false
 }
 
 // taskPrompt asks for the task of a bare `/<pipeline>` command.
@@ -697,8 +699,8 @@ func threadOnlyCommandNotice(command string) (Message, bool) {
 // answers, but never that message's own reply, so the chain stops here.
 // The addressed form is the one part of this sentence an adapter is
 // entitled to read.
-func taskPrompt(pipeline, messageID string) Message {
-	ask := Warn(fmt.Sprintf("💬 Reply with the task for `/%s`.", pipeline))
+func taskPrompt(pipeline, messageID string) channelsdomain.Message {
+	ask := channelsdomain.Warn(fmt.Sprintf("💬 Reply with the task for `/%s`.", pipeline))
 	ask.ExpectsReply = true
 	ask.InReplyTo = messageID
 	return ask
@@ -849,8 +851,8 @@ func (r *Router) snapshotClaimant(ctx context.Context, conv *state.ConversationR
 // lets httpapi's accept step (async-command-bus design D-9) answer it
 // immediately, with no task, exactly as resolveReply's own closed branch
 // (replysignal.go) does when it reaches the same state on a race.
-func ClosedConversationNotice() Message {
-	return Notice("This conversation is closed, so nothing here reaches the agent. " +
+func ClosedConversationNotice() channelsdomain.Message {
+	return channelsdomain.Notice("This conversation is closed, so nothing here reaches the agent. " +
 		"Reopen it from the console to continue with its history.")
 }
 
@@ -898,7 +900,7 @@ func (r *Router) convByThread(ctx context.Context, ch *agentopsv1alpha1.Channel,
 // Each adapter renders it independently, so the same answer may look different
 // on Telegram and on the web. That is the point of fanning out meaning rather
 // than markup.
-func (r *Router) FanOutSend(ctx context.Context, conv *state.ConversationRecord, msg Message) {
+func (r *Router) FanOutSend(ctx context.Context, conv *state.ConversationRecord, msg channelsdomain.Message) {
 	r.eachBoundThread(ctx, conv, "", func(ch *agentopsv1alpha1.Channel, tid *string) {
 		r.Ops.EnqueueMessage(ctx, ch, conv, tid, msg)
 	})
@@ -912,22 +914,7 @@ func (r *Router) FanOutSend(ctx context.Context, conv *state.ConversationRecord,
 // read delivers the entries that need none; the reconcile re-derives the rest.
 func (r *Router) FanOutThread(ctx context.Context, conv *state.ConversationRecord) map[string]bool {
 	runs, _ := r.Runs.List(ctx, state.Key(conv.Name))
-	return FanOutThread(ctx, r.env(), r.Ops, conv, runs)
-}
-
-// SettleDeliveredNote clears a thread's undelivered-reply note when it names
-// the run that is recorded delivered there. markDelivered writes the run marker
-// and then the note as two writes, and a crash between them leaves the note
-// naming a reply that did arrive; both delivery passes (the fan-out and the
-// reconciler backstop) call this for a run they skip as delivered. A note
-// naming a DIFFERENT run is left alone: that reply is genuinely owed. Best
-// effort: the note is observable bookkeeping, never what decides whether a
-// reply is owed.
-func SettleDeliveredNote(ctx context.Context, conversations state.Collection[state.ConversationRecord], conv *state.ConversationRecord, channel, runID string) {
-	if b := conv.Thread(channel); b == nil || b.UndeliveredReply != runID {
-		return
-	}
-	_ = clearUndeliveredNote(ctx, conversations, state.Key(conv.Name), channel, runID)
+	return channelshandler.FanOutThread(ctx, r.env(), r.Ops, conv, runs)
 }
 
 // eachBoundThread runs fn for every bound channel that already has a thread,
@@ -963,8 +950,16 @@ func (r *Router) conversation(ctx context.Context, name string) (*state.Conversa
 }
 
 // env is what the delivery helpers read through.
-func (r *Router) env() Env {
-	return Env{Reader: r.Reader, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control}
+func (r *Router) env() channelshandler.Env {
+	return channelshandler.Env{
+		Reader: r.Reader, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control,
+		PipelineName: func(ctx context.Context, conv *state.ConversationRecord) string {
+			if p := PipelineForConversation(ctx, r.Reader, r.Namespaces.Control, conv); p != nil {
+				return p.Name
+			}
+			return ""
+		},
+	}
 }
 
 // appendInput queues item on the conversation, re-reading the record on a lost

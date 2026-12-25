@@ -12,6 +12,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -21,7 +22,7 @@ import (
 // FINISHED idle conversation, a closed one is inert and unreusable, and
 // autodelete reclaims it only after its own window from the CLOSE.
 
-func retentionReconciler(ops *chat.OpQueue, router *chat.Router, closeAge, deleteAge time.Duration) *controller.ConversationReconciler {
+func retentionReconciler(ops *channelshandler.OpQueue, router *chat.Router, closeAge, deleteAge time.Duration) *controller.ConversationReconciler {
 	r := &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},

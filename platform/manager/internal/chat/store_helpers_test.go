@@ -5,9 +5,12 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"context"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -92,4 +95,24 @@ func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 		rec.Threads = append(rec.Threads, state.ThreadBinding{Channel: th.Channel, ThreadID: th.ThreadID})
 	}
 	return rec
+}
+
+func testChannel(name, typ string) *agentopsv1alpha1.Channel {
+	ch := &agentopsv1alpha1.Channel{}
+	ch.Name = name
+	ch.Spec.Adapter = typ
+	return ch
+}
+
+// claim is what an adapter does in two calls, for the tests that only care
+// about the message it ends up holding: read the oldest message, then
+// acknowledge it. Nil when nothing is offered.
+func claim(q *channelshandler.OpQueue, adapter string) *channelshandler.Op {
+	ctx := context.Background()
+	for _, op := range q.Read(ctx, adapter, 1) {
+		if _, err := q.Acknowledge(ctx, adapter, op.ID); err == nil {
+			return op
+		}
+	}
+	return nil
 }

@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
@@ -41,7 +41,7 @@ func convSystemID(t *testing.T, name string) string {
 
 func invokeChild(t *testing.T, srv *httpapi.Server, callerName, callerCoordinatorRef, agent, task string) string {
 	t.Helper()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, callerCoordinatorRef, callerName)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, callerCoordinatorRef, callerName)
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
 		map[string]any{"conversation": convSystemID(t, callerName), "agent": agent, "task": task})
 	out := decodeCoordinateInvokeResponse(t, rec)

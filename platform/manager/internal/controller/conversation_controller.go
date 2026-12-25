@@ -33,6 +33,8 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
@@ -139,7 +141,7 @@ type ConversationReconciler struct {
 	MaxActiveMembers int
 	// Ops carries outbound channel operations (topic creation) to the serving
 	// channel implementation; nil disables chat entirely (tests).
-	Ops *chat.OpQueue
+	Ops *channelshandler.OpQueue
 	// CloseTopicGrace overrides how long deletion waits on close-topic ops;
 	// zero means DefaultCloseTopicGrace.
 	CloseTopicGrace time.Duration
@@ -222,7 +224,7 @@ type ConversationReconciler struct {
 	// claimStalenessSeconds value still feeds it via CLAIM_STALENESS_SECONDS
 	// (main.go), and D-11's own text ("the lease defaults to five minutes
 	// through the existing claimStalenessSeconds") was investigated and found
-	// to describe chat.ReclaimAfter/the bus's own hardcoded 5-minute
+	// to describe channelshandler.ReclaimAfter/the bus's own hardcoded 5-minute
 	// LeaseDuration (commandbus/memory, commandbus/nats — deliberately kept
 	// equal to ReclaimAfter, not sourced from this chart value, whose own
 	// default of 90s does not even match "five minutes"), not an instruction
@@ -1060,7 +1062,7 @@ func (r *ConversationReconciler) enqueueDeleteConversations(ctx context.Context,
 		dctx, cancel := context.WithTimeout(ctx, r.chatBudget())
 		r.Ops.EnqueueDeleteConversation(dctx, ch, t.ThreadID, conv)
 		cancel()
-		if r.Ops.Pending(chat.DeleteConversationOpID(conv.Name, conv.ID, t.Channel)) {
+		if r.Ops.Pending(channelsdomain.DeleteConversationOpID(conv.Name, conv.ID, t.Channel)) {
 			outstanding = true
 		}
 	}
@@ -1399,7 +1401,7 @@ func (r *ConversationReconciler) notifyQueued(ctx context.Context, conv *state.C
 	// the reconcile that parks this conversation.
 	nctx, cancel := context.WithTimeout(ctx, r.chatBudget())
 	defer cancel()
-	r.Ops.EnqueueMessage(nctx, &ch, conv, conv.ThreadFor(ref), chat.Notice(
+	r.Ops.EnqueueMessage(nctx, &ch, conv, conv.ThreadFor(ref), channelsdomain.Notice(
 		"⏳ Queued for capacity — every agent slot is busy. This starts as soon as one frees up."))
 }
 
@@ -1477,8 +1479,8 @@ func (r *ConversationReconciler) ensureTopics(ctx context.Context, conv *state.C
 // The manager supplies facts — route, source, title, labels, lane — and no
 // formatting: Telegram caps forum topics at 128 characters and takes no markup,
 // a web chat has neither limit, and neither constraint belongs here.
-func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *state.ConversationRecord) chat.TopicDescriptor {
-	d := chat.TopicDescriptor{
+func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *state.ConversationRecord) channelsdomain.TopicDescriptor {
+	d := channelsdomain.TopicDescriptor{
 		Conversation: conv.Name,
 		Title:        conv.Title,
 		Pipeline:     r.inferredPipeline(ctx, conv),
@@ -1488,7 +1490,7 @@ func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *stat
 	for i := range conv.Inputs {
 		if o := conv.Inputs[i].Origin; o != nil {
 			d.Source, d.Kind = o.Name, o.SignalKind
-			if payload, ok := chat.InputPayload(ctx, r.Blobs, &conv.Inputs[i]); ok {
+			if payload, ok := channelshandler.InputPayload(ctx, r.Blobs, &conv.Inputs[i]); ok {
 				d.Labels = payload.Labels
 			}
 			break
@@ -1509,7 +1511,7 @@ func (r *ConversationReconciler) inferredPipeline(ctx context.Context, conv *sta
 }
 
 // fanOutThread is the reconciler's call into the one thread fan-out point
-// (chat.FanOutThread), plus the two pieces of bookkeeping only it owns: the
+// (channelshandler.FanOutThread), plus the two pieces of bookkeeping only it owns: the
 // DeliveryPending condition naming the channels still owed an answer, and the
 // backfill of runs a pre-tracking manager wrote.
 //
@@ -1523,7 +1525,7 @@ func (r *ConversationReconciler) inferredPipeline(ctx context.Context, conv *sta
 //     one migration hazard: without it, upgrading would re-post every recent
 //     answer to every bound thread.
 func (r *ConversationReconciler) fanOutThread(ctx context.Context, conv *state.ConversationRecord, runs []state.Run) {
-	owed := chat.FanOutThread(ctx, chat.Env{Reader: r.Client, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control}, r.Ops, conv, runs)
+	owed := channelshandler.FanOutThread(ctx, channelshandler.Env{Reader: r.Client, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control, PipelineName: r.inferredPipeline}, r.Ops, conv, runs)
 	if len(conv.ChannelRefs) == 0 || len(runs) == 0 {
 		return
 	}

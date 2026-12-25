@@ -13,7 +13,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
@@ -297,7 +297,7 @@ func TestDeletionTellsEveryBoundThread(t *testing.T) {
 	if op == nil {
 		t.Fatal("deletion must enqueue an operation for the bound thread")
 	}
-	if op.Kind != chat.OpDeleteConversation {
+	if op.Kind != channelsdomain.OpDeleteConversation {
 		t.Fatalf("deletion must send delete-conversation, got %q", op.Kind)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "77" {
@@ -385,7 +385,7 @@ func TestCloseTopicResumesOnceATopicArrives(t *testing.T) {
 	if op == nil {
 		t.Fatal("a thread that just got a real topic must have close-topic enqueued")
 	}
-	if op.Kind != chat.OpCloseTopic {
+	if op.Kind != channelsdomain.OpCloseTopic {
 		t.Fatalf("expected close-topic, got %q", op.Kind)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "99" {

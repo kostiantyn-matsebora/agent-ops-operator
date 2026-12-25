@@ -1,8 +1,10 @@
-package chat
+package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"testing"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // The adapter delivery contract (design D-17): read without change, acknowledge
@@ -27,8 +30,8 @@ func enqueueNotices(q *OpQueue, adapter string, n int) []string {
 	for i := 0; i < n; i++ {
 		conv := crRec(testConv(fmt.Sprintf("c%d", i)))
 		tid := "t"
-		q.EnqueueInputDelivery(context.Background(), testChannel("ui", adapter), conv, "in", &tid, Notice(fmt.Sprint(i)))
-		ids = append(ids, InputOpID(conv.Name, "in", "ui"))
+		q.EnqueueInputDelivery(context.Background(), ThreadTarget{Channel: testChannel("ui", adapter), ThreadID: &tid}, conv, "in", domain.Notice(strconv.Itoa(i)))
+		ids = append(ids, domain.InputOpID(conv.Name, "in", "ui"))
 	}
 	return ids
 }
@@ -90,10 +93,10 @@ func TestAcknowledgingWhatIsGoneOrNotOfferedIsRefused(t *testing.T) {
 	conv := crRec(testConv("c1"))
 	tid := "t"
 	ch := testChannel("tg", "telegram")
-	q.EnqueueInputDelivery(ctx, ch, conv, "a", &tid, Notice("1"))
-	q.EnqueueInputDelivery(ctx, ch, conv, "b", &tid, Notice("2"))
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, conv, "a", domain.Notice("1"))
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, conv, "b", domain.Notice("2"))
 	// Same conversation: the second waits behind the first.
-	if _, err := q.Acknowledge(ctx, "telegram", InputOpID("c1", "b", "tg")); err != ErrOpNotOffered {
+	if _, err := q.Acknowledge(ctx, "telegram", domain.InputOpID("c1", "b", "tg")); !errors.Is(err, ErrOpNotOffered) {
 		t.Fatalf("a message behind its conversation's unfinished one = %v, want ErrOpNotOffered", err)
 	}
 }
@@ -107,11 +110,11 @@ func TestDoneReportSettlesAndFailedIsFinal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q.Complete(ctx, ids[0], OpResult{})
+	q.Complete(ctx, ids[0], domain.OpResult{})
 	if q.Pending(ids[0]) || !q.Settled(ids[0]) {
 		t.Fatal("done settles the message")
 	}
-	q.Complete(ctx, ids[1], OpResult{Error: "the surface refused"})
+	q.Complete(ctx, ids[1], domain.OpResult{Error: "the surface refused"})
 	if q.Pending(ids[1]) || q.Settled(ids[1]) {
 		t.Fatal("failed is final: neither pending nor settled")
 	}
@@ -139,7 +142,7 @@ func TestNoReportByTheDeliveryTTLFailsTheMessage(t *testing.T) {
 	if got := readIDs(q, "telegram"); len(got) != 0 {
 		t.Fatalf("a failed message was offered again: %v", got)
 	}
-	q.Complete(ctx, ids[0], OpResult{}) // the late report changes nothing
+	q.Complete(ctx, ids[0], domain.OpResult{}) // the late report changes nothing
 	if q.Settled(ids[0]) {
 		t.Fatal("a report after the TTL must not settle a failed message")
 	}
@@ -160,7 +163,7 @@ func TestAdapterRestartAfterAckDoesNotDuplicateAndStillReports(t *testing.T) {
 		t.Fatalf("a replica that did not acknowledge offers an acknowledged message: %v", got)
 	}
 	second.noteChannel("ui", "telegram") // what the adapter's own GET on this replica records
-	second.Complete(ctx, ids[0], OpResult{})
+	second.Complete(ctx, ids[0], domain.OpResult{})
 	if !second.Settled(ids[0]) {
 		t.Fatal("the report reaches the message through another replica")
 	}
@@ -192,8 +195,8 @@ func TestReceiptAdapterConsumesAtTheAcknowledgement(t *testing.T) {
 	// An ordinary adapter is untouched by the console's setting.
 	tgConv := crRec(testConv("tg-conv"))
 	tid := "t"
-	q.EnqueueInputDelivery(ctx, testChannel("tgch", "telegram"), tgConv, "in", &tid, Notice("x"))
-	tg := []string{InputOpID(tgConv.Name, "in", "tgch")}
+	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: testChannel("tgch", "telegram"), ThreadID: &tid}, tgConv, "in", domain.Notice("x"))
+	tg := []string{domain.InputOpID(tgConv.Name, "in", "tgch")}
 	if r, err := q.Acknowledge(ctx, "telegram", tg[0]); err != nil || r.Consumed {
 		t.Fatalf("telegram keeps the three steps: %+v %v", r, err)
 	}
@@ -207,9 +210,9 @@ func TestReceiptEnsureTopicCarriesTheAssignedThreadAndBindsItAtTheAck(t *testing
 	q := newReceiptQueue()
 	q.Conversations = newTestStore(c)
 	ctx := context.Background()
-	q.EnqueueEnsureTopic(ctx, testChannel("ui", "console"), crRec(conv), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, testChannel("ui", "console"), crRec(conv), domain.TopicDescriptor{})
 	ops := q.Read(ctx, "console", 4)
-	if len(ops) != 1 || ops[0].Kind != OpEnsureTopic || ops[0].ThreadID == nil || *ops[0].ThreadID != "console-uid-conv-1" {
+	if len(ops) != 1 || ops[0].Kind != domain.OpEnsureTopic || ops[0].ThreadID == nil || *ops[0].ThreadID != "console-uid-conv-1" {
 		t.Fatalf("ensure-topic must carry the thread the manager assigned: %+v", ops)
 	}
 	if _, err := q.Acknowledge(ctx, "console", ops[0].ID); err != nil {
@@ -234,7 +237,7 @@ func TestEnsureTopicThreadComesBackInTheDoneReportForOtherAdapters(t *testing.T)
 	q := newReceiptQueue()
 	q.Conversations = newTestStore(c)
 	ctx := context.Background()
-	q.EnqueueEnsureTopic(ctx, testChannel("tg", "telegram"), crRec(conv), TopicDescriptor{})
+	q.EnqueueEnsureTopic(ctx, testChannel("tg", "telegram"), crRec(conv), domain.TopicDescriptor{})
 	ops := q.Read(ctx, "telegram", 4)
 	if len(ops) != 1 || ops[0].ThreadID != nil {
 		t.Fatalf("the manager assigns no thread for telegram: %+v", ops)
@@ -242,7 +245,7 @@ func TestEnsureTopicThreadComesBackInTheDoneReportForOtherAdapters(t *testing.T)
 	if _, err := q.Acknowledge(ctx, "telegram", ops[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	q.Complete(ctx, ops[0].ID, OpResult{ThreadID: "42"})
+	q.Complete(ctx, ops[0].ID, domain.OpResult{ThreadID: "42"})
 	var got agentopsv1alpha1.Conversation
 	if err := c.Get(ctx, client.ObjectKeyFromObject(conv), &got); err != nil {
 		t.Fatal(err)

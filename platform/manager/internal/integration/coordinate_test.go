@@ -22,7 +22,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
@@ -109,7 +110,7 @@ func TestCoordinateInvokeCreatesAMemberAndRoutesItsResultBack(t *testing.T) {
 	}
 
 	srv := apiServer()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-invoke", root.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-invoke", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
 		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "look into the disk usage"})
 	out := decodeCoordinateInvokeResponse(t, rec)
@@ -226,7 +227,7 @@ func TestCoordinateCloseCascadesThroughTheRealAPI(t *testing.T) {
 	}
 
 	srv := apiServer()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-close", root.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-close", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/close", token,
 		map[string]any{"conversation": string(root.UID), "target": member.Name, "reason": "resolved: done"})
 	if rec.Code != 200 {
@@ -272,8 +273,8 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 	// creation, not by escalating.
 	reconcileConversation(t, srv, root.Name)
 	opRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=3&wait=0", nil, srv.AdapterToken)
-	var topicOp chat.Op
-	if err := json.Unmarshal(opRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != chat.OpEnsureTopic {
+	var topicOp channelshandler.Op
+	if err := json.Unmarshal(opRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != channelsdomain.OpEnsureTopic {
 		t.Fatalf("want an ensure-topic op before any escalation, got %d %s", opRec.Code, opRec.Body.String())
 	}
 	doneRec := adapterReq(srv, "POST", "/channel/ops/"+topicOp.ID+"/done",
@@ -282,7 +283,7 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 		t.Fatalf("completing ensure-topic: %d %s", doneRec.Code, doneRec.Body.String())
 	}
 
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-esc", root.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-esc", root.Name)
 	rec := postCoordinateReq(t, srv, "/coordinate/escalate", token,
 		map[string]any{"conversation": string(root.UID), "message": "three members failed, see the tree"})
 	if rec.Code != 200 {
@@ -303,8 +304,8 @@ func TestCoordinateEscalateDeliversTheDigestThroughARealReconcile(t *testing.T) 
 	// op into it — never a second ensure-topic.
 	reconcileConversation(t, srv, root.Name)
 	msgRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc-ta&contract=3&wait=0", nil, srv.AdapterToken)
-	var msgOp chat.Op
-	if err := json.Unmarshal(msgRec.Body.Bytes(), &msgOp); err != nil || msgOp.Kind != chat.OpSend {
+	var msgOp channelshandler.Op
+	if err := json.Unmarshal(msgRec.Body.Bytes(), &msgOp); err != nil || msgOp.Kind != channelsdomain.OpSend {
 		t.Fatalf("want the digest queued as a send op, got %d %s", msgRec.Code, msgRec.Body.String())
 	}
 	if !strings.Contains(msgOp.Message.Body, "three members failed") {
@@ -395,7 +396,7 @@ func TestCoordinateFutureDeadlineCapsTheReconcileRequeue(t *testing.T) {
 func TestCoordinateMemberResultsReachTheAlreadyBoundThreadBeforeAndAfterEscalation(t *testing.T) {
 	root := mkEsc3Root(t)
 	srv := apiServer()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, "co-esc3", root.Name)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, "co-esc3", root.Name)
 
 	// The thread already exists before anything else happens — bound at
 	// creation, not by escalating.
@@ -518,8 +519,8 @@ func openEsc3Thread(t *testing.T, srv *httpapi.Server, root string) {
 	t.Helper()
 	reconcileConversation(t, srv, root)
 	topicRec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=3&wait=0", nil, srv.AdapterToken)
-	var topicOp chat.Op
-	if err := json.Unmarshal(topicRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != chat.OpEnsureTopic {
+	var topicOp channelshandler.Op
+	if err := json.Unmarshal(topicRec.Body.Bytes(), &topicOp); err != nil || topicOp.Kind != channelsdomain.OpEnsureTopic {
 		t.Fatalf("want an ensure-topic op, got %d %s", topicRec.Code, topicRec.Body.String())
 	}
 	if rec := adapterReq(srv, "POST", "/channel/ops/"+topicOp.ID+"/done",
@@ -530,11 +531,11 @@ func openEsc3Thread(t *testing.T, srv *httpapi.Server, root string) {
 }
 
 // nextEsc3SendOp reads the next queued op for the esc3 adapter and requires a send.
-func nextEsc3SendOp(t *testing.T, srv *httpapi.Server, want string) chat.Op {
+func nextEsc3SendOp(t *testing.T, srv *httpapi.Server, want string) channelshandler.Op {
 	t.Helper()
 	rec := adapterReq(srv, "GET", "/channel/ops?adapter=esc3-ta&contract=3&wait=0", nil, srv.AdapterToken)
-	var op chat.Op
-	if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || op.Kind != chat.OpSend {
+	var op channelshandler.Op
+	if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil || op.Kind != channelsdomain.OpSend {
 		t.Fatalf("want %s, got %d %s", want, rec.Code, rec.Body.String())
 	}
 	return op
@@ -566,7 +567,7 @@ func TestCoordinateInvokeRefusesAChannelReaderTokenThroughTheRealAPI(t *testing.
 	}
 
 	srv := apiServer()
-	token := chat.DeriveChannelReaderToken(srv.AdapterToken, "chread-desk")
+	token := channelsdomain.DeriveChannelReaderToken(srv.AdapterToken, "chread-desk")
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
 		map[string]any{"conversation": string(root.UID), "agent": "worker", "task": "do it"})
 	if rec.Code != 401 {

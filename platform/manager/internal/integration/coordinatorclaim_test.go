@@ -24,7 +24,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // mkCoordinator creates a Coordinator claiming sources with an inline
@@ -213,7 +213,7 @@ func TestAmbiguousBareChatNamesPipelineAndCoordinator(t *testing.T) {
 	if rec2.Code != 200 {
 		t.Fatalf("the refusal must reach the surface: %d", rec2.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec2.Body.Bytes(), &op)
 	body := opBody(op)
 	for _, want := range []string{"/amb2-pipe", "/amb2-co", "prof-amb2-pipe", "prof-amb2-co"} {

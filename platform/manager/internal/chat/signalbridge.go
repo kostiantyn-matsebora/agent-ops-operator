@@ -10,6 +10,8 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channels "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	conversations "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
@@ -27,7 +29,7 @@ type SignalBridge struct {
 	// Router answers commands and delivers replies. Nil makes both refuse.
 	Router *Router
 	// Ops carries the notices, fire-and-forget. Nil skips them.
-	Ops *OpQueue
+	Ops *channelshandler.OpQueue
 }
 
 // channel reads a Channel by name; nil when it does not exist.
@@ -65,12 +67,12 @@ func (b *SignalBridge) Notify(ctx context.Context, n channels.Notify) (channels.
 	if ch == nil {
 		return channels.Notified{}, nil
 	}
-	msg := Warn(n.Text)
+	msg := channelsdomain.Warn(n.Text)
 	msg.InReplyTo = n.InReplyTo
 	if len(n.Choices) > 0 {
-		msg.Choices = make([]Choice, 0, len(n.Choices))
+		msg.Choices = make([]channelsdomain.Choice, 0, len(n.Choices))
 		for _, c := range n.Choices {
-			msg.Choices = append(msg.Choices, Choice(c))
+			msg.Choices = append(msg.Choices, channelsdomain.Choice(c))
 		}
 	}
 	b.Ops.EnqueueMessage(ctx, ch, nil, nil, msg)

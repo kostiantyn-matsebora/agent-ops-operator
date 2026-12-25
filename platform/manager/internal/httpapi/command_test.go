@@ -19,7 +19,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 const cmdTestToken = "command-master-key"
@@ -71,7 +71,7 @@ func TestCommandSurfaceRefusesEveryOtherCredential(t *testing.T) {
 	s, _, _ := cmdServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
 	s.ControlPlaneToken = "control-plane-key"
 	s.StateReadToken = "state-read-key"
-	coordinatorToken := chat.DeriveCoordinatorToken(s.AdapterToken, "co-a", "root-1")
+	coordinatorToken := channelsdomain.DeriveCoordinatorToken(s.AdapterToken, "co-a", "root-1")
 
 	cases := map[string]string{
 		"master adapter token": s.AdapterToken,

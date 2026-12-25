@@ -20,7 +20,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
@@ -275,13 +276,13 @@ func claimTopic(t *testing.T, srv *httpapi.Server, convName, chanType, threadID 
 	if rec.Code != 200 {
 		t.Fatalf("%s ensure-topic expected: %d", chanType, rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic || op.Conversation != convName {
+	if op.Kind != channelsdomain.OpEnsureTopic || op.Conversation != convName {
 		t.Fatalf("op: %+v", op)
 	}
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: threadID}, "test-adapter-token"); rec.Code != 200 {
+		channelsdomain.OpResult{ThreadID: threadID}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("done: %d", rec.Code)
 	}
 }
@@ -293,18 +294,18 @@ func claimTopic(t *testing.T, srv *httpapi.Server, convName, chanType, threadID 
 // conversation's reply, then its acks, on one channel) — leaving an
 // earlier one claimed-but-unsettled would block every later one bound for
 // the same thread.
-func expectSend(t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) chat.Op {
+func expectSend(t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) channelshandler.Op {
 	t.Helper()
 	rec := adapterReq(srv, "GET", "/channel/ops?adapter="+chanType+"&contract=3&wait=0", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("%s send expected: %d", chanType, rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || op.ThreadID == nil || *op.ThreadID != threadID || !strings.Contains(opBody(op), contains) {
+	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != threadID || !strings.Contains(opBody(op), contains) {
 		t.Fatalf("%s send op: %+v", chanType, op)
 	}
-	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), chat.OpResult{}, "test-adapter-token"); rec.Code != 200 {
+	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), channelsdomain.OpResult{}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("%s complete send op: %d", chanType, rec.Code)
 	}
 	return op
@@ -358,7 +359,7 @@ func mirroringAssertOpeningMessageReachesLateChannelOnly(t *testing.T, ctx conte
 		t.Fatal(err)
 	}
 	opening := expectSend(t, srv, "mc-tb", "222", "mirror me")
-	if opening.Message.Kind != chat.MsgRelay || opening.Message.Origin != "mc-a" {
+	if opening.Message.Kind != channelsdomain.MsgRelay || opening.Message.Origin != "mc-a" {
 		t.Fatalf("the opening message must arrive attributed to the surface it was typed on: %+v", opening.Message)
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=mc-ta&contract=3&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
@@ -401,14 +402,14 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 	// somebody else's words, so asserting on markup here would be asserting on
 	// a decision the manager no longer makes.
 	relay := expectSend(t, srv, "mc-ta", "111", "and the disks?")
-	if relay.Message.Kind != chat.MsgRelay ||
+	if relay.Message.Kind != channelsdomain.MsgRelay ||
 		relay.Message.Origin != "mc-b" || relay.Message.Sender != "operator" {
 		t.Fatalf("relay attribution: %+v", relay.Message)
 	}
 	expectSend(t, srv, "mc-ta", "111", "Noted")
 	// origin channel B: ack only, never a relay of its own message
 	ack := expectSend(t, srv, "mc-tb", "222", "Noted")
-	if ack.Message.Kind == chat.MsgRelay {
+	if ack.Message.Kind == channelsdomain.MsgRelay {
 		t.Fatalf("origin channel got a relay: %+v", ack.Message)
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=mc-tb&contract=3&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
@@ -475,10 +476,10 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("good channel's ensure-topic expected: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: "777"}, "test-adapter-token"); rec.Code != 200 {
+		channelsdomain.OpResult{ThreadID: "777"}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("done: %d", rec.Code)
 	}
 	// one binding is enough — the dangling channel never blocks dispatch
@@ -535,9 +536,9 @@ func TestSingleChannelResultIsDeliveredByTheOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = adapterReq(srv, "GET", "/channel/ops?adapter=sc-tg&contract=3&wait=0", nil, "test-adapter-token")
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic {
+	if op.Kind != channelsdomain.OpEnsureTopic {
 		t.Fatalf("expected ensure-topic: %+v", op)
 	}
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
@@ -568,7 +569,7 @@ func TestSingleChannelResultIsDeliveredByTheOperator(t *testing.T) {
 		t.Fatalf("operator must post the result itself: %d", rec.Code)
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || op.ThreadID == nil || *op.ThreadID != "555" || !strings.Contains(opBody(op), "the single answer") {
+	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != "555" || !strings.Contains(opBody(op), "the single answer") {
 		t.Fatalf("result send op: %+v", op)
 	}
 }

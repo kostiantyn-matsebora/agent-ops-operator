@@ -1,6 +1,8 @@
-package chat
+package handler
 
-import "context"
+import (
+	"context"
+)
 
 // Claim is what an adapter does in two calls, for the tests that only care about
 // the message it ends up holding: read the oldest message, then acknowledge it.

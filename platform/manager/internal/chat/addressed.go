@@ -8,6 +8,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
 )
 
@@ -20,7 +21,7 @@ import (
 // Everything else — an addressed /<name> <task> — is a message like any
 // other, published as a Signal and routed by the consumer.
 func AnswersInPlace(cmd addressing.Command) bool {
-	return isListCommand(cmd.Pipeline) ||
+	return channelsdomain.IsListCommand(cmd.Pipeline) ||
 		cmd.Pipeline == CloseCommand ||
 		cmd.Pipeline == ExitCommand ||
 		cmd.Rest == ""

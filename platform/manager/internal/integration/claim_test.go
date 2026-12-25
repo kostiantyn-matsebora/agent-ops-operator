@@ -1,7 +1,7 @@
 // async-command-bus design D-11: status.threads[].claim — the leader-only
 // dispatch placeholder durable-chat-ops-broker introduced — is retired.
 // ensureTopics dispatches unconditionally on every pass now; it is
-// chat.OpQueue.EnqueueEnsureTopic's own stable per-conversation×channel
+// channelshandler.OpQueue.EnqueueEnsureTopic's own stable per-conversation×channel
 // CommandID that the BUS dedups a resubmission against. /channel/ops
 // answers from ANY replica sharing that bus, with no Lease read and no
 // leader-only refusal.
@@ -21,7 +21,8 @@ import (
 
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
@@ -31,7 +32,7 @@ import (
 // retired the claim it used to write) — named anyway, for readability, and
 // because TestEnsureTopicsDispatchIsIndifferentToReplicaIdentity below
 // exists specifically to pin that indifference.
-func reconcilerAs(ops *chat.OpQueue, identity string) *controller.ConversationReconciler {
+func reconcilerAs(ops *channelshandler.OpQueue, identity string) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
@@ -84,7 +85,7 @@ func TestEnsureTopicsDispatchesOnFirstPassWithNoClaimWritten(t *testing.T) {
 	if binding := after.Status.Thread("chan-claim-1"); binding != nil {
 		t.Fatalf("no binding (claim or otherwise) until the op completes, got %+v", binding)
 	}
-	if op := claimOp(ops, "tg-claim-1"); op == nil || op.Kind != chat.OpEnsureTopic {
+	if op := claimOp(ops, "tg-claim-1"); op == nil || op.Kind != channelsdomain.OpEnsureTopic {
 		t.Fatalf("ensure-topic op expected on the queue: %+v", op)
 	}
 }
@@ -165,7 +166,7 @@ func TestCompletingEnsureTopicLandsTheThreadIDWithNoClaimEverWritten(t *testing.
 	if op == nil {
 		t.Fatal("ensure-topic op expected")
 	}
-	ops.Complete(ctx, op.ID, chat.OpResult{ThreadID: "t-claim-5"})
+	ops.Complete(ctx, op.ID, channelsdomain.OpResult{ThreadID: "t-claim-5"})
 
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, &after)
@@ -206,18 +207,18 @@ func TestRunReplyFailureSurfacesUndeliveredReplyAndSuccessClearsIt(t *testing.T)
 	// than released for an immediate re-derive, so advancing the clock past
 	// that backoff is what stands in for "later" below.
 	backing := commandbusmemory.New()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: backing.Transport()}
+	ops := &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Transport: backing.Transport()}
 	var ch agentopsv1alpha1.Channel
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "chan-undelivered"}, &ch); err != nil {
 		t.Fatal(err)
 	}
 	tid := "t-undelivered"
-	ops.EnqueueRunReply(ctx, &ch, recOf(t, conv.Name), "run-1", &tid, chat.AnswerMessage("the answer", ""))
+	ops.EnqueueRunReply(ctx, channelshandler.ThreadTarget{Channel: &ch, ThreadID: &tid}, recOf(t, conv.Name), "run-1", channelsdomain.AnswerMessage("the answer", ""))
 	op := claimOp(ops, "tg-undelivered")
 	if op == nil {
 		t.Fatal("run reply op expected")
 	}
-	ops.Complete(ctx, op.ID, chat.OpResult{Error: "telegram: rate limited"})
+	ops.Complete(ctx, op.ID, channelsdomain.OpResult{Error: "telegram: rate limited"})
 
 	var afterFail agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, &afterFail)
@@ -228,12 +229,12 @@ func TestRunReplyFailureSurfacesUndeliveredReplyAndSuccessClearsIt(t *testing.T)
 
 	// re-derive and succeed this time, once the bus's own backoff elapses
 	backing.Advance(6 * time.Minute)
-	ops.EnqueueRunReply(ctx, &ch, recOf(t, conv.Name), "run-1", &tid, chat.AnswerMessage("the answer", ""))
+	ops.EnqueueRunReply(ctx, channelshandler.ThreadTarget{Channel: &ch, ThreadID: &tid}, recOf(t, conv.Name), "run-1", channelsdomain.AnswerMessage("the answer", ""))
 	op = claimOp(ops, "tg-undelivered")
 	if op == nil {
 		t.Fatal("re-derived run reply op expected")
 	}
-	ops.Complete(ctx, op.ID, chat.OpResult{})
+	ops.Complete(ctx, op.ID, channelsdomain.OpResult{})
 
 	var afterSuccess agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: conv.Name}, &afterSuccess)
@@ -276,9 +277,9 @@ func TestChannelOpsAnswersFromAnyReplicaSharingTheBus(t *testing.T) {
 
 	leaderSrv, _ := apiServerWithActivity()
 	followerSrv, _ := apiServerWithActivity()
-	followerSrv.Ops = &chat.OpQueue{
+	followerSrv.Ops = &channelshandler.OpQueue{
 		Conversations: stores.Conversations, Runs: stores.Runs,
-		Registry: chat.NewRegistry(), Transport: leaderSrv.Ops.Transport,
+		Registry: channelshandler.NewRegistry(), Transport: leaderSrv.Ops.Transport,
 		// One queue per Channel: the follower never enqueued onto this one, so it
 		// finds the adapter's channels the way a restarted replica does — from the
 		// Kubernetes cache (cmd/manager wires the same lookup).
@@ -296,6 +297,8 @@ func TestChannelOpsAnswersFromAnyReplicaSharingTheBus(t *testing.T) {
 			return names
 		},
 	}
+	// The follower's ack and done answer from the queue it now holds.
+	serveChannelDelivery(followerSrv)
 
 	rc := reconcilerAs(leaderSrv.Ops, "leader-a")
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: conv.Name}}); err != nil {

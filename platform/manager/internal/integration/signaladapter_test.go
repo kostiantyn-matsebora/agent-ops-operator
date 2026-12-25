@@ -22,8 +22,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 // testFloorServiceAccount stands in for the release's floor — the account the
@@ -36,7 +36,7 @@ func signalAdapterReconciler() adapterShim {
 		Client: k8sClient, Scheme: scheme,
 		ManagerURL:          "http://manager:8080",
 		MasterToken:         testMasterToken,
-		DeriveToken:         chat.DeriveSignalAdapterToken,
+		DeriveToken:         channelsdomain.DeriveSignalAdapterToken,
 		Checks:              wiring.SchemaChecks(),
 		FloorServiceAccount: testFloorServiceAccount,
 	}}
@@ -258,7 +258,7 @@ func TestSignalContractSurface(t *testing.T) {
 
 	// listing carries opaque config slot + credentialEnvPrefix
 	rec := get("GET", "/signal/sources?adapter=surf-t", testMasterToken, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), controller.CredentialEnvPrefix("surf-src")) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), adapterkit.CredentialEnvPrefix("surf-src")) {
 		t.Fatalf("sources listing: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -294,8 +294,8 @@ func TestSignalAuthScoping(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	sigTok := chat.DeriveSignalAdapterToken(testMasterToken, "auth-sig")
-	chanTok := chat.DeriveAdapterToken(testMasterToken, "auth-chan")
+	sigTok := channelsdomain.DeriveSignalAdapterToken(testMasterToken, "auth-sig")
+	chanTok := channelsdomain.DeriveAdapterToken(testMasterToken, "auth-chan")
 
 	// own key (the adapter's NAME) OK, cross-key 403
 	if rec := get("/signal/sources?adapter=auth-sig", sigTok); rec.Code != 200 {
@@ -312,7 +312,7 @@ func TestSignalAuthScoping(t *testing.T) {
 		t.Fatalf("signal token on channel surface: %d", rec.Code)
 	}
 	// same-name adapters on both surfaces never share a token
-	if chat.DeriveAdapterToken(testMasterToken, "x") == chat.DeriveSignalAdapterToken(testMasterToken, "x") {
+	if channelsdomain.DeriveAdapterToken(testMasterToken, "x") == channelsdomain.DeriveSignalAdapterToken(testMasterToken, "x") {
 		t.Fatal("derivation contexts collide")
 	}
 	// master keeps full scope on both surfaces
@@ -342,7 +342,7 @@ func TestSignalAdapterInjectsConversationNamespaceInBothLayouts(t *testing.T) {
 				Client: k8sClient, Scheme: scheme,
 				ManagerURL:            "http://manager:8080",
 				MasterToken:           testMasterToken,
-				DeriveToken:           chat.DeriveSignalAdapterToken,
+				DeriveToken:           channelsdomain.DeriveSignalAdapterToken,
 				Checks:                wiring.SchemaChecks(),
 				FloorServiceAccount:   testFloorServiceAccount,
 				ConversationNamespace: tc.conversationNS,
@@ -421,12 +421,12 @@ func assertSignalAdapterWorkloadShape(t *testing.T, ctx context.Context) {
 	}
 	assertSignalAdapterContractEnv(t, &pod)
 	efs := pod.Containers[0].EnvFrom
-	if len(efs) != 1 || efs[0].Prefix != controller.CredentialEnvPrefix("life-src-a") || efs[0].SecretRef.Name != "life-secret" {
+	if len(efs) != 1 || efs[0].Prefix != adapterkit.CredentialEnvPrefix("life-src-a") || efs[0].SecretRef.Name != "life-secret" {
 		t.Fatalf("projection wrong: %+v", efs)
 	}
 	var adapter agentopsv1alpha1.SignalAdapter
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-sig"}, &adapter)
-	if adapter.Status.ServedSources != 2 || !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, controller.ConditionDeployed) {
+	if adapter.Status.ServedSources != 2 || !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, adapterkit.ConditionDeployed) {
 		t.Fatalf("status: %+v", adapter.Status)
 	}
 }
@@ -443,7 +443,7 @@ func assertSignalAdapterContractEnv(t *testing.T, pod *corev1.PodSpec) {
 	if _, has := env["LISTEN_ADDR"]; has {
 		t.Fatal("LISTEN_ADDR must not be injected without spec.port")
 	}
-	if env["ADAPTER_TOKEN"] != chat.DeriveSignalAdapterToken(testMasterToken, "life-sig") {
+	if env["ADAPTER_TOKEN"] != channelsdomain.DeriveSignalAdapterToken(testMasterToken, "life-sig") {
 		t.Fatal("ADAPTER_TOKEN is not the signal-context derived token")
 	}
 }
@@ -473,7 +473,7 @@ func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx conte
 	var src agentopsv1alpha1.SignalSource
 	reconcileSrc("life-src-a")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-src-a"}, &src)
-	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatal("expected Served=False before adapter Ready")
 	}
 	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, signalscontract.ConditionWired) {
@@ -496,7 +496,7 @@ func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx conte
 	reconcileSignalAdapter(t, "life-sig")
 	reconcileSrc("life-src-a")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-src-a"}, &src)
-	if c := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionServed); c == nil || c.Status != "True" || c.Reason != "AdapterReady" {
+	if c := apimeta.FindStatusCondition(src.Status.Conditions, adapterkit.ConditionServed); c == nil || c.Status != "True" || c.Reason != "AdapterReady" {
 		t.Fatalf("Served should flip via ready adapter: %+v", src.Status.Conditions)
 	}
 }

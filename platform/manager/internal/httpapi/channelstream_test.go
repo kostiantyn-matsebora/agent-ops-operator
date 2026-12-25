@@ -18,7 +18,8 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -34,14 +35,14 @@ func streamChannel() *agentopsv1alpha1.Channel {
 // enqueueStreamOps puts n ops on the console channel, each on its own
 // conversation so none is serialized behind another's acknowledgement, and
 // returns their ids in enqueue order.
-func enqueueStreamOps(t *testing.T, q *chat.OpQueue, prefix string, n int) []string {
+func enqueueStreamOps(t *testing.T, q *channelshandler.OpQueue, prefix string, n int) []string {
 	t.Helper()
 	var ids []string
 	for i := 0; i < n; i++ {
 		conv := &state.ConversationRecord{Name: fmt.Sprintf("%s-%d", prefix, i)}
-		id := chat.InputOpID(conv.Name, "in", "console-ui")
+		id := channelsdomain.InputOpID(conv.Name, "in", "console-ui")
 		thread := "thread-" + conv.Name
-		q.EnqueueInputDelivery(context.Background(), streamChannel(), conv, "in", &thread, chat.Notice(id))
+		q.EnqueueInputDelivery(context.Background(), channelshandler.ThreadTarget{Channel: streamChannel(), ThreadID: &thread}, conv, "in", channelsdomain.Notice(id))
 		ids = append(ids, id)
 	}
 	return ids
@@ -50,8 +51,8 @@ func enqueueStreamOps(t *testing.T, q *chat.OpQueue, prefix string, n int) []str
 // secondReplica is a Server over the SAME bus as s and no memory of s's claims:
 // what a reconnect landing on another manager replica meets.
 func secondReplica(s *Server, bus command.Transport) *Server {
-	q := &chat.OpQueue{
-		Registry: chat.NewRegistry(), Transport: bus, ReceiptAdapters: []string{streamAdapter},
+	q := &channelshandler.OpQueue{
+		Registry: channelshandler.NewRegistry(), Transport: bus, ReceiptAdapters: []string{streamAdapter},
 		ChannelsFor:   func(context.Context, string) []string { return []string{"console-ui"} },
 		Conversations: s.Conversations, Runs: s.Runs,
 	}
@@ -124,14 +125,14 @@ func openStream(t *testing.T, base, query string) *streamClient {
 }
 
 // next returns the next `op` event, failing on a timeout.
-func (c *streamClient) next() (sseEvent, chat.Op) {
+func (c *streamClient) next() (sseEvent, channelshandler.Op) {
 	c.t.Helper()
 	select {
 	case ev, ok := <-c.events:
 		if !ok {
 			c.t.Fatal("stream ended while an op was expected")
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		if err := json.Unmarshal([]byte(ev.data), &op); err != nil {
 			c.t.Fatalf("op frame data: %v", err)
 		}
@@ -139,7 +140,7 @@ func (c *streamClient) next() (sseEvent, chat.Op) {
 	case <-time.After(5 * time.Second):
 		c.t.Fatal("no op frame within 5s")
 	}
-	return sseEvent{}, chat.Op{}
+	return sseEvent{}, channelshandler.Op{}
 }
 
 // expectQuiet fails if any frame arrives within d.
@@ -162,7 +163,9 @@ func receiptServer(t *testing.T, objs ...client.Object) (*Server, command.Transp
 	return s, bus
 }
 
-func streamQuery() string { return "adapter=" + streamAdapter + "&contract=" + chat.ContractVersion }
+func streamQuery() string {
+	return "adapter=" + streamAdapter + "&contract=" + channelsdomain.ContractVersion
+}
 
 // ack is the console's plain call: POST /channel/ops/{id}/ack.
 func ack(t *testing.T, base, adapter, id, token string) (int, ackReply) {
@@ -250,7 +253,7 @@ func TestChannelOpsAckRefusals(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	ids := enqueueStreamOps(t, s.Ops, "ref", 1)
-	scoped := chat.DeriveAdapterToken("bus-test-master", "telegram")
+	scoped := channelsdomain.DeriveAdapterToken("bus-test-master", "telegram")
 
 	if code, _ := ack(t, srv.URL, streamAdapter, ids[0], ""); code != 401 {
 		t.Errorf("no token = %d, want 401", code)
@@ -287,13 +290,13 @@ func TestChannelOpsStreamRefusals(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	scoped := chat.DeriveAdapterToken("bus-test-master", "telegram")
+	scoped := channelsdomain.DeriveAdapterToken("bus-test-master", "telegram")
 	for name, tc := range map[string]struct {
 		query, token string
 		want         int
 	}{
 		"no token":                {streamQuery(), "", 401},
-		"missing adapter":         {"contract=" + chat.ContractVersion, "bus-test-master", 400},
+		"missing adapter":         {"contract=" + channelsdomain.ContractVersion, "bus-test-master", 400},
 		"wrong contract":          {"adapter=console&contract=1", "bus-test-master", 400},
 		"no contract":             {"adapter=console", "bus-test-master", 400},
 		"another adapter's scope": {streamQuery(), scoped, 403},
@@ -305,7 +308,7 @@ func TestChannelOpsStreamRefusals(t *testing.T) {
 	}
 	// Telegram reads GET /channel/ops: its own scope passes authorization and is
 	// told the stream is not its surface.
-	if got := get("adapter=telegram&contract="+chat.ContractVersion, scoped); got != 404 {
+	if got := get("adapter=telegram&contract="+channelsdomain.ContractVersion, scoped); got != 404 {
 		t.Errorf("an adapter that is not a receipt adapter: status %d, want 404", got)
 	}
 }
@@ -385,7 +388,7 @@ func TestChannelOpsAckRunsTheDeliverySideEffects(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	rec := &state.ConversationRecord{Name: "conv-1", ID: "uid-1"}
-	s.Ops.EnqueueEnsureTopic(context.Background(), streamChannel(), rec, chat.TopicDescriptor{})
+	s.Ops.EnqueueEnsureTopic(context.Background(), streamChannel(), rec, channelsdomain.TopicDescriptor{})
 
 	stream := openStream(t, srv.URL, streamQuery())
 	_, op := stream.next()
@@ -417,23 +420,23 @@ func TestChannelOpsReadAckDoneForAnAdapterWithTheThreeSteps(t *testing.T) {
 	s, _, _ := busServer(t, slack)
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
-	scoped := chat.DeriveAdapterToken("bus-test-master", "slack")
+	scoped := channelsdomain.DeriveAdapterToken("bus-test-master", "slack")
 	ch := &agentopsv1alpha1.Channel{}
 	ch.Name, ch.Spec.Adapter = "tg", "slack"
 	conv := &state.ConversationRecord{Name: "conv-9"}
 	thread := "t1"
-	s.Ops.EnqueueInputDelivery(context.Background(), ch, conv, "in", &thread, chat.Notice("hello"))
-	id := chat.InputOpID("conv-9", "in", "tg")
+	s.Ops.EnqueueInputDelivery(context.Background(), channelshandler.ThreadTarget{Channel: ch, ThreadID: &thread}, conv, "in", channelsdomain.Notice("hello"))
+	id := channelsdomain.InputOpID("conv-9", "in", "tg")
 
-	read := func() (int, chat.Op) {
-		req, _ := http.NewRequest("GET", srv.URL+"/channel/ops?adapter=slack&contract="+chat.ContractVersion, nil)
+	read := func() (int, channelshandler.Op) {
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/channel/ops?adapter=slack&contract="+channelsdomain.ContractVersion, http.NoBody)
 		req.Header.Set("Authorization", "Bearer "+scoped)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer resp.Body.Close()
-		var op chat.Op
+		var op channelshandler.Op
 		_ = json.NewDecoder(resp.Body).Decode(&op)
 		return resp.StatusCode, op
 	}

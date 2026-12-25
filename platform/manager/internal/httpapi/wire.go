@@ -56,13 +56,6 @@ const (
 	fieldActor         = "actor"
 )
 
-// Status conditions an adapter reports for the object it serves.
-const (
-	conditionReady     = "Ready"
-	reasonAdapterReady = "AdapterReady"
-	reasonAdapterError = "AdapterError"
-)
-
 // Request bounds.
 const (
 	// maxContextReportBytes bounds /work/context's body; the sidecar's report
