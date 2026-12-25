@@ -379,9 +379,19 @@ const (
 	recurrenceNoticeHead = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n"
 	recurrenceNoticeTail = "\n```\nRe-assess with your previous context: has anything changed? Update the diagnosis or proposed fix if needed; keep it short if nothing changed."
 	inputBatchSeparator  = "\n---\n"
-	runIDLayout          = "2006-01-02T15-04-05-000Z"
+	runIDSecondsLayout   = "2006-01-02T15-04-05"
 	resumeRunIDSuffix    = "-resume"
 )
+
+// runIDAt is a run's id: the instant it was dispatched, to the millisecond. One
+// input is one run, so a conversation can be dispatched twice inside one second,
+// and the report recorder drops a run whose id the history already holds (a
+// retried report). Seconds alone would drop the second run, and with it the
+// input it consumed.
+func runIDAt(now time.Time) string {
+	t := now.UTC()
+	return fmt.Sprintf("%s-%03dZ", t.Format(runIDSecondsLayout), t.Nanosecond()/int(time.Millisecond))
+}
 
 // unitBuild is what every input type's lane shares while one work unit is
 // assembled: the conversation, the unit under construction and the names the
@@ -486,7 +496,7 @@ func newUnitBuild(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentPr
 		c:         c,
 		unit:      unit,
 		agentName: agentName,
-		runID:     now.UTC().Format(runIDLayout),
+		runID:     runIDAt(now),
 		// prompt/replyPrompt resolve ONCE, against this conversation's own
 		// snapshot, whatever lane ends up using them — a `<repo>:<path>`
 		// qualifier (design D7) is parsed here and nowhere else.

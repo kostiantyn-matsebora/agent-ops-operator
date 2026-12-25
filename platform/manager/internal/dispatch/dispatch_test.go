@@ -646,3 +646,14 @@ func TestAConversationWithNoContextYetStartsFresh(t *testing.T) {
 		}
 	}
 }
+
+func TestRunIDAtDiffersForDispatchesInTheSameSecond(t *testing.T) {
+	base := time.Date(2026, 12, 25, 11, 21, 32, 0, time.UTC)
+	first, second := runIDAt(base.Add(120*time.Millisecond)), runIDAt(base.Add(480*time.Millisecond))
+	if first == second {
+		t.Fatalf("two dispatches in one second share the run id %q: the report recorder would drop the second run", first)
+	}
+	if want := "2026-12-25T11-21-32-120Z"; first != want {
+		t.Fatalf("run id %q, want %q", first, want)
+	}
+}

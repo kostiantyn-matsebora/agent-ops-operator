@@ -4,22 +4,22 @@ package system
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	natsstate "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/nats"
 )
 
 // conversation-inputs-on-convoy-queues section 6: the three properties only a
@@ -77,6 +77,7 @@ func inputConversation(t *testing.T, e *Env, fp string, holdSeconds int) *agento
 		}
 		return c.Status.Inflight != nil, nil
 	})
+	t.Logf("%s: the held run of %s is inflight", time.Now().Format(time.TimeOnly), conv.Name)
 	waitFor(t, "the console thread to carry a real id", 5*time.Minute, func() (bool, error) {
 		c, err := e.K.Conversation(ctx, conv.Name)
 		if err != nil {
@@ -84,6 +85,7 @@ func inputConversation(t *testing.T, e *Env, fp string, holdSeconds int) *agento
 		}
 		return c.ThreadFor(SourceConsole) != nil, nil
 	})
+	t.Logf("%s: the console thread of %s exists", time.Now().Format(time.TimeOnly), conv.Name)
 	return conv
 }
 
@@ -111,8 +113,8 @@ func sendMarkedInputs(t *testing.T, e *Env, conv string, markers []string) {
 // timesRan counts the recorded inputs mentioning marker across the run history.
 func timesRan(c *agentopsv1alpha1.Conversation, marker string) int {
 	n := 0
-	for _, r := range c.Status.Runs {
-		for _, in := range r.Inputs {
+	for i := range c.Status.Runs {
+		for _, in := range c.Status.Runs[i].Inputs {
 			if strings.Contains(in.Text, marker) {
 				n++
 			}
@@ -150,13 +152,22 @@ func assertNoInputLost(t *testing.T, e *Env, conv string, markers []string, when
 	})
 }
 
+// inputWant is what a lane expects of a conversation's history once its inputs
+// are through: each marker once, in this many runs, within the timeout.
+type inputWant struct {
+	markers []string
+	runs    int
+	timeout time.Duration
+}
+
 // awaitEveryInputRanOnce waits until every marker has run, keeps watching for
 // inputSettleWindow, and then requires each to have run exactly once, no
 // input left waiting and no run in the history that none of the markers (nor
 // the opening input) accounts for.
-func awaitEveryInputRanOnce(t *testing.T, e *Env, conv string, markers []string, wantRuns int, timeout time.Duration) *agentopsv1alpha1.Conversation {
+func awaitEveryInputRanOnce(t *testing.T, e *Env, conv string, w inputWant) *agentopsv1alpha1.Conversation {
 	t.Helper()
 	ctx := context.Background()
+	markers, wantRuns, timeout := w.markers, w.runs, w.timeout
 	waitFor(t, "every input to have run", timeout, func() (bool, error) {
 		c, err := e.K.Conversation(ctx, conv)
 		if err != nil {
@@ -205,7 +216,7 @@ func TestConversationInputsWaitingSurviveBusAndManagerRestart(t *testing.T) {
 	fullTier(t)
 	e := requireEnv(t)
 	ctx := context.Background()
-	stamp := fmt.Sprint(time.Now().UnixNano())
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 
 	conv := inputConversation(t, e, "e2e-inputs-restart-"+stamp, busRestartHoldSeconds)
 	markers := inputMarkers(stamp, "restart", 4)
@@ -226,17 +237,20 @@ func TestConversationInputsWaitingSurviveBusAndManagerRestart(t *testing.T) {
 	// Registered before the risky call: the bundle comes back even if an
 	// assertion below fails.
 	t.Cleanup(func() { scaleNatsStatefulSet(t, context.Background(), e, 3) })
+	t.Logf("%s: %d inputs waiting, stopping the bus", time.Now().Format(time.TimeOnly), len(markers))
 	scaleNatsStatefulSet(t, ctx, e, 0)
 	scaleNatsStatefulSet(t, ctx, e, 3)
+	t.Logf("%s: the bus is back, rolling the manager", time.Now().Format(time.TimeOnly))
 	assertNoInputLost(t, e, conv.Name, markers, "after the bus restarted")
 
 	if err := restartManagerSchedulable(ctx, e.Cluster); err != nil {
 		t.Fatalf("restart the manager: %v", err)
 	}
 	assertNoInputLost(t, e, conv.Name, markers, "after the manager restarted")
+	t.Logf("%s: the manager is back, no input lost", time.Now().Format(time.TimeOnly))
 
 	// The held run plus one per input.
-	awaitEveryInputRanOnce(t, e, conv.Name, markers, 1+len(markers), 25*time.Minute)
+	awaitEveryInputRanOnce(t, e, conv.Name, inputWant{markers, 1 + len(markers), 25 * time.Minute})
 }
 
 // 6.2 — the rollout of design D11: a replica of the earlier release still
@@ -255,7 +269,7 @@ func TestConversationInputsAppendedByEarlierReleaseDuringRolloutRunOnce(t *testi
 	fullTier(t)
 	e := requireEnv(t)
 	ctx := context.Background()
-	stamp := fmt.Sprint(time.Now().UnixNano())
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 	fp := "e2e-inputs-rollout-" + stamp
 
 	e.PostTask(t, SourceTasks, fp, "echo "+fp)
@@ -334,7 +348,7 @@ func TestConversationInputsAppendedByEarlierReleaseDuringRolloutRunOnce(t *testi
 	mu.Lock()
 	markers := append([]string(nil), appended...)
 	mu.Unlock()
-	awaitEveryInputRanOnce(t, e, conv.Name, markers, 1+len(markers), 25*time.Minute)
+	awaitEveryInputRanOnce(t, e, conv.Name, inputWant{markers, 1 + len(markers), 25 * time.Minute})
 }
 
 // 6.3 — a run longer than the ack wait of the other queues is not delivered a
@@ -351,7 +365,7 @@ func TestConversationInputRunLongerThanOtherQueuesAckWaitIsNotDeliveredAgain(t *
 	fullTier(t)
 	e := requireEnv(t)
 	ctx := context.Background()
-	stamp := fmt.Sprint(time.Now().UnixNano())
+	stamp := strconv.FormatInt(time.Now().UnixNano(), 10)
 
 	fp := "e2e-inputs-longrun-" + stamp
 	conv := inputConversation(t, e, fp, longRunSeconds)
@@ -374,7 +388,7 @@ func TestConversationInputRunLongerThanOtherQueuesAckWaitIsNotDeliveredAgain(t *
 
 	// The held input is itself a task whose text carries the directive: it is
 	// the opening input, recorded once.
-	done := awaitEveryInputRanOnce(t, e, conv.Name, markers, 2, 10*time.Minute)
+	done := awaitEveryInputRanOnce(t, e, conv.Name, inputWant{markers, 2, 10 * time.Minute})
 	if got := timesRan(done, fp); got != 1 {
 		t.Fatalf("the long run's input was recorded %d times, want once", got)
 	}
@@ -422,98 +436,90 @@ func (w kubeRecordWriter) Append(ctx context.Context, conversation, inputID, pay
 	return fmt.Errorf("append to %s: still conflicting after 10 attempts", conversation)
 }
 
-// natsRecordWriter appends to the "Inputs" list of a conversation's stored
-// record, in the state server's own bucket, with the compare-and-swap an
-// ordinary update uses. It edits the stored JSON by field name and touches no
-// other field, so it needs neither the manager's codec nor its connection.
-type natsRecordWriter struct {
-	kv   jetstream.KeyValue
-	conn *nats.Conn
+// stateRecordWriter appends to a conversation's stored record through the same
+// Collection contract the earlier release wrote with, opened on the state
+// server over a port-forward. Only the backend's own package speaks the
+// transport, so this reaches it through that package's public door and starts
+// none of the sweeps the manager runs (Backend.Run is never called).
+type stateRecordWriter struct {
+	conversations state.Collection[state.ConversationRecord]
 }
 
-// conversationsBucket is the state server's conversation bucket: the control
-// namespace scopes every bucket name (internal/foundation/state/nats bucketName).
-const conversationsBucket = Namespace + "_conversations"
-
-func openNatsRecordWriter(t *testing.T, e *Env) *natsRecordWriter {
+func openNatsRecordWriter(t *testing.T, e *Env) *stateRecordWriter {
 	t.Helper()
 	ctx := context.Background()
-	var secret corev1.Secret
-	if err := e.K.Get(ctx, types.NamespacedName{Namespace: Namespace, Name: busCredentialSecret}, &secret); err != nil {
-		t.Fatalf("read the state server's credential: %v", err)
-	}
-	fwd, err := e.Cluster.Forward(Namespace, "svc/agentops-nats-client", 4222)
+	creds := readStateServerCredential(ctx, t, e)
+	fwd, err := e.Cluster.Forward(Namespace, "svc/agentops-nats-client", natsClientPort)
 	if err != nil {
 		t.Fatalf("forward the state server: %v", err)
 	}
 	t.Cleanup(fwd.Stop)
-	conn, err := nats.Connect(fmt.Sprintf("nats://127.0.0.1:%d", fwd.Port),
-		nats.UserInfo(string(secret.Data["user"]), string(secret.Data["password"])),
-		nats.MaxReconnects(-1), nats.ReconnectWait(time.Second), nats.Timeout(15*time.Second))
+	conn, err := natsstate.Connect(natsstate.Config{
+		URL: fmt.Sprintf("nats://127.0.0.1:%d", fwd.Port), User: creds.user, Password: creds.password,
+		Replicas: managerNatsReplicas(ctx, t, e), ConnectTimeout: 15 * time.Second,
+	})
 	if err != nil {
 		t.Fatalf("connect to the state server: %v", err)
 	}
 	t.Cleanup(conn.Close)
-	js, err := jetstream.New(conn)
+	openCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	backend, err := natsstate.OpenStores(openCtx, conn, Namespace)
 	if err != nil {
+		t.Fatalf("open the state stores: %v", err)
+	}
+	t.Cleanup(backend.Close)
+	return &stateRecordWriter{conversations: backend.Stores.Conversations}
+}
+
+// natsClientPort is the state server's client port.
+const natsClientPort = 4222
+
+type natsCredential struct{ user, password string }
+
+func readStateServerCredential(ctx context.Context, t *testing.T, e *Env) natsCredential {
+	t.Helper()
+	var secret corev1.Secret
+	if err := e.K.Get(ctx, types.NamespacedName{Namespace: Namespace, Name: busCredentialSecret}, &secret); err != nil {
+		t.Fatalf("read the state server's credential: %v", err)
+	}
+	return natsCredential{user: string(secret.Data["user"]), password: string(secret.Data["password"])}
+}
+
+// managerNatsReplicas reads the replica count the manager opens its buckets
+// with, so opening them here changes nothing about them.
+func managerNatsReplicas(ctx context.Context, t *testing.T, e *Env) int {
+	t.Helper()
+	var dep appsv1.Deployment
+	if err := e.K.Get(ctx, types.NamespacedName{Namespace: Namespace, Name: "agentops-manager"}, &dep); err != nil {
 		t.Fatal(err)
 	}
-	kv, err := js.KeyValue(ctx, conversationsBucket)
+	containers := dep.Spec.Template.Spec.Containers
+	for i := range containers {
+		for _, ev := range containers[i].Env {
+			if ev.Name != "NATS_REPLICAS" {
+				continue
+			}
+			n, err := strconv.Atoi(ev.Value)
+			if err != nil {
+				t.Fatalf("NATS_REPLICAS %q: %v", ev.Value, err)
+			}
+			return n
+		}
+	}
+	t.Fatal("the manager carries no NATS_REPLICAS")
+	return 0
+}
+
+func (w *stateRecordWriter) Append(ctx context.Context, conversation, inputID, payload string) error {
+	_, err := state.Mutate(ctx, w.conversations, state.Key(conversation), func(rec *state.ConversationRecord) error {
+		rec.Inputs = append(rec.Inputs, state.InputItem{ //nolint:staticcheck // this IS the earlier release's write
+			ID: inputID, Type: string(agentopsv1alpha1.InputTask), Payload: payload, ReceivedAt: time.Now().UTC(),
+		})
+		return nil
+	})
 	if err != nil {
-		t.Fatalf("open bucket %s: %v", conversationsBucket, err)
+		return fmt.Errorf("append input %s to conversation %s: %w", inputID, conversation, err)
 	}
-	return &natsRecordWriter{kv: kv, conn: conn}
-}
-
-func (w *natsRecordWriter) Append(ctx context.Context, conversation, inputID, payload string) error {
-	// Conversation names are plain words and dashes, which the key encoding
-	// passes through unchanged.
-	for attempt := 0; attempt < 20; attempt++ {
-		entry, err := w.kv.Get(ctx, conversation)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", conversation, err)
-		}
-		next, err := withLegacyInput(entry.Value(), inputID, payload)
-		if err != nil {
-			return err
-		}
-		_, err = w.kv.Update(ctx, conversation, next, entry.Revision())
-		if err == nil {
-			return nil
-		}
-		if !isWrongLastSequence(err) {
-			return fmt.Errorf("write %s: %w", conversation, err)
-		}
-		// The manager wrote the record between the read and the write.
-		time.Sleep(200 * time.Millisecond)
-	}
-	return fmt.Errorf("append to %s: still conflicting after 20 attempts", conversation)
-}
-
-func isWrongLastSequence(err error) bool {
-	var apiErr *jetstream.APIError
-	return errors.As(err, &apiErr) && apiErr.ErrorCode == jetstream.JSErrCodeStreamWrongLastSequence
-}
-
-// withLegacyInput returns the stored envelope with one input appended to the
-// record's own list, every other byte of the record left as it was.
-func withLegacyInput(stored []byte, id, payload string) ([]byte, error) {
-	var env map[string]json.RawMessage
-	if err := json.Unmarshal(stored, &env); err != nil {
-		return nil, fmt.Errorf("decode the stored envelope: %w", err)
-	}
-	var rec map[string]json.RawMessage
-	if err := json.Unmarshal(env["record"], &rec); err != nil {
-		return nil, fmt.Errorf("decode the stored record: %w", err)
-	}
-	var inputs []json.RawMessage
-	if raw := rec["Inputs"]; len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &inputs); err != nil {
-			return nil, fmt.Errorf("decode the record's input list: %w", err)
-		}
-	}
-	item, _ := json.Marshal(map[string]any{"ID": id, "Type": string(agentopsv1alpha1.InputTask), "Payload": payload, "ReceivedAt": time.Now().UTC()})
-	rec["Inputs"], _ = json.Marshal(append(inputs, item))
-	env["record"], _ = json.Marshal(rec)
-	return json.Marshal(env)
+	return nil
 }
