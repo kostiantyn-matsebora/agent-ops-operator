@@ -382,14 +382,15 @@ func TestConversationInputRunLongerThanOtherQueuesAckWaitIsNotDeliveredAgain(t *
 	if c.Status.Inflight == nil || len(c.Status.Runs) != 0 {
 		t.Fatalf("the long run must still be inflight past %s: inflight=%v runs=%d", otherQueuesLease, c.Status.Inflight, len(c.Status.Runs))
 	}
-	if !isWaiting(c, fp) || !isWaiting(c, markers[0]) {
-		t.Fatalf("the held input and the one behind it must both still be on the queue: %+v", c.Spec.Inputs) //nolint:staticcheck // the read surface lists the waiting inputs in spec.inputs
+	// The held input is a task whose text lives in a blob, so it lists with no
+	// payload of its own: it is the queue's entry that is not the marker.
+	if len(c.Spec.Inputs) != 2 || !isWaiting(c, markers[0]) { //nolint:staticcheck // the read surface lists the waiting inputs in spec.inputs
+		t.Fatalf("the held input and the one behind it must both still be on the queue: %+v", c.Spec.Inputs) //nolint:staticcheck // as above
 	}
 
-	// The held input is itself a task whose text carries the directive: it is
-	// the opening input, recorded once.
+	// The held input's own text is the directive, recorded on its run once.
 	done := awaitEveryInputRanOnce(t, e, conv.Name, inputWant{markers, 2, 10 * time.Minute})
-	if got := timesRan(done, fp); got != 1 {
+	if got := timesRan(done, fmt.Sprintf("hold %d", longRunSeconds)); got != 1 {
 		t.Fatalf("the long run's input was recorded %d times, want once", got)
 	}
 }
@@ -441,35 +442,54 @@ func (w kubeRecordWriter) Append(ctx context.Context, conversation, inputID, pay
 // server over a port-forward. Only the backend's own package speaks the
 // transport, so this reaches it through that package's public door and starts
 // none of the sweeps the manager runs (Backend.Run is never called).
+//
+// ONE CONNECTION PER APPEND. A collection reads through a mirror its own watch
+// keeps current, and over a host port-forward the watch's ordered consumers stop
+// being delivered to within seconds of the first write ("consumer not active"),
+// so a second read on the same connection waits out its deadline. A fresh
+// connection's first read and write always succeed, and an old replica's append
+// is one read-modify-write anyway.
 type stateRecordWriter struct {
-	conversations state.Collection[state.ConversationRecord]
+	url   string
+	creds natsCredential
+	scope string
+	repl  int
 }
 
 func openNatsRecordWriter(t *testing.T, e *Env) *stateRecordWriter {
 	t.Helper()
 	ctx := context.Background()
-	creds := readStateServerCredential(ctx, t, e)
 	fwd, err := e.Cluster.Forward(Namespace, "svc/agentops-nats-client", natsClientPort)
 	if err != nil {
 		t.Fatalf("forward the state server: %v", err)
 	}
 	t.Cleanup(fwd.Stop)
+	return &stateRecordWriter{
+		url:   fmt.Sprintf("nats://127.0.0.1:%d", fwd.Port),
+		creds: readStateServerCredential(ctx, t, e),
+		scope: Namespace,
+		repl:  managerNatsReplicas(ctx, t, e),
+	}
+}
+
+// open connects and opens the stores, returning the conversations collection and
+// the function that releases both.
+func (w *stateRecordWriter) open(ctx context.Context) (state.Collection[state.ConversationRecord], func(), error) {
 	conn, err := natsstate.Connect(natsstate.Config{
-		URL: fmt.Sprintf("nats://127.0.0.1:%d", fwd.Port), User: creds.user, Password: creds.password,
-		Replicas: managerNatsReplicas(ctx, t, e), ConnectTimeout: 15 * time.Second,
+		URL: w.url, User: w.creds.user, Password: w.creds.password,
+		Replicas: w.repl, ConnectTimeout: 15 * time.Second,
 	})
 	if err != nil {
-		t.Fatalf("connect to the state server: %v", err)
+		return nil, nil, fmt.Errorf("connect to the state server: %w", err)
 	}
-	t.Cleanup(conn.Close)
 	openCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	backend, err := natsstate.OpenStores(openCtx, conn, Namespace)
+	backend, err := natsstate.OpenStores(openCtx, conn, w.scope)
 	if err != nil {
-		t.Fatalf("open the state stores: %v", err)
+		conn.Close()
+		return nil, nil, fmt.Errorf("open the state stores: %w", err)
 	}
-	t.Cleanup(backend.Close)
-	return &stateRecordWriter{conversations: backend.Stores.Conversations}
+	return backend.Stores.Conversations, func() { backend.Close(); conn.Close() }, nil
 }
 
 // natsClientPort is the state server's client port.
@@ -512,7 +532,12 @@ func managerNatsReplicas(ctx context.Context, t *testing.T, e *Env) int {
 }
 
 func (w *stateRecordWriter) Append(ctx context.Context, conversation, inputID, payload string) error {
-	_, err := state.Mutate(ctx, w.conversations, state.Key(conversation), func(rec *state.ConversationRecord) error {
+	conversations, release, err := w.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = state.Mutate(ctx, conversations, state.Key(conversation), func(rec *state.ConversationRecord) error {
 		rec.Inputs = append(rec.Inputs, state.InputItem{ //nolint:staticcheck // this IS the earlier release's write
 			ID: inputID, Type: string(agentopsv1alpha1.InputTask), Payload: payload, ReceivedAt: time.Now().UTC(),
 		})

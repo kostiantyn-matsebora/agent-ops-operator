@@ -1,14 +1,19 @@
 package conversations_test
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
@@ -95,5 +100,24 @@ func TestTheConversationsModuleClosesANamedConversationThatIsGone(t *testing.T) 
 	if _, err := modtest.Send[contract.CloseConversation, contract.ConversationClosed](h, conversations.Name,
 		contract.CloseConversation{Name: "never-existed", Reason: "done"}); err != nil {
 		t.Fatalf("a conversation that is gone is already closed: %v", err)
+	}
+}
+
+// Every command a peer module sends to conversations must have a registered
+// handler. The Answer command was dropped when bridges.go was deleted (§10),
+// dead-lettering every bare chat input. This pins the registration so the class
+// cannot recur silently.
+func TestTheConversationsModuleRegistersTheAnswerCommandPeersSend(t *testing.T) {
+	h := composed(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// A registered handler is found before any execution, so a cancelled context
+	// or an empty payload still proves registration. An unregistered command
+	// fails with CodeNotFound "no command registered" before a handler runs.
+	_, err := command.SendWithContext[channelscontract.AnswerCommand, channelscontract.Answered](
+		h.Env().Commands, ctx, channelscontract.AnswerCommand{})
+	var qe *cqrs.Error
+	if errors.As(err, &qe) && qe.Code == cqrs.CodeNotFound && strings.Contains(qe.Detail, "no command registered") {
+		t.Fatalf("AnswerCommand is not registered on the conversations module: %v", err)
 	}
 }

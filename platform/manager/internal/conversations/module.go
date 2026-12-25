@@ -210,6 +210,7 @@ func register(env module.Env, d Deps, s Services) error {
 		command.RegisterWithContext(env.Commands, s.Router.CreateMember),
 		command.RegisterWithContext(env.Commands, s.Router.CloseNamed),
 		command.RegisterWithContext(env.Commands, s.Router.AppendMemberInput),
+		command.RegisterWithContext(env.Commands, s.Router.Answer),
 	); err != nil {
 		return fmt.Errorf("module %q: register handlers: %w", Name, err)
 	}
