@@ -74,7 +74,7 @@
 ## 10. Module `conversations` — backend-developer
 
 - [ ] 10.1 Write `conversations/contract` and its round-trip test. Verify: the test covers every exported contract type.
-- [ ] 10.2 Move the conversation and run record types into `conversations/store`, and `dispatch`, `conversationtask`, `namewords` and `storagebreaker` into `conversations/domain`. Verify: the dispatch fixtures pass unchanged and the state conformance suite passes.
+- [ ] 10.2 Keep the conversation/run/blob records in `foundation/state` as a shared storage schema (D6, owner decision). Move `dispatch`, `conversationtask` and `namewords` into `conversations/handler` (they take the record, which handler may import from foundation), and `storagebreaker` into `conversations/domain` (pure). The module is composed with the foundation `Conversations`/`Runs`/`Blobs` handles. Verify: the dispatch fixtures pass unchanged and the state conformance suite passes.
 - [ ] 10.3 Split the registered reconcile handler into domain functions. The `Reconcile` trigger is already a thin `Send` (#540). Verify: no function exceeds the size limit and the conversation envtest suite passes unchanged.
 - [ ] 10.4 Move the existing handlers for `/work`, `/work/done`, `/work/context` and the conversation verbs (`internal/conversationtask` and the `httpapi` bindings) into `conversations/handler`, and their triggers into `conversations/trigger`. Verify: the recorded responses are unchanged, including a corrective input from `/work/done`.
 - [ ] 10.5 Move the admission gate, the slots and the two pools into the module. Verify: the capacity tests pass unchanged.

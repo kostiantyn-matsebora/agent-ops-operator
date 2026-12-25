@@ -85,6 +85,11 @@ Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 - **WHEN** a channel adapter and a signal adapter both write `AdapterState`
 - **THEN** each reaches it through the foundation service that owns it, and neither imports the other
 
+#### Scenario: The shared conversation record
+
+- **WHEN** channels, coordination, runtimes and conversations all read or write the conversation record
+- **THEN** each reaches it through the foundation state store that owns it, and the conversations module owns the conversation logic, not the collection exclusively
+
 #### Scenario: An outside reader
 
 - **WHEN** the console or housekeeping lists conversations

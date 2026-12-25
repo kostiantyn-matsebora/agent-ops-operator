@@ -153,15 +153,22 @@ Each field of `state.Stores` gets one owner. The owner reads and writes it direc
 
 | Store field | Owner |
 |---|---|
-| `Conversations`, `Runs`, `Blobs` | `conversations` |
+| `Conversations`, `Runs`, `Blobs` | the foundation (a shared mechanism, see below) |
 | `Signals`, `Cooldowns`, `Receipts` | `signals` |
 | `AdapterState` | the foundation (a shared mechanism, D3) |
 
-`AdapterState` is the foundation's: an opaque per-adapter KV both adapter kinds write. They reach it through a foundation service, never through each other and never as a collection of their own. Every other collection belongs to exactly one module.
+`AdapterState` is the foundation's: an opaque per-adapter KV both adapter kinds write. They reach it through a foundation service, never through each other and never as a collection of their own.
+
+**`Conversations`, `Runs` and `Blobs` are foundation-shared too (owner decision).** The conversation record is genuinely shared, so it stays in `foundation/state` as a shared storage schema (the `AdapterState` pattern).
+
+- `channels` writes thread read marks and run-delivered markers. `coordination` reads the causedBy tree and budgets. `runtimes` takes the record to build a pod. `httpapi` serves it through `/state`.
+- Moving the record into `conversations/store` would turn each of those into a cross-module state read and force a contract rewrite of three completed modules.
+- The `conversations` module owns the conversation **logic** (origination, verbs, reconciler, dispatch, sweeps) and is composed with the foundation handles. It does not own the collection exclusively.
+- A record only one module touches still moves to that module's `store/` — `signals` did.
 
 A module's composition entry receives its own collections, never the whole `Stores`. So reaching another module's state does not compile.
 
-The record types (`ConversationRecord`, `SignalRecord` and the rest), their declarations, indexes and per-kind layouts move into the owner's `store/`. The foundation keeps the generic contract and the generic constructors.
+The record types a single module owns (`SignalRecord` and the rest), their declarations, indexes and per-kind layouts move into the owner's `store/`. The shared conversation/run/blob records stay in `foundation/state`. The foundation keeps the generic contract and the generic constructors.
 
 **Spiked (task 1.7), both backends pass.** A module-style package outside `internal/state` supplied its own `CooldownWindow` layout to each backend, and the state conformance suite passed for that kind.
 
