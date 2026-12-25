@@ -154,7 +154,14 @@ Each field of `state.Stores` gets one owner. The owner reads and writes it direc
 
 A module's composition entry receives its own collections, never the whole `Stores`. So reaching another module's state does not compile.
 
-The record types (`ConversationRecord`, `SignalRecord` and the rest) and their per-kind layouts move into the owner's `store/`. The foundation keeps the generic contract and the generic constructors. Whether both backends open a collection from a layout the module supplies is **to verify** in a spike.
+The record types (`ConversationRecord`, `SignalRecord` and the rest), their declarations, indexes and per-kind layouts move into the owner's `store/`. The foundation keeps the generic contract and the generic constructors.
+
+**Spiked (task 1.7), both backends pass.** A module-style package outside `internal/state` supplied its own `CooldownWindow` layout to each backend, and the state conformance suite passed for that kind.
+
+- kube's exported `Open[T]` takes a `Layout[T]` directly. A module supplies its own today.
+- nats's generic `newCollection` takes a `Layout[T]` too, but only `OpenStores` is exported. The change adds a per-kind nats opener symmetric to `kube.Open`.
+
+The closed-inventory assembly (`OpenStores`) moves toward the composition (D8): each module opens its own collections, and `main` gathers them.
 
 `invariants.md` says the manager's reconcilers read the state store directly. That row is reworded: a module reads its own state directly, and everything else goes through a query. The `/state/*` door for outside readers does not change.
 
@@ -268,7 +275,7 @@ The least coupled module moves first so the pattern is proved cheaply. `conversa
 - **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. The first task counts them.
 - **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The bumps land on the branch as they merge.
 - **[Extractable is claimed and not true]** → the module start test composes each module alone. A remote sender for sync commands is stated as not built.
-- **[The record types cannot leave `internal/state`]** → the spike in step 1 decides before any module moves. If they cannot, they stay in the foundation as a storage schema and D6's ownership is enforced by the collections a module is given.
+- **[The record types cannot leave `internal/state`]** → RESOLVED by the task 1.7 spike: both backends open a collection from a module-supplied layout and pass conformance. nats gains a per-kind opener (D6). The fallback — records stay in the foundation as a storage schema — is not needed.
 - **[The size limits are wrong]** → the first task measures before the numbers bind.
 - **[A test reached into something that is now private]** → the test moves to the package that owns the thing. Each such case is listed in the pull request.
 

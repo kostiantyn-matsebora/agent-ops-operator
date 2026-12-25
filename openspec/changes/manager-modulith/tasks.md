@@ -6,7 +6,7 @@
 - [x] 1.4 Extract the manager's call graph between today's packages and count calls across each of design D3's proposed boundaries. Verify: the counts are written in `design.md` D3.
 - [x] 1.5 Settle the three doubtful boundaries, whether `activity` is foundation, and where `iconfetch` and `iconsync` go, using the counts. Verify: `design.md` D3 and D6 hold the final tables with no row marked first cut.
 - [x] 1.6 Add a module column to `docs/contracts/actions.md` for every route, reconciler, sweep and timer. Verify: the table's own test fails on a row with no module.
-- [ ] 1.7 Spike the record types and per-kind layouts leaving `internal/state` for one kind, on both backends. Verify: the state conformance suite passes for that kind, and the answer is written in `design.md` D6.
+- [x] 1.7 Spike the record types and per-kind layouts leaving `internal/state` for one kind, on both backends. Verify: the state conformance suite passes for that kind, and the answer is written in `design.md` D6.
 - [x] 1.8 Measure every function and non-test file against the 100 and 600 line limits. Verify: the count of each over the limit and the final limits are written in `design.md` D11.
 
 ## 2. The guard — deployment-engineer
