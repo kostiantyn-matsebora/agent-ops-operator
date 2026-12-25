@@ -117,6 +117,9 @@ func testDedupAcrossEveryState(t *testing.T, open func() Backing, d command.Decl
 			if c.name == "retrying" && d.Policy.DeliveryTTL > 0 {
 				t.Skip("a hand-over queue has no retrying state: a failure is final")
 			}
+			if c.name == "dead" && d.Policy.NeverDrop {
+				t.Skip("a NeverDrop queue never ends a task dead")
+			}
 			c.run(ctx, t, env)
 		})
 	}
@@ -413,7 +416,7 @@ func testLeaseCompletionThroughASecondHandle(t *testing.T, open func() Backing, 
 func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	if d.Policy.TTL > 0 && d.Policy.TTL <= b.LeaseDuration() {
+	if d.Policy.TTL > 0 && d.Policy.TTL <= leaseOf(b, d) {
 		t.Skip("queue's TTL does not outlive a lapsed lease")
 	}
 	ctx, cancel := withTimeout()
@@ -440,7 +443,7 @@ func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Dec
 		t.Fatalf("Running after settling a = %+v, want only b", got)
 	}
 
-	b.Advance(b.LeaseDuration() + time.Second)
+	b.Advance(leaseOf(b, d) + time.Second)
 	got, err = first.Running(ctx, queues, "")
 	mustNoErr(t, err, "Running after lapse")
 	if len(got) != 0 {
@@ -479,7 +482,7 @@ func assertRunningBothClaimed(ctx context.Context, t *testing.T, tr command.Tran
 func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	lease := b.LeaseDuration()
+	lease := leaseOf(b, d)
 	if d.Policy.TTL > 0 && d.Policy.TTL <= lease {
 		// A lapse this long also outlives the queue's own TTL, counted from
 		// the ORIGINAL SubmittedAt. Redelivery cannot be the right outcome
@@ -525,7 +528,7 @@ func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Decla
 func testLeaseLapseExpiresUnderAShortTTL(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	lease := b.LeaseDuration()
+	lease := leaseOf(b, d)
 	if d.Policy.TTL <= 0 || d.Policy.TTL > lease {
 		t.Skip("queue's TTL outlives the bus's lease; see testLeaseLapseRedelivery")
 	}
@@ -663,6 +666,15 @@ func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declarat
 	if !containsUID(all, dead.UID) {
 		t.Fatalf(`DeadLetters("") missing %s`, dead.UID)
 	}
+}
+
+// leaseOf is how long a claim on d's queue runs before it lapses: the queue's
+// own ack wait when it declares one, else the backing's bus-wide lease.
+func leaseOf(b Backing, d command.Declaration) time.Duration {
+	if d.Policy.AckWait > 0 {
+		return max(d.Policy.AckWait, b.LeaseDuration())
+	}
+	return b.LeaseDuration()
 }
 
 func containsUID(tasks []command.Task, uid string) bool {

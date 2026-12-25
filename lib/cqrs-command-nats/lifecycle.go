@@ -148,8 +148,8 @@ func (b *Transport) feedFor(queue command.Queue) (<-chan *message.Message, error
 		return nil, err
 	}
 	sub := newSubscriber(b.pubsubConfig(), b.cfg.concurrency)
-	sub.ackWait = b.cfg.leaseDuration
-	sub.maxDeliver = max(decl.Policy.Attempts, 1)
+	sub.ackWait = b.leaseOf(decl)
+	sub.maxDeliver = maxDeliverOf(decl)
 	sub.renew = false
 	ch, err := sub.Subscribe(b.ctx, string(queue))
 	if err != nil {
@@ -158,6 +158,29 @@ func (b *Transport) feedFor(queue command.Queue) (<-chan *message.Message, error
 	b.subs = append(b.subs, sub)
 	b.feeds[queue] = ch
 	return ch, nil
+}
+
+// leaseOf is how long a claim under decl runs before the broker hands the
+// message on: a hand-over queue's delivery TTL, else the queue's own ack wait,
+// else the bus-wide lease.
+func (b *Transport) leaseOf(decl command.Declaration) time.Duration {
+	switch {
+	case decl.Policy.DeliveryTTL > 0:
+		return decl.Policy.DeliveryTTL
+	case decl.Policy.AckWait > 0:
+		return decl.Policy.AckWait
+	}
+	return b.cfg.leaseDuration
+}
+
+// maxDeliverOf is how many times the broker delivers a message of decl: its
+// attempts, or without limit for a NeverDrop queue, whose message must stay
+// deliverable however often it failed.
+func maxDeliverOf(decl command.Declaration) int {
+	if decl.Policy.NeverDrop {
+		return -1
+	}
+	return max(decl.Policy.Attempts, 1)
 }
 
 // take turns one delivered message into a claim, or answers the broker so it
@@ -187,7 +210,8 @@ func (b *Transport) take(ctx context.Context, m *message.Message, holder string)
 	token := m.Metadata.Get(metaReply)
 	t.State, t.NotBefore, t.UpdatedAt = command.StateRunning, time.Time{}, now
 	t.Attempt = attemptOf(m, doc.Task.Attempt)
-	t.Lease = &command.Lease{Token: token, Holder: holder, Until: now.Add(b.cfg.leaseDuration)}
+	decl, _ := command.Resolve(b.cfg.inventory, t.Queue, t.Kind)
+	t.Lease = &command.Lease{Token: token, Holder: holder, Until: now.Add(b.leaseOf(decl))}
 	doc.Task = t
 	if _, err := b.putDoc(ctx, rk, *doc, rev); err != nil {
 		if errors.Is(err, errConflict) {
@@ -291,7 +315,7 @@ func (b *Transport) Fail(ctx context.Context, taskUID, leaseToken string, code c
 	code = command.ParseErrorCode(string(code))
 	return b.answer(ctx, taskUID, leaseToken, func(t command.Task, decl command.Declaration, now time.Time) (command.Task, reply) {
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = code, detail, nil, now
-		if code.Retryable() && t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+		if entrylog.Retries(decl.Policy, code, t.Attempt, t.MaxAttempts) {
 			delay := entrylog.Backoff(decl.Policy.Backoff, t.Attempt)
 			t.State, t.NotBefore = command.StateRetrying, now.Add(delay)
 			return t, reply{delay: delay}
@@ -579,10 +603,7 @@ func (b *Transport) renewOnce(ctx context.Context, rk, taskUID, leaseToken strin
 		return command.ErrLeaseLost
 	}
 	decl, _ := command.Resolve(b.cfg.inventory, t.Queue, t.Kind)
-	lease := b.cfg.leaseDuration
-	if decl.Policy.DeliveryTTL > 0 {
-		lease = decl.Policy.DeliveryTTL
-	}
+	lease := b.leaseOf(decl)
 	doc.Task.Lease = &command.Lease{Token: t.Lease.Token, Holder: t.Lease.Holder, Until: now.Add(lease)}
 	if _, err := b.putDoc(ctx, rk, *doc, rev); err != nil {
 		return err

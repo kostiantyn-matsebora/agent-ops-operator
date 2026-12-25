@@ -170,9 +170,12 @@ func (a *statsAccumulator) result() command.QueueStats {
 
 // Feed streams every change of a task, in order and without a gap. Zero starts
 // at the next change; a sequence resumes after it. Every write of a record is
-// one entry of the bucket's own stream, which is what this reads.
+// one entry of the bucket's own stream, which is what this reads. It reads the
+// shared bucket: the input family's records live in a bucket of their own,
+// whose sequence is not this one's, so its changes are not on this feed, and
+// its state is read through Stats and the listings.
 func (b *Transport) Feed(ctx context.Context, resume command.Sequence) (<-chan command.TaskEvent, error) {
-	s, err := b.js.Stream(ctx, b.tasksStream)
+	s, err := b.js.Stream(ctx, b.shared.stream)
 	if err != nil {
 		return nil, fmt.Errorf("cqrs-command-nats: feed: %w", err)
 	}

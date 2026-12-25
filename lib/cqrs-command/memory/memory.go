@@ -13,6 +13,14 @@
 // free: a claim made through one handle completes through another, because
 // Settle and Fail check only the lease token Claim returned, never which
 // handle is asking (design D-2).
+//
+// INPUTS DO NOT SURVIVE A RESTART here. The input family (design D1 of
+// conversation-inputs-on-convoy-queues) is durable on the nats backend, but
+// this backend keeps every task, an input included, in one process's heap, so a
+// restart loses the waiting inputs. That is declared, not hidden
+// (InputsSurviveRestart), which is why the memory backend stays valid only for
+// tests and a single replica, and why selecting it above one replica is
+// refused (cqrs-command-nats.BackendFromEnv).
 package memory
 
 import (
@@ -32,6 +40,11 @@ const defaultLeaseDuration = 5 * time.Minute
 // the normal wake path. Memory being test/dev-only, a short real-time poll
 // costs nothing a production backend would ever pay.
 const defaultPollInterval = 200 * time.Millisecond
+
+// InputsSurviveRestart is false: the input family's waiting messages live only
+// in this process's heap and are lost when it restarts. Use the nats backend
+// wherever an input must outlive the process.
+const InputsSurviveRestart = false
 
 // Option configures a Backing at construction.
 type Option func(*store)

@@ -10,7 +10,13 @@ import "context"
 //
 // The underlying backend is unchanged and stays queue-aware; the conformance
 // suite tests it directly. Bind only narrows the view the processor sees.
-func Bind(t Transport, lane Queue) Transport { return &boundTransport{t: t, lane: lane} }
+func Bind(t Transport, lane Queue) Transport {
+	b := &boundTransport{t: t, lane: lane}
+	if kc, ok := t.(KeyClaimer); ok {
+		return &boundKeyTransport{boundTransport: b, kc: kc}
+	}
+	return b
+}
 
 type boundTransport struct {
 	t    Transport
@@ -61,3 +67,21 @@ func (b *boundTransport) Acknowledge(ctx context.Context, _ Queue, id CommandID,
 func (b *boundTransport) Stats(ctx context.Context, _ Queue, kind Kind) (QueueStats, error) {
 	return b.t.Stats(ctx, b.lane, kind)
 }
+
+func (b *boundTransport) Purge(ctx context.Context, _ Queue, key Key) error {
+	return b.t.Purge(ctx, b.lane, key)
+}
+
+// boundKeyTransport is the bound view of a transport that also claims by key,
+// so the view offers KeyClaimer exactly when the transport underneath does.
+type boundKeyTransport struct {
+	*boundTransport
+	kc KeyClaimer
+}
+
+// ClaimKey narrows the wrapped transport's own ClaimKey to the lane.
+func (b *boundKeyTransport) ClaimKey(ctx context.Context, _ Queue, key Key, consumerID string) (Task, error) {
+	return b.kc.ClaimKey(ctx, b.lane, key, consumerID)
+}
+
+var _ KeyClaimer = (*boundKeyTransport)(nil)

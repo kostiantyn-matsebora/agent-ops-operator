@@ -88,8 +88,16 @@ func runDeclaration(t *testing.T, open func() Backing, d command.Declaration) {
 			if sc.retryOnly && d.Policy.DeliveryTTL > 0 {
 				t.Skip("a hand-over queue (design D-17) has no retry, no backoff and no lease redelivery")
 			}
+			if sc.boundedOnly && d.Policy.NeverDrop {
+				t.Skip("a NeverDrop queue never ends a task dead")
+			}
 			sc.run(t, open, d, queue)
 		})
+	}
+	if d.Policy.NeverDrop {
+		for _, sc := range neverDropScenarios() {
+			t.Run("neverdrop/"+sc.name, func(t *testing.T) { sc.run(t, open, d, queue) })
+		}
 	}
 	if d.Policy.DeliveryTTL > 0 {
 		for _, sc := range handoverScenarios() {
@@ -108,7 +116,7 @@ func sampleQueue(t *testing.T, d command.Declaration) command.Queue {
 	switch d.Queue {
 	case command.OutFamily:
 		return command.OutQueue("conformance")
-	case "conv", "in.signal":
+	case command.QueueConversation, command.QueueSignal, command.QueueConversationInput:
 		return d.Queue
 	default:
 		t.Fatalf("conformance: DefaultInventory declares queue %q kind %q, which sampleQueue does not know how to drive — add it here", d.Queue, d.Kind)
@@ -123,7 +131,10 @@ type declarationScenario struct {
 	// retryOnly marks a scenario about attempts, backoff or lease redelivery,
 	// which a hand-over queue does not have.
 	retryOnly bool
-	run       func(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue)
+	// boundedOnly marks a scenario about a task ending dead, or being listed or
+	// counted dead, which a NeverDrop queue never does.
+	boundedOnly bool
+	run         func(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue)
 }
 
 // declarationScenarios returns the table fresh each call, so no package-level state exists.
@@ -132,22 +143,26 @@ func declarationScenarios() []declarationScenario {
 		{name: "durable accept", run: testDurableAccept},
 		{name: "idempotent submit", run: testIdempotentSubmit},
 		{name: "dedup across every state", run: testDedupAcrossEveryState},
-		{name: "park then release", run: testParkThenRelease},
+		{name: "park then release", boundedOnly: true, run: testParkThenRelease},
 		{name: "FIFO with a retry keeping its place", retryOnly: true, run: testFIFOWithRetryKeepingPlace},
 		{name: "serialization per key under parallel consumers", run: testSerializationPerKeyUnderParallelConsumers},
 		{name: "lease completion through a second handle", run: testLeaseCompletionThroughASecondHandle},
 		{name: "running lists held leases through a second handle", retryOnly: true, run: testRunningListsHeldLeases},
 		{name: "lease-lapse redelivery", retryOnly: true, run: testLeaseLapseRedelivery},
 		{name: "lease-lapse expires under a short TTL", retryOnly: true, run: testLeaseLapseExpiresUnderAShortTTL},
-		{name: "bounded retry into dead", run: testBoundedRetryIntoDead},
+		{name: "bounded retry into dead", boundedOnly: true, run: testBoundedRetryIntoDead},
 		{name: "TTL expiry counts as settled", run: testTTLExpiryCountsAsSettled},
-		{name: "dead-letter listing", run: testDeadLetterListing},
-		{name: "per-queue statistics", run: testPerQueueStatistics},
+		{name: "dead-letter listing", boundedOnly: true, run: testDeadLetterListing},
+		{name: "per-queue statistics", boundedOnly: true, run: testPerQueueStatistics},
 		{name: "per-invocation in-flight cap", run: testPerInvocationInFlightCap},
 		{name: "running resumes after a command id", retryOnly: true, run: testRunningResumesAfterACommandID},
 		{name: "nothing is rewritten", retryOnly: true, run: testNothingIsRewritten},
 		{name: "a submit is one write under a racing consumer", run: testSubmitIsOneWriteUnderARacingConsumer},
 		{name: "state folds from the entries", retryOnly: true, run: testStateFoldsFromEntries},
 		{name: "a lapsed lease redelivers with no write", retryOnly: true, run: testLapsedLeaseRedeliversWithNoWrite},
+		{name: "a key-scoped claim never returns another key's message", run: testClaimKeyIsKeyScoped},
+		{name: "a waiting key-scoped claim is handed a message submitted for its key", run: testClaimKeyWakesOnASubmit},
+		{name: "a purge discards one key and records no success", run: testPurgeIsKeyScoped},
+		{name: "a purge removes a held task of its key", run: testPurgeRemovesAHeldTask},
 	}
 }

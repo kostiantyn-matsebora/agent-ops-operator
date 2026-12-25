@@ -28,6 +28,9 @@ func fastInventory() []command.Declaration {
 		p.ParkCoolOff = scale(p.ParkCoolOff)
 		p.TTL = scale(p.TTL)
 		p.DeliveryTTL = scale(p.DeliveryTTL)
+		if p.AckWait > 0 {
+			p.AckWait = testLease
+		}
 	}
 	return inv
 }
