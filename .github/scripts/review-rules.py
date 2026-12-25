@@ -54,7 +54,7 @@ TABLE: list[tuple[str, list[str]]] = [
     ("tools/conveyor-engine/**", ["writing"]),
     ("platform/manager/internal/ingest/**", ["signal-rules"]),
     ("platform/manager/internal/integration/charttemplate_test.go", ["signal-rules", "chart"]),
-    ("platform/manager/**", ["invariants", "terminology", "wiring", "adapters", "writing"]),
+    ("platform/manager/**", ["invariants", "terminology", "wiring", "adapters", "writing", "layering"]),
     ("platform/manager/internal/dispatch/**", ["runtime-spec"]),
     ("platform/manager/internal/runtimepod/**", ["runtime-spec"]),
     ("platform/manager/internal/httpapi/**", ["runtime-spec", "channel-spec"]),

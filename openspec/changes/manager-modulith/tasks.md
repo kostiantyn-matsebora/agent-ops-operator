@@ -21,12 +21,12 @@
 
 ## 3. The rules for every author — deployment-engineer
 
-- [ ] 3.1 Write `.claude/rules/layering.md`, path-scoped to `platform/manager/**`, with its table generated from `layering.json`. Verify: a test fails when the printed table and the data differ, and `rules_compliance.py` reports nothing.
-- [ ] 3.2 Write the three skills in `.claude/skills/`, adapted from `ardanlabs/service`: layer types, module contracts and branching. Verify: each names the state record and the CRD type as the storage edge, and none names a SQL row.
-- [ ] 3.3 Name the rule, the skills and the `make` targets in `backend-developer` and in the fixer's prompt. Verify: a grep finds each name in both.
-- [ ] 3.4 Route the layering rule to the readers of `platform/manager/**`. Verify: the review's routing test selects it for a manager path and not for a `signals/` path.
-- [ ] 3.5 Hand `review-coordinator` each changed manager file's module and layer, and add the boundary lens to its definition. Verify: the review's test suite covers a rule written inside a trigger and an import the check already failed.
-- [ ] 3.6 Add the scoped rule's row to the table in `CLAUDE.md`. Verify: the row names `layering.md` and its paths.
+- [x] 3.1 Write `.claude/rules/layering.md`, path-scoped to `platform/manager/**`, with its table generated from `layering.json`. Verify: a test fails when the printed table and the data differ, and `rules_compliance.py` reports nothing.
+- [x] 3.2 Write the three skills in `.claude/skills/`, adapted from `ardanlabs/service`: layer types, module contracts and branching. Verify: each names the state record and the CRD type as the storage edge, and none names a SQL row.
+- [x] 3.3 Name the rule, the skills and the `make` targets in `backend-developer` and in the fixer's prompt. Verify: a grep finds each name in both.
+- [x] 3.4 Route the layering rule to the readers of `platform/manager/**`. Verify: the review's routing test selects it for a manager path and not for a `signals/` path.
+- [x] 3.5 Hand `review-coordinator` each changed manager file's module and layer, and add the boundary lens to its definition. Verify: the review's test suite covers a rule written inside a trigger and an import the check already failed.
+- [x] 3.6 Add the scoped rule's row to the table in `CLAUDE.md`. Verify: the row names `layering.md` and its paths.
 
 ## 4. Foundation and kernel — backend-developer
 

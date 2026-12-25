@@ -253,6 +253,15 @@ assert_contains "$(py 'print(d["jobs"]["land"]["steps"][-1]["run"])')" "--report
 # expand with no shell. Both halves are pinned: the prompt names real paths,
 # and dispatch-patch.py decides what crosses.
 
+it "the fixing prompt and backend-developer both name the layering rule, its three skills and the make targets"
+for n in layering.md manager-layer-types manager-module-contract go-branching-flow "make -C platform/manager layers" "make -C platform/manager test" "make -C platform/manager lint"; do
+  assert_contains "$prompt" "$n"
+  assert_contains "$(cat "$ROOT/.claude/agents/backend-developer.md")" "${n#make -C platform/manager }"
+done
+for n in layering.md manager-layer-types manager-module-contract go-branching-flow; do
+  assert_contains "$(cat "$ROOT/.claude/agents/backend-developer.md")" "$n"
+done
+
 it "the prompt names the work list and the report by their paths, never by an env var the model cannot expand"
 assert_not_contains "$prompt" '$WORK_LIST'
 assert_not_contains "$prompt" '$REPORT'

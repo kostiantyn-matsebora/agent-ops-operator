@@ -14,6 +14,13 @@ for f in invariants terminology wiring adapters; do assert_contains "$out" ".cla
 assert_not_contains "$out" "structure.md"
 assert_not_contains "$out" "gotchas.md"
 
+it "the layering rule goes to a manager path and to no other component's"
+assert_contains "$(r platform/manager/internal/httpapi/signals.go)" ".claude/rules/layering.md"
+assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
+assert_not_contains "$(r signals/cron/main.go)" "layering.md"
+assert_not_contains "$(r platform/console/main.go)" "layering.md"
+assert_not_contains "$(r chart/values.yaml)" "layering.md"
+
 it "the repository map goes only to what derives the tree"
 assert_contains "$(r .github/components.sh)" ".claude/rules/structure.md"
 assert_contains "$(r signals/cron/Dockerfile)" ".claude/rules/structure.md"
@@ -45,7 +52,7 @@ assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/pa
 assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/terminology.md"
 
 it "every path a scoped rule's own frontmatter names routes to that rule"
-for f in palette-and-mark signal-rules chart; do
+for f in palette-and-mark signal-rules chart layering; do
   for pat in $(sed -n '2,/^---$/p' "$ROOT/.claude/rules/$f.md" | grep -oE '"[^"]+"' | tr -d '"'); do
     sample=$(printf '%s' "$pat" | sed 's#/\*\*#/x/y.go#; s#\*\*#x/y.go#')
     assert_contains "$(r "$sample")" ".claude/rules/$f.md"
