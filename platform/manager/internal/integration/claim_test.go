@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -34,7 +34,7 @@ import (
 func reconcilerAs(ops *chat.OpQueue, identity string) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns},
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
 		Ops:                    ops,

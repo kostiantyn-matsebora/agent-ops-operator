@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // The helpers below are the cooldown and receipt operations the old signal

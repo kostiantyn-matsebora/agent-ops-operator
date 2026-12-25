@@ -26,10 +26,10 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // emitCommandActivity records a /command/* verb's attribution (design D-c of

@@ -11,7 +11,7 @@
 // The wire record (design D-5): a kind's published field names, no metadata,
 // no labels, no annotations. Under the kube backend, spec and status marshal
 // through agentopsv1alpha1's own CRD types (ConversationSpec/ConversationStatus
-// are not on the state package's guarded-type list — internal/state/static_test.go
+// are not on the state package's guarded-type list — internal/foundation/state/static_test.go
 // — only Signal's wrapper types are, which is why the signal half below
 // mirrors SignalSpec/SignalStatus's shape in a package-local type rather than
 // naming them), so a value built from the SAME record the kube layout wrote
@@ -29,7 +29,7 @@ import (
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // ---- the wire record: conversations -----------------------------------------
@@ -236,7 +236,7 @@ func recordedInputWire(in state.RecordedInput) agentopsv1alpha1.RecordedInput {
 // ---- the wire record: signals ------------------------------------------------
 //
 // SignalSpec and SignalStatus are on the state package's guarded-type list
-// (internal/state/static_test.go's TestStaticCheckGuardsSignalsInEveryPackageOutsideTheBackend)
+// (internal/foundation/state/static_test.go's TestStaticCheckGuardsSignalsInEveryPackageOutsideTheBackend)
 // — only the kube backend may name them. These two package-local types carry
 // the SAME field names and json tags by hand, over the nested types the check
 // does NOT guard (ClaimantRef/ClaimantState/ClaimantKind/SignalPhase/

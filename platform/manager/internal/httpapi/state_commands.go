@@ -14,7 +14,7 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // StatePutCommand writes an adapter cursor value

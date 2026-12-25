@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -27,7 +27,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 )
 
 // isCoded reports whether a handler attached a commandbus error code (a
@@ -101,7 +101,7 @@ func TestHandleIngestSignalTaskSourceReadFailureIsRetryable(t *testing.T) {
 		WithInterceptorFuncs(interceptor.Funcs{Get: func(context.Context, client.WithWatch, client.ObjectKey, client.Object, ...client.GetOption) error {
 			return apierrors.NewInternalError(errors.New("apiserver down"))
 		}}).Build()
-	s := &Server{Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Signals: testSignals(t, c, sigTestNamespace),
+	s := &Server{Reader: c, Client: c, Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Signals: testSignals(t, c, sigTestNamespace),
 		Activity: activity.New(16), Transport: memory.Open()}
 	p := ingestSignalCommand{Source: source.Name, Signal: NormalizedSignal{InitiationID: "i-1", Payload: "x"}}
 	err := dispatchIngest(s, command.Task{UID: "t-3", Payload: p.encode()})
@@ -188,7 +188,7 @@ func TestHandleIngestSignalTaskFailedStoreFailsTheTaskAndARetrySucceeds(t *testi
 	}}
 	c := base.WithInterceptorFuncs(failFirst).Build()
 	s := &Server{
-		Reader: c, Client: c, Namespaces: namespace.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
+		Reader: c, Client: c, Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
 		Conversations: testConversations(t, c, sigTestNamespace), Signals: testSignals(t, c, sigTestNamespace),
 		Activity: activity.New(16), Transport: memory.Open(),
 	}

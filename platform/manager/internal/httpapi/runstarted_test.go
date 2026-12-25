@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -13,7 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 )
 
 // workReportServerAt is workReportServer with a CALLER-CHOSEN dispatch stamp,
@@ -34,7 +34,7 @@ func workReportServerAt(t *testing.T, dispatchedAt metav1.Time) *Server {
 	assignUIDs(objs)
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithObjects(objs...).WithStatusSubresource(conv).Build()
-	return &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Runs: testRuns(t, c, "agent-ops"), Client: c, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64)}
+	return &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Runs: testRuns(t, c, "agent-ops"), Client: c, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64)}
 }
 
 // A recorded run must carry when it actually STARTED, not only when it

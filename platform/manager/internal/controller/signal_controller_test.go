@@ -21,13 +21,13 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
 
 // The Signal consumer and housekeeping (signal-persistence D-3..D-6, D-10,
@@ -60,7 +60,7 @@ func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
 		WithStatusSubresource(&agentopsv1alpha1.Signal{}, &agentopsv1alpha1.Conversation{}, &agentopsv1alpha1.SignalSource{}).
 		WithObjects(objs...).Build()
 	acts := activity.New(256)
-	backend, err := kube.OpenStores(c, namespace.Namespaces{Control: sigNS, Conversations: sigNS})
+	backend, err := kube.OpenStores(c, kernel.Namespaces{Control: sigNS, Conversations: sigNS})
 	if err != nil {
 		t.Fatal(err)
 	}

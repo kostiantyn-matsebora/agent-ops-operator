@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
+	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 )
 
 // route is one row of the manager's HTTP surface: the method and pattern

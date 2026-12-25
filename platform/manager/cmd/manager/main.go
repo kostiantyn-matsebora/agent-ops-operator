@@ -25,16 +25,16 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/metrics"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
@@ -217,7 +217,7 @@ func main() {
 	// equal strings and takes the exact same code path as the pair diverging —
 	// nothing here or downstream ever branches on whether they differ.
 	adapterToken := os.Getenv(adapterTokenEnv)
-	namespaces := namespace.Resolve(env("NAMESPACE", "agent-ops"), os.Getenv("CONVERSATION_NAMESPACE"))
+	namespaces := kernel.Resolve(env("NAMESPACE", "agent-ops"), os.Getenv("CONVERSATION_NAMESPACE"))
 
 	// The state backend is validated before anything connects to a cluster: a
 	// name this binary does not carry is a deployment mistake, and it must stop
@@ -775,7 +775,7 @@ func main() {
 // legacyConfigMapNamespaces is where an earlier release built MCP ConfigMaps
 // that the sweep must still look at: the control namespace, when it is not the
 // conversations one. Equal namespaces need no second look.
-func legacyConfigMapNamespaces(ns namespace.Namespaces) []string {
+func legacyConfigMapNamespaces(ns kernel.Namespaces) []string {
 	if ns.Control == ns.Conversations {
 		return nil
 	}

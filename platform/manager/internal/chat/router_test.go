@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -15,7 +15,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // handleReply is this package's own test stand-in for the retired
@@ -95,7 +95,7 @@ func closeFixture(t *testing.T, objs ...client.Object) (*Router, *OpQueue, clien
 	// that never touches the bus directly — a fresh, unshared memory bus per
 	// fixture, exactly like every other OpQueue test in this package.
 	q := &OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: NewRegistry(), Transport: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: namespace.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
+	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
 }
 
 func nsChannel(name, adapter string) *agentopsv1alpha1.Channel {

@@ -23,10 +23,10 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
 
 var splitNSCounter int
@@ -52,7 +52,7 @@ func createNamespace(t *testing.T) string {
 // suite-wide `stores` var is always opened equal (ns, ns) — a split test
 // needs its own, independently scoped, over the same underlying
 // WithWatch client production itself opens one from.
-func splitStores(t *testing.T, pair namespace.Namespaces) state.Stores {
+func splitStores(t *testing.T, pair kernel.Namespaces) state.Stores {
 	t.Helper()
 	backend, err := kube.OpenStores(storeClient, pair)
 	if err != nil {
@@ -63,7 +63,7 @@ func splitStores(t *testing.T, pair namespace.Namespaces) state.Stores {
 
 // splitReconciler is reconcilerWithCap's own split-aware sibling: a store
 // and a Namespaces pair that is not forced equal.
-func splitReconciler(t *testing.T, pair namespace.Namespaces) (*controller.ConversationReconciler, state.Stores) {
+func splitReconciler(t *testing.T, pair kernel.Namespaces) (*controller.ConversationReconciler, state.Stores) {
 	t.Helper()
 	st := splitStores(t, pair)
 	rc := &controller.ConversationReconciler{
@@ -122,7 +122,7 @@ func configMapExistsIn(t *testing.T, nsName, conv string) bool {
 func TestSplitNamespacePlacesWorkloadInConversationsWiringInControl(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 
 	mkProfile(t, "split-wire-profile") // control namespace (ns)
 	mkMCPConfig(t, "split-wire-mcp", "k8s", "http://mcp.example/sse")
@@ -225,7 +225,7 @@ func TestSplitNamespacePipelineClaimRendersInConversations(t *testing.T) {
 func TestSplitNamespaceCloseReleasesPodAndConfigMapInConversations(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 
 	mkProfile(t, "split-close-profile")
 	mkMCPConfig(t, "split-close-mcp", "k8s", "http://mcp.example/sse")
@@ -282,7 +282,7 @@ func getSplitConv(t *testing.T, convNS, name string) *agentopsv1alpha1.Conversat
 func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 	st := splitStores(t, pair)
 
 	mkOrphanPod := func(nsName, conv string) *corev1.Pod {
@@ -337,7 +337,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 // TestEqualNamespacesReproduceTodaysPlacement pins split-conversation-
 // namespace's one-code-path promise (design decision 2) at the envtest
 // level: a pair built the way cmd/manager/main.go builds one when
-// CONVERSATION_NAMESPACE is unset — namespace.Resolve(control, "") —
+// CONVERSATION_NAMESPACE is unset — kernel.Resolve(control, "") —
 // collapses to one namespace, and a conversation's reconcile places every
 // object there, exactly as it did before this change. No branch anywhere
 // in ConversationReconciler reads Namespaces.Distinct() to decide behavior
@@ -345,7 +345,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 // assumption about it.
 func TestEqualNamespacesReproduceTodaysPlacement(t *testing.T) {
 	ctx := context.Background()
-	pair := namespace.Resolve(ns, "")
+	pair := kernel.Resolve(ns, "")
 	if pair.Distinct() {
 		t.Fatalf("an unset CONVERSATION_NAMESPACE must resolve to one namespace, got %+v", pair)
 	}

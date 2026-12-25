@@ -13,7 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -58,7 +58,7 @@ func TestReconcilePropagatesAReapDeleteFailureOnAnOutrightFailedPod(t *testing.T
 		Client:        c,
 		Conversations: claimStore(inner),
 		Runs:          claimRunsCollection(inner),
-		Namespaces:    namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces:    kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 	}
 
 	_, err := r.Reconcile(context.Background(), ctrl.Request{

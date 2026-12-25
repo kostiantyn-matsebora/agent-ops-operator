@@ -9,7 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -50,7 +50,7 @@ func TestPodDeletionWakesOnlyItsOwnPool(t *testing.T) {
 	c := fakeClaimClient(t, memberActive, memberPending, convPending).Build()
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c),
-		Namespaces:             namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces:             kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 		MaxActiveConversations: 5, MaxActiveMembers: 5,
 	}
 
@@ -74,7 +74,7 @@ func TestPodDeletionNeverWakesTheOtherPool(t *testing.T) {
 	c := fakeClaimClient(t, convActive, memberPending, convPending).Build()
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c),
-		Namespaces:             namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces:             kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 		MaxActiveConversations: 5, MaxActiveMembers: 5,
 	}
 
@@ -98,7 +98,7 @@ func TestPodDeletionWakeUpCapsAtItsOwnPoolCeiling(t *testing.T) {
 	c := fakeClaimClient(t, memberActive, oldest, middle, newest).Build()
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c),
-		Namespaces:             namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces:             kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 		MaxActiveConversations: 5, MaxActiveMembers: 1,
 	}
 

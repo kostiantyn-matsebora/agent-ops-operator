@@ -8,9 +8,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // poolOf classifies by provenance alone (design D-1): CausedBy set is a
@@ -48,7 +48,7 @@ func TestSplitPoolsBucketsPodsByTheirConversationsRecord(t *testing.T) {
 	c := fakeClaimClient(t, member, plain).Build()
 	r := &ConversationReconciler{
 		Client: c, Conversations: claimStore(c),
-		Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 	}
 
 	live := []corev1.Pod{

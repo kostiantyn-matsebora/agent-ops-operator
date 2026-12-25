@@ -8,13 +8,13 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // testNamespaces is the pair every test in this file resolves to: a
 // single-namespace install, two equal strings, exactly as it was before the
 // split.
-var testNamespaces = namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}
+var testNamespaces = kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}
 
 func testManager(t *testing.T) ctrl.Manager {
 	t.Helper()

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // MaxAllocateAttempts bounds the retry on a genuine create conflict between

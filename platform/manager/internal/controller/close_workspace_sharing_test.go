@@ -12,9 +12,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // member-shared-workspace design D8: "/close already tears down only the
@@ -71,7 +71,7 @@ func TestReconcileClosedOwnerRemovesOnlyItsOwnPodAndConfigMapLeavingASharingMemb
 		Client:        c,
 		Conversations: claimStore(c),
 		Runs:          claimRunsCollection(c),
-		Namespaces:    namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
+		Namespaces:    kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS},
 	}
 
 	ownerRec := claimRec(t, r.Conversations, "owner-1")

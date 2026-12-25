@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -15,8 +15,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
 
 func stateTestScheme(t *testing.T) *runtime.Scheme {
@@ -80,7 +80,7 @@ func TestStateHandlersRefuseAMalformedBodyOnceTheChannelResolves(t *testing.T) {
 	ch := &agentopsv1alpha1.Channel{}
 	ch.Name, ch.Namespace, ch.Spec.Adapter = "c1", "agent-ops", "slack"
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(ch).Build()
-	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
+	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 
 	t.Run("handleStatePut", func(t *testing.T) {
 		req := httptest.NewRequest("PUT", "/channel/c1/state/key", strings.NewReader("{not json"))

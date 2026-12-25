@@ -4,13 +4,13 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
 )
 
 // TestDeriveCoordinatorTokenMatchesChatPackage pins runtimepod's DUPLICATED
@@ -46,7 +46,7 @@ func TestResolveActingCoordinatorMatchesChatPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 
 	for _, fixture := range []*agentopsv1alpha1.Conversation{root, member, plain} {
 		rec, _, err := store.Get(context.Background(), state.Key(fixture.Name))

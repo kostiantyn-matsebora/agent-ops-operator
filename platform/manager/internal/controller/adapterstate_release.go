@@ -9,17 +9,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
-// adapterStateAnnotationPrefix restates internal/state/kube's
+// adapterStateAnnotationPrefix restates internal/foundation/state/kube's
 // AdapterStateAnnotationPrefix. structure.md's module boundary keeps this
-// package from importing internal/state/kube (the backend) at all, and the
+// package from importing internal/foundation/state/kube (the backend) at all, and the
 // deleted httpapi.StateAnnotationPrefix is gone with the handlers that moved
 // onto Stores.AdapterState (task 5.2) — so every holder of this one fact
 // restates it under its own name, exactly as
-// internal/state/kube/adapterstate_test.go's handlerPrefix already does.
-// internal/state/static_test.go's
+// internal/foundation/state/kube/adapterstate_test.go's handlerPrefix already does.
+// internal/foundation/state/static_test.go's
 // TestStaticCheckGuardsTheAdapterStateAnnotationPrefix flags this literal
 // anywhere outside this one file and the kube backend (design D-8).
 const adapterStateAnnotationPrefix = "agentops.dev/adapter-state-"
@@ -27,7 +27,7 @@ const adapterStateAnnotationPrefix = "agentops.dev/adapter-state-"
 // releaseAdapterStateKeys deletes every adapter-state key a deleted Channel
 // or SignalSource carried, read off the object's OWN last-known annotations
 // — the only record of which keys ever existed, since AdapterState declares
-// no index to list them (internal/state/stores.go) and the object is
+// no index to list them (internal/foundation/state/stores.go) and the object is
 // already gone by the time an ordinary Get of it would report NotFound.
 //
 // obj is the tombstone handler.EnqueueRequestsFromMapFunc hands a MapFunc on

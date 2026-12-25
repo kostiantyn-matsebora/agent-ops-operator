@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // A reconcile pass decides its phase from the record it read at the start. A

@@ -8,7 +8,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 type PipelineResolvedQuery struct{ Name string }

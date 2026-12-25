@@ -20,12 +20,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/addressing"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // Deps bundles what a pass needs from its caller.
@@ -55,7 +55,7 @@ type Deps struct {
 	// per install.
 	Namespace string
 	// Activity records the claim, drop and conversation hops. A nil log is
-	// inert (internal/activity's own contract).
+	// inert (internal/foundation/activity's own contract).
 	Activity *activity.Log
 	// Ops is the in-memory channel-operation queue the chat notices go
 	// through, fire-and-forget. Nil skips notices.
@@ -276,7 +276,7 @@ func snapshot(deps Deps, sig *state.SignalRecord, claimants []chat.Claimant) {
 
 // claimantOf renders a chat.Claimant as the snapshot entry a record keeps,
 // still Routing — the two ClaimantKind vocabularies differ in case (chat's is
-// lowercase, the record's is capitalized) because internal/state is
+// lowercase, the record's is capitalized) because internal/foundation/state is
 // self-contained and cannot import internal/chat.
 func claimantOf(c chat.Claimant) state.SignalClaimant {
 	kind := state.ClaimantKindPipeline

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -18,7 +18,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // erroringReader always fails to read, for exercising readJSON's error path —
@@ -46,9 +46,9 @@ func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	bus := memory.Open()
 	// async-command-bus task 6: shares the SAME Transport as the Server below.
 	q := &chat.OpQueue{Conversations: store, Runs: runs, Registry: chat.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	return &Server{
-		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		AdapterToken: coordTestMasterKey, Router: router, Transport: bus,
 	}, c
 }

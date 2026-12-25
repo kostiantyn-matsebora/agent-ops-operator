@@ -7,7 +7,8 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
 )
 
 // ActivityReportCommand records an adapter's telemetry event
@@ -62,7 +63,7 @@ func (s *Server) decodeActivityReport(r *http.Request) (ActivityReportCommand, e
 	if err != nil || in.Kind == "" {
 		return ActivityReportCommand{}, errors.New(`need {"kind",...}`)
 	}
-	scope, _ := r.Context().Value(adapterScopeKey{}).(string)
+	scope := httpmux.ScopeFrom(r.Context())
 	if err := checkAttribution(scope, in.Adapter); err != nil {
 		return ActivityReportCommand{}, err
 	}

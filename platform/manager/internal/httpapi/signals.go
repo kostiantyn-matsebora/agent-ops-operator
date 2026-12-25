@@ -7,8 +7,6 @@
 package httpapi
 
 import (
-	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +17,8 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 )
 
@@ -218,29 +214,10 @@ const SignalAdapterContractVersion = "2.7.0"
 // reaches a 200 — every /signal/* route is reached only through this
 // wrapper (server.go's route table).
 func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
+	guarded := s.auth().Signal(next)
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Agentops-Signal-Contract", SignalAdapterContractVersion)
-		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{fieldError: "adapter auth not configured"})
-			return
-		}
-		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
-			next(w, r)
-			return
-		}
-		var adapters agentopsv1alpha1.SignalAdapterList
-		if err := s.Client.List(r.Context(), &adapters, client.InNamespace(s.Namespaces.Control)); err == nil {
-			for i := range adapters.Items {
-				want := chat.DeriveSignalAdapterToken(s.AdapterToken, adapters.Items[i].Name)
-				if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-					ctx := context.WithValue(r.Context(), adapterScopeKey{}, adapters.Items[i].Name)
-					next(w, r.WithContext(ctx))
-					return
-				}
-			}
-		}
-		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
+		guarded(w, r)
 	}
 }
 

@@ -3,7 +3,7 @@ package conversationtask
 import (
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // async-command-bus design D-7, task 5.3: CascadeOrder is pure — no client,

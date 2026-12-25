@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // fakeLibrary is a minimal, local state.IconLibrary — the interface is two

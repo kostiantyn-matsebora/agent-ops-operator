@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -20,7 +20,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // routerOver builds a bare chat.Router over store (and c, for the Channel
@@ -30,7 +30,7 @@ import (
 // these tests confirm is unchanged when Transport is nil.
 func routerOver(c client.Client, store state.Collection[state.ConversationRecord]) *chat.Router {
 	q := &chat.OpQueue{Conversations: store, Registry: chat.NewRegistry(), Transport: memory.Open()}
-	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: q}
+	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: q}
 }
 
 // convProducer is the processor main plugs for the reconciler: bound to the

@@ -63,15 +63,10 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httputil"
-	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -87,16 +82,17 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
 
@@ -129,7 +125,7 @@ type Server struct {
 	// Namespaces is the control/conversations pair (split-conversation-
 	// namespace). Every wiring read in this package names Namespaces.Control;
 	// status.go's two runtime-pod lists name Namespaces.Conversations.
-	Namespaces namespace.Namespaces
+	Namespaces kernel.Namespaces
 	Addr       string
 
 	// Runtime is the bootstrap execution config, the same fallback the
@@ -170,7 +166,7 @@ type Server struct {
 	// Built lazily alongside Commands (ensureCommands).
 	Queries *query.Processor
 
-	// ControlPlaneToken guards /control-plane/* (internal/control-plane). A
+	// ControlPlaneToken guards /control-plane/* (internal/foundation/control-plane). A
 	// single flat shared secret, its OWN env var (CONTROL_PLANE_TOKEN) —
 	// deliberately isolated from AdapterToken and the coordinator token, so
 	// a caller holding one can never reach the other's surface. Empty
@@ -268,17 +264,18 @@ func (s *Server) maxQueued() int {
 // Handler builds the HTTP mux (shared by Start and tests). The registration
 // table lives in routes.go — one row per route, with its auth domain — so
 // the action-table test can compare the served surface with
-// docs/contracts/actions.md.
+// docs/contracts/actions.md. The mux, the auth wrappers and the leader proxy
+// are the foundation's (internal/foundation/httpmux).
 func (s *Server) Handler() http.Handler {
-	mux := http.NewServeMux()
-	for _, rt := range s.routes() {
-		s.register(mux, rt)
-	}
-	// /control-plane/*: its own package, its own dedicated token — see
-	// internal/control-plane's doc comment for why this is not folded into
-	// adapterAuth/the coordinator token.
-	controlplane.RegisterRoutes(mux, s.ControlPlaneToken, s.Client, s.Reader, s.Namespaces.Control)
-	return s.leaderProxyMiddleware(mux)
+	return httpmux.Handler(func(mux *http.ServeMux) {
+		for _, rt := range s.routes() {
+			s.register(mux, rt)
+		}
+		// /control-plane/*: its own package, its own dedicated token — see
+		// internal/foundation/control-plane's doc comment for why this is not
+		// folded into adapterAuth/the coordinator token.
+		controlplane.RegisterRoutes(mux, s.ControlPlaneToken, s.Client, s.Reader, s.Namespaces.Control)
+	}, s.leaderProxyMiddleware())
 }
 
 // leaderProxyMiddleware is the ONE place every route becomes a dumb proxy on
@@ -314,29 +311,18 @@ func (s *Server) Handler() http.Handler {
 // A handler reached despite this (the proxy attempt failed, or none applied)
 // falls through to its OWN local behavior unchanged — ordinary,
 // replica-safe handling that needed no leader at all.
-func (s *Server) leaderProxyMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" ||
-			r.URL.Path == "/channel/ops" ||
-			r.URL.Path == "/channel/ops/stream" ||
-			isChannelOpReportPath(r.URL.Path) ||
-			strings.HasPrefix(r.URL.Path, "/state/") ||
-			s.isLeader(r.Context()) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		// The proxy reads the body to forward it, and a failed attempt leaves
-		// nothing to read. A request that falls through to the local handler
-		// must still carry its body, or a POST reaches its handler empty and
-		// is refused as the caller's mistake while the real cause was a leader
-		// mid-rollout. Bodies on this surface are small JSON, so hold a copy.
-		held, restore := holdBody(r)
-		if s.proxyToLeader(w, r) {
-			return
-		}
-		restore(held)
-		next.ServeHTTP(w, r)
-	})
+func (s *Server) leaderProxyMiddleware() httpmux.Middleware {
+	return httpmux.LeaderProxy(httpmux.Leader{IsLeader: s.isLeader, Target: s.leaderProxyTarget}, leaderExempt)
+}
+
+// leaderExempt names the paths that answer from ANY replica (see
+// leaderProxyMiddleware's comment for why each is on the list).
+func leaderExempt(path string) bool {
+	return path == "/healthz" ||
+		path == "/channel/ops" ||
+		path == "/channel/ops/stream" ||
+		isChannelOpReportPath(path) ||
+		strings.HasPrefix(path, "/state/")
 }
 
 // isChannelOpReportPath reports whether path is a POST /channel/ops/{id}/ack or
@@ -352,75 +338,6 @@ func isChannelOpReportPath(path string) bool {
 		}
 	}
 	return false
-}
-
-// maxHeldBody bounds the copy kept for a fall-through. A body past it cannot
-// be replayed, and is forwarded as it comes.
-const maxHeldBody = 1 << 20
-
-// noRestore is the restore function for a body that was not held.
-func noRestore([]byte) {
-	// Nothing was held, so there is nothing to put back.
-}
-
-// holdBody reads r's body into memory so it can be forwarded and, if the
-// forward fails, handed to the local handler. It returns the bytes and a
-// function that restores them onto r. A request with no body, or one too large
-// to hold, is left alone.
-func holdBody(r *http.Request) ([]byte, func([]byte)) {
-	if r.Body == nil || r.Body == http.NoBody {
-		return nil, noRestore
-	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, maxHeldBody+1))
-	if err != nil || len(data) > maxHeldBody {
-		// Put back what was read ahead of the rest, so the stream is whole.
-		r.Body = struct {
-			io.Reader
-			io.Closer
-		}{io.MultiReader(bytes.NewReader(data), r.Body), r.Body}
-		return nil, noRestore
-	}
-	r.Body = io.NopCloser(bytes.NewReader(data))
-	return data, func(b []byte) { r.Body = io.NopCloser(bytes.NewReader(b)) }
-}
-
-// anyAdapterAuth accepts the master token or ANY derived adapter token, channel
-// or signal. The introspection surfaces are cross-cutting — the console holds
-// both identities and reads them with whichever it has — so scoping them to one
-// adapter kind would only force a caller to pick a token arbitrarily.
-func (s *Server) anyAdapterAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
-			return
-		}
-		got := httptransport.BearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
-			next(w, r)
-			return
-		}
-		var channels agentopsv1alpha1.ChannelAdapterList
-		if err := s.Client.List(r.Context(), &channels, client.InNamespace(s.Namespaces.Control)); err == nil {
-			for i := range channels.Items {
-				want := chat.DeriveAdapterToken(s.AdapterToken, channels.Items[i].Name)
-				if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-					next(w, r.WithContext(context.WithValue(r.Context(), adapterScopeKey{}, channels.Items[i].Name)))
-					return
-				}
-			}
-		}
-		var signals agentopsv1alpha1.SignalAdapterList
-		if err := s.Client.List(r.Context(), &signals, client.InNamespace(s.Namespaces.Control)); err == nil {
-			for i := range signals.Items {
-				want := chat.DeriveSignalAdapterToken(s.AdapterToken, signals.Items[i].Name)
-				if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-					next(w, r.WithContext(context.WithValue(r.Context(), adapterScopeKey{}, signals.Items[i].Name)))
-					return
-				}
-			}
-		}
-		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
-	}
 }
 
 // NeedLeaderElection: the HTTP surface (webhooks, worker dispatch) must serve
@@ -1292,137 +1209,45 @@ func bound(s []string, n int) []string {
 
 // ---- channel adapter contract ----------------------------------------------
 
-// adapterScopeKey carries the authenticated adapter's scope — its CR name,
-// which IS the type key Channels/SignalSources select — through the request
-// context ("" = master token, full scope).
-type adapterScopeKey struct{}
+// auth is the foundation's bearer-token wrappers, bound to this Server's
+// credentials. The settings are read per request, so a token set after the
+// mux is built is the one a request meets.
+func (s *Server) auth() httpmux.Auth {
+	return httpmux.Auth{
+		Settings: func() httpmux.Settings {
+			return httpmux.Settings{
+				AdapterToken:   s.AdapterToken,
+				StateReadToken: s.StateReadToken,
+				CommandToken:   s.CommandToken,
+				Client:         s.Client,
+				Control:        s.Namespaces.Control,
+			}
+		},
+		ChannelToken: chat.DeriveAdapterToken,
+		SignalToken:  chat.DeriveSignalAdapterToken,
+	}
+}
 
-// adapterAuth guards /channel/* (constant-time): the master token (ADAPTER_TOKEN
-// env) has full scope; a per-adapter token — HMAC-derived from the master key
-// and the ChannelAdapter name, validated by re-derivation against the adapter
-// list (stateless, survives restarts, zero Secret reads) — is scoped to that
-// adapter's name.
+// adapterAuth guards /channel/*: the master token has full scope, a derived
+// per-adapter token is scoped to that adapter's name.
 func (s *Server) adapterAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
-			return
-		}
-		got := httptransport.BearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
-			next(w, r)
-			return
-		}
-		var adapters agentopsv1alpha1.ChannelAdapterList
-		if err := s.Client.List(r.Context(), &adapters, client.InNamespace(s.Namespaces.Control)); err == nil {
-			for i := range adapters.Items {
-				want := chat.DeriveAdapterToken(s.AdapterToken, adapters.Items[i].Name)
-				if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
-					ctx := context.WithValue(r.Context(), adapterScopeKey{}, adapters.Items[i].Name)
-					next(w, r.WithContext(ctx))
-					return
-				}
-			}
-		}
-		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
-	}
+	return s.auth().Adapter(next)
 }
 
-// ---- command surface auth ---------------------------------------------------
-
-const errCommandAuthUnset = "command auth not configured"
-
-// commandAuth guards /command/* (constant-time): ONE flat shared secret,
-// CommandToken/COMMAND_TOKEN — distinct from AdapterToken, ControlPlaneToken
-// and StateReadToken (conversation-commands design D-a), so a caller holding
-// any of the other three reaches nothing here, and this one reaches nothing
-// of theirs. Unlike adapterAuth there is no per-adapter derivation: reach is
-// stated by the credential alone, the WHOLE install (design D-b) — a command
-// caller is an operator application, not a channel with a binding to prove.
+// commandAuth guards /command/* with its own flat credential.
 func (s *Server) commandAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.CommandToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errCommandAuthUnset})
-			return
-		}
-		got := httptransport.BearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.CommandToken)) == 1 {
-			next(w, r)
-			return
-		}
-		httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
-	}
+	return s.auth().Command(next)
 }
 
-// ---- state read surface auth ------------------------------------------------
-
-// stateAuth guards /state/* (design D-6, constant-time): the master token
-// (full reach, same as adapterAuth's), STATE_READ_TOKEN (a non-adapter
-// reader — housekeeping, scoped to this surface alone), or a derived
-// ChannelAdapter/SignalAdapter token whose CR sets spec.stateAccess. It is
-// deliberately NOT adapterAuth with an extra check bolted on: adapterAuth's
-// master-token/derived-token halves grant every adapter the SAME reach,
-// while here an adapter's own derived token must additionally be GRANTED by
-// its CR, so the two cannot be folded into one without the grant becoming
-// implicit everywhere adapterAuth is reused.
-//
-// 401 (token does not derive from anything) vs 403 (it derives, but the CR
-// does not declare stateAccess) is the distinction design D-6 draws: a
-// caller presenting an adapter's real identity is told exactly what field to
-// set, where a caller presenting nothing recognisable is told nothing about
-// what exists.
+// stateAuth guards /state/*: the master token, STATE_READ_TOKEN, or a derived
+// adapter token whose CR sets spec.stateAccess.
 func (s *Server) stateAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if s.AdapterToken == "" {
-			httptransport.WriteJSON(w, 503, map[string]string{fieldError: errAdapterAuthUnset})
-			return
-		}
-		got := httptransport.BearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.AdapterToken)) == 1 {
-			next(w, r)
-			return
-		}
-		if s.StateReadToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.StateReadToken)) == 1 {
-			next(w, r)
-			return
-		}
-		name, granted, found := s.stateAdapterFor(r.Context(), got)
-		if !found {
-			httptransport.WriteJSON(w, 401, map[string]string{fieldError: "unauthorized"})
-			return
-		}
-		if !granted {
-			httptransport.WriteJSON(w, 403, map[string]string{fieldError: fmt.Sprintf(
-				"adapter %q does not declare spec.stateAccess", name)})
-			return
-		}
-		next(w, r.WithContext(context.WithValue(r.Context(), adapterScopeKey{}, name)))
-	}
+	return s.auth().State(next)
 }
 
-// stateAdapterFor finds the ChannelAdapter or SignalAdapter whose derived
-// token is got. found is false when none derives it, granted reports whether
-// that CR declares spec.stateAccess.
-func (s *Server) stateAdapterFor(ctx context.Context, got string) (name string, granted, found bool) {
-	var channels agentopsv1alpha1.ChannelAdapterList
-	if err := s.Client.List(ctx, &channels, client.InNamespace(s.Namespaces.Control)); err == nil {
-		for i := range channels.Items {
-			a := &channels.Items[i]
-			if subtle.ConstantTimeCompare([]byte(got), []byte(chat.DeriveAdapterToken(s.AdapterToken, a.Name))) == 1 {
-				return a.Name, a.Spec.StateAccess, true
-			}
-		}
-	}
-	var sources agentopsv1alpha1.SignalAdapterList
-	if err := s.Client.List(ctx, &sources, client.InNamespace(s.Namespaces.Control)); err == nil {
-		for i := range sources.Items {
-			a := &sources.Items[i]
-			if subtle.ConstantTimeCompare([]byte(got), []byte(chat.DeriveSignalAdapterToken(s.AdapterToken, a.Name))) == 1 {
-				return a.Name, a.Spec.StateAccess, true
-			}
-		}
-	}
-	return "", false, false
+// anyAdapterAuth accepts the master token or ANY derived adapter token.
+func (s *Server) anyAdapterAuth(next http.HandlerFunc) http.HandlerFunc {
+	return s.auth().AnyAdapter(next)
 }
 
 // adapterParam reads the contract's adapter selector. The retired `type`
@@ -1477,7 +1302,7 @@ func (s *Server) contractOK(w http.ResponseWriter, r *http.Request) bool {
 // scopeAllows enforces the per-adapter type scope; master-token requests
 // (empty scope) pass everything.
 func scopeAllows(r *http.Request, channelType string) bool {
-	scope, _ := r.Context().Value(adapterScopeKey{}).(string)
+	scope := httpmux.ScopeFrom(r.Context())
 	return scope == "" || scope == channelType
 }
 
@@ -1558,39 +1383,6 @@ func (s *Server) handleChannelOps(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(time.Second):
 		}
 	}
-}
-
-// proxyToLeader reverse-proxies the request to whichever pod the Lease says
-// is leader, reporting whether it managed to. A failed proxy (leader
-// unknown, dial refused, a handoff mid-flight) is reported false so the
-// caller falls back to the ordinary 503-and-retry — never serves a half
-// answer from this replica's own state.
-func (s *Server) proxyToLeader(w http.ResponseWriter, r *http.Request) bool {
-	target := s.leaderProxyTarget(r.Context())
-	if target == "" {
-		return false
-	}
-	u := &url.URL{Scheme: "http", Host: target}
-	proxied := false
-	proxy := &httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.SetURL(u)
-			pr.Out.Host = u.Host
-		},
-		ErrorHandler: func(_ http.ResponseWriter, req *http.Request, err error) {
-			log.FromContext(req.Context()).Info("leader proxy failed, falling back", "target", target, "error", err.Error())
-			// No response written: the caller falls back to 503-and-retry on a false
-			// return, so nothing more needs writing here. Writing a second
-			// response on top of one ReverseProxy may have started would
-			// panic on a non-empty body already flushed.
-		},
-		ModifyResponse: func(resp *http.Response) error {
-			proxied = true
-			return nil
-		},
-	}
-	proxy.ServeHTTP(w, r)
-	return proxied
 }
 
 // handleChannelOpAck is POST /channel/ops/{id}/ack, the hand-over (design D-17).

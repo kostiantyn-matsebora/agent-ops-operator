@@ -202,8 +202,8 @@
     },
     "excluded_from_tier": {
     "system": [
-      "platform/manager/internal/state/conformance/**",
-      "platform/manager/internal/state/kube/**"
+      "platform/manager/internal/foundation/state/conformance/**",
+      "platform/manager/internal/foundation/state/kube/**"
     ]
   },
   "excluded_from_coverage": [

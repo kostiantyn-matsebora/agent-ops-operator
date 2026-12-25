@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
 
 // recordingQueue keeps every request in the order it was added. The real queue
@@ -61,7 +61,7 @@ func feedReconciler(t *testing.T) (*ConversationReconciler, state.Collection[sta
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &ConversationReconciler{Client: c, Conversations: store, Namespaces: namespace.Namespaces{Control: "ns-a", Conversations: "ns-a"}}, store
+	return &ConversationReconciler{Client: c, Conversations: store, Namespaces: kernel.Namespaces{Control: "ns-a", Conversations: "ns-a"}}, store
 }
 
 func waitForNames(t *testing.T, q *recordingQueue, want ...string) {
@@ -148,7 +148,7 @@ func TestFeedStopsWithItsContext(t *testing.T) {
 }
 
 func TestMapPodToOwnerReadsTheControllerReference(t *testing.T) {
-	r := &ConversationReconciler{Namespaces: namespace.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
+	r := &ConversationReconciler{Namespaces: kernel.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
 	owned := r.ownerOf(&state.ConversationRecord{Name: "conv-1", ID: "uid-1"})
 	pod := ownedPod(t, r, owned)
 	got := r.mapPodToOwner(context.Background(), pod)
@@ -242,7 +242,7 @@ func TestPumpFeedClearsAResumePointTheStoreRejects(t *testing.T) {
 		},
 		eventsThenClose(),
 	}}
-	r := &ConversationReconciler{Conversations: stub, Namespaces: namespace.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
+	r := &ConversationReconciler{Conversations: stub, Namespaces: kernel.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.pumpFeed(ctx, &recordingQueue{})
@@ -259,7 +259,7 @@ func TestPumpFeedFollowsABookmarkWithoutEnqueuing(t *testing.T) {
 		eventsThenClose(state.Event[state.ConversationRecord]{Type: state.EventBookmark, Resume: "9"}),
 		eventsThenClose(),
 	}}
-	r := &ConversationReconciler{Conversations: stub, Namespaces: namespace.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
+	r := &ConversationReconciler{Conversations: stub, Namespaces: kernel.Namespaces{Control: "ns-a", Conversations: "ns-a"}}
 	q := &recordingQueue{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -19,8 +19,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/cachescope"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // The manager's cache must SYNC under the Roles the chart actually grants it,
@@ -74,7 +74,7 @@ func assertManagerCacheSyncs(t *testing.T, ctl, conv string) {
 		assertPipelineListForbidden(t, cfg, conv)
 	}
 
-	opts := cachescope.Options(namespace.Namespaces{Control: ctl, Conversations: conv})
+	opts := cachescope.Options(kernel.Namespaces{Control: ctl, Conversations: conv})
 	opts.Scheme = scheme
 	c, err := cache.New(cfg, opts)
 	if err != nil {

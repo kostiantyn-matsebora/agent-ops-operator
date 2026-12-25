@@ -3,7 +3,7 @@ package dispatch
 import (
 	"strings"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // workspaceRoot is the ONE mount point every runtime pod carries as

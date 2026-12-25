@@ -15,10 +15,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
-	natsstate "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	natsstate "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // stateBackendEnv names the variable selecting the state store backend. The
@@ -58,7 +58,7 @@ func stateBackendFromEnv() (string, error) {
 // and nowhere else: the reconcilers, the HTTP API and chat each take the
 // typed fields they use, so what a component may do with state is what its
 // field types allow.
-func newStateStores(backend string, mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newStateStores(backend string, mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, error) {
 	switch backend {
 	case backendKube:
 		return newKubeStores(mgr, namespaces)
@@ -71,7 +71,7 @@ func newStateStores(backend string, mgr ctrl.Manager, namespaces namespace.Names
 // newKubeStores is unchanged from before this change beyond the namespace
 // pair: an uncached client for the compare-and-swap writes, lists served from
 // the informer cache (state-store design D-4, amended).
-func newKubeStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newKubeStores(mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, error) {
 	c, err := client.NewWithWatch(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 	if err != nil {
 		return state.Stores{}, fmt.Errorf("building the uncached client for the kube state store: %w", err)
@@ -101,7 +101,7 @@ func newKubeStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Sto
 // variable so a test can bound it.
 var natsOpenTimeout time.Duration
 
-func newNatsStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newNatsStores(mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, error) {
 	cfg, err := natsstate.ConfigFromEnv()
 	if err != nil {
 		return state.Stores{}, fmt.Errorf("nats state store: %w", err)
@@ -181,7 +181,7 @@ func natsReadinessCheck(conn *natsstate.Conn, backend *natsstate.Backend, electe
 // backend read-only and the SignalSource/Channel names and adapter-state
 // entries the generic contract cannot enumerate on its own (import.go's own
 // SourceNames).
-func registerNatsImport(mgr ctrl.Manager, conn *natsstate.Conn, backend *natsstate.Backend, namespaces namespace.Namespaces) error {
+func registerNatsImport(mgr ctrl.Manager, conn *natsstate.Conn, backend *natsstate.Backend, namespaces kernel.Namespaces) error {
 	kubeClient, err := client.NewWithWatch(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 	if err != nil {
 		return fmt.Errorf("building the read-only client for the import's kube source: %w", err)
@@ -222,8 +222,8 @@ func runWhenElected(ctx context.Context, elected <-chan struct{}, r runner) erro
 
 // kubeSourceNames implements natsstate.SourceNames over the kube client: the
 // SignalSource/Channel listing is unguarded (neither type is a kind
-// internal/state's own static check restricts), and the adapter-state read
-// goes through internal/state/kube's one export built for this.
+// internal/foundation/state's own static check restricts), and the adapter-state read
+// goes through internal/foundation/state/kube's one export built for this.
 type kubeSourceNames struct {
 	c         client.Reader
 	namespace string

@@ -11,7 +11,7 @@
 package conversationtask
 
 import (
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // CascadeOrder turns a flat descendant list into deepest-first post-order,

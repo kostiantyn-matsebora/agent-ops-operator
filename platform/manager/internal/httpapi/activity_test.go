@@ -10,7 +10,8 @@ import (
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
 )
 
 // A nil Activity log is a DEPLOYMENT without telemetry configured, not a
@@ -84,7 +85,7 @@ func reportReq(t *testing.T, scope, body string) *http.Request {
 	t.Helper()
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/activity", strings.NewReader(body))
 	if scope != "" {
-		r = r.WithContext(context.WithValue(r.Context(), adapterScopeKey{}, scope))
+		r = r.WithContext(httpmux.WithScope(r.Context(), scope))
 	}
 	return r
 }

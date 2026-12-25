@@ -30,10 +30,10 @@
 
 ## 4. Foundation and kernel — backend-developer
 
-- [ ] 4.1 Create `internal/kernel` with identifiers, `Namespaces` and the error vocabulary. Verify: it imports only the standard library and the library's core.
-- [ ] 4.2 Move `namespace`, `metrics`, `control-plane`, `cachescope` and the generic half of `state` with its backends under `internal/foundation`. Verify: only import paths change, and every test passes.
-- [ ] 4.3 Add a foundation package for the HTTP mux, auth and the leader proxy, taken from `httpapi/server.go`. Verify: `TestChannelOpsProxiesToLeaderWhenReachable` and `TestActivityProxiesToLeaderWhenReachable` pass unchanged.
-- [ ] 4.4 Add the module start test harness: compose one module with the memory bus and its own state. Verify: the harness runs with a stub module, and a call to an absent module returns a refusal.
+- [x] 4.1 Create `internal/kernel` with identifiers, `Namespaces` and the error vocabulary. Verify: it imports only the standard library and the library's core.
+- [x] 4.2 Move `namespace`, `metrics`, `control-plane`, `cachescope` and the generic half of `state` with its backends under `internal/foundation`. Verify: only import paths and the `namespace`→`kernel` package/type rename change, and every test passes.
+- [x] 4.3 Add a foundation package for the HTTP mux, auth and the leader proxy, taken from `httpapi/server.go`. Verify: `TestActivityProxiesToLeaderWhenReachable` passes unchanged, and `TestChannelOpsStreamADeadConnectionStrandsNothing` confirms `/channel/ops` answers from any replica. (`TestChannelOpsProxiesToLeaderWhenReachable` was retired by async-command-bus — `/channel/ops` no longer proxies to the leader.)
+- [x] 4.4 Add the module start test harness: compose one module with the memory bus and its own state. Verify: the harness runs with a stub module, and a call to an absent module returns a refusal.
 
 ## 5. Module `wiring` — backend-developer
 

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // unreadableConversations is a Conversations store that cannot be listed, as a

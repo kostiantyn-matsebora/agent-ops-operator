@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -18,8 +18,8 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
 )
 
 // A runtime pod and its MCP ConfigMap must carry no owner reference when
@@ -47,7 +47,7 @@ func TestOwnIsSkippedWhenNoKubernetesObjectStandsBehindTheRecord(t *testing.T) {
 		{"kube backend keeps the reference", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := &ConversationReconciler{Scheme: scheme, Namespaces: namespace.Namespaces{Control: "ns-a", Conversations: "ns-a"}, NoOwnerReference: tc.skip}
+			r := &ConversationReconciler{Scheme: scheme, Namespaces: kernel.Namespaces{Control: "ns-a", Conversations: "ns-a"}, NoOwnerReference: tc.skip}
 			for _, obj := range []client.Object{
 				&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns-a"}},
 				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "c", Namespace: "ns-a"}},

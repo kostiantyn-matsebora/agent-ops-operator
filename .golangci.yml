@@ -106,16 +106,16 @@ linters:
     depguard:
       rules:
         # nats.go is the transport. Only the two backends that wrap it may import it.
-        # `internal/state/static_test.go` holds the same line from the other side.
+        # `internal/foundation/state/static_test.go` holds the same line from the other side.
         nats-transport:
           list-mode: lax
           files:
             - "$all"
             - "!**/lib/cqrs-command-nats/**"
-            - "!**/internal/state/nats/**"
+            - "!**/internal/foundation/state/nats/**"
           deny:
             - pkg: github.com/nats-io/nats.go
-              desc: only lib/cqrs-command-nats and internal/state/nats import the transport
+              desc: only lib/cqrs-command-nats and internal/foundation/state/nats import the transport
         # The command bus is independent of the state store (structure.md).
         bus-independent-of-state:
           list-mode: lax
@@ -123,8 +123,8 @@ linters:
             - "**/lib/cqrs-command/**"
             - "**/lib/cqrs-command-nats/**"
           deny:
-            - pkg: github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state
-              desc: the command bus libs do not depend on internal/state
+            - pkg: github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state
+              desc: the command bus libs do not depend on internal/foundation/state
         # Modules are self-contained. Nothing outside the manager imports its api package.
         manager-api-is-private:
           list-mode: lax

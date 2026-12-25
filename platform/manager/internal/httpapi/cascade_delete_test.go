@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
@@ -16,7 +16,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 func causedConv(name, parent string) *agentopsv1alpha1.Conversation {
@@ -45,7 +45,7 @@ func conversationExists(t *testing.T, c client.Client, name string) bool {
 func routerFor(t *testing.T, c client.WithWatch, ns string) *chat.Router {
 	t.Helper()
 	store := testConversations(t, c, ns)
-	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}}
+	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
 }
 
 // async-command-bus task 5.10: deleteCascadeOrder is pure — no client, no
@@ -94,7 +94,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 	assignUIDs(objs)
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(objs...).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
+		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
 
 	reqs, err := s.deleteCascadeCommandsForActor(context.Background(), "root", "")
 	if err != nil {
@@ -121,7 +121,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 // going dead on not_found.
 func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
-	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
+	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "never-existed"}); err != nil {
 		t.Fatalf("deleting an absent conversation must succeed, got %v", err)
 	}
@@ -129,7 +129,7 @@ func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 
 func TestTaskDeleteRemovesTheNamedConversation(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(causedConv("m", "")).Build()
-	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
+	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestTaskDeleteReportsAnUnrecognizedStoreFailure(t *testing.T) {
 		WithInterceptorFuncs(interceptor.Funcs{
 			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return boom },
 		}).Build()
-	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
+	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); !errors.Is(err, boom) {
 		t.Fatalf("a delete failure must surface, got %v", err)
 	}
@@ -156,7 +156,7 @@ func TestDeleteCascadeRequestsReportsADescendantsFailure(t *testing.T) {
 		List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error { return boom },
 	}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
-		Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
+		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
 	if _, err := s.deleteCascadeCommandsForActor(context.Background(), "root", ""); !errors.Is(err, boom) {
 		t.Fatalf("a list failure must surface, got %v", err)
 	}
@@ -170,7 +170,7 @@ func TestDeleteCommandIDDiffersAcrossTwoLivesOfOneName(t *testing.T) {
 		conv.UID = types.UID(uid)
 		c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(conv).Build()
 		s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"),
-			Namespaces: namespace.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
+			Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Router: routerFor(t, c, "agent-ops")}
 		reqs, err := s.deleteCascadeCommandsForActor(context.Background(), "root", "")
 		if err != nil || len(reqs) != 1 {
 			t.Fatalf("requests: %v %v", reqs, err)
