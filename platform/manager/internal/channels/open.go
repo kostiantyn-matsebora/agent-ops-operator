@@ -74,3 +74,26 @@ func DeriveCoordinatorToken(masterKey, coordinatorName, conversationName string)
 func DeriveChannelReaderToken(masterKey, channelName string) string {
 	return domain.DeriveChannelReaderToken(masterKey, channelName)
 }
+
+// The op and queue-statistics types and the contract version the HTTP edge
+// names, re-exported so the composition imports this package and nothing
+// beneath it.
+type (
+	// Op is one outbound message or action queued for a channel adapter.
+	Op = handler.Op
+	// QueueStat is one channel queue's depth, as GET /status reports it.
+	QueueStat = handler.QueueStat
+)
+
+// The channel adapter wire contract versions: the one served, and the one
+// served beside it for the retired routes' grace release.
+const (
+	ContractVersion         = domain.ContractVersion
+	PreviousContractVersion = domain.PreviousContractVersion
+)
+
+// DeriveAdapterToken derives a ChannelAdapter's contract token from the master
+// key.
+func DeriveAdapterToken(masterKey, adapterName string) string {
+	return domain.DeriveAdapterToken(masterKey, adapterName)
+}

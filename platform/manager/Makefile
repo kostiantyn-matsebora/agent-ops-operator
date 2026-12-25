@@ -7,9 +7,8 @@
 #   make lint     the Go gate (.golangci.yml) on the lines this branch adds,
 #                 judged against BASE (default origin/master, which must exist
 #                 locally: `git fetch origin master` on a fresh clone)
-#   make layers   the import check and the size check. Both read a baseline
-#                 while the branch moves the manager into its modules, and
-#                 the last task of that change deletes it
+#   make layers   the import check and the size check. Neither reads a baseline:
+#                 a violation fails wherever it is
 #
 # `lint` adds no linter of its own. It is the gate CI runs through
 # .github/actions/go-lint, with the same ratchet.
@@ -38,7 +37,7 @@ layers: layers-size layers-imports
 
 # The cheap check first: it reads files and needs no toolchain.
 layers-size:
-	python3 $(SCRIPTS)/size-check.py --baseline size-baseline.json
+	python3 $(SCRIPTS)/size-check.py
 
 layers-imports:
-	python3 $(SCRIPTS)/layering-check.py --baseline layering-baseline.json
+	python3 $(SCRIPTS)/layering-check.py

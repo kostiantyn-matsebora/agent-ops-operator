@@ -3,18 +3,18 @@ package httpapi
 import (
 	"errors"
 
+	conversationsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/domain/storagebreaker"
-	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // breaker lazily builds the storage breaker, so a zero-valued Server (tests)
 // works without wiring one. When the manager wires a shared instance, this
 // returns that instance and both edges — reports and provisioning — feed it.
-func (s *Server) breaker() *storagebreaker.Breaker {
+func (s *Server) breaker() *conversationsmod.Breaker {
 	s.breakerOnce.Do(func() {
 		if s.StorageBreaker == nil {
-			s.StorageBreaker = storagebreaker.New()
+			s.StorageBreaker = conversationsmod.NewStorageBreaker()
 		}
 	})
 	return s.StorageBreaker
@@ -36,12 +36,12 @@ func (s *Server) composeConversations() {
 
 // conversationWork is the conversations module's work service over the
 // Server's own dependencies.
-func (s *Server) conversationWork() *convhandler.Work {
-	var ops *convhandler.Outbox
+func (s *Server) conversationWork() *conversationsmod.Work {
+	var ops *conversationsmod.Outbox
 	if s.Ops != nil {
-		ops = convhandler.NewOutbox(convhandler.Peers{Commands: s.Commands, Queries: s.Queries})
+		ops = conversationsmod.NewOutbox(conversationsmod.Peers{Commands: s.Commands, Queries: s.Queries})
 	}
-	return &convhandler.Work{
+	return &conversationsmod.Work{
 		Client: s.Client, Reader: s.Reader, Conversations: s.Conversations, Runs: s.Runs, Blobs: s.Blobs,
 		Inputs: s.Inputs, Namespaces: s.Namespaces, Activity: s.Activity, Router: s.Router,
 		StorageBreaker: s.breaker(), Commands: s.Commands, Queries: s.Queries, Ops: ops,

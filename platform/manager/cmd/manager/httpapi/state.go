@@ -25,7 +25,7 @@ import (
 	"net/http"
 	"time"
 
-	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+	signalsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -303,7 +303,7 @@ type signalWire struct {
 	Status              signalStatusWire `json:"status"`
 }
 
-func newSignalWire(r *signalstore.SignalRecord, rev state.Revision) signalWire {
+func newSignalWire(r *signalsmod.SignalRecord, rev state.Revision) signalWire {
 	return signalWire{
 		Name: r.Name, ID: r.ID, Revision: string(rev), CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt,
 		Spec: signalSpecWire{
@@ -319,7 +319,7 @@ func newSignalWire(r *signalstore.SignalRecord, rev state.Revision) signalWire {
 	}
 }
 
-func claimantsWire(in []signalstore.SignalClaimant) []agentopsv1alpha1.SignalClaimant {
+func claimantsWire(in []signalsmod.SignalClaimant) []agentopsv1alpha1.SignalClaimant {
 	if len(in) == 0 {
 		return nil
 	}
@@ -453,7 +453,7 @@ func (s *Server) translateConversationFeed(ctx context.Context, feed <-chan stat
 	return out
 }
 
-func translateSignalFeed(feed <-chan state.Event[signalstore.SignalRecord]) <-chan sseFrame {
+func translateSignalFeed(feed <-chan state.Event[signalsmod.SignalRecord]) <-chan sseFrame {
 	out := make(chan sseFrame)
 	go func() {
 		defer close(out)

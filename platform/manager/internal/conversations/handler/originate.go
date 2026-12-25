@@ -21,9 +21,9 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -70,7 +70,7 @@ type Originator struct {
 // create one — unless the pending backlog is full, which refuses — then append
 // the message.
 func (o *Originator) Originate(ctx context.Context, c conversationscontract.Originate) (conversationscontract.OriginateResult, error) {
-	claimant, err := chat.ClaimantByKind(ctx, o.Deps.Reader, o.Deps.Namespace, chatKind(c.Claimant.Kind), c.Claimant.Name)
+	claimant, err := claimants.ClaimantByKind(ctx, o.Deps.Reader, o.Deps.Namespace, chatKind(c.Claimant.Kind), c.Claimant.Name)
 	if err != nil {
 		return conversationscontract.OriginateResult{}, err
 	}
@@ -96,11 +96,11 @@ func (e *claimantGoneError) Error() string {
 	return "claimant " + e.kind + "/" + e.name + " no longer exists"
 }
 
-func chatKind(kind string) chat.ClaimantKind {
+func chatKind(kind string) claimants.ClaimantKind {
 	if kind == conversationscontract.ClaimantCoordinator {
-		return chat.ClaimantCoordinator
+		return claimants.ClaimantCoordinator
 	}
-	return chat.ClaimantPipeline
+	return claimants.ClaimantPipeline
 }
 
 // AddressedTarget parses a chat signal's payload for the `/<name> <task>`

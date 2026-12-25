@@ -1,9 +1,9 @@
 ---
 paths:
   - "runtimes/**"
-  - "platform/manager/internal/dispatch/**"
-  - "platform/manager/internal/runtimepod/**"
-  - "platform/manager/internal/httpapi/**"
+  - "platform/manager/internal/conversations/handler/dispatch/**"
+  - "platform/manager/internal/runtimes/handler/runtimepod/**"
+  - "platform/manager/cmd/manager/httpapi/**"
   - "docs/contracts/runtime.md"
 ---
 

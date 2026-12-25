@@ -18,7 +18,7 @@ import (
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -110,7 +110,7 @@ func entries(c Config) []namedEntry {
 			Conversations: c.Conversations, Runs: c.Runs, Blobs: c.Blobs, Inputs: c.Inputs,
 			Scheme: c.Scheme, Registry: c.Registry,
 			PipelineName: func(ctx context.Context, conv *state.ConversationRecord) string {
-				if p := chat.PipelineForConversation(ctx, c.Reader, c.Namespaces.Control, conv); p != nil {
+				if p := claimants.PipelineForConversation(ctx, c.Reader, c.Namespaces.Control, conv); p != nil {
 					return p.Name
 				}
 				return ""

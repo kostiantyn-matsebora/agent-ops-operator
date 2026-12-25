@@ -55,10 +55,10 @@ echo "system=$(m '^(platform/|runtimes/|signals/|channels/|gateways/|chart/|test
 # The workflow's own scripts, their suite, and the hooks the suite exercises.
 echo "scripts=$(m '^(\.github/scripts/|\.github/tests/|\.github/\.coveragerc|\.claude/hooks/)')"
 
-# The import and size checks read the manager's Go tree, its table and its two
-# baselines, and nothing else, so a docs-only change skips them. Their own scripts
+# The import and size checks read the manager's Go tree, and its table, and
+# nothing else, so a docs-only change skips them. Their own scripts
 # and tests are here too, since a change to a check must run it.
-echo "layers=$(m '^(platform/manager/|\.github/scripts/(layering-check|size-check|guard_baseline)\.py|\.github/tests/(layering|size)-check\.test\.sh)')"
+echo "layers=$(m '^(platform/manager/|\.github/scripts/(layering-check|size-check)\.py|\.github/tests/(layering|size)-check\.test\.sh)')"
 
 echo "images=$(echo "$ALL_IMAGES" | jq -c --rawfile c "$changed_file" '
   ($c | split("\n") | map(select(length > 0))) as $files

@@ -1,4 +1,4 @@
-package chat
+package claimants
 
 import (
 	"context"
@@ -8,24 +8,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
 )
-
-// AnswersInPlace reports whether a parsed chat command is one whose whole
-// result is a reply: the listing, /close and /exit on a general surface, or a
-// bare /<name> that asks for its task. Such a command opens and continues
-// nothing, so it is not a message to queue — /signal/inbound hands it to
-// Router.HandleCommand and stores no Signal.
-//
-// Everything else — an addressed /<name> <task> — is a message like any
-// other, published as a Signal and routed by the consumer.
-func AnswersInPlace(cmd addressing.Command) bool {
-	return channelsdomain.IsListCommand(cmd.Pipeline) ||
-		cmd.Pipeline == channelsdomain.CloseCommand ||
-		cmd.Pipeline == channelsdomain.ExitCommand ||
-		cmd.Rest == ""
-}
 
 // ResolveClaimant looks an addressed name up as a Pipeline, then a
 // Coordinator: a plain Get by name, no claim check and no Ready check. A nil

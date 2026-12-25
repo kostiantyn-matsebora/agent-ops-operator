@@ -24,11 +24,11 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/namewords"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -156,7 +156,7 @@ func (r *Router) resolveEntry(ctx context.Context, entry *agentopsv1alpha1.Coord
 		if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Control, Name: entry.CoordinatorRef.Name}, &n); err != nil {
 			return resolvedEntry{}, fmt.Errorf("coordinator/%s: %w", entry.CoordinatorRef.Name, err)
 		}
-		capability, err := capspec.ResolveCapability(ctx, r.Reader, chat.CoordinatorClaimant(&n))
+		capability, err := capspec.ResolveCapability(ctx, r.Reader, claimants.CoordinatorClaimant(&n))
 		if err != nil {
 			return resolvedEntry{}, fmt.Errorf("coordinator/%s: resolve capability: %w", entry.CoordinatorRef.Name, err)
 		}
@@ -210,7 +210,7 @@ func (r *Router) memberRecord(ctx context.Context, in memberSpec) *state.Convers
 	}
 	if resolved.nested != nil {
 		member.CoordinatorRef = entry.CoordinatorRef.Name
-		claimant := chat.CoordinatorClaimant(resolved.nested)
+		claimant := claimants.CoordinatorClaimant(resolved.nested)
 		member.EscalationChannelRefs = claimant.EscalationChannelRefs()
 		// The member's own resource ceiling is status, which a record carries
 		// beside the spec, so it rides the one Create.

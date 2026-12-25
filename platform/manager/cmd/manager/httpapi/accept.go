@@ -74,10 +74,11 @@ import (
 	"context"
 	"net/http"
 
+	conversationsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 // ConversationQueue is the one Queue every conversation command travels on —
@@ -85,7 +86,7 @@ import (
 // key. Re-exported from internal/conversationtask, the package
 // internal/controller's own call site (task 5.4) shares it from — one name,
 // not two driftable literals.
-const ConversationQueue = conversationtask.Queue
+const ConversationQueue = conversationsmod.Queue
 
 // acceptedResponse is ADDED to whatever an endpoint's body already was
 // (design D-9's own "added to whatever the endpoint returned before") —

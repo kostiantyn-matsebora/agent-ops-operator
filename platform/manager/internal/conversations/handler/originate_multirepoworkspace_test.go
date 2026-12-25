@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -67,7 +67,7 @@ func TestCreateConversationSnapshotsRepositoriesFromTheProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	claimant, err := chat.ResolveClaimant(ctx, fakeClient, mrwNS, "mrw-pipe")
+	claimant, err := claimants.ResolveClaimant(ctx, fakeClient, mrwNS, "mrw-pipe")
 	if err != nil || claimant == nil {
 		t.Fatalf("resolve claimant: %v, %v", claimant, err)
 	}
@@ -127,7 +127,7 @@ func TestCreateConversationWithNoRepositoriesAnywhereSnapshotsNothing(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	claimant, err := chat.ResolveClaimant(ctx, fakeClient, mrwNS, "mrw-pipe-bare")
+	claimant, err := claimants.ResolveClaimant(ctx, fakeClient, mrwNS, "mrw-pipe-bare")
 	if err != nil || claimant == nil {
 		t.Fatalf("resolve claimant: %v, %v", claimant, err)
 	}

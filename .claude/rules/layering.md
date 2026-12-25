@@ -50,7 +50,7 @@ paths:
 
 | Layer | Rank | Same module | Other modules | Foundation |
 |---|---|---|---|---|
-| `main` | 6 | none | `composition`, `contract` | yes |
+| `main` | 6 | none | `composition`, `trigger`, `contract` | yes |
 | `composition` | 5 | `trigger`, `handler`, `store`, `domain`, `contract` | `contract` | yes |
 | `trigger` | 4 | `contract` | none | yes |
 | `handler` | 3 | `domain`, `store`, `contract` | `contract` | yes |
@@ -71,7 +71,7 @@ paths:
 
 | Group | Packages |
 |---|---|
-| `main` | `cmd/manager` |
+| `main` | `cmd/manager/...` |
 | `crd` | `api/v1alpha1` |
 | `kernel` | `internal/kernel/...` |
 | `foundation` | `internal/foundation/...` |

@@ -62,3 +62,15 @@ const (
 
 // NewCooldownBook builds an empty cooldown map.
 func NewCooldownBook() *CooldownBook { return domain.NewCooldownBook() }
+
+// The stored signal and its claimants, and the index that lists every signal,
+// re-exported for the /state door the composition serves.
+type (
+	// SignalRecord is the durable message of one admitted signal.
+	SignalRecord = store.SignalRecord
+	// SignalClaimant is one wiring kind's claim on a signal.
+	SignalClaimant = domain.SignalClaimant
+)
+
+// SignalAll lists every visible signal.
+var SignalAll = store.SignalAll //nolint:gochecknoglobals // the index is shared by identity with the backends, see store.SignalAll

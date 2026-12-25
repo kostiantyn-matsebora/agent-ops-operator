@@ -26,13 +26,14 @@ import (
 	"strings"
 	"time"
 
+	channelsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
+
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -63,8 +64,8 @@ type statusResponse struct {
 	MemberSlots runtimeSlots `json:"members"`
 	// Queues are per-adapter op depths with the identity of the oldest stuck
 	// item — the "which one" that a metric label must never carry.
-	Queues    []channelshandler.QueueStat `json:"queues"`
-	Cooldowns []cooldownStat              `json:"cooldowns"`
+	Queues    []channelsmod.QueueStat `json:"queues"`
+	Cooldowns []cooldownStat          `json:"cooldowns"`
 	// StorageOutage reports that context storage is being treated as
 	// unavailable install-wide: work is HELD, not failed, and no runtime pods
 	// are provisioned until it clears.
@@ -300,7 +301,7 @@ func (s *Server) MetricsSample() metrics.Sample {
 	// Pipelines are listed ONCE and matched per conversation: attributing each
 	// conversation independently would list the pipeline set per row, on every
 	// scrape.
-	pipelines := chat.ReadyPipelines(ctx, s.Client, s.Namespaces.Control)
+	pipelines := claimants.ReadyPipelines(ctx, s.Client, s.Namespaces.Control)
 	if convs, err := s.Conversations.List(ctx, state.ByAll, ""); err == nil {
 		for i := range convs {
 			c := &convs[i]
@@ -308,7 +309,7 @@ func (s *Server) MetricsSample() metrics.Sample {
 				continue
 			}
 			name := ""
-			if p := chat.MatchPipeline(pipelines, c); p != nil {
+			if p := claimants.MatchPipeline(pipelines, c); p != nil {
 				name = p.Name
 			}
 			out.ConversationsInflight[name]++

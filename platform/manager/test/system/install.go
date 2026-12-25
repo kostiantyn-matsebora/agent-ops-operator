@@ -82,6 +82,12 @@ func (v *InstallValues) valuesYAML() string {
 		claude = "true"
 		k8sMCP = "true"
 	}
+	return v.coreYAML(claude) + v.adaptersYAML(k8sMCP)
+}
+
+// coreYAML renders the release-wide part of the values: credentials, runtimes,
+// persistence and the console.
+func (v *InstallValues) coreYAML(claude string) string {
 	return fmt.Sprintf(`# rendered by the system pack
 image:
   repository: agentops-manager
@@ -89,11 +95,11 @@ image:
 adapterAuth:
   token: %[1]q
 controlPlaneAuth:
-  token: %[8]q
+  token: %[5]q
 commandAuth:
-  token: %[10]q
+  token: %[6]q
 stateReadAuth:
-  token: %[11]q
+  token: %[7]q
 global:
   agentops:
     runtimeDefaults:
@@ -139,7 +145,12 @@ console:
     tag: e2e
   auth:
     uiToken: %[4]q
-telegram:
+`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ControlPlaneToken, v.CommandToken, v.StateReadToken)
+}
+
+// adaptersYAML renders the integration bundles and housekeeping.
+func (v *InstallValues) adaptersYAML(k8sMCP string) string {
+	return fmt.Sprintf(`telegram:
   enabled: true
   apiBase: http://agentops-test-fake-bot-api:8081
   channelAdapter:
@@ -151,18 +162,18 @@ telegram:
   surface:
     enabled: true
     name: tg-ops
-    chatId: %[5]q
+    chatId: %[1]q
     credentials:
-      botToken: %[6]q
+      botToken: %[2]q
 kubernetes:
   enabled: true
   eventsAdapter:
     enabled: true
     image: {repository: agentops-signal-k8s-events, tag: e2e}
   mcpServers:
-    enabled: %[7]s
+    enabled: %[3]s
   mcp:
-    enabled: %[7]s
+    enabled: %[3]s
   pipelines:
     enabled: false
 prometheus:
@@ -176,11 +187,11 @@ prometheus:
 # (TestHousekeepingDryRunRetainsEveryConversation) is itself full-tier-only,
 # so the gating smoke tier never builds or installs this image.
 housekeeping:
-  enabled: %[9]t
+  enabled: %[4]t
   image:
     repository: agentops-housekeeping
     tag: e2e
-`, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ChatID, v.BotToken, k8sMCP, v.ControlPlaneToken, v.Housekeeping, v.CommandToken, v.StateReadToken)
+`, v.ChatID, v.BotToken, k8sMCP, v.Housekeeping)
 }
 
 // Install applies the CRDs, deploys the fake Bot API, and installs the chart

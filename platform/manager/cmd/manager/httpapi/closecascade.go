@@ -33,12 +33,12 @@ package httpapi
 import (
 	"context"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
+	conversationsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
 )
 
 // closeCascadeCommands lists rootID's own causedBy subtree
 // (chat.Router.Descendants: current state, any depth) and returns one
-// CascadeMember CloseCommand per LIVE descendant (conversationtask.CloseCascade),
+// CascadeMember CloseCommand per LIVE descendant (conversationsmod.CloseCascade),
 // deepest-first, with final appended last — final is the caller's own
 // top-level command (CloseCommand, or CloseCoordinatedCommand), carrying
 // whatever its unchanged Router call needs (CloseConversation,
@@ -56,5 +56,5 @@ func (s *Server) closeCascadeCommands(ctx context.Context, rootID, rootName, rea
 	if err != nil {
 		return nil, err
 	}
-	return conversationtask.CloseCascade(rootID, rootName, reason, descendants, final), nil
+	return conversationsmod.CloseCascade(rootID, rootName, reason, descendants, final), nil
 }

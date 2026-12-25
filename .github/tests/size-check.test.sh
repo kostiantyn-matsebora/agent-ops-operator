@@ -169,43 +169,24 @@ out=$(run --max-function 3)
 assert_status 1 "$?"
 assert_contains "$out" "func1"
 
-# --- the baseline --------------------------------------------------------------
+# --- no baseline ---------------------------------------------------------------
 
+it "a violation fails wherever it is: nothing accepts a known one"
 fresh; { echo "package x"; func_of Big 150; } > "$tree/internal/x/a.go"
-
-it "--write-baseline records today's violations and the check then passes"
-out=$(run --baseline "$dir/b.json" --write-baseline)
-assert_status 0 "$?"
-out=$(run --baseline "$dir/b.json")
-assert_status 0 "$?"
-assert_contains "$out" "1 known violation(s)"
-
-it "a new violation outside the baseline fails"
-{ echo "package x"; func_of Big 150; func_of Worse 160; } > "$tree/internal/x/a.go"
-out=$(run --baseline "$dir/b.json")
-assert_status 1 "$?"
-assert_contains "$out" "Worse"
-assert_not_contains "$out" "Big is"
-
-it "a baselined violation survives its line moving"
-{ echo "package x"; echo "// a line above"; func_of Big 150; } > "$tree/internal/x/a.go"
-out=$(run --baseline "$dir/b.json")
-assert_status 0 "$?"
-
-it "a baseline entry that no longer occurs fails, so the baseline only shrinks"
-{ echo "package x"; func_of Big 90; } > "$tree/internal/x/a.go"
-out=$(run --baseline "$dir/b.json")
-assert_status 1 "$?"
-assert_contains "$out" "stale: \`function internal/x/a.go Big\`"
-
-it "no baseline flag is no exception path"
-{ echo "package x"; func_of Big 150; } > "$tree/internal/x/a.go"
 out=$(run)
 assert_status 1 "$?"
+assert_contains "$out" "Big"
 
-it "an unreadable baseline is exit 2"
-echo '{"entries": [1]}' > "$dir/bb.json"
-out=$(run --baseline "$dir/bb.json")
+it "there is no baseline option to read or write"
+echo '{"entries": ["function internal/x/a.go Big"]}' > "$dir/b.json"
+out=$(run --baseline "$dir/b.json")
 assert_status 2 "$?"
+assert_contains "$out" "unrecognized arguments"
+out=$(run --write-baseline)
+assert_status 2 "$?"
+assert_contains "$out" "unrecognized arguments"
+
+it "the script names no baseline flag"
+if grep -q -- "--baseline\|--write-baseline" "$CHECK"; then fail "the script still carries a baseline option"; fi
 
 summary

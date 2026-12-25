@@ -10,11 +10,11 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/domain"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/namewords"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -28,7 +28,7 @@ import (
 // crashed pass created is found, and the input is written under a name
 // derived from the Signal and claimant, so a repeated pass appends nothing
 // twice (design D-5).
-func routeOneClaimant(ctx context.Context, deps Deps, claimant chat.Claimant, sig *conversationscontract.OriginatingSignal) (conversation, outcome string, err error) {
+func routeOneClaimant(ctx context.Context, deps Deps, claimant claimants.Claimant, sig *conversationscontract.OriginatingSignal) (conversation, outcome string, err error) {
 	conv, err := findReusableConversation(ctx, deps.Conversations, claimant, sig.InitiationID)
 	if err != nil {
 		return "", "", err
@@ -73,7 +73,7 @@ func messageOf(ctx context.Context, peers Peers, sig *conversationscontract.Orig
 // by the store's correlationId index. The store reads its source of truth
 // directly (never a cache): a pass repeated after a crash between create and
 // the status write must find the conversation it just made.
-func findReusableConversation(ctx context.Context, conversations state.Collection[state.ConversationRecord], claimant chat.Claimant, initiationID string) (*state.ConversationRecord, error) {
+func findReusableConversation(ctx context.Context, conversations state.Collection[state.ConversationRecord], claimant claimants.Claimant, initiationID string) (*state.ConversationRecord, error) {
 	list, err := conversations.List(ctx, state.ByCorrelationID, initiationID)
 	if err != nil {
 		return nil, err
@@ -93,12 +93,12 @@ func findReusableConversation(ctx context.Context, conversations state.Collectio
 // reusableBy reports whether an existing conversation may absorb an input
 // from this claimant — the provenance half of equality routing, on top of
 // the id match the caller already made.
-func reusableBy(c *state.ConversationRecord, claimant chat.Claimant) bool {
+func reusableBy(c *state.ConversationRecord, claimant claimants.Claimant) bool {
 	if c.PipelineRef != "" {
-		return claimant.ClaimantKind() == chat.ClaimantPipeline && c.PipelineRef == claimant.GetName()
+		return claimant.ClaimantKind() == claimants.ClaimantPipeline && c.PipelineRef == claimant.GetName()
 	}
 	if c.CoordinatorRef != "" {
-		return claimant.ClaimantKind() == chat.ClaimantCoordinator && c.CoordinatorRef == claimant.GetName()
+		return claimant.ClaimantKind() == claimants.ClaimantCoordinator && c.CoordinatorRef == claimant.GetName()
 	}
 	return false
 }
@@ -162,7 +162,7 @@ func wordsForSignal(sourceName, title string) string {
 // execution wiring ONCE. Returns nil, nil only when the backlog is full is
 // checked by the caller — this function is never asked to create while
 // full.
-func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, sig *conversationscontract.OriginatingSignal) (*state.ConversationRecord, error) {
+func createConversation(ctx context.Context, deps Deps, claimant claimants.Claimant, sig *conversationscontract.OriginatingSignal) (*state.ConversationRecord, error) {
 	sourceName := sig.SourceRef
 
 	title := titleForSignal(ctx, deps.Peers, sourceName, sig)
@@ -207,7 +207,7 @@ func createConversation(ctx context.Context, deps Deps, claimant chat.Claimant, 
 		conv.ChannelRefs = withChannel(conv.ChannelRefs, sig.Labels[agentopsv1alpha1.LabelChatChannel])
 	}
 	nodeKind := activity.NodePipeline
-	if claimant.ClaimantKind() == chat.ClaimantCoordinator {
+	if claimant.ClaimantKind() == claimants.ClaimantCoordinator {
 		nodeKind = activity.NodeCoordinator
 		conv.CoordinatorRef = claimant.GetName()
 		conv.EscalationChannelRefs = claimant.EscalationChannelRefs()
@@ -316,7 +316,7 @@ func originReaderOf(sig *conversationscontract.OriginatingSignal) *state.OriginR
 // inputDelivery is one message to queue: whose it is, where it goes and which
 // kind of input it is.
 type inputDelivery struct {
-	claimant  chat.Claimant
+	claimant  claimants.Claimant
 	conv      *state.ConversationRecord
 	sig       *conversationscontract.OriginatingSignal
 	inputType string
@@ -391,12 +391,12 @@ func orDefault(s, fallback string) string {
 	return s
 }
 
-// claimantRef renders a chat.Claimant as the contract's claimant — the two
+// claimantRef renders a claimants.Claimant as the contract's claimant — the two
 // kind vocabularies differ in case (chat's is lowercase, the contract's is
 // capitalized).
-func claimantRef(c chat.Claimant) conversationscontract.Claimant {
+func claimantRef(c claimants.Claimant) conversationscontract.Claimant {
 	kind := conversationscontract.ClaimantPipeline
-	if c.ClaimantKind() == chat.ClaimantCoordinator {
+	if c.ClaimantKind() == claimants.ClaimantCoordinator {
 		kind = conversationscontract.ClaimantCoordinator
 	}
 	return conversationscontract.Claimant{Kind: kind, Name: c.GetName()}

@@ -16,8 +16,8 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 )
 
 // convsFromPipeline lists conversations whose recorded origin is this pipeline.
@@ -255,7 +255,7 @@ func TestAttributionIsExactForIdenticallyWiredPipelines(t *testing.T) {
 		if len(convs) != 1 {
 			t.Fatalf("%s: want 1 conversation, got %d", name, len(convs))
 		}
-		p := chat.PipelineForConversation(ctx, k8sClient, ns, recOf(t, convs[0].Name))
+		p := claimants.PipelineForConversation(ctx, k8sClient, ns, recOf(t, convs[0].Name))
 		if p == nil || p.Name != name {
 			t.Fatalf("%s: attribution must read the recorded origin, got %v", name, p)
 		}

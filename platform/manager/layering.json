@@ -6,7 +6,8 @@
     "A LAYER's fields: `rank` orders layers (an import to a higher rank is `upward-import`). `same_module` names the layers of the SAME module it may import (its own layer is implicit). `other_modules` names the layers of ANOTHER module it may import. `foundation` says whether it may import the foundation. `main` is the one layer outside any module.",
     "THE KERNEL imports only itself and the foundation. Any layer may import the kernel and the CRD types, except where `deny_imports` forbids a prefix.",
     "`deny_imports` is per layer or `kernel`: a prefix an import may not start with. `{module}` stands for this module's path. It is how a domain package is kept free of HTTP, Kubernetes, the bus transport and CRD types.",
-    "TARGET, NOT TODAY. The table states the destination. Packages that have not moved yet are `unlisted`, and layering-baseline.json accounts for each. The baseline only shrinks and the last task deletes it.",
+    "NO BASELINE. A package in no entry is `unlisted` and fails. Nothing accepts a listed violation.",
+    "`main` is the composition: it imports the foundation, every module's composition and trigger layers, and each module's contract. A package of the `main` group may import another package of it.",
     "A module's `contract` belongs to the domain layer's rank and is the only package another module imports. Tests are not checked."
   ],
   "module": "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager",
@@ -16,6 +17,7 @@
       "same_module": [],
       "other_modules": [
         "composition",
+        "trigger",
         "contract"
       ],
       "foundation": true
@@ -120,7 +122,7 @@
     "api/v1alpha1"
   ],
   "main": [
-    "cmd/manager"
+    "cmd/manager/..."
   ],
   "harness": [
     "test/..."

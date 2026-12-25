@@ -3,9 +3,8 @@
 #
 # Driven with a small TABLE of its own and a hand-built `go list -json` stream, so
 # no Go toolchain, no module download and no real tree are involved. The real
-# table is only checked for being a valid table. Whether today's tree passes with
-# the committed baseline is asked of the real `go list` by the CI job, which has
-# the toolchain.
+# table is only checked for being a valid table. Whether today's tree passes is
+# asked of the real `go list` by the CI job, which has the toolchain.
 . "$(dirname "$0")/lib.sh"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 CHECK="$ROOT/.github/scripts/layering-check.py"
@@ -200,55 +199,38 @@ PY
 out=$(run)
 assert_status 0 "$?"
 
-# --- the baseline --------------------------------------------------------------
+# --- no baseline ---------------------------------------------------------------
 
 write_golist "$dir/g.json" "internal/chat=" "internal/a/domain=internal/a/handler" "internal/a/handler="
 
-it "--write-baseline records today's violations and the check then passes"
-out=$(run --baseline "$dir/b.json" --write-baseline)
-assert_status 0 "$?"
-out=$(run --baseline "$dir/b.json")
-assert_status 0 "$?"
-assert_contains "$out" "2 known violation(s)"
-
-it "a violation outside the baseline fails"
-write_golist "$dir/g.json" "internal/chat=" "internal/a/domain=internal/a/handler" "internal/a/handler=" "internal/a/store=internal/a/handler"
-out=$(run --baseline "$dir/b.json")
-assert_status 1 "$?"
-assert_contains "$out" "upward-import"
-assert_contains "$out" "internal/a/store/x.go"
-
-it "...and the baselined one is not reported again"
-assert_not_contains "$out" "internal/chat/x.go"
-
-it "a baseline entry that no longer occurs fails, so the baseline only shrinks"
-write_golist "$dir/g.json" "internal/a/domain=internal/a/handler" "internal/a/handler="
-out=$(run --baseline "$dir/b.json")
-assert_status 1 "$?"
-assert_contains "$out" "stale: \`unlisted internal/chat\`"
-
-it "a baselined violation survives its line moving"
-write_golist "$dir/g.json" "internal/chat=" "internal/a/domain=internal/a/handler" "internal/a/handler="
-sed -i '1i // moved' "$dir/src/internal/a/domain/x.go"
-out=$(run --baseline "$dir/b.json")
-assert_status 0 "$?"
-
-it "no baseline flag is no exception path: today's violations fail"
+it "every violation fails wherever it is: nothing accepts a known one"
 out=$(run)
 assert_status 1 "$?"
+assert_contains "$out" "unlisted"
+assert_contains "$out" "upward-import"
 
-it "an unreadable baseline is exit 2"
-echo '{"entries": "x"}' > "$dir/bb.json"
-out=$(run --baseline "$dir/bb.json")
+it "there is no baseline option to read or write"
+echo '{"entries": ["unlisted internal/chat"]}' > "$dir/b.json"
+out=$(run --baseline "$dir/b.json")
 assert_status 2 "$?"
-
-it "the same entry twice in a baseline is exit 2"
-echo '{"entries": ["a", "a"]}' > "$dir/bb.json"
-out=$(run --baseline "$dir/bb.json")
-assert_status 2 "$?"
-
-it "--write-baseline without --baseline is refused"
+assert_contains "$out" "unrecognized arguments"
 out=$(run --write-baseline)
 assert_status 2 "$?"
+assert_contains "$out" "unrecognized arguments"
+
+it "the script names no baseline flag"
+if grep -q -- "--baseline\|--write-baseline" "$CHECK"; then fail "the script still carries a baseline option"; fi
+
+it "a main package may import another main package"
+write_table "$dir/t.json" 't["main"] = ["cmd/m/..."]'
+write_golist "$dir/g.json" "cmd/m=cmd/m/api" "cmd/m/api=internal/a,internal/b/contract"
+out=$(run)
+assert_status 0 "$?"
+
+it "...but not a module's handler"
+write_golist "$dir/g.json" "cmd/m/api=internal/a/handler" "internal/a/handler="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "cross-module-import"
 
 summary

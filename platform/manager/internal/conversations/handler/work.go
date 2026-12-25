@@ -15,11 +15,11 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/domain/storagebreaker"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -393,7 +393,7 @@ func (s *Work) emitRunDispatched(ctx context.Context, conv *state.ConversationRe
 // records no pipelineRef — so a blank answer is the honest one and never a
 // guess. Telemetry labelling only; nothing routes on it.
 func (s *Work) pipelineName(ctx context.Context, conv *state.ConversationRecord) string {
-	if p := chat.PipelineForConversation(ctx, s.Client, s.Namespaces.Control, conv); p != nil {
+	if p := claimants.PipelineForConversation(ctx, s.Client, s.Namespaces.Control, conv); p != nil {
 		return p.Name
 	}
 	return ""

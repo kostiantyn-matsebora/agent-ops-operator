@@ -20,10 +20,11 @@ import (
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
 	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	coordinationtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/reconcilers"
 	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
 
@@ -178,7 +179,7 @@ func TestActionTableReconcilers(t *testing.T) {
 		{"coordinator", (&coordinationtrigger.Coordinator{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"conversation", (&conversationstrigger.Conversation{Commands: command.NewProcessor(nil), Concurrency: 1}).SetupWithManager},
 		{"signal", (&signalstrigger.Signal{Commands: command.NewProcessor(nil), Namespace: ns}).SetupWithManager},
-		{"iconsync", func(m ctrl.Manager) error { return controller.SetupIconSyncControllers(m, nil) }},
+		{"iconsync", func(m ctrl.Manager) error { return iconsync.SetupControllers(m, nil) }},
 	}
 	for _, s := range setups {
 		if err := s.fn(mgr); err != nil {
@@ -194,7 +195,7 @@ func TestActionTableReconcilers(t *testing.T) {
 		checkModule(t, "reconciler "+row[0], row[5])
 		docKeys[row[0]] = row[1]
 	}
-	for _, info := range controller.RegisteredReconcilers() {
+	for _, info := range reconcilers.Registered() {
 		kind, ok := docKeys[info.Name]
 		if !ok {
 			t.Errorf("reconciler %q is registered, missing from docs/contracts/actions.md", info.Name)

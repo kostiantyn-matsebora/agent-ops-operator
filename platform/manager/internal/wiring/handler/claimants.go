@@ -5,7 +5,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 )
 
@@ -22,7 +22,7 @@ type Claimants struct {
 // ForSource lists the Ready claimants of a source, Pipelines before
 // Coordinators, each half in its stable order.
 func (h *Claimants) ForSource(q contract.ResolveClaimants) (contract.Claimants, error) {
-	found := chat.PipelinesForSource(context.Background(), h.Reader, h.Control, q.Source)
+	found := claimants.PipelinesForSource(context.Background(), h.Reader, h.Control, q.Source)
 	out := contract.Claimants{Items: make([]contract.Claimant, 0, len(found))}
 	for _, c := range found {
 		out.Items = append(out.Items, claimantOf(c))
@@ -35,13 +35,13 @@ func (h *Claimants) ForSource(q contract.ResolveClaimants) (contract.Claimants, 
 func (h *Claimants) One(q contract.ResolveClaimant) (contract.ResolvedClaimant, error) {
 	ctx := context.Background()
 	var (
-		c   chat.Claimant
+		c   claimants.Claimant
 		err error
 	)
 	if q.Kind == "" {
-		c, err = chat.ResolveClaimant(ctx, h.Reader, h.Control, q.Name)
+		c, err = claimants.ResolveClaimant(ctx, h.Reader, h.Control, q.Name)
 	} else {
-		c, err = chat.ClaimantByKind(ctx, h.Reader, h.Control, chatKind(q.Kind), q.Name)
+		c, err = claimants.ClaimantByKind(ctx, h.Reader, h.Control, chatKind(q.Kind), q.Name)
 	}
 	if err != nil || c == nil {
 		return contract.ResolvedClaimant{}, err
@@ -49,16 +49,16 @@ func (h *Claimants) One(q contract.ResolveClaimant) (contract.ResolvedClaimant, 
 	return contract.ResolvedClaimant{Found: true, Claimant: claimantOf(c)}, nil
 }
 
-func chatKind(kind string) chat.ClaimantKind {
+func chatKind(kind string) claimants.ClaimantKind {
 	if kind == contract.ClaimantCoordinator {
-		return chat.ClaimantCoordinator
+		return claimants.ClaimantCoordinator
 	}
-	return chat.ClaimantPipeline
+	return claimants.ClaimantPipeline
 }
 
-func claimantOf(c chat.Claimant) contract.Claimant {
+func claimantOf(c claimants.Claimant) contract.Claimant {
 	kind := contract.ClaimantPipeline
-	if c.ClaimantKind() == chat.ClaimantCoordinator {
+	if c.ClaimantKind() == claimants.ClaimantCoordinator {
 		kind = contract.ClaimantCoordinator
 	}
 	return contract.Claimant{Kind: kind, Name: c.GetName(), Profile: c.InlineCapability().ProfileName()}

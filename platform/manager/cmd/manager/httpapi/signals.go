@@ -6,14 +6,7 @@
 package httpapi
 
 import (
-	"fmt"
 	"net/http"
-
-	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-
-	"k8s.io/apimachinery/pkg/types"
-
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 )
 
 // ---- signal adapter contract (auth + endpoints) -----------------------------
@@ -42,20 +35,6 @@ func (s *Server) signalAuth(next http.HandlerFunc) http.HandlerFunc {
 		w.Header().Set("X-Agentops-Signal-Contract", SignalAdapterContractVersion)
 		guarded(w, r)
 	}
-}
-
-// signalSource resolves a SignalSource by name, enforcing the token scope.
-func (s *Server) signalSource(r *http.Request, w http.ResponseWriter, name string) *agentopsv1alpha1.SignalSource {
-	var src agentopsv1alpha1.SignalSource
-	if err := s.Reader.Get(r.Context(), types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &src); err != nil {
-		httptransport.WriteJSON(w, 404, map[string]string{fieldError: fmt.Sprintf("unknown signal source %q", name)})
-		return nil
-	}
-	if !scopeAllows(r, src.Spec.Adapter) {
-		forbidScope(w)
-		return nil
-	}
-	return &src
 }
 
 // handleSignalStateGet and handleSignalStatePut are the signal-surface

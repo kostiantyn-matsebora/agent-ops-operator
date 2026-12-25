@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"time"
 
-	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+	channelsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
+	signalsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -57,7 +57,7 @@ func (s *Server) listConversations(_ ConversationsListQuery) (conversationsListR
 
 // listSignals projects every stored signal.
 func (s *Server) listSignals(_ SignalsListQuery) (signalsListResponse, error) {
-	listed, err := s.Signals.List(context.Background(), signalstore.SignalAll, "")
+	listed, err := s.Signals.List(context.Background(), signalsmod.SignalAll, "")
 	if err != nil {
 		return signalsListResponse{}, err
 	}
@@ -98,7 +98,7 @@ func (s *Server) readStatus(_ StatusQuery) (statusResponse, error) {
 		Now:           time.Now().UTC().Format(time.RFC3339Nano),
 		RuntimeSlots:  convSlots,
 		MemberSlots:   memberSlots,
-		Queues:        []channelshandler.QueueStat{},
+		Queues:        []channelsmod.QueueStat{},
 		Cooldowns:     s.cooldownStats(),
 		StorageOutage: s.storageOutageView(),
 	}

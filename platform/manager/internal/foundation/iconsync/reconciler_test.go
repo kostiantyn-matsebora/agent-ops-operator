@@ -1,4 +1,4 @@
-package controller
+package iconsync
 
 import (
 	"context"
@@ -13,7 +13,6 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -21,7 +20,7 @@ import (
 // library already holds) changes nothing when there was never a condition
 // to begin with — the ordinary, overwhelmingly common case.
 func TestIconChangedFalseWhenNeitherSideHasAnything(t *testing.T) {
-	if iconChanged(nil, iconsync.Outcome{}) {
+	if Changed(nil, Outcome{}) {
 		t.Fatal("expected no change: nothing attempted, nothing recorded")
 	}
 }
@@ -34,7 +33,7 @@ func TestIconChangedTrueWhenMovingOffAFetchedReference(t *testing.T) {
 	conds := []metav1.Condition{{
 		Type: ConditionIconFetched, Status: metav1.ConditionFalse, Reason: "FetchFailed", Message: "boom",
 	}}
-	if !iconChanged(conds, iconsync.Outcome{}) {
+	if !Changed(conds, Outcome{}) {
 		t.Fatal("expected a change: a stale IconFetched condition must be removed")
 	}
 }
@@ -44,7 +43,7 @@ func TestApplyIconRemovesAStaleConditionOnAnUnattemptedOutcome(t *testing.T) {
 	conds := []metav1.Condition{{
 		Type: ConditionIconFetched, Status: metav1.ConditionFalse, Reason: "FetchFailed", Message: "boom",
 	}}
-	applyIcon(&conds, iconsync.Outcome{})
+	Apply(&conds, Outcome{})
 	if apimeta.FindStatusCondition(conds, ConditionIconFetched) != nil {
 		t.Fatalf("expected IconFetched removed, got %+v", conds)
 	}
@@ -54,20 +53,20 @@ func TestApplyIconRemovesAStaleConditionOnAnUnattemptedOutcome(t *testing.T) {
 // "did anything change" guard must not re-patch every reconcile just
 // because a reference it can never reach keeps failing the same way.
 func TestIconChangedFalseWhenTheSameFailureRepeats(t *testing.T) {
-	outcome := iconsync.Outcome{Attempted: true, Failed: true, Message: "same error every time"}
-	cond, ok := iconCondition(outcome)
+	outcome := Outcome{Attempted: true, Failed: true, Message: "same error every time"}
+	cond, ok := Condition(outcome)
 	if !ok {
 		t.Fatal("expected an attempted, failed outcome to produce a condition")
 	}
 	conds := []metav1.Condition{cond}
-	if iconChanged(conds, outcome) {
+	if Changed(conds, outcome) {
 		t.Fatal("expected no change: the same failure is already recorded")
 	}
 }
 
 // A newly attempted, successful fetch is a change from nothing recorded.
 func TestIconChangedTrueOnAFreshSuccess(t *testing.T) {
-	if !iconChanged(nil, iconsync.Outcome{Attempted: true}) {
+	if !Changed(nil, Outcome{Attempted: true}) {
 		t.Fatal("expected a change: a fresh success has nothing to compare against")
 	}
 }
@@ -96,8 +95,8 @@ func (f *fakeIconLibrary) Get(_ context.Context, ref state.Key) (state.Icon, err
 // A reference naming neither a URL nor a <set>:<name> form fails inside
 // resolveURL, before any network dial — real Syncer, real iconfetch.Fetch,
 // no network needed, deterministic.
-func newFailingSyncer() *iconsync.Syncer {
-	return iconsync.New(&fakeIconLibrary{}, iconfetch.DefaultConfig())
+func newFailingSyncer() *Syncer {
+	return New(&fakeIconLibrary{}, iconfetch.DefaultConfig())
 }
 
 // This is the live-cluster regression (entity-icons task 23.4): an
@@ -108,7 +107,7 @@ func newFailingSyncer() *iconsync.Syncer {
 // reconciler only ever SET the condition and never removed it, so a live
 // SignalSource left a stale FetchFailed Condition forever once its icon
 // reference was fixed.
-func TestIconSyncReconcilerClearsAStaleConditionOnceTheRefNoLongerNeedsFetching(t *testing.T) {
+func TestReconcilerClearsAStaleConditionOnceTheRefNoLongerNeedsFetching(t *testing.T) {
 	profile := &agentopsv1alpha1.AgentProfile{
 		ObjectMeta: metav1.ObjectMeta{Name: "p1", Namespace: "ns-a"},
 		Spec:       agentopsv1alpha1.AgentProfileSpec{Icon: "not-a-valid-reference-at-all"},
@@ -127,7 +126,7 @@ func TestIconSyncReconcilerClearsAStaleConditionOnceTheRefNoLongerNeedsFetching(
 		WithStatusSubresource(&agentopsv1alpha1.AgentProfile{}).Build()
 
 	binding := iconSyncBindings()[1] // "agentprofile"
-	r := &IconSyncReconciler{Client: c, Sync: newFailingSyncer(), binding: binding}
+	r := &Reconciler{Client: c, Sync: newFailingSyncer(), binding: binding}
 	req := ctrl.Request{NamespacedName: types.NamespacedName{Name: "p1", Namespace: "ns-a"}}
 
 	if _, err := r.Reconcile(context.Background(), req); err != nil {

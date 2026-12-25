@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
@@ -34,7 +34,7 @@ func TestARecurrenceSignalResetsTheRootsBudget(t *testing.T) {
 	pipe.Namespace, pipe.Name = "ns", "p"
 	pipe.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "prof"}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&agentopsv1alpha1.Conversation{}).WithObjects(pipe).Build()
-	claimant, err := chat.ResolveClaimant(ctx, c, "ns", "p")
+	claimant, err := claimants.ResolveClaimant(ctx, c, "ns", "p")
 	if err != nil || claimant == nil {
 		t.Fatalf("resolve claimant: %v, %v", claimant, err)
 	}

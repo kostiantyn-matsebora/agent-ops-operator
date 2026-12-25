@@ -29,11 +29,12 @@ import (
 	"time"
 	"unicode"
 
+	conversationsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -142,7 +143,7 @@ func (s *Server) handleCommandClose(w http.ResponseWriter, r *http.Request) {
 		httptransport.WriteJSON(w, 409, map[string]string{fieldError: fmt.Sprintf("conversation %q is already Closed", conv.Name)})
 		return
 	}
-	resp, err := s.postCommands(r.Context(), conversationtask.CloseCommand{
+	resp, err := s.postCommands(r.Context(), conversationsmod.CloseCommand{
 		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
@@ -167,7 +168,7 @@ func (s *Server) handleCommandReopen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	resp, err := s.postCommands(r.Context(), conversationtask.ReopenCommand{
+	resp, err := s.postCommands(r.Context(), conversationsmod.ReopenCommand{
 		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {
@@ -233,7 +234,7 @@ func (s *Server) handleCommandResetContext(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	resp, err := s.postCommands(r.Context(), conversationtask.ResetContextCommand{
+	resp, err := s.postCommands(r.Context(), conversationsmod.ResetContextCommand{
 		Conversation: conv.Name, ConversationID: conv.ID, Reopens: conv.Reopens, Actor: in.Actor,
 	})
 	if err != nil {

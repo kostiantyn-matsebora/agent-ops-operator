@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
@@ -23,7 +23,7 @@ import (
 
 // queueDeps builds the originator's dependencies over a fake client with the
 // input queue wired, and a conversation named "root" to deliver to.
-func queueDeps(t *testing.T) (Deps, chat.Claimant, state.ConversationRecord) {
+func queueDeps(t *testing.T) (Deps, claimants.Claimant, state.ConversationRecord) {
 	t.Helper()
 	ctx := context.Background()
 	scheme := runtime.NewScheme()
@@ -34,7 +34,7 @@ func queueDeps(t *testing.T) (Deps, chat.Claimant, state.ConversationRecord) {
 	pipe.Namespace, pipe.Name = "ns", "p"
 	pipe.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "prof"}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(&agentopsv1alpha1.Conversation{}).WithObjects(pipe).Build()
-	claimant, err := chat.ResolveClaimant(ctx, c, "ns", "p")
+	claimant, err := claimants.ResolveClaimant(ctx, c, "ns", "p")
 	if err != nil || claimant == nil {
 		t.Fatalf("resolve claimant: %v, %v", claimant, err)
 	}

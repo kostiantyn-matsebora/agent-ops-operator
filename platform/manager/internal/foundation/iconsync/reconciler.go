@@ -1,4 +1,4 @@
-package controller
+package iconsync
 
 import (
 	"context"
@@ -8,27 +8,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/reconcilers"
 )
 
-// ConditionIconFetched is the IconFetched condition type, owned by
-// foundation/iconsync and re-exported for the integration tier.
-const ConditionIconFetched = iconsync.ConditionIconFetched
-
-func iconCondition(outcome iconsync.Outcome) (metav1.Condition, bool) {
-	return iconsync.Condition(outcome)
-}
-
-func iconChanged(conds []metav1.Condition, outcome iconsync.Outcome) bool {
-	return iconsync.Changed(conds, outcome)
-}
-
-func applyIcon(conds *[]metav1.Condition, outcome iconsync.Outcome) {
-	iconsync.Apply(conds, outcome)
-}
-
 // iconSyncBinding is one of the five pure-spec kinds' binding into
-// IconSyncReconciler (entity-icons design D-11, task 20.4): "AgentCapability,
+// Reconciler (entity-icons design D-11, task 20.4): "AgentCapability,
 // AgentProfile, AgentRuntime, MCPToolset, MCPConfig gain a small shared
 // controller instead, one Reconcile parameterized by GVK, since none has a
 // reconcile loop today [that already visits spec.icon]." AgentCapability
@@ -94,12 +78,12 @@ func iconSyncBindings() []iconSyncBinding {
 	}
 }
 
-// IconSyncReconciler is the one Reconcile the five pure-spec kinds share,
-// one instance per kind (SetupIconSyncControllers below), each its own
+// Reconciler is the one Reconcile the five pure-spec kinds share,
+// one instance per kind (SetupControllers below), each its own
 // controller with its own watch and work queue.
-type IconSyncReconciler struct {
+type Reconciler struct {
 	client.Client
-	Sync    *iconsync.Syncer
+	Sync    *Syncer
 	binding iconSyncBinding
 }
 
@@ -107,37 +91,37 @@ type IconSyncReconciler struct {
 // outcome as a Condition if there is one to record. Never touches anything
 // else about the object — icon fetching is cosmetic, D-11's reconcile never
 // blocks on it.
-func (r *IconSyncReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	obj := r.binding.newObject()
 	if err := r.Get(ctx, req.NamespacedName, obj); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	outcome := r.Sync.Sync(ctx, r.binding.icon(obj))
 	conds := r.binding.conditions(obj)
-	if !iconChanged(*conds, outcome) {
+	if !Changed(*conds, outcome) {
 		return ctrl.Result{}, nil
 	}
 	patch := client.MergeFrom(obj.DeepCopyObject().(client.Object))
-	applyIcon(conds, outcome)
+	Apply(conds, outcome)
 	return ctrl.Result{}, r.Status().Patch(ctx, obj, patch)
 }
 
 // SetupWithManager wires one controller for this instance's own kind.
-func (r *IconSyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	trackReconciler("iconsync-"+r.binding.kind, r.binding.title)
+func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
+	reconcilers.Track("iconsync-"+r.binding.kind, r.binding.title)
 	return ctrl.NewControllerManagedBy(mgr).
 		For(r.binding.newObject()).
 		Named("iconsync-" + r.binding.kind).
 		Complete(r)
 }
 
-// SetupIconSyncControllers registers one IconSyncReconciler per pure-spec
+// SetupControllers registers one Reconciler per pure-spec
 // kind, all sharing sync — so ten objects of any mix of these five kinds
 // naming the same reference still cost one fetch (iconsync.Syncer's own
 // dedup, not anything this function adds).
-func SetupIconSyncControllers(mgr ctrl.Manager, sync *iconsync.Syncer) error {
+func SetupControllers(mgr ctrl.Manager, sync *Syncer) error {
 	for _, binding := range iconSyncBindings() {
-		r := &IconSyncReconciler{Client: mgr.GetClient(), Sync: sync, binding: binding}
+		r := &Reconciler{Client: mgr.GetClient(), Sync: sync, binding: binding}
 		if err := r.SetupWithManager(mgr); err != nil {
 			return err
 		}

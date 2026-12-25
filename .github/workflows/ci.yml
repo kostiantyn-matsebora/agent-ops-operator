@@ -684,9 +684,8 @@ jobs:
   # read it and the tree. The size check is cheap and runs first. The import check
   # needs `go list`, so it follows. Neither is a linter: lint is the Go gate in the
   # `operator` job, which judges the lines a change adds. These judge the whole
-  # tree, and a baseline accounts for what has not moved yet (a new violation
-  # fails, an entry that no longer occurs fails). The last task of the change
-  # deletes the baseline. Skipped when nothing the checks read changed.
+  # tree, and read no baseline: every violation fails. Skipped when nothing the
+  # checks read changed.
   layering:
     needs: discover
     if: needs.discover.outputs.layers == 'true'

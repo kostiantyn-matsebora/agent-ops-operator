@@ -9,13 +9,13 @@ S="$ROOT/.github/scripts/review-rules.py"
 r() { python3 "$S" "$@" | tr '\n' ' '; }
 
 it "a manager file gets the doctrine: invariants, terminology, wiring, adapters — and no map, no lore"
-out=$(r platform/manager/internal/httpapi/signals.go)
+out=$(r platform/manager/cmd/manager/httpapi/signals.go)
 for f in invariants terminology wiring adapters; do assert_contains "$out" ".claude/rules/$f.md"; done
 assert_not_contains "$out" "structure.md"
 assert_not_contains "$out" "gotchas.md"
 
 it "the layering rule goes to a manager path and to no other component's"
-assert_contains "$(r platform/manager/internal/httpapi/signals.go)" ".claude/rules/layering.md"
+assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
 assert_not_contains "$(r signals/cron/main.go)" "layering.md"
 assert_not_contains "$(r platform/console/main.go)" "layering.md"

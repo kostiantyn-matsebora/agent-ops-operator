@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"time"
 
+	channelsmod "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
-	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // channelStreamPoll is how often the stream looks for a message it has not yet
@@ -104,7 +105,7 @@ func (s *Server) relayOps(ctx context.Context, adapter, lastRevision string, sen
 		case <-ctx.Done():
 			return
 		case <-poll.C:
-			if !s.pushUnseen(ctx, adapter, pushed, func(op *channelshandler.Op) bool { return send(opFrame(op)) }) {
+			if !s.pushUnseen(ctx, adapter, pushed, func(op *channelsmod.Op) bool { return send(opFrame(op)) }) {
 				return
 			}
 		case <-vocabulary.C:
@@ -132,7 +133,7 @@ func (s *Server) announceVocabularyChange(ctx context.Context, last *string, sen
 // pushUnseen writes every offered message not yet pushed on this connection, and
 // forgets the ones no longer offered (acknowledged, so there is nothing left to
 // suppress). False when a write failed and the connection is done.
-func (s *Server) pushUnseen(ctx context.Context, adapter string, pushed map[string]bool, push func(*channelshandler.Op) bool) bool {
+func (s *Server) pushUnseen(ctx context.Context, adapter string, pushed map[string]bool, push func(*channelsmod.Op) bool) bool {
 	offered := s.Ops.Read(ctx, adapter, streamBatch)
 	still := make(map[string]bool, len(offered))
 	for _, op := range offered {
@@ -154,7 +155,7 @@ func (s *Server) pushUnseen(ctx context.Context, adapter string, pushed map[stri
 }
 
 // opFrame encodes one `op` event.
-func opFrame(op *channelshandler.Op) httptransport.Frame {
+func opFrame(op *channelsmod.Op) httptransport.Frame {
 	data, err := json.Marshal(op)
 	if err != nil {
 		data = []byte("{}")

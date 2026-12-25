@@ -195,7 +195,11 @@ The closed-inventory assembly (`OpenStores`) moves toward the composition (D8): 
 
 The controller-runtime `Reconcile` is already a trigger that sends a reconcile command (#540). It stays one, and moves to the module that owns the kind. It maps the result to a requeue, as #540's D6 states. Leader election still gates it.
 
-`internal/controller` and `internal/httpapi` stop existing as packages. Their files move to the `trigger/` of the module each serves. A small foundation package keeps the HTTP mux, auth and the leader proxy.
+`internal/controller` and `internal/httpapi` stop existing as packages. The controller's reconcilers move to the `trigger/` of the module each serves.
+
+The HTTP handlers move to `cmd/manager/httpapi`, the composition's HTTP edge. It imports the module composition roots, which re-export the handlers it serves. The edge thus reaches a module through its composition layer, not its internals. Per-module `trigger/` distribution is a follow-up.
+
+The foundation keeps the HTTP mux, auth and the leader proxy (`foundation/httpmux`).
 
 ### D10. One machine-readable table, read by everything
 
