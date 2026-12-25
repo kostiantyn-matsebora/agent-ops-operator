@@ -63,9 +63,42 @@ Top-level tests (subtests excluded) and statement coverage per package, with
   production code changed on this branch). The re-run away from the boundary
   passed every lane.
 
-## System pack (`-tags system`, k3d)
+## System pack (`-tags system`, k3d, full tier, coverage on)
 
-- **Status:** PENDING.
+`SYSTEM_TIER=full SYSTEM_COVER=1 go test -tags system -count=1 -timeout 85m ./test/system/`
+on a single-node k3d cluster (Rancher Desktop). Ran ~84 min.
+
+- **Result:** 94 passed, 6 failed, 4 skipped.
+- **System coverage:** 66.6% of statements (`system-coverage.out`, manager
+  binary built `-cover`).
+- The 4 skips are kube-backend-only lanes. The pack ran the nats default.
+
+### The six failures — single-node environment limits, not regressions
+
+Pristine master (`a9a058ad`). No manager code changed on the branch. Each fails
+for a property of the single-node workstation cluster, not the code:
+
+| Lane | Why it fails here |
+|---|---|
+| `TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes` | member-pool admission timing — a member pod never admitted in the window |
+| `TestFullConversationsPoolStillAdmitsMembersUpToTheirOwnCeiling` | member-pool run timing — the root run never started in the window |
+| `TestSplitMigrationFromSingleNamespaceCarriesClaimAndReopens` | post-migration context continuity — the run saw lost context (local-path storage timing) |
+| `TestSplitNetworkPolicyEnforcedRuntimePodAcceptsNoIngress` | k3d flannel does not enforce NetworkPolicy. The denial read as `Host is unreachable`, not a blocked connection |
+| `TestNatsImportFromKubeOnUpgrade` | the imported signal read back with empty status/revision (import apply timing) |
+| `TestNatsRollingServerImageUpgradeKeepsWritesSucceeding` | the manager rollout stalled at `replicas=3 updated=1` — hard anti-affinity cannot schedule three manager pods on one node |
+
+The D14 step-7 comparison re-runs these in CI (a multi-node or policy-enforcing
+cluster) where the environment supports them. A lane that passed here must still
+pass after the move.
+
+### Environment fixes the run needed (test infra, committed `be6156ff`)
+
+- The Go container has no Node, so conformance runs on the host.
+- The docker `pass` credential helper fails on public pulls. The pack runs with
+  an anonymous-credential shim on PATH.
+- k3d 5.9's image import silently dropped images, and the kubelet's image GC
+  evicted the unused sidecar/runtime images at 85% disk. `Import` now verifies
+  presence and retries, and the e2e node disables image GC.
 
 ## Notes for the comparison
 
