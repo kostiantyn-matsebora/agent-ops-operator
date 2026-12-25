@@ -51,6 +51,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namewords"
@@ -68,6 +69,10 @@ type Router struct {
 	Runs state.Appended[state.ConversationRecord, state.Run]
 	// Blobs holds their queued input payloads.
 	Blobs state.Blobs
+	// Inputs is the conversations' input queue: every input this router creates
+	// is submitted to it. Nil is the legacy-only router, which appends to the
+	// record's own inputs (removed with the legacy dispatch, task 4.1).
+	Inputs *inputqueue.Queue
 	// Namespaces is the control/conversations pair (split-conversation-
 	// namespace). Every wiring read (Pipeline, Coordinator, AgentProfile,
 	// AgentRuntime, Channel) names Namespaces.Control; the one pod read
@@ -90,7 +95,7 @@ type Router struct {
 // (channel-output-only design D-f retired HandleMessage, the bound-thread
 // counterpart this used to share with).
 func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
-	busy := conv.Inflight != nil || len(conv.Inputs) > 0
+	busy := conv.Inflight != nil || len(conv.Inputs) > 0 || dispatch.Queued(ctx, r.Inputs, conv.Name) > 0
 	inputID := newInputID()
 	if err := r.appendInput(ctx, conv, state.InputItem{
 		ID: inputID, Type: state.InputReply, Payload: text, ReceivedAt: time.Now(),
@@ -248,7 +253,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 			conv.Inflight.RunID)))
 		return nil
 	}
-	if dispatch.NeedsWorker(conv) {
+	if dispatch.NeedsWorker(conv, dispatch.Queued(ctx, r.Inputs, conv.Name)) {
 		r.FanOutSend(ctx, conv, channelsdomain.Warn(
 			"⚠️ Not released — there is still queued work, so the runtime would be "+
 				"recreated immediately and nothing would be freed. Try again once the "+
@@ -731,20 +736,23 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	if origin != nil {
 		nameWords = origin.GetName()
 	}
+	first := state.InputItem{
+		ID: newInputID(), Type: state.InputTask,
+		Payload: task, ReceivedAt: time.Now(),
+		// A command is typed on a surface, so its origin is that CHANNEL —
+		// which is the one destination it is not delivered to, and the
+		// sender is who it is attributed to everywhere else.
+		Origin: &state.InputOrigin{
+			Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
+		},
+	}
 	conv := &state.ConversationRecord{
 		ChannelRefs: r.boundChannels(origin, ch),
 		ProfileRef:  profile,
 		Title:       title,
-		Inputs: []state.InputItem{{
-			ID: newInputID(), Type: state.InputTask,
-			Payload: task, ReceivedAt: time.Now(),
-			// A command is typed on a surface, so its origin is that CHANNEL —
-			// which is the one destination it is not delivered to, and the
-			// sender is who it is attributed to everywhere else.
-			Origin: &state.InputOrigin{
-				Kind: state.OriginChannel, Name: ch.Name, Sender: sender,
-			},
-		}},
+	}
+	if r.Inputs == nil {
+		conv.Inputs = []state.InputItem{first}
 	}
 	// The person who typed the addressing command has, by definition,
 	// already seen their own request — same rule the bare chat lane
@@ -760,6 +768,13 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	if _, err := namewords.AllocateName(ctx, r.Conversations, "task", namewords.Words(nameWords), conv); err != nil {
 		return conv, err
 	}
+	// The first input is queued once the conversation exists: the queue is keyed
+	// by the name AllocateName just settled.
+	if r.Inputs != nil {
+		if err := r.Inputs.Submit(ctx, conv.Name, first.ID, first, nil); err != nil {
+			return conv, err
+		}
+	}
 	originName, originKind := ch.Name, activity.NodeChannel
 	pipeline := ""
 	if origin != nil {
@@ -770,7 +785,7 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		From:         activity.Node(originKind, originName),
 		To:           activity.Node(activity.NodeConversation, conv.Name),
 		Conversation: conv.Name, Pipeline: pipeline,
-		InputID: conv.Inputs[0].ID, Detail: title,
+		InputID: first.ID, Detail: title,
 	})
 	return conv, nil
 }
@@ -952,7 +967,7 @@ func (r *Router) conversation(ctx context.Context, name string) (*state.Conversa
 // env is what the delivery helpers read through.
 func (r *Router) env() channelshandler.Env {
 	return channelshandler.Env{
-		Reader: r.Reader, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control,
+		Reader: r.Reader, Blobs: r.Blobs, Inputs: r.Inputs, Conversations: r.Conversations, Namespace: r.Namespaces.Control,
 		PipelineName: func(ctx context.Context, conv *state.ConversationRecord) string {
 			if p := PipelineForConversation(ctx, r.Reader, r.Namespaces.Control, conv); p != nil {
 				return p.Name
@@ -965,6 +980,15 @@ func (r *Router) env() channelshandler.Env {
 // appendInput queues item on the conversation, re-reading the record on a lost
 // race (state.Mutate).
 func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
+	if r.Inputs != nil {
+		// A person's message is a root input: it opens a fresh budget window,
+		// in the one record write beside the submit.
+		return r.Inputs.Submit(ctx, conv.Name, item.ID, item, func(rec *state.ConversationRecord) {
+			if rec.Budget != nil {
+				rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
+			}
+		})
+	}
 	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
 		rec.Inputs = append(rec.Inputs, item)
 		// A person's message is a root input: it opens a fresh budget window.

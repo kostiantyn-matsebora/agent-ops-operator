@@ -268,7 +268,7 @@ func TestDeletionTellsEveryBoundThread(t *testing.T) {
 	ops := testOps()
 	r := &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
 		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
 	}
 	mkChannel(t, "gone-ch", "tg")
@@ -320,7 +320,7 @@ func TestCloseTopicSkipsAThreadWithNoTopicYet(t *testing.T) {
 	ops := testOps()
 	r := &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
 		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
 	}
 	mkChannel(t, "no-topic-ch", "tg")
@@ -354,7 +354,7 @@ func TestCloseTopicResumesOnceATopicArrives(t *testing.T) {
 	ops := testOps()
 	r := &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
 		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
 	}
 	mkChannel(t, "late-topic-ch", "tg")

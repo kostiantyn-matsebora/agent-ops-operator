@@ -47,7 +47,7 @@ func (s *Server) listConversations(_ ConversationsListQuery) (conversationsListR
 	out := conversationsListResponse{Items: make([]conversationWire, 0, len(listed))}
 	for i := range listed {
 		rec := listed[i].Record
-		out.Items = append(out.Items, newConversationWire(&rec, listed[i].Revision, listed[i].Items))
+		out.Items = append(out.Items, newConversationWire(&rec, listed[i].Revision, listed[i].Items, s.queuedInputs(context.Background(), rec.Name)))
 		if out.Revision == "" {
 			out.Revision = string(listed[i].Revision)
 		}

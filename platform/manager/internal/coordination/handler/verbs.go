@@ -24,6 +24,7 @@ import (
 	conversations "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -48,6 +49,9 @@ type Verbs struct {
 	// Conversations holds the conversations whose budget, escalation and
 	// provenance the verbs read and write.
 	Conversations state.Collection[state.ConversationRecord]
+	// Inputs is the conversations' input queue, read to tell a member with an
+	// input waiting from an idle one.
+	Inputs *inputqueue.Queue
 	// Activity records the hops the topology draws. Nil is inert.
 	Activity *activity.Log
 	// Commands reaches the conversations module's contract: open a member,

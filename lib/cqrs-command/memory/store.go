@@ -236,6 +236,12 @@ func (s *store) peek(queue command.Queue, limit int) []command.Task {
 	return s.log.Offered(queue, limit, s.now())
 }
 
+func (s *store) waitingKey(queue command.Queue, key command.Key, limit int) []command.Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.log.UnsettledKey(queue, key, limit, s.now())
+}
+
 func (s *store) acknowledge(queue command.Queue, id command.CommandID, holder string) (command.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

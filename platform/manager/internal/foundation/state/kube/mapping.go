@@ -92,6 +92,8 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 		rec.Inflight = &state.InflightRun{
 			RunID:        st.Inflight.RunID,
 			InputIDs:     st.Inflight.InputIDs,
+			TaskUID:      st.Inflight.TaskUID,
+			ClaimToken:   st.Inflight.ClaimToken,
 			DispatchedAt: st.Inflight.DispatchedAt.Time.UTC(),
 			Moved:        st.Inflight.Moved,
 		}
@@ -218,6 +220,8 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 		st.Inflight = &agentopsv1alpha1.InflightRun{
 			RunID:        rec.Inflight.RunID,
 			InputIDs:     rec.Inflight.InputIDs,
+			TaskUID:      rec.Inflight.TaskUID,
+			ClaimToken:   rec.Inflight.ClaimToken,
 			DispatchedAt: metav1.NewTime(rec.Inflight.DispatchedAt),
 			Moved:        rec.Inflight.Moved,
 		}

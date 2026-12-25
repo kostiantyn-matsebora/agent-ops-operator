@@ -61,4 +61,12 @@ func (h *handle) Purge(_ context.Context, queue command.Queue, key command.Key) 
 	return nil
 }
 
-var _ command.KeyClaimer = (*handle)(nil)
+// WaitingKey lists key's unsettled messages on queue, a read that changes nothing.
+func (h *handle) WaitingKey(_ context.Context, queue command.Queue, key command.Key, limit int) ([]command.Task, error) {
+	return h.s.waitingKey(queue, key, limit), nil
+}
+
+var (
+	_ command.KeyClaimer = (*handle)(nil)
+	_ command.KeyWaiter  = (*handle)(nil)
+)

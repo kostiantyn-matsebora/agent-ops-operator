@@ -34,6 +34,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -330,7 +331,11 @@ func main() {
 		// answers from is a control-plane CR.
 		ChannelsFor: channelsForAdapter(mgr.GetClient(), namespaces.Control),
 	})
-	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespaces, Ops: ops, Activity: acts}
+	// The conversations' input queue: the durable convoy queue every input is
+	// submitted to and every runtime pod's work is claimed from, over the same
+	// bus as every other queue.
+	inputs := &inputqueue.Queue{Bus: bus, Conversations: stores.Conversations}
+	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: inputs, Namespaces: namespaces, Ops: ops, Activity: acts}
 	// CONTROL_URL keeps addressing the manager's own FQDN in the CONTROL
 	// namespace always — a runtime pod dials out of the conversations
 	// namespace to reach it, never the reverse.
@@ -383,6 +388,7 @@ func main() {
 			Conversations: stores.Conversations,
 			Runs:          stores.Runs,
 			Blobs:         stores.Blobs,
+			Inputs:        inputs,
 			PipelineName: func(ctx context.Context, conv *state.ConversationRecord) string {
 				if p := chat.PipelineForConversation(ctx, mgr.GetAPIReader(), namespaces.Control, conv); p != nil {
 					return p.Name
@@ -425,6 +431,7 @@ func main() {
 		Conversations:          stores.Conversations,
 		Runs:                   stores.Runs,
 		Blobs:                  stores.Blobs,
+		Inputs:                 inputs,
 		Namespaces:             namespaces,
 		Scheme:                 mgr.GetScheme(),
 		MaxActiveConversations: maxActive,
@@ -556,6 +563,7 @@ func main() {
 			Reader:          mgr.GetAPIReader(),
 			Namespaces:      namespaces,
 			Conversations:   stores.Conversations,
+			Inputs:          inputs,
 			Activity:        acts,
 			IconSync:        iconSync,
 			WorkspaceClaim:  runtimes.WorkspaceClaim(reconciler.Runtime),
@@ -614,7 +622,7 @@ func main() {
 	cooldowns := signals.NewCooldownBook()
 	exitOnSetupError("signal bridges", registerSignalBridges(commands, queries, signalBridgeDeps{
 		Reader: mgr.GetAPIReader(), Namespaces: namespaces, Conversations: stores.Conversations, Runs: stores.Runs,
-		Blobs: stores.Blobs, Activity: acts, Runtime: reconciler.Runtime,
+		Blobs: stores.Blobs, Inputs: inputs, Activity: acts, Runtime: reconciler.Runtime,
 		MaxQueued: envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50), Router: router, Ops: ops,
 	}))
 	exitOnSetupError("signals module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
@@ -660,6 +668,7 @@ func main() {
 		Conversations: stores.Conversations,
 		Runs:          stores.Runs,
 		Blobs:         stores.Blobs,
+		Inputs:        inputs,
 		Signals:       signalCollections.Signals,
 		Icons:         stores.Icons,
 		AdapterState:  stores.AdapterState,

@@ -23,6 +23,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -66,6 +67,9 @@ type Deps struct {
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
+	// Inputs is the conversations' input queue, whose waiting inputs the
+	// fan-out delivers beside the record's own. Nil reads none.
+	Inputs *inputqueue.Queue
 	// PipelineName names the Pipeline a conversation was opened by, for the
 	// signal card. The wiring side's read, handed in so delivery never reaches
 	// for it.
@@ -120,7 +124,7 @@ func Entry(d Deps) module.Entry {
 		status := &handler.Status{Client: d.Client, Reader: d.Reader, Namespace: d.Namespaces.Control}
 		fanOut := &handler.FanOut{
 			Env: handler.Env{
-				Reader: d.Reader, Blobs: d.Blobs, Conversations: d.Conversations,
+				Reader: d.Reader, Blobs: d.Blobs, Inputs: d.Inputs, Conversations: d.Conversations,
 				Namespace: d.Namespaces.Control, PipelineName: d.PipelineName,
 			},
 			Ops: d.Ops, Conversations: d.Conversations, Runs: d.Runs,

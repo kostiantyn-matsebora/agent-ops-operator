@@ -12,6 +12,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
@@ -40,6 +41,8 @@ type Drain struct {
 	Conversations state.Collection[state.ConversationRecord]
 	// EventRef names a conversation for the event.
 	EventRef func(*state.ConversationRecord) *corev1.ObjectReference
+	// Inputs is the conversations' input queue, which NeedsWorker reads.
+	Inputs *inputqueue.Queue
 	// Enabled is `rbac.drainAware`: off by default, because seeing a cordon at all
 	// means reading nodes, and nodes are cluster-scoped.
 	Enabled bool
@@ -61,7 +64,7 @@ func (d *Drain) ReleaseIfDraining(ctx context.Context, conv *state.ConversationR
 	if !d.Enabled || pod.Spec.NodeName == "" {
 		return false, nil
 	}
-	if dispatch.NeedsWorker(conv) {
+	if dispatch.NeedsWorker(conv, dispatch.Queued(ctx, d.Inputs, conv.Name)) {
 		return false, nil // busy: the drain may evict it, but we will not
 	}
 	node, draining, err := d.drainingNode(ctx, pod.Spec.NodeName)

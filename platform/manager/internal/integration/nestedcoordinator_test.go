@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -71,7 +72,15 @@ func markMemberDispatched(t *testing.T, name, runID string) {
 	for _, in := range conv.Spec.Inputs {
 		ids = append(ids, in.ID)
 	}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
+	inflight := &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
+	// What /work does for an input on the queue: claim it, and record the claim
+	// on the run so /work/done settles it.
+	claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if claimed, err := testInputs.Claim(claimCtx, name, "test-pod"); err == nil {
+		inflight.TaskUID, inflight.ClaimToken = claimed.TaskUID, claimed.ClaimToken
+	}
+	conv.Status.Inflight = inflight
 	if err := k8sClient.Status().Update(ctx, &conv); err != nil {
 		t.Fatal(err)
 	}

@@ -346,8 +346,8 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", after.Spec.Inputs)
+	if got := inputsOf(t, &after); len(got) != 1 || got[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("reply input expected: %+v", got)
 	}
 
 	// busy ack queued for the adapter, addressed to the thread

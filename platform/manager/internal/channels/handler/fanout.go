@@ -2,9 +2,11 @@ package handler
 
 import (
 	"context"
+	"slices"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	"fmt"
 
@@ -76,10 +78,25 @@ func FanOutThread(ctx context.Context, env Env, ops *OpQueue, conv *state.Conver
 		ops:  ops, conv: conv, owed: owed,
 		targets: boundTargets(ctx, env, conv),
 	}
-	for _, e := range orderedEntries(conv, runs) {
+	for _, e := range orderedEntries(conv, runs, queuedInputs(ctx, env, conv)) {
 		f.deliver(ctx, e)
 	}
 	return owed
+}
+
+// queuedInputs reads the inputs waiting on the conversation's input queue. A
+// read that fails delivers none this pass: the reconcile re-derives the rest.
+func queuedInputs(ctx context.Context, env Env, conv *state.ConversationRecord) []state.InputItem {
+	waiting, err := env.Inputs.Waiting(ctx, conv.Name)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading the inputs to fan out", "conversation", conv.Name)
+		return nil
+	}
+	items := make([]state.InputItem, 0, len(waiting))
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	return items
 }
 
 // boundTargets resolves every bound channel that has a thread binding, once
@@ -107,7 +124,7 @@ func boundTargets(ctx context.Context, env Env, conv *state.ConversationRecord) 
 // orderedEntries collects every entry the conversation may owe and sorts them
 // causally. The sort is stable, so entries equal in both time and kind keep
 // the order the record holds them in.
-func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEntry {
+func orderedEntries(conv *state.ConversationRecord, runs []state.Run, queued []state.InputItem) []threadEntry {
 	var entries []threadEntry
 	if conv.Reopens > 0 {
 		entries = append(entries, threadEntry{Slot: domain.Slot{Kind: domain.SlotReopenNotice}})
@@ -128,8 +145,9 @@ func orderedEntries(conv *state.ConversationRecord, runs []state.Run) []threadEn
 		}
 		entries = append(entries, e)
 	}
-	for i := range conv.Inputs {
-		item := &conv.Inputs[i]
+	inputs := append(slices.Clone(conv.Inputs), queued...)
+	for i := range inputs {
+		item := &inputs[i]
 		if item.Origin == nil { // predates provenance: delivered nowhere
 			continue
 		}

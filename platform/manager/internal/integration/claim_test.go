@@ -35,7 +35,7 @@ import (
 func reconcilerAs(ops *channelshandler.OpQueue, identity string) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
 		Ops:                    ops,

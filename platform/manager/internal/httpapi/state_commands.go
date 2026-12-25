@@ -122,7 +122,7 @@ func (s *Server) getConversation(q ConversationGetQuery) (conversationWire, erro
 	if err != nil {
 		return conversationWire{}, err
 	}
-	return newConversationWire(&rec, rev, runs), nil
+	return newConversationWire(&rec, rev, runs, s.queuedInputs(context.Background(), rec.Name)), nil
 }
 
 // decodeChannel resolves and scopes a channel for a binding's decode step.

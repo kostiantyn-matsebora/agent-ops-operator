@@ -8,6 +8,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -22,6 +23,9 @@ type Env struct {
 	// Nil settles none.
 	Conversations state.Collection[state.ConversationRecord]
 	Namespace     string
+	// Inputs is the conversations' input queue, whose waiting inputs are
+	// delivered to the bound threads beside the record's own. Nil reads none.
+	Inputs *inputqueue.Queue
 	// PipelineName names the Pipeline a conversation was opened by, for the
 	// signal card. It is origination's read (the wiring module's), handed in so
 	// delivery never reaches for it. Nil, or an answer of "", leaves the card's

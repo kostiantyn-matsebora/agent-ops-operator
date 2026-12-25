@@ -165,3 +165,19 @@ type KeyClaimer interface {
 	// is ErrInvalidRequest.
 	ClaimKey(ctx context.Context, queue Queue, key Key, consumerID string) (Task, error)
 }
+
+// KeyWaiter is implemented by a Transport that can list the messages of ONE key
+// still waiting for their settle. Peek cannot: it offers each key's head only,
+// and a convoy queue's later messages are never offered until the head settles.
+// A reader that needs to show or release what a key holds (the console's list
+// of a conversation's queued inputs, the release of their payloads on delete)
+// needs this read. It is an optional interface beside KeyClaimer.
+type KeyWaiter interface {
+	// WaitingKey lists up to limit of the key's unsettled messages on queue,
+	// oldest first: queued, retrying and the one running under a lease (each
+	// Task carries its State, so a caller tells the one in flight). It changes
+	// nothing: no claim, no lease, no entry. A settled task (succeeded, dead,
+	// expired) is not waiting. A key with nothing, and a queue that keeps no
+	// per-key order (a regular queue), list nothing.
+	WaitingKey(ctx context.Context, queue Queue, key Key, limit int) ([]Task, error)
+}

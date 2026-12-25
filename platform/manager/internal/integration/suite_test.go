@@ -49,6 +49,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
@@ -162,6 +163,12 @@ func testOps() *channelshandler.OpQueue {
 	return &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 }
 
+// testInputs is the conversations' input queue every harness component shares,
+// over one in-process bus: a router submits, a server claims and a reconciler
+// reads, as the one queue of a real manager. Conversation names are unique per
+// test, so a shared bus keeps one test's inputs out of another's.
+var testInputs = &inputqueue.Queue{Bus: memory.Open()}
+
 func reconciler() *controller.ConversationReconciler {
 	return reconcilerWithOps(nil) // chat disabled in lifecycle tests
 }
@@ -193,7 +200,7 @@ func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *contr
 func reconcilerWithPoolCaps(ops *channelshandler.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
 	return &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: convCap,
 		MaxActiveMembers:       memberCap,
@@ -229,7 +236,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
 		Client: routingClient, Reader: k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: signalCollections.Signals,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Signals: signalCollections.Signals,
 		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
 		// The wiring module's query, which the resolved route asks.
@@ -245,7 +252,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// The router carries the SAME runtime config, exactly as main.go wires
 		// it: /exit reports whether a released conversation keeps its context,
 		// and it must not answer that differently from dispatch.
-		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
+		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
 		AdapterToken:           "test-adapter-token",
 		CommandToken:           testCommandToken,
 		Activity:               acts,
@@ -290,12 +297,12 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 	queries := srv.Queries
 	srv.Commands = commands
 	peerBridges{
-		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs,
+		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs,
 		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops,
 	}.register(commands, queries, ns)
 	if _, err := channels.Entry(channels.Deps{
 		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Ops: srv.Ops,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Registry: channelshandler.NewRegistry(),
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Registry: channelshandler.NewRegistry(),
 	})(module.Env{Commands: commands, Queries: queries, Bus: bus}); err != nil {
 		panic(err)
 	}
@@ -328,7 +335,7 @@ func composeCoordination(srv *httpapi.Server, c client.Client, commands *command
 		panic(err)
 	}
 	if _, err := coordination.Entry(coordination.Deps{
-		Client: c, Reader: k8sClient, Namespaces: srv.Namespaces, Conversations: stores.Conversations, Activity: srv.Activity,
+		Client: c, Reader: k8sClient, Namespaces: srv.Namespaces, Conversations: stores.Conversations, Inputs: testInputs, Activity: srv.Activity,
 		WorkspaceClaim:  runtimes.WorkspaceClaim(srv.Runtime),
 		WorkspaceLayout: runtimes.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
 		MasterToken: srv.AdapterToken,
@@ -859,4 +866,48 @@ func serveChannelDelivery(srv *httpapi.Server) {
 	); err != nil {
 		panic(err)
 	}
+}
+
+// inputsOf lists a conversation's inputs that have not been consumed: those a
+// legacy record still carries, then those waiting on the input queue, as the
+// console's /state read lists them.
+func inputsOf(t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
+	t.Helper()
+	return inputsOfCtx(context.Background(), t, conv)
+}
+
+// inputsOfCtx is inputsOf for a test that already holds a context.
+func inputsOfCtx(ctx context.Context, t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
+	t.Helper()
+	out := append([]agentopsv1alpha1.InputItem(nil), conv.Spec.Inputs...)
+	waiting, err := testInputs.Waiting(ctx, conv.Name)
+	if err != nil {
+		t.Fatalf("read the input queue of %s: %v", conv.Name, err)
+	}
+	for i := range waiting {
+		w := &waiting[i]
+		item := agentopsv1alpha1.InputItem{
+			ID: w.Item.ID, Type: agentopsv1alpha1.InputType(w.Item.Type), Payload: w.Item.Payload,
+		}
+		if w.Item.PayloadRef != "" {
+			item.PayloadRef = &agentopsv1alpha1.ObjectRef{Name: string(w.Item.PayloadRef)}
+		}
+		if o := w.Item.Origin; o != nil {
+			item.Origin = &agentopsv1alpha1.InputOrigin{
+				Kind: agentopsv1alpha1.OriginKind(o.Kind), Name: o.Name, Entry: o.Entry, SignalKind: o.SignalKind, Sender: o.Sender,
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// blobPayload reads a queued input's out-of-line payload.
+func blobPayload(t *testing.T, key string) string {
+	t.Helper()
+	blob, err := stores.Blobs.Get(context.Background(), state.Key(key))
+	if err != nil {
+		t.Fatalf("read payload %s: %v", key, err)
+	}
+	return blob.Payload
 }

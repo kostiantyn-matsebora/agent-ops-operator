@@ -1,6 +1,7 @@
 package entrylog
 
 import (
+	"sort"
 	"sync"
 	"time"
 
@@ -393,4 +394,23 @@ func (l *Log) Purge(queue command.Queue, key command.Key) []string {
 	l.lastMsg[k] = dropSeqs(l.lastMsg[k], seqs)
 	l.lastEv[k] = dropSeqs(l.lastEv[k], seqs)
 	return uids
+}
+
+// UnsettledKey lists up to limit of the tasks of key on queue that are not
+// settled, oldest first, as they read now. It is a read, never an entry.
+func (l *Log) UnsettledKey(queue command.Queue, key command.Key, limit int, now time.Time) []command.Task {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	recs := append([]*record(nil), l.byKey[keyRef{queue, key}]...)
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].seq < recs[j].seq })
+	out := make([]command.Task, 0, len(recs))
+	for _, rec := range recs {
+		if len(out) >= limit {
+			break
+		}
+		if t := l.fold(rec, now); !t.State.Settled() {
+			out = append(out, t)
+		}
+	}
+	return out
 }

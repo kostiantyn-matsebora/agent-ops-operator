@@ -95,6 +95,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
@@ -117,6 +118,10 @@ type Server struct {
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
+	// Inputs is the conversations' input queue: what GET /work claims the next
+	// run's input from, and what POST /work/done settles. Nil is the legacy-only
+	// server: it dispatches from the record's own inputs and nothing else.
+	Inputs *inputqueue.Queue
 	// Signals is the only way publication stores a Signal.
 	Signals state.Expiring[signalstore.SignalRecord]
 	// Icons is the only way GET /state/icons/{ref} reaches a fetched icon's
@@ -391,7 +396,7 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 	}
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	for {
-		unit, served, err := s.tryDispatch(r.Context(), conversationID, podName)
+		unit, served, err := s.tryDispatch(r.Context(), conversationID, podName, time.Until(deadline))
 		if err != nil {
 			httptransport.WriteJSON(w, 500, map[string]string{fieldError: err.Error()})
 			return
@@ -407,7 +412,7 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(workRecheck):
 		}
 	}
 }
@@ -494,7 +499,27 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 	return false
 }
 
-func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string) (dispatch.WorkUnit, bool, error) {
+// workRecheck is how long a poll waits before looking at a conversation that
+// could not be served again: closed, held for an outage, run in flight. An
+// input arriving on the queue does not wait for it — the claim returns the
+// moment one is published.
+const workRecheck = 2 * time.Second
+
+// legacyClaimSlice bounds one wait on the queue while legacy record inputs
+// (written by a manager of the release before) are still dispatched: the claim
+// cannot see a record, so the record is looked at again after this long.
+// Deleted with the legacy dispatch (task 4.1).
+const legacyClaimSlice = 5 * time.Second
+
+// minClaimWait is the least a claim of the queue is given, so a poll that asks
+// for no wait still takes an input that is already there.
+const minClaimWait = 500 * time.Millisecond
+
+// tryDispatch serves one poll of GET /work: the next unit of the conversation,
+// or none. A legacy input on the record is dispatched first (it is older than
+// anything on the queue); otherwise the conversation's own key of the input
+// queue is claimed, waiting up to wait for an input to arrive.
+func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string, wait time.Duration) (dispatch.WorkUnit, bool, error) {
 	noWork := dispatch.WorkUnit{}
 	conv, rev, err := s.conversationByID(ctx, conversationID)
 	if err != nil {
@@ -507,18 +532,134 @@ func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string
 	if err != nil || setup.held {
 		return noWork, false, err
 	}
-	unit, ids, ok, err := dispatch.Next(&conv, &setup.profile, setup.tools, s.resolvePayload(ctx), time.Now(), setup.contextID)
+	if len(dispatch.PendingInputs(&conv)) > 0 {
+		return s.dispatchLegacy(ctx, &conv, rev, setup, podName)
+	}
+	if s.Inputs == nil || conv.Inflight != nil {
+		return noWork, false, nil
+	}
+	return s.dispatchQueued(ctx, conversationID, podName, wait)
+}
+
+// dispatchLegacy dispatches the oldest pending input of the record by
+// compare-and-swap on the revision read.
+func (s *Server) dispatchLegacy(ctx context.Context, conv *state.ConversationRecord, rev state.Revision,
+	setup dispatchSetup, podName string) (dispatch.WorkUnit, bool, error) {
+
+	noWork := dispatch.WorkUnit{}
+	unit, ids, ok, err := dispatch.Next(conv, &setup.profile, setup.tools, s.resolvePayload(ctx), time.Now(), setup.contextID)
 	if err != nil || !ok {
 		return noWork, false, err
 	}
-	now := time.Now().UTC()
-	inflight := state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: now}
-	committed, err := s.commitDispatch(ctx, &conv, rev, inflight, podName)
+	inflight := state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: time.Now().UTC()}
+	committed, err := s.commitDispatch(ctx, conv, rev, inflight, podName)
 	if err != nil || !committed {
 		return noWork, false, err
 	}
-	s.emitRunDispatched(ctx, &conv, unit.RunID, len(ids), setup.profile.Name)
+	s.emitRunDispatched(ctx, conv, unit.RunID, len(ids), setup.profile.Name)
 	return unit, true, nil
+}
+
+// dispatchQueued claims the conversation's next input from the queue and builds
+// its unit. The conversation is read again after the claim, which can have
+// waited a long time: a conversation closed, held or already running meanwhile
+// gets the input put back, not run.
+func (s *Server) dispatchQueued(ctx context.Context, conversationID, podName string, wait time.Duration) (dispatch.WorkUnit, bool, error) {
+	noWork := dispatch.WorkUnit{}
+	conv, _, err := s.conversationByID(ctx, conversationID)
+	if err != nil {
+		return noWork, false, err
+	}
+	claimed, err := s.claimInput(ctx, &conv, podName, wait)
+	if errors.Is(err, inputqueue.ErrNothing) {
+		return noWork, false, nil
+	}
+	if err != nil {
+		return noWork, false, err
+	}
+	unit, served, err := s.startQueuedRun(ctx, conversationID, podName, claimed)
+	if err != nil || !served {
+		s.holdClaim(ctx, claimed, "the input was not dispatched")
+		return noWork, false, err
+	}
+	return unit, true, nil
+}
+
+// claimInput waits on the conversation's own key of the input queue.
+func (s *Server) claimInput(ctx context.Context, conv *state.ConversationRecord, podName string, wait time.Duration) (inputqueue.Claimed, error) {
+	wait = min(max(wait, minClaimWait), legacyClaimSlice)
+	cctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return s.Inputs.Claim(cctx, conv.Name, workConsumer(podName))
+}
+
+// workConsumer names a claim's holder after the pod that polled.
+func workConsumer(podName string) string {
+	if podName == "" {
+		return "work"
+	}
+	return "work:" + podName
+}
+
+// startQueuedRun builds the unit of a claimed input and records the run on the
+// conversation. served is false, with no error, when the conversation may not
+// run it now.
+func (s *Server) startQueuedRun(ctx context.Context, conversationID, podName string, claimed inputqueue.Claimed) (dispatch.WorkUnit, bool, error) {
+	noWork := dispatch.WorkUnit{}
+	conv, _, err := s.conversationByID(ctx, conversationID)
+	if err != nil {
+		return noWork, false, err
+	}
+	if conv.Inflight != nil || !s.mayDispatch(ctx, &conv) {
+		return noWork, false, nil
+	}
+	setup, err := s.prepareDispatch(ctx, &conv)
+	if err != nil || setup.held {
+		return noWork, false, err
+	}
+	unit, err := dispatch.NextInput(&conv, claimed.Item, dispatch.UnitInputs{
+		Profile: &setup.profile, Tools: setup.tools, Resolve: s.resolvePayload(ctx), Now: time.Now(), ContextID: setup.contextID,
+	})
+	if err != nil {
+		return noWork, false, err
+	}
+	inflight := state.InflightRun{
+		RunID: unit.RunID, TaskUID: claimed.TaskUID, ClaimToken: claimed.ClaimToken, DispatchedAt: time.Now().UTC(),
+	}
+	if err := s.recordQueuedRun(ctx, conv.Name, inflight, podName); err != nil {
+		return noWork, false, err
+	}
+	s.emitRunDispatched(ctx, &conv, unit.RunID, 1, setup.profile.Name)
+	return unit, true, nil
+}
+
+// recordQueuedRun writes the current run on the conversation. The claim is what
+// makes the run exclusive, so this is a plain read-modify-write, never a
+// compare-and-swap that a racing record write could lose.
+func (s *Server) recordQueuedRun(ctx context.Context, name string, inflight state.InflightRun, podName string) error {
+	_, err := state.Mutate(ctx, s.Conversations, state.Key(name), func(c *state.ConversationRecord) error {
+		now := inflight.DispatchedAt
+		c.Inflight = &inflight
+		c.Phase = state.PhaseWorking
+		c.LastActivity = &now
+		if podName != "" {
+			c.RuntimePod = podName
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("record the run %s of %q: %w", inflight.RunID, name, err)
+	}
+	return nil
+}
+
+// holdClaim puts a claimed input back, to be handed out again after its delay.
+// It never fails the request it ends: an input that cannot be put back is
+// redelivered when its lease lapses.
+func (s *Server) holdClaim(ctx context.Context, claimed inputqueue.Claimed, reason string) {
+	if err := s.Inputs.Hold(context.WithoutCancel(ctx), claimed.TaskUID, claimed.ClaimToken, reason); err != nil {
+		log.FromContext(ctx).Error(err, "putting a claimed input back", "task", claimed.TaskUID)
+	}
 }
 
 // dispatchSetup is what a dispatch needs resolved before it asks for the next
@@ -765,6 +906,9 @@ func (s *Server) processWorkDone(ctx context.Context, d workDone) error {
 	if recErr := s.recordReport(ctx, &conv, key, rep); recErr != nil {
 		return recErr
 	}
+	if settleErr := s.settleQueuedRun(ctx, rep); settleErr != nil {
+		return settleErr
+	}
 	outcome, err := s.applyWorkDone(ctx, key, rep)
 	if err != nil {
 		return err
@@ -867,7 +1011,12 @@ func (s *Server) escalateOnMaxTurns(ctx context.Context, conv *state.Conversatio
 // inflightEvidence is what a work report consumed, read off the inflight entry
 // BEFORE it is cleared.
 type inflightEvidence struct {
-	recorded  []state.RecordedInput
+	recorded []state.RecordedInput
+	// queued is the run's claim on the input queue and items the inputs it
+	// consumed, both read off the inflight entry before it is cleared. Empty for
+	// a run dispatched from a legacy record input.
+	queued    *state.InflightRun
+	items     []state.InputItem
 	startedAt *time.Time
 	latencyMs int64
 	turn      turnEvidence
@@ -895,8 +1044,14 @@ func (s *Server) readInflight(ctx context.Context, conv *state.ConversationRecor
 	ev.latencyMs = rep.now.Sub(inf.DispatchedAt).Milliseconds()
 	started := inf.DispatchedAt
 	ev.startedAt = &started
+	if inf.TaskUID != "" {
+		claim := *inf
+		ev.queued = &claim
+		ev.items = s.readQueuedItems(ctx, inf.TaskUID)
+	}
 	if !rep.hold {
 		ev.recorded = s.recordInputs(ctx, conv, inf.InputIDs)
+		ev.recorded = append(ev.recorded, s.recordItems(ctx, ev.items)...)
 	}
 	ev.turn = turnEvidence{Dispatched: !rep.hold && rep.d.Continuity != ContinuityUnavailable, Moved: inf.Moved}
 	return ev
@@ -935,11 +1090,12 @@ func (s *Server) applyWorkDone(ctx context.Context, key state.Key, rep *workDone
 	if reported == "" {
 		reported = rep.d.SessionID // the retired spelling, accepted for one release
 	}
+	queued := s.hasQueuedInputs(ctx, string(key))
 	updated, err := state.Mutate(ctx, s.Conversations, key, func(c *state.ConversationRecord) error {
 		consumeInflight(c, rep, reported)
 		out.maxTurnsExceeded = countTurn(c)
 		out.desiredPhase = state.PhaseIdle
-		if rep.missed || len(dispatch.PendingInputs(c)) > 0 {
+		if rep.missed || queued || len(dispatch.PendingInputs(c)) > 0 {
 			out.desiredPhase = state.PhaseQueued
 		}
 		c.LastActivity = &rep.now
@@ -950,6 +1106,13 @@ func (s *Server) applyWorkDone(ctx context.Context, key state.Key, rep *workDone
 	}
 	out.conv = updated
 	return out, nil
+}
+
+// hasQueuedInputs reports whether the conversation has an input waiting on the
+// queue. A read that fails counts as yes (dispatch.Queued): the phase is only a
+// label, and Queued is the one that does no harm to a conversation with work.
+func (s *Server) hasQueuedInputs(ctx context.Context, name string) bool {
+	return dispatch.Queued(ctx, s.Inputs, name) > 0
 }
 
 // consumeInflight marks the run's inputs processed, clears its inflight entry
@@ -1170,12 +1333,21 @@ func (s *Server) recordInputs(ctx context.Context, conv *state.ConversationRecor
 	for _, id := range ids {
 		want[id] = true
 	}
-	var out []state.RecordedInput
+	var items []state.InputItem
 	for i := range conv.Inputs {
-		item := &conv.Inputs[i]
-		if !want[item.ID] {
-			continue
+		if want[conv.Inputs[i].ID] {
+			items = append(items, conv.Inputs[i])
 		}
+	}
+	return s.recordItems(ctx, items)
+}
+
+// recordItems renders inputs as the record a run keeps, reading each
+// out-of-line payload so the record holds the message itself.
+func (s *Server) recordItems(ctx context.Context, items []state.InputItem) []state.RecordedInput {
+	out := make([]state.RecordedInput, 0, len(items))
+	for i := range items {
+		item := &items[i]
 		text, labels := item.Payload, map[string]string(nil)
 		if item.PayloadRef != "" {
 			if blob, err := s.Blobs.Get(ctx, item.PayloadRef); err == nil {
@@ -1185,6 +1357,46 @@ func (s *Server) recordInputs(ctx context.Context, conv *state.ConversationRecor
 		out = append(out, item.Record(text, labels))
 	}
 	return out
+}
+
+// readQueuedItems reads the input a claim holds. A task already gone (a retried
+// report whose first pass settled it) reads as no input: that pass recorded it.
+func (s *Server) readQueuedItems(ctx context.Context, taskUID string) []state.InputItem {
+	item, ok, err := s.Inputs.Read(ctx, taskUID)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading the input a run consumed", "task", taskUID)
+		return nil
+	}
+	if !ok {
+		return nil
+	}
+	return []state.InputItem{item}
+}
+
+// settleQueuedRun ends the run's claim on the input queue, after the run is
+// recorded and before the inflight entry is cleared: a crash between the two
+// leaves the entry in place, so the retried report settles again and reads the
+// task gone, which is already done. A held run (contexts unreachable) puts its
+// input back instead, to be run once they answer, and keeps its payload.
+func (s *Server) settleQueuedRun(ctx context.Context, rep *workDoneRun) error {
+	claim := rep.ev.queued
+	if claim == nil {
+		return nil
+	}
+	if rep.hold {
+		return s.Inputs.Hold(ctx, claim.TaskUID, claim.ClaimToken, "the context was unreachable")
+	}
+	if err := s.Inputs.Settle(ctx, claim.TaskUID, claim.ClaimToken); err != nil {
+		return err
+	}
+	for i := range rep.ev.items {
+		if ref := rep.ev.items[i].PayloadRef; ref != "" {
+			if err := s.Blobs.Delete(ctx, ref); err != nil {
+				return fmt.Errorf("release the payload of input %q: %w", rep.ev.items[i].ID, err)
+			}
+		}
+	}
+	return nil
 }
 
 func bound(s []string, n int) []string {

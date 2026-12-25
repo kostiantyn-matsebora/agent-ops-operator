@@ -162,6 +162,7 @@ func declarationScenarios() []declarationScenario {
 		{name: "a lapsed lease redelivers with no write", retryOnly: true, run: testLapsedLeaseRedeliversWithNoWrite},
 		{name: "a key-scoped claim never returns another key's message", run: testClaimKeyIsKeyScoped},
 		{name: "a waiting key-scoped claim is handed a message submitted for its key", run: testClaimKeyWakesOnASubmit},
+		{name: "a key's waiting read lists its unsettled messages in order and changes nothing", run: testWaitingKeyListsOneKey},
 		{name: "a purge discards one key and records no success", run: testPurgeIsKeyScoped},
 		{name: "a purge removes a held task of its key", run: testPurgeRemovesAHeldTask},
 	}

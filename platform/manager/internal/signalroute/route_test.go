@@ -79,21 +79,21 @@ func TestInputDeliveredReadsTheQueueAndTheRunHistory(t *testing.T) {
 	if _, _, err := store.Create(ctx, "conv", *conv); err != nil {
 		t.Fatal(err)
 	}
-	if delivered, err := inputDelivered(ctx, runs, conv, "in-a"); err != nil || delivered {
+	if delivered, err := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-a"); err != nil || delivered {
 		t.Fatalf("an empty conversation carries nothing: %v, %v", delivered, err)
 	}
 	conv.Inputs = []state.InputItem{{ID: "1", PayloadRef: "in-a"}}
-	if delivered, _ := inputDelivered(ctx, runs, conv, "in-a"); !delivered {
+	if delivered, _ := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-a"); !delivered {
 		t.Fatal("queued input")
 	}
-	if delivered, _ := inputDelivered(ctx, runs, conv, "in-b"); delivered {
+	if delivered, _ := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-b"); delivered {
 		t.Fatal("queued input")
 	}
 	conv.Inputs = nil
 	if err := runs.Append(ctx, "conv", state.Run{RunID: "r1", Inputs: []state.RecordedInput{{PayloadRef: "in-b"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if delivered, err := inputDelivered(ctx, runs, conv, "in-b"); err != nil || !delivered {
+	if delivered, err := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-b"); err != nil || !delivered {
 		t.Fatalf("an input cited by a run is delivered although the queue was pruned: %v, %v", delivered, err)
 	}
 }

@@ -45,10 +45,10 @@ func TestManagerOriginInputReachesEveryBoundChannelOnce(t *testing.T) {
 		t.Fatalf("append manager input: %v", err)
 	}
 	got := getConv(t, root.Name)
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Origin == nil ||
-		got.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginManager ||
-		got.Spec.Inputs[0].Origin.Name != channelsdomain.MoveRuleName {
-		t.Fatalf("the manager-origin input must round-trip through the real schema, got %+v", got.Spec.Inputs)
+	if queued := inputsOf(t, got); len(queued) != 1 || queued[0].Origin == nil ||
+		queued[0].Origin.Kind != agentopsv1alpha1.OriginManager ||
+		queued[0].Origin.Name != channelsdomain.MoveRuleName {
+		t.Fatalf("the manager-origin input must round-trip through the input queue, got %+v", queued)
 	}
 
 	reconcileWithOps(t, srv, root.Name)

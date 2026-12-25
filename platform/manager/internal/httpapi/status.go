@@ -243,7 +243,7 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 		if c.Phase == state.PhaseClosed {
 			continue
 		}
-		if len(dispatch.PendingInputs(c)) > 0 || c.Inflight != nil {
+		if len(dispatch.PendingInputs(c)) > 0 || c.Inflight != nil || s.hasQueuedInputs(ctx, c.Name) {
 			waiting[c.CausedBy != nil]++
 		}
 	}

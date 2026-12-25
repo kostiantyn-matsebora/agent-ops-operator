@@ -763,6 +763,14 @@ type InflightRun struct {
 	RunID string `json:"runId"`
 	// +optional
 	InputIDs []string `json:"inputIds,omitempty"`
+	// TaskUID and ClaimToken name the input-queue message this run was claimed
+	// from and the lease that holds it: what POST /work/done needs to settle the
+	// message, which arrives in another request and possibly on another replica.
+	// Both are empty for a run dispatched from a legacy record input.
+	// +optional
+	TaskUID string `json:"taskUid,omitempty"`
+	// +optional
+	ClaimToken string `json:"claimToken,omitempty"`
 	// +optional
 	DispatchedAt metav1.Time `json:"dispatchedAt,omitempty"`
 	// Moved records that this run made a MOVE: the manager's own

@@ -68,11 +68,17 @@ A person's message now arrives as a chat signal, so "cannot be derived again" ne
 What option A needs:
 
 1. The input family declares no time to live. A task of this family leaves the queue only by settle, or when its conversation is deleted.
-2. Its records live in a bucket with no age limit. **Spike 1.2 verdict.** NATS 2.10 cannot expire per key: a bucket's age limit is the whole bucket's, and the per-message time to live arrived in server 2.11 (this repository runs `nats-server` 2.10.26 and `nats.go` 1.39.1, which has no such option). A throwaway test put two keys in a bucket with a one second limit and in one with none, and after 2.5 seconds the first read "key not found" and the second still held both. So a separate bucket is the answer. It is `cbinputs`, opened only when the inventory has a declaration with `NeverDrop`, so an install that never declares one makes no metadata change. A record is routed to it by the escaped queue name its key starts with. It reaches the same task mirror as the shared bucket, so `Stats`, `Running` and the dead-letter listing read both.
+2. Its records live in a bucket with no age limit, because NATS 2.10 cannot expire per key (spike 1.2). The bucket is `cbinputs`, opened only when the inventory has a `NeverDrop` declaration.
+   - Per-message TTL arrived in server 2.11. This repo runs `nats-server` 2.10.26 and `nats.go` 1.39.1, which has no such option.
+   - A throwaway test put two keys in a one-second bucket and a no-limit bucket. After 2.5s the first read "key not found" and the second held both.
+   - A record routes to `cbinputs` by the escaped queue name its key starts with. It reaches the same task mirror as the shared bucket, so `Stats`, `Running` and the dead-letter listing read both.
 3. A failure parks and retries. It never ends in the dead-letter drop. The declaration is `Policy.NeverDrop`: every failure retries after its backoff whatever its code, a lapsed lease retries too, and the broker's `MaxDeliver` is unlimited.
 4. The `memory` bus loses inputs on a restart. That is declared, not hidden (`memory.InputsSurviveRestart` is `false`, with a test). It stays for tests and a single replica, and is refused above one replica as before.
 
-**Declared as built (task 2.1).** `in.conversation`: `TTL` zero, `NeverDrop`, `ParkCoolOff` zero, `AckWait` 65 minutes (`InputRunLimit` plus `InputAckMargin`), `DedupWindow` 24 hours (`InputDedupWindow`, see D9). It has no `Attempts`, because nothing bounds it. The `Feed` reads the shared bucket's stream, and a second bucket has a second sequence, so the input family's changes are **not on `Feed`**. Its state is read through `Stats`, `Running` and `GetTask`. A consumer of `Feed` that needs input events is its own task.
+**Declared as built (task 2.1).** `in.conversation`: `TTL` zero, `NeverDrop`, `ParkCoolOff` zero, `AckWait` 65 minutes (`InputRunLimit` plus `InputAckMargin`), `DedupWindow` 24 hours (`InputDedupWindow`, see D9). It has no `Attempts`, because nothing bounds it.
+
+- The `Feed` reads the shared bucket's stream, and a second bucket has a second sequence, so the input family's changes are **not on `Feed`**.
+- Its state is read through `Stats`, `Running` and `GetTask`. A consumer of `Feed` that needs input events is its own task.
 
 ### D2. One family, the conversation is the key
 
@@ -92,7 +98,11 @@ Routing in the bus is a function from the queue name to a mode, and the default 
 
 The optional interface is `command.KeyClaimer`, `ClaimKey(ctx, queue, key, consumerID)`. The convoy queue consumer controller already attaches to one key at a time, so a key-scoped claim attaches only that key's convoy queue. The `memory` backend implements it too, and the conformance suite covers it.
 
-**Spike 1.2 verdict.** Yes. A pull consumer on one key's convoy subject, with one message in flight, is delivered only that key's messages: with `A`, `B`, `A` published, the consumer of `B` saw one message, `B`'s. On the `nats` backend `ClaimKey` ensures the key's registry entry, creates or finds the shared durable consumer of that key (`convoyConsumerConfig`, the same config every attach asks for) and pulls from it with a bounded wait. It keeps no subscription between calls, so a deleted conversation leaves nothing in the process, and the sweep removes an idle key's consumer as it does any convoy queue's. It is refused with `ErrInvalidRequest` on a regular queue and an empty key. The hand-over queues are claimed by acknowledgement and have no `ClaimKey` on `nats`.
+**Spike 1.2 verdict.** Yes — a pull consumer on one key's convoy subject, with one message in flight, is delivered only that key's messages: with `A`, `B`, `A` published, the consumer of `B` saw one message, `B`'s.
+
+- On `nats`, `ClaimKey` ensures the key's registry entry, creates or finds its shared durable consumer (`convoyConsumerConfig`, the same config every attach asks for) and pulls with a bounded wait.
+- It keeps no subscription between calls, so a deleted conversation leaves nothing in the process, and the sweep removes an idle key's consumer as it does any convoy queue's.
+- It is refused with `ErrInvalidRequest` on a regular queue and an empty key. The hand-over queues claim by acknowledgement and have no `ClaimKey` on `nats`.
 
 The long poll waits on that claim and not on a record re-read every 2 seconds. A new input reaches an idle pod as soon as it is published.
 
@@ -116,9 +126,21 @@ Two reasons:
 | A held input | `Fail` with a delay, so the redelivery waits for the context to come back |
 | Delete a conversation | A new `Purge(queue, key)` on the bus. A conversation is one key, so this discards that conversation's waiting messages and removes its convoy queue. It never touches another key. There is no whole-queue purge |
 
+**`WaitingKey` as built (task 3).** The key-scoped read is the optional interface `command.KeyWaiter`, `WaitingKey(ctx, queue, key, limit)`, beside `KeyClaimer` and not on `Transport`.
+
+- It returns the key's unsettled messages oldest first, including the held one, and changes nothing.
+- `memory` reads the entry log (`entrylog.UnsettledKey`). `nats` reads the task mirror, so a read is as fresh as the mirror, never a replica read.
+- An empty key is refused. `command.Bind` forwards it, so a lane-bound view offers it exactly when the transport does.
+- The conformance scenario `testWaitingKeyListsOneKey` runs on both backends. The manager's `inputqueue` package is the only caller.
+
 `Purge` and `ClaimKey` are the two additions. `ClaimKey` is the optional interface `command.KeyClaimer`. `Purge` is on `command.Transport` itself, and both backends implement it.
 
-**`Purge` as built (task 2.3).** It removes the key's unsettled tasks and the key's convoy queue. It records no success: no `succeeded` entry, no dedup mark, so a command id it removed is free to be submitted again. A task held under a lease goes with the rest, and its holder's later `Settle` reads `ErrNotFound`. A settled task (a dead letter, a success inside its dedup window) is not waiting, so it stays. On `nats` the stream is purged by the key's own subject, so no other key can be touched, then the registry entry and the consumer go, then the records. A regular queue, whose messages share one subject, is refused with `ErrInvalidRequest`.
+**`Purge` as built (task 2.3).** It removes the key's unsettled tasks and the key's convoy queue, and records no success.
+
+- No `succeeded` entry and no dedup mark, so a command id it removed is free to be submitted again.
+- A task held under a lease goes with the rest, and its holder's later `Settle` reads `ErrNotFound`.
+- A settled task (a dead letter, a success inside its dedup window) is not waiting, so it stays.
+- On `nats` the stream is purged by the key's own subject, so no other key can be touched, then the registry entry and the consumer go, then the records. A regular queue, whose messages share one subject, is refused with `ErrInvalidRequest`.
 
 - The alternative is to drain every message with a settle. That records a success for each message that never ran.
 - A closed conversation keeps its waiting inputs, as it keeps everything else today.
@@ -230,5 +252,5 @@ During N's rollout an old replica still appends to the record. The sweep runs on
 - **Resolved (task 1.4).** `Peek` cannot serve the console's list for a convoy queue. The console needs its own read of a key's waiting messages, in order, with their text and count. It is **a task of its own**, to add before task 3.7: a key-scoped read over the task mirror, on both backends, with a conformance scenario. `Stats` already gives the count.
 - **Resolved (task 1.2).** A chat signal's stored `Signal` outlives its `in.signal` message but goes terminal when the input is queued and then expires. D1's premise holds in full.
 - **Resolved (task 2.1).** The family name is `in.conversation` (`command.QueueConversationInput`).
-- `Feed` carries the shared bucket's changes only (D1). Whether anything that follows needs the input family's events on it is open.
+- **Resolved (task 3).** Nothing that consumes `Feed` needs the input family's events. The reconciler's own feed (`controller/feed.go`) is the state store's conversation feed, and a `Submit` writes the record beside the bus submit (`LastActivity`), which is what wakes the reconciler. `/state/tasks/stream` is a generic task feed that passes any queue's events through. The out-queue mirror (`channels/handler/run.go`) filters by command id and its `out.` prefix, so an `in.conversation` event is ignored. The console reads queued inputs through `/state/conversations`, not the feed.
 - The ack wait is a constant (`InputRunLimit`). Whether it follows the runtime's `RUN_TIMEOUT_MS` from the environment is open, and matters only if an install raises that limit past 65 minutes.

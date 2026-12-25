@@ -13,7 +13,11 @@ import "context"
 func Bind(t Transport, lane Queue) Transport {
 	b := &boundTransport{t: t, lane: lane}
 	if kc, ok := t.(KeyClaimer); ok {
-		return &boundKeyTransport{boundTransport: b, kc: kc}
+		keyed := &boundKeyTransport{boundTransport: b, kc: kc}
+		if kw, waits := t.(KeyWaiter); waits {
+			return &boundKeyWaitTransport{boundKeyTransport: keyed, kw: kw}
+		}
+		return keyed
 	}
 	return b
 }
@@ -85,3 +89,18 @@ func (b *boundKeyTransport) ClaimKey(ctx context.Context, _ Queue, key Key, cons
 }
 
 var _ KeyClaimer = (*boundKeyTransport)(nil)
+
+// boundKeyWaitTransport is the bound view of a transport that claims by key AND
+// lists one key's waiting messages, so the view offers KeyWaiter exactly when
+// the transport underneath does.
+type boundKeyWaitTransport struct {
+	*boundKeyTransport
+	kw KeyWaiter
+}
+
+// WaitingKey narrows the wrapped transport's own WaitingKey to the lane.
+func (b *boundKeyWaitTransport) WaitingKey(ctx context.Context, _ Queue, key Key, limit int) ([]Task, error) {
+	return b.kw.WaitingKey(ctx, b.lane, key, limit)
+}
+
+var _ KeyWaiter = (*boundKeyWaitTransport)(nil)

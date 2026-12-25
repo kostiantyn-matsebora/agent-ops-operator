@@ -20,6 +20,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
@@ -38,6 +39,10 @@ type Deps struct {
 	Runs state.Appended[state.ConversationRecord, state.Run]
 	// Blobs holds a queued input's out-of-line payload.
 	Blobs state.Blobs
+	// Inputs is the conversations' input queue a signal's message is submitted
+	// to. Nil is the legacy-only originator, which appends to the record's own
+	// inputs (removed with the legacy dispatch, task 4.1).
+	Inputs *inputqueue.Queue
 	// Reader serves the reads a pass needs (claimants, capability and
 	// runtime). The API server directly in production.
 	Reader client.Reader

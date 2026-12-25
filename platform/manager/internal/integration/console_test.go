@@ -210,8 +210,9 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	// (handleReplySignal) has run.
 	drainIngestTasks(t)
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console-conv"}, &after)
-	last := after.Spec.Inputs[len(after.Spec.Inputs)-1]
+	all := inputsOf(t, &after)
+	last := all[len(all)-1]
 	if last.Type != agentopsv1alpha1.InputReply || last.Payload != "also check the disks" {
-		t.Fatalf("UI message did not enter the queue as a reply: %+v", after.Spec.Inputs)
+		t.Fatalf("UI message did not enter the queue as a reply: %+v", all)
 	}
 }

@@ -317,3 +317,82 @@ func testNeverDropOutlivesRetention(t *testing.T, open func() Backing, d command
 		t.Fatalf("claimed %s, want the input %s still waiting", claimed.UID, task.UID)
 	}
 }
+
+// testWaitingKeyListsOneKey pins the key-scoped waiting read: it lists one
+// key's unsettled messages in submit order, the one held under a lease
+// included, drops a settled one, never lists another key's, honours its limit
+// and changes nothing (the message it listed is still claimable).
+func testWaitingKeyListsOneKey(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
+	t.Helper()
+	if d.Policy.DeliveryTTL > 0 {
+		t.Skip("a hand-over queue is read through Peek")
+	}
+	ctx, cancel := withTimeout()
+	defer cancel()
+	bus := open().Transport()
+	kw, ok := bus.(command.KeyWaiter)
+	if !ok {
+		t.Skip("this backend has no key-scoped waiting read")
+	}
+	first, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-wk-1", "key-wk"))
+	mustNoErr(t, err, msgSubmit1)
+	second, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-wk-2", "key-wk"))
+	mustNoErr(t, err, msgSubmit2)
+	_, err = bus.Submit(ctx, req(queue, d.Kind, "cmd-wk-other", "key-wk-other"))
+	mustNoErr(t, err, "Submit the other key's message")
+
+	pair := keyPair{first: first, second: second}
+	waitingKeyListing(ctx, t, kw, queue, pair)
+	waitingKeyAcrossAClaim(ctx, t, bus, queue, pair)
+}
+
+// keyPair is the two messages of the one key the waiting-read scenario submits.
+type keyPair struct{ first, second command.Task }
+
+// waitingKeyListing checks the read lists one key's messages in submit order,
+// honours the limit, and lists nothing for an empty key.
+func waitingKeyListing(ctx context.Context, t *testing.T, kw command.KeyWaiter, queue command.Queue, pair keyPair) {
+	t.Helper()
+	first, second := pair.first, pair.second
+	got, err := kw.WaitingKey(ctx, queue, "key-wk", 10)
+	mustNoErr(t, err, "WaitingKey")
+	if len(got) != 2 || got[0].UID != first.UID || got[1].UID != second.UID {
+		t.Fatalf("WaitingKey = %+v, want the key's two messages in submit order", got)
+	}
+	if one, limitErr := kw.WaitingKey(ctx, queue, "key-wk", 1); limitErr != nil || len(one) != 1 || one[0].UID != first.UID {
+		t.Fatalf("WaitingKey with limit 1 = %+v, %v, want the first message only", one, limitErr)
+	}
+	if none, noneErr := kw.WaitingKey(ctx, queue, "key-wk-never", 10); noneErr != nil || len(none) != 0 {
+		t.Fatalf("WaitingKey of an empty key = %+v, %v, want nothing", none, noneErr)
+	}
+}
+
+// waitingKeyAcrossAClaim checks the read leaves the order alone, lists a held
+// message with its state, and drops a settled one.
+func waitingKeyAcrossAClaim(ctx context.Context, t *testing.T, bus command.Transport, queue command.Queue, pair keyPair) {
+	t.Helper()
+	kw, ok := bus.(command.KeyWaiter)
+	if !ok {
+		t.Fatal("the backend lost its key-scoped waiting read")
+	}
+	first, second := pair.first, pair.second
+	// Reading claimed nothing: the head is still the next claim, and once held
+	// it is still listed, with its state.
+	held, err := bus.Claim(ctx, queue, "c1")
+	mustNoErr(t, err, "Claim")
+	if held.Key != "key-wk" || held.UID != first.UID {
+		t.Fatalf("Claim = %+v, want the key's first message %s: the read must not have changed the order", held, first.UID)
+	}
+	got, err := kw.WaitingKey(ctx, queue, "key-wk", 10)
+	mustNoErr(t, err, "WaitingKey while one is held")
+	if len(got) != 2 || got[0].State != command.StateRunning {
+		t.Fatalf("WaitingKey while one is held = %+v, want both, the first running", got)
+	}
+
+	mustNoErr(t, bus.Settle(ctx, held.UID, held.Lease.Token), "Settle")
+	got, err = kw.WaitingKey(ctx, queue, "key-wk", 10)
+	mustNoErr(t, err, "WaitingKey after the settle")
+	if len(got) != 1 || got[0].UID != second.UID {
+		t.Fatalf("WaitingKey after the settle = %+v, want only the second message", got)
+	}
+}

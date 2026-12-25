@@ -76,8 +76,8 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 	if err := k8sClient.Get(context.Background(), key, &reloaded); err != nil {
 		t.Fatal(err)
 	}
-	if len(reloaded.Spec.Inputs) != 3 { // 1 origination + 2 replies
-		t.Fatalf("both quick replies must land, want 3 inputs, got %d: %+v", len(reloaded.Spec.Inputs), reloaded.Spec.Inputs)
+	if got := inputsOf(t, &reloaded); len(got) != 3 { // 1 origination + 2 replies
+		t.Fatalf("both quick replies must land, want 3 inputs, got %d: %+v", len(got), got)
 	}
 
 	// A further UNADDRESSED chat signal repeating the SAME initiationId
@@ -97,8 +97,8 @@ func TestAddressedReplyBypassesCooldownWhileAnUnaddressedRepeatStillCoolsDown(t 
 	if err := k8sClient.Get(context.Background(), key, &reloaded); err != nil {
 		t.Fatal(err)
 	}
-	if len(reloaded.Spec.Inputs) != 3 {
-		t.Fatalf("a cooled-down repeat must append no input, want 3, got %d: %+v", len(reloaded.Spec.Inputs), reloaded.Spec.Inputs)
+	if got := inputsOf(t, &reloaded); len(got) != 3 {
+		t.Fatalf("a cooled-down repeat must append no input, want 3, got %d: %+v", len(got), got)
 	}
 	if n := len(convsBoundTo(t, "chan-replycool")); n != 1 {
 		t.Fatalf("a cooled-down repeat must open no second conversation, got %d", n)

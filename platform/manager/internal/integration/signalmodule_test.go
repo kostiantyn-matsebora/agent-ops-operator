@@ -12,6 +12,7 @@ import (
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
@@ -29,6 +30,7 @@ type peerBridges struct {
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
+	Inputs        *inputqueue.Queue
 	Activity      *activity.Log
 	Runtime       runtimepod.Config
 	MaxQueued     int
@@ -38,7 +40,7 @@ type peerBridges struct {
 
 func (b peerBridges) register(commands *command.Processor, queries *query.Processor, control string) {
 	originator := &signalroute.Originator{Deps: signalroute.Deps{
-		Conversations: b.Conversations, Runs: b.Runs, Blobs: b.Blobs, Reader: b.Reader,
+		Conversations: b.Conversations, Runs: b.Runs, Blobs: b.Blobs, Inputs: b.Inputs, Reader: b.Reader,
 		Namespace: control, Activity: b.Activity, Runtime: b.Runtime, MaxQueued: b.MaxQueued,
 	}}
 	bridge := &chat.SignalBridge{Reader: b.Reader, Namespace: control, Router: b.Router, Ops: b.Ops}

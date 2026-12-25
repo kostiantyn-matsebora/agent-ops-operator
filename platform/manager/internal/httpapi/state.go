@@ -28,6 +28,7 @@ import (
 	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
@@ -46,13 +47,36 @@ type conversationWire struct {
 	Status              agentopsv1alpha1.ConversationStatus `json:"status"`
 }
 
-func newConversationWire(r *state.ConversationRecord, rev state.Revision, runs []state.Run) conversationWire {
+// newConversationWire renders a record for the wire. queued is what the
+// conversation's input queue holds, listed after the legacy inputs the record
+// still carries, so a reader sees one list of what has not been consumed.
+func newConversationWire(r *state.ConversationRecord, rev state.Revision, runs []state.Run, queued []state.InputItem) conversationWire {
+	spec := conversationSpecWire(r)
+	for _, in := range queued {
+		spec.Inputs = append(spec.Inputs, inputItemWire(in))
+	}
 	return conversationWire{
 		Name: r.Name, ID: r.ID, Revision: string(rev),
 		CreatedAt: r.CreatedAt, DeletionRequestedAt: r.DeletionRequestedAt,
-		Spec:   conversationSpecWire(r),
+		Spec:   spec,
 		Status: conversationStatusWire(r, runs),
 	}
+}
+
+// queuedInputs reads the inputs waiting on a conversation's input queue, the
+// one running included. A read that fails lists none and is logged: the wire
+// record is a view, and one conversation's queue must not fail a whole list.
+func (s *Server) queuedInputs(ctx context.Context, name string) []state.InputItem {
+	waiting, err := s.Inputs.Waiting(ctx, name)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading the queued inputs of a conversation", "conversation", name)
+		return nil
+	}
+	items := make([]state.InputItem, 0, len(waiting))
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	return items
 }
 
 // ref and refs render the contract's Ref (a plain string) as the API's
@@ -164,6 +188,8 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 		st.Threads = append(st.Threads, threadBindingWire(t))
 	}
 	if r.Inflight != nil {
+		// The claim token is a credential (it settles the input), so the read
+		// surface carries neither it nor the task uid.
 		st.Inflight = &agentopsv1alpha1.InflightRun{
 			RunID: r.Inflight.RunID, InputIDs: r.Inflight.InputIDs,
 			DispatchedAt: metav1.NewTime(r.Inflight.DispatchedAt), Moved: r.Inflight.Moved,
@@ -387,7 +413,7 @@ func (s *Server) handleStateConversationsStream(w http.ResponseWriter, r *http.R
 		if err != nil {
 			return nil, err
 		}
-		return translateConversationFeed(feed), nil
+		return s.translateConversationFeed(ctx, feed), nil
 	})
 }
 
@@ -410,7 +436,7 @@ type sseFrame struct {
 	data  []byte
 }
 
-func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.ConversationRecord, state.Run]]) <-chan sseFrame {
+func (s *Server) translateConversationFeed(ctx context.Context, feed <-chan state.Event[state.WithItems[state.ConversationRecord, state.Run]]) <-chan sseFrame {
 	out := make(chan sseFrame)
 	go func() {
 		defer close(out)
@@ -418,7 +444,7 @@ func translateConversationFeed(feed <-chan state.Event[state.WithItems[state.Con
 			switch ev.Type {
 			case state.EventPut:
 				rec := ev.Record.Record
-				data, _ := json.Marshal(newConversationWire(&rec, ev.Record.Revision, ev.Record.Items))
+				data, _ := json.Marshal(newConversationWire(&rec, ev.Record.Revision, ev.Record.Items, s.queuedInputs(ctx, rec.Name)))
 				out <- sseFrame{event: "put", id: ev.Resume, data: data}
 			case state.EventDelete:
 				data, _ := json.Marshal(map[string]string{fieldName: string(ev.Key)})

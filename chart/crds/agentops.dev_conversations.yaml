@@ -992,6 +992,8 @@ spec:
                 description: InflightRun tracks the unit currently dispatched to the
                   runtime pod.
                 properties:
+                  claimToken:
+                    type: string
                   dispatchedAt:
                     format: date-time
                     type: string
@@ -1012,6 +1014,13 @@ spec:
                       `toolCalls[]` says.
                     type: boolean
                   runId:
+                    type: string
+                  taskUid:
+                    description: |-
+                      TaskUID and ClaimToken name the input-queue message this run was claimed
+                      from and the lease that holds it: what POST /work/done needs to settle the
+                      message, which arrives in another request and possibly on another replica.
+                      Both are empty for a run dispatched from a legacy record input.
                     type: string
                 required:
                 - runId

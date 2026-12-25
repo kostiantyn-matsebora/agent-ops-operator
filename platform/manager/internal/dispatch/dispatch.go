@@ -5,12 +5,14 @@
 package dispatch
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"strings"
 	"time"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -334,7 +336,8 @@ func PendingInputs(c *state.ConversationRecord) []state.InputItem {
 }
 
 // NeedsWorker reports whether a conversation has work that requires a runtime
-// pod: something queued, or something already running.
+// pod: something queued (on its record, or on its input queue), or something
+// already running.
 //
 // THE ONE DEFINITION OF BUSY. Two callers depend on it meaning the same thing
 // in both directions: the reconciler creates a pod when it is true and evicts an
@@ -342,8 +345,24 @@ func PendingInputs(c *state.ConversationRecord) []state.InputItem {
 // Restating it on either side would let a conversation an operator was told is
 // releasable be one the manager refuses to release — a disagreement that
 // surfaces as a bug report about the cap, far from either definition.
-func NeedsWorker(c *state.ConversationRecord) bool {
-	return len(PendingInputs(c)) > 0 || c.Inflight != nil
+//
+// queued is the count of inputs waiting on the conversation's input queue, which
+// is not part of the record: the caller reads it (inputqueue.Queue.Pending) and
+// passes it in, so this stays a pure function of what it is given.
+func NeedsWorker(c *state.ConversationRecord, queued int) bool {
+	return queued > 0 || len(PendingInputs(c)) > 0 || c.Inflight != nil
+}
+
+// Queued counts the inputs waiting on the conversation's input queue, for
+// NeedsWorker. A queue that cannot be read counts as one waiting: every caller
+// uses the answer to decide NOT to release, evict or close a pod, and a pod kept
+// a little longer costs nothing a pod released under an input does not.
+func Queued(ctx context.Context, q *inputqueue.Queue, name string) int {
+	n, err := q.Pending(ctx, name)
+	if err != nil {
+		return 1
+	}
+	return n
 }
 
 // Tooling is the wiring's half of a work unit's tool access: the resolved
@@ -428,28 +447,57 @@ func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, t
 	if len(pending) == 0 {
 		return WorkUnit{}, nil, false, nil
 	}
-	first := pending[0]
-	b := newUnitBuild(c, profile, tools, first, now)
-
-	var (
-		unit WorkUnit
-		ids  []string
-		err  error
-	)
-	switch first.Type {
-	case state.InputTask, state.InputJob:
-		unit, ids, err = b.freshTask(first, resolve, b.taskPromptFile)
-	case state.InputAlert:
-		unit, ids, err = b.alertUnit(first, resolve)
-	case state.InputReply, state.InputRecurrence:
-		unit, ids, err = b.replyUnit(pending, resolve, contextID)
-	default:
-		return WorkUnit{}, nil, false, fmt.Errorf("unknown input type %q", first.Type)
-	}
+	b := newUnitBuild(c, profile, tools, pending[0], now)
+	unit, ids, err := b.laneUnit(pending, resolve, contextID)
 	if err != nil {
 		return WorkUnit{}, nil, false, err
 	}
 	return unit, ids, true, nil
+}
+
+// UnitInputs is what NextInput resolves a unit against beside the conversation
+// and the input: the wiring and the clock, and the context handle to continue.
+type UnitInputs struct {
+	Profile   *agentopsv1alpha1.AgentProfile
+	Tools     Tooling
+	Resolve   PayloadResolver
+	Now       time.Time
+	ContextID string
+}
+
+// NextInput resolves the work unit of ONE input a claim of the conversation's
+// input queue handed out. The queue gives one input per run, so there is no
+// batching: the unit is the lane the input's type names, framed exactly as
+// Next frames it. Like Next, every unit carries the context handle once one
+// exists.
+func NextInput(c *state.ConversationRecord, item state.InputItem, in UnitInputs) (WorkUnit, error) {
+	b := newUnitBuild(c, in.Profile, in.Tools, item, in.Now)
+	contextID := in.ContextID
+	unit, _, err := b.laneUnit([]state.InputItem{item}, in.Resolve, contextID)
+	if err != nil {
+		return WorkUnit{}, err
+	}
+	if contextID != "" {
+		unit.RuntimeContextID = contextID
+		unit.ResumeSessionID = contextID
+	}
+	return unit, nil
+}
+
+// laneUnit frames pending[0], and any consecutive inputs its lane batches with
+// it, as the unit its type names. It returns the ids the unit consumed.
+func (b *unitBuild) laneUnit(pending []state.InputItem, resolve PayloadResolver, contextID string) (WorkUnit, []string, error) {
+	first := pending[0]
+	switch first.Type {
+	case state.InputTask, state.InputJob:
+		return b.freshTask(first, resolve, b.taskPromptFile)
+	case state.InputAlert:
+		return b.alertUnit(first, resolve)
+	case state.InputReply, state.InputRecurrence:
+		return b.replyUnit(pending, resolve, contextID)
+	default:
+		return WorkUnit{}, nil, fmt.Errorf("unknown input type %q", first.Type)
+	}
 }
 
 // newUnitBuild resolves everything a unit carries regardless of its input

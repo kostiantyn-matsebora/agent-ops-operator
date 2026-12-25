@@ -40,6 +40,7 @@ import (
 	coordinationcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
@@ -109,6 +110,11 @@ type ConversationReconciler struct {
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
+	// Inputs is the conversations' input queue: its waiting inputs are work
+	// for a pod, a held input is put back on it when its pod is gone, and a
+	// deleted conversation's are purged from it. Nil is the legacy-only
+	// reconciler, which sees the record's own inputs and nothing else.
+	Inputs *inputqueue.Queue
 	// Namespaces is the control/conversations pair (split-conversation-
 	// namespace). The runtime pod, its MCP ConfigMap, `liveRuntimePods` and
 	// the synthetic owner reference to this Conversation (kube backend) all
@@ -311,8 +317,9 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, pruneErr
 	}
 
-	pass := passState{needsWorker: dispatch.NeedsWorker(&conv)}
-	pendingInputs := len(dispatch.PendingInputs(&conv))
+	queued := dispatch.Queued(ctx, r.Inputs, conv.Name)
+	pass := passState{needsWorker: dispatch.NeedsWorker(&conv, queued)}
+	pendingInputs := len(dispatch.PendingInputs(&conv)) + queued
 
 	pass.podExists, err = r.settleRuntimePod(ctx, &conv)
 	if err != nil {
@@ -541,6 +548,19 @@ func (r *ConversationReconciler) deleteExitedPod(ctx context.Context, conv *stat
 	if conv.Inflight == nil && conv.RuntimePod == "" {
 		return nil
 	}
+	return r.clearRun(ctx, conv)
+}
+
+// clearRun forgets the run a pod that is gone was serving: its input goes back
+// on the queue to be handed out again after the queue's delay (a run with no
+// pod would otherwise hold its input under the lease until it lapsed, an hour
+// on), and the record stops naming the run and the pod.
+func (r *ConversationReconciler) clearRun(ctx context.Context, conv *state.ConversationRecord) error {
+	if inf := conv.Inflight; r.Inputs != nil && inf != nil && inf.TaskUID != "" {
+		if err := r.Inputs.Hold(ctx, inf.TaskUID, inf.ClaimToken, "the runtime pod is gone"); err != nil {
+			return fmt.Errorf("put back the input of run %s: %w", inf.RunID, err)
+		}
+	}
 	return state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
 		c.Inflight = nil
 		c.RuntimePod = ""
@@ -577,7 +597,7 @@ func (r *ConversationReconciler) admitWorker(ctx context.Context, conv *state.Co
 	// yet. Requeue for exactly as long as is left, so recovery is prompt
 	// without polling. Judged on the conversation as it stands NOW, since
 	// reaping an exited pod may have cleared its inflight unit.
-	if dispatch.NeedsWorker(conv) {
+	if dispatch.NeedsWorker(conv, dispatch.Queued(ctx, r.Inputs, conv.Name)) {
 		if wait := r.runtimeStartCooldown(conv, time.Now()); wait > 0 {
 			return ctrl.Result{RequeueAfter: wait}, true, nil
 		}
@@ -711,7 +731,7 @@ func (r *ConversationReconciler) autoClose(ctx context.Context, conv *state.Conv
 	if !r.AutoCloseEnabled || r.AutoCloseIdleAge <= 0 || r.Router == nil {
 		return ctrl.Result{}, nil
 	}
-	if !finished(conv, runs, podExists) {
+	if podExists || dispatch.NeedsWorker(conv, dispatch.Queued(ctx, r.Inputs, conv.Name)) || !finished(conv, runs) {
 		return ctrl.Result{}, nil
 	}
 	idle := time.Since(lastActivity(conv, runs))
@@ -770,14 +790,8 @@ func (r *ConversationReconciler) postCloseCascade(ctx context.Context, rootID, r
 // unclaimed send op. A long window makes that unlikely, not impossible — an
 // adapter down for the length of the window is exactly when it happens — and
 // closing then archives the thread out from under the answer.
-func finished(conv *state.ConversationRecord, runs []state.Run, podExists bool) bool {
-	if conv.Phase != state.PhaseIdle {
-		return false
-	}
-	if dispatch.NeedsWorker(conv) || podExists {
-		return false
-	}
-	return allRunsDelivered(conv, runs)
+func finished(conv *state.ConversationRecord, runs []state.Run) bool {
+	return conv.Phase == state.PhaseIdle && allRunsDelivered(conv, runs)
 }
 
 // allRunsDelivered reports whether every recorded run reached every bound
@@ -942,7 +956,7 @@ func (r *ConversationReconciler) eventRef(conv *state.ConversationRecord) *corev
 // reconciler's own client, recorder and store.
 func (r *ConversationReconciler) drain() *runtimeshandler.Drain {
 	return &runtimeshandler.Drain{
-		Client: r.Client, Recorder: r.Recorder, Conversations: r.Conversations,
+		Client: r.Client, Recorder: r.Recorder, Conversations: r.Conversations, Inputs: r.Inputs,
 		EventRef: r.eventRef, Enabled: r.DrainAware,
 	}
 }
@@ -1018,10 +1032,7 @@ func (r *ConversationReconciler) reconcileClosed(ctx context.Context, conv *stat
 		return ctrl.Result{}, err
 	}
 	if conv.Inflight != nil || conv.RuntimePod != "" {
-		if err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
-			c.Inflight = nil
-			c.RuntimePod = ""
-		}); err != nil {
+		if err := r.clearRun(ctx, conv); err != nil {
 			return ctrl.Result{}, err
 		}
 	}
@@ -1182,6 +1193,9 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 	if err := r.releaseInputBlobs(ctx, conv); err != nil {
 		return ctrl.Result{}, err
 	}
+	if err := r.Inputs.Purge(ctx, conv.Name); err != nil {
+		return ctrl.Result{}, err
+	}
 	err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
 		c.Finalizers = slices.DeleteFunc(c.Finalizers, func(f string) bool { return f == FinalizerCloseTopics })
 	})
@@ -1189,12 +1203,22 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 }
 
 // releaseInputBlobs deletes the out-of-line body of every input still queued
-// on conv. An input already consumed had its blob removed when it was pruned
-// (pruneProcessed), so what the queue still names is exactly what a
-// deleted conversation would otherwise leave behind. Deleting a blob that is
-// already gone is not an error, so a retry after a partial pass is safe.
+// on conv, on the record or on the input queue (read before the queue is
+// purged, since the purge removes the messages that name the blobs). An input
+// already consumed had its blob removed when its run was settled, so what is
+// still queued is exactly what a deleted conversation would otherwise leave
+// behind. Deleting a blob that is already gone is not an error, so a retry
+// after a partial pass is safe.
 func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *state.ConversationRecord) error {
-	for _, in := range conv.Inputs {
+	items := slices.Clone(conv.Inputs)
+	waiting, err := r.Inputs.Waiting(ctx, conv.Name)
+	if err != nil {
+		return err
+	}
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	for _, in := range items {
 		if in.PayloadRef == "" {
 			continue
 		}
@@ -1229,7 +1253,7 @@ func (r *ConversationReconciler) liveRuntimePods(ctx context.Context, ns string)
 // needs a worker and holds none is waiting, whether it has been marked
 // Pending yet or has only just been created. Keying on phase would let a
 // brand-new conversation reconciled first jump an older one.
-func (r *ConversationReconciler) waitingFIFO(all []state.ConversationRecord, hasPod map[string]bool, p pool) []state.ConversationRecord {
+func (r *ConversationReconciler) waitingFIFO(ctx context.Context, all []state.ConversationRecord, hasPod map[string]bool, p pool) []state.ConversationRecord {
 	now := time.Now()
 	var waiting []state.ConversationRecord
 	for i := range all {
@@ -1237,7 +1261,7 @@ func (r *ConversationReconciler) waitingFIFO(all []state.ConversationRecord, has
 		if poolOf(*c, nil) != p {
 			continue
 		}
-		if c.DeletionRequestedAt != nil || hasPod[c.ID] || !dispatch.NeedsWorker(c) {
+		if c.DeletionRequestedAt != nil || hasPod[c.ID] || !dispatch.NeedsWorker(c, dispatch.Queued(ctx, r.Inputs, c.Name)) {
 			continue
 		}
 		// Closed is inert: it will never be given a pod, so leaving it in the
@@ -1308,7 +1332,7 @@ func (r *ConversationReconciler) admit(ctx context.Context, conv *state.Conversa
 	if err != nil {
 		return false, err
 	}
-	waiting := r.waitingFIFO(all, hasPod, p)
+	waiting := r.waitingFIFO(ctx, all, hasPod, p)
 	for i := range waiting {
 		if waiting[i].Name == conv.Name {
 			return i < free, nil
@@ -1349,7 +1373,7 @@ func (r *ConversationReconciler) evictableCount(ctx context.Context, live []core
 		if err != nil || !ok {
 			continue
 		}
-		if !dispatch.NeedsWorker(&c) {
+		if !dispatch.NeedsWorker(&c, dispatch.Queued(ctx, r.Inputs, c.Name)) {
 			n++
 		}
 	}
@@ -1501,16 +1525,30 @@ func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *stat
 	}
 	// The FIRST input is what opened the conversation, so it names the lane and
 	// the source the topic is about; later recurrences share both.
-	for i := range conv.Inputs {
-		if o := conv.Inputs[i].Origin; o != nil {
+	for _, in := range r.openingInputs(ctx, conv) {
+		if o := in.Origin; o != nil {
 			d.Source, d.Kind = o.Name, o.SignalKind
-			if payload, ok := channelshandler.InputPayload(ctx, r.Blobs, &conv.Inputs[i]); ok {
+			if payload, ok := channelshandler.InputPayload(ctx, r.Blobs, &in); ok {
 				d.Labels = payload.Labels
 			}
 			break
 		}
 	}
 	return d
+}
+
+// openingInputs lists the inputs a conversation still holds, oldest first: the
+// record's own (legacy), then the input queue's. The first is what opened it.
+func (r *ConversationReconciler) openingInputs(ctx context.Context, conv *state.ConversationRecord) []state.InputItem {
+	items := slices.Clone(conv.Inputs)
+	waiting, err := r.Inputs.Waiting(ctx, conv.Name)
+	if err != nil {
+		log.FromContext(ctx).Error(err, "reading the inputs of a conversation", "conversation", conv.Name)
+	}
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	return items
 }
 
 // inferredPipeline names the route that originated a conversation, or "" when
@@ -1539,7 +1577,7 @@ func (r *ConversationReconciler) inferredPipeline(ctx context.Context, conv *sta
 //     one migration hazard: without it, upgrading would re-post every recent
 //     answer to every bound thread.
 func (r *ConversationReconciler) fanOutThread(ctx context.Context, conv *state.ConversationRecord, runs []state.Run) {
-	owed := channelshandler.FanOutThread(ctx, channelshandler.Env{Reader: r.Client, Blobs: r.Blobs, Conversations: r.Conversations, Namespace: r.Namespaces.Control, PipelineName: r.inferredPipeline}, r.Ops, conv, runs)
+	owed := channelshandler.FanOutThread(ctx, channelshandler.Env{Reader: r.Client, Blobs: r.Blobs, Inputs: r.Inputs, Conversations: r.Conversations, Namespace: r.Namespaces.Control, PipelineName: r.inferredPipeline}, r.Ops, conv, runs)
 	if len(conv.ChannelRefs) == 0 || len(runs) == 0 {
 		return
 	}
@@ -1715,7 +1753,7 @@ func (r *ConversationReconciler) evictIdleWorker(ctx context.Context, conv strin
 			continue
 		}
 		p := live[i]
-		if !dispatch.NeedsWorker(&c) {
+		if !dispatch.NeedsWorker(&c, dispatch.Queued(ctx, r.Inputs, c.Name)) {
 			last := c.CreatedAt
 			if c.LastActivity != nil {
 				last = *c.LastActivity

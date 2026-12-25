@@ -11,6 +11,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
@@ -26,6 +27,7 @@ type signalBridgeDeps struct {
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
+	Inputs        *inputqueue.Queue
 	Activity      *activity.Log
 	Runtime       runtimes.Config
 	MaxQueued     int
@@ -40,7 +42,7 @@ type signalBridgeDeps struct {
 // claimant queries are the wiring module's own.
 func registerSignalBridges(commands *command.Processor, queries *query.Processor, d signalBridgeDeps) error {
 	originator := &signalroute.Originator{Deps: signalroute.Deps{
-		Conversations: d.Conversations, Runs: d.Runs, Blobs: d.Blobs, Reader: d.Reader,
+		Conversations: d.Conversations, Runs: d.Runs, Blobs: d.Blobs, Inputs: d.Inputs, Reader: d.Reader,
 		Namespace: d.Namespaces.Control, Activity: d.Activity, Runtime: d.Runtime, MaxQueued: d.MaxQueued,
 	}}
 	bridge := &chat.SignalBridge{Reader: d.Reader, Namespace: d.Namespaces.Control, Router: d.Router, Ops: d.Ops}

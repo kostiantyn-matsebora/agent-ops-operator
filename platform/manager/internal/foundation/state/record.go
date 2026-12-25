@@ -235,8 +235,13 @@ func (r *ConversationRecord) EscalatedThisWindow() bool {
 // InflightRun tracks the unit currently dispatched to the runtime pod. See
 // api/v1alpha1.InflightRun.
 type InflightRun struct {
-	RunID        string
-	InputIDs     []string
+	RunID    string
+	InputIDs []string
+	// TaskUID and ClaimToken name the input-queue message the run was claimed
+	// from and the lease holding it, which POST /work/done settles by. Empty for
+	// a run dispatched from a legacy record input (InputIDs).
+	TaskUID      string
+	ClaimToken   string
 	DispatchedAt time.Time
 	Moved        bool
 }

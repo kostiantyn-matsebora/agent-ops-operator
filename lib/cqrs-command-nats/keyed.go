@@ -240,3 +240,29 @@ func (b *Transport) purgeRecords(ctx context.Context, queue command.Queue, key c
 	}
 	return nil
 }
+
+var _ command.KeyWaiter = (*Transport)(nil)
+
+// WaitingKey lists up to limit of a key's unsettled messages on queue, oldest
+// first, from the task mirror: queued, retrying and the one held under a lease.
+// It claims nothing and writes nothing, so it can be asked of any replica.
+func (b *Transport) WaitingKey(ctx context.Context, queue command.Queue, key command.Key, limit int) ([]command.Task, error) {
+	if key == "" {
+		return nil, fmt.Errorf("%w: WaitingKey needs a key", command.ErrInvalidRequest)
+	}
+	b.fresh(ctx)
+	now := time.Now()
+	var out []command.Task
+	for _, d := range b.mirror.queueDocs(queue) {
+		if len(out) >= limit {
+			break
+		}
+		if d.doc.Task.Key != key {
+			continue
+		}
+		if t := b.viewOf(d.doc.Task, now); !t.State.Settled() {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}

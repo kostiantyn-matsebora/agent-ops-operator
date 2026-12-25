@@ -220,7 +220,7 @@ func (v *Verbs) refuseSpentParallelism(ctx context.Context, caller, target *stat
 	if limit == 0 {
 		return nil
 	}
-	if target != nil && dispatch.NeedsWorker(target) {
+	if target != nil && dispatch.NeedsWorker(target, dispatch.Queued(ctx, v.Inputs, target.Name)) {
 		return nil
 	}
 	list, err := v.Conversations.List(ctx, state.ByCausedBy, caller.ID)
@@ -230,7 +230,7 @@ func (v *Verbs) refuseSpentParallelism(ctx context.Context, caller, target *stat
 	working := int32(0)
 	for i := range list {
 		m := &list[i]
-		if domain.IsLiveMemberOf(linkOf(m), m.Phase == state.PhaseClosed, caller.ID) && dispatch.NeedsWorker(m) {
+		if domain.IsLiveMemberOf(linkOf(m), m.Phase == state.PhaseClosed, caller.ID) && dispatch.NeedsWorker(m, dispatch.Queued(ctx, v.Inputs, m.Name)) {
 			working++
 		}
 	}

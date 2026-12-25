@@ -40,10 +40,11 @@ func clearCapacityPool(t *testing.T) {
 	}
 	for i := range list.Items {
 		c := list.Items[i]
-		if len(c.Spec.Inputs) == 0 || c.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		if len(inputsOf(t, &c)) == 0 || c.Status.Phase == agentopsv1alpha1.ConversationClosed {
 			continue
 		}
 		_ = k8sClient.Delete(ctx, &c)
+		_ = testInputs.Purge(ctx, c.Name)
 		dropCloseFinalizer(t, c.Name)
 	}
 }

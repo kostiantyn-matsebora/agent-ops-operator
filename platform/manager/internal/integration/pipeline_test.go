@@ -389,9 +389,10 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 	drainIngestTasksCtx(ctx, t)
 	var bound agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &bound)
-	n := len(bound.Spec.Inputs)
-	if n == 0 || bound.Spec.Inputs[n-1].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", bound.Spec.Inputs)
+	inputs := inputsOfCtx(ctx, t, &bound)
+	n := len(inputs)
+	if n == 0 || inputs[n-1].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("reply input expected: %+v", inputs)
 	}
 	// channel A: first the attributed relay, then the ack (FIFO). The ack is
 	// the busy variant — the processed task input is pruned only on reconcile,

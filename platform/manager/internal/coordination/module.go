@@ -24,6 +24,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -59,6 +60,9 @@ type Deps struct {
 	// Conversations holds the conversations whose budget, escalation and
 	// provenance the verbs read and write.
 	Conversations state.Collection[state.ConversationRecord]
+	// Inputs is the conversations' input queue, read to tell a member with an
+	// input waiting from an idle one. Nil reads none waiting.
+	Inputs *inputqueue.Queue
 	// Activity records the hop the topology draws for an invoke. Nil is inert.
 	Activity *activity.Log
 	// IconSync fetches a Coordinator's spec.icon. Nil in a test without one.
@@ -120,7 +124,7 @@ func Entry(d Deps) module.Entry {
 
 func register(env module.Env, d Deps) error {
 	verbs := &handler.Verbs{
-		Reader: d.Reader, Namespace: d.Namespaces.Control, Conversations: d.Conversations, Activity: d.Activity,
+		Reader: d.Reader, Namespace: d.Namespaces.Control, Conversations: d.Conversations, Inputs: d.Inputs, Activity: d.Activity,
 		Commands: env.Commands, MasterToken: d.MasterToken, Tokens: d.Tokens,
 	}
 	coordinators := &handler.Coordinators{

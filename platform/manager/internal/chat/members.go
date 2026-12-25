@@ -252,6 +252,9 @@ func (r *Router) appendInputIdempotentByID(ctx context.Context, parentID string,
 // Closed (coordination-loop: "a closed parent receives nothing") and skipping
 // a repeat of an id already pending, with optimistic retry on conflict.
 func (r *Router) appendInputIdempotent(ctx context.Context, convName string, item state.InputItem) error {
+	if r.Inputs != nil {
+		return r.submitInputIdempotent(ctx, convName, item)
+	}
 	_, err := state.Mutate(ctx, r.Conversations, state.Key(convName), func(rec *state.ConversationRecord) error {
 		if rec.Phase == state.PhaseClosed {
 			return nil
@@ -265,6 +268,20 @@ func (r *Router) appendInputIdempotent(ctx context.Context, convName string, ite
 		return nil
 	})
 	return state.IgnoreNotFound(err)
+}
+
+// submitInputIdempotent is appendInputIdempotent over the input queue: the input
+// id is the command id, so a repeat of one still waiting, or consumed inside the
+// queue's dedup window, leaves one input.
+func (r *Router) submitInputIdempotent(ctx context.Context, convName string, item state.InputItem) error {
+	rec, _, err := r.Conversations.Get(ctx, state.Key(convName))
+	if err != nil {
+		return state.IgnoreNotFound(err)
+	}
+	if rec.Phase == state.PhaseClosed {
+		return nil
+	}
+	return r.Inputs.Submit(ctx, convName, item.ID, item, nil)
 }
 
 // closeWithCascade closes a conversation and every LIVE conversation it

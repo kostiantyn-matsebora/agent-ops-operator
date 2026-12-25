@@ -432,7 +432,7 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "thread-conv"}, &after); err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", after.Spec.Inputs)
+	if got := inputsOf(t, &after); len(got) != 1 || got[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", got)
 	}
 }
