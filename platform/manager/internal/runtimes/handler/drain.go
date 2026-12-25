@@ -11,7 +11,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
@@ -53,7 +52,7 @@ type Drain struct {
 //
 // It reports whether the pod was released.
 //
-// The predicate is dispatch.NeedsWorker, SHARED with `/exit` and with idle
+// The predicate is inputqueue.NeedsWorker, SHARED with `/exit` and with idle
 // eviction rather than restated. An inflight run keeps its pod for the reason
 // `/exit` already refuses one: the replacement would get nothing from /work,
 // idle out, be reaped as Succeeded, and re-run work that may already have acted.
@@ -64,7 +63,7 @@ func (d *Drain) ReleaseIfDraining(ctx context.Context, conv *state.ConversationR
 	if !d.Enabled || pod.Spec.NodeName == "" {
 		return false, nil
 	}
-	if dispatch.NeedsWorker(conv, dispatch.Queued(ctx, d.Inputs, conv.Name)) {
+	if inputqueue.NeedsWorker(conv, inputqueue.Queued(ctx, d.Inputs, conv.Name)) {
 		return false, nil // busy: the drain may evict it, but we will not
 	}
 	node, draining, err := d.drainingNode(ctx, pod.Spec.NodeName)

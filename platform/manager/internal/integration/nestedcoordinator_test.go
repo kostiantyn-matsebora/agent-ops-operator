@@ -23,7 +23,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -198,13 +198,17 @@ func mkNestedChain(t *testing.T, depth int) {
 	}
 }
 
+// chainShape is how deep the nested chain goes and the member pool ceiling it runs under.
+type chainShape struct{ depth, membersCap int }
+
 // walkNestedChain invokes each level from its parent and reconciles it,
 // failing if any level is left Pending. Level 1's caller is the root, which
 // is not pool-counted, so it needs no dispatched/done bookkeeping. Every
 // later level is BUSY when it invokes its child, then reports done: idle and
 // evictable, which lets a chain deeper than the ceiling keep moving (D-7).
-func walkNestedChain(t *testing.T, srv *httpapi.Server, rc *controller.ConversationReconciler, rootName string, depth, membersCap int) []string {
+func walkNestedChain(t *testing.T, srv *httpapi.Server, rc *convhandler.ConversationReconciler, rootName string, shape chainShape) []string {
 	t.Helper()
+	depth, membersCap := shape.depth, shape.membersCap
 	callerName, callerCoordinatorRef := rootName, "co-nest-chain-1"
 	var members []string
 	for i := 1; i <= depth; i++ {
@@ -258,7 +262,7 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 	srv := apiServer()
 	rc := reconcilerWithPoolCaps(nil, 100, membersCap)
 
-	members := walkNestedChain(t, srv, rc, root.Name, depth, membersCap)
+	members := walkNestedChain(t, srv, rc, root.Name, chainShape{depth: depth, membersCap: membersCap})
 
 	alive := 0
 	for _, m := range members {

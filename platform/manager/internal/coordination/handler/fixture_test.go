@@ -17,13 +17,14 @@ import (
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 )
 
 const testNS = "agent-ops"
@@ -119,7 +120,7 @@ func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 // cmd/manager composes. The verbs' own (unclassified) results are called, so a
 // test reads exactly what the rule returned.
 type rig struct {
-	*chat.Router
+	*convhandler.Router
 	v *Verbs
 }
 
@@ -174,13 +175,13 @@ func (r *rig) coordinatorChain(ctx context.Context, conv *state.ConversationReco
 
 // newRig composes the handler over the router and the bridge that answers the
 // conversations contract.
-func newRig(router *chat.Router) *rig {
+func newRig(router *convhandler.Router) *rig {
 	commands := command.NewProcessor(nil)
-	bridge := &chat.CoordinationBridge{Router: router}
+	bridge := router
 	if err := errors.Join(
 		command.RegisterWithContext(commands, bridge.CreateMember),
-		command.RegisterWithContext(commands, bridge.CloseConversation),
-		command.RegisterWithContext(commands, bridge.AppendInput),
+		command.RegisterWithContext(commands, bridge.CloseNamed),
+		command.RegisterWithContext(commands, bridge.AppendMemberInput),
 	); err != nil {
 		panic(err)
 	}
@@ -207,7 +208,12 @@ func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...cli
 		WithObjects(objs...).
 		WithInterceptorFuncs(withAutoUID(funcs)).Build()
 	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
-	router := &chat.Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Inputs: &inputqueue.Queue{Bus: testBus(), Conversations: newTestStore(c)}, Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
+	cmds, queries := peers.Wire(t, peers.Config{
+		Reader: c, Client: c, Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q,
+		Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c),
+	})
+	peerSet := convhandler.Peers{Commands: cmds, Queries: queries}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Inputs: &inputqueue.Queue{Bus: testBus(), Conversations: newTestStore(c)}, Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: convhandler.NewOutbox(peerSet), Peers: peerSet}
 	return newRig(router), c
 }
 

@@ -55,7 +55,9 @@ func (p *deliveryPass) inputMessage(ctx context.Context, item *state.InputItem) 
 	if item.TypedByAPerson() {
 		return domain.RelayMessage(surface, item.OriginSender(labels), body), surface, echoes
 	}
-	msg = domain.SignalMessage(p.pipelineName(ctx), item.Origin.Name, p.conv.Title, inputRef, labels, body, item.Origin.Kind).WithSeverity(severity)
+	msg = domain.SignalMessage(domain.SignalCard{
+		Pipeline: p.pipelineName(ctx), Source: item.Origin.Name, Title: p.conv.Title, InputRef: inputRef, Labels: labels, Body: body, OriginKind: item.Origin.Kind,
+	}).WithSeverity(severity)
 	return msg, surface, echoes
 }
 

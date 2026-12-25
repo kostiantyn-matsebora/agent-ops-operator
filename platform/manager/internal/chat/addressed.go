@@ -22,8 +22,8 @@ import (
 // other, published as a Signal and routed by the consumer.
 func AnswersInPlace(cmd addressing.Command) bool {
 	return channelsdomain.IsListCommand(cmd.Pipeline) ||
-		cmd.Pipeline == CloseCommand ||
-		cmd.Pipeline == ExitCommand ||
+		cmd.Pipeline == channelsdomain.CloseCommand ||
+		cmd.Pipeline == channelsdomain.ExitCommand ||
 		cmd.Rest == ""
 }
 

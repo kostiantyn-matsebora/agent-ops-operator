@@ -38,9 +38,11 @@ func TestManagerComposesNoTransportMarkup(t *testing.T) {
 		{"warn", domain.Warn("⚠️ Usage: `/ops <task>`")},
 		{"answer", domain.AnswerMessage("**done** — restarted `api`", domain.StatusSucceeded)},
 		{"relay", domain.RelayMessage("telegram", "kim", "and the disks?")},
-		{"signal", domain.SignalMessage("prod-oncall", "vm-alerts", "DiskFull", "conv-in-1",
-			map[string]string{"namespace": "prod"},
-			"node/1 root filesystem at 97%", string(agentopsv1alpha1.OriginSignal)).WithSeverity(string(agentopsv1alpha1.SeverityWarning))},
+		{"signal", domain.SignalMessage(domain.SignalCard{
+			Pipeline: "prod-oncall", Source: "vm-alerts", Title: "DiskFull", InputRef: "conv-in-1",
+			Labels: map[string]string{"namespace": "prod"},
+			Body:   "node/1 root filesystem at 97%", OriginKind: string(agentopsv1alpha1.OriginSignal),
+		}).WithSeverity(string(agentopsv1alpha1.SeverityWarning))},
 	} {
 		assertNoMarkup(t, tc.name, tc.msg)
 	}
@@ -78,7 +80,7 @@ func TestInputCardDedupsButOrdinarySendsDoNot(t *testing.T) {
 	q := &OpQueue{Registry: NewRegistry(), Transport: testBus()}
 	ch := testChannel("c1", "slack")
 	thread := "t-1"
-	card := domain.SignalMessage("", "vm-alerts", "DiskFull", "", nil, "boom", string(agentopsv1alpha1.OriginSignal))
+	card := domain.SignalMessage(domain.SignalCard{Source: "vm-alerts", Title: "DiskFull", Body: "boom", OriginKind: string(agentopsv1alpha1.OriginSignal)})
 
 	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-1", card)
 	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &thread}, crRec(testConv("conv-1")), "in-1", card) // reconcile repeat
@@ -219,7 +221,7 @@ func TestAgentTextIsPassedThroughUnaltered(t *testing.T) {
 	}
 	// A signal is a card, and its payload is never touched either.
 	typed := "why won't\n<details>\nwork in my docs?\n</details>"
-	if got := domain.SignalMessage("p", "src", "", "", nil, typed, string(agentopsv1alpha1.OriginSignal)).Body; got != typed {
+	if got := domain.SignalMessage(domain.SignalCard{Pipeline: "p", Source: "src", Body: typed, OriginKind: string(agentopsv1alpha1.OriginSignal)}).Body; got != typed {
 		t.Errorf("a signal payload was rewritten:\n got  %q\n want %q", got, typed)
 	}
 }

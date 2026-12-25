@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
 	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
@@ -20,7 +22,7 @@ func TestMalformedBodyIsRefusedWithoutReadingAnything(t *testing.T) {
 	s.ensureCommands()
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"handleWorkDone":      httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply]),
+		"handleWorkDone":      httptransport.Sync(s.Commands, conversationstrigger.DecodeWorkDone, conversationstrigger.EncodeWorkDone),
 		"handleChannelOpDone": httptransport.Sync(s.Commands, channelstrigger.DecodeComplete, channelstrigger.EncodeOK[channelscontract.OpCompleted]),
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -787,7 +787,7 @@ func TestFailedInputCardIsReDerivable(t *testing.T) {
 	ctx := context.Background()
 	ch := testChannel("c1", "slack")
 	tid := "t1"
-	card := domain.SignalMessage("k8s-ops", "cluster-events", "PodCrashLooping", "i1", nil, "the alert body", string(agentopsv1alpha1.OriginSignal))
+	card := domain.SignalMessage(domain.SignalCard{Pipeline: "k8s-ops", Source: "cluster-events", Title: "PodCrashLooping", InputRef: "i1", Body: "the alert body", OriginKind: string(agentopsv1alpha1.OriginSignal)})
 
 	q.EnqueueInputDelivery(ctx, ThreadTarget{Channel: ch, ThreadID: &tid}, crRec(testConv("conv-1")), "i1", card)
 	op := q.Claim("slack")

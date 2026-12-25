@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 func closeCascadeMember(name, parent string) *agentopsv1alpha1.Conversation {

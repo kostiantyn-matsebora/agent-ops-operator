@@ -9,7 +9,7 @@ import (
 	"time"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 func stateTasksReq(s *Server, method, path string) *httptest.ResponseRecorder {

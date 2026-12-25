@@ -24,7 +24,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -39,11 +39,11 @@ func postCoordinateReq(t *testing.T, srv *httpapi.Server, path, token string, bo
 // land in the one place a test can drain them from.
 func reconcileConversation(t *testing.T, srv *httpapi.Server, name string) {
 	t.Helper()
-	rc := &controller.ConversationReconciler{
+	rc := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
-		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime,
-	}
+		Router: srv.Router,
+	}, srv.Ops, srv.Runtime)
 	// The reconciler sends the budget-edge Escalate the coordination module
 	// answers, on the shared processor, as main wires it.
 	rc.Commands = srv.Commands
@@ -372,11 +372,11 @@ func TestCoordinateFutureDeadlineCapsTheReconcileRequeue(t *testing.T) {
 	}
 
 	srv := apiServer()
-	rc := &controller.ConversationReconciler{
+	rc := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
-		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime,
-	}
+		Router: srv.Router,
+	}, srv.Ops, srv.Runtime)
 	res, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: root.Name}})
 	if err != nil {

@@ -4,7 +4,7 @@ import (
 	"time"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -22,13 +22,13 @@ const (
 // `PipelinesForSource` and every caller that used to iterate `[]Pipeline` now
 // iterate uniformly (design D-B).
 //
-// It embeds `dispatch.CapabilityHolder`, which both CRDs already satisfy: a
-// Claimant's resolved capability is `dispatch.ResolveCapability(ctx, reader,
+// It embeds `capspec.CapabilityHolder`, which both CRDs already satisfy: a
+// Claimant's resolved capability is `capspec.ResolveCapability(ctx, reader,
 // claimant)`, and its name is `claimant.GetName()`. What a Claimant adds is
 // the two properties a Pipeline and a Coordinator answer DIFFERENTLY — which
 // kind it is, and what a conversation it opens binds at creation.
 type Claimant interface {
-	dispatch.CapabilityHolder
+	capspec.CapabilityHolder
 	// ClaimantKind says which kind this is.
 	ClaimantKind() ClaimantKind
 	// BoundChannelRefs are the channels a conversation this claimant opens
@@ -55,7 +55,7 @@ type Claimant interface {
 
 // pipelineClaimant and coordinatorClaimant adapt the two CRDs to Claimant with
 // no behaviour of their own, by embedding the pointer: every
-// `dispatch.CapabilityHolder` method and every `client.Object` method comes
+// `capspec.CapabilityHolder` method and every `client.Object` method comes
 // along unchanged, and this file is the only place either CRD is read AS a
 // claimant.
 type pipelineClaimant struct {
@@ -124,3 +124,7 @@ func (c coordinatorClaimant) SnapshotBudget() *state.ConversationBudget {
 	}
 	return budget
 }
+
+// CoordinatorClaimant adapts a Coordinator to a Claimant, for the caller that
+// already holds the CR and needs its bound channels and budget snapshot.
+func CoordinatorClaimant(co *agentopsv1alpha1.Coordinator) Claimant { return coordinatorClaimant{co} }

@@ -100,3 +100,55 @@ type ResolvedClaimant struct {
 	Found    bool     `json:"found"`
 	Claimant Claimant `json:"claimant,omitempty"`
 }
+
+// ParseAddressing asks how a chat text reads as the addressed form
+// `/<pipeline> <task>`. The parse is a pure rule over plain text; what the
+// words then MEAN (a listing, /close, a task) is the asker's.
+type ParseAddressing struct {
+	Text string `json:"text"`
+}
+
+// Addressing answers a ParseAddressing. Parsed is false for text that is not a
+// command; Pipeline is the first word (a name, or a command such as `close`)
+// and Rest the text after it, trimmed.
+type Addressing struct {
+	Parsed   bool   `json:"parsed"`
+	Pipeline string `json:"pipeline,omitempty"`
+	Rest     string `json:"rest,omitempty"`
+}
+
+// EnvRef is what one environment variable's valueFrom names: a Secret, a
+// ConfigMap, or neither.
+type EnvRef struct {
+	Secret    string `json:"secret,omitempty"`
+	ConfigMap string `json:"configMap,omitempty"`
+}
+
+// ExpectedRefs asks which Secrets and ConfigMaps a pod about to be built will
+// ask the kubelet to resolve, and how to say so on the conversation. It names
+// them from the specs alone: no Secret or ConfigMap is read.
+type ExpectedRefs struct {
+	// ConversationsNamespace is where the kubelet will look for them.
+	ConversationsNamespace string `json:"conversationsNamespace"`
+	// RepoAuthSecret is the Secret a single-repository profile authenticates with.
+	RepoAuthSecret string `json:"repoAuthSecret,omitempty"`
+	// Env holds one list per source of environment: the profile's, the
+	// runtime's and the compiled MCP config's.
+	Env [][]EnvRef `json:"env,omitempty"`
+	// RawConfigMap and RawSecret name a raw MCP config mounted directly.
+	RawConfigMap string `json:"rawConfigMap,omitempty"`
+	RawSecret    string `json:"rawSecret,omitempty"`
+}
+
+// ExpectedRefsNamed answers an ExpectedRefs. Present is false when the pod
+// references nothing, so no condition is to be written.
+type ExpectedRefsNamed struct {
+	Present bool   `json:"present"`
+	Message string `json:"message,omitempty"`
+}
+
+// The condition ExpectedRefs's message is written under on a conversation.
+const (
+	ConditionExpectedReferences = "ExpectedReferences"
+	ReasonReferencesNamed       = "Named"
+)

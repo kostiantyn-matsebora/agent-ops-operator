@@ -19,13 +19,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 )
 
 // failStartsFor drives a conversation to the given number of consecutive
 // storage-attributable start failures.
-func failStartsFor(t *testing.T, r *controller.ConversationReconciler, name string, n int32) {
+func failStartsFor(t *testing.T, r *convhandler.ConversationReconciler, name string, n int32) {
 	t.Helper()
 	var conv agentopsv1alpha1.Conversation
 	key := types.NamespacedName{Namespace: ns, Name: name}
@@ -37,7 +38,7 @@ func failStartsFor(t *testing.T, r *controller.ConversationReconciler, name stri
 	past := metav1.NewTime(time.Now().Add(-2 * time.Hour)) // backoff already elapsed
 	conv.Status.LastRuntimeStartFailure = &past
 	apimeta.SetStatusCondition(&conv.Status.Conditions, metav1.Condition{
-		Type: controller.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
+		Type: convhandler.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
 		Reason: runtimesdomain.ReasonVolumeUnavailable, Message: "Waiting for volume share to be available",
 	})
 	if err := k8sClient.Status().Patch(context.Background(), &conv, patch); err != nil {
@@ -58,7 +59,7 @@ func podOf(t *testing.T, conv string) *corev1.Pod {
 func TestExhaustedRetriesStartWithoutTheVolume(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
 	r.RuntimeStartDeadline = time.Hour
-	r.Runtime.ContextPVC = "agentops-context"
+	repeer(r, func(c *peers.Config) { c.Runtime.ContextPVC = "agentops-context" })
 
 	mkProfile(t, "p-degraded")
 	mkChanConv(t, "degraded-1", "p-degraded")
@@ -85,7 +86,7 @@ func TestExhaustedRetriesStartWithoutTheVolume(t *testing.T) {
 		t.Fatalf("stale handle survived: %q", conv.ContextID())
 	}
 	// And the loss must be STATED, never silent.
-	cond := apimeta.FindStatusCondition(conv.Status.Conditions, controller.ConditionContextContinuity)
+	cond := apimeta.FindStatusCondition(conv.Status.Conditions, convhandler.ConditionContextContinuity)
 	if cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("the loss must be recorded; got %+v", cond)
 	}
@@ -99,7 +100,7 @@ func TestExhaustedRetriesStartWithoutTheVolume(t *testing.T) {
 func TestFewFailuresKeepTheVolume(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
 	r.RuntimeStartDeadline = time.Hour
-	r.Runtime.ContextPVC = "agentops-context"
+	repeer(r, func(c *peers.Config) { c.Runtime.ContextPVC = "agentops-context" })
 
 	mkProfile(t, "p-patient")
 	mkChanConv(t, "patient-1", "p-patient")
@@ -131,7 +132,7 @@ func TestFewFailuresKeepTheVolume(t *testing.T) {
 func TestNonStorageFailuresNeverStripTheVolume(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
 	r.RuntimeStartDeadline = time.Hour
-	r.Runtime.ContextPVC = "agentops-context"
+	repeer(r, func(c *peers.Config) { c.Runtime.ContextPVC = "agentops-context" })
 
 	mkProfile(t, "p-sched")
 	mkChanConv(t, "sched-1", "p-sched")
@@ -147,7 +148,7 @@ func TestNonStorageFailuresNeverStripTheVolume(t *testing.T) {
 	past := metav1.NewTime(time.Now().Add(-2 * time.Hour))
 	conv.Status.LastRuntimeStartFailure = &past
 	apimeta.SetStatusCondition(&conv.Status.Conditions, metav1.Condition{
-		Type: controller.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
+		Type: convhandler.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
 		Reason: runtimesdomain.ReasonUnschedulable, Message: "0/5 nodes are available",
 	})
 	if err := k8sClient.Status().Patch(context.Background(), &conv, patch); err != nil {

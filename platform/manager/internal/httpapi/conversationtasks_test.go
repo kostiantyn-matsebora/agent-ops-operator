@@ -12,7 +12,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
@@ -63,7 +63,7 @@ func TestConversationDispatchRoutesATaskToItsCommandsHandler(t *testing.T) {
 
 func TestConversationDispatchRejectsAnUndecodablePayloadAsInvalid(t *testing.T) {
 	s, _, _ := busServer(t)
-	err := s.ConversationProcessor().Dispatch(context.Background(),
+	err := s.commandProcessor().Dispatch(context.Background(),
 		command.Task{UID: "u1", Kind: "conversationtask.CloseCommand", Payload: []byte("not json")})
 	var ce *cqrs.Error
 	if !errors.As(err, &ce) || ce.Code != command.CodeInvalidCommand {
@@ -74,14 +74,14 @@ func TestConversationDispatchRejectsAnUndecodablePayloadAsInvalid(t *testing.T) 
 func TestConversationDispatchRejectsAnUnknownKind(t *testing.T) {
 	s, _, _ := busServer(t)
 	task := command.Task{UID: "u1", Kind: "conversationtask.NotACommand", Payload: []byte("{}")}
-	if err := s.ConversationProcessor().Dispatch(context.Background(), task); err == nil {
+	if err := s.commandProcessor().Dispatch(context.Background(), task); err == nil {
 		t.Fatal("want an error for a kind no command is registered under")
 	}
 }
 
 func TestTaskCloseManualClosesAndSaysGoodbyeOnEveryThread(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	if err := s.taskClose(context.Background(), conversationtask.CloseCommand{Conversation: "conv-1"}); err != nil {
+	if err := taskClose(context.Background(), s, conversationtask.CloseCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -93,7 +93,7 @@ func TestTaskCloseManualClosesAndSaysGoodbyeOnEveryThread(t *testing.T) {
 
 func TestTaskCloseAutoUsesTheIdleFarewell(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	err := s.taskClose(context.Background(), conversationtask.CloseCommand{
+	err := taskClose(context.Background(), s, conversationtask.CloseCommand{
 		Conversation: "conv-1",
 		CloseKind:    conversationtask.CloseAuto, IdleForMS: (2 * time.Hour).Milliseconds(),
 	})
@@ -109,7 +109,7 @@ func TestTaskCloseAutoUsesTheIdleFarewell(t *testing.T) {
 
 func TestTaskCloseBudgetExceededEscalatesAnUncausedConversation(t *testing.T) {
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	err := s.taskClose(context.Background(), conversationtask.CloseCommand{
+	err := taskClose(context.Background(), s, conversationtask.CloseCommand{
 		Conversation: "conv-1",
 		CloseKind:    conversationtask.CloseBudgetExceeded, Reason: "budget-exceeded: maxTurns (3) reached",
 	})
@@ -125,7 +125,7 @@ func TestTaskCloseBudgetExceededEscalatesAnUncausedConversation(t *testing.T) {
 
 func TestTaskCloseOfAnAbsentConversationIsNotFound(t *testing.T) {
 	s, _, _ := busServer(t)
-	err := s.taskClose(context.Background(), conversationtask.CloseCommand{Conversation: "nope"})
+	err := taskClose(context.Background(), s, conversationtask.CloseCommand{Conversation: "nope"})
 	if !errors.Is(err, state.ErrNotFound) {
 		t.Fatalf("want an error wrapping state.ErrNotFound, got %v", err)
 	}
@@ -136,7 +136,7 @@ func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 	pod := &corev1.Pod{}
 	pod.Name, pod.Namespace = kernel.PodName("conv-1"), "agent-ops"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv, pod)
-	if err := s.taskExit(context.Background(), conversationtask.ExitCommand{Conversation: "conv-1"}); err != nil {
+	if err := taskExit(context.Background(), s, conversationtask.ExitCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got corev1.Pod
@@ -167,7 +167,7 @@ func TestTaskReopenBringsAClosedConversationBackToIdle(t *testing.T) {
 	profile := &agentopsv1alpha1.AgentProfile{}
 	profile.Name, profile.Namespace = "prof-1", "agent-ops"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv, profile)
-	if err := s.taskReopen(context.Background(), conversationtask.ReopenCommand{Conversation: "conv-1"}); err != nil {
+	if err := taskReopen(context.Background(), s, conversationtask.ReopenCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -181,7 +181,7 @@ func TestTaskResetContextClearsTheHandleAndAnnounces(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	conv.Status.RuntimeContextID = "ctx-123"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv)
-	if err := s.taskResetContext(context.Background(), conversationtask.ResetContextCommand{Conversation: "conv-1"}); err != nil {
+	if err := taskResetContext(context.Background(), s, conversationtask.ResetContextCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -196,10 +196,31 @@ func TestTaskResetContextClearsTheHandleAndAnnounces(t *testing.T) {
 
 func TestTaskResetContextOfAConversationWithNoHandleIsANoOp(t *testing.T) {
 	s, _, _ := busServer(t, convTestChannel("c1", "slack"), convTestBoundConv("conv-1", "c1", "t1"))
-	if err := s.taskResetContext(context.Background(), conversationtask.ResetContextCommand{Conversation: "conv-1"}); err != nil {
+	if err := taskResetContext(context.Background(), s, conversationtask.ResetContextCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if claimOp(s.Ops, "slack") != nil {
 		t.Fatal("nothing to clear means nothing to announce")
 	}
+}
+
+// runVerb runs one conversation verb the conversations module registers, as the
+// "conv" queue's consumer would.
+func runVerb[C any](ctx context.Context, s *Server, c C) error {
+	s.ensureCommands()
+	_, err := command.SendWithContext[C, struct{}](s.Commands, ctx, c)
+	return err
+}
+
+func taskClose(ctx context.Context, s *Server, c conversationtask.CloseCommand) error {
+	return runVerb(ctx, s, c)
+}
+func taskExit(ctx context.Context, s *Server, c conversationtask.ExitCommand) error {
+	return runVerb(ctx, s, c)
+}
+func taskReopen(ctx context.Context, s *Server, c conversationtask.ReopenCommand) error {
+	return runVerb(ctx, s, c)
+}
+func taskResetContext(ctx context.Context, s *Server, c conversationtask.ResetContextCommand) error {
+	return runVerb(ctx, s, c)
 }

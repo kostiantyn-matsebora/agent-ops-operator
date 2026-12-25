@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -63,24 +63,23 @@ func splitStores(t *testing.T, pair kernel.Namespaces) state.Stores {
 
 // splitReconciler is reconcilerWithCap's own split-aware sibling: a store
 // and a Namespaces pair that is not forced equal.
-func splitReconciler(t *testing.T, pair kernel.Namespaces) (*controller.ConversationReconciler, state.Stores) {
+func splitReconciler(t *testing.T, pair kernel.Namespaces) (*convhandler.ConversationReconciler, state.Stores) {
 	t.Helper()
 	st := splitStores(t, pair)
-	rc := &controller.ConversationReconciler{
+	rc := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: st.Conversations, Runs: st.Runs, Blobs: st.Blobs, Inputs: testInputs,
 		Namespaces:             pair,
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
-		Runtime: runtimepod.Config{
-			Image: "busybox:stub", ServiceAccount: "default",
-			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
-		},
-	}
+	}, nil, runtimepod.Config{
+		Image: "busybox:stub", ServiceAccount: "default",
+		ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
+	})
 	return rc, st
 }
 
-func reconcileSplit(t *testing.T, rc *controller.ConversationReconciler, convNS, name string) {
+func reconcileSplit(t *testing.T, rc *convhandler.ConversationReconciler, convNS, name string) {
 	t.Helper()
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: convNS, Name: name}}); err != nil {
@@ -103,7 +102,7 @@ func configMapExistsIn(t *testing.T, nsName, conv string) bool {
 	t.Helper()
 	var cm corev1.ConfigMap
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: nsName, Name: controller.MCPConfigMapName(conv)}, &cm)
+		types.NamespacedName{Namespace: nsName, Name: convhandler.MCPConfigMapName(conv)}, &cm)
 	if err != nil && !apierrors.IsNotFound(err) {
 		t.Fatal(err)
 	}
@@ -309,7 +308,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 	control := mkOrphanPod(ns, "split-control-orphan")
 	t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), control, client.GracePeriodSeconds(0)) })
 
-	sweeper := &controller.OrphanSweeper{Client: k8sClient, Conversations: st.Conversations, Namespace: convNS}
+	sweeper := &convhandler.OrphanSweeper{Client: k8sClient, Conversations: st.Conversations, Namespace: convNS}
 	// envtest's API server sets CreationTimestamp itself (it cannot be
 	// backdated on Create as the fake-client unit test does), so a FUTURE
 	// `now` stands in for "old enough to judge" instead — Sweep's own

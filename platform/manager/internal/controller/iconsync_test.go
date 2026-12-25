@@ -114,7 +114,11 @@ func TestIconSyncReconcilerClearsAStaleConditionOnceTheRefNoLongerNeedsFetching(
 		Spec:       agentopsv1alpha1.AgentProfileSpec{Icon: "not-a-valid-reference-at-all"},
 	}
 	objs := []runtime.Object{profile}
-	assignUIDs(objs)
+	for _, o := range objs {
+		if mo, ok := o.(metav1.Object); ok && mo.GetUID() == "" {
+			mo.SetUID(types.UID(mo.GetName()))
+		}
+	}
 	scheme := runtime.NewScheme()
 	if err := agentopsv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)

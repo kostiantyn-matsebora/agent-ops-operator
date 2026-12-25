@@ -15,6 +15,8 @@
 // by modules that never ask this one for a pod.
 package contract
 
+import "time"
+
 // ResolveRuntime asks which execution backend a conversation runs on. One
 // resolution rule serves the reconciler that builds pods and the dispatch path
 // that asks whether continuity is possible here; the two must never answer
@@ -48,6 +50,16 @@ type Backend struct {
 	// ActingCoordinator is the Coordinator a member conversation acts for, "" for
 	// a conversation that is a Coordinator's own root or acts for none.
 	ActingCoordinator string `json:"actingCoordinator,omitempty"`
+	// EnvRefs are the Secrets and ConfigMaps the runtime's own environment names
+	// through valueFrom: what the pod will ask the kubelet to resolve.
+	EnvRefs []EnvRef `json:"envRefs,omitempty"`
+}
+
+// EnvRef is what one environment variable's valueFrom names: a Secret, a
+// ConfigMap, or neither.
+type EnvRef struct {
+	Secret    string `json:"secret,omitempty"`
+	ConfigMap string `json:"configMap,omitempty"`
 }
 
 // PersistenceBinding is what one volume of a route declares: an existing claim
@@ -112,4 +124,103 @@ type Mediation struct {
 	Enforced bool   `json:"enforced"`
 	Reason   string `json:"reason"`
 	Message  string `json:"message"`
+}
+
+// The start rules' names and bounds, spelled once: the conversations module
+// writes the RuntimeStarted condition with them and reads them back.
+const (
+	// ReasonStarted is the RuntimeStarted reason of a pod that got going.
+	ReasonStarted = "Started"
+	// ReasonVolumeUnavailable is the reason of a pod stuck on its context
+	// volume, the one start failure attributable to storage.
+	ReasonVolumeUnavailable = "VolumeUnavailable"
+	// ConditionEgressMediated is the condition a mediated conversation carries.
+	ConditionEgressMediated = "EgressMediated"
+	// DefaultStartDeadline is how long a runtime pod may sit without reaching
+	// Running before it is reaped.
+	DefaultStartDeadline = 10 * time.Minute
+)
+
+// CompileBound asks for the MCPConfigs a conversation's wiring bound, compiled
+// into one mcp.json in ref order. No binding compiles to an empty document.
+type CompileBound struct {
+	// MCPConfigs names the bound configs, in order.
+	MCPConfigs []string `json:"mcpConfigs,omitempty"`
+}
+
+// The ways a compile can be refused beside an error: the binding is wrong, not
+// the read.
+const (
+	// ConflictRawNotExclusive: a hand-written mcp.json bound beside other
+	// configs, which it cannot be composed with.
+	ConflictRawNotExclusive = "RawConfigNotExclusive"
+)
+
+// CompiledMCP answers a CompileBound.
+type CompiledMCP struct {
+	// JSON is the rendered mcp.json, empty when a raw config is mounted.
+	JSON string `json:"json,omitempty"`
+	// EnvRefs are what the compiled secret-backed values name.
+	EnvRefs []EnvRef `json:"envRefs,omitempty"`
+	// RawConfigMap and RawSecret name a raw config mounted directly.
+	RawConfigMap string `json:"rawConfigMap,omitempty"`
+	RawSecret    string `json:"rawSecret,omitempty"`
+	// Conflict is one of the Conflict* constants when the binding itself is
+	// refused; Message says why.
+	Conflict string `json:"conflict,omitempty"`
+	Message  string `json:"message,omitempty"`
+}
+
+// ClassifyPod reads a runtime pod's own status. Pod is the serialized pod, as
+// PodBuilt.Manifest is; Deadline and Now are the start rule's clock.
+type ClassifyPod struct {
+	Pod      []byte        `json:"pod"`
+	Deadline time.Duration `json:"deadline"`
+	Now      time.Time     `json:"now"`
+}
+
+// StartFailure is what a stuck pod says about itself, quoted rather than
+// diagnosed.
+type StartFailure struct {
+	Reason  string `json:"reason"`
+	Message string `json:"message,omitempty"`
+	// Storage reports the failure is attributable to context storage and may
+	// count toward treating storage as an outage.
+	Storage bool `json:"storage,omitempty"`
+}
+
+// PodClassification answers a ClassifyPod.
+type PodClassification struct {
+	// Started: the pod got far enough that the start deadline no longer applies.
+	Started bool `json:"started"`
+	// Overdue: a pod that has not started is past its deadline.
+	Overdue bool `json:"overdue"`
+	// WorkerEverRan: the agent container reached Running at least once.
+	WorkerEverRan bool `json:"workerEverRan"`
+	// Failure is why the pod has not started.
+	Failure StartFailure `json:"failure"`
+}
+
+// StartBackoff asks how long a conversation waits before its next runtime pod
+// after Failures consecutive start failures.
+type StartBackoff struct {
+	Failures int32 `json:"failures"`
+}
+
+// StartBackoffWait answers a StartBackoff.
+type StartBackoffWait struct {
+	Wait time.Duration `json:"wait"`
+}
+
+// ReleaseIfDraining releases a conversation's idle runtime pod from a node that
+// is going down. Pod is the serialized pod; the module reads the conversation
+// itself.
+type ReleaseIfDraining struct {
+	Conversation string `json:"conversation"`
+	Pod          []byte `json:"pod"`
+}
+
+// DrainReleased answers a ReleaseIfDraining.
+type DrainReleased struct {
+	Released bool `json:"released"`
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -14,8 +15,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -38,19 +39,19 @@ func conversationExists(t *testing.T, c client.Client, name string) bool {
 	return err == nil
 }
 
-// routerFor wires a bare chat.Router over c, the one dependency
+// routerFor wires a bare convhandler.Router over c, the one dependency
 // deleteCascadeCommandsForActor needs (Router.Descendants) that
 // cascade_delete_test.go used not to need back when the cascade walked the
 // tree itself.
-func routerFor(t *testing.T, c client.WithWatch, ns string) *chat.Router {
+func routerFor(t *testing.T, c client.WithWatch, ns string) *convhandler.Router {
 	t.Helper()
 	store := testConversations(t, c, ns)
-	return &chat.Router{Client: c, Reader: c, Conversations: store, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
+	return &convhandler.Router{Client: c, Reader: c, Conversations: store, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
 }
 
 // async-command-bus task 5.10: deleteCascadeOrder is pure — no client, no
 // bus — so the deepest-first/root-last ordering is tested directly, against
-// a flat descendant list exactly as chat.Router.Descendants returns one
+// a flat descendant list exactly as convhandler.Router.Descendants returns one
 // (any order, trusted only through CausedBy.Parent).
 func TestDeleteCascadeOrderIsDeepestFirstRootLast(t *testing.T) {
 	// CausedBy.Parent holds the parent's ID (conversation-identity Decision
@@ -122,7 +123,7 @@ func TestDeleteCascadeRequestsBuildsOneTaskPerConversationKeyedOnTheRoot(t *test
 func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "never-existed"}); err != nil {
+	if err := taskDelete(context.Background(), s, conversationtask.DeleteCommand{Conversation: "never-existed"}); err != nil {
 		t.Fatalf("deleting an absent conversation must succeed, got %v", err)
 	}
 }
@@ -130,7 +131,7 @@ func TestTaskDeleteOfAnAbsentConversationSucceeds(t *testing.T) {
 func TestTaskDeleteRemovesTheNamedConversation(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(causedConv("m", "")).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); err != nil {
+	if err := taskDelete(context.Background(), s, conversationtask.DeleteCommand{Conversation: "m"}); err != nil {
 		t.Fatal(err)
 	}
 	if conversationExists(t, c, "m") {
@@ -145,7 +146,7 @@ func TestTaskDeleteReportsAnUnrecognizedStoreFailure(t *testing.T) {
 			Delete: func(context.Context, client.WithWatch, client.Object, ...client.DeleteOption) error { return boom },
 		}).Build()
 	s := &Server{Client: c, Reader: c, Conversations: testConversations(t, c, "agent-ops"), Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
-	if err := s.taskDelete(context.Background(), conversationtask.DeleteCommand{Conversation: "m"}); !errors.Is(err, boom) {
+	if err := taskDelete(context.Background(), s, conversationtask.DeleteCommand{Conversation: "m"}); !errors.Is(err, boom) {
 		t.Fatalf("a delete failure must surface, got %v", err)
 	}
 }
@@ -181,4 +182,16 @@ func TestDeleteCommandIDDiffersAcrossTwoLivesOfOneName(t *testing.T) {
 	if first == second {
 		t.Fatalf("two lives of one name share the delete id %q", first)
 	}
+}
+
+// taskDelete runs the delete verb the conversations module registers, as the
+// "conv" queue's consumer would.
+func taskDelete(ctx context.Context, s *Server, c conversationtask.DeleteCommand) error {
+	p := command.NewProcessor(nil)
+	work := &convhandler.Work{Client: s.Client, Reader: s.Reader, Conversations: s.Conversations, Namespaces: s.Namespaces, Router: s.Router}
+	if err := work.RegisterVerbs(p); err != nil {
+		return err
+	}
+	_, err := command.SendWithContext[conversationtask.DeleteCommand, struct{}](p, ctx, c)
+	return err
 }

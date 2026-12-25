@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
 
@@ -174,7 +176,7 @@ func TestActionTableReconcilers(t *testing.T) {
 		{"pipeline", (&wiringtrigger.Pipeline{Reader: mgr.GetClient()}).SetupWithManager},
 		{"agentcapability", (&wiringtrigger.AgentCapability{Reader: mgr.GetClient()}).SetupWithManager},
 		{"coordinator", (&coordinationtrigger.Coordinator{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
-		{"conversation", (&controller.ConversationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
+		{"conversation", (&conversationstrigger.Conversation{Commands: command.NewProcessor(nil), Concurrency: 1}).SetupWithManager},
 		{"signal", (&signalstrigger.Signal{Commands: command.NewProcessor(nil), Namespace: ns}).SetupWithManager},
 		{"iconsync", func(m ctrl.Manager) error { return controller.SetupIconSyncControllers(m, nil) }},
 	}

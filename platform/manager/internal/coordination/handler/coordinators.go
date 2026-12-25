@@ -14,7 +14,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 )
 
@@ -108,12 +108,12 @@ func (h *Coordinators) ready(ctx context.Context, co *agentopsv1alpha1.Coordinat
 		ready.Message = "unresolved references: " + strings.Join(missing, ", ")
 		return ready
 	}
-	// dispatch.ResolveCapability rather than the manual AgentRef-or-inline branch
+	// capspec.ResolveCapability rather than the manual AgentRef-or-inline branch
 	// a Pipeline runs: problems above already proved every ref on this
 	// Coordinator's OWN capability resolves, so re-resolving it here the same way
 	// every other reader of a capability does is exactly ResolveCapability's
 	// purpose, not a second rule for the same fact.
-	resolved, err := dispatch.ResolveCapability(ctx, h.Client, co)
+	resolved, err := capspec.ResolveCapability(ctx, h.Client, co)
 	if err != nil {
 		return ready
 	}
@@ -203,7 +203,7 @@ func (h *Coordinators) sharedWorkspaceProblems(ctx context.Context, c client.Rea
 	if len(sharedEntries) == 0 {
 		return nil
 	}
-	resolvedCapability, err := dispatch.ResolveCapability(ctx, c, co)
+	resolvedCapability, err := capspec.ResolveCapability(ctx, c, co)
 	if err != nil {
 		return nil
 	}

@@ -25,7 +25,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -487,7 +487,7 @@ func TestDeliveryPendingSurfacesAnOwedReply(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "conv-owed"}}); err != nil {
 		t.Fatal(err)
 	}
-	cond := conversationCondition(t, "conv-owed", controller.ConditionDeliveryPending)
+	cond := conversationCondition(t, "conv-owed", convhandler.ConditionDeliveryPending)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Fatalf("an undelivered answer must be visible: %+v", cond)
 	}
@@ -508,7 +508,7 @@ func TestDeliveryPendingSurfacesAnOwedReply(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "conv-owed"}}); err != nil {
 		t.Fatal(err)
 	}
-	if cond := conversationCondition(t, "conv-owed", controller.ConditionDeliveryPending); cond == nil || cond.Status != metav1.ConditionFalse {
+	if cond := conversationCondition(t, "conv-owed", convhandler.ConditionDeliveryPending); cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("a delivered answer must clear the condition: %+v", cond)
 	}
 }

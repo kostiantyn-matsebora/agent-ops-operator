@@ -97,6 +97,8 @@ func register(env module.Env, d Deps) error {
 		query.Register(env.Queries, resolver.Resolve),
 		query.Register(env.Queries, claimants.ForSource),
 		query.Register(env.Queries, claimants.One),
+		query.Register(env.Queries, handler.Rules{}.ParseAddressing),
+		query.Register(env.Queries, handler.Rules{}.ExpectedRefs),
 	)
 }
 

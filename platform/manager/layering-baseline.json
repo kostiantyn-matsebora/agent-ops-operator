@@ -3,11 +3,6 @@
   "entries": [
     "unlisted internal/chat",
     "unlisted internal/controller",
-    "unlisted internal/conversationtask",
-    "unlisted internal/dispatch",
-    "unlisted internal/httpapi",
-    "unlisted internal/namewords",
-    "unlisted internal/signalroute",
-    "unlisted internal/storagebreaker"
+    "unlisted internal/httpapi"
   ]
 }

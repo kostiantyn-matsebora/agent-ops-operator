@@ -6,7 +6,7 @@ import (
 
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -87,7 +87,7 @@ func TestOpsPollCarriesTheRevisionOnBothOutcomes(t *testing.T) {
 	mkProfile(t, "vocab-profile")
 	mkPipeline(t, "vocab-pipe", []string{"vocab-src"}, []string{"vocab-chan"}, "vocab-profile")
 	reconcilePipeline(t, "vocab-pipe")
-	if rec := chatSignal(t, srv, "vocab-src", "vocab-chan", "/"+chat.ListCommand); rec.Code != 202 {
+	if rec := chatSignal(t, srv, "vocab-src", "vocab-chan", "/"+convhandler.ListCommand); rec.Code != 202 {
 		t.Fatalf("listing command: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
@@ -209,7 +209,7 @@ func TestPreVocabularyAdapterIsUnaffected(t *testing.T) {
 	// A command whose whole result is a reply still produces a send op — the
 	// path an older adapter meets most often. Note it asks with the RETIRED
 	// listing name, which such an adapter is the likeliest thing to send.
-	if rec := chatSignal(t, srv, "legacy-src", "legacy-chan", "/"+chat.RetiredListCommand); rec.Code != 202 {
+	if rec := chatSignal(t, srv, "legacy-src", "legacy-chan", "/"+convhandler.RetiredListCommand); rec.Code != 202 {
 		t.Fatalf("retired listing name: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)

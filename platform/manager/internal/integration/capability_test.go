@@ -15,7 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // A conversation whose Pipeline declared a binding carries exactly that.
@@ -62,7 +62,7 @@ func TestRawConfigNotExclusiveFailsVisibly(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "raw-conv"}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	cond := apimeta.FindStatusCondition(conv.Status.Conditions, controller.ConditionToolingResolved)
+	cond := apimeta.FindStatusCondition(conv.Status.Conditions, convhandler.ConditionToolingResolved)
 	if cond == nil || cond.Status != "False" || cond.Reason != "RawConfigNotExclusive" {
 		t.Fatalf("must surface on the conversation: %+v", conv.Status.Conditions)
 	}
@@ -114,7 +114,7 @@ func TestMissingToolsetRefFailsVisibly(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "gone-conv"}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	cond := apimeta.FindStatusCondition(conv.Status.Conditions, controller.ConditionToolingResolved)
+	cond := apimeta.FindStatusCondition(conv.Status.Conditions, convhandler.ConditionToolingResolved)
 	if cond == nil || cond.Status != "False" {
 		t.Fatalf("failure must be visible on the conversation: %+v", conv.Status.Conditions)
 	}

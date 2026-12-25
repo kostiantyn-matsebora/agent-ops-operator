@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
+
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 )
 
@@ -13,7 +15,7 @@ func postContext(t *testing.T, s *Server, body string) *httptest.ResponseRecorde
 	s.ensureCommands()
 	req := httptest.NewRequest("POST", "/work/context", strings.NewReader(body))
 	rec := httptest.NewRecorder()
-	s.handleContextReport(rec, req)
+	(&conversationstrigger.HTTP{Commands: s.Commands}).ContextReport(rec, req)
 	return rec
 }
 

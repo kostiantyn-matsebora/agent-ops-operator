@@ -126,7 +126,7 @@ func f(r reader) { _ = r.Get(context.Background(), "x", &v1.Conversation{}) }
 		"func h() any { u := &unstructured.Unstructured{}; u.SetKind(\"Conversation\"); return u }\n")
 	write("internal/chat/ok_unstructured.go", "package p\nimport \"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured\"\n"+
 		"func h() any { u := &unstructured.Unstructured{}; u.SetKind(\"Pod\"); return u }\n") // another kind
-	write("internal/controller/conversation_controller.go", "package p\nimport metav1 \"k8s.io/apimachinery/pkg/apis/meta/v1\"\n"+
+	write("internal/conversations/handler/reconciler.go", "package p\nimport metav1 \"k8s.io/apimachinery/pkg/apis/meta/v1\"\n"+
 		"const conversationKind = \"Conversation\"\n"+
 		"func ownerOf() any { return &metav1.PartialObjectMetadata{TypeMeta: metav1.TypeMeta{Kind: conversationKind}} }\n") // the one allowed helper
 
@@ -357,7 +357,7 @@ var untypedKinds = map[string]bool{
 // build a PartialObjectMetadata for a Conversation: the owner a runtime pod
 // carries a controller reference to, built from identity alone (design D-7).
 const (
-	ownerReferenceHelperFile = "internal/controller/conversation_controller.go"
+	ownerReferenceHelperFile = "internal/conversations/handler/reconciler.go"
 	ownerReferenceHelperFunc = "ownerOf"
 )
 

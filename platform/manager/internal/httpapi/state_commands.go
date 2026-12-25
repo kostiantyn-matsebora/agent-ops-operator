@@ -42,12 +42,11 @@ func (s *Server) ensureCommands() {
 		if s.Queries == nil {
 			s.Queries = query.NewProcessor()
 		}
+		s.composeConversations()
 		s.registerStateCommands()
 		s.registerSignalCommands()
 		s.registerActivityCommands()
 		s.registerReadCommands()
-		s.registerWorkDoneCommands()
-		s.registerContextReportCommands()
 		s.registerStateQueries()
 		s.registerListQueries()
 		s.registerTaskQueries()

@@ -19,18 +19,17 @@ import (
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/handler"
 	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
-	wiringhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 )
 
 // inbound is the /signal/inbound door as the signals module composes it,
@@ -48,7 +47,7 @@ type inbound struct {
 	Blobs         state.Blobs
 	Signals       state.Expiring[signalstore.SignalRecord]
 	Ops           *channelshandler.OpQueue
-	Router        *chat.Router
+	Router        *convhandler.Router
 	Inputs        *inputqueue.Queue
 	Activity      *activity.Log
 	Transport     command.Transport
@@ -95,30 +94,28 @@ func newInbound(t *testing.T, c client.WithWatch) *inbound {
 	bus := memory.Open()
 	inputs := &inputqueue.Queue{Bus: memory.Open(), Conversations: backend.Stores.Conversations}
 	q := &channelshandler.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: inputs, Namespaces: ns, Ops: q, Activity: acts}
+	commands, queries := command.NewProcessor(nil), query.NewProcessor()
+	peerSet := convhandler.Peers{Commands: commands, Queries: queries}
+	peers.Register(t, module.Env{Commands: commands, Queries: queries, Bus: bus}, peers.Config{
+		Reader: c, Client: c, Namespaces: ns, Ops: q, Conversations: backend.Stores.Conversations,
+		Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: inputs,
+	})
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: inputs, Namespaces: ns, Ops: convhandler.NewOutbox(peerSet), Peers: peerSet, Activity: acts}
 	in := &inbound{
 		Inputs: inputs,
 		Reader: c, Client: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
 		Signals: owned.Signals, Ops: q, Router: router, Activity: acts, Transport: bus, AdapterToken: "sig-test-master",
-		Commands: command.NewProcessor(nil),
+		Commands: commands,
 	}
-	queries := query.NewProcessor()
-	claimants := &wiringhandler.Claimants{Reader: c, Control: sigTestNamespace}
-	originator := &signalroute.Originator{Deps: signalroute.Deps{
+	originator := &convhandler.Originator{Deps: convhandler.Deps{
 		Conversations: in.Conversations, Runs: in.Runs, Blobs: in.Blobs, Inputs: inputs, Reader: c,
-		Namespace: sigTestNamespace, Activity: acts, MaxQueued: 50,
+		Namespace: sigTestNamespace, Activity: acts, MaxQueued: 50, Peers: peerSet,
 	}}
-	bridge := &chat.SignalBridge{Reader: c, Namespace: sigTestNamespace, Router: router, Ops: q}
 	if regErr := errors.Join(
-		query.Register(queries, claimants.ForSource),
-		query.Register(queries, claimants.One),
 		query.Register(queries, originator.Backlog),
-		query.Register(queries, bridge.ChannelExists),
-		query.Register(queries, bridge.ChatText),
 		command.RegisterWithContext(in.Commands, originator.Originate),
-		command.RegisterWithContext(in.Commands, bridge.Notify),
-		command.RegisterWithContext(in.Commands, bridge.Answer),
-		command.RegisterWithContext(in.Commands, bridge.DeliverReply),
+		command.RegisterWithContext(in.Commands, router.Answer),
+		command.RegisterWithContext(in.Commands, router.DeliverReply),
 	); regErr != nil {
 		t.Fatal(regErr)
 	}

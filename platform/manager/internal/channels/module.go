@@ -19,6 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
@@ -129,7 +130,14 @@ func Entry(d Deps) module.Entry {
 			},
 			Ops: d.Ops, Conversations: d.Conversations, Runs: d.Runs,
 		}
+		outbox := &handler.Outbox{Ops: d.Ops}
+		surface := &handler.Surface{Reader: d.Reader, Namespace: d.Namespaces.Control, Ops: d.Ops, Queries: env.Queries}
 		if err := errors.Join(
+			command.RegisterWithContext(env.Commands, outbox.Enqueue),
+			query.Register(env.Queries, outbox.DeleteOpPending),
+			query.Register(env.Queries, surface.ChannelExists),
+			query.Register(env.Queries, surface.ChatText),
+			command.RegisterWithContext(env.Commands, surface.Notify),
 			command.RegisterWithContext(env.Commands, channelsHandler.Reconcile),
 			command.RegisterWithContext(env.Commands, adapters.Reconcile),
 			command.RegisterWithContext(env.Commands, deliver.Acknowledge),

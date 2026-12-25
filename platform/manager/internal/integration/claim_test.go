@@ -23,7 +23,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
@@ -32,19 +32,17 @@ import (
 // retired the claim it used to write) — named anyway, for readability, and
 // because TestEnsureTopicsDispatchIsIndifferentToReplicaIdentity below
 // exists specifically to pin that indifference.
-func reconcilerAs(ops *channelshandler.OpQueue, identity string) *controller.ConversationReconciler {
-	return &controller.ConversationReconciler{
+func reconcilerAs(ops *channelshandler.OpQueue, identity string) *convhandler.ConversationReconciler {
+	return wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
-		Ops:                    ops,
 		ReplicaIdentity:        identity,
-		Runtime: runtimepod.Config{
-			Image: "busybox:stub", ServiceAccount: "default",
-			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
-		},
-	}
+	}, ops, runtimepod.Config{
+		Image: "busybox:stub", ServiceAccount: "default",
+		ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
+	})
 }
 
 func claimConv(t *testing.T, name, profile, channel string) *agentopsv1alpha1.Conversation {

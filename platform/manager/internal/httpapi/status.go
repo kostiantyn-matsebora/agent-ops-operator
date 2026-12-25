@@ -33,6 +33,7 @@ import (
 
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -241,7 +242,7 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 		if c.Phase == state.PhaseClosed {
 			continue
 		}
-		if c.Inflight != nil || s.hasQueuedInputs(ctx, c.Name) {
+		if c.Inflight != nil || inputqueue.Queued(ctx, s.Inputs, c.Name) > 0 {
 			waiting[c.CausedBy != nil]++
 		}
 	}

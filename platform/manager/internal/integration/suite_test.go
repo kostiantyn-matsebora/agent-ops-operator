@@ -42,11 +42,9 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
@@ -170,7 +168,7 @@ func testOps() *channelshandler.OpQueue {
 // test, so a shared bus keeps one test's inputs out of another's.
 var testInputs = &inputqueue.Queue{Bus: memory.Open()}
 
-func reconciler() *controller.ConversationReconciler {
+func reconciler() *convhandler.ConversationReconciler {
 	return reconcilerWithOps(nil) // chat disabled in lifecycle tests
 }
 
@@ -180,7 +178,7 @@ func reconciler() *controller.ConversationReconciler {
 // and still counts as live, and a small shared cap would silently park an
 // unrelated test's conversation in Pending with no topic and no pod. Capacity
 // behavior gets its own reconciler with an explicit cap (capacity_test.go).
-func reconcilerWithOps(ops *channelshandler.OpQueue) *controller.ConversationReconciler {
+func reconcilerWithOps(ops *channelshandler.OpQueue) *convhandler.ConversationReconciler {
 	return reconcilerWithCap(ops, 100)
 }
 
@@ -189,7 +187,7 @@ func reconcilerWithOps(ops *channelshandler.OpQueue) *controller.ConversationRec
 // the same margin reconcilerWithOps gives the conversations pool) — nothing
 // here is testing member admission, so it must never pend one on this
 // reconciler's zero value (separate-member-slot-pool).
-func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *controller.ConversationReconciler {
+func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *convhandler.ConversationReconciler {
 	return reconcilerWithPoolCaps(ops, conversationCap, 100)
 }
 
@@ -198,21 +196,19 @@ func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *contr
 // actually about the split (member pool admission, FIFO and eviction
 // scoping) need control over both ceilings at once, which reconcilerWithCap's
 // single parameter cannot express.
-func reconcilerWithPoolCaps(ops *channelshandler.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
-	return &controller.ConversationReconciler{
+func reconcilerWithPoolCaps(ops *channelshandler.OpQueue, convCap, memberCap int) *convhandler.ConversationReconciler {
+	return wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: convCap,
 		MaxActiveMembers:       memberCap,
-		Ops:                    ops,
-		Runtime: runtimepod.Config{
-			Image: "busybox:stub", ServiceAccount: "default",
-			// left at the manager's default so the pod-env assertion below
-			// pins the shipped value rather than a test-only one
-			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
-		},
-	}
+	}, ops, runtimepod.Config{
+		Image: "busybox:stub", ServiceAccount: "default",
+		// left at the manager's default so the pod-env assertion below
+		// pins the shipped value rather than a test-only one
+		ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
+	})
 }
 
 func apiServer() *httpapi.Server {
@@ -253,7 +249,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// The router carries the SAME runtime config, exactly as main.go wires
 		// it: /exit reports whether a released conversation keeps its context,
 		// and it must not answer that differently from dispatch.
-		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
+		Router:                 &convhandler.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Activity: acts},
 		AdapterToken:           "test-adapter-token",
 		CommandToken:           testCommandToken,
 		Activity:               acts,
@@ -298,15 +294,10 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 	queries := srv.Queries
 	srv.Commands = commands
 	peerBridges{
-		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs,
-		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops,
+		Reader: k8sClient, Client: c, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs,
+		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops, Bus: bus,
+		Scheme: scheme, Registry: channelshandler.NewRegistry(),
 	}.register(commands, queries, ns)
-	if _, err := channels.Entry(channels.Deps{
-		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Ops: srv.Ops,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Registry: channelshandler.NewRegistry(),
-	})(module.Env{Commands: commands, Queries: queries, Bus: bus}); err != nil {
-		panic(err)
-	}
 	composeCoordination(srv, c, commands, queries)
 	triggers, err := signals.Entry(signals.Deps{
 		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Collections: signalCollections,
@@ -327,11 +318,11 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 // processors (so /coordinate/* reaches them), the conversations contract it
 // asks answered by the transitional bridge over the server's router.
 func composeCoordination(srv *httpapi.Server, c client.Client, commands *command.Processor, queries *query.Processor) {
-	bridge := &chat.CoordinationBridge{Router: srv.Router}
+	bridge := srv.Router
 	if err := errors.Join(
 		command.RegisterWithContext(commands, bridge.CreateMember),
-		command.RegisterWithContext(commands, bridge.CloseConversation),
-		command.RegisterWithContext(commands, bridge.AppendInput),
+		command.RegisterWithContext(commands, bridge.CloseNamed),
+		command.RegisterWithContext(commands, bridge.AppendMemberInput),
 	); err != nil {
 		panic(err)
 	}
@@ -395,7 +386,7 @@ func drainConvTasks(t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.ConversationProcessor().Dispatch,
+		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.Commands.Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {

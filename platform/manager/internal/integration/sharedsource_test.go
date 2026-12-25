@@ -17,6 +17,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // convsFromPipeline lists conversations whose recorded origin is this pipeline.
@@ -291,7 +292,7 @@ func TestAmbiguousBareChatMessageIsRefusedWithTheChoices(t *testing.T) {
 	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	body := opBody(op)
-	for _, want := range []string{"/amb-a", "/amb-b", "prof-amb-a", "prof-amb-b", "/" + chat.ListCommand} {
+	for _, want := range []string{"/amb-a", "/amb-b", "prof-amb-a", "prof-amb-b", "/" + convhandler.ListCommand} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the refusal must carry %q — it is the teaching moment: %q", want, body)
 		}

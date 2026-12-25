@@ -5,21 +5,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	"errors"
-
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // assignUIDs gives every pre-seeded fixture a UID derived from its own Name
@@ -74,22 +74,17 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 	// into both.
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	inq := testInputQueue(store)
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Transport: bus,
 	}
 	// The channels module's ack and done, which the /channel/ops/{id}/* routes
-	// send to; cmd/manager registers them through channels.Entry.
+	// send to, and the peers the conversations handlers reach; cmd/manager
+	// registers them through each module's Entry.
 	s.Commands = command.NewProcessor(nil)
 	command.Plug(s.Commands).Transport(bus).Lane(command.QueueConversation).Apply()
-	deliver := &channelshandler.Deliver{Queue: q}
-	if err := errors.Join(
-		command.RegisterWithContext(s.Commands, deliver.Acknowledge),
-		command.RegisterWithContext(s.Commands, deliver.Complete),
-	); err != nil {
-		t.Fatal(err)
-	}
+	attachPeers(t, s, q)
 	composeCoordination(t, s, c, bus, s.Conversations)
 	return s, c, bus
 }
@@ -108,7 +103,7 @@ func drainOneConvTask(t *testing.T, s *Server, bus command.Transport) (command.T
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	handleErr := s.ConversationProcessor().Dispatch(context.Background(), task)
+	handleErr := s.commandProcessor().Dispatch(context.Background(), task)
 	leaseToken := ""
 	if task.Lease != nil {
 		leaseToken = task.Lease.Token
@@ -133,7 +128,7 @@ func drainOneConvTask(t *testing.T, s *Server, bus command.Transport) (command.T
 // reproduce it).
 func runConvTaskViaPoolToTerminal(t *testing.T, s *Server, bus command.Transport, taskUID string) command.Task {
 	t.Helper()
-	pool, err := consumer.New(consumer.Config{Transport: bus, Queue: ConversationQueue, Handler: s.ConversationProcessor().Dispatch, Concurrency: 1})
+	pool, err := consumer.New(consumer.Config{Transport: bus, Queue: ConversationQueue, Handler: s.commandProcessor().Dispatch, Concurrency: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,4 +169,23 @@ func claimOp(q *channelshandler.OpQueue, adapter string) *channelshandler.Op {
 		}
 	}
 	return nil
+}
+
+// attachPeers composes the channels, runtimes and wiring modules onto s's own
+// processors — the ones its conversations handlers and its routes send to — and
+// points the Server's router at them, over q.
+func attachPeers(t *testing.T, s *Server, q *channelshandler.OpQueue) {
+	t.Helper()
+	s.ensureCommands()
+	if q == nil {
+		q = &channelshandler.OpQueue{Conversations: s.Conversations, Runs: s.Runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
+	}
+	peers.Register(t, module.Env{Commands: s.Commands, Queries: s.Queries, Bus: s.Transport}, peers.Config{
+		Reader: s.Reader, Client: s.Client, Namespaces: s.Namespaces, Ops: q, Conversations: s.Conversations,
+		Runs: s.Runs, Blobs: s.Blobs, Inputs: s.Inputs,
+	})
+	if s.Router != nil {
+		p := convhandler.Peers{Commands: s.Commands, Queries: s.Queries}
+		s.Router.Peers, s.Router.Ops = p, convhandler.NewOutbox(p)
+	}
 }

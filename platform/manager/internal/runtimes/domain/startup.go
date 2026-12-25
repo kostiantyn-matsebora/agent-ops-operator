@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/contract"
 )
 
 // A runtime pod that never STARTS used to be immortal.
@@ -29,7 +31,7 @@ import (
 // runtime image on a slow link, because reaping a pod that was merely still
 // pulling would turn a slow start into a restart loop that never finishes one.
 // The failures it is aimed at do not resolve in ten minutes or in ten hours.
-const DefaultRuntimeStartDeadline = 10 * time.Minute
+const DefaultRuntimeStartDeadline = contract.DefaultStartDeadline
 
 // runtimeStartBackoffBase and runtimeStartBackoffMax bound the delay between
 // attempts after a pod fails to start. Doubling from the base, capped — an
@@ -46,7 +48,7 @@ const (
 const (
 	// ReasonVolumeUnavailable: the pod's volumes never became usable. This is
 	// the storage-attributable case.
-	ReasonVolumeUnavailable = "VolumeUnavailable"
+	ReasonVolumeUnavailable = contract.ReasonVolumeUnavailable
 	// ReasonUnschedulable: no node would take the pod.
 	ReasonUnschedulable = "Unschedulable"
 	// ReasonImageUnavailable: the image could not be pulled.
@@ -62,7 +64,7 @@ const (
 	// from pod-level conditions.
 	ReasonInitContainerFailed = "InitContainerFailed"
 	// ReasonStarted: the pod reached Running.
-	ReasonStarted = "Started"
+	ReasonStarted = contract.ReasonStarted
 )
 
 // The stable container names of the built pod, checked here to tell "the agent

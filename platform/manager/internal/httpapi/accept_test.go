@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 func TestPostCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {

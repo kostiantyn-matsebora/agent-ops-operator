@@ -167,3 +167,81 @@ type ThreadFannedOut struct {
 	// thread triggers comes back for.
 	Owed []string `json:"owed,omitempty"`
 }
+
+// ConversationRef is the plain identity of the conversation an op belongs to:
+// everything an op id and an op's wire fields derive from, read off a record
+// the caller holds. The record itself stays foundation-shared; the channels
+// module never receives one through a command.
+type ConversationRef struct {
+	Name          string `json:"name"`
+	ID            string `json:"id"`
+	CorrelationID string `json:"correlationId,omitempty"`
+	// Title names the ensure-topic's thread when the descriptor carries none.
+	Title string `json:"title,omitempty"`
+	// Reopens is the reopen count, which keys the stable ids of an op a
+	// reopened conversation is owed a second time.
+	Reopens int32 `json:"reopens,omitempty"`
+}
+
+// The kinds of op an EnqueueOp asks for.
+const (
+	// EnqueueMessage posts one semantic message, fire-and-forget (a fresh id).
+	EnqueueMessage = "message"
+	// EnqueueFarewell posts a conversation's closing notice exactly once.
+	EnqueueFarewell = "farewell"
+	// EnqueueEnsureTopic asks an adapter to create the conversation's thread.
+	EnqueueEnsureTopic = "ensure-topic"
+	// EnqueueCloseTopic archives one conversation thread.
+	EnqueueCloseTopic = "close-topic"
+	// EnqueueDeleteConversation tells one bound thread its conversation is gone.
+	EnqueueDeleteConversation = "delete-conversation"
+)
+
+// EnqueueOp queues one op on the queue of a Channel. It is fire-and-forget:
+// the producers (the conversations module's lifecycle) never wait for the
+// adapter, only for the queue to take the op.
+type EnqueueOp struct {
+	// Kind is one of the Enqueue* constants.
+	Kind string `json:"kind"`
+	// Channel names the Channel the op is addressed to.
+	Channel string `json:"channel"`
+	// Adapter is the adapter that Channel is served by (its spec.adapter),
+	// which routes the op to that adapter's reads. The caller already holds the
+	// Channel, so the module is not made to read it again.
+	Adapter string `json:"adapter,omitempty"`
+	// Conversation is the conversation the op belongs to; nil for a
+	// general-surface notice, which belongs to none.
+	Conversation *ConversationRef `json:"conversation,omitempty"`
+	// ThreadID is the thread the op targets; nil is the channel's general
+	// surface.
+	ThreadID *string `json:"threadId,omitempty"`
+	// Message is the message of a message or farewell op.
+	Message *Message `json:"message,omitempty"`
+	// Topic is the descriptor of an ensure-topic op.
+	Topic *TopicDescriptor `json:"topic,omitempty"`
+}
+
+// OpEnqueued answers an EnqueueOp.
+type OpEnqueued struct{}
+
+// DeleteOpPending asks whether the delete-conversation op of one thread is
+// still queued: the close finalizer tells "told" from "still owed" by it.
+type DeleteOpPending struct {
+	Conversation   string `json:"conversation"`
+	ConversationID string `json:"conversationId"`
+	Channel        string `json:"channel"`
+}
+
+// DeleteOpPendingAnswer answers a DeleteOpPending.
+type DeleteOpPendingAnswer struct {
+	Pending bool `json:"pending"`
+}
+
+// AnswersInPlace reports whether a parsed chat command — its first word and
+// the text after it — is one whose whole result is a reply: the listing,
+// /close and /exit on a general surface, or a bare /<name> that asks for its
+// task. Such a command opens and continues nothing, so it is not a message to
+// queue.
+func AnswersInPlace(pipeline, rest string) bool {
+	return IsListCommand(pipeline) || pipeline == CloseCommand || pipeline == ExitCommand || rest == ""
+}

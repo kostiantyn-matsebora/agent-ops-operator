@@ -37,6 +37,14 @@ func samples() map[string]any {
 		"ChannelStatusSet":        ChannelStatusSet{},
 		"FanOutThread":            FanOutThread{Conversation: "conv-1"},
 		"ThreadFannedOut":         ThreadFannedOut{Owed: []string{"tg"}},
+		"ConversationRef":         ConversationRef{Name: "fox-1", ID: "uid-1", CorrelationID: "init-1", Title: "t", Reopens: 2},
+		"EnqueueOp": EnqueueOp{
+			Kind: EnqueueMessage, Channel: "tg", Adapter: "telegram", Conversation: &ConversationRef{Name: "fox-1"},
+			ThreadID: ptr("t-1"), Message: &Message{Kind: MsgAnswer, Body: "done"}, Topic: &TopicDescriptor{Conversation: "fox-1"},
+		},
+		"OpEnqueued":            OpEnqueued{},
+		"DeleteOpPending":       DeleteOpPending{Conversation: "fox-1", ConversationID: "uid-1", Channel: "tg"},
+		"DeleteOpPendingAnswer": DeleteOpPendingAnswer{Pending: true},
 	}
 }
 
@@ -85,3 +93,5 @@ func TestEveryExportedContractTypeHasASample(t *testing.T) {
 		t.Fatalf("contract types %v, round-trip samples %v: every exported type needs a sample", declared, sampled)
 	}
 }
+
+func ptr(s string) *string { return &s }

@@ -18,7 +18,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -43,8 +43,9 @@ func memberWorkReportServer(t *testing.T, parent *agentopsv1alpha1.Conversation,
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	inq := testInputQueue(store)
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	attachPeers(t, s, q)
 	composeCoordination(t, s, c, bus, store)
 	return s, member
 }
@@ -81,7 +82,7 @@ func TestHandleWorkDoneRoutesAMemberResultToItsParent(t *testing.T) {
 
 // listFailsForID is a Conversations store whose List fails ONLY for one
 // particular ByID value — isolating the parent lookup
-// chat.Router.AppendMemberResult performs (resolving causedBy.Parent, the
+// convhandler.Router.AppendMemberResult performs (resolving causedBy.Parent, the
 // ID) from the member's own convo=ID lookup handleWorkDone performs first,
 // so the first lookup succeeds and only the second, nested one fails.
 type listFailsForID struct {
@@ -121,10 +122,11 @@ func TestHandleWorkDoneLogsWhenRoutingToTheParentFails(t *testing.T) {
 	wrapped := listFailsForID{store, "parent-uid-1"}
 	q := &channelshandler.OpQueue{Conversations: wrapped, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	inq := testInputQueue(wrapped)
-	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs, Inputs: inq,
-		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs, Inputs: inq,
+		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs, Inputs: inq,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	attachPeers(t, s, q)
 	composeCoordination(t, s, c, bus, wrapped)
 
 	rec := postWorkDone(t, s, map[string]any{
@@ -221,8 +223,9 @@ func rootWorkReportServer(t *testing.T, root *agentopsv1alpha1.Conversation) *Se
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	inq := testInputQueue(store)
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	attachPeers(t, s, q)
 	composeCoordination(t, s, c, bus, store)
 	return s
 }
@@ -531,58 +534,6 @@ func TestHandleWorkDoneJudgesOnlyTheDispatchedRun(t *testing.T) {
 	}
 	if n := len(managerInputs(getRootView(t, s))); n != 0 {
 		t.Fatalf("a report for a run never dispatched must not be judged, got %d corrective inputs", n)
-	}
-}
-
-func TestCorrectiveInputTextNamesTheRuleAndTheRoster(t *testing.T) {
-	text := correctiveInputText([]string{"triage", "fixer"})
-	for _, want := range []string{"ended without a move", "Every turn ends in invoke, escalate, close", "invoke one of triage, fixer", "escalate to a person", "close with a reason"} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("missing %q in %q", want, text)
-		}
-	}
-	if bare := correctiveInputText(nil); !strings.Contains(bare, "invoke one of the roster") {
-		t.Fatalf("an unreadable Coordinator leaves the roster unnamed, got %q", bare)
-	}
-}
-
-func TestSecondMissDigestIsBounded(t *testing.T) {
-	long := strings.Repeat("é", 800)
-	digest := secondMissDigest([]string{"triage"}, long)
-	if !strings.Contains(digest, "two turns in a row") || !strings.Contains(digest, "Roster: triage.") {
-		t.Fatalf("the digest must say what happened and who was available, got %q", digest)
-	}
-	if got := len([]rune(digest)); got > 700 {
-		t.Fatalf("the quoted result must be bounded, digest is %d runes", got)
-	}
-	if !strings.HasSuffix(digest, "…") {
-		t.Fatalf("a cut result must read as a fragment, got %q", digest[len(digest)-20:])
-	}
-	if plain := secondMissDigest(nil, ""); strings.Contains(plain, "last result") || !strings.Contains(plain, "the roster") {
-		t.Fatalf("no result quotes nothing, no roster says so, got %q", plain)
-	}
-}
-
-// A chat signal records origin `signal` and the surface the person typed on.
-// An alert records no surface. The surface is what separates the two.
-func TestAnsweredAPersonCountsAChatSignalByItsSurface(t *testing.T) {
-	sig := state.OriginSignal
-	cases := []struct {
-		name     string
-		recorded []state.RecordedInput
-		want     bool
-	}{
-		{"a channel input", []state.RecordedInput{{Origin: state.OriginChannel}}, true},
-		{"a chat signal that records its surface", []state.RecordedInput{{Origin: sig, Surface: "home-telegram"}}, true},
-		{"an alert with no surface", []state.RecordedInput{{Origin: sig}}, false},
-		{"a member result", []state.RecordedInput{{Origin: state.OriginMember}}, false},
-		{"the corrective input", []state.RecordedInput{{Origin: state.OriginManager}}, false},
-		{"none", nil, false},
-	}
-	for _, tc := range cases {
-		if got := answeredAPerson(tc.recorded); got != tc.want {
-			t.Errorf("%s: answeredAPerson = %v, want %v", tc.name, got, tc.want)
-		}
 	}
 }
 

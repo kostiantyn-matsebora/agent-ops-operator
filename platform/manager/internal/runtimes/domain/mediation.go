@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/contract"
 )
 
 // ConditionMediated reports whether every MCP server this conversation binds is
@@ -13,7 +15,7 @@ import (
 // mediation enabled and one endpoint the proxy cannot parse is not "mostly
 // mediated" — it has an unenforced path, and an operator who enabled the
 // feature has every reason to believe otherwise. See design decision D7.
-const ConditionMediated = "EgressMediated"
+const ConditionMediated = contract.ConditionEgressMediated
 
 const (
 	// ReasonAllEndpointsMediated: every bound server is enforced.

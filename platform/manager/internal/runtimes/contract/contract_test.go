@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // samples holds one populated value per exported contract type. The coverage
@@ -39,7 +40,22 @@ func samples() map[string]any {
 			Manifest: []byte(`{"kind":"Pod"}`), Name: "agentops-conv-x", Backend: backend,
 			Mediation: &Mediation{Enforced: true, Reason: "AllEndpointsMediated", Message: "1 enforced"},
 		},
-		"Mediation": Mediation{Enforced: false, Reason: "OpaqueConfig", Message: "raw"},
+		"Mediation":    Mediation{Enforced: false, Reason: "OpaqueConfig", Message: "raw"},
+		"EnvRef":       EnvRef{Secret: "model-credential"},
+		"CompileBound": CompileBound{MCPConfigs: []string{"mcp-a", "mcp-b"}},
+		"CompiledMCP": CompiledMCP{
+			JSON: `{}`, EnvRefs: []EnvRef{{Secret: "s"}, {ConfigMap: "c"}}, RawConfigMap: "raw",
+			Conflict: ConflictRawNotExclusive, Message: "raw beside others",
+		},
+		"ClassifyPod":  ClassifyPod{Pod: []byte(`{"kind":"Pod"}`), Deadline: 15 * time.Minute, Now: time.Unix(1700000000, 0).UTC()},
+		"StartFailure": StartFailure{Reason: "Unschedulable", Message: "no nodes", Storage: true},
+		"PodClassification": PodClassification{
+			Started: false, Overdue: true, WorkerEverRan: true, Failure: StartFailure{Reason: "ImagePullBackOff"},
+		},
+		"StartBackoff":      StartBackoff{Failures: 3},
+		"StartBackoffWait":  StartBackoffWait{Wait: 40 * time.Second},
+		"ReleaseIfDraining": ReleaseIfDraining{Conversation: "fox-1", Pod: []byte(`{"kind":"Pod"}`)},
+		"DrainReleased":     DrainReleased{Released: true},
 	}
 }
 

@@ -77,7 +77,7 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 // ConversationQueue is the one Queue every conversation command travels on —
@@ -103,7 +103,7 @@ type acceptedResponse struct {
 // parent), so it is []any — each element is routed by its own type. There is
 // no per-endpoint accept code.
 func (s *Server) postCommands(ctx context.Context, cmds ...any) (acceptedResponse, error) {
-	execs, err := command.PostBatchWithContext(s.ConversationProcessor(), ctx, cmds)
+	execs, err := command.PostBatchWithContext(s.commandProcessor(), ctx, cmds)
 	return acceptedFrom(execs), err
 }
 
@@ -126,4 +126,11 @@ func writeAccepted(w http.ResponseWriter, resp acceptedResponse) {
 		w.Header().Set("Location", "/state/tasks/"+resp.TaskIDs[0])
 	}
 	httptransport.WriteJSON(w, 202, map[string]any{fieldOK: true, "invocationId": resp.InvocationID, "taskIds": resp.TaskIDs})
+}
+
+// commandProcessor is the shared processor every conversation verb is
+// registered on and every accept handler Posts to.
+func (s *Server) commandProcessor() *command.Processor {
+	s.ensureCommands()
+	return s.Commands
 }

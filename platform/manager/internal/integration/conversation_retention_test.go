@@ -13,8 +13,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
@@ -22,16 +21,14 @@ import (
 // FINISHED idle conversation, a closed one is inert and unreusable, and
 // autodelete reclaims it only after its own window from the CLOSE.
 
-func retentionReconciler(ops *channelshandler.OpQueue, router *chat.Router, closeAge, deleteAge time.Duration) *controller.ConversationReconciler {
-	r := &controller.ConversationReconciler{
+func retentionReconciler(ops *channelshandler.OpQueue, router *convhandler.Router, closeAge, deleteAge time.Duration) *convhandler.ConversationReconciler {
+	r := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
-		Ops:                    ops,
 		Router:                 router,
-		Runtime:                runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default", ControlURL: "http://manager:8080", IdleTTLMinutes: 1},
-	}
+	}, ops, runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default", ControlURL: "http://manager:8080", IdleTTLMinutes: 1})
 	if closeAge > 0 {
 		r.AutoCloseEnabled, r.AutoCloseIdleAge = true, closeAge
 	}
@@ -41,7 +38,7 @@ func retentionReconciler(ops *channelshandler.OpQueue, router *chat.Router, clos
 	return r
 }
 
-func retentionRun(t *testing.T, r *controller.ConversationReconciler, name string) ctrl.Result {
+func retentionRun(t *testing.T, r *convhandler.ConversationReconciler, name string) ctrl.Result {
 	t.Helper()
 	res, err := r.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}})
@@ -90,7 +87,8 @@ func TestBothTimersOffDoNothing(t *testing.T) {
 
 func TestAutoCloseClosesAnIdleFinishedConversation(t *testing.T) {
 	ops := testOps()
-	router := &chat.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops}
+	router := &convhandler.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
+	wireRouterPeers(router, ops, runtimepod.Config{})
 	mkFinishedConv(t, "ret-idle", 400*time.Hour)
 
 	retentionRun(t, retentionReconciler(ops, router, 168*time.Hour, 0), "ret-idle")
@@ -112,7 +110,8 @@ func TestAutoCloseClosesAnIdleFinishedConversation(t *testing.T) {
 // answered a moment ago is busy, not old.
 func TestRecentlyActiveConversationSurvivesItsWindow(t *testing.T) {
 	ops := testOps()
-	router := &chat.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops}
+	router := &convhandler.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
+	wireRouterPeers(router, ops, runtimepod.Config{})
 	mkFinishedConv(t, "ret-busy", time.Minute)
 
 	res := retentionRun(t, retentionReconciler(ops, router, time.Hour, 0), "ret-busy")
@@ -129,7 +128,8 @@ func TestRecentlyActiveConversationSurvivesItsWindow(t *testing.T) {
 // finished, however idle: closing then archives the thread out from under it.
 func TestAnUndeliveredRunHoldsAConversationOpen(t *testing.T) {
 	ops := testOps()
-	router := &chat.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Ops: ops}
+	router := &convhandler.Router{Client: k8sClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}}
+	wireRouterPeers(router, ops, runtimepod.Config{})
 	mkChannel(t, "ret-ch", "tg")
 	conv := mkFinishedConv(t, "ret-undelivered", 400*time.Hour, "ret-ch")
 	conv.Status.Runs[0].Delivered = nil // recorded, but never reached the thread

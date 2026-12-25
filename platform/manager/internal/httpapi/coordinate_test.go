@@ -19,7 +19,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
@@ -55,7 +55,7 @@ func coordServerOver(t *testing.T, wrap func(state.Collection[state.Conversation
 	// async-command-bus task 6: shares the SAME Transport as the Server below.
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	inq := testInputQueue(store)
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	router := &convhandler.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}}
 	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		AdapterToken: coordTestMasterKey, Router: router, Transport: bus,
@@ -64,6 +64,7 @@ func coordServerOver(t *testing.T, wrap func(state.Collection[state.Conversation
 	if wrap != nil {
 		conversations = wrap(conversations)
 	}
+	attachPeers(t, s, q)
 	composeCoordination(t, s, c, bus, conversations)
 	return s, c
 }
@@ -76,11 +77,11 @@ func composeCoordination(t *testing.T, s *Server, c client.Client, bus command.T
 	conversations state.Collection[state.ConversationRecord]) {
 	t.Helper()
 	s.ensureCommands()
-	bridge := &chat.CoordinationBridge{Router: s.Router}
+	bridge := s.Router
 	if err := errors.Join(
 		command.RegisterWithContext(s.Commands, bridge.CreateMember),
-		command.RegisterWithContext(s.Commands, bridge.CloseConversation),
-		command.RegisterWithContext(s.Commands, bridge.AppendInput),
+		command.RegisterWithContext(s.Commands, bridge.CloseNamed),
+		command.RegisterWithContext(s.Commands, bridge.AppendMemberInput),
 	); err != nil {
 		t.Fatal(err)
 	}

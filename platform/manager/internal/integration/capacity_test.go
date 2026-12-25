@@ -23,7 +23,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -46,7 +46,7 @@ func mkChanConv(t *testing.T, name, profile string, channels ...string) *agentop
 	return conv
 }
 
-func reconcileWith(t *testing.T, rc *controller.ConversationReconciler, name string) ctrl.Result {
+func reconcileWith(t *testing.T, rc *convhandler.ConversationReconciler, name string) ctrl.Result {
 	t.Helper()
 	res, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}})
@@ -104,7 +104,7 @@ func TestOverCapConversationProvisionsNothing(t *testing.T) {
 	}
 	var cm corev1.ConfigMap
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.MCPConfigMapName("cap-second")}, &cm)
+		types.NamespacedName{Namespace: ns, Name: convhandler.MCPConfigMapName("cap-second")}, &cm)
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("a Pending conversation must have no MCP ConfigMap: %v", err)
 	}

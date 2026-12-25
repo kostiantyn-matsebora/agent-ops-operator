@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+	"time"
 )
 
 // samples holds one populated value per exported contract type. The coverage
@@ -41,8 +42,27 @@ func samples() map[string]any {
 		},
 		"InputAppended": InputAppended{},
 		"ReplyResult":   ReplyResult{Reason: ReplyDropSelfInput, Conversation: "calm-fox", Performed: true},
+		"Turn":          Turn{Model: "m", TokensIn: i64(10), TokensOut: i64(5), CacheReadTokens: i64(2), CacheCreationTokens: i64(1)},
+		"ToolCall":      ToolCall{Tool: "Bash", Server: "srv", DurationMs: i64(12), ResultBytes: i64(300)},
+		"WorkDone": WorkDone{
+			Convo: "uid-1", RunID: "r-1", Status: "succeeded", ExitCode: func() *int32 { v := int32(0); return &v }(),
+			RuntimeContextID: "ctx-1", Turns: []Turn{{Model: "m"}}, ToolCalls: []ToolCall{{Tool: "Read"}},
+		},
+		"ContextReport": ContextReport{
+			Kind: "context.skip", Conversation: "uid-1", Reason: "unchanged", Bytes: 9, Files: 2, Quiesced: true,
+			Found: true, DurationMs: 4, Error: "e",
+		},
+		"ClaimWork":             ClaimWork{Conversation: "uid-1", Pod: "pod-a", WaitSeconds: 20},
+		"WorkClaimed":           WorkClaimed{Unit: json.RawMessage(`{"id":"u-1"}`)},
+		"WorkRecorded":          WorkRecorded{},
+		"OrphanSweep":           OrphanSweep{},
+		"InputMigration":        InputMigration{},
+		"ReconcileConversation": ReconcileConversation{Name: "calm-fox", Namespace: "agent-ops"},
+		"ReconcileResult":       ReconcileResult{Requeue: true, RequeueAfter: 5 * time.Second},
 	}
 }
+
+func i64(v int64) *int64 { return &v }
 
 func TestEveryContractTypeSurvivesAnEncodeAndDecode(t *testing.T) {
 	for name, in := range samples() {
@@ -63,10 +83,18 @@ func TestEveryContractTypeSurvivesAnEncodeAndDecode(t *testing.T) {
 }
 
 func TestEveryExportedContractTypeHasASample(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "contract.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
+	declared := make([]string, 0, 32)
+	for _, name := range []string{"contract.go", "work.go"} {
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		declared = append(declared, exportedTypes(file)...)
 	}
+	checkSamples(t, declared)
+}
+
+func exportedTypes(file *ast.File) []string {
 	var declared []string
 	for _, decl := range file.Decls {
 		gen, ok := decl.(*ast.GenDecl)
@@ -79,6 +107,11 @@ func TestEveryExportedContractTypeHasASample(t *testing.T) {
 			}
 		}
 	}
+	return declared
+}
+
+func checkSamples(t *testing.T, declared []string) {
+	t.Helper()
 	sampled := make([]string, 0, len(declared))
 	for name := range samples() {
 		sampled = append(sampled, name)

@@ -21,10 +21,15 @@ import (
 	"context"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -74,6 +79,15 @@ type Deps struct {
 	Conversations state.Collection[state.ConversationRecord]
 	// Runtime is the release's bootstrap config.
 	Runtime Config
+	// Client deletes a pod the drain releases; Recorder reports it. Both are
+	// needed only when DrainEnabled.
+	Client   client.Client
+	Recorder record.EventRecorder
+	// Inputs is the conversations' input queue, which the drain asks whether a
+	// conversation needs its worker.
+	Inputs *inputqueue.Queue
+	// DrainEnabled is `rbac.drainAware`: off by default.
+	DrainEnabled bool
 	// MasterToken derives the token a Coordinator's conversation presents; empty
 	// leaves the pod without one.
 	MasterToken string
@@ -104,7 +118,15 @@ func Entry(d Deps) module.Entry {
 			Reader: d.Reader, Conversations: d.Conversations, Namespace: d.Namespaces.Control,
 			Runtime: d.Runtime, MasterToken: d.MasterToken,
 		}
+		drain := &handler.Drain{
+			Client: d.Client, Recorder: d.Recorder, Conversations: d.Conversations, Inputs: d.Inputs,
+			EventRef: conversationRef(d.Namespaces.Conversations), Enabled: d.DrainEnabled,
+		}
 		for _, err := range []error{
+			command.RegisterWithContext(env.Commands, drain.Release),
+			query.Register(env.Queries, pods.Compile),
+			query.Register(env.Queries, pods.Classify),
+			query.Register(env.Queries, pods.Backoff),
 			query.Register(env.Queries, pods.Resolve),
 			query.Register(env.Queries, pods.Snapshot),
 			query.Register(env.Queries, pods.Build),
@@ -114,5 +136,16 @@ func Entry(d Deps) module.Entry {
 			}
 		}
 		return nil, nil
+	}
+}
+
+// conversationRef names a conversation for an event: what the cluster shows
+// beside `kubectl describe conversation`.
+func conversationRef(conversationsNamespace string) func(*state.ConversationRecord) *corev1.ObjectReference {
+	return func(conv *state.ConversationRecord) *corev1.ObjectReference {
+		return &corev1.ObjectReference{
+			APIVersion: agentopsv1alpha1.GroupVersion.String(), Kind: "Conversation",
+			Namespace: conversationsNamespace, Name: conv.Name, UID: types.UID(conv.ID),
+		}
 	}
 }

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations"
+
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -17,7 +19,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
@@ -42,7 +43,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
@@ -335,7 +335,6 @@ func main() {
 	// submitted to and every runtime pod's work is claimed from, over the same
 	// bus as every other queue.
 	inputs := &inputqueue.Queue{Bus: bus, Conversations: stores.Conversations}
-	router := &chat.Router{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: inputs, Namespaces: namespaces, Ops: ops, Activity: acts}
 	// CONTROL_URL keeps addressing the manager's own FQDN in the CONTROL
 	// namespace always — a runtime pod dials out of the conversations
 	// namespace to reach it, never the reverse.
@@ -425,59 +424,95 @@ func main() {
 	// their context; the reconciler feeds it pods that could not attach their
 	// volume. Two instances would be two judgements about whether storage is
 	// down, disagreeing at the worst possible moment.
-	breaker := storagebreaker.New()
-	reconciler := &controller.ConversationReconciler{
-		Client:                 mgr.GetClient(),
-		Conversations:          stores.Conversations,
-		Runs:                   stores.Runs,
-		Blobs:                  stores.Blobs,
-		Inputs:                 inputs,
-		Namespaces:             namespaces,
-		Scheme:                 mgr.GetScheme(),
+	breaker := conversations.NewStorageBreaker()
+	runtimeConfig := runtimes.Config{
+		Image:          env("RUNTIME_IMAGE", ""),
+		ServiceAccount: env("RUNTIME_SA", "agentops-runtime"),
+		ControlURL:     controlURL,
+		IdleTTLMinutes: envInt("RUNTIME_IDLE_TTL_M", 1),
+		// THE RELEASE-WIDE CLAIMS, and the only place they enter the
+		// manager. They are the bottom of the persistence chain — what a
+		// route binding nothing resolves to — and they arrive here rather
+		// than on an AgentRuntime because a runtime declares no volume.
+		//
+		// HOME_PVC is GONE, not dual-read. The field it aliased moved to
+		// another CR entirely, so there is nothing on this side for an
+		// alias to point at, and the chart and the manager ship together in
+		// this release.
+		ContextPVC:   bootstrapContextClaim(),
+		WorkspacePVC: os.Getenv("WORKSPACE_PVC"),
+		// NO nodeSelector. It pinned `node-role/app: "true"` — one
+		// cluster's own label, shipped as every install's default, so a
+		// runtime pod on any cluster that did not use that convention sat
+		// Pending with "didn't match Pod's node affinity/selector" and the
+		// conversation never left Queued.
+		//
+		// It was there because the runtime image was built amd64-only by a
+		// hand-run `--platform` flag. Every image this project publishes is
+		// multi-arch now, runtime-claude included, so the reason is gone
+		// with it.
+		//
+		// An install that DOES want placement sets it, on the AgentRuntime
+		// or through `runtime.nodeSelector` — which the chart already
+		// defaults to empty, so this was the only thing putting it back.
+		Command: commandFromEnv(),
+		// The sidecar that keeps context durable when a runtime declares
+		// contextSync. Release-wide, like the manager's own image: it
+		// implements a contract rather than being a backend choice. Empty
+		// disables sidecar mode outright, so a chart that has not been
+		// upgraded cannot half-apply it.
+		ContextSyncImage: env("CONTEXT_SYNC_IMAGE", ""),
+		// Empty disables mediation outright, the same way an empty
+		// CONTEXT_SYNC_IMAGE disables the sidecar: a redirect with no proxy
+		// to answer it is a pod that reaches nothing.
+		EgressProxyImage:     env("EGRESS_PROXY_IMAGE", ""),
+		EgressInitImage:      env("EGRESS_INIT_IMAGE", ""),
+		ContextLiveSizeLimit: env("CONTEXT_LIVE_SIZE_LIMIT", "4Gi"),
+		// The workspace-sync init container's image (multi-repo-workspace
+		// design D4). Empty disables the init container outright, same as
+		// the two images above — the chart and the manager ship it in one
+		// release, so an unset value means an install that has not upgraded.
+		WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
+	}
+
+	// The conversations module (Conversation): the reconciler with its admission
+	// gate and pools, the work a runtime pod claims and reports, the conversation
+	// verbs, the origination of a conversation from a signal and the members a
+	// Coordinator opens, the "conv" queue's consumer and the sweeps. What it asks
+	// of the modules around it is reached through their contracts.
+	conversationsEntry, conversationServices := conversations.EntryWithServices(conversations.Deps{
+		Client:        mgr.GetClient(),
+		Reader:        mgr.GetAPIReader(),
+		Scheme:        mgr.GetScheme(),
+		Namespaces:    namespaces,
+		Conversations: stores.Conversations,
+		Runs:          stores.Runs,
+		Blobs:         stores.Blobs,
+		Inputs:        inputs,
+		Activity:      acts,
+		Chat:          ops != nil,
+		// Events REPORT; nothing reads them back. The module holds the recorder so
+		// a pod that cannot start says so where an operator running
+		// `kubectl describe conversation` is already looking.
+		Recorder:               mgr.GetEventRecorderFor("agentops-conversation"),
+		StorageBreaker:         breaker,
+		MasterToken:            adapterToken,
 		MaxActiveConversations: maxActive,
 		MaxActiveMembers:       maxMembers,
+		MaxQueued:              envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50),
 		// Under nats a conversation is a record, not a Kubernetes object: an
 		// owner reference to it points at nothing and the garbage collector
-		// deletes the pod and ConfigMap the moment they are created.
+		// deletes the pod and ConfigMap the moment they are created. The orphan
+		// sweep stands in for the collector.
 		NoOwnerReference: backend == backendNats,
+		// Pods and MCP ConfigMaps both render in CONVERSATIONS; a release from
+		// before the split left ConfigMaps in CONTROL.
+		LegacyConfigMapNamespaces: legacyConfigMapNamespaces(namespaces),
 		// A runtime pod that never STARTS holds its slot until it is reaped.
 		// Generous by default: it must clear a cold pull of a large runtime
 		// image, because reaping a pod that was merely still pulling turns a
 		// slow start into a restart loop that never completes one.
 		RuntimeStartDeadline: envDurationOr("RUNTIME_START_DEADLINE", runtimes.DefaultStartDeadline),
-		// Events REPORT; nothing reads them back. The reconciler holds the
-		// recorder so a pod that cannot start says so where an operator running
-		// `kubectl describe conversation` is already looking.
-		Recorder:       mgr.GetEventRecorderFor("agentops-conversation"),
-		StorageBreaker: breaker,
-		MasterToken:    adapterToken,
-		// The same log every other emission site feeds, so the runtime-start hop
-		// lands in the console's sequence beside the ones around it.
-		Activity: acts,
-		// Paired with the chart's rbac.drainAware: the behaviour and the
-		// ClusterRole that makes it possible ship together, or enabling it
-		// alone would only produce forbidden loops in the log.
-		DrainAware: envBool("DRAIN_AWARE"),
-		Ops:        ops,
-		// The timer closes through the SAME path /close does, which is why the
-		// reconciler holds the router at all.
-		Router: router,
-		// Retired (async-command-bus design D-11): the claim ReplicaIdentity
-		// used to let this reconciler write and reclaim is gone, and nothing
-		// here reads it any more. Still wired because os.Hostname() above is
-		// needed for httpapi.Server's OWN ReplicaIdentity regardless (the
-		// still-live leader-proxy identity below) — removing it here would
-		// save nothing. See ConversationReconciler.ReplicaIdentity's own
-		// comment.
-		ReplicaIdentity: replicaIdentity,
-		// Retired along with ReplicaIdentity above (same D-11) — nothing
-		// reads ConversationReconciler.ClaimStaleness any more. Still wired
-		// from the chart's claimStalenessSeconds value because investigating
-		// D-11's own text found no instruction to repurpose it (see
-		// ClaimStaleness's own doc comment) — this env var and the chart
-		// value behind it are now genuinely inert, left for a later change to
-		// deprecate.
-		ClaimStaleness: envSeconds("CLAIM_STALENESS_SECONDS"),
 		// Both OFF by default and independent: autoclose with autodelete off —
 		// a lane that tidies itself and keeps its record — is the common
 		// configuration, so enabling one must never imply the other.
@@ -485,78 +520,17 @@ func main() {
 		AutoCloseIdleAge:    envDuration("CONVERSATION_AUTOCLOSE_IDLE_AGE"),
 		AutoDeleteEnabled:   envBool("CONVERSATION_AUTODELETE_ENABLED"),
 		AutoDeleteClosedAge: envDuration("CONVERSATION_AUTODELETE_CLOSED_AGE"),
-		Runtime: runtimes.Config{
-			Image:          env("RUNTIME_IMAGE", ""),
-			ServiceAccount: env("RUNTIME_SA", "agentops-runtime"),
-			ControlURL:     controlURL,
-			IdleTTLMinutes: envInt("RUNTIME_IDLE_TTL_M", 1),
-			// THE RELEASE-WIDE CLAIMS, and the only place they enter the
-			// manager. They are the bottom of the persistence chain — what a
-			// route binding nothing resolves to — and they arrive here rather
-			// than on an AgentRuntime because a runtime declares no volume.
-			//
-			// HOME_PVC is GONE, not dual-read. The field it aliased moved to
-			// another CR entirely, so there is nothing on this side for an
-			// alias to point at, and the chart and the manager ship together in
-			// this release.
-			ContextPVC:   bootstrapContextClaim(),
-			WorkspacePVC: os.Getenv("WORKSPACE_PVC"),
-			// NO nodeSelector. It pinned `node-role/app: "true"` — one
-			// cluster's own label, shipped as every install's default, so a
-			// runtime pod on any cluster that did not use that convention sat
-			// Pending with "didn't match Pod's node affinity/selector" and the
-			// conversation never left Queued.
-			//
-			// It was there because the runtime image was built amd64-only by a
-			// hand-run `--platform` flag. Every image this project publishes is
-			// multi-arch now, runtime-claude included, so the reason is gone
-			// with it.
-			//
-			// An install that DOES want placement sets it, on the AgentRuntime
-			// or through `runtime.nodeSelector` — which the chart already
-			// defaults to empty, so this was the only thing putting it back.
-			Command: commandFromEnv(),
-			// The sidecar that keeps context durable when a runtime declares
-			// contextSync. Release-wide, like the manager's own image: it
-			// implements a contract rather than being a backend choice. Empty
-			// disables sidecar mode outright, so a chart that has not been
-			// upgraded cannot half-apply it.
-			ContextSyncImage: env("CONTEXT_SYNC_IMAGE", ""),
-			// Empty disables mediation outright, the same way an empty
-			// CONTEXT_SYNC_IMAGE disables the sidecar: a redirect with no proxy
-			// to answer it is a pod that reaches nothing.
-			EgressProxyImage:     env("EGRESS_PROXY_IMAGE", ""),
-			EgressInitImage:      env("EGRESS_INIT_IMAGE", ""),
-			ContextLiveSizeLimit: env("CONTEXT_LIVE_SIZE_LIMIT", "4Gi"),
-			// The workspace-sync init container's image (multi-repo-workspace
-			// design D4). Empty disables the init container outright, same as
-			// the two images above — the chart and the manager ship it in one
-			// release, so an unset value means an install that has not upgraded.
-			WorkspaceSyncImage: env("WORKSPACE_SYNC_IMAGE", ""),
-		},
-		Commands: commands,
-	}
-	// Assigned rather than passed at construction: the router is built before the
-	// reconciler that owns this value, and copying the literal into both would be
-	// two spellings of one fact. /exit uses it for exactly one question — whether
-	// a released conversation keeps its context.
-	router.Runtime = reconciler.Runtime
-	reconciler.RegisterCommands()
-	if err := reconciler.SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "conversation controller")
-		os.Exit(1)
-	}
+	})
+	exitOnSetupError("conversations module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus}, conversationsEntry))
+	router := conversationServices().Router
 
 	// The coordination module (Coordinator): its validation-only reconciler, the
 	// coordinator verbs (invoke, the scoped close, escalate), the reads a
 	// coordinating agent makes of its own subtree, and the authentication of a
 	// caller. It originates no conversation itself — a member is opened through
-	// the conversations contract, answered by the transitional bridge below until
-	// the conversations module owns it. Built here, after reconciler.Runtime
-	// exists, so it can answer the SAME bootstrap-config question SnapshotFor
+	// the conversations contract. Built here, after the runtime config exists, so it can answer the SAME bootstrap-config question SnapshotFor
 	// resolves a member's claim against (member-workspace-sharing design D3: a
 	// `shared` entry needs its own root to resolve a workspace claim).
-	exitOnSetupError("coordination bridges", registerCoordinationBridges(commands, router))
 	exitOnSetupError("coordination module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
 		coordination.Entry(coordination.Deps{
 			Client:          mgr.GetClient(),
@@ -566,7 +540,7 @@ func main() {
 			Inputs:          inputs,
 			Activity:        acts,
 			IconSync:        iconSync,
-			WorkspaceClaim:  runtimes.WorkspaceClaim(reconciler.Runtime),
+			WorkspaceClaim:  runtimes.WorkspaceClaim(runtimeConfig),
 			WorkspaceLayout: runtimes.WorkspaceLayoutProblem,
 			CapabilityRefs:  wiring.MissingCapabilityRefs,
 			MasterToken:     adapterToken,
@@ -587,40 +561,16 @@ func main() {
 			Reader:        mgr.GetAPIReader(),
 			Namespaces:    namespaces,
 			Conversations: stores.Conversations,
-			Runtime:       reconciler.Runtime,
+			Runtime:       runtimeConfig,
 			MasterToken:   adapterToken,
-		})))
-
-	// With no owner reference for the garbage collector to follow, a runtime
-	// pod or MCP ConfigMap whose record is gone is removed by this sweep.
-	if backend == backendNats {
-		sweeper := &controller.OrphanSweeper{
 			Client:        mgr.GetClient(),
-			Conversations: stores.Conversations,
-			// Pods and MCP ConfigMaps both render in CONVERSATIONS.
-			Namespace: namespaces.Conversations,
-			// A release from before the split left ConfigMaps in CONTROL.
-			LegacyConfigMapNamespaces: legacyConfigMapNamespaces(namespaces),
-			Commands:                  commands,
-		}
-		sweeper.RegisterCommands()
-		if err = mgr.Add(sweeper); err != nil {
-			setupLog.Error(err, "orphan sweeper")
-			os.Exit(1)
-		}
-	}
-
-	// A release before the input queue left inputs on conversation records, and
-	// a replica of it appends there during a rollout: this leader sweep, on a
-	// timer, moves them onto the queue (conversation-inputs-on-convoy-queues D11).
-	inputMigration := &controller.InputMigrationSweeper{
-		Conversations: stores.Conversations, Inputs: inputs, Blobs: stores.Blobs, Commands: commands,
-	}
-	inputMigration.RegisterCommands()
-	if err = mgr.Add(inputMigration); err != nil {
-		setupLog.Error(err, "input migration sweeper")
-		os.Exit(1)
-	}
+			Recorder:      mgr.GetEventRecorderFor("agentops-conversation"),
+			Inputs:        inputs,
+			// Paired with the chart's rbac.drainAware: the behaviour and the
+			// ClusterRole that makes it possible ship together, or enabling it
+			// alone would only produce forbidden loops in the log.
+			DrainEnabled: envBool("DRAIN_AWARE"),
+		})))
 
 	// The signals module: the SignalSource and SignalAdapter reconcilers, the
 	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11), the
@@ -632,11 +582,6 @@ func main() {
 	// backlog, an origination, a notice — is answered by the transitional
 	// bridges below, over the existing code, until those modules own it.
 	cooldowns := signals.NewCooldownBook()
-	exitOnSetupError("signal bridges", registerSignalBridges(commands, queries, signalBridgeDeps{
-		Reader: mgr.GetAPIReader(), Namespaces: namespaces, Conversations: stores.Conversations, Runs: stores.Runs,
-		Blobs: stores.Blobs, Inputs: inputs, Activity: acts, Runtime: reconciler.Runtime,
-		MaxQueued: envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50), Router: router, Ops: ops,
-	}))
 	exitOnSetupError("signals module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
 		signals.Entry(signals.Deps{
 			Client:       mgr.GetClient(),
@@ -693,7 +638,7 @@ func main() {
 		Version:       env("VERSION", "dev"),
 		// The same bootstrap config the reconciler builds pods from: dispatch
 		// asks it whether this deployment can carry conversation context.
-		Runtime: reconciler.Runtime,
+		Runtime: runtimeConfig,
 		// The backlog bound: the one capacity check that must live in ingest,
 		// because the point is not to create the object at all.
 		MaxQueuedConversations: envIntNonNegative("MAX_QUEUED_CONVERSATIONS", 50),
@@ -733,29 +678,6 @@ func main() {
 		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
 	}
 	exitOnSetupError("http api", mgr.Add(api))
-	// Register the conversation commands on the shared processor NOW, before
-	// the manager starts: the reconciler's auto-close posts them and the "conv"
-	// pool below dispatches them, and neither waits for the HTTP routes to be
-	// built.
-	conversationCommands := api.ConversationProcessor()
-
-	// The "conv" queue's consumer.Pool (async-command-bus task 5.1-5.3/5.5/
-	// 5.6): runs on EVERY replica, never gated on the leader-election Lease
-	// the chat/signal reconcilers still use — that is the whole point of
-	// moving this work off a leader-only path. Concurrency is the one knob
-	// commandTransportConsumerConcurrency already resolves for every pool this
-	// process runs (cmd/manager/command.go, task 4.2's own wiring,
-	// unused until now).
-	convPool, err := consumer.New(consumer.Config{
-		Transport: bus, Queue: httpapi.ConversationQueue, Handler: conversationCommands.Dispatch,
-		Concurrency: consumer.ConcurrencyFromEnv(), HandlerTimeout: consumer.HandlerTimeoutFromEnv(),
-	})
-	if err != nil {
-		setupLog.Error(err, "conv task consumer")
-		os.Exit(1)
-	}
-	exitOnSetupError("conv task consumer", mgr.Add(manager.RunnableFunc(convPool.Run)))
-
 	// The metric set observes the activity log and samples the same in-memory
 	// state GET /status reports, into the registry already serving :9090. The
 	// counters exist so alerting never depends on anyone having a browser open.

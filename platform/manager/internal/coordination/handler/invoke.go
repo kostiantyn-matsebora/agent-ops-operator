@@ -9,8 +9,8 @@ import (
 	conversations "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -205,7 +205,7 @@ func (v *Verbs) refuseCycleOrSpentBudget(ctx context.Context, caller *state.Conv
 // retryable error, and nothing is closed.
 //
 // WORKING means a live direct member with a task pending or running
-// (dispatch.NeedsWorker, the one definition of busy). An idle member does not
+// (inputqueue.NeedsWorker, the one definition of busy). An idle member does not
 // count, so a coordinator that keeps finished members around is never starved
 // by them. Re-tasking a member that is ALREADY working adds no parallelism and
 // is never refused. target is that member, or nil for an invoke that will create
@@ -220,7 +220,7 @@ func (v *Verbs) refuseSpentParallelism(ctx context.Context, caller, target *stat
 	if limit == 0 {
 		return nil
 	}
-	if target != nil && dispatch.NeedsWorker(target, dispatch.Queued(ctx, v.Inputs, target.Name)) {
+	if target != nil && inputqueue.NeedsWorker(target, inputqueue.Queued(ctx, v.Inputs, target.Name)) {
 		return nil
 	}
 	list, err := v.Conversations.List(ctx, state.ByCausedBy, caller.ID)
@@ -230,7 +230,7 @@ func (v *Verbs) refuseSpentParallelism(ctx context.Context, caller, target *stat
 	working := int32(0)
 	for i := range list {
 		m := &list[i]
-		if domain.IsLiveMemberOf(linkOf(m), m.Phase == state.PhaseClosed, caller.ID) && dispatch.NeedsWorker(m, dispatch.Queued(ctx, v.Inputs, m.Name)) {
+		if domain.IsLiveMemberOf(linkOf(m), m.Phase == state.PhaseClosed, caller.ID) && inputqueue.NeedsWorker(m, inputqueue.Queued(ctx, v.Inputs, m.Name)) {
 			working++
 		}
 	}

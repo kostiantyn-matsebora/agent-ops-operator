@@ -34,7 +34,7 @@ func TestConversationControllerIsDrivenByTheStoreFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := reconcilerWithCap(nil, 100)
-	if err := r.SetupWithManager(mgr); err != nil {
+	if err := setupConversationController(mgr, r); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

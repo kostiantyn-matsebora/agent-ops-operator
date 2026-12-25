@@ -4,21 +4,25 @@ import (
 	"context"
 	"errors"
 
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 )
 
 // peerBridges registers what the signals module asks of the modules around
@@ -27,6 +31,7 @@ import (
 // of the real routing.
 type peerBridges struct {
 	Reader        client.Reader
+	Client        client.Client
 	Conversations state.Collection[state.ConversationRecord]
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
@@ -34,24 +39,48 @@ type peerBridges struct {
 	Activity      *activity.Log
 	Runtime       runtimepod.Config
 	MaxQueued     int
-	Router        *chat.Router
+	Router        *convhandler.Router
 	Ops           *channelshandler.OpQueue
+	Bus           command.Transport
+	Scheme        *runtime.Scheme
+	Registry      *channelshandler.Registry
 }
 
+// register composes the channels and runtimes modules, with the originator and
+// the router's answers, on the processors. The wiring module is on queries
+// already.
 func (b peerBridges) register(commands *command.Processor, queries *query.Processor, control string) {
-	originator := &signalroute.Originator{Deps: signalroute.Deps{
+	nss := kernel.Namespaces{Control: control, Conversations: control}
+	ops := b.Ops
+	if ops == nil {
+		ops = &channelshandler.OpQueue{Conversations: b.Conversations, Runs: b.Runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
+	}
+	cl := b.Client
+	if cl == nil {
+		cl, _ = b.Reader.(client.Client)
+	}
+	if err := peers.Install(module.Env{Commands: commands, Queries: queries, Bus: b.Bus}, peers.Config{
+		Reader: b.Reader, Client: cl, Namespaces: nss, Ops: ops, Conversations: b.Conversations, Runs: b.Runs, Blobs: b.Blobs,
+		Inputs: b.Inputs, Runtime: b.Runtime, Scheme: b.Scheme, Registry: b.Registry, SkipWiring: true,
+	}); err != nil {
+		panic(err)
+	}
+	p := convhandler.Peers{Commands: commands, Queries: queries}
+	originator := &convhandler.Originator{Deps: convhandler.Deps{
 		Conversations: b.Conversations, Runs: b.Runs, Blobs: b.Blobs, Inputs: b.Inputs, Reader: b.Reader,
-		Namespace: control, Activity: b.Activity, Runtime: b.Runtime, MaxQueued: b.MaxQueued,
+		Namespace: control, Activity: b.Activity, Peers: p, MaxQueued: b.MaxQueued,
 	}}
-	bridge := &chat.SignalBridge{Reader: b.Reader, Namespace: control, Router: b.Router, Ops: b.Ops}
+	if b.Router != nil && b.Router.Peers.Commands == nil {
+		b.Router.Peers = p
+		if b.Ops != nil {
+			b.Router.Ops = convhandler.NewOutbox(p)
+		}
+	}
 	if err := errors.Join(
 		query.Register(queries, originator.Backlog),
-		query.Register(queries, bridge.ChannelExists),
-		query.Register(queries, bridge.ChatText),
 		command.RegisterWithContext(commands, originator.Originate),
-		command.RegisterWithContext(commands, bridge.Notify),
-		command.RegisterWithContext(commands, bridge.Answer),
-		command.RegisterWithContext(commands, bridge.DeliverReply),
+		command.RegisterWithContext(commands, b.Router.Answer),
+		command.RegisterWithContext(commands, b.Router.DeliverReply),
 	); err != nil {
 		panic(err)
 	}

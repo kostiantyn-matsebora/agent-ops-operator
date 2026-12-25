@@ -11,7 +11,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 )
 
@@ -39,7 +39,7 @@ func reportContinuity(t *testing.T, srv *httpapi.Server, convo, runID, status, c
 func continuityCondition(t *testing.T, name string) *metav1.Condition {
 	t.Helper()
 	c := loadConversation(t, name)
-	return apimeta.FindStatusCondition(c.Status.Conditions, controller.ConditionContextContinuity)
+	return apimeta.FindStatusCondition(c.Status.Conditions, convhandler.ConditionContextContinuity)
 }
 
 func TestUnavailableContextIsRecordedWithTheRuntimesOwnReason(t *testing.T) {

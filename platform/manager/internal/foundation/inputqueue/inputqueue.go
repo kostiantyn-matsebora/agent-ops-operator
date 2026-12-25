@@ -286,3 +286,33 @@ func decode(b []byte) (state.InputItem, error) {
 	}
 	return item, nil
 }
+
+// NeedsWorker reports whether a conversation has work that requires a runtime
+// pod: something queued on its input queue, or something
+// already running.
+//
+// THE ONE DEFINITION OF BUSY. Two callers depend on it meaning the same thing
+// in both directions: the reconciler creates a pod when it is true and evicts an
+// idle one when it is false, and `/exit` releases a pod only when it is false.
+// Restating it on either side would let a conversation an operator was told is
+// releasable be one the manager refuses to release — a disagreement that
+// surfaces as a bug report about the cap, far from either definition.
+//
+// queued is the count of inputs waiting on the conversation's input queue, which
+// is not part of the record: the caller reads it (inputqueue.Queue.Pending) and
+// passes it in, so this stays a pure function of what it is given.
+func NeedsWorker(c *state.ConversationRecord, queued int) bool {
+	return queued > 0 || c.Inflight != nil
+}
+
+// Queued counts the inputs waiting on the conversation's input queue, for
+// NeedsWorker. A queue that cannot be read counts as one waiting: every caller
+// uses the answer to decide NOT to release, evict or close a pod, and a pod kept
+// a little longer costs nothing a pod released under an input does not.
+func Queued(ctx context.Context, q *Queue, name string) int {
+	n, err := q.Pending(ctx, name)
+	if err != nil {
+		return 1
+	}
+	return n
+}

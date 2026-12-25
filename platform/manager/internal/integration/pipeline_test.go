@@ -22,7 +22,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
@@ -240,7 +240,7 @@ func TestMultiChannelConversationMirroring(t *testing.T) {
 	// channel B's topic lands late — binding still recorded
 	claimTopic(t, srv, conv.Name, "mc-tb", "222")
 	mirroringAssertBothBindingsRecorded(t, ctx, conv.Name)
-	mirroringAssertOpeningMessageReachesLateChannelOnly(t, ctx, rc, srv, conv.Name)
+	mirroringAssertOpeningMessageReachesLateChannelOnly(ctx, t, rc, srv, conv.Name)
 
 	// run completes → manager fans the result out to BOTH channels' threads
 	rec = adapterReq(srv, "POST", "/work/done",
@@ -360,7 +360,7 @@ func mirroringAssertBothBindingsRecorded(t *testing.T, ctx context.Context, conv
 // STARTED the conversation reaches channel B, which never showed it — and
 // not channel A, which is the surface it was typed on. One rule, per
 // destination: the chat lane needs no clause of its own.
-func mirroringAssertOpeningMessageReachesLateChannelOnly(t *testing.T, ctx context.Context, rc *controller.ConversationReconciler, srv *httpapi.Server, convName string) {
+func mirroringAssertOpeningMessageReachesLateChannelOnly(ctx context.Context, t *testing.T, rc *convhandler.ConversationReconciler, srv *httpapi.Server, convName string) {
 	t.Helper()
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: convName}}); err != nil {
 		t.Fatal(err)

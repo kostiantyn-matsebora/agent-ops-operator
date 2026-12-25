@@ -9,6 +9,7 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
 	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
 	coordinationtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	wiringcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
@@ -43,13 +44,14 @@ type RouteInfo struct {
 func (s *Server) routes() []route {
 	s.ensureCommands()
 	coordination := &coordinationtrigger.HTTP{Commands: s.Commands, Queries: s.Queries}
+	conversations := &conversationstrigger.HTTP{Commands: s.Commands}
 	return []route{
 		{"GET", "/healthz", "none", func(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteJSON(w, 200, map[string]any{fieldOK: true})
 		}},
-		{"GET", "/work", "none", s.handleWork},
-		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])},
-		{"POST", "/work/context", "none", s.handleContextReport},
+		{"GET", "/work", "none", conversations.Work},
+		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, conversationstrigger.DecodeWorkDone, conversationstrigger.EncodeWorkDone)},
+		{"POST", "/work/context", "none", conversations.ContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
 		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, channelstrigger.DecodeAcknowledge, channelstrigger.EncodeAcknowledged)},

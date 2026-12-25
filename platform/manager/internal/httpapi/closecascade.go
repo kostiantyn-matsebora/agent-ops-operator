@@ -33,7 +33,7 @@ package httpapi
 import (
 	"context"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler/conversationtask"
 )
 
 // closeCascadeCommands lists rootID's own causedBy subtree

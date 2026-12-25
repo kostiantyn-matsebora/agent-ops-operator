@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
+
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
+
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
@@ -38,7 +42,9 @@ func workReportServer(t *testing.T) (*Server, *activity.Log) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithObjects(objs...).WithStatusSubresource(conv).Build()
 	log := activity.New(64)
-	return &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Runs: testRuns(t, c, "agent-ops"), Client: c, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: log}, log
+	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Runs: testRuns(t, c, "agent-ops"), Blobs: testBlobs(c, "agent-ops"), Client: c, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: log}
+	attachPeers(t, s, nil)
+	return s, log
 }
 
 func postWorkDone(t *testing.T, s *Server, body map[string]any) *httptest.ResponseRecorder {
@@ -46,7 +52,7 @@ func postWorkDone(t *testing.T, s *Server, body map[string]any) *httptest.Respon
 	raw, _ := json.Marshal(body)
 	rec := httptest.NewRecorder()
 	s.ensureCommands()
-	httptransport.Sync(s.Commands, s.decodeWorkDone, encodeSyncJSON[okReply])(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/work/done", strings.NewReader(string(raw))))
+	httptransport.Sync(s.Commands, conversationstrigger.DecodeWorkDone, conversationstrigger.EncodeWorkDone)(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/work/done", strings.NewReader(string(raw))))
 	return rec
 }
 
@@ -140,19 +146,19 @@ func TestWorkResultWithoutTurnsDrawsNothingNew(t *testing.T) {
 }
 
 func TestOversizedWorkResultIsRefused(t *testing.T) {
-	turns := make([]map[string]any, MaxReportedTurns+1)
+	turns := make([]map[string]any, conversationscontract.MaxReportedTurns+1)
 	for i := range turns {
 		turns[i] = map[string]any{fieldModel: "m"}
 	}
-	calls := make([]map[string]any, MaxReportedToolCalls+1)
+	calls := make([]map[string]any, conversationscontract.MaxReportedToolCalls+1)
 	for i := range calls {
 		calls[i] = map[string]any{fieldTool: "Read"}
 	}
 	for name, extra := range map[string]map[string]any{
 		"too many turns":      {"turns": turns},
 		"too many tool calls": {"toolCalls": calls},
-		"a long model name":   {"turns": []map[string]any{{"model": strings.Repeat("m", MaxReportedField+1)}}},
-		"a long tool name":    {"toolCalls": []map[string]any{{"tool": strings.Repeat("t", MaxReportedField+1)}}},
+		"a long model name":   {"turns": []map[string]any{{"model": strings.Repeat("m", conversationscontract.MaxReportedField+1)}}},
+		"a long tool name":    {"toolCalls": []map[string]any{{"tool": strings.Repeat("t", conversationscontract.MaxReportedField+1)}}},
 		"a negative count":    {"turns": []map[string]any{{"model": "m", "tokensIn": -1}}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -250,7 +256,7 @@ func TestWorkIsNotServedToAClosedConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	unit, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a", 0)
+	unit, served, err := tryDispatch(t, s, "conv-a", "pod-a")
 	if err != nil || served {
 		t.Fatalf("a closed conversation serves no work, got served=%v err=%v unit=%+v", served, err, unit)
 	}
@@ -292,7 +298,7 @@ func TestWorkDoesNotResolveAStalePodsIDToAConversationThatReusedItsName(t *testi
 		t.Fatal(err)
 	}
 
-	if _, served, err := s.tryDispatch(t.Context(), staleID, "pod-a", 0); err == nil || served {
+	if _, served, err := tryDispatch(t, s, staleID, "pod-a"); err == nil || served {
 		t.Fatalf("a stale CONVO_ID must never resolve to a reborn conversation sharing its old name: served=%v err=%v", served, err)
 	}
 }
@@ -302,7 +308,7 @@ func TestWorkDoesNotResolveAStalePodsIDToAConversationThatReusedItsName(t *testi
 // named the first record List happened to see.
 func TestWorkRefusesAnUnknownConvoID(t *testing.T) {
 	s, _ := workReportServer(t)
-	if _, served, err := s.tryDispatch(t.Context(), "never-existed", "pod-a", 0); err == nil || served {
+	if _, served, err := tryDispatch(t, s, "never-existed", "pod-a"); err == nil || served {
 		t.Fatalf("an unknown convo id must be refused, got served=%v err=%v", served, err)
 	}
 }
@@ -314,7 +320,15 @@ func TestWorkRefusesAnUnknownConvoID(t *testing.T) {
 func TestTryDispatchPropagatesAListFailureResolvingTheConvoID(t *testing.T) {
 	s, _ := workReportServer(t)
 	s.Conversations = listFailsConversations{Collection: s.Conversations, okID: "\x00"}
-	if _, served, err := s.tryDispatch(t.Context(), "conv-a", "pod-a", 0); !errors.Is(err, errAncestryUnreadable) || served {
+	if _, served, err := tryDispatch(t, s, "conv-a", "pod-a"); !errors.Is(err, errAncestryUnreadable) || served {
 		t.Fatalf("a List failure resolving the convo id must propagate, got served=%v err=%v", served, err)
 	}
+}
+
+// tryDispatch is one claim of /work with no wait, through the conversations
+// module's own handler; served says whether a unit came back.
+func tryDispatch(t *testing.T, s *Server, conversation, pod string) (json.RawMessage, bool, error) {
+	t.Helper()
+	got, err := s.conversationWork().ClaimWork(t.Context(), conversationscontract.ClaimWork{Conversation: conversation, Pod: pod})
+	return got.Unit, len(got.Unit) > 0, err
 }

@@ -9,7 +9,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/capability"
@@ -34,14 +34,14 @@ func (r *Resolver) Resolve(q contract.PipelineResolvedQuery) (contract.PipelineR
 	if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: r.Control, Name: q.Name}, &p); err != nil {
 		return contract.PipelineResolved{}, kernel.Refuse(kernel.CodeNotFound, "unknown pipeline "+q.Name)
 	}
-	spec, err := dispatch.ResolveCapability(ctx, r.Reader, &p)
+	spec, err := capspec.ResolveCapability(ctx, r.Reader, &p)
 	if err != nil {
 		return contract.PipelineResolved{}, kernel.Refuse(kernel.CodeNotFound, "pipeline "+q.Name+": capability does not resolve")
 	}
 	out := contract.PipelineResolved{
 		Pipeline:     p.Name,
 		Profile:      spec.ProfileName(),
-		ToolsMode:    dispatch.ToolsModeOf(spec.Toolsets),
+		ToolsMode:    capspec.ToolsModeOf(spec.Toolsets),
 		AllowedTools: []string{},
 		Toolsets:     []string{},
 		MCPConfigs:   []string{},
@@ -89,7 +89,7 @@ func (r *Resolver) addToolsets(ctx context.Context, spec *agentopsv1alpha1.Agent
 	// dispatch composes it; this endpoint only splits the wire form back into a
 	// list for the console. An empty binding stays an EMPTY list — a pipeline
 	// granting no tools is a configuration, not a defect to paper over.
-	if tools := dispatch.EffectiveAllowedTools(byRef); tools != "" {
+	if tools := capspec.EffectiveAllowedTools(byRef); tools != "" {
 		out.AllowedTools = strings.Split(tools, ",")
 	}
 }

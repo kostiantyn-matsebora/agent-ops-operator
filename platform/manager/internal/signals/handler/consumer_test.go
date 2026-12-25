@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	conversationscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/contract"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain/phase"
 	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
 
@@ -29,7 +32,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
@@ -333,7 +335,7 @@ func assertRoutedConversation(t *testing.T, e *sigEnv, got *agentopsv1alpha1.Sig
 		t.Fatalf("severity must reach the provenance: %+v", conv.Spec.Signal)
 	}
 	if len(conv.Spec.Inputs) != 1 || conv.Spec.Inputs[0].PayloadRef == nil ||
-		conv.Spec.Inputs[0].PayloadRef.Name != signalroute.InputName("sig-1", signalstore.SignalClaimant{Kind: phase.ClaimantKindPipeline, Name: "ops"}) {
+		conv.Spec.Inputs[0].PayloadRef.Name != convhandler.InputName("sig-1", conversationscontract.Claimant{Kind: conversationscontract.ClaimantPipeline, Name: "ops"}) {
 		t.Fatalf("the input must be named for the Signal and claimant: %+v", conv.Spec.Inputs)
 	}
 	ins := e.inputs()

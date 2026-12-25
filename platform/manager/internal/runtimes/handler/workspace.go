@@ -6,7 +6,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
@@ -30,7 +30,7 @@ import (
 func WorkspaceLayoutProblem(ctx context.Context, c client.Reader, namespace string,
 	capability agentopsv1alpha1.AgentCapabilitySpec) (reason, message string, ok bool) {
 
-	resolved := dispatch.ResolveRepositories(ctx, c, namespace, capability)
+	resolved := capspec.ResolveRepositories(ctx, c, namespace, capability)
 	layout := domain.Layout{
 		Repositories: repoNames(resolved.Repositories),
 		WorkingDir:   resolved.WorkingDir,

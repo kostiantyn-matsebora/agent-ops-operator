@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -19,6 +20,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/mcpcompile"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
@@ -165,7 +167,8 @@ func refuseRead(what string, err error) error {
 func backendOf(r runtimepod.Resolved) contract.Backend {
 	cfg := r.Config
 	return contract.Backend{
-		Image: cfg.Image, ServiceAccount: cfg.ServiceAccount, ControlURL: cfg.ControlURL,
+		EnvRefs: envRefsOf(cfg.Env),
+		Image:   cfg.Image, ServiceAccount: cfg.ServiceAccount, ControlURL: cfg.ControlURL,
 		IdleTTLMinutes: cfg.IdleTTLMinutes, ContextClaim: cfg.ContextPVC, WorkspaceClaim: cfg.WorkspacePVC,
 		ContextStorage: string(r.ContextStorage), ContinuityPossible: r.ContinuityPossible(),
 		ContextSync: r.ContextSync != nil, EgressMediation: r.EgressMediation != nil,
@@ -185,4 +188,66 @@ func bindingOf(b *contract.PersistenceBinding) *agentopsv1alpha1.PersistenceBind
 		return nil
 	}
 	return &agentopsv1alpha1.PersistenceBinding{ClaimName: b.ClaimName, VolumeName: b.VolumeName}
+}
+
+// Compile compiles the MCPConfigs a conversation's wiring bound. A binding the
+// compiler refuses (a raw config beside others) is an answer, not a failure of
+// the read: the caller shows it on the conversation.
+func (p *Pods) Compile(q contract.CompileBound) (contract.CompiledMCP, error) {
+	var binding *state.ToolingBinding
+	if q.MCPConfigs != nil {
+		binding = &state.ToolingBinding{Refs: q.MCPConfigs}
+	}
+	res, err := CompileBound(context.Background(), p.Reader, p.Namespace, binding)
+	if err != nil {
+		var raw *mcpcompile.RawExclusiveError
+		if errors.As(err, &raw) {
+			return contract.CompiledMCP{Conflict: contract.ConflictRawNotExclusive, Message: err.Error()}, nil
+		}
+		return contract.CompiledMCP{}, kernel.RefuseWrapped(kernel.CodePreconditionFailed, err.Error(), err)
+	}
+	return contract.CompiledMCP{
+		JSON: res.JSON, EnvRefs: envRefsOf(res.Env), RawConfigMap: res.RawConfigMap, RawSecret: res.RawSecret,
+	}, nil
+}
+
+// envRefsOf reads what each variable's valueFrom names.
+func envRefsOf(env []corev1.EnvVar) []contract.EnvRef {
+	var out []contract.EnvRef
+	for _, e := range env {
+		if e.ValueFrom == nil {
+			continue
+		}
+		var ref contract.EnvRef
+		if s := e.ValueFrom.SecretKeyRef; s != nil {
+			ref.Secret = s.Name
+		}
+		if c := e.ValueFrom.ConfigMapKeyRef; c != nil {
+			ref.ConfigMap = c.Name
+		}
+		out = append(out, ref)
+	}
+	return out
+}
+
+// Classify reads a runtime pod's own status: whether it started, whether it is
+// overdue, whether its agent container ever ran, and why it has not started.
+func (p *Pods) Classify(q contract.ClassifyPod) (contract.PodClassification, error) {
+	var pod corev1.Pod
+	if err := json.Unmarshal(q.Pod, &pod); err != nil {
+		return contract.PodClassification{}, kernel.RefuseWrapped(kernel.CodeInvalidCommand, "decode the pod", err)
+	}
+	fail := ClassifyStuckPod(&pod)
+	return contract.PodClassification{
+		Started:       PodStarted(&pod),
+		Overdue:       RuntimeStartOverdue(&pod, q.Deadline, q.Now),
+		WorkerEverRan: WorkerEverRan(&pod),
+		Failure:       contract.StartFailure{Reason: fail.Reason, Message: fail.Message, Storage: fail.Storage},
+	}, nil
+}
+
+// Backoff answers how long a conversation waits after consecutive start
+// failures.
+func (p *Pods) Backoff(q contract.StartBackoff) (contract.StartBackoffWait, error) {
+	return contract.StartBackoffWait{Wait: domain.StartBackoff(q.Failures)}, nil
 }
