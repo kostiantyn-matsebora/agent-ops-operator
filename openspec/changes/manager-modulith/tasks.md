@@ -11,13 +11,13 @@
 
 ## 2. The guard — deployment-engineer
 
-- [ ] 2.1 Write `platform/manager/layering.json` from the final D3 table: modules, layers, kernel, foundation and allowed edges. Verify: a schema test rejects an unknown layer and a package listed twice.
-- [ ] 2.2 Write the import check under `.github/scripts/`, reading `go list -json` and the table. Verify: its tests under `.github/tests/` cover an upward import, a cross-module import, an unlisted package and a clean tree.
-- [ ] 2.3 Add the baseline to the import check, where a new violation fails and a stale entry fails. Verify: tests cover both, and the check passes on today's tree with the generated baseline.
-- [ ] 2.4 Write the size check for functions and non-test files, with the same baseline rules. Verify: its tests cover a function over the limit, a file over the limit and a generated file.
-- [ ] 2.5 Add `platform/manager/Makefile` with `test`, `lint` and `layers` targets. Verify: each target runs from a clean clone inside the Go container against this worktree.
-- [ ] 2.6 Add the import check and the size check to `ci.yml` and to `ci-green`'s `needs:`, filtered to the manager and the checks' own files. The Go gate already reports through `ci-green`. Verify: the `ci-discover` test covers the filter, and a pull request touching only `docs/` skips both.
-- [ ] 2.7 Point `make lint` at the existing Go gate (`.golangci.yml`, the added-lines ratchet). Verify: `make lint` exits 0 in this worktree.
+- [x] 2.1 Write `platform/manager/layering.json` from the final D3 table: modules, layers, kernel, foundation and allowed edges. Verify: a schema test rejects an unknown layer and a package listed twice.
+- [x] 2.2 Write the import check under `.github/scripts/`, reading `go list -json` and the table. Verify: its tests under `.github/tests/` cover an upward import, a cross-module import, an unlisted package and a clean tree.
+- [x] 2.3 Add the baseline to the import check, where a new violation fails and a stale entry fails. Verify: tests cover both, and the check passes on today's tree with the generated baseline.
+- [x] 2.4 Write the size check for functions and non-test files, with the same baseline rules. Verify: its tests cover a function over the limit, a file over the limit and a generated file.
+- [x] 2.5 Add `platform/manager/Makefile` with `test`, `lint` and `layers` targets. Verify: each target runs from a clean clone inside the Go container against this worktree.
+- [x] 2.6 Add the import check and the size check to `ci.yml` and to `ci-green`'s `needs:`, filtered to the manager and the checks' own files. The Go gate already reports through `ci-green`. Verify: the `ci-discover` test covers the filter, and a pull request touching only `docs/` skips both.
+- [x] 2.7 Point `make lint` at the existing Go gate (`.golangci.yml`, the added-lines ratchet). Verify: `make lint` exits 0 in this worktree.
 
 ## 3. The rules for every author — deployment-engineer
 

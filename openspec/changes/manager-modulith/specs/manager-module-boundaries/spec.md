@@ -10,7 +10,9 @@ It exists so a part of the manager can move into its own service without editing
 
 Every Go package under the manager SHALL be listed in one machine-readable table that names its module and its layer, or names it as the foundation or the kernel.
 
-The layers SHALL be trigger, handler, domain and foundation. A package SHALL import only packages of its own layer or a lower one. A module's contract package belongs to the domain layer.
+The layers SHALL be trigger, handler, store, domain and foundation, ranked downward in that order. A module's contract package sits at the domain's rank.
+
+A module's composition (`module.go`) and main (`cmd/manager`) sit above the trigger. A package SHALL import only packages of its own layer or a lower one.
 
 The kernel SHALL be one package outside the layers, holding identifiers, namespaces and the error vocabulary. Any package MAY import it, and it SHALL import only the standard library and the foundation.
 

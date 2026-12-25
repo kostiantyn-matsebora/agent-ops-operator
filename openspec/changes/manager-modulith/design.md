@@ -51,6 +51,13 @@ The layers are those of `ardanlabs/service`. The names follow `command-query-pro
 
 A layer imports downward only. A domain package imports no HTTP, no Kubernetes client, no NATS and no CRD type.
 
+The table (`layering.json`, task 2.1) ranks these finer:
+
+- A module's `store/` sits between handler and domain.
+- Its `contract/` sits at the domain's rank.
+- Its `module.go` (composition) and `cmd/manager` (main) sit above the trigger.
+- The kernel and CRD types are groups any layer may import, save where `deny_imports` forbids a prefix.
+
 Rejected: the starter kit's own names. `app` and `business` would sit beside "the application layer" that #540 already uses for the library, and two meanings of one word is how `structure.md` drifts.
 
 ### D2. Module first, layers inside
