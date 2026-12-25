@@ -93,13 +93,18 @@ func (p Peers) ClassifyPod(ctx context.Context, pod *corev1.Pod, deadline time.D
 		runtimescontract.ClassifyPod{Pod: raw, Deadline: deadline, Now: now})
 }
 
+// startBackoffReadFallback is the wait used when the backoff query itself
+// fails. It mirrors the runtimes base floor so a failing read never drops the
+// wait to zero and hot-loops a conversation whose starts are failing.
+const startBackoffReadFallback = 30 * time.Second
+
 // StartBackoff is how long a conversation waits after consecutive start
 // failures.
 func (p Peers) StartBackoff(ctx context.Context, failures int32) time.Duration {
 	out, err := ask[runtimescontract.StartBackoff, runtimescontract.StartBackoffWait](ctx, p.Queries, runtimescontract.StartBackoff{Failures: failures})
 	if err != nil {
 		log.FromContext(ctx).Error(err, "read the start backoff")
-		return 0
+		return startBackoffReadFallback
 	}
 	return out.Wait
 }

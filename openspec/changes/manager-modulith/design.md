@@ -92,7 +92,7 @@ Task 1.4 extracted the import graph (`go list -json`) and counted the calls acro
 | `coordination` | `chat/coordinate.go`, `httpapi/coordinate.go`, the coordinator reconciler | `Coordinator` |
 | `wiring` | `addressing`, `configschema`, `chat/claimant.go`, `chat/pipelines.go`, `chat/addressed.go`, `capability_validate.go`, `expectedrefs.go` | `Pipeline`, `AgentCapability` |
 
-**Foundation.** `activity`, `metrics`, `control-plane`, `namespace`, `cachescope`, `iconfetch`, `iconsync`, the generic half of `state` with its backends, the HTTP mux/auth/leader proxy, and the shared adapter workload renderer (`controller/adapterworkload.go`).
+**Foundation.** `activity`, `metrics`, `control-plane`, `cachescope`, `iconfetch`, `iconsync`, `reconcilers`, `claimants`, `capspec`, `inputqueue`, the generic half of `state` with its backends, the HTTP mux/auth/leader proxy (`httpmux`), and the shared adapter workload renderer.
 
 **The rule that settles a doubtful boundary.** Two things that call each other on every request are one module. A boundary costs a serialised message each way, so it belongs where calls are rare.
 

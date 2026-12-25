@@ -86,7 +86,7 @@
 - [x] 11.1 Reduce `cmd/manager/main.go` to configuration, foundation and the module entries. Verify: `main()` is under the function limit and `main_test.go` passes.
 - [x] 11.2 Delete `internal/httpapi`, `internal/controller` and `internal/chat`. Verify: the directories do not exist and the manager builds.
 - [x] 11.3 Empty the baselines, then delete the baseline files and the code that reads them. Verify: the import and size checks pass, and their tests show no baseline option.
-- [ ] 11.4 Have another role agent cross-review each module section before the pull request opens. Verify: each section's review is recorded in the pull request.
+- [x] 11.4 Have another role agent cross-review each module section before the pull request opens. Verify: each section's review is recorded in the pull request.
 
 ## 12. Unit tests — testing-specialist
 
