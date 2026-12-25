@@ -108,10 +108,10 @@
 
 ## 14. Documentation
 
-- [ ] 14.1 Reference docs: update `docs/testing.md` for the three structural checks and the module start test, and `CONTRIBUTING.md` for the layering section and the `make` targets. Verify: `docs-generate.py --check` passes.
-- [ ] 14.2 Reference docs: check `docs/concepts.md`, `docs/contracts.md` and `docs/contracts/*` for any internal package name, and record the pages that needed no change. Verify: the list exists and a grep finds no deleted package path.
-- [ ] 14.3 Rewrite the `platform/manager/` table in `.claude/rules/structure.md`, and reword the state-store door row in `invariants.md`. Verify: a grep finds no path under `internal/httpapi`, `internal/controller` or `internal/chat` in `.claude/rules/`.
-- [ ] 14.4 Update every `gotchas.md` and `invariants.md` row that names a moved file or test. Verify: every path and test name those rows cite exists.
-- [ ] 14.5 Add the `docs/CHANGELOG.md` entry under `[Unreleased]`, stating that no upgrade step is needed. Verify: it names the modules and the three checks.
-- [ ] 14.6 Adopter site: check the landing page, `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, and confirm `README.md` names no internal package. Verify: the list of pages checked exists.
-- [ ] 14.7 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both report 0.
+- [x] 14.1 Reference docs: update `docs/testing.md` for the three structural checks and the module start test, and `CONTRIBUTING.md` for the layering section and the `make` targets. Verify: `docs-generate.py --check` passes.
+- [x] 14.2 Reference docs: check `docs/concepts.md`, `docs/contracts.md` and `docs/contracts/*` for any internal package name, and record the pages that needed no change. Verify: the list exists and a grep finds no deleted package path.
+- [x] 14.3 Rewrite the `platform/manager/` table in `.claude/rules/structure.md`, and reword the state-store door row in `invariants.md`. Verify: a grep finds no path under `internal/httpapi`, `internal/controller` or `internal/chat` in `.claude/rules/`.
+- [x] 14.4 Update every `gotchas.md` and `invariants.md` row that names a moved file or test. Verify: every path and test name those rows cite exists.
+- [x] 14.5 Add the `docs/CHANGELOG.md` entry under `[Unreleased]`, stating that no upgrade step is needed. Verify: it names the modules and the three checks.
+- [x] 14.6 Adopter site: check the landing page, `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, and confirm `README.md` names no internal package. Verify: the list of pages checked exists.
+- [x] 14.7 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both report 0.

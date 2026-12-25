@@ -21,9 +21,25 @@ for the source and the reference material beside this file.
 - **A synchronous mode beside the async one.** A sync command or query is a
   pure `func(C)(R, error)` handler. It answers in the request and never
   touches the Transport.
+- **Three structural checks over the manager's layout.** Each reads no
+  baseline, so a violation fails wherever it is.
+  - **The import check** (`layering-check.py`) reads the one table,
+    `platform/manager/layering.json`.
+  - **The size check** (`size-check.py`) refuses a function past 100 lines or
+    a file past 600.
+  - **The module start test** (`test/modtest`) composes one module alone and
+    shows that a call to an absent module refuses.
+  - **`make -C platform/manager test`, `lint` and `layers`** are the one
+    spelling of each gate, and CI runs the same targets.
 
 ### Changed
 
+- **The manager is a modular monolith.** Six modules, `wiring`, `signals`,
+  `channels`, `coordination`, `runtimes` and `conversations`, each in five
+  layers (contract, domain, store, handler, trigger), over a kernel and a
+  foundation. The HTTP edge moved to `cmd/manager/httpapi`. **No upgrade step
+  is needed.** No CRD, route, chart value or contract field changes, and no
+  image other than `manager` is rebuilt.
 - **Every async manager verb is a typed command with a pure handler.** The
   families moved are `close`, `reopen`, `delete`, `reset-context`, `exit`,
   `coordinate-close`, `escalate` and `signal-inbound`. Each is registered

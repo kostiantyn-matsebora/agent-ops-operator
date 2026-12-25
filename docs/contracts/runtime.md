@@ -63,7 +63,7 @@ The manager claims the conversation's own key of the `in.conversation` convoy qu
 
 ### Work unit
 
-<!-- generated: struct-table file=platform/manager/internal/dispatch/dispatch.go struct=WorkUnit -->
+<!-- generated: struct-table file=platform/manager/internal/conversations/handler/dispatch/dispatch.go struct=WorkUnit -->
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -122,7 +122,7 @@ The manager settles the queue claim the run held, so the next input becomes clai
 
 ### Completion report
 
-<!-- generated: struct-table file=platform/manager/internal/httpapi/server.go struct=workDone -->
+<!-- generated: struct-table file=platform/manager/internal/conversations/contract/work.go struct=WorkDone -->
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -146,7 +146,7 @@ accepted for one release.
 
 #### Turns
 
-<!-- generated: struct-table file=platform/manager/internal/httpapi/workreport.go struct=Turn -->
+<!-- generated: struct-table file=platform/manager/internal/conversations/contract/work.go struct=Turn -->
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -161,7 +161,7 @@ accepted for one release.
 
 #### Tool calls
 
-<!-- generated: struct-table file=platform/manager/internal/httpapi/workreport.go struct=ToolCall -->
+<!-- generated: struct-table file=platform/manager/internal/conversations/contract/work.go struct=ToolCall -->
 
 | Field | Type | Required | Description |
 |---|---|---|---|

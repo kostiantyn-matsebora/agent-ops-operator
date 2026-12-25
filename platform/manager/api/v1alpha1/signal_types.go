@@ -61,7 +61,7 @@ type SignalSpec struct {
 	// +optional
 	SignalID string `json:"signalId,omitempty"`
 	// Kind selects the input lane: alert (absent), job, task or chat — the
-	// same closed vocabulary httpapi.NormalizedSignal.Kind and
+	// same closed vocabulary the signals contract's NormalizedSignal.Kind and
 	// InputOrigin.SignalKind already carry as a plain string.
 	// +optional
 	Kind string `json:"kind,omitempty"`

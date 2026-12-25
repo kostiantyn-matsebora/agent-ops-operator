@@ -45,21 +45,25 @@ container, one directory, grouped by runtime role.
 
 Own Go module, the only one with dependencies.
 
+Six modules in five layers, a kernel and a foundation beneath them, and a composition on top. `layering.md` owns the rules and `layering.json` is the one table.
+
 | Path | Holds |
 |---|---|
 | `api/v1alpha1/` | CRD types + deepcopy. CRD YAML in `chart/crds/` |
-| `cmd/manager/main.go` | wiring: reconciler, httpapi, chat, env config |
-| `internal/ingest/` | `initiationId` cooldown, no grouping or signature derivation |
-| `internal/runtimepod/` | runtime pod builder |
-| `internal/addressing/` | `/<pipeline> <task>` parsing, one segment, no `:<agent>` override |
-| `internal/controller/` | Conversation/ChannelAdapter/SignalAdapter/Channel/SignalSource/Pipeline reconcilers, admission gate (FIFO, idle eviction), close-topics finalizer |
-| `internal/httpapi/` | `/work`, `/channel/*`, `/signal/*`. NO origination endpoint (`POST /task` deleted) |
-| `internal/chat/` | Provider/Registry, OpQueue (`ensure-topic`\|`send`\|`close-topic`\|`delete-conversation`), Router. `OpQueue` is bus-backed over one `out.<channel>` queue per Channel, never its own in-memory queue. `FanOutThread` is the one fan-out point. `Read`/`Acknowledge`/`Complete` are the adapter-facing get, ack, done contract |
-| `internal/dispatch/` | input → work-unit, `templates/format.md` is the mandatory output format |
-| `internal/conversationtask/` | the per-verb typed commands and pure handlers, registered on the command processor and run through its `Send`/`Post` contracts, with no verb switch. `conv`/`in.signal` run as regular/convoy queues, `out.<channel>` as a hand-over queue read by adapters over `/channel/ops` |
-| `internal/mcpcompile/` | bound MCPConfigs → `mcp.json`. Raw hand-written `mcp.json` is EXCLUSIVE |
-| `internal/state/` | the GENERIC state contract — `Collection[T]`/`Expiring[T]`/`Appended[P,T]`/`Blobs`, one closed inventory `Stores` (conversations, runs, signals, cooldowns, receipts, adapter state, blobs). `kube/` and `nats/` the shipped backends, one generic constructor (`kube.Open[T]`/`OpenStores`) over per-kind layouts. `conformance/` the suite every backend passes to exist (and the bench), walked once per field of `Stores`. The manager reaches every kind of state through it, never the Kubernetes client directly |
+| `cmd/manager/` | the composition: `main.go`, `foundation.go` (the shared mechanics), `modules.go` (the six modules, in order), `env.go` (env config) |
+| `cmd/manager/httpapi/` | the HTTP edge: `/work`, `/channel/*`, `/signal/*`, `/state/*`, the leader proxy. NO origination endpoint (`POST /task` deleted). Routes decode and send a command or run a query, and hold no rule |
+| `internal/kernel/` | what every module shares and no module owns: ids, errors, the namespace pair, runtime names. No HTTP, Kubernetes or NATS |
+| `internal/foundation/` | generic mechanics with no domain: `state` (below), `inputqueue`, `reconcilers`, `httpmux`, `adapterkit`, `capspec`, `claimants`, `cachescope`, `control-plane`, `activity`, `metrics`, `iconfetch`, `iconsync`, `module` |
+| `internal/foundation/state/` | the GENERIC state contract — `Collection[T]`/`Expiring[T]`/`Appended[P,T]`/`Blobs`, one closed inventory `Stores`. `kube/` and `nats/` the shipped backends, `conformance/` the suite every backend passes. The conversation, run and blob records are foundation-shared, and the manager never reaches state through the Kubernetes client directly |
+| `internal/wiring/` | Pipeline, AgentCapability, AgentProfile and the wiring CRs. `domain/addressing` parses `/<pipeline> <task>` (one segment, no `:<agent>` override), `domain/capability` resolves capabilities, `domain/configschema` checks Channel config |
+| `internal/signals/` | SignalSource and SignalAdapter, `/signal/inbound`, the `initiationId` cooldown, no grouping or signature derivation. Owns the `Signals`, `Cooldowns` and `Receipts` stores |
+| `internal/channels/` | Channel and ChannelAdapter, the provider registry, the `out.<channel>` hand-over queue, `FanOutThread` (the one fan-out point) and the adapter-facing `Read`/`Acknowledge`/`Complete` contract |
+| `internal/coordination/` | Coordinator, `invoke`, the cycle check and the per-level budgets |
+| `internal/runtimes/` | AgentRuntime and the runtime pod. `handler/runtimepod` is the pod builder and `handler/mcpcompile` turns bound MCPConfigs into `mcp.json` (raw hand-written `mcp.json` is EXCLUSIVE) |
+| `internal/conversations/` | the Conversation reconciler, admission gate (FIFO, idle eviction), close-topics finalizer, `/work` claim and settle, the pools and the storage breaker. `handler/dispatch` turns an input into a work unit (`templates/format.md` is the mandatory output format). `handler/conversationtask` holds the per-verb typed commands and pure handlers, with no verb switch |
+| `internal/<module>/` layers | `contract` (plain data another module may import), `domain` (pure rules), `store` (the storage edge), `handler` (one use case each), `trigger` (the door), and a root package that composes them |
 | `internal/integration/` | envtest suite, real API server, no kubelet |
+| `test/modtest/` | the module start test: a module composes alone, and an absent module refuses |
 | `config/samples/` | example CRs only |
 
 ### `lib/` — the shared libraries
@@ -70,7 +74,7 @@ Own Go module, the only one with dependencies.
 | `cqrs-command` | the command processor — sync `Send` and async `Post`, its `Transport`, `command.Accept`, the conformance suite and the `memory` backend |
 | `cqrs-query` | the query processor |
 | `cqrs-http` | HTTP and SSE bindings, `Async`/`AsyncBatch` accept |
-| `cqrs-command-nats` | the JetStream `Transport`. Only it and `internal/state/nats` import `nats.go` |
+| `cqrs-command-nats` | the JetStream `Transport`. Only it and `internal/foundation/state/nats` import `nats.go` |
 | `cqrs-test` | the test harness |
 | `cqrs-ctrlruntime` | the controller-runtime binding |
 | `baseclient`, `managerclient`, `channelclient`, `stateclient`, `mcpclient`, `workclient` | one client per contract over a shared base |
