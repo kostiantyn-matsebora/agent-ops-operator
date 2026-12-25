@@ -2,19 +2,30 @@
 
 See `proposal.md` for the why. This page holds the facts the decisions rest on.
 
+**Current structure (manager-modulith branch).** The paths below name the current locations.
+
+| Was | Now |
+|---|---|
+| `internal/commandbus` (the `Bus` interface) | `lib/cqrs-command` (the `Transport` interface) |
+| `internal/commandbus/nats` | `lib/cqrs-command-nats` (the JetStream backend, convoy queues #532) |
+| `internal/state` and its `kube`/`nats` backends | `internal/foundation/state` and its backends |
+| `chat/coordinate.go` member-result append | `internal/coordination/handler` (§8) |
+
+Chat origination (`chat/router.go`, `signalroute/conversation.go`) is transitional until the conversations module (§10).
+
 | Fact | Where |
 |---|---|
-| A conversation's queued inputs are `ConversationRecord.Inputs`. A claim is `Inflight` plus a compare-and-swap on the record revision | `internal/state/record.go`, `internal/httpapi/server.go` `tryDispatch` |
+| A conversation's queued inputs are `ConversationRecord.Inputs`. A claim is `Inflight` plus a compare-and-swap on the record revision | `internal/foundation/state/record.go`, `internal/httpapi/server.go` `tryDispatch` |
 | `GET /work` polls the record every 2 seconds, up to 30 seconds per call | `handleWork` |
 | `dispatch.Next` returns nothing while `Inflight` is set. It batches consecutive same-type pending inputs into one unit | `internal/dispatch/dispatch.go` `batchSameType` |
 | `POST /work/done` records the run, appends to `ProcessedInputIDs` (bounded to 50), clears `Inflight`, then moves the phase in a second write | `handleWorkDone` |
 | An unavailable context holds the input by not consuming it | `handleWorkDone`, `tryDispatch` |
-| `Claim(ctx, queue, consumerID)` takes the next task of a **queue**, not of a key | `internal/commandbus/commandbus.go` |
+| `Claim(ctx, queue, consumerID)` takes the next task of a **queue**, not of a key | `lib/cqrs-command/transport.go` (`Transport`) |
 | Settle and fail need the task uid and the claim's token | same |
-| Routing maps a queue name to regular, convoy or hand-over. The default is convoy | `internal/commandbus/nats/bus.go`, `wm_pubsub.go` |
-| A claim reads one subscription per queue per process and returns any key's next message | `internal/commandbus/nats/lifecycle.go` `feedFor` |
-| The record is shared by the `kube` and `nats` state backends. The `kube` mapping has 19 uses of the input fields | `internal/state/kube/mapping.go` |
-| Human input is a chat signal since `channel-output-only` (#605). `signalroute/conversation.go` appends it, deduped on the payload blob key, while the input id is random. `chat/router.go` and `chat/coordinate.go` still append for commands, `invoke` and member results | `internal/signalroute/conversation.go`, `internal/chat/` |
+| Routing maps a queue name to regular, convoy or hand-over. The default is convoy | `lib/cqrs-command-nats/bus.go`, `wm_pubsub.go` |
+| A claim reads one subscription per queue per process and returns any key's next message | `lib/cqrs-command-nats/lifecycle.go` `feedFor` |
+| The record is shared by the `kube` and `nats` state backends. The `kube` mapping has 19 uses of the input fields | `internal/foundation/state/kube/mapping.go` |
+| Human input is a chat signal since `channel-output-only` (#605). `signalroute/conversation.go` appends it, deduped on the payload blob key, while the input id is random. `chat/router.go` appends for commands and `invoke`. Member results append in `coordination/handler` | `internal/signalroute/conversation.go`, `internal/chat/router.go`, `internal/coordination/handler` |
 | 13 non-test files read `Inputs`, `Inflight`, `ProcessedInputIDs` or `PendingInputs` | grep over `internal/` and `cmd/` |
 | The same specs lean on an "inflight run" on the conversation | `aops-mcp-server`, `console-live-runs` |
 
@@ -136,6 +147,11 @@ The measurement:
 - It is the share of runs that carry more than one input, read from `runs[].inputs` in the run history.
 - The task list runs it before any code changes.
 - If the share is high, this decision is reopened first.
+
+**Measurement verdict (task 1.1).** The demo cluster (`k3d-agentops-demo`) runs
+no manager and holds zero conversations, so the multi-input share is unmeasurable
+here. Option A stands as the default. Reopen it if production run history shows a
+high multi-input share.
 
 ### D8. Direct consumption by the pod is not done
 
