@@ -30,10 +30,10 @@
 
 ## 5. Unit tests
 
-- [ ] 5.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` and fix every failure the change caused. Verify: exit 0 on the whole module.
-- [ ] 5.2 Run the full envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
-- [ ] 5.3 Run `go test -race` over `internal/commandbus/...`, `internal/httpapi/...` and `internal/controller/...`. Verify: no data race reported by this change.
-- [ ] 5.4 Run the console's `vitest` and `npm run test:e2e` if the work queue view changed. Verify: both pass, or a line says the view did not change.
+- [x] 5.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/manager` and fix every failure the change caused. Verify: exit 0 on the whole module.
+- [x] 5.2 Run the full envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0.
+- [x] 5.3 Run `go test -race` over `internal/commandbus/...`, `internal/httpapi/...` and `internal/controller/...`. Verify: no data race reported by this change.
+- [x] 5.4 Run the console's `vitest` and `npm run test:e2e` if the work queue view changed. Verify: both pass, or a line says the view did not change. (The view did not change. `platform/console/` is untouched. The manager appends queued inputs to the same `spec.inputs` the console already reads.)
 
 ## 6. System tests
 
