@@ -211,7 +211,9 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: stores.Signals,
 		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
-		Namespaces:   kernel.Namespaces{Control: ns, Conversations: ns},
+		// The wiring module's query, which the resolved route asks.
+		Queries:    wiringQueries(),
+		Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		// A deployment that CAN carry context: continuity is now promised only
 		// where the conversation resolved somewhere to keep it, so a fixture with
 		// no context volume would (correctly) withhold every handle and make the

@@ -17,6 +17,7 @@ import (
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
 
 // actionsDocPath locates the action table from this package's directory,
@@ -165,8 +166,8 @@ func TestActionTableReconcilers(t *testing.T) {
 		{"channel", (&controller.ChannelReconciler{Client: mgr.GetClient()}).SetupWithManager},
 		{"signaladapter", (&controller.SignalAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
 		{"signalsource", (&controller.SignalSourceReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"pipeline", (&controller.PipelineReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"agentcapability", (&controller.AgentCapabilityReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"pipeline", (&wiringtrigger.Pipeline{Reader: mgr.GetClient()}).SetupWithManager},
+		{"agentcapability", (&wiringtrigger.AgentCapability{Reader: mgr.GetClient()}).SetupWithManager},
 		{"coordinator", (&controller.CoordinatorReconciler{Client: mgr.GetClient()}).SetupWithManager},
 		{"conversation", (&controller.ConversationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
 		{"signal", (&controller.SignalReconciler{Client: mgr.GetClient()}).SetupWithManager},

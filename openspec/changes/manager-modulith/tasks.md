@@ -37,10 +37,10 @@
 
 ## 5. Module `wiring` — backend-developer
 
-- [ ] 5.1 Write `wiring/contract` and prove every type survives an encode and decode. Verify: the round-trip test covers every exported contract type.
-- [ ] 5.2 Move the domain rules from `addressing`, `configschema`, `capability_validate.go` and `expectedrefs.go` into `wiring/domain`. Verify: their tests pass with only imports changed.
-- [ ] 5.3 Move the module's existing handlers and bindings into `wiring/handler` and its triggers into `wiring/trigger`, splitting any rule a handler holds into `wiring/domain`. Verify: the action table's recorded responses are unchanged and each reconciler's envtest passes.
-- [ ] 5.4 Add `wiring/module.go` and compose it in `cmd/manager`. Verify: the module start test passes for `wiring`, and its baseline entries are gone.
+- [x] 5.1 Write `wiring/contract` and prove every type survives an encode and decode. Verify: the round-trip test covers every exported contract type.
+- [x] 5.2 Move the domain rules from `addressing`, `configschema`, `capability_validate.go` and `expectedrefs.go` into `wiring/domain`. Verify: `addressing` and `configschema` move whole with tests unchanged. `capability` and `expectedrefs` keep only the pure rule in `domain`, which imports no CRD or corev1 type. Their CRD-to-plain mapper stays at the controller edge, and the reference-check adapter lives in `wiring/handler`.
+- [x] 5.3 Move the module's existing handlers and bindings into `wiring/handler` and its triggers into `wiring/trigger`, splitting any rule a handler holds into `wiring/domain`. The Coordinator reconciler belongs to `coordination` (section 8). Wiring's reconcilers are Pipeline and AgentCapability. Verify: the action table's recorded responses are unchanged and each moved reconciler's envtest passes.
+- [x] 5.4 Add `wiring/module.go` and compose it in `cmd/manager`. Verify: the module start test passes for `wiring`, and its baseline entries are gone.
 
 ## 6. Module `signals` — backend-developer
 

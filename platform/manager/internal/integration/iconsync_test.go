@@ -18,8 +18,8 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 )
 
 // failingIconSync names a ServiceTemplate the SSRF floor refuses outright

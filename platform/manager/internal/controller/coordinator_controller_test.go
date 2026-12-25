@@ -70,7 +70,7 @@ func TestCoordinatorReconcileMissingObjectReturnsNilError(t *testing.T) {
 
 // sharedWorkspaceProblems (member-workspace-sharing design D3) leaves a
 // Coordinator alone when its OWN capability does not resolve: that failure
-// is already named under "MissingReferences" by validateCapabilitySpecRefs
+// is already named under "MissingReferences" by wiring/handler.MissingCapabilityRefs
 // (or the dangling-AgentRef branch above it), and restating it here as a
 // missing workspace claim would be a second rule for the same fact. A
 // dangling capabilityRef on the Coordinator's own root, alongside an

@@ -202,10 +202,7 @@ func TestSplitNamespacePipelineClaimRendersInConversations(t *testing.T) {
 	mkPipeline(t, "split-claim-pipe", nil, nil, "split-claim-profile")
 	bindPersistence(t, "split-claim-pipe", &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv-split-claim"})
 
-	rc := &controller.PipelineReconciler{Client: k8sClient, ConversationsNamespace: convNS}
-	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "split-claim-pipe"}}); err != nil {
-		t.Fatal(err)
-	}
+	sendReconcilePipeline(t, convNS, "split-claim-pipe")
 
 	claimName := runtimepod.PipelineClaimName("split-claim-pipe", runtimepod.VolumeContext)
 	var claim corev1.PersistentVolumeClaim

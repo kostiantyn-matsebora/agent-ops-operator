@@ -11,22 +11,14 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
-type PipelineResolvedQuery struct{ Name string }
-
 const (
 	errIconNotFound = "icon not found"
 )
 
 type IconGetQuery struct{ Ref string }
 
-func (s *Server) registerPipelineQueries() {
-	_ = query.Register(s.Queries, s.resolvePipeline)
+func (s *Server) registerIconQueries() {
 	_ = query.Register(s.Queries, s.getIcon)
-}
-
-// resolvePipeline serves one Pipeline's resolved wiring.
-func (s *Server) resolvePipeline(q PipelineResolvedQuery) (resolvedResponse, error) {
-	return s.processPipelineResolved(context.Background(), q.Name)
 }
 
 // getIcon reads one cached icon by reference; a missing store, an empty ref
@@ -67,8 +59,4 @@ func (s *Server) handleStateIconGet(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(headerContentType, resp.Data.ContentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(resp.Data.Data)
-}
-
-func (s *Server) decodePipelineResolved(r *http.Request) (PipelineResolvedQuery, error) {
-	return PipelineResolvedQuery{Name: r.PathValue(pathName)}, nil
 }

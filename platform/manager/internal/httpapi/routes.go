@@ -6,6 +6,8 @@ import (
 
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
+	wiringcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
+	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
 
 // route is one row of the manager's HTTP surface: the method and pattern
@@ -96,7 +98,7 @@ func (s *Server) routes() []route {
 		{"GET", "/activity/stream", "anyAdapterAuth", s.handleActivityStream},
 		{"POST", "/activity", "anyAdapterAuth", httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)},
 		{"GET", "/status", "anyAdapterAuth", httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])},
-		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", httptransport.Query(s.Queries, s.decodePipelineResolved, httptransport.EncodeJSON[resolvedResponse])},
+		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", httptransport.Query(s.Queries, wiringtrigger.DecodePipelineResolved, httptransport.EncodeJSON[wiringcontract.PipelineResolved])},
 		// /coordinate/*: the coordinator token is checked inside each handler
 		// (per-conversation derived, see coordinate.go), no wrapper here.
 		{"POST", "/coordinate/invoke", "coordinatorToken", s.handleCoordinateInvoke},

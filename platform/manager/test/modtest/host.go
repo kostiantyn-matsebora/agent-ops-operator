@@ -11,6 +11,7 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	modulepkg "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
@@ -18,25 +19,13 @@ import (
 // manager's.
 const Lane command.Queue = "modtest"
 
-// Env is what a module's entry receives: the processors it registers its
-// handlers on, and the in-memory bus its async commands post to. The module's
-// own collections are NOT here — the caller constructs them and closes over
-// them, exactly as main hands each module only its own (design D6).
-type Env struct {
-	Commands *command.Processor
-	Queries  *query.Processor
-	Bus      command.Transport
-}
-
-// Trigger is what a module's entry returns to be run: a reconciler, a
-// poller, anything with a start that returns when its context is done.
-type Trigger interface {
-	Start(ctx context.Context) error
-}
-
-// Entry is a module's one composition function (design D8): it registers the
-// module's handlers on Env and returns the triggers to run.
-type Entry func(Env) ([]Trigger, error)
+// Env, Trigger and Entry are the foundation's module contract, so the harness
+// composes a module through the very types cmd/manager does.
+type (
+	Env     = modulepkg.Env
+	Trigger = modulepkg.Trigger
+	Entry   = modulepkg.Entry
+)
 
 // Host composes modules over one shared pair of processors and the memory
 // bus, and runs their triggers until the test ends.

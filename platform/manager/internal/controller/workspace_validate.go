@@ -31,7 +31,7 @@ const (
 	ReasonWorkingDirNeedsRepositories = "WorkingDirNeedsRepositories"
 )
 
-// workspaceLayoutProblem reports the FIRST workspace-layout cause a resolved
+// WorkspaceLayoutProblem reports the FIRST workspace-layout cause a resolved
 // capability's repositories/agentFile/workingDir/prompts hold — multi-repo-
 // workspace's "An inconsistent declaration is refused at resolution" — or
 // ok=false when none applies.
@@ -47,44 +47,58 @@ const (
 // reported there, under "MissingReferences", and asking this question of an
 // unresolved capability would just repeat that refusal under a different
 // name.
-func workspaceLayoutProblem(ctx context.Context, c client.Reader, namespace string,
+func WorkspaceLayoutProblem(ctx context.Context, c client.Reader, namespace string,
 	capability agentopsv1alpha1.AgentCapabilitySpec) (reason, message string, ok bool) {
 
 	resolved := dispatch.ResolveRepositories(ctx, c, namespace, capability)
 	names := repoNameSet(resolved.Repositories)
 
-	if resolved.AgentFile != nil {
-		switch {
-		case resolved.AgentFile.Repo == "" && len(resolved.Repositories) >= 2:
-			return ReasonAgentFileRepoRequired,
-				fmt.Sprintf("agentFile.repo is required to disambiguate the resolved repositories %s",
-					formatRepoNames(names)), true
-		case resolved.AgentFile.Repo != "" && !names[resolved.AgentFile.Repo]:
-			return ReasonAgentFileRepoUnresolved,
-				fmt.Sprintf("agentFile.repo %q is not in the resolved repositories %s",
-					resolved.AgentFile.Repo, formatRepoNames(names)), true
-		}
+	if reason, message, ok := agentFileProblem(resolved, names); ok {
+		return reason, message, true
 	}
-
-	if resolved.WorkingDir != "" {
-		switch {
-		case len(resolved.Repositories) < 2:
-			return ReasonWorkingDirNeedsRepositories,
-				fmt.Sprintf("workingDir %q needs two or more resolved repositories, got %d",
-					resolved.WorkingDir, len(resolved.Repositories)), true
-		case !names[resolved.WorkingDir]:
-			return ReasonWorkingDirUnresolved,
-				fmt.Sprintf("workingDir %q is not in the resolved repositories %s",
-					resolved.WorkingDir, formatRepoNames(names)), true
-		}
+	if reason, message, ok := workingDirProblem(resolved, names); ok {
+		return reason, message, true
 	}
-
 	prompt, replyPrompt := promptsOf(ctx, c, namespace, capability)
 	if reason, message, ok := promptQualifierProblem(names, "prompt", prompt); ok {
 		return reason, message, true
 	}
-	if reason, message, ok := promptQualifierProblem(names, "replyPrompt", replyPrompt); ok {
-		return reason, message, true
+	return promptQualifierProblem(names, "replyPrompt", replyPrompt)
+}
+
+// agentFileProblem is the agentFile half of the layout check: a repo named
+// that is not resolved, or none named with two or more to choose from.
+func agentFileProblem(resolved dispatch.ResolvedRepositories, names map[string]bool) (reason, message string, ok bool) {
+	if resolved.AgentFile == nil {
+		return "", "", false
+	}
+	switch {
+	case resolved.AgentFile.Repo == "" && len(resolved.Repositories) >= 2:
+		return ReasonAgentFileRepoRequired,
+			"agentFile.repo is required to disambiguate the resolved repositories " + formatRepoNames(names), true
+	case resolved.AgentFile.Repo != "" && !names[resolved.AgentFile.Repo]:
+		return ReasonAgentFileRepoUnresolved,
+			fmt.Sprintf("agentFile.repo %q is not in the resolved repositories %s",
+				resolved.AgentFile.Repo, formatRepoNames(names)), true
+	}
+	return "", "", false
+}
+
+// workingDirProblem is the workingDir half: set with fewer than two
+// repositories, or naming one that is not resolved.
+func workingDirProblem(resolved dispatch.ResolvedRepositories, names map[string]bool) (reason, message string, ok bool) {
+	if resolved.WorkingDir == "" {
+		return "", "", false
+	}
+	switch {
+	case len(resolved.Repositories) < 2:
+		return ReasonWorkingDirNeedsRepositories,
+			fmt.Sprintf("workingDir %q needs two or more resolved repositories, got %d",
+				resolved.WorkingDir, len(resolved.Repositories)), true
+	case !names[resolved.WorkingDir]:
+		return ReasonWorkingDirUnresolved,
+			fmt.Sprintf("workingDir %q is not in the resolved repositories %s",
+				resolved.WorkingDir, formatRepoNames(names)), true
 	}
 	return "", "", false
 }

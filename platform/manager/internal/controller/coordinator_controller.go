@@ -15,8 +15,9 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	wiringhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/handler"
 )
 
 // notReadySuffix and coordinatorRefLabel are the recurring fragments of a
@@ -28,7 +29,7 @@ const (
 
 // CoordinatorReconciler validates one Coordinator's wiring: its own
 // capability, the sources and channels it names, and every `agents[]` entry —
-// through the SAME `validateCapabilitySpecRefs` a Pipeline and an
+// through the SAME `wiringhandler.MissingCapabilityRefs` a Pipeline and an
 // AgentCapability already use, so a capability is never validated by a third
 // rule.
 //
@@ -102,7 +103,7 @@ func (r *CoordinatorReconciler) reconcileCoordinator(ctx context.Context, req ct
 		// other reader of a capability does is exactly ResolveCapability's
 		// purpose, not a second rule for the same fact.
 		if resolvedCapability, err := dispatch.ResolveCapability(ctx, r.Client, &co); err == nil {
-			if reason, message, bad := workspaceLayoutProblem(ctx, r.Client, co.Namespace, resolvedCapability); bad {
+			if reason, message, bad := WorkspaceLayoutProblem(ctx, r.Client, co.Namespace, resolvedCapability); bad {
 				ready.Status = metav1.ConditionFalse
 				ready.Reason = reason
 				ready.Message = message
@@ -149,7 +150,7 @@ func coordinatorProblems(ctx context.Context, c client.Reader, co *agentopsv1alp
 	} else if co.Spec.ProfileRef == nil {
 		missing = append(missing, "profileRef or capabilityRef")
 	} else {
-		missing = append(missing, validateCapabilitySpecRefs(ctx, c, co.Namespace, co.Spec.AgentCapabilitySpec)...)
+		missing = append(missing, wiringhandler.MissingCapabilityRefs(ctx, c, co.Namespace, co.Spec.AgentCapabilitySpec)...)
 	}
 
 	for _, ref := range co.Spec.SignalSourceRefs {
@@ -186,7 +187,7 @@ func coordinatorProblems(ctx context.Context, c client.Reader, co *agentopsv1alp
 // per-entry granularity.
 //
 // A capability that does not itself resolve is left alone here: the
-// capability-ref section above (or validateCapabilitySpecRefs) already
+// capability-ref section above (or wiringhandler.MissingCapabilityRefs) already
 // names that failure under "MissingReferences", and restating it as a
 // missing workspace claim would be a second rule for the same fact.
 func sharedWorkspaceProblems(ctx context.Context, c client.Reader, co *agentopsv1alpha1.Coordinator, runtime runtimepod.Config) []string {

@@ -1,7 +1,6 @@
 // Manager introspection:
 //
 //	GET /status                     manager-internal runtime state
-//	GET /pipelines/{name}/resolved  authoritative capability resolution
 //
 // THE BOUNDARY RULE: the manager exposes only what ONLY the manager knows. CR
 // spec and status are read from the API server, with the API server's own RBAC,
@@ -24,7 +23,6 @@ package httpapi
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 
@@ -33,8 +31,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
-	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
@@ -319,119 +315,4 @@ func (s *Server) MetricsSample() metrics.Sample {
 		}
 	}
 	return out
-}
-
-// ---- resolved capabilities ---------------------------------------------------
-
-// resolvedResponse is what an agent routed by this pipeline may actually reach.
-//
-// AllowedTools is the WIRING's half of the allowlist. The runtime composes it
-// with the agent definition's own `tools:` per Mode — that composition needs the
-// repository checked out, which only the runtime has — so this is reported for
-// what it is rather than as a final answer the manager cannot produce.
-type resolvedResponse struct {
-	Pipeline string `json:"pipeline"`
-	Profile  string `json:"profile"`
-	Runtime  string `json:"runtime,omitempty"`
-
-	// AllowedTools is composed in ref order, concatenated with dedup. An empty
-	// binding reports an EMPTY list, never a fallback: a pipeline that grants no
-	// tools is a configuration, and inventing a default here would silently
-	// widen it.
-	AllowedTools []string `json:"allowedTools"`
-	ToolsMode    string   `json:"toolsMode"`
-	Toolsets     []string `json:"toolsets"`
-
-	MCPConfigs []string `json:"mcpConfigs"`
-	// MCPServers are the server keys after the later-wins overlay.
-	MCPServers []string `json:"mcpServers"`
-
-	// Unresolved names refs that resolve to nothing. Reported rather than
-	// silently skipped: a missing toolset is why an agent cannot do the thing
-	// its wiring says it can.
-	Unresolved []string `json:"unresolved,omitempty"`
-}
-
-// processPipelineResolved resolves a pipeline's capability, profile, runtime,
-// toolsets and MCP servers into the console's resolved view.
-func (s *Server) processPipelineResolved(ctx context.Context, name string) (resolvedResponse, error) {
-	var p agentopsv1alpha1.Pipeline
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: name}, &p); err != nil {
-		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "unknown pipeline " + name}
-	}
-	capability, err := dispatch.ResolveCapability(ctx, s.Reader, &p)
-	if err != nil {
-		return resolvedResponse{}, &cqrs.Error{Code: cqrs.CodeNotFound, Detail: "pipeline " + name + ": capability does not resolve"}
-	}
-	out := resolvedResponse{
-		Pipeline:     p.Name,
-		Profile:      capability.ProfileName(),
-		ToolsMode:    dispatch.ToolsModeOf(capability.Toolsets),
-		AllowedTools: []string{},
-		Toolsets:     []string{},
-		MCPConfigs:   []string{},
-		MCPServers:   []string{},
-	}
-
-	var profile agentopsv1alpha1.AgentProfile
-	if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: capability.ProfileName()}, &profile); err != nil {
-		out.Unresolved = append(out.Unresolved, "AgentProfile/"+capability.ProfileName())
-	} else {
-		out.Runtime = s.pipelineRuntimeName(ctx, capability, &profile)
-	}
-	s.addResolvedToolsets(ctx, &capability, &out)
-	s.addResolvedMCPServers(ctx, &capability, &out)
-	return out, nil
-}
-
-// addResolvedToolsets fills out's toolsets and allowed tools, reporting refs that
-// resolve to nothing.
-//
-// Composed through the SAME function dispatch uses, over the same inputs.
-// Reimplementing composition here is the one thing this endpoint exists to
-// prevent — the console asks precisely so a second implementation cannot
-// drift from the one that runs.
-func (s *Server) addResolvedToolsets(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
-	var byRef [][]string
-	if capability.Toolsets != nil {
-		for _, ref := range capability.Toolsets.Refs {
-			out.Toolsets = append(out.Toolsets, ref.Name)
-			var ts agentopsv1alpha1.MCPToolset
-			if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &ts); err != nil {
-				out.Unresolved = append(out.Unresolved, "MCPToolset/"+ref.Name)
-				continue
-			}
-			byRef = append(byRef, ts.Spec.Tools)
-		}
-	}
-	// dispatch composes it; this endpoint only splits the wire form back into a
-	// list for the console. An empty binding stays an EMPTY list — a pipeline
-	// granting no tools is a configuration, not a defect to paper over.
-	if tools := dispatch.EffectiveAllowedTools(byRef); tools != "" {
-		out.AllowedTools = strings.Split(tools, ",")
-	}
-}
-
-// addResolvedMCPServers fills out's MCP configs and the server keys after the
-// later-wins overlay, reporting refs that resolve to nothing.
-func (s *Server) addResolvedMCPServers(ctx context.Context, capability *agentopsv1alpha1.AgentCapabilitySpec, out *resolvedResponse) {
-	if capability.MCPConfigs == nil {
-		return
-	}
-	seen := map[string]bool{}
-	for _, ref := range capability.MCPConfigs.Refs {
-		out.MCPConfigs = append(out.MCPConfigs, ref.Name)
-		var cfg agentopsv1alpha1.MCPConfig
-		if err := s.Reader.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: ref.Name}, &cfg); err != nil {
-			out.Unresolved = append(out.Unresolved, "MCPConfig/"+ref.Name)
-			continue
-		}
-		for key := range cfg.Spec.Servers {
-			if !seen[key] {
-				seen[key] = true
-				out.MCPServers = append(out.MCPServers, key)
-			}
-		}
-	}
-	sort.Strings(out.MCPServers)
 }

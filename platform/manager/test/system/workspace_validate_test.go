@@ -276,7 +276,7 @@ func TestWorkspaceCapabilityRefWithNoProfileStillGoesReady(t *testing.T) {
 // TestWorkspaceCapabilityRefWithDanglingProfileStillGoesReady pins
 // promptsOf's OTHER early return: a profileRef that names nothing. A
 // Pipeline's own capabilityRef branch (pipeline_controller.go) never calls
-// validateCapabilitySpecRefs on the capability it fetches — that function
+// wiring/handler.MissingCapabilityRefs on the capability it fetches — that function
 // runs only for an INLINE capability reached through a Pipeline's own
 // profileRef — so a dangling profileRef living on the REFERENCED
 // AgentCapability is never named under "MissingReferences" the way a

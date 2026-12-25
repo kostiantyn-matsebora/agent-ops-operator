@@ -29,14 +29,16 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
 var scheme = runtime.NewScheme()
@@ -421,29 +423,20 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Pipeline wiring: validation-only reconciler; routing reads Ready
+	// The wiring module (Pipeline, AgentCapability): validation-only
+	// reconcilers, plus the resolved-wiring query. Routing reads Ready
 	// pipelines at decision time (pipeline-first, source-level fallback).
-	pipelineReconciler := &controller.PipelineReconciler{
-		Client: mgr.GetClient(),
-		// A bound claim is a workload sharing a runtime pod's claims (the
-		// placement rule), so it renders in CONVERSATIONS even though the
-		// Pipeline naming it is control-plane wiring.
-		ConversationsNamespace: namespaces.Conversations,
-		IconSync:               iconSync,
-		Commands:               commands,
-	}
-	pipelineReconciler.RegisterCommands()
-	exitOnSetupError("pipeline controller", pipelineReconciler.SetupWithManager(mgr))
-
-	// AgentCapability: validation-only, exactly like Pipeline's own inline
-	// capability. Unwired by construction — it carries no sources, no
-	// channels, nothing to route.
-	agentCapabilityReconciler := &controller.AgentCapabilityReconciler{
-		Client:   mgr.GetClient(),
-		Commands: commands,
-	}
-	agentCapabilityReconciler.RegisterCommands()
-	exitOnSetupError("agentcapability controller", agentCapabilityReconciler.SetupWithManager(mgr))
+	// A bound claim is a workload sharing a runtime pod's claims (the
+	// placement rule), so it renders in CONVERSATIONS even though the
+	// Pipeline naming it is control-plane wiring.
+	exitOnSetupError("wiring module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
+		wiring.Entry(wiring.Deps{
+			Client:          mgr.GetClient(),
+			Reader:          mgr.GetAPIReader(),
+			Namespaces:      namespaces,
+			IconSync:        iconSync,
+			WorkspaceLayout: controller.WorkspaceLayoutProblem,
+		})))
 
 	// The five pure-spec kinds (D-11, part 4): no reconciler of their own
 	// otherwise, so one small icon-only reconciler each, sharing iconSync

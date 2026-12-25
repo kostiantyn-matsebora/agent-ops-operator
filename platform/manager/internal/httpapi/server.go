@@ -667,21 +667,6 @@ func (s *Server) runtimeName(ctx context.Context, conv *state.ConversationRecord
 	return s.defaultRuntimeName(ctx)
 }
 
-// pipelineRuntimeName answers what a capability would run on, for the resolved
-// endpoint the console reads before any conversation exists. Same chain, minus
-// the snapshot there is nothing to snapshot from yet.
-func (s *Server) pipelineRuntimeName(ctx context.Context, capability agentopsv1alpha1.AgentCapabilitySpec,
-	profile *agentopsv1alpha1.AgentProfile) string {
-
-	if capability.RuntimeRef != nil && capability.RuntimeRef.Name != "" {
-		return capability.RuntimeRef.Name
-	}
-	if profile != nil && profile.Spec.RuntimeRef != nil && profile.Spec.RuntimeRef.Name != "" {
-		return profile.Spec.RuntimeRef.Name // DEPRECATED, one release
-	}
-	return s.defaultRuntimeName(ctx)
-}
-
 func (s *Server) defaultRuntimeName(ctx context.Context) string {
 	var rt agentopsv1alpha1.AgentRuntime
 	if err := s.Client.Get(ctx, types.NamespacedName{Namespace: s.Namespaces.Control, Name: "default"}, &rt); err == nil {

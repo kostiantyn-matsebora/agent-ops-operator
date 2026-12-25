@@ -1,6 +1,6 @@
 // GET /state/icons?ref= (entity-icons design D-11): the one door a browser
 // ever reaches for a non-aops: icon reference's bytes — the manager fetches
-// each such reference at most once (internal/iconsync), and every surface
+// each such reference at most once (internal/foundation/iconsync), and every surface
 // that drew that reference reads the SAME stored copy from here afterward.
 // An aops: reference never reaches this handler: it resolves from the
 // console's own bundled set, never from the state store.

@@ -12,7 +12,7 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/configschema"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/configschema"
 )
 
 // Chart-render assertions for the console bundle.
@@ -4356,7 +4356,7 @@ func TestHomeAssistantSurfaceCanBeSwitchedOffInValues(t *testing.T) {
 
 // adapterConfigSchemaDoc is the ONE shape read out of a rendered ChannelAdapter
 // or SignalAdapter document — just enough to reach spec.configSchema as its own
-// raw JSON, which is what `internal/configschema` compiles.
+// raw JSON, which is what `internal/wiring/domain/configschema` compiles.
 type adapterConfigSchemaDoc struct {
 	Spec struct {
 		ConfigSchema json.RawMessage `json:"configSchema"`

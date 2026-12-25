@@ -42,11 +42,7 @@ func mkPipeline(t *testing.T, name string, sources, channels []string, profile s
 
 func reconcilePipeline(t *testing.T, name string) *agentopsv1alpha1.Pipeline {
 	t.Helper()
-	rc := &controller.PipelineReconciler{Client: k8sClient}
-	if _, err := rc.Reconcile(context.Background(),
-		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
-		t.Fatal(err)
-	}
+	sendReconcilePipeline(t, ns, name)
 	var p agentopsv1alpha1.Pipeline
 	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &p); err != nil {
 		t.Fatal(err)

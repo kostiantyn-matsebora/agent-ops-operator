@@ -69,7 +69,7 @@ func TestPromptsOfReadsBothPromptFieldsOffTheResolvedProfile(t *testing.T) {
 	}
 }
 
-// workspaceLayoutProblem: a dangling replyPrompt qualifier (its repo name
+// WorkspaceLayoutProblem: a dangling replyPrompt qualifier (its repo name
 // is not among the resolved repositories) is reported under
 // ReasonAgentFileRepoUnresolved, the same cause a dangling prompt qualifier
 // reports -- checked only once agentFile and workingDir both pass, and only
@@ -90,7 +90,7 @@ func TestWorkspaceLayoutProblemDanglingReplyPromptQualifier(t *testing.T) {
 		},
 	}
 
-	reason, message, ok := workspaceLayoutProblem(context.Background(), c, "ns-a", capability)
+	reason, message, ok := WorkspaceLayoutProblem(context.Background(), c, "ns-a", capability)
 	if !ok {
 		t.Fatal("expected a workspace-layout problem for the dangling replyPrompt qualifier")
 	}
