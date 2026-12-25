@@ -90,14 +90,14 @@
 
 ## 12. Unit tests — testing-specialist
 
-- [ ] 12.1 Run `make test`, `make lint` and `make layers` in `platform/manager`, inside the Go container against this worktree. Verify: exit 0 for each.
-- [ ] 12.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0, and the test count is not lower than in `baseline-run.md`.
-- [ ] 12.3 Run the conformance tier and the state and bus conformance suites on both backends. Verify: the results match `baseline-run.md`.
-- [ ] 12.4 Run `go test -race` over the manager. Verify: no race is reported.
-- [ ] 12.5 Compare coverage per moved package with `baseline-run.md`, using `-coverpkg=./...`. Verify: no package's coverage is lower, or the drop is explained in the pull request.
-- [ ] 12.6 Run the module start test for every module and the contract round-trip tests. Verify: every module starts alone and every contract type round-trips.
-- [ ] 12.7 Run `.github/tests/run.sh` for the check scripts and the review's test suite. Verify: exit 0.
-- [ ] 12.8 List every test whose assertions changed, with the reason. Verify: the list is in the pull request, and it is empty or each entry is justified.
+- [x] 12.1 Run `make test`, `make lint` and `make layers` in `platform/manager`, inside the Go container against this worktree. Verify: exit 0 for each.
+- [x] 12.2 Run the manager's envtest suite with `KUBEBUILDER_ASSETS`. Verify: exit 0, and the test count is not lower than in `baseline-run.md`.
+- [x] 12.3 Run the conformance tier and the state and bus conformance suites on both backends. Verify: the results match `baseline-run.md`.
+- [x] 12.4 Run `go test -race` over the manager. Verify: no race is reported.
+- [x] 12.5 Compare coverage per moved package with `baseline-run.md`, using `-coverpkg=./...`. Verify: no package's coverage is lower, or the drop is explained in the pull request.
+- [x] 12.6 Run the module start test for every module and the contract round-trip tests. Verify: every module starts alone and every contract type round-trips.
+- [x] 12.7 Run `.github/tests/run.sh` for the check scripts and the review's test suite. Verify: exit 0.
+- [x] 12.8 List every test whose assertions changed, with the reason. Verify: the list is in the pull request, and it is empty or each entry is justified.
 
 ## 13. System tests
 

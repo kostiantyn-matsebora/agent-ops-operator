@@ -35,7 +35,7 @@ assert_contains "$(r .golangci.yml)" ".claude/rules/go.md"
 assert_not_contains "$(r docs/concepts.md)" ".claude/rules/go.md"
 
 it "an ingest file adds the signal rules"
-assert_contains "$(r platform/manager/internal/ingest/group.go)" ".claude/rules/signal-rules.md"
+assert_contains "$(r platform/manager/internal/signals/handler/ingest.go)" ".claude/rules/signal-rules.md"
 
 it "a chart file gets the chart rule, and wiring"
 out=$(r chart/values.yaml)

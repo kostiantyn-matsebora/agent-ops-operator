@@ -52,11 +52,11 @@ ALWAYS = ["retired-vocabulary"]
 # writing rules for prose, the palette rule for the theme.
 TABLE: list[tuple[str, list[str]]] = [
     ("tools/conveyor-engine/**", ["writing"]),
-    ("platform/manager/internal/ingest/**", ["signal-rules"]),
+    ("platform/manager/internal/signals/**", ["signal-rules"]),
     ("platform/manager/internal/integration/charttemplate_test.go", ["signal-rules", "chart"]),
     ("platform/manager/**", ["invariants", "terminology", "wiring", "adapters", "writing", "layering"]),
-    ("platform/manager/internal/dispatch/**", ["runtime-spec"]),
-    ("platform/manager/internal/runtimepod/**", ["runtime-spec"]),
+    ("platform/manager/internal/conversations/handler/dispatch/**", ["runtime-spec"]),
+    ("platform/manager/internal/runtimes/handler/runtimepod/**", ["runtime-spec"]),
     ("platform/manager/cmd/manager/httpapi/**", ["runtime-spec", "channel-spec"]),
     ("platform/manager/cmd/manager/httpapi/signals.go", ["signal-rules"]),
     ("platform/manager/cmd/manager/httpapi/server.go", ["signal-rules"]),
