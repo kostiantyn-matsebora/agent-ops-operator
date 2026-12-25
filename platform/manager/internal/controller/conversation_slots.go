@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // slotHoldTTL is how long a just-made capacity decision is remembered while the
@@ -48,7 +48,7 @@ func (s *slots) ensure() {
 func (s *slots) occupancy(p pool, live []corev1.Pod, now time.Time) (pods []corev1.Pod, claimedOnly int) {
 	listed := map[string]bool{}
 	for _, pd := range live {
-		listed[pd.Labels[runtimepod.LabelConversationID]] = true
+		listed[pd.Labels[kernel.LabelConversationID]] = true
 		if _, gone := s.evicted[p][pd.UID]; gone {
 			continue
 		}
@@ -128,7 +128,7 @@ func (r *ConversationReconciler) awaitVisible(ctx context.Context, convID string
 			return // the claim ages out on its own
 		}
 		for _, p := range live {
-			if p.Labels[runtimepod.LabelConversationID] == convID {
+			if p.Labels[kernel.LabelConversationID] == convID {
 				release()
 				return
 			}

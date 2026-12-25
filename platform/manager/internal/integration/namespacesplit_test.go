@@ -26,7 +26,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
 var splitNSCounter int
@@ -92,7 +92,7 @@ func podExistsIn(t *testing.T, nsName, conv string) bool {
 	t.Helper()
 	var pod corev1.Pod
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: nsName, Name: runtimepod.PodName(conv)}, &pod)
+		types.NamespacedName{Namespace: nsName, Name: kernel.PodName(conv)}, &pod)
 	if err != nil && !apierrors.IsNotFound(err) {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestSplitNamespacePlacesWorkloadInConversationsWiringInControl(t *testing.T
 	}
 
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: runtimepod.PodName("split-wire")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: kernel.PodName("split-wire")}, &pod); err != nil {
 		t.Fatal(err)
 	}
 	if pod.Namespace != convNS {
@@ -204,7 +204,7 @@ func TestSplitNamespacePipelineClaimRendersInConversations(t *testing.T) {
 
 	sendReconcilePipeline(t, convNS, "split-claim-pipe")
 
-	claimName := runtimepod.PipelineClaimName("split-claim-pipe", runtimepod.VolumeContext)
+	claimName := kernel.PipelineClaimName("split-claim-pipe", kernel.VolumeContext)
 	var claim corev1.PersistentVolumeClaim
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: claimName}, &claim); err != nil {
 		t.Fatalf("claim must render in the conversations namespace: %v", err)
@@ -285,12 +285,12 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 	mkOrphanPod := func(nsName, conv string) *corev1.Pod {
 		p := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: runtimepod.PodName(conv), Namespace: nsName,
+				Name: kernel.PodName(conv), Namespace: nsName,
 				// The sweep now lists by the conversation-ID label
 				// (conversation-identity Decision 7), never the display-name
 				// one — conv stands in for an ID here too, since no record
 				// of either exists for this pod to match against.
-				Labels: map[string]string{runtimepod.LabelApp: runtimepod.LabelAppValue, runtimepod.LabelConversationID: conv},
+				Labels: map[string]string{kernel.LabelApp: kernel.LabelAppValue, kernel.LabelConversationID: conv},
 			},
 			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runtime", Image: "busybox:stub"}}},
 		}

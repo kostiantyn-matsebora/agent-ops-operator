@@ -13,7 +13,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
 func fakeCoordinatorClient(t *testing.T, objs ...runtime.Object) *fake.ClientBuilder {
@@ -35,7 +35,11 @@ func fakeCoordinatorClient(t *testing.T, objs ...runtime.Object) *fake.ClientBui
 // rule is tested where it lives.
 func coordinators(c client.Client, cfg runtimepod.Config) *Coordinators {
 	return &Coordinators{
-		Client: c, Runtime: cfg,
+		Client: c,
+		WorkspaceClaim: func(pipeline string, p *agentopsv1alpha1.PipelinePersistence) string {
+			_, workspace := runtimepod.ResolvePersistence(pipeline, p, cfg)
+			return workspace
+		},
 		CapabilityRefs: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) []string {
 			return nil
 		},

@@ -24,7 +24,7 @@ import (
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
 // reconcilerAs is reconcilerWithOps with an explicit replica identity, for

@@ -11,7 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // A pod carrying no conversation-id label at all (an un-labelled or
@@ -42,7 +42,7 @@ func TestConversationForPodWithAnUnknownIDResolvesToNothingWithoutError(t *testi
 
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name:   "agentops-conv-plain-1",
-		Labels: map[string]string{runtimepod.LabelConversationID: "no-such-id"},
+		Labels: map[string]string{kernel.LabelConversationID: "no-such-id"},
 	}}
 	rec, ok, err := r.conversationForPod(context.Background(), pod)
 	if err != nil {

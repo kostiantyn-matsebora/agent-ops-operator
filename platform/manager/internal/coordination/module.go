@@ -27,7 +27,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // Name is the module's name, the one a caller addresses it by.
@@ -36,6 +35,9 @@ const Name kernel.ModuleName = "coordination"
 // Tokens derives the bearer tokens a caller presents. The derivation belongs to
 // the channels side; the module is handed it, never imports it.
 type Tokens = handler.Tokens
+
+// WorkspaceClaimResolver is the workspace-claim rule the runtimes side owns.
+type WorkspaceClaimResolver = handler.WorkspaceClaimResolver
 
 // WorkspaceLayoutCheck is the workspace-layout rule the runtimes side owns.
 type WorkspaceLayoutCheck = handler.WorkspaceLayoutCheck
@@ -61,9 +63,9 @@ type Deps struct {
 	Activity *activity.Log
 	// IconSync fetches a Coordinator's spec.icon. Nil in a test without one.
 	IconSync *iconsync.Syncer
-	// Runtime is the release's bootstrap config, read only for the workspace
-	// claim a `shared` entry resolves against.
-	Runtime runtimepod.Config
+	// WorkspaceClaim resolves the workspace claim a `shared` entry resolves
+	// against, over the release defaults the runtimes side holds.
+	WorkspaceClaim WorkspaceClaimResolver
 	// WorkspaceLayout and CapabilityRefs are the rules of the modules beside
 	// this one, handed in so the module never imports them.
 	WorkspaceLayout WorkspaceLayoutCheck
@@ -86,6 +88,9 @@ func (d Deps) validate() error {
 	}
 	if d.WorkspaceLayout == nil {
 		missing = append(missing, "WorkspaceLayout")
+	}
+	if d.WorkspaceClaim == nil {
+		missing = append(missing, "WorkspaceClaim")
 	}
 	if d.CapabilityRefs == nil {
 		missing = append(missing, "CapabilityRefs")
@@ -119,7 +124,7 @@ func register(env module.Env, d Deps) error {
 		Commands: env.Commands, MasterToken: d.MasterToken, Tokens: d.Tokens,
 	}
 	coordinators := &handler.Coordinators{
-		Client: d.Client, Runtime: d.Runtime, IconSync: d.IconSync,
+		Client: d.Client, WorkspaceClaim: d.WorkspaceClaim, IconSync: d.IconSync,
 		WorkspaceLayout: d.WorkspaceLayout, CapabilityRefs: d.CapabilityRefs,
 	}
 	if err := errors.Join(

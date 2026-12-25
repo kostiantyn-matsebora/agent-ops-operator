@@ -15,7 +15,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
 
@@ -26,7 +25,7 @@ import (
 func TestHandleStatusCountsSlotsFromLivePodsNotStatus(t *testing.T) {
 	runningPod := &corev1.Pod{}
 	runningPod.Name, runningPod.Namespace = "conv-a-pod", "agent-ops"
-	runningPod.Labels = map[string]string{runtimepod.LabelApp: runtimepod.LabelAppValue, runtimepod.LabelConversation: "conv-a"}
+	runningPod.Labels = map[string]string{kernel.LabelApp: kernel.LabelAppValue, kernel.LabelConversation: "conv-a"}
 	runningPod.Status.Phase = corev1.PodRunning
 
 	// conv-a has a pod: not waiting, whatever its own pending inputs say.
@@ -73,7 +72,7 @@ func TestHandleStatusCountsSlotsFromLivePodsNotStatus(t *testing.T) {
 func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 	memberPod := &corev1.Pod{}
 	memberPod.Name, memberPod.Namespace = "member-a-pod", "agent-ops"
-	memberPod.Labels = map[string]string{runtimepod.LabelApp: runtimepod.LabelAppValue, runtimepod.LabelConversation: "member-a"}
+	memberPod.Labels = map[string]string{kernel.LabelApp: kernel.LabelAppValue, kernel.LabelConversation: "member-a"}
 	memberPod.Status.Phase = corev1.PodRunning
 
 	memberA := &agentopsv1alpha1.Conversation{}

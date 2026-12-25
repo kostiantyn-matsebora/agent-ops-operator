@@ -11,7 +11,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 func testScheme(t *testing.T) *runtime.Scheme {
@@ -56,7 +56,7 @@ func TestMissingCapabilityRefsAsksTheClusterForEachNamedRef(t *testing.T) {
 func TestBoundClaimRendersTheEmptyStorageClassAndTheDefaults(t *testing.T) {
 	p := &agentopsv1alpha1.Pipeline{}
 	p.Name = "pipe"
-	claim, err := boundClaim(p, runtimepod.VolumeContext, &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv-1"}, "convs")
+	claim, err := boundClaim(p, kernel.VolumeContext, &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv-1"}, "convs")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +77,7 @@ func TestBoundClaimRendersTheEmptyStorageClassAndTheDefaults(t *testing.T) {
 func TestBoundClaimRefusesAMalformedSize(t *testing.T) {
 	p := &agentopsv1alpha1.Pipeline{}
 	p.Name = "pipe"
-	if _, err := boundClaim(p, runtimepod.VolumeWorkspace, &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv", Size: "lots"}, "ns"); err == nil {
+	if _, err := boundClaim(p, kernel.VolumeWorkspace, &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv", Size: "lots"}, "ns"); err == nil {
 		t.Fatal("a size that is not a quantity must be refused with its own error")
 	}
 }

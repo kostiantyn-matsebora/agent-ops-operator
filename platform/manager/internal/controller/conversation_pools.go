@@ -6,7 +6,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // pool names one of the two independent capacity pools
@@ -63,7 +63,7 @@ func (r *ConversationReconciler) capFor(p pool) int {
 func (r *ConversationReconciler) splitPools(ctx context.Context, live []corev1.Pod) map[pool][]corev1.Pod {
 	out := map[pool][]corev1.Pod{poolConversations: nil, poolMembers: nil}
 	for i := range live {
-		p := r.poolOfID(ctx, live[i].Labels[runtimepod.LabelConversationID])
+		p := r.poolOfID(ctx, live[i].Labels[kernel.LabelConversationID])
 		out[p] = append(out[p], live[i])
 	}
 	return out

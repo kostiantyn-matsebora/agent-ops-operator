@@ -39,7 +39,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
@@ -365,7 +365,7 @@ func main() {
 			Reader:          mgr.GetAPIReader(),
 			Namespaces:      namespaces,
 			IconSync:        iconSync,
-			WorkspaceLayout: controller.WorkspaceLayoutProblem,
+			WorkspaceLayout: runtimes.WorkspaceLayoutProblem,
 		})))
 
 	// The channels module (Channel, ChannelAdapter): the Served and workload
@@ -437,7 +437,7 @@ func main() {
 		// Generous by default: it must clear a cold pull of a large runtime
 		// image, because reaping a pod that was merely still pulling turns a
 		// slow start into a restart loop that never completes one.
-		RuntimeStartDeadline: envDurationOr("RUNTIME_START_DEADLINE", controller.DefaultRuntimeStartDeadline),
+		RuntimeStartDeadline: envDurationOr("RUNTIME_START_DEADLINE", runtimes.DefaultStartDeadline),
 		// Events REPORT; nothing reads them back. The reconciler holds the
 		// recorder so a pod that cannot start says so where an operator running
 		// `kubectl describe conversation` is already looking.
@@ -478,7 +478,7 @@ func main() {
 		AutoCloseIdleAge:    envDuration("CONVERSATION_AUTOCLOSE_IDLE_AGE"),
 		AutoDeleteEnabled:   envBool("CONVERSATION_AUTODELETE_ENABLED"),
 		AutoDeleteClosedAge: envDuration("CONVERSATION_AUTODELETE_CLOSED_AGE"),
-		Runtime: runtimepod.Config{
+		Runtime: runtimes.Config{
 			Image:          env("RUNTIME_IMAGE", ""),
 			ServiceAccount: env("RUNTIME_SA", "agentops-runtime"),
 			ControlURL:     controlURL,
@@ -558,8 +558,8 @@ func main() {
 			Conversations:   stores.Conversations,
 			Activity:        acts,
 			IconSync:        iconSync,
-			Runtime:         reconciler.Runtime,
-			WorkspaceLayout: controller.WorkspaceLayoutProblem,
+			WorkspaceClaim:  runtimes.WorkspaceClaim(reconciler.Runtime),
+			WorkspaceLayout: runtimes.WorkspaceLayoutProblem,
 			CapabilityRefs:  wiring.MissingCapabilityRefs,
 			MasterToken:     adapterToken,
 			Tokens: coordination.Tokens{
@@ -568,6 +568,19 @@ func main() {
 				},
 				ChannelReader: func(channel string) string { return channels.DeriveChannelReaderToken(adapterToken, channel) },
 			},
+		})))
+
+	// The runtimes module: the runtime pod's resolve, snapshot and build queries.
+	// It owns no record and attaches no trigger — the conversations it builds
+	// pods for are read through the store. The conversation reconciler above
+	// still calls the pod builder directly until the conversations module moves.
+	exitOnSetupError("runtimes module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
+		runtimes.Entry(runtimes.Deps{
+			Reader:        mgr.GetAPIReader(),
+			Namespaces:    namespaces,
+			Conversations: stores.Conversations,
+			Runtime:       reconciler.Runtime,
+			MasterToken:   adapterToken,
 		})))
 
 	// With no owner reference for the garbage collector to follow, a runtime

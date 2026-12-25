@@ -36,7 +36,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 )
 
@@ -209,7 +209,7 @@ func (s *Server) listenPort() string {
 func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runtimeSlots, err error) {
 	var pods corev1.PodList
 	if err := s.Client.List(ctx, &pods, client.InNamespace(s.Namespaces.Conversations),
-		client.MatchingLabels{runtimepod.LabelApp: runtimepod.LabelAppValue}); err != nil {
+		client.MatchingLabels{kernel.LabelApp: kernel.LabelAppValue}); err != nil {
 		return runtimeSlots{}, runtimeSlots{}, err
 	}
 	hasPod := map[string]bool{}
@@ -219,7 +219,7 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 		if p.Status.Phase != corev1.PodRunning && p.Status.Phase != corev1.PodPending {
 			continue
 		}
-		name := p.Labels[runtimepod.LabelConversation]
+		name := p.Labels[kernel.LabelConversation]
 		hasPod[name] = true
 		inUse[s.isMemberConversation(ctx, name)]++
 	}

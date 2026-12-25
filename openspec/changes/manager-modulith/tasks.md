@@ -67,9 +67,9 @@
 
 ## 9. Module `runtimes` — backend-developer
 
-- [ ] 9.1 Write `runtimes/contract` with the pod request as plain data, and its round-trip test. Verify: the contract names no `ConversationRecord` and no CRD type.
-- [ ] 9.2 Move `runtimepod` and `mcpcompile` into `runtimes/domain`, and the existing runtime start, mediation, drain and workspace validation handlers into `runtimes/handler`. Verify: the pod builder's fixtures produce byte-identical pods.
-- [ ] 9.3 Add `runtimes/module.go` and compose it. Verify: the module start test passes for `runtimes`, and its baseline entries are gone.
+- [x] 9.1 Write `runtimes/contract` with the pod request as plain data, and its round-trip test. Verify: the contract names no `ConversationRecord` and no CRD type.
+- [x] 9.2 Move the pure rules of `runtimepod` (workspace validation, persistence and continuity rules) and `mcpcompile`'s pure naming rule into `runtimes/domain`. The pod builder (`runtimepod` constructs `corev1.Pod`) and `mcpcompile` (imports `corev1.EnvVar` and the `MCPConfig` CRD) move to `runtimes/handler`, which may import Kubernetes. `PodName`, the `Label*` and the shared volume/claim names move to `kernel` (D3). The runtime start, mediation, drain and workspace validation handlers move to `runtimes/handler`. Verify: the pod builder's fixtures produce byte-identical pods, and the `BuildPod` query answers the builder's pod byte-for-byte.
+- [x] 9.3 Add `runtimes/module.go` and compose it. Verify: the module start test passes for `runtimes`, and its baseline entries are gone.
 
 ## 10. Module `conversations` — backend-developer
 

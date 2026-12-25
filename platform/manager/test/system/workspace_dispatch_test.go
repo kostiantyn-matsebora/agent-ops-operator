@@ -4,8 +4,8 @@ package system
 
 // This file closes the SYSTEM tier's own gap on multi-repo-workspace's
 // dispatch-side code (internal/dispatch/workspace.go, internal/dispatch/
-// dispatch.go's AgentFile branch, internal/runtimepod/workspacesync.go,
-// internal/runtimepod/podspec.go's START_DIR) — through a REAL pod, a REAL
+// dispatch.go's AgentFile branch, internal/runtimes/handler/runtimepod/workspacesync.go,
+// internal/runtimes/handler/runtimepod/podspec.go's START_DIR) — through a REAL pod, a REAL
 // init-container clone and the stub runtime's own `wiring` directive, which
 // echoes back the exact wire values a real agent's work unit carried
 // (agentFile, workspace, startDir): see test/stubruntime's own `wiring`

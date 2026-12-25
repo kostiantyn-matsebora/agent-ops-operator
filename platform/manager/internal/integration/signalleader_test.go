@@ -7,7 +7,7 @@ import (
 	"time"
 
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 
 	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
@@ -30,7 +30,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 )
@@ -90,7 +90,7 @@ func startReplica(t *testing.T, nsName string, mod func(*signals.Deps)) *replica
 	}
 	commands, queries := command.NewProcessor(nil), query.NewProcessor()
 	control := kernel.Namespaces{Control: nsName, Conversations: nsName}
-	if _, err = wiring.Entry(wiring.Deps{Client: k8sClient, Reader: k8sClient, Namespaces: control, WorkspaceLayout: controller.WorkspaceLayoutProblem})(module.Env{Commands: command.NewProcessor(nil), Queries: queries}); err != nil {
+	if _, err = wiring.Entry(wiring.Deps{Client: k8sClient, Reader: k8sClient, Namespaces: control, WorkspaceLayout: runtimes.WorkspaceLayoutProblem})(module.Env{Commands: command.NewProcessor(nil), Queries: queries}); err != nil {
 		t.Fatal(err)
 	}
 	peerBridges{

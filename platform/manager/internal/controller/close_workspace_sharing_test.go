@@ -14,7 +14,6 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // member-shared-workspace design D8: "/close already tears down only the
@@ -49,13 +48,13 @@ func TestReconcileClosedOwnerRemovesOnlyItsOwnPodAndConfigMapLeavingASharingMemb
 	member.Status.Phase = agentopsv1alpha1.ConversationWorking
 
 	ownerPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Name: runtimepod.PodName("owner-1"), Namespace: claimTestNS,
+		Name: kernel.PodName("owner-1"), Namespace: claimTestNS,
 	}}
 	ownerCM := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: convMCPConfigMapName("owner-1"), Namespace: claimTestNS,
 	}}
 	memberPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Name: runtimepod.PodName("member-1"), Namespace: claimTestNS,
+		Name: kernel.PodName("member-1"), Namespace: claimTestNS,
 	}}
 	memberCM := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
 		Name: convMCPConfigMapName("member-1"), Namespace: claimTestNS,
@@ -80,7 +79,7 @@ func TestReconcileClosedOwnerRemovesOnlyItsOwnPodAndConfigMapLeavingASharingMemb
 	}
 
 	// The owner's own workload is torn down.
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: runtimepod.PodName("owner-1")}, &corev1.Pod{}); err == nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: kernel.PodName("owner-1")}, &corev1.Pod{}); err == nil {
 		t.Fatal("the owner's own pod must be deleted on close")
 	}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: convMCPConfigMapName("owner-1")}, &corev1.ConfigMap{}); err == nil {
@@ -107,7 +106,7 @@ func TestReconcileClosedOwnerRemovesOnlyItsOwnPodAndConfigMapLeavingASharingMemb
 	if memberAfter.Phase != string(agentopsv1alpha1.ConversationWorking) {
 		t.Fatalf("closing the owner must not touch the member's own phase, got %q", memberAfter.Phase)
 	}
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: runtimepod.PodName("member-1")}, &corev1.Pod{}); err != nil {
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: kernel.PodName("member-1")}, &corev1.Pod{}); err != nil {
 		t.Fatalf("the sharing member's own pod must survive the owner's close: %v", err)
 	}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: claimTestNS, Name: convMCPConfigMapName("member-1")}, &corev1.ConfigMap{}); err != nil {

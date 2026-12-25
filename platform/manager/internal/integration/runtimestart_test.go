@@ -25,6 +25,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
 // markPodUnschedulableOnVolume gives a pod the status a kubelet writes when a
@@ -93,8 +94,8 @@ func TestUnstartedPodIsReapedAndSaysWhy(t *testing.T) {
 	if cond.Status != metav1.ConditionFalse {
 		t.Fatalf("RuntimeStarted = %v, want False", cond.Status)
 	}
-	if cond.Reason != controller.ReasonVolumeUnavailable {
-		t.Fatalf("reason = %q, want %q", cond.Reason, controller.ReasonVolumeUnavailable)
+	if cond.Reason != runtimesdomain.ReasonVolumeUnavailable {
+		t.Fatalf("reason = %q, want %q", cond.Reason, runtimesdomain.ReasonVolumeUnavailable)
 	}
 	// The point of the whole mechanism: an operator reading this learns what
 	// is wrong, not merely that a timer expired.
@@ -263,8 +264,8 @@ func TestUnreachableRepositoryFailsThePodAndSaysWhy(t *testing.T) {
 	if cond.Status != metav1.ConditionFalse {
 		t.Fatalf("RuntimeStarted = %v, want False", cond.Status)
 	}
-	if cond.Reason != controller.ReasonInitContainerFailed {
-		t.Fatalf("reason = %q, want %q", cond.Reason, controller.ReasonInitContainerFailed)
+	if cond.Reason != runtimesdomain.ReasonInitContainerFailed {
+		t.Fatalf("reason = %q, want %q", cond.Reason, runtimesdomain.ReasonInitContainerFailed)
 	}
 	if want := `repository "infra": clone failed: authentication required`; !strings.Contains(cond.Message, want) {
 		t.Fatalf("condition message must quote the kubelet verbatim: got %q, want it to contain %q",

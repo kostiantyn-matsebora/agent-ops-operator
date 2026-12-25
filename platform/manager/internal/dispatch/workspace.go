@@ -9,7 +9,7 @@ import (
 // workspaceRoot is the ONE mount point every runtime pod carries as
 // WORKSPACE (multi-repo-workspace design D7, runtimepod.workspaceMountPath).
 // Duplicated as a literal rather than imported: internal/dispatch builds
-// the work unit the runtime reads, internal/runtimepod builds the pod the
+// the work unit the runtime reads, internal/runtimes/handler/runtimepod builds the pod the
 // runtime runs in, and neither package has a reason to depend on the
 // other for one path string both already agree on by contract.
 const workspaceRoot = "/workspace"

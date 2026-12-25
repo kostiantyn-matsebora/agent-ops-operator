@@ -10,7 +10,6 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // poolOf classifies by provenance alone (design D-1): CausedBy set is a
@@ -91,14 +90,14 @@ func TestCapForReadsTheMatchingPoolOnly(t *testing.T) {
 func podNamed(conv string) corev1.Pod {
 	return corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name:   "agentops-conv-" + conv,
-		Labels: map[string]string{runtimepod.LabelConversationID: conv},
+		Labels: map[string]string{kernel.LabelConversationID: conv},
 	}}
 }
 
 func podNames(pods []corev1.Pod) []string {
 	out := make([]string, 0, len(pods))
 	for _, p := range pods {
-		out = append(out, p.Labels[runtimepod.LabelConversationID])
+		out = append(out, p.Labels[kernel.LabelConversationID])
 	}
 	return out
 }

@@ -40,7 +40,7 @@ package system
 //     no existing fixture to extend (test/fixtures and test/system carry
 //     none today), would duplicate coverage rather than add it. This lane
 //     instead proves the fact ONLY a real cluster can: that the manager's
-//     real reconciler and internal/mcpcompile correctly compile a bound
+//     real reconciler and internal/runtimes/handler/mcpcompile correctly compile a bound
 //     MCPConfig into the exact file (MCP_CONFIG) a real pod mounts and a
 //     real runtime process opens, while an unbound MCPConfig's server
 //     never reaches that file at all — the delivery pipeline, not the
@@ -74,7 +74,7 @@ const piStubContextSyncPath = ".agentops-stub/contexts/**"
 
 // piContextLiveMount, piWorkerContainer and the three init-container names
 // are pinned literally rather than imported: they are unexported constants
-// of internal/runtimepod (contextLiveMount, "context-sync", egressInitContainer,
+// of internal/runtimes/handler/runtimepod (contextLiveMount, "context-sync", egressInitContainer,
 // egressProxyContainer in contextsync.go/egress.go), and every existing test
 // in this package pins a manager-owned literal the same way (e.g.
 // "ContextContinuity" in substrate_test.go/agent_test.go) rather than
@@ -95,7 +95,7 @@ const (
 // creating the AgentRuntime CR directly in Go bypasses the CHART entirely —
 // `global.agentops.runtimeDefaults.egressMediation.enabled: true` is a
 // chart-template-level merge (agentops.renderRuntime/_helpers.tpl), never
-// applied by the reconciler itself (internal/runtimepod.ResolveFor copies
+// applied by the reconciler itself (internal/runtimes/handler/runtimepod.ResolveFor copies
 // rt.Spec.EgressMediation/.ContextSync verbatim), so this CR must declare
 // both stanzas itself to turn either on.
 func piAgentRuntime(name string) *agentopsv1alpha1.AgentRuntime {

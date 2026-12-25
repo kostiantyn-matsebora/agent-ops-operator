@@ -5,9 +5,9 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/modtest"
@@ -21,7 +21,7 @@ func wiringDeps(conversations string) wiring.Deps {
 		Client:          k8sClient,
 		Reader:          k8sClient,
 		Namespaces:      kernel.Namespaces{Control: ns, Conversations: conversations},
-		WorkspaceLayout: controller.WorkspaceLayoutProblem,
+		WorkspaceLayout: runtimes.WorkspaceLayoutProblem,
 	}
 }
 

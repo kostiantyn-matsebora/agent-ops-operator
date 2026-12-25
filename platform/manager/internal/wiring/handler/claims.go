@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // defaultBoundClaimSize is what a claim rendered for a named PersistentVolume
@@ -52,27 +52,27 @@ func (h *Pipelines) ensureBoundClaims(ctx context.Context, p *agentopsv1alpha1.P
 		return nil
 	}
 	for _, b := range []struct {
-		vol     runtimepod.Volume
+		vol     kernel.Volume
 		binding *agentopsv1alpha1.PersistenceBinding
 	}{
-		{runtimepod.VolumeContext, persistence.Context},
-		{runtimepod.VolumeWorkspace, persistence.Workspace},
+		{kernel.VolumeContext, persistence.Context},
+		{kernel.VolumeWorkspace, persistence.Workspace},
 	} {
 		if b.binding == nil || b.binding.VolumeName == "" {
 			continue
 		}
 		if err := h.ensureClaim(ctx, p, b.vol, b.binding); err != nil {
 			return fmt.Errorf("persistentvolumeclaim/%s: %w",
-				runtimepod.PipelineClaimName(p.Name, b.vol), err)
+				kernel.PipelineClaimName(p.Name, b.vol), err)
 		}
 	}
 	return nil
 }
 
 func (h *Pipelines) ensureClaim(ctx context.Context, p *agentopsv1alpha1.Pipeline,
-	vol runtimepod.Volume, b *agentopsv1alpha1.PersistenceBinding) error {
+	vol kernel.Volume, b *agentopsv1alpha1.PersistenceBinding) error {
 
-	name := runtimepod.PipelineClaimName(p.Name, vol)
+	name := kernel.PipelineClaimName(p.Name, vol)
 	ns := h.conversationsNamespace(p)
 	var existing corev1.PersistentVolumeClaim
 	err := h.Client.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &existing)
@@ -93,7 +93,7 @@ func (h *Pipelines) ensureClaim(ctx context.Context, p *agentopsv1alpha1.Pipelin
 }
 
 // boundClaim renders the claim a PersistentVolume binding asks for.
-func boundClaim(p *agentopsv1alpha1.Pipeline, vol runtimepod.Volume,
+func boundClaim(p *agentopsv1alpha1.Pipeline, vol kernel.Volume,
 	b *agentopsv1alpha1.PersistenceBinding, namespace string) (*corev1.PersistentVolumeClaim, error) {
 
 	size := b.Size
@@ -118,7 +118,7 @@ func boundClaim(p *agentopsv1alpha1.Pipeline, vol runtimepod.Volume,
 	sc := b.StorageClassName
 	return &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      runtimepod.PipelineClaimName(p.Name, vol),
+			Name:      kernel.PipelineClaimName(p.Name, vol),
 			Namespace: namespace,
 			Labels: map[string]string{
 				"app.kubernetes.io/name":        "agentops",

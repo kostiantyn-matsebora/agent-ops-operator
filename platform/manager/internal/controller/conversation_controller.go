@@ -42,8 +42,10 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/mcpcompile"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
+	runtimeshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/mcpcompile"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
 
@@ -148,7 +150,7 @@ type ConversationReconciler struct {
 	CloseTopicGrace time.Duration
 	// RuntimeStartDeadline bounds how long a runtime pod may sit without
 	// reaching Running before it is reaped; zero means
-	// DefaultRuntimeStartDeadline. A pod that never starts still COUNTS against
+	// domain.DefaultRuntimeStartDeadline. A pod that never starts still COUNTS against
 	// the cap for as long as it exists — this bounds how long that is, which is
 	// a different thing from exempting it.
 	RuntimeStartDeadline time.Duration
@@ -464,7 +466,7 @@ func (r *ConversationReconciler) enforceBudgetDeadline(ctx context.Context, conv
 // is what stops the conversation counting against the cap.
 func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *state.ConversationRecord) (bool, error) {
 	var pod corev1.Pod
-	podName := runtimepod.PodName(conv.Name)
+	podName := kernel.PodName(conv.Name)
 	if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: podName}, &pod); err != nil {
 		return false, nil
 	}
@@ -472,14 +474,14 @@ func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *sta
 	if exists, handled, err := r.reapEndedPod(ctx, conv, &pod); handled {
 		return exists, err
 	}
-	if podStarted(&pod) {
+	if runtimeshandler.PodStarted(&pod) {
 		if err := r.recordPodStarted(ctx, conv); err != nil {
 			return true, err
 		}
 	}
 	// A node on its way down: hand back the pod while the handing back is still
 	// orderly, so the context volume detaches before the machine goes.
-	released, err := r.releaseIfNodeDraining(ctx, conv, &pod)
+	released, err := r.drain().ReleaseIfDraining(ctx, conv, &pod)
 	if err != nil {
 		return true, err
 	}
@@ -498,7 +500,7 @@ func (r *ConversationReconciler) reapEndedPod(ctx context.Context, conv *state.C
 	// branch below: the agent container never ran, so this is a START
 	// failure whose cause is the kubelet's own termination message, not an
 	// ordinary crash with nothing more to say.
-	if pod.Status.Phase == corev1.PodFailed && !workerEverRan(pod) {
+	if pod.Status.Phase == corev1.PodFailed && !runtimeshandler.WorkerEverRan(pod) {
 		return r.reapUnstarted(ctx, conv, pod)
 	}
 	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
@@ -515,7 +517,7 @@ func (r *ConversationReconciler) reapEndedPod(ctx context.Context, conv *state.C
 	// mistake, and would provision past the cap while the stuck pod still
 	// exists. Deleting it is what frees the slot, through the DELETE watch that
 	// already promotes the FIFO-first waiter.
-	if runtimeStartOverdue(pod, r.startDeadline(), time.Now()) {
+	if runtimeshandler.RuntimeStartOverdue(pod, r.startDeadline(), time.Now()) {
 		return r.reapUnstarted(ctx, conv, pod)
 	}
 	return true, false, nil
@@ -856,7 +858,7 @@ func (r *ConversationReconciler) startDeadline() time.Duration {
 	if r.RuntimeStartDeadline > 0 {
 		return r.RuntimeStartDeadline
 	}
-	return DefaultRuntimeStartDeadline
+	return runtimesdomain.DefaultRuntimeStartDeadline
 }
 
 // runtimeStartCooldown reports how much of the post-failure backoff is left.
@@ -868,7 +870,7 @@ func (r *ConversationReconciler) runtimeStartCooldown(conv *state.ConversationRe
 		return 0
 	}
 	elapsed := now.Sub(*last)
-	if wait := runtimeStartBackoff(conv.RuntimeStartFailures) - elapsed; wait > 0 {
+	if wait := runtimesdomain.StartBackoff(conv.RuntimeStartFailures) - elapsed; wait > 0 {
 		return wait
 	}
 	return 0
@@ -881,7 +883,7 @@ func (r *ConversationReconciler) runtimeStartCooldown(conv *state.ConversationRe
 // "start deadline exceeded" would reproduce the very failure this exists to
 // end: fifteen hours in which nothing said what was wrong.
 func (r *ConversationReconciler) reapUnstartedPod(ctx context.Context, conv *state.ConversationRecord, pod *corev1.Pod) error {
-	fail := classifyStuckPod(pod)
+	fail := runtimeshandler.ClassifyStuckPod(pod)
 	logger := log.FromContext(ctx)
 	logger.Info("reaping a runtime pod that never started",
 		"conversation", conv.Name, "pod", pod.Name,
@@ -936,6 +938,15 @@ func (r *ConversationReconciler) eventRef(conv *state.ConversationRecord) *corev
 	}
 }
 
+// drain is the drain-awareness handler of the runtimes module, over this
+// reconciler's own client, recorder and store.
+func (r *ConversationReconciler) drain() *runtimeshandler.Drain {
+	return &runtimeshandler.Drain{
+		Client: r.Client, Recorder: r.Recorder, Conversations: r.Conversations,
+		EventRef: r.eventRef, Enabled: r.DrainAware,
+	}
+}
+
 // conversationKind is the kind an owner reference or event reference names.
 const conversationKind = "Conversation"
 
@@ -981,7 +992,7 @@ func (r *ConversationReconciler) clearRuntimeStartFailure(ctx context.Context, c
 			c.SetCondition(state.Condition{
 				Type:    ConditionRuntimeStarted,
 				Status:  state.ConditionTrue,
-				Reason:  ReasonStarted,
+				Reason:  runtimesdomain.ReasonStarted,
 				Message: "runtime pod is running",
 			})
 		}
@@ -1083,7 +1094,7 @@ func (r *ConversationReconciler) enqueueDeleteConversations(ctx context.Context,
 // Absence is not an error: both are routinely already gone.
 func (r *ConversationReconciler) releaseWorkload(ctx context.Context, conv *state.ConversationRecord) error {
 	pod := &corev1.Pod{}
-	pod.Namespace, pod.Name = r.Namespaces.Conversations, runtimepod.PodName(conv.Name)
+	pod.Namespace, pod.Name = r.Namespaces.Conversations, kernel.PodName(conv.Name)
 	if err := r.Delete(ctx, pod, client.GracePeriodSeconds(0)); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
@@ -1199,7 +1210,7 @@ func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *st
 func (r *ConversationReconciler) liveRuntimePods(ctx context.Context, ns string) ([]corev1.Pod, error) {
 	var pods corev1.PodList
 	if err := r.List(ctx, &pods, client.InNamespace(ns),
-		client.MatchingLabels{runtimepod.LabelApp: runtimepod.LabelAppValue}); err != nil {
+		client.MatchingLabels{kernel.LabelApp: kernel.LabelAppValue}); err != nil {
 		return nil, err
 	}
 	var live []corev1.Pod
@@ -1281,7 +1292,7 @@ func (r *ConversationReconciler) admit(ctx context.Context, conv *state.Conversa
 	// conversation's own pod (conversation-identity).
 	hasPod := map[string]bool{}
 	for _, pd := range live {
-		if id := pd.Labels[runtimepod.LabelConversationID]; id != "" {
+		if id := pd.Labels[kernel.LabelConversationID]; id != "" {
 			hasPod[id] = true
 		}
 	}
@@ -1314,7 +1325,7 @@ func (r *ConversationReconciler) admit(ctx context.Context, conv *state.Conversa
 // (conversation-identity, Decision 7). ok is false when the label is absent
 // or no record carries that ID.
 func (r *ConversationReconciler) conversationForPod(ctx context.Context, p *corev1.Pod) (state.ConversationRecord, bool, error) {
-	id := p.Labels[runtimepod.LabelConversationID]
+	id := p.Labels[kernel.LabelConversationID]
 	if id == "" {
 		return state.ConversationRecord{}, false, nil
 	}
@@ -1828,7 +1839,7 @@ func (r *ConversationReconciler) createRuntimePod(ctx context.Context, conv *sta
 		// A conversation with one unenforceable endpoint is not mostly mediated, and
 		// an operator who enabled the feature has every reason to think otherwise
 		// unless told.
-		applyMediationCondition(c, mediationCondition(mcpRes, resolved.EgressMediation))
+		runtimeshandler.ApplyMediationCondition(c, runtimeshandler.MediationCondition(mcpRes, resolved.EgressMediation))
 		if degraded {
 			// The handle names a context this pod cannot reach. Clearing it is what
 			// stops the next run failing a continuation that can never succeed —
@@ -1865,7 +1876,7 @@ func (r *ConversationReconciler) contextLost(conv *state.ConversationRecord) boo
 	// pods could not be scheduled must never be stripped of its context — it
 	// would lose its memory for a capacity problem.
 	cond := conv.FindCondition(ConditionRuntimeStarted)
-	return cond != nil && cond.Reason == ReasonVolumeUnavailable
+	return cond != nil && cond.Reason == runtimesdomain.ReasonVolumeUnavailable
 }
 
 // ensureMCPConfigMap renders the conversation's MCP from the configs its wiring
@@ -1879,21 +1890,7 @@ func (r *ConversationReconciler) contextLost(conv *state.ConversationRecord) boo
 func (r *ConversationReconciler) ensureMCPConfigMap(ctx context.Context,
 	conv *state.ConversationRecord) (mcpcompile.Result, string, error) {
 
-	var (
-		configs []agentopsv1alpha1.MCPConfigSpec
-		names   []string
-	)
-	if binding := conv.MCPConfigs; binding != nil {
-		for _, ref := range binding.Refs {
-			var mc agentopsv1alpha1.MCPConfig
-			if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespaces.Control, Name: ref}, &mc); err != nil {
-				return mcpcompile.Result{}, "", fmt.Errorf("bound MCPConfig %q: %w", ref, err)
-			}
-			configs = append(configs, mc.Spec)
-			names = append(names, ref)
-		}
-	}
-	res, err := mcpcompile.Compile(configs, names)
+	res, err := runtimeshandler.CompileBound(ctx, r.Client, r.Namespaces.Control, conv.MCPConfigs)
 	if err != nil {
 		return mcpcompile.Result{}, "", err
 	}
@@ -1943,7 +1940,7 @@ func (r *ConversationReconciler) MapRuntimePodToPending(ctx context.Context, obj
 	}
 	p := poolConversations
 	if obj != nil {
-		p = r.poolOfID(ctx, obj.GetLabels()[runtimepod.LabelConversationID])
+		p = r.poolOfID(ctx, obj.GetLabels()[kernel.LabelConversationID])
 	}
 	pending, err := r.Conversations.List(ctx, state.ByPhase, state.PhasePending)
 	if err != nil {
@@ -1979,7 +1976,7 @@ func (r *ConversationReconciler) MapRuntimePodToPending(ctx context.Context, obj
 
 // isRuntimePod: the watch above is about capacity, so only runtime pods count.
 func isRuntimePod(obj client.Object) bool {
-	return obj.GetLabels()[runtimepod.LabelApp] == runtimepod.LabelAppValue
+	return obj.GetLabels()[kernel.LabelApp] == kernel.LabelAppValue
 }
 
 // SetupWithManager wires the controller. The conversations themselves arrive on

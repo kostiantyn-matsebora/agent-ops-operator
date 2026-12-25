@@ -14,7 +14,6 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // A runtime pod that failed OUTRIGHT before the worker container ever ran
@@ -34,7 +33,7 @@ func TestReconcilePropagatesAReapDeleteFailureOnAnOutrightFailedPod(t *testing.T
 	conv := claimTestConv("conv-reap")
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      runtimepod.PodName("conv-reap"),
+			Name:      kernel.PodName("conv-reap"),
 			Namespace: claimTestNS,
 		},
 		Status: corev1.PodStatus{

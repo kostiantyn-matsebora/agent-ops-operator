@@ -10,7 +10,6 @@
     "file internal/foundation/state/conformance/collection.go",
     "file internal/foundation/state/kube/mapping.go",
     "file internal/httpapi/server.go",
-    "file internal/runtimepod/podspec.go",
     "file test/conformance/fakemanager.go",
     "function cmd/manager/main.go main",
     "function internal/controller/conversation_controller.go ConversationReconciler.createRuntimePod",

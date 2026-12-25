@@ -52,7 +52,8 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
@@ -328,8 +329,8 @@ func composeCoordination(srv *httpapi.Server, c client.Client, commands *command
 	}
 	if _, err := coordination.Entry(coordination.Deps{
 		Client: c, Reader: k8sClient, Namespaces: srv.Namespaces, Conversations: stores.Conversations, Activity: srv.Activity,
-		Runtime:         srv.Runtime,
-		WorkspaceLayout: controller.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
+		WorkspaceClaim:  runtimes.WorkspaceClaim(srv.Runtime),
+		WorkspaceLayout: runtimes.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
 		MasterToken: srv.AdapterToken,
 		Tokens: coordination.Tokens{
 			Coordinator:   func(co, conv string) string { return channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, co, conv) },
@@ -612,7 +613,7 @@ func TestConversationLifecycle(t *testing.T) {
 	// reconcile -> runtime pod created
 	reconcile(t, "life-1")
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName("life-1")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName("life-1")}, &pod); err != nil {
 		t.Fatalf("runtime pod not created: %v", err)
 	}
 	if pod.Spec.Containers[0].Image != "busybox:stub" {
@@ -826,7 +827,7 @@ func TestAgentRuntimeSelection(t *testing.T) {
 	reconcile(t, "rt-1")
 
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName("rt-1")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName("rt-1")}, &pod); err != nil {
 		t.Fatalf("runtime pod: %v", err)
 	}
 	c := pod.Spec.Containers[0]

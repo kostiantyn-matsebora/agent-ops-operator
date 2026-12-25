@@ -7,7 +7,7 @@ package system
 // PVC and the ACTUAL pod label a real kubelet schedules, neither of which
 // envtest's fake client ever produces. The pure identifier math — op ids,
 // causedBy, the live-match resolution rule — is already pinned at envtest
-// (internal/runtimepod/podspec_test.go, internal/controller/orphansweep_test.go,
+// (internal/runtimes/handler/runtimepod/podspec_test.go, internal/controller/orphansweep_test.go,
 // internal/chat/coordinate_test.go, internal/chat/ops_test.go).
 
 import (
@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // TestConversationIdentitySurvivesNameReuse proves the central hazard
@@ -30,7 +30,7 @@ import (
 // freed suffix once no live record holds the base, so this is not
 // contrived — never share a workspace directory, a pod label or a
 // correlation id, even though both lives share one pod NAME
-// (runtimepod.PodName, keyed by the display Name, the store key that never
+// (kernel.PodName, keyed by the display Name, the store key that never
 // moves).
 //
 // 7.2 rides the same lane: each life's correlationId is the initiationId it
@@ -115,16 +115,16 @@ func TestConversationIdentitySurvivesNameReuse(t *testing.T) {
 
 func assertPodLabelsCarryID(t *testing.T, podA, podB *corev1.Pod, convA, convB *agentopsv1alpha1.Conversation) {
 	t.Helper()
-	labelA, labelB := podA.Labels[runtimepod.LabelConversationID], podB.Labels[runtimepod.LabelConversationID]
+	labelA, labelB := podA.Labels[kernel.LabelConversationID], podB.Labels[kernel.LabelConversationID]
 	if labelA == "" || labelB == "" {
-		t.Fatalf("both pods must carry the %s label: %q %q", runtimepod.LabelConversationID, labelA, labelB)
+		t.Fatalf("both pods must carry the %s label: %q %q", kernel.LabelConversationID, labelA, labelB)
 	}
 	if labelA == labelB {
-		t.Fatalf("the %s label must carry the ID, not the Name, so it must differ across lives: both %q", runtimepod.LabelConversationID, labelA)
+		t.Fatalf("the %s label must carry the ID, not the Name, so it must differ across lives: both %q", kernel.LabelConversationID, labelA)
 	}
 	if labelA != string(convA.UID) || labelB != string(convB.UID) {
 		t.Fatalf("the %s label must equal the conversation's own ID: life A %q != %q, life B %q != %q",
-			runtimepod.LabelConversationID, labelA, convA.UID, labelB, convB.UID)
+			kernel.LabelConversationID, labelA, convA.UID, labelB, convB.UID)
 	}
 }
 

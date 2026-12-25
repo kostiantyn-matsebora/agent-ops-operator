@@ -13,7 +13,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // DefaultOrphanSweepInterval is how often the sweeper looks, and how long it
@@ -106,7 +106,7 @@ func (s *OrphanSweeper) sweepPods(ctx context.Context, now time.Time) (int, erro
 	deleted := 0
 	pods := &corev1.PodList{}
 	if err := s.Client.List(ctx, pods, client.InNamespace(s.Namespace),
-		client.HasLabels{runtimepod.LabelConversationID}); err != nil {
+		client.HasLabels{kernel.LabelConversationID}); err != nil {
 		return deleted, err
 	}
 	for i := range pods.Items {
@@ -114,7 +114,7 @@ func (s *OrphanSweeper) sweepPods(ctx context.Context, now time.Time) (int, erro
 		if now.Sub(pod.CreationTimestamp.Time) < orphanMinAge {
 			continue
 		}
-		ok, err := s.deleteIfOrphanedByID(ctx, pod, pod.Labels[runtimepod.LabelConversationID], client.GracePeriodSeconds(0))
+		ok, err := s.deleteIfOrphanedByID(ctx, pod, pod.Labels[kernel.LabelConversationID], client.GracePeriodSeconds(0))
 		if err != nil {
 			return deleted, err
 		}

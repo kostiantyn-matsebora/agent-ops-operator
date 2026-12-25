@@ -13,7 +13,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
 )
 
@@ -27,7 +27,7 @@ type signalBridgeDeps struct {
 	Runs          state.Appended[state.ConversationRecord, state.Run]
 	Blobs         state.Blobs
 	Activity      *activity.Log
-	Runtime       runtimepod.Config
+	Runtime       runtimes.Config
 	MaxQueued     int
 	Router        *chat.Router
 	Ops           *channels.OpQueue

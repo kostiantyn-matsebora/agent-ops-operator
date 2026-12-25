@@ -9,7 +9,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
 )
 
@@ -20,7 +21,7 @@ import (
 
 func runtimePod(conv string) *corev1.Pod {
 	p := &corev1.Pod{}
-	p.Name, p.Namespace = runtimepod.PodName(conv), testNS
+	p.Name, p.Namespace = kernel.PodName(conv), testNS
 	p.Status.Phase = corev1.PodRunning
 	return p
 }
@@ -29,7 +30,7 @@ func podGone(t *testing.T, r *Router, conv string) bool {
 	t.Helper()
 	var pod corev1.Pod
 	err := r.Client.Get(context.Background(), types.NamespacedName{
-		Namespace: testNS, Name: runtimepod.PodName(conv)}, &pod)
+		Namespace: testNS, Name: kernel.PodName(conv)}, &pod)
 	return err != nil
 }
 

@@ -14,7 +14,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // A real manager running the conversation controller, with no test calling
@@ -57,20 +57,20 @@ func TestConversationControllerIsDrivenByTheStoreFeed(t *testing.T) {
 			return false
 		}
 		var pod corev1.Pod
-		err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName(conv.Name)}, &pod)
+		err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName(conv.Name)}, &pod)
 		return err == nil && metaControlledBy(&pod, conv.Name)
 	})
 
 	// A change to the pod reaches its conversation again through the owner map:
 	// deleting it makes the controller notice the missing worker and recreate it.
 	pod := &corev1.Pod{}
-	pod.Name, pod.Namespace = runtimepod.PodName(conv.Name), ns
+	pod.Name, pod.Namespace = kernel.PodName(conv.Name), ns
 	if err := k8sClient.Delete(ctx, pod, client.GracePeriodSeconds(0)); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the pod recreated after its deletion", func() bool {
 		var p corev1.Pod
-		return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName(conv.Name)}, &p) == nil
+		return k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName(conv.Name)}, &p) == nil
 	})
 }
 

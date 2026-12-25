@@ -14,7 +14,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 func convTestChannel(name, adapter string) *agentopsv1alpha1.Channel {
@@ -134,7 +134,7 @@ func TestTaskCloseOfAnAbsentConversationIsNotFound(t *testing.T) {
 func TestTaskExitDeletesTheRuntimePod(t *testing.T) {
 	conv := convTestBoundConv("conv-1", "c1", "t1")
 	pod := &corev1.Pod{}
-	pod.Name, pod.Namespace = runtimepod.PodName("conv-1"), "agent-ops"
+	pod.Name, pod.Namespace = kernel.PodName("conv-1"), "agent-ops"
 	s, c, _ := busServer(t, convTestChannel("c1", "slack"), conv, pod)
 	if err := s.taskExit(context.Background(), conversationtask.ExitCommand{Conversation: "conv-1"}); err != nil {
 		t.Fatal(err)

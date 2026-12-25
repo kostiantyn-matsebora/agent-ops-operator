@@ -117,7 +117,7 @@ func ProjectCredentials(items []CredentialItem) ([]corev1.EnvFromSource, []strin
 // refuses as a binding target.
 //
 // IT IS CONFIGURATION, NOT A CONSTANT. The chart owns what the floor is called,
-// and a name spelled in two places is the failure `runtimepod.PipelineClaimName`
+// and a name spelled in two places is the failure `kernel.PipelineClaimName`
 // already documents: both sides must agree or a pod runs as something nobody
 // granted, or nothing at all.
 const FloorServiceAccountEnv = "FLOOR_SERVICE_ACCOUNT"

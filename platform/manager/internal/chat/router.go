@@ -54,7 +54,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namewords"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
 )
 
@@ -256,7 +256,7 @@ func (r *Router) ReleaseRuntime(ctx context.Context, conv *state.ConversationRec
 		return nil
 	}
 	var pod corev1.Pod
-	name := types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: runtimepod.PodName(conv.Name)}
+	name := types.NamespacedName{Namespace: r.Namespaces.Conversations, Name: kernel.PodName(conv.Name)}
 	if err := r.Client.Get(ctx, name, &pod); err != nil {
 		if !apierrors.IsNotFound(err) {
 			return err

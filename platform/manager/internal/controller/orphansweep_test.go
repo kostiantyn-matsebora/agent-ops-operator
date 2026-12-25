@@ -19,7 +19,6 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // A runtime pod and its MCP ConfigMap must carry no owner reference when
@@ -83,8 +82,8 @@ func TestOrphanSweeperDeletesOnlyWorkloadsWhoseRecordIsGone(t *testing.T) {
 	// label must carry for the sweep to recognize it as NOT orphaned.
 	pod := func(conv string, created metav1.Time) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-			Name: runtimepod.PodName(conv), Namespace: claimTestNS, CreationTimestamp: created,
-			Labels: map[string]string{runtimepod.LabelConversationID: conv},
+			Name: kernel.PodName(conv), Namespace: claimTestNS, CreationTimestamp: created,
+			Labels: map[string]string{kernel.LabelConversationID: conv},
 		}}
 	}
 	cm := func(conv string, created metav1.Time) *corev1.ConfigMap {
@@ -123,11 +122,11 @@ func TestOrphanSweeperDeletesOnlyWorkloadsWhoseRecordIsGone(t *testing.T) {
 		name string
 		want bool
 	}{
-		{&corev1.Pod{}, runtimepod.PodName("gone"), false},
+		{&corev1.Pod{}, kernel.PodName("gone"), false},
 		{&corev1.ConfigMap{}, convMCPConfigMapName("gone"), false},
-		{&corev1.Pod{}, runtimepod.PodName("live"), true},
+		{&corev1.Pod{}, kernel.PodName("live"), true},
 		{&corev1.ConfigMap{}, convMCPConfigMapName("live"), true},
-		{&corev1.Pod{}, runtimepod.PodName("fresh"), true},
+		{&corev1.Pod{}, kernel.PodName("fresh"), true},
 		{&corev1.ConfigMap{}, convMCPConfigMapName("fresh"), true},
 		{&corev1.ConfigMap{}, "unrelated", true},
 	} {
@@ -156,7 +155,7 @@ func TestOrphanSweeperAlsoSweepsConfigMapsLeftInTheControlNamespace(t *testing.T
 	}
 	unrelatedPod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name: "manager", Namespace: control, CreationTimestamp: old,
-		Labels: map[string]string{runtimepod.LabelConversation: "gone"}}}
+		Labels: map[string]string{kernel.LabelConversation: "gone"}}}
 
 	c := fake.NewClientBuilder().WithScheme(scheme).
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
@@ -278,8 +277,8 @@ func TestOrphanSweepRunsBehindItsCommand(t *testing.T) {
 	}
 	old := metav1.NewTime(time.Now().Add(-time.Hour))
 	gone := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
-		Name: runtimepod.PodName("gone"), Namespace: claimTestNS, CreationTimestamp: old,
-		Labels: map[string]string{runtimepod.LabelConversationID: "gone"},
+		Name: kernel.PodName("gone"), Namespace: claimTestNS, CreationTimestamp: old,
+		Labels: map[string]string{kernel.LabelConversationID: "gone"},
 	}}
 	c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(gone).Build()
 	s := &OrphanSweeper{Client: c, Conversations: claimStore(c), Namespace: claimTestNS, Commands: command.NewProcessor(nil)}

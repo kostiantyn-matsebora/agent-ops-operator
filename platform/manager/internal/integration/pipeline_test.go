@@ -24,7 +24,7 @@ import (
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 func mkPipeline(t *testing.T, name string, sources, channels []string, profile string) {
@@ -75,7 +75,7 @@ func cleanupConversation(t *testing.T, name string) {
 	t.Helper()
 	ctx := context.Background()
 	pod := &corev1.Pod{}
-	pod.Name, pod.Namespace = runtimepod.PodName(name), ns
+	pod.Name, pod.Namespace = kernel.PodName(name), ns
 	_ = k8sClient.Delete(ctx, pod, client.GracePeriodSeconds(0))
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = name, ns

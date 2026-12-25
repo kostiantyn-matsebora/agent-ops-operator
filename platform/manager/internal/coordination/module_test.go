@@ -44,7 +44,8 @@ func deps(t *testing.T) coordination.Deps {
 		CapabilityRefs: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) []string {
 			return nil
 		},
-		MasterToken: "master",
+		WorkspaceClaim: func(string, *agentopsv1alpha1.PipelinePersistence) string { return "" },
+		MasterToken:    "master",
 		Tokens: coordination.Tokens{
 			Coordinator:   func(co, conv string) string { return "coordinator:" + co + ":" + conv },
 			ChannelReader: func(ch string) string { return "channel:" + ch },

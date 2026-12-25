@@ -90,7 +90,8 @@ func composeCoordination(t *testing.T, s *Server, c client.Client, bus command.T
 		CapabilityRefs: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) []string {
 			return nil
 		},
-		MasterToken: s.AdapterToken,
+		WorkspaceClaim: func(string, *agentopsv1alpha1.PipelinePersistence) string { return "" },
+		MasterToken:    s.AdapterToken,
 		Tokens: coordination.Tokens{
 			Coordinator:   func(co, conv string) string { return channelsdomain.DeriveCoordinatorToken(s.AdapterToken, co, conv) },
 			ChannelReader: func(ch string) string { return channelsdomain.DeriveChannelReaderToken(s.AdapterToken, ch) },

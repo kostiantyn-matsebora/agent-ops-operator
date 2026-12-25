@@ -32,7 +32,7 @@ type nodeTaint struct {
 	Effect string `json:"effect"`
 }
 
-// conditionTaints mirrors platform/manager/internal/controller/drain.go's set
+// conditionTaints mirrors platform/manager/internal/runtimes/domain/drain.go's set
 // EXACTLY, copied rather than imported — modules here are standard-library
 // only, so nothing imports across components (structure.md). Both sides pin
 // this literal list by test; a key added on one side without the other fails

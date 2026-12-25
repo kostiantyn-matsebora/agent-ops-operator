@@ -10,7 +10,6 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // pendingConv builds a Pending conversation, with or without CausedBy, and
@@ -29,7 +28,7 @@ func pendingConv(name string, member bool, age time.Duration) *agentopsv1alpha1.
 func deletedPodFor(conv string) *corev1.Pod {
 	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Name: "agentops-conv-" + conv, Namespace: claimTestNS,
-		Labels: map[string]string{runtimepod.LabelConversationID: conv},
+		Labels: map[string]string{kernel.LabelConversationID: conv},
 	}}
 }
 

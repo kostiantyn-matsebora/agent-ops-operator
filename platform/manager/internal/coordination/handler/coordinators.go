@@ -16,7 +16,6 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
 // notReadySuffix and coordinatorRefLabel are the recurring fragments of a
@@ -25,6 +24,10 @@ const (
 	notReadySuffix      = " not ready"
 	coordinatorRefLabel = ": coordinator/"
 )
+
+// WorkspaceClaimResolver is the workspace claim a route's persistence resolves to
+// against the release defaults — a rule the runtimes side owns.
+type WorkspaceClaimResolver func(pipeline string, persistence *agentopsv1alpha1.PipelinePersistence) string
 
 // WorkspaceLayoutCheck reports the FIRST workspace-layout cause a resolved
 // capability holds, or bad=false when none applies. The rule belongs to the
@@ -47,12 +50,11 @@ type CapabilityRefsCheck func(ctx context.Context, c client.Reader, namespace st
 // applies, or that nothing yet reads, changes nothing.
 type Coordinators struct {
 	Client client.Client
-	// Runtime is the release's bootstrap config — read here only for the
-	// WorkspacePVC release default, the same question SnapshotFor resolves a
-	// member's claim against: a `shared` entry needs the Coordinator's OWN root
-	// to resolve a workspace claim, and the zero value answers that exactly as an
-	// unconfigured release would.
-	Runtime runtimepod.Config
+	// WorkspaceClaim answers which workspace claim the Coordinator's own root
+	// resolves to — the same question SnapshotFor resolves a member's claim
+	// against, answered by the runtimes side so the release default stays its
+	// own. A `shared` entry needs that claim to be non-empty.
+	WorkspaceClaim WorkspaceClaimResolver
 	// IconSync fetches spec.icon (promoted from the inline AgentCapabilitySpec,
 	// exactly as on Pipeline) when it names something to fetch. Nil in a test
 	// building this handler without one.
@@ -205,8 +207,7 @@ func (h *Coordinators) sharedWorkspaceProblems(ctx context.Context, c client.Rea
 	if err != nil {
 		return nil
 	}
-	_, workspaceClaim := runtimepod.ResolvePersistence(co.Name, resolvedCapability.Persistence, h.Runtime)
-	if workspaceClaim != "" {
+	if h.WorkspaceClaim(co.Name, resolvedCapability.Persistence) != "" {
 		return nil
 	}
 	problems := make([]string, 0, len(sharedEntries))

@@ -6,9 +6,7 @@
     "unlisted internal/conversationtask",
     "unlisted internal/dispatch",
     "unlisted internal/httpapi",
-    "unlisted internal/mcpcompile",
     "unlisted internal/namewords",
-    "unlisted internal/runtimepod",
     "unlisted internal/signalroute",
     "unlisted internal/storagebreaker"
   ]

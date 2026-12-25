@@ -20,6 +20,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
 // failStartsFor drives a conversation to the given number of consecutive
@@ -37,7 +38,7 @@ func failStartsFor(t *testing.T, r *controller.ConversationReconciler, name stri
 	conv.Status.LastRuntimeStartFailure = &past
 	apimeta.SetStatusCondition(&conv.Status.Conditions, metav1.Condition{
 		Type: controller.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
-		Reason: controller.ReasonVolumeUnavailable, Message: "Waiting for volume share to be available",
+		Reason: runtimesdomain.ReasonVolumeUnavailable, Message: "Waiting for volume share to be available",
 	})
 	if err := k8sClient.Status().Patch(context.Background(), &conv, patch); err != nil {
 		t.Fatal(err)
@@ -147,7 +148,7 @@ func TestNonStorageFailuresNeverStripTheVolume(t *testing.T) {
 	conv.Status.LastRuntimeStartFailure = &past
 	apimeta.SetStatusCondition(&conv.Status.Conditions, metav1.Condition{
 		Type: controller.ConditionRuntimeStarted, Status: metav1.ConditionFalse,
-		Reason: controller.ReasonUnschedulable, Message: "0/5 nodes are available",
+		Reason: runtimesdomain.ReasonUnschedulable, Message: "0/5 nodes are available",
 	})
 	if err := k8sClient.Status().Patch(context.Background(), &conv, patch); err != nil {
 		t.Fatal(err)
