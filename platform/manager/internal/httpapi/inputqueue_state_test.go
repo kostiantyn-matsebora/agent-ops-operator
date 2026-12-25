@@ -1,3 +1,4 @@
+//nolint:staticcheck // the /state wire still lists the waiting inputs in the deprecated spec.inputs
 package httpapi
 
 import (

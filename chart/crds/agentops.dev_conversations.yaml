@@ -237,8 +237,10 @@ spec:
                 type: array
               inputs:
                 description: |-
-                  Inputs is the serial work queue — one inflight unit at a time, each
-                  entry pruned once status.runs[].inputs[] records it.
+                  Deprecated: inputs wait on the input queue (the convoy queue
+                  in.conversation), never on the record. The manager only reads this to move
+                  an input an earlier release left here onto the queue, then clears it.
+                  REMOVED IN THE NEXT RELEASE.
                 items:
                   description: |-
                     InputItem is one queued work unit. Payload is inline OR referenced via
@@ -998,6 +1000,10 @@ spec:
                     format: date-time
                     type: string
                   inputIds:
+                    description: |-
+                      Deprecated: a run names the input-queue message it consumed (taskUID). Set
+                      only on a run an earlier release dispatched from the record's own input
+                      list. REMOVED IN THE NEXT RELEASE.
                     items:
                       type: string
                     type: array
@@ -1046,7 +1052,10 @@ spec:
                 - Closed
                 type: string
               processedInputIds:
-                description: IDs of processed inputs (bounded; used to prune spec.inputs).
+                description: |-
+                  Deprecated: ids of inputs an earlier release ran from spec.inputs (bounded),
+                  read only so the migration drops them rather than queueing them again.
+                  REMOVED IN THE NEXT RELEASE.
                 items:
                   type: string
                 type: array

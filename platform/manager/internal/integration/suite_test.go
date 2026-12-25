@@ -109,10 +109,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	k8sClient, err = client.New(cfg, client.Options{Scheme: scheme})
+	rawClient, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		panic(err)
 	}
+	k8sClient = &queueingClient{Client: rawClient}
 
 	// The informer cache backing routingClient — started once for the whole
 	// suite, exactly like a manager's own cache, and never stopped until
@@ -868,9 +869,8 @@ func serveChannelDelivery(srv *httpapi.Server) {
 	}
 }
 
-// inputsOf lists a conversation's inputs that have not been consumed: those a
-// legacy record still carries, then those waiting on the input queue, as the
-// console's /state read lists them.
+// inputsOf lists a conversation's inputs that have not been consumed: those
+// waiting on the input queue, as the console's /state read lists them.
 func inputsOf(t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
 	t.Helper()
 	return inputsOfCtx(context.Background(), t, conv)
@@ -879,25 +879,13 @@ func inputsOf(t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alp
 // inputsOfCtx is inputsOf for a test that already holds a context.
 func inputsOfCtx(ctx context.Context, t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
 	t.Helper()
-	out := append([]agentopsv1alpha1.InputItem(nil), conv.Spec.Inputs...)
 	waiting, err := testInputs.Waiting(ctx, conv.Name)
 	if err != nil {
 		t.Fatalf("read the input queue of %s: %v", conv.Name, err)
 	}
+	out := make([]agentopsv1alpha1.InputItem, 0, len(waiting))
 	for i := range waiting {
-		w := &waiting[i]
-		item := agentopsv1alpha1.InputItem{
-			ID: w.Item.ID, Type: agentopsv1alpha1.InputType(w.Item.Type), Payload: w.Item.Payload,
-		}
-		if w.Item.PayloadRef != "" {
-			item.PayloadRef = &agentopsv1alpha1.ObjectRef{Name: string(w.Item.PayloadRef)}
-		}
-		if o := w.Item.Origin; o != nil {
-			item.Origin = &agentopsv1alpha1.InputOrigin{
-				Kind: agentopsv1alpha1.OriginKind(o.Kind), Name: o.Name, Entry: o.Entry, SignalKind: o.SignalKind, Sender: o.Sender,
-			}
-		}
-		out = append(out, item)
+		out = append(out, apiInputOf(waiting[i].Item))
 	}
 	return out
 }

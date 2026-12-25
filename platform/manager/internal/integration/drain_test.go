@@ -190,14 +190,5 @@ func taintNoSchedule(t *testing.T, name string) {
 // worker — the same state an answered conversation reaches.
 func drainClearInputs(t *testing.T, name string) {
 	t.Helper()
-	var conv agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
-		t.Fatal(err)
-	}
-	patch := client.MergeFrom(conv.DeepCopy())
-	conv.Spec.Inputs = nil
-	if err := k8sClient.Patch(context.Background(), &conv, patch); err != nil {
-		t.Fatal(err)
-	}
+	settleQueuedInputs(t, name)
 }

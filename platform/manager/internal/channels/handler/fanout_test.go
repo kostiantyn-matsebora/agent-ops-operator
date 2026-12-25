@@ -23,7 +23,7 @@ func fanOutFixture(t *testing.T, channels ...string) (Env, *OpQueue, *state.Conv
 		rec.Threads = append(rec.Threads, state.ThreadBinding{Channel: ch, ThreadID: "thread-" + ch})
 	}
 	c := b.Build()
-	env := Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS}
+	env := Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS, Inputs: newTestInputs()}
 	return env, &OpQueue{Registry: NewRegistry(), Transport: testBus()}, rec
 }
 
@@ -42,7 +42,7 @@ func TestFanOutThreadReachesEachBoundChannelOnceLessTheDisplayingSurface(t *test
 	rec.Reopens = 1
 	rec.EscalatedAt, rec.EscalationMessage = &esc, "needs a human"
 	// typed on c1, which shows its own messages (no ChannelAdapter says otherwise)
-	rec.Inputs = []state.InputItem{input("typed", now, &state.InputOrigin{Kind: state.OriginChannel, Name: "c1", Sender: "pat"})}
+	seedInputs(t, env, rec, input("typed", now, &state.InputOrigin{Kind: state.OriginChannel, Name: "c1", Sender: "pat"}))
 	runs := []state.Run{{RunID: "run-1", Status: "succeeded", Result: "done", DeliveryTracked: true, FinishedAt: &fin}}
 
 	FanOutThread(ctx, env, q, rec, runs)
@@ -79,10 +79,10 @@ func TestFanOutThreadEnqueuesInCausalOrder(t *testing.T) {
 	finished1 := t0.Add(time.Minute)
 	finished2 := t0.Add(10 * time.Minute)
 	mgr := &state.InputOrigin{Kind: state.OriginManager, Name: "move-per-turn"}
-	rec.Inputs = []state.InputItem{
+	seedInputs(t, env, rec,
 		input("nudge", finished1.Add(time.Second), mgr), // caused by run-1's turn
 		input("first", t0, mgr),
-	}
+	)
 	runs := []state.Run{
 		{RunID: "run-2", Status: "succeeded", Result: "two", DeliveryTracked: true, FinishedAt: &finished2},
 		{RunID: "run-1", Status: "succeeded", Result: "one", DeliveryTracked: true, FinishedAt: &finished1},
@@ -108,7 +108,7 @@ func TestFanOutThreadTiebreaksARunReplyBeforeAnInputAndUndatedLast(t *testing.T)
 	ctx := context.Background()
 	env, q, rec := fanOutFixture(t, "c1")
 	at := time.Now().Add(-time.Minute)
-	rec.Inputs = []state.InputItem{input("same", at, &state.InputOrigin{Kind: state.OriginManager, Name: "m"})}
+	seedInputs(t, env, rec, input("same", at, &state.InputOrigin{Kind: state.OriginManager, Name: "m"}))
 	runs := []state.Run{
 		{RunID: "undated", Status: "succeeded", DeliveryTracked: true},
 		{RunID: "tied", Status: "succeeded", DeliveryTracked: true, FinishedAt: &at},
@@ -156,7 +156,7 @@ func TestFanOutThreadReportsWhatIsStillOwed(t *testing.T) {
 func TestFanOutThreadWithNothingBoundDeliversNothing(t *testing.T) {
 	ctx := context.Background()
 	env, q, rec := fanOutFixture(t)
-	rec.Inputs = []state.InputItem{input("i", time.Now(), &state.InputOrigin{Kind: state.OriginManager, Name: "m"})}
+	seedInputs(t, env, rec, input("i", time.Now(), &state.InputOrigin{Kind: state.OriginManager, Name: "m"}))
 	if owed := FanOutThread(ctx, env, q, rec, nil); len(owed) != 0 {
 		t.Fatalf("owed = %v", owed)
 	}

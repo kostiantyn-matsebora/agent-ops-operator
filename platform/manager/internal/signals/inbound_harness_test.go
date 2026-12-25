@@ -21,6 +21,7 @@ import (
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
@@ -48,6 +49,7 @@ type inbound struct {
 	Signals       state.Expiring[signalstore.SignalRecord]
 	Ops           *channelshandler.OpQueue
 	Router        *chat.Router
+	Inputs        *inputqueue.Queue
 	Activity      *activity.Log
 	Transport     command.Transport
 	Commands      *command.Processor
@@ -91,9 +93,11 @@ func newInbound(t *testing.T, c client.WithWatch) *inbound {
 	}
 	acts := activity.New(64)
 	bus := memory.Open()
+	inputs := &inputqueue.Queue{Bus: memory.Open(), Conversations: backend.Stores.Conversations}
 	q := &channelshandler.OpQueue{Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Namespaces: ns, Ops: q, Activity: acts}
+	router := &chat.Router{Client: c, Reader: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: inputs, Namespaces: ns, Ops: q, Activity: acts}
 	in := &inbound{
+		Inputs: inputs,
 		Reader: c, Client: c, Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
 		Signals: owned.Signals, Ops: q, Router: router, Activity: acts, Transport: bus, AdapterToken: "sig-test-master",
 		Commands: command.NewProcessor(nil),
@@ -101,7 +105,7 @@ func newInbound(t *testing.T, c client.WithWatch) *inbound {
 	queries := query.NewProcessor()
 	claimants := &wiringhandler.Claimants{Reader: c, Control: sigTestNamespace}
 	originator := &signalroute.Originator{Deps: signalroute.Deps{
-		Conversations: in.Conversations, Runs: in.Runs, Blobs: in.Blobs, Reader: c,
+		Conversations: in.Conversations, Runs: in.Runs, Blobs: in.Blobs, Inputs: inputs, Reader: c,
 		Namespace: sigTestNamespace, Activity: acts, MaxQueued: 50,
 	}}
 	bridge := &chat.SignalBridge{Reader: c, Namespace: sigTestNamespace, Router: router, Ops: q}

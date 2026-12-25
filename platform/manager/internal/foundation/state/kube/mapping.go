@@ -48,13 +48,15 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 		Repositories:          toStateRepositories(s.Repositories),
 		AgentFile:             toStateAgentFile(s.AgentFile),
 		WorkingDir:            s.WorkingDir,
-		Inputs:                toStateInputItems(s.Inputs),
+		// Deprecated field, still mapped for one release so the migration can read it (state/legacy.go).
+		Inputs: toStateInputItems(s.Inputs), //nolint:staticcheck // deprecated, still mapped for the one release the migration reads it
 
-		Phase:                   string(st.Phase),
-		Threads:                 toStateThreadBindings(st.Threads),
-		RuntimeContextID:        st.RuntimeContextID,
-		SessionID:               st.SessionID,
-		RuntimePod:              st.RuntimePod,
+		Phase:            string(st.Phase),
+		Threads:          toStateThreadBindings(st.Threads),
+		RuntimeContextID: st.RuntimeContextID,
+		SessionID:        st.SessionID,
+		RuntimePod:       st.RuntimePod,
+		// Deprecated fields, still mapped for one release so the migration can read them (state/legacy.go).
 		ProcessedInputIDs:       st.ProcessedInputIDs,
 		LastActivity:            metaTimeToTimePtr(st.LastActivity),
 		ClosedAt:                metaTimeToTimePtr(st.ClosedAt),
@@ -90,7 +92,8 @@ func toRecord(conv *agentopsv1alpha1.Conversation) state.ConversationRecord {
 	}
 	if st.Inflight != nil {
 		rec.Inflight = &state.InflightRun{
-			RunID:        st.Inflight.RunID,
+			RunID: st.Inflight.RunID,
+			// Deprecated, see state/legacy.go.
 			InputIDs:     st.Inflight.InputIDs,
 			TaskUID:      st.Inflight.TaskUID,
 			ClaimToken:   st.Inflight.ClaimToken,
@@ -187,6 +190,7 @@ func applySpecAndMeta(conv *agentopsv1alpha1.Conversation, rec state.Conversatio
 	s.Repositories = toAPIRepositories(rec.Repositories)
 	s.AgentFile = toAPIAgentFile(rec.AgentFile)
 	s.WorkingDir = rec.WorkingDir
+	// Deprecated, still mapped for one release (state/legacy.go).
 	s.Inputs = toAPIInputItems(rec.Inputs)
 }
 
@@ -218,7 +222,8 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 	st.Inflight = nil
 	if rec.Inflight != nil {
 		st.Inflight = &agentopsv1alpha1.InflightRun{
-			RunID:        rec.Inflight.RunID,
+			RunID: rec.Inflight.RunID,
+			// Deprecated, see state/legacy.go.
 			InputIDs:     rec.Inflight.InputIDs,
 			TaskUID:      rec.Inflight.TaskUID,
 			ClaimToken:   rec.Inflight.ClaimToken,
@@ -227,6 +232,7 @@ func applyStatus(conv *agentopsv1alpha1.Conversation, rec state.ConversationReco
 		}
 	}
 
+	// Deprecated, still mapped for one release (state/legacy.go).
 	st.ProcessedInputIDs = rec.ProcessedInputIDs
 	st.LastActivity = timeToMetaTimePtr(rec.LastActivity)
 	st.ClosedAt = timeToMetaTimePtr(rec.ClosedAt)

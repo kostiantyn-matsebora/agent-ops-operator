@@ -505,23 +505,16 @@ func (s *Server) anyChatChannel(ctx context.Context, refs []string) bool {
 // moment one is published.
 const workRecheck = 2 * time.Second
 
-// legacyClaimSlice bounds one wait on the queue while legacy record inputs
-// (written by a manager of the release before) are still dispatched: the claim
-// cannot see a record, so the record is looked at again after this long.
-// Deleted with the legacy dispatch (task 4.1).
-const legacyClaimSlice = 5 * time.Second
-
 // minClaimWait is the least a claim of the queue is given, so a poll that asks
 // for no wait still takes an input that is already there.
 const minClaimWait = 500 * time.Millisecond
 
 // tryDispatch serves one poll of GET /work: the next unit of the conversation,
-// or none. A legacy input on the record is dispatched first (it is older than
-// anything on the queue); otherwise the conversation's own key of the input
-// queue is claimed, waiting up to wait for an input to arrive.
+// or none. The conversation's own key of the input queue is claimed, waiting up
+// to wait for an input to arrive.
 func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string, wait time.Duration) (dispatch.WorkUnit, bool, error) {
 	noWork := dispatch.WorkUnit{}
-	conv, rev, err := s.conversationByID(ctx, conversationID)
+	conv, _, err := s.conversationByID(ctx, conversationID)
 	if err != nil {
 		return noWork, false, err
 	}
@@ -532,32 +525,10 @@ func (s *Server) tryDispatch(ctx context.Context, conversationID, podName string
 	if err != nil || setup.held {
 		return noWork, false, err
 	}
-	if len(dispatch.PendingInputs(&conv)) > 0 {
-		return s.dispatchLegacy(ctx, &conv, rev, setup, podName)
-	}
 	if s.Inputs == nil || conv.Inflight != nil {
 		return noWork, false, nil
 	}
 	return s.dispatchQueued(ctx, conversationID, podName, wait)
-}
-
-// dispatchLegacy dispatches the oldest pending input of the record by
-// compare-and-swap on the revision read.
-func (s *Server) dispatchLegacy(ctx context.Context, conv *state.ConversationRecord, rev state.Revision,
-	setup dispatchSetup, podName string) (dispatch.WorkUnit, bool, error) {
-
-	noWork := dispatch.WorkUnit{}
-	unit, ids, ok, err := dispatch.Next(conv, &setup.profile, setup.tools, s.resolvePayload(ctx), time.Now(), setup.contextID)
-	if err != nil || !ok {
-		return noWork, false, err
-	}
-	inflight := state.InflightRun{RunID: unit.RunID, InputIDs: ids, DispatchedAt: time.Now().UTC()}
-	committed, err := s.commitDispatch(ctx, conv, rev, inflight, podName)
-	if err != nil || !committed {
-		return noWork, false, err
-	}
-	s.emitRunDispatched(ctx, conv, unit.RunID, len(ids), setup.profile.Name)
-	return unit, true, nil
 }
 
 // dispatchQueued claims the conversation's next input from the queue and builds
@@ -587,7 +558,7 @@ func (s *Server) dispatchQueued(ctx context.Context, conversationID, podName str
 
 // claimInput waits on the conversation's own key of the input queue.
 func (s *Server) claimInput(ctx context.Context, conv *state.ConversationRecord, podName string, wait time.Duration) (inputqueue.Claimed, error) {
-	wait = min(max(wait, minClaimWait), legacyClaimSlice)
+	wait = max(wait, minClaimWait)
 	cctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	return s.Inputs.Claim(cctx, conv.Name, workConsumer(podName))
@@ -734,26 +705,6 @@ func (s *Server) continuationContextID(ctx context.Context, conv *state.Conversa
 		return "", nil
 	}
 	return conv.ContextID(), nil
-}
-
-// commitDispatch records the dispatched run on the conversation by
-// compare-and-swap on the revision read earlier: a racing update is not merged
-// over, the caller retries next tick. False with no error means it lost the race.
-func (s *Server) commitDispatch(ctx context.Context, conv *state.ConversationRecord, rev state.Revision, inflight state.InflightRun, podName string) (bool, error) {
-	now := inflight.DispatchedAt
-	conv.Inflight = &inflight
-	conv.Phase = state.PhaseWorking
-	conv.LastActivity = &now
-	if podName != "" {
-		conv.RuntimePod = podName
-	}
-	if _, err := s.Conversations.Update(ctx, state.Key(conv.Name), rev, *conv); err != nil {
-		if errors.Is(err, state.ErrConflict) {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 // emitRunDispatched records the dispatch on the activity feed.
@@ -1050,8 +1001,10 @@ func (s *Server) readInflight(ctx context.Context, conv *state.ConversationRecor
 		ev.items = s.readQueuedItems(ctx, inf.TaskUID)
 	}
 	if !rep.hold {
-		ev.recorded = s.recordInputs(ctx, conv, inf.InputIDs)
-		ev.recorded = append(ev.recorded, s.recordItems(ctx, ev.items)...)
+		// A legacy run (no task) consumed inputs of the record: the record's own
+		// list is where an earlier release's run left them.
+		legacy := conv.LegacyRunInputs(inf.InputIDs) //nolint:staticcheck // a legacy run names its inputs here, read only for the one release
+		ev.recorded = append(s.recordItems(ctx, legacy), s.recordItems(ctx, ev.items)...)
 	}
 	ev.turn = turnEvidence{Dispatched: !rep.hold && rep.d.Continuity != ContinuityUnavailable, Moved: inf.Moved}
 	return ev
@@ -1095,7 +1048,7 @@ func (s *Server) applyWorkDone(ctx context.Context, key state.Key, rep *workDone
 		consumeInflight(c, rep, reported)
 		out.maxTurnsExceeded = countTurn(c)
 		out.desiredPhase = state.PhaseIdle
-		if rep.missed || queued || len(dispatch.PendingInputs(c)) > 0 {
+		if rep.missed || queued {
 			out.desiredPhase = state.PhaseQueued
 		}
 		c.LastActivity = &rep.now
@@ -1119,7 +1072,7 @@ func (s *Server) hasQueuedInputs(ctx context.Context, name string) bool {
 // and applies the report's context to the record.
 func consumeInflight(c *state.ConversationRecord, rep *workDoneRun, reported string) {
 	if inf := c.Inflight; inf != nil && inf.RunID == rep.d.RunID && !rep.hold {
-		c.ProcessedInputIDs = bound(append(c.ProcessedInputIDs, inf.InputIDs...), 50)
+		c.MarkLegacyRunProcessed()
 	}
 	if c.Inflight != nil && c.Inflight.RunID == rep.d.RunID {
 		c.Inflight = nil
@@ -1311,37 +1264,6 @@ func (s *Server) setPhaseUnlessClosed(ctx context.Context, name string, desired 
 	return nil
 }
 
-// recordInputs renders the queued inputs a run consumed as the record kept on
-// that run.
-//
-// Reads the out-of-line payload where there is one, so the record holds the
-// MESSAGE rather than a reference to an object that is about to be pruned with
-// the queue entry. The inline cap lives on the record type, applied once, in
-// InputItem.Record.
-//
-// An id with no queue entry left is skipped rather than recorded empty: a
-// conversation reconciled between the dispatch and this report has already
-// pruned nothing, so this only happens when the input was never there — and an
-// entry with no text is a message nobody sent.
-func (s *Server) recordInputs(ctx context.Context, conv *state.ConversationRecord,
-	ids []string) []state.RecordedInput {
-
-	if len(ids) == 0 {
-		return nil
-	}
-	want := map[string]bool{}
-	for _, id := range ids {
-		want[id] = true
-	}
-	var items []state.InputItem
-	for i := range conv.Inputs {
-		if want[conv.Inputs[i].ID] {
-			items = append(items, conv.Inputs[i])
-		}
-	}
-	return s.recordItems(ctx, items)
-}
-
 // recordItems renders inputs as the record a run keeps, reading each
 // out-of-line payload so the record holds the message itself.
 func (s *Server) recordItems(ctx context.Context, items []state.InputItem) []state.RecordedInput {
@@ -1397,13 +1319,6 @@ func (s *Server) settleQueuedRun(ctx context.Context, rep *workDoneRun) error {
 		}
 	}
 	return nil
-}
-
-func bound(s []string, n int) []string {
-	if len(s) > n {
-		return s[len(s)-n:]
-	}
-	return s
 }
 
 // ---- channel adapter contract ----------------------------------------------

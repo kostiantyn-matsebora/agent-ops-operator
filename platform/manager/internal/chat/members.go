@@ -247,33 +247,12 @@ func (r *Router) appendInputIdempotentByID(ctx context.Context, parentID string,
 	return r.appendInputIdempotent(ctx, parent.Name, item)
 }
 
-// appendInputIdempotent appends one input to a NAMED conversation (not
-// necessarily the caller's own object), skipping conversations already
-// Closed (coordination-loop: "a closed parent receives nothing") and skipping
-// a repeat of an id already pending, with optimistic retry on conflict.
+// appendInputIdempotent submits one input to a NAMED conversation (not
+// necessarily the caller's own object), skipping conversations already Closed
+// (coordination-loop: "a closed parent receives nothing"). The input id is the
+// command id, so a repeat of one still waiting, or consumed inside the queue's
+// dedup window, leaves one input.
 func (r *Router) appendInputIdempotent(ctx context.Context, convName string, item state.InputItem) error {
-	if r.Inputs != nil {
-		return r.submitInputIdempotent(ctx, convName, item)
-	}
-	_, err := state.Mutate(ctx, r.Conversations, state.Key(convName), func(rec *state.ConversationRecord) error {
-		if rec.Phase == state.PhaseClosed {
-			return nil
-		}
-		for i := range rec.Inputs {
-			if rec.Inputs[i].ID == item.ID {
-				return nil
-			}
-		}
-		rec.Inputs = append(rec.Inputs, item)
-		return nil
-	})
-	return state.IgnoreNotFound(err)
-}
-
-// submitInputIdempotent is appendInputIdempotent over the input queue: the input
-// id is the command id, so a repeat of one still waiting, or consumed inside the
-// queue's dedup window, leaves one input.
-func (r *Router) submitInputIdempotent(ctx context.Context, convName string, item state.InputItem) error {
 	rec, _, err := r.Conversations.Get(ctx, state.Key(convName))
 	if err != nil {
 		return state.IgnoreNotFound(err)

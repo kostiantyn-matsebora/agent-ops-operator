@@ -11,6 +11,7 @@ import (
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -67,6 +68,12 @@ func testRec(name string) *state.ConversationRecord {
 // the tests that hand one straight to the op queue or the router without a
 // client behind it. It carries what those callers read: identity, title,
 // provenance of the correlation id, phase, the bound channels and threads.
+// newTestInputs is the input queue every router fixture submits to, over an
+// unshared in-memory bus and the test's own record store.
+func newTestInputs(c client.WithWatch) *inputqueue.Queue {
+	return &inputqueue.Queue{Bus: commandbusmemory.Open(), Conversations: newTestStore(c)}
+}
+
 func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 	if c == nil {
 		return nil
@@ -80,16 +87,6 @@ func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 	}
 	for _, ref := range c.Spec.ChannelRefs {
 		rec.ChannelRefs = append(rec.ChannelRefs, ref.Name)
-	}
-	for _, in := range c.Spec.Inputs {
-		item := state.InputItem{ID: in.ID, Type: string(in.Type), Payload: in.Payload, ReceivedAt: in.ReceivedAt.Time}
-		if in.PayloadRef != nil {
-			item.PayloadRef = state.Key(in.PayloadRef.Name)
-		}
-		if o := in.Origin; o != nil {
-			item.Origin = &state.InputOrigin{Kind: string(o.Kind), Name: o.Name, Entry: o.Entry, SignalKind: o.SignalKind, Sender: o.Sender}
-		}
-		rec.Inputs = append(rec.Inputs, item)
 	}
 	for _, th := range c.Status.Threads {
 		rec.Threads = append(rec.Threads, state.ThreadBinding{Channel: th.Channel, ThreadID: th.ThreadID})

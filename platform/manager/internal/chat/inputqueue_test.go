@@ -34,8 +34,8 @@ func waitingOf(t *testing.T, r *Router, name string) []inputqueue.Waiting {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.Inputs) != 0 {
-		t.Fatalf("%s: the record must carry no input entry, got %+v", name, rec.Inputs)
+	if rec.HasLegacyInputs() {
+		t.Fatalf("%s: the record must carry no input entry, got %+v", name, rec.LegacyPendingInputs())
 	}
 	waiting, err := r.Inputs.Waiting(context.Background(), name)
 	if err != nil {

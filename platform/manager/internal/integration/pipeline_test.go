@@ -296,16 +296,23 @@ func claimTopic(t *testing.T, srv *httpapi.Server, convName, chanType, threadID 
 // the same thread.
 func expectSend(t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) channelshandler.Op {
 	t.Helper()
-	rec := adapterReq(srv, "GET", "/channel/ops?adapter="+chanType+"&contract=3&wait=0", nil, "test-adapter-token")
+	return expectSendCtx(context.Background(), t, srv, chanType, threadID, contains)
+}
+
+// expectSendCtx is expectSend for a caller already holding a context.
+func expectSendCtx(ctx context.Context, t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) channelshandler.Op { //nolint:revive // the same four strings expectSend takes, beside the context
+	t.Helper()
+	rec := adapterReqCtx(ctx, srv, adapterHTTPReq{Method: "GET", Path: "/channel/ops?adapter=" + chanType + "&contract=3&wait=0", Token: "test-adapter-token"})
 	if rec.Code != 200 {
 		t.Fatalf("%s send expected: %d", chanType, rec.Code)
 	}
 	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != threadID || !strings.Contains(opBody(op), contains) {
-		t.Fatalf("%s send op: %+v", chanType, op)
+		t.Fatalf("%s send op (want %q): %+v body=%q", chanType, contains, op, opBody(op))
 	}
-	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), channelsdomain.OpResult{}, "test-adapter-token"); rec.Code != 200 {
+	done := adapterHTTPReq{Method: "POST", Path: fmt.Sprintf("/channel/ops/%s/done", op.ID), Body: channelsdomain.OpResult{}, Token: "test-adapter-token"}
+	if rec := adapterReqCtx(ctx, srv, done); rec.Code != 200 {
 		t.Fatalf("%s complete send op: %d", chanType, rec.Code)
 	}
 	return op
@@ -395,8 +402,8 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 		t.Fatalf("reply input expected: %+v", inputs)
 	}
 	// channel A: first the attributed relay, then the ack (FIFO). The ack is
-	// the busy variant — the processed task input is pruned only on reconcile,
-	// so the conversation still counts as busy.
+	// the idle variant: the run's input was settled off the queue when it
+	// reported, so nothing is queued or running.
 	//
 	// Attribution is STRUCTURED now: origin and sender are fields, not a "💬
 	// <b>…</b>: " prefix the manager composed. Each adapter decides how to mark
@@ -407,9 +414,9 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 		relay.Message.Origin != "mc-b" || relay.Message.Sender != "operator" {
 		t.Fatalf("relay attribution: %+v", relay.Message)
 	}
-	expectSend(t, srv, "mc-ta", "111", "Noted")
+	expectSendCtx(ctx, t, srv, "mc-ta", "111", "On it")
 	// origin channel B: ack only, never a relay of its own message
-	ack := expectSend(t, srv, "mc-tb", "222", "Noted")
+	ack := expectSendCtx(ctx, t, srv, "mc-tb", "222", "On it")
 	if ack.Message.Kind == channelsdomain.MsgRelay {
 		t.Fatalf("origin channel got a relay: %+v", ack.Message)
 	}

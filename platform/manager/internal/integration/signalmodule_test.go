@@ -66,7 +66,7 @@ func serverPeers() handler.Peers {
 	}
 	commands, queries := command.NewProcessor(nil), wiringQueries()
 	peerBridges{
-		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs,
+		Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs,
 		Activity: s.Activity, Runtime: s.Runtime, MaxQueued: maxQueued, Router: s.Router, Ops: s.Ops,
 	}.register(commands, queries, ns)
 	return handler.Peers{Commands: commands, Queries: queries}

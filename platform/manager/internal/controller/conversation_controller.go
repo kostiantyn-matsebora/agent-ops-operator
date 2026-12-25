@@ -312,14 +312,8 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 
-	// input pruning: drop processed inputs from spec, GC consumed payload objects
-	if pruneErr := r.pruneProcessed(ctx, &conv); pruneErr != nil {
-		return ctrl.Result{}, pruneErr
-	}
-
 	queued := dispatch.Queued(ctx, r.Inputs, conv.Name)
 	pass := passState{needsWorker: dispatch.NeedsWorker(&conv, queued)}
-	pendingInputs := len(dispatch.PendingInputs(&conv)) + queued
 
 	pass.podExists, err = r.settleRuntimePod(ctx, &conv)
 	if err != nil {
@@ -336,7 +330,7 @@ func (r *ConversationReconciler) reconcile(ctx context.Context, req ctrl.Request
 		return result, createErr
 	}
 
-	if phaseErr := r.setPhase(ctx, &conv, conversationPhase(&conv, pendingInputs)); phaseErr != nil {
+	if phaseErr := r.setPhase(ctx, &conv, conversationPhase(&conv, queued)); phaseErr != nil {
 		return ctrl.Result{}, phaseErr
 	}
 
@@ -832,9 +826,6 @@ func lastActivity(conv *state.ConversationRecord, runs []state.Run) time.Time {
 	if conv.LastActivity != nil {
 		note(*conv.LastActivity)
 	}
-	for i := range conv.Inputs {
-		note(conv.Inputs[i].ReceivedAt)
-	}
 	for i := range runs {
 		if f := runs[i].FinishedAt; f != nil {
 			note(*f)
@@ -1203,14 +1194,15 @@ func (r *ConversationReconciler) finalizeClose(ctx context.Context, conv *state.
 }
 
 // releaseInputBlobs deletes the out-of-line body of every input still queued
-// on conv, on the record or on the input queue (read before the queue is
-// purged, since the purge removes the messages that name the blobs). An input
+// on conv: its input queue (read before the queue is purged, since the purge
+// removes the messages that name the blobs) and any legacy input a release
+// before this one left on the record. An input
 // already consumed had its blob removed when its run was settled, so what is
 // still queued is exactly what a deleted conversation would otherwise leave
 // behind. Deleting a blob that is already gone is not an error, so a retry
 // after a partial pass is safe.
 func (r *ConversationReconciler) releaseInputBlobs(ctx context.Context, conv *state.ConversationRecord) error {
-	items := slices.Clone(conv.Inputs)
+	items := conv.LegacyPendingInputs()
 	waiting, err := r.Inputs.Waiting(ctx, conv.Name)
 	if err != nil {
 		return err
@@ -1537,14 +1529,14 @@ func (r *ConversationReconciler) topicDescriptor(ctx context.Context, conv *stat
 	return d
 }
 
-// openingInputs lists the inputs a conversation still holds, oldest first: the
-// record's own (legacy), then the input queue's. The first is what opened it.
+// openingInputs lists the inputs a conversation still holds on its input queue,
+// oldest first. The first is what opened it.
 func (r *ConversationReconciler) openingInputs(ctx context.Context, conv *state.ConversationRecord) []state.InputItem {
-	items := slices.Clone(conv.Inputs)
 	waiting, err := r.Inputs.Waiting(ctx, conv.Name)
 	if err != nil {
 		log.FromContext(ctx).Error(err, "reading the inputs of a conversation", "conversation", conv.Name)
 	}
+	items := make([]state.InputItem, 0, len(waiting))
 	for i := range waiting {
 		items = append(items, waiting[i].Item)
 	}
@@ -1684,52 +1676,6 @@ func (r *ConversationReconciler) backfillDelivered(ctx context.Context, conv *st
 		})
 		if err != nil && !errors.Is(err, state.ErrNotFound) {
 			return fmt.Errorf("backfilling delivery markers on %s: %w", conv.Name, err)
-		}
-	}
-	return nil
-}
-
-// pruneProcessed removes queue entries dispatch has consumed, and deletes the
-// out-of-line payload object with them. UNCHANGED, deliberately: pruning is
-// what stops answered work from running twice, and that is all it was ever for.
-//
-// What changed is what it is allowed to be the last copy of. The RECORD is
-// written into status.runs[].inputs by the same write that marks these ids
-// processed (see httpapi.handleWorkDone), so by the time an id can appear in
-// ProcessedInputIDs its message is already durable. That ordering is the
-// guarantee this depends on, and it is one-directional: recording afterwards
-// would let a crash in between destroy what somebody said, with the queue entry
-// gone and nothing to re-read it from.
-func (r *ConversationReconciler) pruneProcessed(ctx context.Context, conv *state.ConversationRecord) error {
-	if len(conv.ProcessedInputIDs) == 0 {
-		return nil
-	}
-	done := map[string]bool{}
-	for _, id := range conv.ProcessedInputIDs {
-		done[id] = true
-	}
-	var keep []state.InputItem
-	var prune []state.InputItem
-	for _, in := range conv.Inputs {
-		if done[in.ID] {
-			prune = append(prune, in)
-		} else {
-			keep = append(keep, in)
-		}
-	}
-	if len(prune) == 0 {
-		return nil
-	}
-	if err := state.Patch(ctx, r.Conversations, conv, func(c *state.ConversationRecord) {
-		c.Inputs = slices.DeleteFunc(c.Inputs, func(in state.InputItem) bool { return done[in.ID] })
-	}); err != nil {
-		return err
-	}
-	for _, in := range prune {
-		if in.PayloadRef != "" {
-			if err := r.Blobs.Delete(ctx, in.PayloadRef); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

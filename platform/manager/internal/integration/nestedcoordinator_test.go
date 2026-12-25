@@ -52,14 +52,14 @@ func invokeChild(t *testing.T, srv *httpapi.Server, callerName, callerCoordinato
 }
 
 // markMemberDispatched simulates a runtime claiming a member's one pending
-// task as its current run, carrying the task's own input id as
-// Inflight.InputIDs so a later /work/done also consumes it. This must
+// task as its current run, carrying the claim so a later /work/done also
+// settles it. This must
 // happen BEFORE the member calls `invoke`: `/coordinate/invoke`'s own
 // stampMove (coordinate.go, design D-A) only marks a move on an EXISTING
 // inflight entry, and `/work/done`'s move-per-turn judge (moveperturn.go,
 // coordination-loop: "every root turn ends in a move") reads an un-moved
 // turn on a coordinatorRef-carrying conversation as a MISS — appending a
-// corrective input that would leave PendingInputs non-empty, so the member
+// corrective input that would leave an input waiting, so the member
 // would never go idle however its run is reported.
 func markMemberDispatched(t *testing.T, name, runID string) {
 	t.Helper()
@@ -68,11 +68,7 @@ func markMemberDispatched(t *testing.T, name, runID string) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]string, 0, len(conv.Spec.Inputs))
-	for _, in := range conv.Spec.Inputs {
-		ids = append(ids, in.ID)
-	}
-	inflight := &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
+	inflight := &agentopsv1alpha1.InflightRun{RunID: runID, DispatchedAt: metav1.Now()}
 	// What /work does for an input on the queue: claim it, and record the claim
 	// on the run so /work/done settles it.
 	claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)

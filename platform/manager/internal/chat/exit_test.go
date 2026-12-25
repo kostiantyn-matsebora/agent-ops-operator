@@ -9,6 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/addressing"
@@ -46,8 +47,6 @@ func exit(t *testing.T, r *Router, ch string) {
 // lost its threads or its inputs to /exit would be /close wearing another name.
 func TestExitReleasesTheRuntimeAndKeepsTheConversation(t *testing.T) {
 	conv := boundConv("conv-1", "c1")
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "in-1", Payload: "done"}}
-	conv.Status.ProcessedInputIDs = []string{"in-1"}
 	conv.Status.RuntimeContextID = "ctx-abc"
 	r, q, c := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
 
@@ -72,14 +71,9 @@ func TestExitReleasesTheRuntimeAndKeepsTheConversation(t *testing.T) {
 	if got.ContextID() != "ctx-abc" {
 		t.Fatalf("the context handle must survive: %q", got.ContextID())
 	}
-	if len(got.Spec.Inputs) != 1 {
-		t.Fatalf("inputs must survive: %+v", got.Spec.Inputs)
-	}
-	// the command itself never becomes one
-	for _, in := range got.Spec.Inputs {
-		if strings.Contains(in.Payload, "/exit") {
-			t.Fatalf("the command must not become an input: %+v", got.Spec.Inputs)
-		}
+	// the command itself never becomes an input
+	if waiting := waitingOf(t, r, "conv-1"); len(waiting) != 0 {
+		t.Fatalf("the command must not become an input: %+v", waiting)
 	}
 	ops := drain(q, "slack")
 	if len(ops) != 1 {
@@ -131,8 +125,10 @@ func TestExitRefusesMidRunAndNamesTheAlternative(t *testing.T) {
 // changing nothing is worse than one that explains itself.
 func TestExitRefusesWhileWorkIsQueued(t *testing.T) {
 	conv := boundConv("conv-1", "c1")
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "in-1", Payload: "check the disks"}}
 	r, q, _ := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
+	if err := r.Inputs.Submit(context.Background(), "conv-1", "in-1", state.InputItem{ID: "in-1", Payload: "check the disks"}, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	exit(t, r, "c1")
 
@@ -292,7 +288,7 @@ func TestIsExitCommand(t *testing.T) {
 // path and releases nothing.
 func TestExitWithTrailingTextReachesTheAgent(t *testing.T) {
 	conv := boundConv("conv-1", "c1")
-	r, _, c := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
+	r, _, _ := closeFixture(t, nsChannel("c1", "slack"), conv, runtimePod("conv-1"))
 
 	thread := "thread-c1"
 	if err := handleReply(context.Background(), r, nsChannel("c1", "slack"), thread,
@@ -302,11 +298,8 @@ func TestExitWithTrailingTextReachesTheAgent(t *testing.T) {
 	if podGone(t, r, "conv-1") {
 		t.Fatal("trailing text is not the command — no pod may be released")
 	}
-	var got agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "conv-1"}, &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("it must reach the agent as an ordinary reply: %+v", got.Spec.Inputs)
+	waiting := waitingOf(t, r, "conv-1")
+	if len(waiting) != 1 || waiting[0].Item.Type != state.InputReply {
+		t.Fatalf("it must reach the agent as an ordinary reply: %+v", waiting)
 	}
 }

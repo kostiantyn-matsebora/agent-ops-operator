@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -12,6 +13,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -53,7 +55,8 @@ func TestARecurrenceSignalResetsTheRootsBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	deps := Deps{Reader: c, Conversations: store, Runs: runs, Blobs: kube.OpenBlobs(c, "ns"), Namespace: "ns"}
+	deps := Deps{Reader: c, Conversations: store, Runs: runs, Blobs: kube.OpenBlobs(c, "ns"), Namespace: "ns",
+		Inputs: &inputqueue.Queue{Bus: memory.Open(), Conversations: store}}
 	sig := &signalstore.SignalRecord{Name: "sig-1", Kind: kindAlert, Payload: "tuya offline", SourceRef: "ha-logs"}
 	if appendErr := appendInput(ctx, deps, inputDelivery{claimant: claimant, conv: &conv, sig: sig, inputType: state.InputRecurrence}); appendErr != nil {
 		t.Fatal(appendErr)

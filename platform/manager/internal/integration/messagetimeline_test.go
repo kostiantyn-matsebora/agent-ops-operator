@@ -72,12 +72,12 @@ func TestConsumedInputSurvivesPruning(t *testing.T) {
 	})
 	runOne(t, srv, "record-conv", "it was OOMKilled")
 
-	// The record and the processed marker are ONE write: at this point nothing
-	// has reconciled, so a crash here is exactly the window the ordering
-	// guarantee covers — and the message is already durable.
+	// The record is written before the input is settled off the queue, so a
+	// crash between the two is the window the ordering guarantee covers — and
+	// the message is already durable.
 	conv := getConv(t, "record-conv")
-	if len(conv.Status.ProcessedInputIDs) != 1 || conv.Status.ProcessedInputIDs[0] != "in-1" {
-		t.Fatalf("the input must be marked processed: %+v", conv.Status.ProcessedInputIDs)
+	if left := inputsOf(t, conv); len(left) != 0 {
+		t.Fatalf("the consumed input must be settled off the queue: %+v", left)
 	}
 	if len(conv.Status.Runs) != 1 || len(conv.Status.Runs[0].Inputs) != 1 {
 		t.Fatalf("the run must record what it consumed: %+v", conv.Status.Runs)

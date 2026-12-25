@@ -13,6 +13,7 @@ import (
 	commandbusmemory "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -77,7 +78,18 @@ func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 	for _, ref := range c.Spec.ChannelRefs {
 		rec.ChannelRefs = append(rec.ChannelRefs, ref.Name)
 	}
-	for _, in := range c.Spec.Inputs {
+	for _, th := range c.Status.Threads {
+		rec.Threads = append(rec.Threads, state.ThreadBinding{Channel: th.Channel, ThreadID: th.ThreadID})
+	}
+	return rec
+}
+
+// crInputs is the input list of a Conversation CR a test built in memory, as the
+// inputs its queue holds.
+func crInputs(c *agentopsv1alpha1.Conversation) []state.InputItem {
+	declared := c.Spec.Inputs //nolint:staticcheck // a fixture CR still declares its inputs in the deprecated spec field
+	items := make([]state.InputItem, 0, len(declared))
+	for _, in := range declared {
 		item := state.InputItem{ID: in.ID, Type: string(in.Type), Payload: in.Payload, ReceivedAt: in.ReceivedAt.Time}
 		if in.PayloadRef != nil {
 			item.PayloadRef = state.Key(in.PayloadRef.Name)
@@ -85,12 +97,31 @@ func crRec(c *agentopsv1alpha1.Conversation) *state.ConversationRecord {
 		if o := in.Origin; o != nil {
 			item.Origin = &state.InputOrigin{Kind: string(o.Kind), Name: o.Name, Entry: o.Entry, SignalKind: o.SignalKind, Sender: o.Sender}
 		}
-		rec.Inputs = append(rec.Inputs, item)
+		items = append(items, item)
 	}
-	for _, th := range c.Status.Threads {
-		rec.Threads = append(rec.Threads, state.ThreadBinding{Channel: th.Channel, ThreadID: th.ThreadID})
+	return items
+}
+
+// newTestInputs is a fresh input queue over an unshared in-memory bus.
+func newTestInputs() *inputqueue.Queue { return &inputqueue.Queue{Bus: commandbusmemory.Open()} }
+
+// seedInputs queues items on the conversation, as every origination does.
+func seedInputs(t *testing.T, env Env, conv *state.ConversationRecord, items ...state.InputItem) {
+	t.Helper()
+	for i := range items {
+		if err := env.Inputs.Submit(t.Context(), conv.Name, items[i].ID, items[i], nil); err != nil {
+			t.Fatalf("queue input %q: %v", items[i].ID, err)
+		}
 	}
-	return rec
+}
+
+// envWithInputs is the fan-out Env for a conversation CR a test built in memory,
+// with its inputs queued.
+func envWithInputs(t *testing.T, c client.WithWatch, conv *agentopsv1alpha1.Conversation) Env {
+	t.Helper()
+	env := Env{Reader: c, Blobs: newTestBlobs(c), Namespace: testNS, Inputs: newTestInputs()}
+	seedInputs(t, env, crRec(conv), crInputs(conv)...)
+	return env
 }
 
 const testNS = "agent-ops"

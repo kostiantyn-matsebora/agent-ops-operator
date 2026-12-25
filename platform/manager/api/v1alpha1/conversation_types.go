@@ -565,8 +565,10 @@ type ConversationSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxLength=63
 	WorkingDir string `json:"workingDir,omitempty"`
-	// Inputs is the serial work queue — one inflight unit at a time, each
-	// entry pruned once status.runs[].inputs[] records it.
+	// Deprecated: inputs wait on the input queue (the convoy queue
+	// in.conversation), never on the record. The manager only reads this to move
+	// an input an earlier release left here onto the queue, then clears it.
+	// REMOVED IN THE NEXT RELEASE.
 	// +optional
 	Inputs []InputItem `json:"inputs,omitempty"`
 }
@@ -761,6 +763,9 @@ func (r *RunStatus) DeliveredTo(channel string) bool {
 // InflightRun tracks the unit currently dispatched to the runtime pod.
 type InflightRun struct {
 	RunID string `json:"runId"`
+	// Deprecated: a run names the input-queue message it consumed (taskUID). Set
+	// only on a run an earlier release dispatched from the record's own input
+	// list. REMOVED IN THE NEXT RELEASE.
 	// +optional
 	InputIDs []string `json:"inputIds,omitempty"`
 	// TaskUID and ClaimToken name the input-queue message this run was claimed
@@ -1100,7 +1105,9 @@ type ConversationStatus struct {
 	// Last runs, newest last (bounded).
 	// +optional
 	Runs []RunStatus `json:"runs,omitempty"`
-	// IDs of processed inputs (bounded; used to prune spec.inputs).
+	// Deprecated: ids of inputs an earlier release ran from spec.inputs (bounded),
+	// read only so the migration drops them rather than queueing them again.
+	// REMOVED IN THE NEXT RELEASE.
 	// +optional
 	ProcessedInputIDs []string `json:"processedInputIds,omitempty"`
 	// +optional

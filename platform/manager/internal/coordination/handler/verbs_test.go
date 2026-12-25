@@ -124,6 +124,7 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: result.Member}, &member); err != nil {
 		t.Fatalf("member not created: %v", err)
 	}
+	queued := waitingItems(t, r, result.Member)
 	if member.Spec.CausedBy == nil || member.Spec.CausedBy.Parent != caller.Name || member.Spec.CausedBy.Entry != "worker" {
 		t.Fatalf("causedBy must name the caller and the entry, got %+v", member.Spec.CausedBy)
 	}
@@ -133,12 +134,12 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	if member.Spec.ProfileRef.Name != "profile-worker" {
 		t.Fatalf("capability not resolved: %+v", member.Spec.ProfileRef)
 	}
-	if len(member.Spec.Inputs) != 1 || member.Spec.Inputs[0].Payload != "look into it" {
-		t.Fatalf("task must be queued as the member's first input, got %+v", member.Spec.Inputs)
+	if len(queued) != 1 || queued[0].Payload != "look into it" {
+		t.Fatalf("task must be queued as the member's first input, got %+v", queued)
 	}
-	if member.Spec.Inputs[0].Origin == nil || member.Spec.Inputs[0].Origin.Kind != agentopsv1alpha1.OriginMember ||
-		member.Spec.Inputs[0].Origin.Name != caller.Name || member.Spec.Inputs[0].Origin.Entry != "worker" {
-		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", member.Spec.Inputs[0].Origin)
+	if queued[0].Origin == nil || queued[0].Origin.Kind != state.OriginMember ||
+		queued[0].Origin.Name != caller.Name || queued[0].Origin.Entry != "worker" {
+		t.Fatalf("the task's origin must cross the causedBy edge, got %+v", queued[0].Origin)
 	}
 }
 
@@ -190,7 +191,7 @@ func TestInvokeMemberAttachesToALiveMemberOfTheSameEntry(t *testing.T) {
 	}
 	co := testCoordinator("co-a", entry)
 	caller := coordinatorRoot("root-1", "co-a")
-	r, c := coordFixture(t, co, caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
+	r, _ := coordFixture(t, co, caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
 
 	first, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "first task")
 	if err != nil {
@@ -206,12 +207,8 @@ func TestInvokeMemberAttachesToALiveMemberOfTheSameEntry(t *testing.T) {
 	if second.Member != first.Member {
 		t.Fatalf("attach must name the SAME member: first=%s second=%s", first.Member, second.Member)
 	}
-	var member agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: first.Member}, &member); err != nil {
-		t.Fatal(err)
-	}
-	if len(member.Spec.Inputs) != 2 {
-		t.Fatalf("attach appends a second input rather than replacing, got %d", len(member.Spec.Inputs))
+	if n := len(waitingItems(t, r, first.Member)); n != 2 {
+		t.Fatalf("attach appends a second input rather than replacing, got %d", n)
 	}
 }
 
@@ -406,8 +403,8 @@ func TestInvokeMemberRefusesAtMaxAgentsAndBubblesWhenCallerIsNested(t *testing.T
 	if !strings.Contains(gotCaller.Status.CloseReason, "budget-exceeded") {
 		t.Fatalf("closeReason must say why, got %q", gotCaller.Status.CloseReason)
 	}
-	if len(gotRoot.Spec.Inputs) != 1 {
-		t.Fatalf("the bubble must land as an input on the parent, got %+v", gotRoot.Spec.Inputs)
+	if got := waitingItems(t, r, root.Name); len(got) != 1 {
+		t.Fatalf("the bubble must land as an input on the parent, got %+v", got)
 	}
 }
 
@@ -620,8 +617,8 @@ func TestEscalateMemberBubblesToItsParentInsteadOfOpeningAThread(t *testing.T) {
 	if len(gotMember.Spec.ChannelRefs) != 0 {
 		t.Fatal("a bubbled escalation must never bind a channel")
 	}
-	if len(gotRoot.Spec.Inputs) != 1 || gotRoot.Spec.Inputs[0].Payload != "stuck, need a human" {
-		t.Fatalf("the bubble must land as an input on the parent, got %+v", gotRoot.Spec.Inputs)
+	if got := waitingItems(t, r, root.Name); len(got) != 1 || got[0].Payload != "stuck, need a human" {
+		t.Fatalf("the bubble must land as an input on the parent, got %+v", got)
 	}
 	if gotRoot.Status.EscalatedAt != nil {
 		t.Fatal("a bubble must never open a thread on the parent")
@@ -638,7 +635,7 @@ func TestEscalateMemberBubblesToItsParentInsteadOfOpeningAThread(t *testing.T) {
 func TestEscalateMemberRedeliveryAppendsTheResultOnlyOnce(t *testing.T) {
 	root := coordinatorRoot("root-1", "co-a")
 	member := causedMember("member-1", root.Name, "worker")
-	r, c := coordFixture(t, testCoordinator("co-a"), root, member)
+	r, _ := coordFixture(t, testCoordinator("co-a"), root, member)
 
 	if err := r.Escalate(context.Background(), recOf(t, r.Conversations, member.Name), "stuck"); err != nil {
 		t.Fatal(err)
@@ -648,13 +645,8 @@ func TestEscalateMemberRedeliveryAppendsTheResultOnlyOnce(t *testing.T) {
 	if err := r.Escalate(context.Background(), recOf(t, r.Conversations, member.Name), "stuck"); err != nil {
 		t.Fatal(err)
 	}
-	var gotRoot agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot); err != nil {
-		t.Fatal(err)
-	}
-	if len(gotRoot.Spec.Inputs) != 1 {
-		t.Fatalf("a redelivered escalate must append its result once, got %d inputs: %+v",
-			len(gotRoot.Spec.Inputs), gotRoot.Spec.Inputs)
+	if got := waitingItems(t, r, root.Name); len(got) != 1 {
+		t.Fatalf("a redelivered escalate must append its result once, got %d inputs: %+v", len(got), got)
 	}
 }
 
@@ -1381,14 +1373,7 @@ func TestInvokeMemberDoesNotCountAnIdleMemberAgainstTheParallelCap(t *testing.T)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("want the one member, got %d, %v", len(list), err)
 	}
-	if _, err := state.Mutate(ctx, r.Conversations, state.Key(list[0].Name), func(m *state.ConversationRecord) error {
-		for _, in := range m.Inputs {
-			m.ProcessedInputIDs = append(m.ProcessedInputIDs, in.ID)
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
+	consumeInputs(t, r, list[0].Name)
 	if _, err := r.InvokeMember(ctx, recOf(t, r.Conversations, caller.Name), "other", "second"); err != nil {
 		t.Fatalf("a member that has reported is not working, got %v", err)
 	}

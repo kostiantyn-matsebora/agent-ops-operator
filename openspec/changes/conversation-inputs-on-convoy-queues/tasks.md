@@ -24,9 +24,9 @@
 
 ## 4. The record and the migration
 
-- [ ] 4.1 Read a legacy input from a record and move it to the queue by a leader sweep on a timer, idempotent by input id, then clear it. Verify: a test moves two legacy inputs once each, and an input appended after the first sweep is moved by the next.
-- [ ] 4.2 Mark `Inputs` and `ProcessedInputIDs` deprecated in the Go record, the CRD and the `kube` mapping. Verify: CRD regeneration is clean and the `kube` mapping tests pass.
-- [ ] 4.3 Remove the input-list reads from the 13 files that had them, including the busy-ack in `chat/router.go`, `chat/fanout.go` and `httpapi/server.go`. Verify: a grep for the fields finds only the migration code and the deprecated field.
+- [x] 4.1 Read a legacy input from a record and move it to the queue by a leader sweep on a timer, idempotent by input id, then clear it. Verify: a test moves two legacy inputs once each, and an input appended after the first sweep is moved by the next.
+- [x] 4.2 Mark `Inputs` and `ProcessedInputIDs` deprecated in the Go record, the CRD and the `kube` mapping. Verify: CRD regeneration is clean and the `kube` mapping tests pass.
+- [x] 4.3 Remove the input-list reads from the 13 files that had them, including the busy-ack in `chat/router.go`, `chat/fanout.go` and `httpapi/server.go`. Verify: a grep for the fields finds only the migration code and the deprecated field.
 
 ## 5. Unit tests
 

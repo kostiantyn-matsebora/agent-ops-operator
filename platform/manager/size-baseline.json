@@ -5,7 +5,6 @@
     "file cmd/manager/main.go",
     "file internal/chat/router.go",
     "file internal/controller/conversation_controller.go",
-    "file internal/dispatch/dispatch.go",
     "file internal/foundation/state/conformance/appended.go",
     "file internal/foundation/state/conformance/collection.go",
     "file internal/foundation/state/kube/mapping.go",

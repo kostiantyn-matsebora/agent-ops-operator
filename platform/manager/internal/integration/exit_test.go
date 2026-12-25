@@ -61,9 +61,7 @@ func makeIdleOnThread(t *testing.T, name, channel, thread, contextID string) {
 	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	conv.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: channel, ThreadID: thread}}
-	for _, in := range conv.Spec.Inputs {
-		conv.Status.ProcessedInputIDs = append(conv.Status.ProcessedInputIDs, in.ID)
-	}
+	settleQueuedInputs(t, name)
 	conv.Status.RuntimeContextID = contextID
 	if err := k8sClient.Status().Patch(ctx, &conv, patch); err != nil {
 		t.Fatal(err)

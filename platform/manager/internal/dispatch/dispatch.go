@@ -315,28 +315,8 @@ func jsonFence(payload string) string {
 	return "```json\n" + payload + "\n```"
 }
 
-// PendingInputs returns spec inputs that are neither processed nor inflight.
-func PendingInputs(c *state.ConversationRecord) []state.InputItem {
-	done := map[string]bool{}
-	for _, id := range c.ProcessedInputIDs {
-		done[id] = true
-	}
-	if c.Inflight != nil {
-		for _, id := range c.Inflight.InputIDs {
-			done[id] = true
-		}
-	}
-	var out []state.InputItem
-	for _, in := range c.Inputs {
-		if !done[in.ID] {
-			out = append(out, in)
-		}
-	}
-	return out
-}
-
 // NeedsWorker reports whether a conversation has work that requires a runtime
-// pod: something queued (on its record, or on its input queue), or something
+// pod: something queued on its input queue, or something
 // already running.
 //
 // THE ONE DEFINITION OF BUSY. Two callers depend on it meaning the same thing
@@ -350,7 +330,7 @@ func PendingInputs(c *state.ConversationRecord) []state.InputItem {
 // is not part of the record: the caller reads it (inputqueue.Queue.Pending) and
 // passes it in, so this stays a pure function of what it is given.
 func NeedsWorker(c *state.ConversationRecord, queued int) bool {
-	return queued > 0 || len(PendingInputs(c)) > 0 || c.Inflight != nil
+	return queued > 0 || c.Inflight != nil
 }
 
 // Queued counts the inputs waiting on the conversation's input queue, for
@@ -394,28 +374,6 @@ func ToolsModeOfRecord(b *state.ToolsetBinding) string {
 	return b.Mode
 }
 
-// Next resolves the next work unit. Returns the unit and the consumed input
-// ids, or ok=false when there is nothing to dispatch (inflight or empty).
-// contextID is the handle to continue, or "" to start fresh. The CALLER decides
-// it, because whether continuity is possible depends on the execution backend —
-// which runtime, and whether this deployment gives it somewhere to keep context
-// — and resolving that here would put runtime knowledge in the prompt builder.
-//
-// EVERY unit of a conversation carries the handle once one exists, whatever the
-// input's type. A conversation's runtime sees its own context on every turn —
-// a member's result, a signal or a task as much as a reply. A unit that
-// omitted it ran in a fresh context, and its report (latest-wins) then
-// replaced the conversation's real handle with that empty one.
-func Next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
-	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
-	unit, ids, ok, err := next(c, profile, tools, resolve, now, contextID)
-	if ok && err == nil && contextID != "" {
-		unit.RuntimeContextID = contextID
-		unit.ResumeSessionID = contextID
-	}
-	return unit, ids, ok, err
-}
-
 // Fixed text and layouts of a work unit's prompt and run id.
 const (
 	recurrenceNoticeHead = "[automatic notification — this signal fired AGAIN; this is not a user reply]\n```json\n"
@@ -437,24 +395,6 @@ type unitBuild struct {
 	replyPromptFile string
 }
 
-func next(c *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfile, tools Tooling,
-	resolve PayloadResolver, now time.Time, contextID string) (WorkUnit, []string, bool, error) {
-
-	if c.Inflight != nil {
-		return WorkUnit{}, nil, false, nil
-	}
-	pending := PendingInputs(c)
-	if len(pending) == 0 {
-		return WorkUnit{}, nil, false, nil
-	}
-	b := newUnitBuild(c, profile, tools, pending[0], now)
-	unit, ids, err := b.laneUnit(pending, resolve, contextID)
-	if err != nil {
-		return WorkUnit{}, nil, false, err
-	}
-	return unit, ids, true, nil
-}
-
 // UnitInputs is what NextInput resolves a unit against beside the conversation
 // and the input: the wiring and the clock, and the context handle to continue.
 type UnitInputs struct {
@@ -467,9 +407,7 @@ type UnitInputs struct {
 
 // NextInput resolves the work unit of ONE input a claim of the conversation's
 // input queue handed out. The queue gives one input per run, so there is no
-// batching: the unit is the lane the input's type names, framed exactly as
-// Next frames it. Like Next, every unit carries the context handle once one
-// exists.
+// batching: the unit is the lane the input's type names, framed by its lane. Every unit carries the context handle once one exists.
 func NextInput(c *state.ConversationRecord, item state.InputItem, in UnitInputs) (WorkUnit, error) {
 	b := newUnitBuild(c, in.Profile, in.Tools, item, in.Now)
 	contextID := in.ContextID

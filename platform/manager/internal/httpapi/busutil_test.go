@@ -73,9 +73,10 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 	// own "conv" queue side, exactly as cmd/manager wires one Transport value
 	// into both.
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	inq := testInputQueue(store)
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{
-		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs,
+		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, AdapterToken: "bus-test-master", Ops: q, Router: router, Transport: bus,
 	}
 	// The channels module's ack and done, which the /channel/ops/{id}/* routes

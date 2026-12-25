@@ -1,3 +1,4 @@
+//nolint:staticcheck // the read surface still lists the waiting inputs in the deprecated spec.inputs
 package handler
 
 import (
@@ -24,6 +25,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -49,7 +51,9 @@ type sigEnv struct {
 	kicked chan string
 	acts   *activity.Log
 	ops    *channelshandler.OpQueue
-	now    time.Time
+	// inputs is the conversations' input queue, where every input waits.
+	queue *inputqueue.Queue
+	now   time.Time
 }
 
 func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
@@ -74,8 +78,8 @@ func newSigEnv(t *testing.T, objs ...client.Object) *sigEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &sigEnv{t: t, c: c, acts: acts, ops: ops, now: time.Now(), kicked: make(chan string, 8)}
-	peers := composePeers(t, c, backend.Stores, acts, ops)
+	peers, inputs := composePeers(t, c, backend.Stores, acts, ops)
+	e := &sigEnv{t: t, c: c, acts: acts, ops: ops, queue: inputs, now: time.Now(), kicked: make(chan string, 8)}
 	e.r = &Consumer{
 		Reader: c, Namespace: sigNS, Activity: acts, Cooldowns: domain.NewCooldownBook(), Peers: peers,
 		Signals: owned.Signals, CooldownWindows: owned.Cooldowns, Receipts: owned.Receipts,
@@ -103,13 +107,57 @@ func (e *sigEnv) signal(name string) *agentopsv1alpha1.Signal {
 	return &s
 }
 
+// conversations lists the conversations as the read surface shows them: the
+// inputs waiting on each one's input queue stand in spec.inputs, the one list of
+// what has not been consumed (the record itself carries none).
 func (e *sigEnv) conversations() []agentopsv1alpha1.Conversation {
 	e.t.Helper()
 	var l agentopsv1alpha1.ConversationList
 	if err := e.c.List(context.Background(), &l, client.InNamespace(sigNS)); err != nil {
 		e.t.Fatal(err)
 	}
+	for i := range l.Items {
+		conv := &l.Items[i]
+		if len(conv.Spec.Inputs) != 0 {
+			e.t.Fatalf("%s: the record must carry no input entry, got %+v", conv.Name, conv.Spec.Inputs)
+		}
+		waiting, err := e.queue.Waiting(context.Background(), conv.Name)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		for j := range waiting {
+			conv.Spec.Inputs = append(conv.Spec.Inputs, queuedInputWire(waiting[j].Item))
+		}
+	}
 	return l.Items
+}
+
+func queuedInputWire(in state.InputItem) agentopsv1alpha1.InputItem {
+	out := agentopsv1alpha1.InputItem{ID: in.ID, Type: agentopsv1alpha1.InputType(in.Type), Payload: in.Payload}
+	if in.PayloadRef != "" {
+		out.PayloadRef = &agentopsv1alpha1.ObjectRef{Name: string(in.PayloadRef)}
+	}
+	return out
+}
+
+// consumeQueuedInputs runs every input waiting on the conversation to the end:
+// claim and settle, as a run's report does.
+func (e *sigEnv) consumeQueuedInputs(name string) {
+	e.t.Helper()
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		claimed, err := e.queue.Claim(ctx, name, "test")
+		cancel()
+		if errors.Is(err, inputqueue.ErrNothing) {
+			return
+		}
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		if err := e.queue.Settle(context.Background(), claimed.TaskUID, claimed.ClaimToken); err != nil {
+			e.t.Fatal(err)
+		}
+	}
 }
 
 func (e *sigEnv) inputs() []agentopsv1alpha1.ConversationInput {
@@ -574,19 +622,20 @@ func TestConsumerRedoDoesNotAppendAnInputAlreadyConsumed(t *testing.T) {
 
 	// dispatch consumed the input: queue pruned, run history cites the payload
 	// ref, and the ConversationInput object went with the queue entry.
-	conv := e.conversations()[0]
-	name := conv.Spec.Inputs[0].PayloadRef.Name
+	queued := e.conversations()[0]
+	name := queued.Spec.Inputs[0].PayloadRef.Name
+	var conv agentopsv1alpha1.Conversation
+	if err := e.c.Get(context.Background(), types.NamespacedName{Namespace: sigNS, Name: queued.Name}, &conv); err != nil {
+		t.Fatal(err)
+	}
 	conv.Status.Runs = []agentopsv1alpha1.RunStatus{{
 		RunID:  "run-1",
-		Inputs: []agentopsv1alpha1.RecordedInput{{ID: conv.Spec.Inputs[0].ID, PayloadRef: &agentopsv1alpha1.ObjectRef{Name: name}}},
+		Inputs: []agentopsv1alpha1.RecordedInput{{ID: queued.Spec.Inputs[0].ID, PayloadRef: &agentopsv1alpha1.ObjectRef{Name: name}}},
 	}}
 	if err := e.c.Status().Update(context.Background(), &conv); err != nil {
 		t.Fatal(err)
 	}
-	conv.Spec.Inputs = nil
-	if err := e.c.Update(context.Background(), &conv); err != nil {
-		t.Fatal(err)
-	}
+	e.consumeQueuedInputs(queued.Name)
 	if err := e.c.Delete(context.Background(), &agentopsv1alpha1.ConversationInput{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: sigNS}}); err != nil {
 		t.Fatal(err)
 	}

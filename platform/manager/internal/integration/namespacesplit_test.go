@@ -68,7 +68,7 @@ func splitReconciler(t *testing.T, pair kernel.Namespaces) (*controller.Conversa
 	st := splitStores(t, pair)
 	rc := &controller.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: st.Conversations, Runs: st.Runs, Blobs: st.Blobs,
+		Conversations: st.Conversations, Runs: st.Runs, Blobs: st.Blobs, Inputs: testInputs,
 		Namespaces:             pair,
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,

@@ -294,16 +294,16 @@ func InputName(sigName string, ref signalstore.SignalClaimant) string {
 }
 
 // inputDelivered reports whether the conversation already carries the named
-// input: waiting on its input queue (or its legacy record inputs), or — once a
+// input: waiting on its input queue, or — once a
 // run consumed it and the queue let it go — cited by a run's recorded inputs.
 // The blob itself is deleted when the input is settled, so its absence proves
 // nothing.
-func inputDelivered(ctx context.Context, deps Deps, conv *state.ConversationRecord, blobKey string) (bool, error) {
+func inputDelivered(ctx context.Context, deps Deps, conv, blobKey string) (bool, error) {
 	queued, err := queuedInput(ctx, deps, conv, blobKey)
 	if err != nil || queued {
 		return queued, err
 	}
-	recorded, err := deps.Runs.List(ctx, state.Key(conv.Name))
+	recorded, err := deps.Runs.List(ctx, state.Key(conv))
 	if err != nil {
 		return false, err
 	}
@@ -318,14 +318,9 @@ func inputDelivered(ctx context.Context, deps Deps, conv *state.ConversationReco
 }
 
 // queuedInput reports whether the conversation still holds the named blob as an
-// input nobody has consumed: on its input queue, or on its record.
-func queuedInput(ctx context.Context, deps Deps, conv *state.ConversationRecord, blobKey string) (bool, error) {
-	for i := range conv.Inputs {
-		if conv.Inputs[i].PayloadRef == state.Key(blobKey) {
-			return true, nil
-		}
-	}
-	waiting, err := deps.Inputs.Waiting(ctx, conv.Name)
+// input nobody has consumed, on its input queue.
+func queuedInput(ctx context.Context, deps Deps, conv, blobKey string) (bool, error) {
+	waiting, err := deps.Inputs.Waiting(ctx, conv)
 	if err != nil {
 		return false, err
 	}
@@ -371,11 +366,7 @@ func appendInput(ctx context.Context, deps Deps, in inputDelivery) error {
 	ciName := InputName(sig.Name, claimantRef(claimant))
 	text, _ := messageOf(sig)
 
-	fresh, _, err := deps.Conversations.Get(ctx, state.Key(conv.Name))
-	if err != nil {
-		return err
-	}
-	delivered, err := inputDelivered(ctx, deps, &fresh, ciName)
+	delivered, err := inputDelivered(ctx, deps, conv.Name, ciName)
 	if err != nil || delivered {
 		return err
 	}
@@ -400,12 +391,8 @@ func appendInput(ctx context.Context, deps Deps, in inputDelivery) error {
 		},
 		ReceivedAt: time.Now(),
 	}
-	queued, err := queueInput(ctx, deps, conv.Name, ciName, item)
-	if err != nil {
+	if err := queueInput(ctx, deps, conv.Name, ciName, item); err != nil {
 		return fmt.Errorf("append input to %s: %w", conv.Name, err)
-	}
-	if !queued {
-		return nil
 	}
 	deps.Activity.Emit(activity.Event{
 		Kind:     activity.KindInputQueued,
@@ -417,34 +404,15 @@ func appendInput(ctx context.Context, deps Deps, in inputDelivery) error {
 	return nil
 }
 
-// queueInput delivers item to the conversation, under commandID, and reports
-// whether this call queued it. The initial signal and every recurrence are root
-// inputs: each opens a fresh budget window, in the one record write beside the
-// submit.
-func queueInput(ctx context.Context, deps Deps, conv, commandID string, item state.InputItem) (bool, error) {
-	if deps.Inputs != nil {
-		return true, deps.Inputs.Submit(ctx, conv, commandID, item, func(rec *state.ConversationRecord) {
-			if rec.Budget != nil {
-				rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
-			}
-		})
-	}
-	queued := false
-	_, err := state.Mutate(ctx, deps.Conversations, state.Key(conv), func(rec *state.ConversationRecord) error {
-		queued = false
-		for i := range rec.Inputs {
-			if rec.Inputs[i].PayloadRef == item.PayloadRef {
-				return nil
-			}
-		}
-		rec.Inputs = append(rec.Inputs, item)
-		queued = true
+// queueInput delivers item to the conversation, under commandID. The initial
+// signal and every recurrence are root inputs: each opens a fresh budget
+// window, in the one record write beside the submit.
+func queueInput(ctx context.Context, deps Deps, conv, commandID string, item state.InputItem) error {
+	return deps.Inputs.Submit(ctx, conv, commandID, item, func(rec *state.ConversationRecord) {
 		if rec.Budget != nil {
 			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
 		}
-		return nil
 	})
-	return queued, err
 }
 
 // orDefault fills an empty string with a fallback, mirroring

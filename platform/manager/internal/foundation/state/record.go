@@ -235,7 +235,10 @@ func (r *ConversationRecord) EscalatedThisWindow() bool {
 // InflightRun tracks the unit currently dispatched to the runtime pod. See
 // api/v1alpha1.InflightRun.
 type InflightRun struct {
-	RunID    string
+	RunID string
+	// Deprecated: a run names the input-queue message it consumed (TaskUID). Set
+	// only on a run an earlier release dispatched from the record's own input
+	// list. Removed in the next release.
 	InputIDs []string
 	// TaskUID and ClaimToken name the input-queue message the run was claimed
 	// from and the lease holding it, which POST /work/done settles by. Empty for
@@ -330,14 +333,19 @@ type ConversationRecord struct {
 	Repositories          []RepositoryEntry
 	AgentFile             *AgentFileRef
 	WorkingDir            string
-	Inputs                []InputItem
+	// Deprecated: inputs wait on the input queue, never on the record. Read only
+	// by the migration (InputMigrationSweeper), which moves each onto the queue
+	// and clears it. Removed in the next release.
+	Inputs []InputItem
 
-	Phase                   string
-	Threads                 []ThreadBinding
-	RuntimeContextID        string
-	SessionID               string
-	RuntimePod              string
-	Inflight                *InflightRun
+	Phase            string
+	Threads          []ThreadBinding
+	RuntimeContextID string
+	SessionID        string
+	RuntimePod       string
+	Inflight         *InflightRun
+	// Deprecated: ids of inputs an earlier release ran from Inputs. Read only by
+	// the migration. Removed in the next release.
 	ProcessedInputIDs       []string
 	LastActivity            *time.Time
 	ClosedAt                *time.Time

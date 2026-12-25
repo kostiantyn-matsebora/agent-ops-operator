@@ -103,7 +103,7 @@ func closeFixture(t *testing.T, objs ...client.Object) (*Router, *channelshandle
 	// that never touches the bus directly — a fresh, unshared memory bus per
 	// fixture, exactly like every other OpQueue test in this package.
 	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
+	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Inputs: newTestInputs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, q, c
 }
 
 func nsChannel(name, adapter string) *agentopsv1alpha1.Channel {
@@ -300,8 +300,8 @@ func TestOrdinaryReplyStillReachesTheAgent(t *testing.T) {
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "conv-1"}, &got); err != nil {
 		t.Fatalf("conversation must survive: %v", err)
 	}
-	if len(got.Spec.Inputs) != 1 || got.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input: %+v", got.Spec.Inputs)
+	if waiting := waitingOf(t, r, "conv-1"); len(waiting) != 1 || waiting[0].Item.Type != state.InputReply {
+		t.Fatalf("reply input: %+v", waiting)
 	}
 }
 

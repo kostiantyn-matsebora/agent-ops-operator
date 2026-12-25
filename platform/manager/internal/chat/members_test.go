@@ -33,7 +33,7 @@ func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...cli
 		WithObjects(objs...).
 		WithInterceptorFuncs(withAutoUID(funcs)).Build()
 	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
+	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Inputs: newTestInputs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
 }
 
 // withAutoUID mints a UID for a conversation CREATED mid-test (e.g. a new
@@ -78,23 +78,21 @@ func memberOf(causedBy *state.Provenance) *state.ConversationRecord {
 func TestAppendMemberResultSkipsAClosedParent(t *testing.T) {
 	parent := coordinatorRoot("root-1", "co-a")
 	parent.Status.Phase = agentopsv1alpha1.ConversationClosed
-	r, c := coordFixture(t, testCoordinator("co-a"), parent)
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
 
 	err := r.AppendMemberResult(context.Background(),
 		memberOf(&state.Provenance{Parent: "root-1", Entry: "worker"}), "member:member-1:r1", "the result")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got agentopsv1alpha1.Conversation
-	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
-	if len(got.Spec.Inputs) != 0 {
-		t.Fatalf("a closed parent gets nothing appended, got %+v", got.Spec.Inputs)
+	if got := waitingOf(t, r, "root-1"); len(got) != 0 {
+		t.Fatalf("a closed parent gets nothing appended, got %+v", got)
 	}
 }
 
 func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 	parent := coordinatorRoot("root-1", "co-a")
-	r, c := coordFixture(t, testCoordinator("co-a"), parent)
+	r, _ := coordFixture(t, testCoordinator("co-a"), parent)
 
 	causedBy := &state.Provenance{Parent: "root-1", Entry: "worker"}
 	for i := 0; i < 2; i++ {
@@ -102,10 +100,8 @@ func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var got agentopsv1alpha1.Conversation
-	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
-	if len(got.Spec.Inputs) != 1 {
-		t.Fatalf("the same dedup id must append once while pending, got %d inputs", len(got.Spec.Inputs))
+	if n := len(waitingOf(t, r, "root-1")); n != 1 {
+		t.Fatalf("the same dedup id must append once while pending, got %d inputs", n)
 	}
 }
 

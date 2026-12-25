@@ -33,7 +33,6 @@ import (
 
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/metrics"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -234,16 +233,15 @@ func (s *Server) runtimeSlots(ctx context.Context) (conversations, members runti
 			continue
 		}
 		// A closed conversation is INERT (invariants.md: "no place in the FIFO
-		// waiting set") — it can carry unpruned spec.inputs forever (an input
-		// that arrived but was never processed before close), and PendingInputs
-		// has no phase awareness by design, so this is the one caller that must
-		// apply it. Left unchecked, every such conversation inflated this count
-		// and the console's Queues page with conversations that will never be
-		// dispatched again.
+		// waiting set") — it can hold an input that arrived but was never run
+		// before close, and the queue has no phase awareness by design, so this
+		// is the one caller that must apply it. Left unchecked, every such
+		// conversation inflated this count and the console's Queues page with
+		// conversations that will never be dispatched again.
 		if c.Phase == state.PhaseClosed {
 			continue
 		}
-		if len(dispatch.PendingInputs(c)) > 0 || c.Inflight != nil || s.hasQueuedInputs(ctx, c.Name) {
+		if c.Inflight != nil || s.hasQueuedInputs(ctx, c.Name) {
 			waiting[c.CausedBy != nil]++
 		}
 	}

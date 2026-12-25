@@ -177,6 +177,24 @@ func replyPost(s *inbound, spec replySpec) *httptest.ResponseRecorder {
 }
 
 // reloadConv re-reads a conversation by name straight from the store.
+// queuedInputs lists the inputs waiting on a conversation's input queue, and
+// fails when its record carries one (nothing queues on the record any more).
+func queuedInputs(t *testing.T, s *inbound, name string) []state.InputItem {
+	t.Helper()
+	if rec := reloadConv(t, s, name); rec.HasLegacyInputs() {
+		t.Fatalf("%s: the record must carry no input entry, got %+v", name, rec.LegacyPendingInputs())
+	}
+	waiting, err := s.Inputs.Waiting(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := make([]state.InputItem, 0, len(waiting))
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	return items
+}
+
 func reloadConv(t *testing.T, s *inbound, name string) state.ConversationRecord {
 	t.Helper()
 	rec, _, err := s.Conversations.Get(context.Background(), state.Key(name))
@@ -230,8 +248,8 @@ func TestResolveReplyDropsCorrelationMismatch(t *testing.T) {
 	if got := len(listConvs(t, c)); got != before {
 		t.Fatalf("a mismatched correlation id must open no conversation: before=%d after=%d", before, got)
 	}
-	if got := reloadConv(t, s, conv.Name); len(got.Inputs) != 0 {
-		t.Fatalf("no input must be appended, got %+v", got.Inputs)
+	if got := queuedInputs(t, s, conv.Name); len(got) != 0 {
+		t.Fatalf("no input must be appended, got %+v", got)
 	}
 }
 
@@ -261,8 +279,8 @@ func TestResolveReplyDropsConversationClosed(t *testing.T) {
 	if got.Phase != state.PhaseClosed {
 		t.Fatalf("the addressed conversation must stay Closed, got %q", got.Phase)
 	}
-	if len(got.Inputs) != 0 {
-		t.Fatalf("no input may be appended to a closed conversation, got %+v", got.Inputs)
+	if queued := queuedInputs(t, s, conv.Name); len(queued) != 0 {
+		t.Fatalf("no input may be appended to a closed conversation, got %+v", queued)
 	}
 }
 
@@ -314,8 +332,8 @@ func TestResolveReplyDropsSelfInput(t *testing.T) {
 	if len(sigs) != 1 || sigs[0].Status.Reason != conversationscontract.ReplyDropSelfInput {
 		t.Fatalf("want Dropped/%s, got %+v", conversationscontract.ReplyDropSelfInput, sigs)
 	}
-	if got := reloadConv(t, s, conv.Name); len(got.Inputs) != 0 {
-		t.Fatalf("self-input must append nothing, got %+v", got.Inputs)
+	if got := queuedInputs(t, s, conv.Name); len(got) != 0 {
+		t.Fatalf("self-input must append nothing, got %+v", got)
 	}
 }
 
@@ -356,9 +374,8 @@ func TestAddressedReplyIsExemptFromCooldown(t *testing.T) {
 		drainAllIngestTasks(t, s, len(acceptedIDs(t, rec)))
 	}
 
-	got := reloadConv(t, s, conv.Name)
-	if len(got.Inputs) != 2 {
-		t.Fatalf("both quick replies must land, want 2 inputs, got %d: %+v", len(got.Inputs), got.Inputs)
+	if queued := queuedInputs(t, s, conv.Name); len(queued) != 2 {
+		t.Fatalf("both quick replies must land, want 2 inputs, got %d: %+v", len(queued), queued)
 	}
 	sigs := listSignals(t, c)
 	if len(sigs) != 2 {
@@ -577,7 +594,7 @@ func TestAddressedReplyWithTrailingTextIsNotACommand(t *testing.T) {
 	if got.Phase == state.PhaseClosed {
 		t.Fatal("trailing text must disqualify /close — this is an ordinary reply")
 	}
-	if len(got.Inputs) != 1 {
-		t.Fatalf("want 1 ordinary reply input, got %d", len(got.Inputs))
+	if queued := queuedInputs(t, s, conv.Name); len(queued) != 1 {
+		t.Fatalf("want 1 ordinary reply input, got %d", len(queued))
 	}
 }

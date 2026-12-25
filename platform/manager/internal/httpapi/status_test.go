@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
 )
 
@@ -117,18 +118,22 @@ func TestHandleStatusReportsTheMembersPoolSeparately(t *testing.T) {
 }
 
 // A Closed conversation is INERT (invariants.md: "no place in the FIFO
-// waiting set") and can carry unpruned spec.inputs forever — one that
-// arrived but was never processed before close. Measured live: the console's
+// waiting set") and can hold an input forever — one that arrived but was never
+// run before close. Measured live: the console's
 // Capacity widget and Queues page both counted these as waiting, inflating
 // both by exactly the number of closed conversations holding leftover input.
 func TestHandleStatusExcludesClosedConversationsFromWaiting(t *testing.T) {
 	closed := &agentopsv1alpha1.Conversation{}
 	closed.Name, closed.Namespace = "conv-closed", "agent-ops"
 	closed.Status.Phase = agentopsv1alpha1.ConversationClosed
-	closed.Spec.Inputs = []agentopsv1alpha1.InputItem{{ID: "in-1", Type: agentopsv1alpha1.InputTask}}
 
-	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(closed).Build()
-	s := &Server{Reader: c, Conversations: testConversations(t, c, "agent-ops"), Client: c, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
+	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).WithObjects(closed).WithStatusSubresource(closed).Build()
+	store := testConversations(t, c, "agent-ops")
+	inputs := testInputQueue(store)
+	if err := inputs.Submit(context.Background(), closed.Name, "in-1", state.InputItem{ID: "in-1", Type: state.InputTask}, nil); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Reader: c, Conversations: store, Inputs: inputs, Client: c, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, MaxActiveConversations: 5, Version: "test"}
 
 	rec := httptest.NewRecorder()
 	s.ensureCommands()

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"slices"
 	"sort"
 
 	"k8s.io/apimachinery/pkg/types"
@@ -145,9 +144,8 @@ func orderedEntries(conv *state.ConversationRecord, runs []state.Run, queued []s
 		}
 		entries = append(entries, e)
 	}
-	inputs := append(slices.Clone(conv.Inputs), queued...)
-	for i := range inputs {
-		item := &inputs[i]
+	for i := range queued {
+		item := &queued[i]
 		if item.Origin == nil { // predates provenance: delivered nowhere
 			continue
 		}

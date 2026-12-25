@@ -88,8 +88,8 @@ func TestASignalIsQueuedOnceAndNotAppendedToTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Inputs) != 0 {
-		t.Fatalf("the record must carry no input entry, got %+v", got.Inputs)
+	if got.HasLegacyInputs() {
+		t.Fatalf("the record must carry no input entry, got %+v", got.LegacyPendingInputs())
 	}
 	// The root input still opens a fresh budget window, in the record write
 	// beside the submit.

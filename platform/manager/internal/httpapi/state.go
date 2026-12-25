@@ -48,12 +48,11 @@ type conversationWire struct {
 }
 
 // newConversationWire renders a record for the wire. queued is what the
-// conversation's input queue holds, listed after the legacy inputs the record
-// still carries, so a reader sees one list of what has not been consumed.
+// conversation's input queue holds: the one list of what has not been consumed.
 func newConversationWire(r *state.ConversationRecord, rev state.Revision, runs []state.Run, queued []state.InputItem) conversationWire {
 	spec := conversationSpecWire(r)
 	for _, in := range queued {
-		spec.Inputs = append(spec.Inputs, inputItemWire(in))
+		spec.Inputs = append(spec.Inputs, inputItemWire(in)) //nolint:staticcheck // the read surface lists the waiting inputs in spec.inputs
 	}
 	return conversationWire{
 		Name: r.Name, ID: r.ID, Revision: string(rev),
@@ -147,9 +146,6 @@ func conversationSpecWire(r *state.ConversationRecord) agentopsv1alpha1.Conversa
 	if r.MCPConfigs != nil {
 		spec.MCPConfigs = &agentopsv1alpha1.ToolingBinding{Refs: refs(r.MCPConfigs.Refs)}
 	}
-	for _, in := range r.Inputs {
-		spec.Inputs = append(spec.Inputs, inputItemWire(in))
-	}
 	return spec
 }
 
@@ -173,7 +169,7 @@ func inputItemWire(in state.InputItem) agentopsv1alpha1.InputItem {
 func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agentopsv1alpha1.ConversationStatus {
 	st := agentopsv1alpha1.ConversationStatus{
 		Phase: agentopsv1alpha1.ConversationPhase(r.Phase), RuntimeContextID: r.RuntimeContextID,
-		SessionID: r.SessionID, RuntimePod: r.RuntimePod, ProcessedInputIDs: r.ProcessedInputIDs,
+		SessionID: r.SessionID, RuntimePod: r.RuntimePod,
 		CloseReason: r.CloseReason, Brief: r.Brief, ThreadsArchived: r.ThreadsArchived,
 		Reopens: r.Reopens, RuntimeStartFailures: r.RuntimeStartFailures,
 		EscalationMessage: r.EscalationMessage,
@@ -191,7 +187,7 @@ func conversationStatusWire(r *state.ConversationRecord, runs []state.Run) agent
 		// The claim token is a credential (it settles the input), so the read
 		// surface carries neither it nor the task uid.
 		st.Inflight = &agentopsv1alpha1.InflightRun{
-			RunID: r.Inflight.RunID, InputIDs: r.Inflight.InputIDs,
+			RunID:        r.Inflight.RunID,
 			DispatchedAt: metav1.NewTime(r.Inflight.DispatchedAt), Moved: r.Inflight.Moved,
 		}
 	}

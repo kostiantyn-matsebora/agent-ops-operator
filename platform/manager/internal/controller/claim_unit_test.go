@@ -18,6 +18,7 @@ import (
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -296,15 +297,19 @@ func TestRunReplyIsEnqueuedBeforeAnInputReceivedAfterItFinished(t *testing.T) {
 	conv.Status.Runs = []agentopsv1alpha1.RunStatus{{
 		RunID: "run-1", Status: "succeeded", Result: "the analysis", DeliveryTracked: true, FinishedAt: &fin,
 	}}
-	conv.Spec.Inputs = []agentopsv1alpha1.InputItem{{
-		ID: "move-per-turn:conv-1:run-1", Type: agentopsv1alpha1.InputReply, Payload: "decide a move",
-		ReceivedAt: metav1.NewTime(finished.Add(time.Second)),
-		Origin:     &agentopsv1alpha1.InputOrigin{Kind: agentopsv1alpha1.OriginManager, Name: "move-per-turn"},
-	}}
 	ch := &agentopsv1alpha1.Channel{ObjectMeta: metav1.ObjectMeta{Name: "c1", Namespace: claimTestNS}}
 	ch.Spec.Adapter = "slack"
 	c := fakeClaimClient(t, conv, ch).Build()
 	r := &ConversationReconciler{Client: c, Conversations: claimStore(c), Runs: claimRunsCollection(c), Namespaces: kernel.Namespaces{Control: claimTestNS, Conversations: claimTestNS}, Ops: &channelshandler.OpQueue{Registry: channelshandler.NewRegistry(), Transport: memory.Open()}}
+	r.Inputs = &inputqueue.Queue{Bus: memory.Open()}
+	handBack := state.InputItem{
+		ID: "move-per-turn:conv-1:run-1", Type: state.InputReply, Payload: "decide a move",
+		ReceivedAt: finished.Add(time.Second),
+		Origin:     &state.InputOrigin{Kind: state.OriginManager, Name: "move-per-turn"},
+	}
+	if err := r.Inputs.Submit(context.Background(), "conv-1", handBack.ID, handBack, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	rec := claimRec(t, r.Conversations, "conv-1")
 	runs := claimRuns(t, r.Runs, "conv-1")

@@ -22,6 +22,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -53,9 +54,10 @@ func coordServerOver(t *testing.T, wrap func(state.Collection[state.Conversation
 	bus := memory.Open()
 	// async-command-bus task 6: shares the SAME Transport as the Server below.
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	inq := testInputQueue(store)
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{
-		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
+		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		AdapterToken: coordTestMasterKey, Router: router, Transport: bus,
 	}
 	conversations := s.Conversations
@@ -83,7 +85,7 @@ func composeCoordination(t *testing.T, s *Server, c client.Client, bus command.T
 		t.Fatal(err)
 	}
 	_, err := coordination.Entry(coordination.Deps{
-		Client: c, Reader: c, Namespaces: s.Namespaces, Conversations: conversations, Activity: s.Activity,
+		Client: c, Reader: c, Namespaces: s.Namespaces, Conversations: conversations, Inputs: s.Inputs, Activity: s.Activity,
 		WorkspaceLayout: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) (string, string, bool) {
 			return "", "", false
 		},
@@ -1200,4 +1202,10 @@ func TestHandleCoordinateAuthenticatesTheCallerByItsSystemID(t *testing.T) {
 	if rec := postCoordinate(s, "/coordinate/agents", token, map[string]any{fieldConversation: "root-1"}); rec.Code != 401 {
 		t.Fatalf("a name must not authenticate a caller, got %d: %s", rec.Code, rec.Body.String())
 	}
+}
+
+// testInputQueue is a fresh input queue over an unshared in-memory bus, as every
+// server fixture submits its inputs to.
+func testInputQueue(store state.Collection[state.ConversationRecord]) *inputqueue.Queue {
+	return &inputqueue.Queue{Bus: memory.Open(), Conversations: store}
 }

@@ -95,7 +95,7 @@ type Router struct {
 // (channel-output-only design D-f retired HandleMessage, the bound-thread
 // counterpart this used to share with).
 func (r *Router) appendReplyInput(ctx context.Context, ch *agentopsv1alpha1.Channel, conv *state.ConversationRecord, text, sender string) error {
-	busy := conv.Inflight != nil || len(conv.Inputs) > 0 || dispatch.Queued(ctx, r.Inputs, conv.Name) > 0
+	busy := conv.Inflight != nil || dispatch.Queued(ctx, r.Inputs, conv.Name) > 0
 	inputID := newInputID()
 	if err := r.appendInput(ctx, conv, state.InputItem{
 		ID: inputID, Type: state.InputReply, Payload: text, ReceivedAt: time.Now(),
@@ -751,9 +751,6 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 		ProfileRef:  profile,
 		Title:       title,
 	}
-	if r.Inputs == nil {
-		conv.Inputs = []state.InputItem{first}
-	}
 	// The person who typed the addressing command has, by definition,
 	// already seen their own request — same rule the bare chat lane
 	// applies in internal/httpapi/signals.go, carried here because an
@@ -770,10 +767,8 @@ func (r *Router) CreateTaskConversation(ctx context.Context, ch *agentopsv1alpha
 	}
 	// The first input is queued once the conversation exists: the queue is keyed
 	// by the name AllocateName just settled.
-	if r.Inputs != nil {
-		if err := r.Inputs.Submit(ctx, conv.Name, first.ID, first, nil); err != nil {
-			return conv, err
-		}
+	if err := r.Inputs.Submit(ctx, conv.Name, first.ID, first, nil); err != nil {
+		return conv, err
 	}
 	originName, originKind := ch.Name, activity.NodeChannel
 	pipeline := ""
@@ -980,24 +975,13 @@ func (r *Router) env() channelshandler.Env {
 // appendInput queues item on the conversation, re-reading the record on a lost
 // race (state.Mutate).
 func (r *Router) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
-	if r.Inputs != nil {
-		// A person's message is a root input: it opens a fresh budget window,
-		// in the one record write beside the submit.
-		return r.Inputs.Submit(ctx, conv.Name, item.ID, item, func(rec *state.ConversationRecord) {
-			if rec.Budget != nil {
-				rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
-			}
-		})
-	}
-	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
-		rec.Inputs = append(rec.Inputs, item)
-		// A person's message is a root input: it opens a fresh budget window.
+	// A person's message is a root input: it opens a fresh budget window,
+	// in the one record write beside the submit.
+	return r.Inputs.Submit(ctx, conv.Name, item.ID, item, func(rec *state.ConversationRecord) {
 		if rec.Budget != nil {
 			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
 		}
-		return nil
 	})
-	return err
 }
 
 func newInputID() string {

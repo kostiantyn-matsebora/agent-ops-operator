@@ -10,7 +10,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 )
@@ -79,21 +82,23 @@ func TestInputDeliveredReadsTheQueueAndTheRunHistory(t *testing.T) {
 	if _, _, err := store.Create(ctx, "conv", *conv); err != nil {
 		t.Fatal(err)
 	}
-	if delivered, err := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-a"); err != nil || delivered {
+	deps := Deps{Runs: runs, Inputs: &inputqueue.Queue{Bus: memory.Open(), Conversations: store}}
+	if delivered, err := inputDelivered(ctx, deps, "conv", "in-a"); err != nil || delivered {
 		t.Fatalf("an empty conversation carries nothing: %v, %v", delivered, err)
 	}
-	conv.Inputs = []state.InputItem{{ID: "1", PayloadRef: "in-a"}}
-	if delivered, _ := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-a"); !delivered {
+	if err := deps.Inputs.Submit(ctx, "conv", "cmd-1", state.InputItem{ID: "1", PayloadRef: "in-a"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if delivered, _ := inputDelivered(ctx, deps, "conv", "in-a"); !delivered {
 		t.Fatal("queued input")
 	}
-	if delivered, _ := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-b"); delivered {
-		t.Fatal("queued input")
+	if delivered, _ := inputDelivered(ctx, deps, "conv", "in-b"); delivered {
+		t.Fatal("an input that was never queued is not delivered")
 	}
-	conv.Inputs = nil
 	if err := runs.Append(ctx, "conv", state.Run{RunID: "r1", Inputs: []state.RecordedInput{{PayloadRef: "in-b"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if delivered, err := inputDelivered(ctx, Deps{Runs: runs}, conv, "in-b"); err != nil || !delivered {
+	if delivered, err := inputDelivered(ctx, Deps{Runs: runs}, "conv", "in-b"); err != nil || !delivered {
 		t.Fatalf("an input cited by a run is delivered although the queue was pruned: %v, %v", delivered, err)
 	}
 }

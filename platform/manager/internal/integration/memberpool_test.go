@@ -43,8 +43,7 @@ func mkMemberConv(t *testing.T, name, parent, profile string) *agentopsv1alpha1.
 	return conv
 }
 
-// markConversationIdle marks every one of a conversation's own inputs
-// PROCESSED, so the next reconcile prunes them from spec and
+// markConversationIdle settles every one of a conversation's own inputs, so
 // dispatch.NeedsWorker turns false — the same "nothing inflight, nothing
 // queued" state a finished run leaves behind (design D-7), produced here
 // directly rather than through a fabricated runtime report, since none of
@@ -58,11 +57,7 @@ func markConversationIdle(t *testing.T, name string) {
 		t.Fatal(err)
 	}
 	patch := client.MergeFrom(conv.DeepCopy())
-	ids := make([]string, 0, len(conv.Spec.Inputs))
-	for _, in := range conv.Spec.Inputs {
-		ids = append(ids, in.ID)
-	}
-	conv.Status.ProcessedInputIDs = ids
+	settleQueuedInputs(t, name)
 	if err := k8sClient.Status().Patch(ctx, &conv, patch); err != nil {
 		t.Fatal(err)
 	}

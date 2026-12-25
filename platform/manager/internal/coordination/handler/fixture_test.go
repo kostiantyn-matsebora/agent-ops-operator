@@ -20,6 +20,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
@@ -184,7 +185,7 @@ func newRig(router *chat.Router) *rig {
 		panic(err)
 	}
 	return &rig{Router: router, v: &Verbs{
-		Reader: router.Reader, Namespace: router.Namespaces.Control, Conversations: router.Conversations,
+		Inputs: router.Inputs, Reader: router.Reader, Namespace: router.Namespaces.Control, Conversations: router.Conversations,
 		Activity: router.Activity, Commands: commands,
 	}}
 }
@@ -206,7 +207,7 @@ func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...cli
 		WithObjects(objs...).
 		WithInterceptorFuncs(withAutoUID(funcs)).Build()
 	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
-	router := &chat.Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
+	router := &chat.Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Inputs: &inputqueue.Queue{Bus: testBus(), Conversations: newTestStore(c)}, Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}
 	return newRig(router), c
 }
 
@@ -349,12 +350,47 @@ func (unreadableConversations) List(context.Context, state.Index[state.Conversat
 // appendInput queues a person's message on the conversation the way the router
 // does: a root input, which opens a fresh budget window.
 func (r *rig) appendInput(ctx context.Context, conv *state.ConversationRecord, item state.InputItem) error {
-	_, err := state.Mutate(ctx, r.Conversations, state.Key(conv.Name), func(rec *state.ConversationRecord) error {
-		rec.Inputs = append(rec.Inputs, item)
+	return r.Inputs.Submit(ctx, conv.Name, item.ID, item, func(rec *state.ConversationRecord) {
 		if rec.Budget != nil {
 			rec.Budget.ResetForInput(time.Now(), rec.CreatedAt)
 		}
-		return nil
 	})
-	return err
+}
+
+// waitingItems lists the inputs waiting on a conversation's input queue, and
+// fails when its record carries one (nothing queues on the record any more).
+func waitingItems(t *testing.T, r *rig, name string) []state.InputItem {
+	t.Helper()
+	if rec := recOf(t, r.Conversations, name); rec.HasLegacyInputs() {
+		t.Fatalf("%s: the record must carry no input entry, got %+v", name, rec.LegacyPendingInputs())
+	}
+	waiting, err := r.Inputs.Waiting(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := make([]state.InputItem, 0, len(waiting))
+	for i := range waiting {
+		items = append(items, waiting[i].Item)
+	}
+	return items
+}
+
+// consumeInputs runs every input waiting on the conversation to the end: claim
+// and settle, as a run's report does.
+func consumeInputs(t *testing.T, r *rig, name string) {
+	t.Helper()
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		claimed, err := r.Inputs.Claim(ctx, name, "test")
+		cancel()
+		if errors.Is(err, inputqueue.ErrNothing) {
+			return
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Inputs.Settle(t.Context(), claimed.TaskUID, claimed.ClaimToken); err != nil {
+			t.Fatal(err)
+		}
+	}
 }

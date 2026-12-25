@@ -610,6 +610,18 @@ func main() {
 		}
 	}
 
+	// A release before the input queue left inputs on conversation records, and
+	// a replica of it appends there during a rollout: this leader sweep, on a
+	// timer, moves them onto the queue (conversation-inputs-on-convoy-queues D11).
+	inputMigration := &controller.InputMigrationSweeper{
+		Conversations: stores.Conversations, Inputs: inputs, Blobs: stores.Blobs, Commands: commands,
+	}
+	inputMigration.RegisterCommands()
+	if err = mgr.Add(inputMigration); err != nil {
+		setupLog.Error(err, "input migration sweeper")
+		os.Exit(1)
+	}
+
 	// The signals module: the SignalSource and SignalAdapter reconcilers, the
 	// Signal consumer pool and housekeeping (signal-persistence D-3, D-11), the
 	// /signal/inbound accept step and the in.signal queue's consumer. One

@@ -94,7 +94,7 @@ func startReplica(t *testing.T, nsName string, mod func(*signals.Deps)) *replica
 		t.Fatal(err)
 	}
 	peerBridges{
-		Reader: mgr.GetAPIReader(), Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
+		Reader: mgr.GetAPIReader(), Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: testInputs,
 		Runtime: runtimepod.Config{ContextPVC: "test-context"}, MaxQueued: 50,
 	}.register(commands, queries, nsName)
 	deps := signals.Deps{

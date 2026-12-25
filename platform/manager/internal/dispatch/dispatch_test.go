@@ -12,11 +12,18 @@ import (
 
 func inlineResolver(item state.InputItem) (string, error) { return item.Payload, nil }
 
-func conv(inputs ...state.InputItem) *state.ConversationRecord {
+// fixture is a conversation with the inputs its next unit frames. The record
+// holds no input list any more: the queue hands out an input, and the lane
+// templates take a batch only so a run of replies can read as one message.
+type fixture struct {
+	*state.ConversationRecord
+	inputs []state.InputItem
+}
+
+func conv(inputs ...state.InputItem) *fixture {
 	c := &state.ConversationRecord{}
 	c.Name = "c1"
-	c.Inputs = inputs
-	return c
+	return &fixture{ConversationRecord: c, inputs: inputs}
 }
 
 func profile() *agentopsv1alpha1.AgentProfile {
@@ -31,10 +38,27 @@ var now = time.Date(2026, 8, 4, 0, 0, 0, 0, time.UTC)
 // dispatchNext runs a work unit with a fixed allowlist. Capability resolution
 // is the caller's job now (it holds the client that reads the bound toolsets),
 // so these tests pin prompt/lane behavior only.
-func dispatchNext(c *state.ConversationRecord, p *agentopsv1alpha1.AgentProfile) (WorkUnit, []string, bool, error) {
+func dispatchNext(c *fixture, p *agentopsv1alpha1.AgentProfile) (WorkUnit, []string, bool, error) { //nolint:revive // the four results laneUnit's callers destructure in every test below
+	return dispatchNextWith(c, p, Tooling{AllowedTools: "Read,Bash", Mode: agentopsv1alpha1.ToolsModeMerge})
+}
+
+func dispatchNextWith(c *fixture, p *agentopsv1alpha1.AgentProfile, tools Tooling) (WorkUnit, []string, bool, error) { //nolint:revive // as dispatchNext
+	if len(c.inputs) == 0 {
+		return WorkUnit{}, nil, false, nil
+	}
+	b := newUnitBuild(c.ConversationRecord, p, tools, c.inputs[0], now)
 	// Passing c.ContextID() is what the manager does, so tests that set the
 	// RETIRED field also prove the dual-read fallback keeps working.
-	return Next(c, p, Tooling{AllowedTools: "Read,Bash", Mode: agentopsv1alpha1.ToolsModeMerge}, inlineResolver, now, c.ContextID())
+	contextID := c.ContextID()
+	unit, ids, err := b.laneUnit(c.inputs, inlineResolver, contextID)
+	if err != nil {
+		return WorkUnit{}, nil, false, err
+	}
+	if contextID != "" {
+		unit.RuntimeContextID = contextID
+		unit.ResumeSessionID = contextID
+	}
+	return unit, ids, true, nil
 }
 
 func TestTaskUsesBuiltinTemplate(t *testing.T) {
@@ -149,27 +173,6 @@ func TestReplyWithoutSessionDegradesToTask(t *testing.T) {
 	}
 }
 
-func TestInflightBlocksDispatch(t *testing.T) {
-	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
-	c.Inflight = &state.InflightRun{RunID: "r", InputIDs: []string{"other"}}
-	_, _, ok, err := dispatchNext(c, profile())
-	if ok || err != nil {
-		t.Fatal("inflight must block dispatch (strictly serial)")
-	}
-}
-
-func TestProcessedInputsSkipped(t *testing.T) {
-	c := conv(
-		state.InputItem{ID: "i1", Type: state.InputTask, Payload: "old"},
-		state.InputItem{ID: "i2", Type: state.InputTask, Payload: "new"},
-	)
-	c.ProcessedInputIDs = []string{"i1"}
-	u, ids, ok, _ := dispatchNext(c, profile())
-	if !ok || len(ids) != 1 || ids[0] != "i2" || !strings.Contains(u.PromptText, "new") {
-		t.Fatalf("processed input not skipped: %v %+v", ids, u)
-	}
-}
-
 func TestDefaultDeliveryIsPrintedAnswer(t *testing.T) {
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
 	u, _, ok, _ := dispatchNext(c, profile())
@@ -226,8 +229,8 @@ func TestToolsModeIsCarriedThrough(t *testing.T) {
 // unit must carry BOTH the mode and the agent whose definition it applies to.
 func TestWorkUnitCarriesToolsModeAndAgent(t *testing.T) {
 	c := conv(state.InputItem{ID: "i1", Type: state.InputTask, Payload: "x"})
-	u, _, ok, err := Next(c, profile(),
-		Tooling{AllowedTools: "Bash", Mode: agentopsv1alpha1.ToolsModeOverwrite}, inlineResolver, now, c.ContextID())
+	u, _, ok, err := dispatchNextWith(c, profile(),
+		Tooling{AllowedTools: "Bash", Mode: agentopsv1alpha1.ToolsModeOverwrite})
 	if err != nil || !ok {
 		t.Fatal(err, ok)
 	}
@@ -314,7 +317,7 @@ func TestOutputFormatGatesThePromptOnly(t *testing.T) {
 
 // rootConv is a Coordinator's own conversation: coordinatorRef set, no
 // causedBy. It is the one shape framed as coordination.
-func rootConv(inputs ...state.InputItem) *state.ConversationRecord {
+func rootConv(inputs ...state.InputItem) *fixture {
 	c := conv(inputs...)
 	c.CoordinatorRef = "triage"
 	return c

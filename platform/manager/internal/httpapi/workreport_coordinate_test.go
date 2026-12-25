@@ -19,7 +19,6 @@ import (
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -43,8 +42,9 @@ func memberWorkReportServer(t *testing.T, parent *agentopsv1alpha1.Conversation,
 	bus := memory.Open()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	inq := testInputQueue(store)
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
 	composeCoordination(t, s, c, bus, store)
 	return s, member
 }
@@ -61,10 +61,7 @@ func TestHandleWorkDoneRoutesAMemberResultToItsParent(t *testing.T) {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
 
-	var gotParent agentopsv1alpha1.Conversation
-	if err := s.Reader.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "root-1"}, &gotParent); err != nil {
-		t.Fatal(err)
-	}
+	gotParent := convView(t, s, "root-1")
 	if len(gotParent.Spec.Inputs) != 1 || gotParent.Spec.Inputs[0].Payload != "found the leak" {
 		t.Fatalf("the member's result must land as an input on the parent, got %+v", gotParent.Spec.Inputs)
 	}
@@ -123,9 +120,10 @@ func TestHandleWorkDoneLogsWhenRoutingToTheParentFails(t *testing.T) {
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	wrapped := listFailsForID{store, "parent-uid-1"}
 	q := &channelshandler.OpQueue{Conversations: wrapped, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
+	inq := testInputQueue(wrapped)
+	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs, Inputs: inq,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
+	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs, Inputs: inq,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
 	composeCoordination(t, s, c, bus, wrapped)
 
@@ -156,8 +154,7 @@ func TestHandleWorkDoneNeverAppendsToAClosedParent(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var gotParent agentopsv1alpha1.Conversation
-	s.Reader.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: "root-1"}, &gotParent)
+	gotParent := convView(t, s, "root-1")
 	if len(gotParent.Spec.Inputs) != 0 {
 		t.Fatalf("a closed parent gets nothing appended, got %+v", gotParent.Spec.Inputs)
 	}
@@ -223,8 +220,9 @@ func rootWorkReportServer(t *testing.T, root *agentopsv1alpha1.Conversation) *Se
 	bus := memory.Open()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	inq := testInputQueue(store)
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
+	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
 	composeCoordination(t, s, c, bus, store)
 	return s
 }
@@ -265,6 +263,31 @@ func managerInputs(conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.Input
 		}
 	}
 	return out
+}
+
+// convView reads a conversation as the read surface shows it: the inputs
+// waiting on its input queue stand in spec.inputs, after any a legacy record
+// still carries.
+func convView(t *testing.T, s *Server, name string) *agentopsv1alpha1.Conversation {
+	t.Helper()
+	var got agentopsv1alpha1.Conversation
+	if err := s.Reader.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: name}, &got); err != nil {
+		t.Fatal(err)
+	}
+	waiting, err := s.Inputs.Waiting(context.Background(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range waiting {
+		got.Spec.Inputs = append(got.Spec.Inputs, inputItemWire(waiting[i].Item)) //nolint:staticcheck // the read surface lists the waiting inputs in spec.inputs
+	}
+	return &got
+}
+
+// getRootView is getRoot with the queued inputs shown in spec.inputs.
+func getRootView(t *testing.T, s *Server) *agentopsv1alpha1.Conversation {
+	t.Helper()
+	return convView(t, s, "root-1")
 }
 
 func getRoot(t *testing.T, s *Server) *agentopsv1alpha1.Conversation {
@@ -326,7 +349,7 @@ func runRootTurnCase(t *testing.T, tc rootTurnCase) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	got := getRoot(t, s)
+	got := getRootView(t, s)
 	if n := len(managerInputs(got)); n != tc.wantManager {
 		t.Fatalf("want %d manager-origin input(s), got %d: %+v", tc.wantManager, n, got.Spec.Inputs)
 	}
@@ -352,7 +375,7 @@ func TestHandleWorkDoneFirstMissAppendsTheCorrectiveInput(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	got := getRoot(t, s)
+	got := getRootView(t, s)
 	appended := managerInputs(got)
 	if len(appended) != 1 {
 		t.Fatalf("want exactly one corrective input, got %+v", got.Spec.Inputs)
@@ -387,7 +410,7 @@ func TestHandleWorkDoneSecondMissEscalatesWithTheDigest(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	got := getRoot(t, s)
+	got := getRootView(t, s)
 	if got.Status.EscalatedAt == nil {
 		t.Fatal("a second miss in a row must escalate")
 	}
@@ -412,7 +435,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r1", "status": "succeeded", "result": "hm"}); rec.Code != 200 {
 		t.Fatalf("first run: %d %s", rec.Code, rec.Body.String())
 	}
-	if n := len(managerInputs(getRoot(t, s))); n != 1 {
+	if n := len(managerInputs(getRootView(t, s))); n != 1 {
 		t.Fatalf("the first miss hands the turn back once, got %d", n)
 	}
 
@@ -422,7 +445,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r2", "status": "succeeded", "result": "here is my answer"}); rec.Code != 200 {
 		t.Fatalf("second run: %d %s", rec.Code, rec.Body.String())
 	}
-	got := getRoot(t, s)
+	got := getRootView(t, s)
 	if got.Status.EscalatedAt != nil {
 		t.Fatal("a run answering a person is never a miss")
 	}
@@ -436,7 +459,7 @@ func TestHandleWorkDoneAPersonsReplyResetsTheMissCount(t *testing.T) {
 	if rec := postWorkDone(t, s, map[string]any{fieldConvo: "root-1", "runId": "r3", "status": "succeeded", "result": "hm again"}); rec.Code != 200 {
 		t.Fatalf("third run: %d %s", rec.Code, rec.Body.String())
 	}
-	got = getRoot(t, s)
+	got = getRootView(t, s)
 	if got.Status.EscalatedAt != nil {
 		t.Fatal("the miss after a person's reply is a FIRST miss, never escalated")
 	}
@@ -464,7 +487,7 @@ func dispatchNextRun(t *testing.T, s *Server, runID string, extra ...agentopsv1a
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, in := range dispatch.PendingInputs(&stored) {
+	for _, in := range stored.LegacyPendingInputs() {
 		ids = append(ids, in.ID)
 	}
 	root.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
@@ -487,11 +510,8 @@ func TestHandleWorkDoneNeverJudgesAMember(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	var got agentopsv1alpha1.Conversation
-	if err := s.Reader.Get(context.Background(), types.NamespacedName{Namespace: "agent-ops", Name: member.Name}, &got); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(managerInputs(&got)); n != 0 {
+	got := convView(t, s, member.Name)
+	if n := len(managerInputs(got)); n != 0 {
 		t.Fatalf("a member is never handed a corrective input, got %d", n)
 	}
 	if got.Status.EscalatedAt != nil {
@@ -509,7 +529,7 @@ func TestHandleWorkDoneJudgesOnlyTheDispatchedRun(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if n := len(managerInputs(getRoot(t, s))); n != 0 {
+	if n := len(managerInputs(getRootView(t, s))); n != 0 {
 		t.Fatalf("a report for a run never dispatched must not be judged, got %d corrective inputs", n)
 	}
 }
@@ -577,7 +597,7 @@ func TestHandleWorkDoneDoesNotJudgeTheRunThatReachesMaxTurns(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	got := getRoot(t, s)
+	got := getRootView(t, s)
 	if n := len(managerInputs(got)); n != 0 {
 		t.Fatalf("the run reaching maxTurns was judged: %d manager input(s) appended", n)
 	}
@@ -594,7 +614,7 @@ func TestHandleWorkDoneDoesNotJudgeAnUnavailableContext(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
 	}
-	if n := len(managerInputs(getRoot(t, s))); n != 0 {
+	if n := len(managerInputs(getRootView(t, s))); n != 0 {
 		t.Fatalf("a run on an unavailable context was judged: %d manager input(s)", n)
 	}
 }

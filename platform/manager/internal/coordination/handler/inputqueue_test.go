@@ -4,10 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
-
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -20,8 +17,7 @@ func TestInvokeQueuesTheTaskOnTheMembersInputQueue(t *testing.T) {
 	}
 	caller := coordinatorRoot("root-1", "co-a")
 	r, _ := coordFixture(t, testCoordinator("co-a", entry), caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
-	queue := &inputqueue.Queue{Bus: memory.Open(), Conversations: r.Conversations}
-	r.Inputs, r.v.Inputs = queue, queue
+	queue := r.Inputs
 
 	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "look into it")
 	if err != nil {
@@ -32,8 +28,8 @@ func TestInvokeQueuesTheTaskOnTheMembersInputQueue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(member.Inputs) != 0 {
-		t.Fatalf("the member's record must carry no input entry, got %+v", member.Inputs)
+	if member.HasLegacyInputs() {
+		t.Fatalf("the member's record must carry no input entry, got %+v", member.LegacyPendingInputs())
 	}
 	waiting, err := queue.Waiting(context.Background(), result.Member)
 	if err != nil || len(waiting) != 1 {

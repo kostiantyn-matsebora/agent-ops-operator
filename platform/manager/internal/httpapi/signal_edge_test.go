@@ -63,8 +63,9 @@ func sigServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 		t.Fatal(err)
 	}
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
-	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Ops: q, Activity: acts}
-	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Signals: testSignals(t, c, sigTestNamespace), Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
+	inq := testInputQueue(store)
+	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, Ops: q, Activity: acts}
+	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Inputs: inq, Signals: testSignals(t, c, sigTestNamespace), Namespaces: kernel.Namespaces{Control: sigTestNamespace, Conversations: sigTestNamespace}, AdapterToken: "sig-test-master",
 		Ops: q, Router: router, Activity: acts, Transport: bus, Commands: commands}
 	return s, c
 }
