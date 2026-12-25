@@ -162,6 +162,14 @@ helm upgrade agent-ops `
 > `persistence.workspace` volume carries no uncommitted work across the
 > move — delete conversations on the old release before you upgrade.
 
+{: .ao-callout}
+> **Conversation inputs move to a durable queue.** The release that ships this
+> sweeps every input stored on a conversation record onto its queue, with none
+> lost and no downtime. An install on `stateStore.backend: kube` needs a durable
+> command bus, since the `memory` bus loses waiting inputs on a restart. **The
+> previous release is not a rollback target after the first sweep.** The release
+> after this one removes the deprecated record fields.
+
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)
 first — it is the only place migration steps live, newest first.
 

@@ -339,6 +339,7 @@ tests.
   no write) run on `lib/cqrs-command/memory`, which keeps an entry log, and skip on
   `lib/cqrs-command-nats`. The per-invocation in-flight cap is checked only on a
   backend that enforces it.
+- **The input family has its own scenarios.** A key-scoped claim and a key-scoped waiting read run on both backends, and a purge removes one key and no other. A conversation's inputs surviving a restart is a system lane, and `memory` declares that it does not.
 - **`lib/cqrs-command-nats` has its own tests for what the suite cannot see:** two
   replicas holding one sequential convoy in order and one at a time, a stopped
   replica's message moving to another, a handler that outlives its ack wait
@@ -355,7 +356,8 @@ What a real cluster decides about the command processor is the system tier's job
 - credential projection and network policy
 - a claim completed on a different replica
 - ordering under parallel consumers
-- restart durability
+- restart durability, including conversation inputs waiting on the queue
+- the migration sweep moving legacy record inputs while the manager rolls
 - a genuine channel failure ending as a final failure in a dead letter
 
 | Lane | Decides |

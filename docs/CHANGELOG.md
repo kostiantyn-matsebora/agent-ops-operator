@@ -37,6 +37,44 @@ for the source and the reference material beside this file.
   and each adapter, signal, gateway and platform component consume `lib/` for
   env, sleep, logging, emitcap and pending, plus the clients' retry and the
   HTTP binding's SSE and auth helpers, instead of their own copies.
+- **BREAKING: conversation inputs ride a durable convoy queue.** A
+  conversation is one key of the `in.conversation` queue, with one input in
+  flight, in order, and none ever dropped. `GET /work` claims the
+  conversation's key and `POST /work/done` settles it. The runtime contract
+  does not change and no runtime needs a new image.
+  - **The record no longer carries a queue.** `spec.inputs`,
+    `status.processedInputIds` and `status.inflight.inputIds` are deprecated
+    and nothing writes them. `status.inflight` keeps the run id, dispatch
+    time, task uid and claim token.
+  - **Phase and capacity come from the queue.** `Queued` and `Idle` read its
+    count, and deleting a conversation purges its key.
+  - **One input is one run.** Consecutive inputs are no longer batched into a
+    single unit.
+  - **`/state/conversations` serves the waiting inputs** from the queue.
+  - **A `kube` installation needs a durable bus.** The `memory` command bus
+    loses waiting inputs on a restart and stays valid for tests and one
+    replica only.
+
+### Deprecated
+
+- **`Conversation.spec.inputs`, `status.processedInputIds` and
+  `status.inflight.inputIds`.** Release N keeps reading them and a leader
+  sweep moves each legacy input to its queue, by input id and on a timer.
+  Release N+1 removes the fields.
+
+### Upgrade
+
+1. **Install a durable command bus first** if the install uses
+   `stateStore.backend: kube` with `commandBus.backend: memory`.
+2. **Apply the CRDs, then upgrade to release N.** No input is lost and no
+   downtime is needed. The sweep also catches inputs an old replica writes
+   during the rollout.
+3. **Wait one release** and confirm no record carries a legacy input.
+4. **Upgrade to release N+1**, which removes the deprecated fields.
+
+{: .ao-callout}
+> **The release before N is not a rollback target after the first sweep.** It
+> does not read the queue, so it never sees an input the sweep moved.
 
 ## [29.0.0] — 2026-12-19
 

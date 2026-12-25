@@ -38,6 +38,8 @@ a stable ID, prefixed by the section it belongs to:
 
 Long-polls for this conversation's next work unit.
 
+The manager claims the conversation's own key of the `in.conversation` convoy queue. A new input reaches an idle pod as soon as it is submitted.
+
 `GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`
 
 | Param | Required | Meaning |
@@ -98,6 +100,8 @@ see [Composing the allowlist](#composing-the-allowlist).
 ## POST /work/done
 
 Reports a run's outcome and closes out the inflight unit.
+
+The manager settles the queue claim the run held, so the next input becomes claimable.
 
 `POST $CONTROL_URL/work/done`
 
@@ -207,7 +211,7 @@ the poll loop.
 
 | ID | Requirement |
 |---|---|
-| `LC-1` | One inflight unit per conversation. A runtime polling while Working MUST get nothing back. |
+| `LC-1` | One inflight unit per conversation, in order. The convoy queue enforces it, so a runtime polling while Working MUST get nothing back. |
 | `LC-2` | A runtime MUST exit on exactly one LIFECYCLE condition: no work for `RUNTIME_IDLE_TTL_M` minutes. |
 | `LC-3` | `/exit` deletes the pod. Refused while a run is in progress. |
 | `LC-4` | Missing or unusable required configuration, detected before the first `GET /work` poll, MUST end the process with a nonzero exit naming what is missing. That is a CRASH the kubelet surfaces and restarts, not a lifecycle exit, and it does not breach `LC-2`'s one-exit rule. |
@@ -393,7 +397,7 @@ verdict, never an impression of the whole:
 | Version | Date | Changed |
 |---|---|---|
 | 5.1.0 | 2026-12-15 | Added `RT-5` and `RT-5.1` and the `repoContext` work-unit field (`member-shared-workspace`): a unit may ask the runtime to load none of the checkout's repository context. A runtime ignoring the unknown field keeps working, so this is MINOR. Every shipped runtime conforms. |
-| 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle; a runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |
+| 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle. A runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |
 | 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |
 | 3.0.0 | 2026-11-22 | BREAKING: `CONVO_ID` now carries the conversation's system identity (its `ID`), never its display name (`conversation-identity`), so the value's meaning changed. The "always present" row is unchanged and a runtime holding the value opaque keeps working, but one that parsed it as the name stops conforming. |
 | 2.0.2 | 2026-11-17 | Named `runtimes/claude-cli` and `runtimes/pi` among the runtimes reading `.claude/agents/<agent>.md` (`RT-3.4`). Clarifies an obligation, changes none. |

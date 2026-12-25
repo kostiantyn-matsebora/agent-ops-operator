@@ -44,8 +44,8 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Update the reference docs named in the proposal's Impact: `concepts.md`, `contracts.md`, `contracts/runtime.md`, `configuration.md`, `console.md`, `testing.md`, and regenerate `crds/conversation.md` and `crds/conversation-input.md` with `docs-generate.py`. Verify: `docs-generate.py --check` passes and a grep of those pages finds no claim that inputs live on the record.
-- [ ] 7.2 Update `.claude/rules/invariants.md`, `terminology.md` and `wiring.md` where they describe the input queue. Verify: a grep finds no stale claim.
-- [ ] 7.3 Add the `docs/CHANGELOG.md` entry under `[Unreleased]` with the migration and the "N-1 is not a rollback target after the first sweep" warning. Verify: the entry names both releases.
-- [ ] 7.4 Adopter site: check `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, add the upgrade note to `installation.md`, and record the pages that needed no change. Verify: the note exists and the others are listed.
-- [ ] 7.5 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both 0.
+- [x] 7.1 Update the reference docs named in the proposal's Impact: `concepts.md`, `contracts.md`, `contracts/runtime.md`, `configuration.md`, `console.md`, `testing.md`, and regenerate `crds/conversation.md` and `crds/conversation-input.md` with `docs-generate.py`. Verify: `docs-generate.py --check` passes and a grep of those pages finds no claim that inputs live on the record.
+- [x] 7.2 Update `.claude/rules/invariants.md`, `terminology.md` and `wiring.md` where they describe the input queue. Verify: a grep finds no stale claim.
+- [x] 7.3 Add the `docs/CHANGELOG.md` entry under `[Unreleased]` with the migration and the "N-1 is not a rollback target after the first sweep" warning. Verify: the entry names both releases.
+- [x] 7.4 Adopter site: check `introduction.md`, `getting-started.md`, `installation.md` and `docs/guides/*`, add the upgrade note to `installation.md`, and record the pages that needed no change. Verify: the note exists and the others are listed.
+- [x] 7.5 Run `publication-guard.py --counts` and `retired-vocabulary-guard.py --counts`. Verify: both 0.

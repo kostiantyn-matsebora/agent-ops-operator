@@ -465,7 +465,7 @@ this surface instead, and carry no RBAC on either kind.
 
 | Route | Serves |
 |---|---|
-| `GET /state/conversations` | the whole set, phase-blind, each record with `status.runs[]` and `runs[].inputs[]`, and the revision to resume the feed from |
+| `GET /state/conversations` | the whole set, phase-blind, each record with `status.runs[]`, `runs[].inputs[]` and the inputs still waiting on its queue, and the revision to resume the feed from |
 | `GET /state/conversations/{name}` | one record, 404 if absent |
 | `GET /state/conversations/stream?since=` | SSE: `put` / `delete` / `bookmark` / `resync`, each frame's `id:` the revision to resume from |
 | `GET /state/signals` | the whole set, each record with `expiresAt`, and the revision to resume the feed from |
@@ -478,6 +478,9 @@ this surface instead, and carry no RBAC on either kind.
 Signals have no single-record route and carry no items: nothing reads one
 signal on its own, or a signal's history. Conversation listings and feed
 events do carry a record's `runs[].inputs[]`.
+
+**Waiting inputs come from the `in.conversation` queue, not the record.** The
+manager reads them per conversation when it serves a record.
 
 **A sharing member's record names its workspace owner.** `spec.workspaceOwnerID`
 on a Conversation holds the owner's conversation `ID`, absent for every
