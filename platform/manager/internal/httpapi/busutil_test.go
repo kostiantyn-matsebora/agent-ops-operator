@@ -89,6 +89,7 @@ func busServer(t *testing.T, objs ...client.Object) (*Server, client.Client, com
 	); err != nil {
 		t.Fatal(err)
 	}
+	composeCoordination(t, s, c, bus, s.Conversations)
 	return s, c, bus
 }
 

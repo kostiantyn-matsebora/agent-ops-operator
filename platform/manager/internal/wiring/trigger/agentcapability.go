@@ -37,7 +37,7 @@ func (t *AgentCapability) Start(context.Context) error { return nil }
 // events mapped back to the capabilities naming them.
 func (t *AgentCapability) SetupWithManager(mgr ctrl.Manager) error {
 	reconcilers.Track("agentcapability", "AgentCapability")
-	mapAny := handler.EnqueueRequestsFromMapFunc(requeueAllIn(t.Reader, func() client.ObjectList {
+	mapAny := handler.EnqueueRequestsFromMapFunc(reconcilers.RequeueAllIn(t.Reader, func() client.ObjectList {
 		return &agentopsv1alpha1.AgentCapabilityList{}
 	}))
 	err := ctrl.NewControllerManagedBy(mgr).

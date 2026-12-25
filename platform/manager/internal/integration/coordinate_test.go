@@ -44,6 +44,10 @@ func reconcileConversation(t *testing.T, srv *httpapi.Server, name string) {
 		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
 		Ops: srv.Ops, Router: srv.Router, Runtime: srv.Runtime,
 	}
+	// The reconciler sends the budget-edge Escalate the coordination module
+	// answers, on the shared processor, as main wires it.
+	rc.Commands = srv.Commands
+	rc.RegisterCommands()
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
 		t.Fatalf("reconcile %s: %v", name, err)

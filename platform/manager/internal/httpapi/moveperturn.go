@@ -150,7 +150,7 @@ func (s *Server) escalateSecondMiss(ctx context.Context, conv *state.Conversatio
 		return
 	}
 	digest := secondMissDigest(s.coordinatorRoster(ctx, conv), result)
-	if err := s.Router.Escalate(ctx, conv, digest); err != nil {
+	if err := s.escalate(ctx, conv, digest); err != nil {
 		logger.Info("escalating after two turns without a move", "error", err.Error())
 	}
 }

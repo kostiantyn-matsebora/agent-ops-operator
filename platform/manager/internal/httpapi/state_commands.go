@@ -53,7 +53,6 @@ func (s *Server) ensureCommands() {
 		s.registerTaskQueries()
 		s.registerChannelQueries()
 		s.registerIconQueries()
-		s.registerCoordinateQueries()
 	})
 }
 

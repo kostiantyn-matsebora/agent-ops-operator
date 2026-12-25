@@ -43,16 +43,16 @@ func TestPostCommandsStampsOneInvocationIDAcrossABatch(t *testing.T) {
 // performed twice: the second post answers with the first's task.
 func TestPostCommandsDeduplicatesARepeatedCommandByItsOwnID(t *testing.T) {
 	s, _, _ := busServer(t)
-	first, err := s.postCommands(context.Background(), conversationtask.EscalateCommand{Conversation: "c", Reason: "r"})
+	first, err := s.postCommands(context.Background(), conversationtask.ReopenCommand{Conversation: "c", ConversationID: "id1", Reopens: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.postCommands(context.Background(), conversationtask.EscalateCommand{Conversation: "c", Reason: "r"})
+	second, err := s.postCommands(context.Background(), conversationtask.ReopenCommand{Conversation: "c", ConversationID: "id1", Reopens: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.TaskIDs[0] != second.TaskIDs[0] {
-		t.Fatalf("a repeat of escalate:c must answer with the first task, got %v then %v", first.TaskIDs, second.TaskIDs)
+		t.Fatalf("a repeat of command-reopen:c:id1:r1 must answer with the first task, got %v then %v", first.TaskIDs, second.TaskIDs)
 	}
 }
 

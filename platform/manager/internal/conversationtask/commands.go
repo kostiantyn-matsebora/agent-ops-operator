@@ -158,30 +158,6 @@ func (c ResetContextCommand) IdempotencyKey() string {
 	return lifeKey("command-reset-context", c.Conversation, c.ConversationID, c.Reopens)
 }
 
-// CloseCoordinatedCommand is /coordinate/close's own command: Conversation is
-// the TARGET, Caller the acting conversation CloseCoordinated's widened-scope
-// check resolves against — the two are only sometimes the same.
-type CloseCoordinatedCommand struct {
-	Conversation string `json:"conversation"`
-	Caller       string `json:"caller"`
-	Reason       string `json:"reason"`
-}
-
-// IdempotencyKey is one coordinated close per target.
-func (c CloseCoordinatedCommand) IdempotencyKey() string {
-	return "coordinate-close:" + c.Conversation
-}
-
-// EscalateCommand is /coordinate/escalate's own command: Conversation is the
-// escalating conversation itself, Reason the message or digest.
-type EscalateCommand struct {
-	Conversation string `json:"conversation"`
-	Reason       string `json:"reason"`
-}
-
-// IdempotencyKey is one escalation per conversation.
-func (c EscalateCommand) IdempotencyKey() string { return "escalate:" + c.Conversation }
-
 // RegisterKeys installs every command's ordering key on p: one conversation's
 // commands run in order, different conversations in parallel. A cascade's
 // members and its root share the ROOT's name, so the subtree serialises ahead
@@ -194,8 +170,6 @@ func RegisterKeys(p *command.Processor) error {
 		command.Route(p, func(c ReopenCommand) string { return c.Conversation }),
 		command.Route(p, func(c DeleteCommand) string { return orSelf(c.Root, c.Conversation) }),
 		command.Route(p, func(c ResetContextCommand) string { return c.Conversation }),
-		command.Route(p, func(c CloseCoordinatedCommand) string { return c.Conversation }),
-		command.Route(p, func(c EscalateCommand) string { return c.Conversation }),
 	} {
 		if err != nil {
 			return err

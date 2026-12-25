@@ -28,6 +28,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/cachescope"
@@ -539,22 +540,35 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Coordinator: validation-only, exactly like Pipeline and AgentCapability.
-	// It originates no conversation itself — that lands with the `invoke`
-	// surface in a later phase of coordinated-agents (design D-B onward).
-	// Built here, after reconciler.Runtime exists, so it can answer the
-	// SAME bootstrap-config question SnapshotFor resolves a member's claim
-	// against (member-workspace-sharing design D3: a `shared` entry needs
-	// its own root to resolve a workspace claim) — the one copy router.Runtime
-	// above already reuses rather than building its own.
-	coordinatorReconciler := &controller.CoordinatorReconciler{
-		Client:   mgr.GetClient(),
-		Runtime:  reconciler.Runtime,
-		IconSync: iconSync,
-		Commands: commands,
-	}
-	coordinatorReconciler.RegisterCommands()
-	exitOnSetupError("coordinator controller", coordinatorReconciler.SetupWithManager(mgr))
+	// The coordination module (Coordinator): its validation-only reconciler, the
+	// coordinator verbs (invoke, the scoped close, escalate), the reads a
+	// coordinating agent makes of its own subtree, and the authentication of a
+	// caller. It originates no conversation itself — a member is opened through
+	// the conversations contract, answered by the transitional bridge below until
+	// the conversations module owns it. Built here, after reconciler.Runtime
+	// exists, so it can answer the SAME bootstrap-config question SnapshotFor
+	// resolves a member's claim against (member-workspace-sharing design D3: a
+	// `shared` entry needs its own root to resolve a workspace claim).
+	exitOnSetupError("coordination bridges", registerCoordinationBridges(commands, router))
+	exitOnSetupError("coordination module", composeModule(mgr, module.Env{Commands: commands, Queries: queries, Bus: bus},
+		coordination.Entry(coordination.Deps{
+			Client:          mgr.GetClient(),
+			Reader:          mgr.GetAPIReader(),
+			Namespaces:      namespaces,
+			Conversations:   stores.Conversations,
+			Activity:        acts,
+			IconSync:        iconSync,
+			Runtime:         reconciler.Runtime,
+			WorkspaceLayout: controller.WorkspaceLayoutProblem,
+			CapabilityRefs:  wiring.MissingCapabilityRefs,
+			MasterToken:     adapterToken,
+			Tokens: coordination.Tokens{
+				Coordinator: func(coordinator, conversation string) string {
+					return channels.DeriveCoordinatorToken(adapterToken, coordinator, conversation)
+				},
+				ChannelReader: func(channel string) string { return channels.DeriveChannelReaderToken(adapterToken, channel) },
+			},
+		})))
 
 	// With no owner reference for the garbage collector to follow, a runtime
 	// pod or MCP ConfigMap whose record is gone is removed by this sweep.

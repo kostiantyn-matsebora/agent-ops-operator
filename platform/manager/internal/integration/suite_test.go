@@ -40,16 +40,20 @@ import (
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
 var (
@@ -294,6 +298,7 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 	})(module.Env{Commands: commands, Queries: queries, Bus: bus}); err != nil {
 		panic(err)
 	}
+	composeCoordination(srv, c, commands, queries)
 	triggers, err := signals.Entry(signals.Deps{
 		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Collections: signalCollections,
 		Activity: acts, Cooldowns: srv.Cooldowns, Identity: "integration-replica",
@@ -305,6 +310,33 @@ func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport,
 		if _, ok := tr.(*signalstrigger.Ingest); ok {
 			lastIngest = tr
 		}
+	}
+}
+
+// composeCoordination composes the coordination module over the API server
+// just built, as cmd/manager does: its verbs and queries on the shared
+// processors (so /coordinate/* reaches them), the conversations contract it
+// asks answered by the transitional bridge over the server's router.
+func composeCoordination(srv *httpapi.Server, c client.Client, commands *command.Processor, queries *query.Processor) {
+	bridge := &chat.CoordinationBridge{Router: srv.Router}
+	if err := errors.Join(
+		command.RegisterWithContext(commands, bridge.CreateMember),
+		command.RegisterWithContext(commands, bridge.CloseConversation),
+		command.RegisterWithContext(commands, bridge.AppendInput),
+	); err != nil {
+		panic(err)
+	}
+	if _, err := coordination.Entry(coordination.Deps{
+		Client: c, Reader: k8sClient, Namespaces: srv.Namespaces, Conversations: stores.Conversations, Activity: srv.Activity,
+		Runtime:         srv.Runtime,
+		WorkspaceLayout: controller.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
+		MasterToken: srv.AdapterToken,
+		Tokens: coordination.Tokens{
+			Coordinator:   func(co, conv string) string { return channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, co, conv) },
+			ChannelReader: func(ch string) string { return channelsdomain.DeriveChannelReaderToken(srv.AdapterToken, ch) },
+		},
+	})(module.Env{Commands: commands, Queries: queries, Bus: srv.Transport}); err != nil {
+		panic(err)
 	}
 }
 

@@ -37,6 +37,7 @@ import (
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	coordinationcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/dispatch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
@@ -724,7 +725,9 @@ func (r *ConversationReconciler) autoClose(ctx context.Context, conv *state.Conv
 // closes nothing, so no cascade is enqueued: members stay alive and idle for
 // the next root input, which opens a fresh budget window.
 func (r *ConversationReconciler) escalateBudgetExceeded(ctx context.Context, conv *state.ConversationRecord, digest string) error {
-	return r.Router.EscalateBudgetExceeded(ctx, conv, digest)
+	_, err := command.SendWithContext[coordinationcontract.Escalate, coordinationcontract.Escalated](r.Commands, ctx,
+		coordinationcontract.Escalate{Conversation: conv.Name, Reason: digest})
+	return err
 }
 
 func (r *ConversationReconciler) autoCloseConversation(ctx context.Context, conv *state.ConversationRecord, idle time.Duration) error {
@@ -1564,7 +1567,7 @@ func (r *ConversationReconciler) deliverMemberResults(ctx context.Context, conv 
 		// and must match internal/httpapi/server.go's fast-path dedup string
 		// exactly — this is that same append's backstop, not a second event.
 		dedup := "member:" + conv.ID + ":" + run.RunID
-		if err := r.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, run.Result); err != nil {
+		if err := r.Router.AppendMemberResult(ctx, conv, dedup, run.Result); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}

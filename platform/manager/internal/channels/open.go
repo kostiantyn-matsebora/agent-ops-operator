@@ -61,3 +61,16 @@ func NewQueue(d QueueDeps) *OpQueue {
 func DeriveSignalAdapterToken(masterKey, adapterName string) string {
 	return domain.DeriveSignalAdapterToken(masterKey, adapterName)
 }
+
+// DeriveCoordinatorToken derives the per-conversation token a coordinated
+// conversation's runtime pod holds, from the master key. Held here beside every
+// other token's context; the coordination module is handed it.
+func DeriveCoordinatorToken(masterKey, coordinatorName, conversationName string) string {
+	return domain.DeriveCoordinatorToken(masterKey, coordinatorName, conversationName)
+}
+
+// DeriveChannelReaderToken derives the token scoped to one Channel's reader
+// reach, from the master key.
+func DeriveChannelReaderToken(masterKey, channelName string) string {
+	return domain.DeriveChannelReaderToken(masterKey, channelName)
+}

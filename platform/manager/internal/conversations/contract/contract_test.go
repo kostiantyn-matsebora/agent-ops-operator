@@ -30,7 +30,17 @@ func samples() map[string]any {
 		"DeliverReply": DeliverReply{
 			ConversationID: "c-1", InitiationID: "i-1", Channel: "tg", Payload: "/close", Sender: "person",
 		},
-		"ReplyResult": ReplyResult{Reason: ReplyDropSelfInput, Conversation: "calm-fox", Performed: true},
+		"CreateMember": CreateMember{
+			Caller: "root-1", Coordinator: "fleet", Entry: "scout", Task: "look", InitiationID: "invoke:scout",
+		},
+		"MemberCreated":      MemberCreated{Name: "scout-fox"},
+		"CloseConversation":  CloseConversation{Name: "root-1", Reason: "done", Cascade: true},
+		"ConversationClosed": ConversationClosed{},
+		"AppendInput": AppendInput{
+			ConversationID: "uid-1", InputID: "escalate:uid-2", Payload: "result", From: "scout-fox", Entry: "scout",
+		},
+		"InputAppended": InputAppended{},
+		"ReplyResult":   ReplyResult{Reason: ReplyDropSelfInput, Conversation: "calm-fox", Performed: true},
 	}
 }
 

@@ -57,3 +57,20 @@ func registerSignalBridges(commands *command.Processor, queries *query.Processor
 	}
 	return nil
 }
+
+// registerCoordinationBridges registers, on the shared command processor, the
+// conversations contract's member mechanics the coordination module asks: open a
+// member, close a conversation, append an input. They wrap the conversation code
+// that exists today and are replaced by the conversations module's own handlers
+// when section 10 lands.
+func registerCoordinationBridges(commands *command.Processor, router *chat.Router) error {
+	bridge := &chat.CoordinationBridge{Router: router}
+	if err := errors.Join(
+		command.RegisterWithContext(commands, bridge.CreateMember),
+		command.RegisterWithContext(commands, bridge.CloseConversation),
+		command.RegisterWithContext(commands, bridge.AppendInput),
+	); err != nil {
+		return fmt.Errorf("register the transitional coordination bridges: %w", err)
+	}
+	return nil
+}

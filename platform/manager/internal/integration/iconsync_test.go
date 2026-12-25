@@ -18,6 +18,7 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 )
@@ -44,8 +45,7 @@ func TestCoordinatorIconFetchFailureAddsOneConditionAndNeverBlocksReady(t *testi
 		t.Fatal(err)
 	}
 
-	rc := &controller.CoordinatorReconciler{Client: k8sClient, IconSync: failingIconSync()}
-	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: co.Name}}); err != nil {
+	if _, err := coordinatorHandler(failingIconSync()).Reconcile(contract.ReconcileCoordinator{Namespace: ns, Name: co.Name}); err != nil {
 		t.Fatalf("reconcile must not fail on an icon fetch failure: %v", err)
 	}
 

@@ -1030,7 +1030,7 @@ func (s *Server) routeMemberResult(ctx context.Context, conv *state.Conversation
 	// parent is still open must never have its first run's result
 	// skipped as a dup of its predecessor's.
 	dedup := "member:" + conv.ID + ":" + runID
-	if err := s.Router.AppendMemberResult(ctx, conv.CausedBy, conv.ID, conv.Name, dedup, result); err != nil {
+	if err := s.Router.AppendMemberResult(ctx, conv, dedup, result); err != nil {
 		log.FromContext(ctx).Info("routing member result to parent (backstop will retry)",
 			"conversation", conv.Name, "parentId", conv.CausedBy.Parent, "error", err.Error())
 		return

@@ -7,8 +7,9 @@
 // chat/signal reconcilers these verbs used to run inside.
 //
 // Every verb below is a thin call into a chat.Router/Server method that
-// already existed before this change — close, exit, reopen, reset-context,
-// CloseCoordinated, Escalate — and is UNCHANGED by it: this file only moves
+// already existed before this change — close, exit, reopen, reset-context —
+// and is UNCHANGED by it (the coordinator verbs, CloseCoordinated and Escalate,
+// are the coordination module's own): this file only moves
 // WHEN they run, never WHAT they do. The one exception is CloseCommand's own
 // CascadeMember branch, which calls the NEW CloseConversationReason rather
 // than a recursive Router method — see that field's own doc comment
@@ -28,6 +29,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	coordinationcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
@@ -64,8 +66,6 @@ func (s *Server) ConversationProcessor() *command.Processor {
 		_ = registerHandler(s.Commands, s.taskReopen)
 		_ = registerHandler(s.Commands, s.taskDelete)
 		_ = registerHandler(s.Commands, s.taskResetContext)
-		_ = registerHandler(s.Commands, s.taskCloseCoordinated)
-		_ = registerHandler(s.Commands, s.taskEscalate)
 		_ = conversationtask.RegisterKeys(s.Commands)
 	})
 	return s.Commands
@@ -89,7 +89,17 @@ func (s *Server) escalateBudgetExceeded(ctx context.Context, conv *state.Convers
 	if s.Router == nil {
 		return nil
 	}
-	return s.Router.EscalateBudgetExceeded(ctx, conv, digest)
+	return s.escalate(ctx, conv, digest)
+}
+
+// escalate hands a conversation's message to the coordination module, the one
+// path every escalation takes — a root hands the thread to a person, a member
+// closes and bubbles to its parent.
+func (s *Server) escalate(ctx context.Context, conv *state.ConversationRecord, message string) error {
+	s.ensureCommands()
+	_, err := command.SendWithContext[coordinationcontract.Escalate, coordinationcontract.Escalated](s.Commands, ctx,
+		coordinationcontract.Escalate{Conversation: conv.Name, Reason: message})
+	return err
 }
 
 // convByName re-reads a conversation by name, fresh — a task runs some time
@@ -136,7 +146,7 @@ func (s *Server) taskClose(ctx context.Context, p conversationtask.CloseCommand)
 	case conversationtask.CloseAuto:
 		return codeForRouterErr(s.Router.AutoCloseConversation(ctx, conv, time.Duration(p.IdleForMS)*time.Millisecond))
 	case conversationtask.CloseBudgetExceeded:
-		return codeForRouterErr(s.Router.EscalateBudgetExceeded(ctx, conv, p.Reason))
+		return codeForRouterErr(s.escalate(ctx, conv, p.Reason))
 	default: // conversationtask.CloseManual, and the empty default — a plain human close.
 		if err := s.Router.CloseConversation(ctx, conv); err != nil {
 			return codeForRouterErr(err)
@@ -223,56 +233,4 @@ func (s *Server) taskResetContext(ctx context.Context, p conversationtask.ResetC
 	s.announceContextReset(ctx, conv)
 	s.emitCommandActivity(ctx, activity.KindCommandResetContext, conv.Name, p.Actor)
 	return nil
-}
-
-// taskCloseCoordinated is /coordinate/close's own task (async-command-bus
-// task 5.2/5.5, replacing what handleCoordinateClose used to call inline):
-// re-reads the ACTING caller fresh by name — a task runs some time after
-// accept, so, exactly like every other handler in this file, it trusts
-// nothing about either conversation beyond the two names its payload
-// carries — then calls Router.CloseCoordinated UNCHANGED. That unchanged
-// call is also this cascade's own "ancestor re-checks its descendants at
-// run time" step (design D-7): it re-lists caller's/target's live causedBy
-// members fresh when THIS task runs, closing any straggler invoked between
-// accept and now, exactly as it always has.
-func (s *Server) taskCloseCoordinated(ctx context.Context, p conversationtask.CloseCoordinatedCommand) error {
-	caller, err := s.convByName(ctx, p.Caller)
-	if err != nil {
-		return codeForRouterErr(err)
-	}
-	return codeForCoordinateErr(s.Router.CloseCoordinated(ctx, caller, p.Conversation, p.Reason))
-}
-
-// taskEscalate is /coordinate/escalate's own task (task 5.2/5.5), and the
-// FINAL request of a budget-exceeded cascade (task 5.3) — every member of
-// which has already closed, on the same root key, strictly before this
-// task is claimable. Conversation names the escalating conversation
-// itself; Reason carries the message/digest.
-func (s *Server) taskEscalate(ctx context.Context, p conversationtask.EscalateCommand) error {
-	conv, err := s.convByName(ctx, p.Conversation)
-	if err != nil {
-		return codeForRouterErr(err)
-	}
-	return codeForCoordinateErr(s.Router.Escalate(ctx, conv, p.Reason))
-}
-
-// codeForCoordinateErr maps a CloseCoordinated/Escalate refusal onto the
-// commandbus closed vocabulary (design D-6) by REUSING statusFor
-// (coordinate.go) — the exact classification the HTTP handlers already
-// gave these same errors (a scope mistake is 403, never worth retrying),
-// so the two surfaces cannot drift apart by having two lists of the same
-// errors.
-func codeForCoordinateErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, state.ErrNotFound) {
-		return consumer.WithCode(command.CodeNotFound, err)
-	}
-	switch statusFor(err) {
-	case 401, 403:
-		return consumer.WithCode(command.CodeForbidden, err)
-	default:
-		return err // unparsed: Fail's own ParseErrorCode fallback -> internal, retried
-	}
 }

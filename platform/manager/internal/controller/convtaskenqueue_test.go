@@ -8,6 +8,7 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversationtask"
+	coordinationhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
@@ -80,6 +82,24 @@ func TestAutoCloseConversationEnqueuesAConvTaskWhenBusIsSet(t *testing.T) {
 	}
 }
 
+// registerCoordination answers the Escalate the reconciler sends with the
+// coordination module's own handler, over the conversations bridge the
+// composition root wires — the rule lives there, which this package cannot
+// import in production code.
+func registerCoordination(t *testing.T, p *command.Processor, c client.Client, store state.Collection[state.ConversationRecord], router *chat.Router) {
+	t.Helper()
+	bridge := &chat.CoordinationBridge{Router: router}
+	verbs := &coordinationhandler.Verbs{Reader: c, Namespace: claimTestNS, Conversations: store, Commands: p}
+	if err := errors.Join(
+		command.RegisterWithContext(p, bridge.CreateMember),
+		command.RegisterWithContext(p, bridge.CloseConversation),
+		command.RegisterWithContext(p, bridge.AppendInput),
+		command.RegisterWithContext(p, verbs.Escalate),
+	); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A budget edge ESCALATES and closes nothing: the root stays open and so does
 // every live member, so the next root input can re-task them. No close task is
 // submitted either, bus or no bus.
@@ -91,7 +111,10 @@ func TestEscalateBudgetExceededClosesNeitherTheRootNorItsMembers(t *testing.T) {
 	c := fakeClaimClient(t, root, member).Build()
 	store := claimStore(c)
 	bus := memory.Open()
-	r := &ConversationReconciler{Conversations: store, Commands: convProducer(t, bus), Router: routerOver(c, store)}
+	router := routerOver(c, store)
+	commands := convProducer(t, bus)
+	registerCoordination(t, commands, c, store, router)
+	r := &ConversationReconciler{Conversations: store, Commands: commands, Router: router}
 	conv := claimRec(t, store, "root-1")
 
 	if err := r.escalateBudgetExceeded(context.Background(), conv, "digest"); err != nil {

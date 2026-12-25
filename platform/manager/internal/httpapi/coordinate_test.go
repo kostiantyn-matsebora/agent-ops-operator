@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -15,20 +14,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
-
-// erroringReader always fails to read, for exercising readJSON's error path —
-// an httptest body backed by a string or bytes.Reader never errors, so this is
-// the only way to reach it.
-type erroringReader struct{}
-
-func (erroringReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
 
 const coordTestMasterKey = "master-key"
 
@@ -40,6 +36,15 @@ const coordTestMasterKey = "master-key"
 // and never touch it.
 func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	t.Helper()
+	return coordServerOver(t, nil, objs...)
+}
+
+// coordServerOver is coordServer with the coordination module's own view of the
+// conversations wrapped — a store that fails on demand, say — so a refusal the
+// module meets reading them is exercised through the real routes.
+func coordServerOver(t *testing.T, wrap func(state.Collection[state.ConversationRecord]) state.Collection[state.ConversationRecord],
+	objs ...client.Object) (*Server, client.Client) {
+	t.Helper()
 	assignUIDs(objs)
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
@@ -49,10 +54,51 @@ func coordServer(t *testing.T, objs ...client.Object) (*Server, client.Client) {
 	// async-command-bus task 6: shares the SAME Transport as the Server below.
 	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	return &Server{
+	s := &Server{
 		Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"},
 		AdapterToken: coordTestMasterKey, Router: router, Transport: bus,
-	}, c
+	}
+	conversations := s.Conversations
+	if wrap != nil {
+		conversations = wrap(conversations)
+	}
+	composeCoordination(t, s, c, bus, conversations)
+	return s, c
+}
+
+// composeCoordination composes the coordination module over the server's own
+// processors, as cmd/manager does: the module's handlers and queries on them,
+// and the conversations contract answered by the transitional bridge over the
+// router.
+func composeCoordination(t *testing.T, s *Server, c client.Client, bus command.Transport,
+	conversations state.Collection[state.ConversationRecord]) {
+	t.Helper()
+	s.ensureCommands()
+	bridge := &chat.CoordinationBridge{Router: s.Router}
+	if err := errors.Join(
+		command.RegisterWithContext(s.Commands, bridge.CreateMember),
+		command.RegisterWithContext(s.Commands, bridge.CloseConversation),
+		command.RegisterWithContext(s.Commands, bridge.AppendInput),
+	); err != nil {
+		t.Fatal(err)
+	}
+	_, err := coordination.Entry(coordination.Deps{
+		Client: c, Reader: c, Namespaces: s.Namespaces, Conversations: conversations, Activity: s.Activity,
+		WorkspaceLayout: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) (string, string, bool) {
+			return "", "", false
+		},
+		CapabilityRefs: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) []string {
+			return nil
+		},
+		MasterToken: s.AdapterToken,
+		Tokens: coordination.Tokens{
+			Coordinator:   func(co, conv string) string { return channelsdomain.DeriveCoordinatorToken(s.AdapterToken, co, conv) },
+			ChannelReader: func(ch string) string { return channelsdomain.DeriveChannelReaderToken(s.AdapterToken, ch) },
+		},
+	})(module.Env{Commands: s.Commands, Queries: s.Queries, Bus: bus})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // drainCoordinateTasks runs every taskId a /coordinate/close or
@@ -255,7 +301,7 @@ func TestHandleCoordinateReadChannelReaderProjection(t *testing.T) {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Conversations []conversationProjection `json:"conversations"`
+		Conversations []contract.Projection `json:"conversations"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
@@ -341,7 +387,7 @@ func TestHandleCoordinateReadReachesADescendantAtAnyDepth(t *testing.T) {
 	if rec2.Code != 200 {
 		t.Fatalf("the caller's own subtree reaches any depth, got %d: %s", rec2.Code, rec2.Body.String())
 	}
-	var out conversationProjection
+	var out contract.Projection
 	if err := json.Unmarshal(rec2.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -380,84 +426,15 @@ func TestHandleCoordinateReadReturns500WhenTheAncestryCannotBeRead(t *testing.T)
 	grandchild := &agentopsv1alpha1.Conversation{}
 	grandchild.Name, grandchild.Namespace = "grandchild-1", "agent-ops"
 	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "member-1", Entry: "helper"}
-	s, _ := coordServer(t, coordCoordinator("co-a"), root, member, grandchild)
+	s, _ := coordServerOver(t, func(c state.Collection[state.ConversationRecord]) state.Collection[state.ConversationRecord] {
+		return listFailsConversations{Collection: c, okID: "root-1"}
+	}, coordCoordinator("co-a"), root, member, grandchild)
 	token := channelsdomain.DeriveCoordinatorToken(coordTestMasterKey, "co-a", "root-1")
-	s.Conversations = listFailsConversations{Collection: s.Conversations, okID: "root-1"}
 
 	rec := postCoordinate(s, "/coordinate/read", token,
 		map[string]any{fieldConversation: "root-1", "target": "grandchild-1"})
 	if rec.Code != 500 {
 		t.Fatalf("an unreadable ancestry must fail the read, got %d: %s", rec.Code, rec.Body.String())
-	}
-}
-
-func TestReadJSONPropagatesAReadError(t *testing.T) {
-	req := httptest.NewRequest("POST", "/coordinate/invoke", erroringReader{})
-	var v map[string]any
-	if err := readJSON(req, &v); err == nil {
-		t.Fatal("want an error when the body cannot be read")
-	}
-}
-
-func TestStatusForMapsAParallelismRefusalToARetryable409(t *testing.T) {
-	err := fmt.Errorf("%w (3 working, limit 3)", chat.ErrMaxParallelMembers)
-	if got := statusFor(err); got != 409 {
-		t.Fatalf("want 409 so a caller can tell it from a closing refusal, got %d", got)
-	}
-}
-
-func TestStatusForDefaultsTo500ForAnUnrecognizedError(t *testing.T) {
-	if got := statusFor(errors.New("something unexpected")); got != 500 {
-		t.Fatalf("want 500 for an unrecognized error, got %d", got)
-	}
-}
-
-func TestCallerConversationRefusesEmptyInputs(t *testing.T) {
-	s, _ := coordServer(t)
-	if _, err := s.callerConversation(context.Background(), "", "sometoken"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for an empty name, got %v", err)
-	}
-	if _, err := s.callerConversation(context.Background(), "root-1", ""); err != errWrongToken {
-		t.Fatalf("want errWrongToken for an empty token, got %v", err)
-	}
-}
-
-func TestCallerConversationRefusesAnUnknownConversation(t *testing.T) {
-	s, _ := coordServer(t)
-	if _, err := s.callerConversation(context.Background(), "does-not-exist", "sometoken"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for an unknown conversation, got %v", err)
-	}
-}
-
-func TestCallerConversationRefusesANonCoordinatorConversation(t *testing.T) {
-	plain := &agentopsv1alpha1.Conversation{}
-	plain.Name, plain.Namespace = "plain-1", "agent-ops"
-	s, _ := coordServer(t, plain)
-	if _, err := s.callerConversation(context.Background(), "plain-1", "sometoken"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for a conversation with no coordinatorRef, got %v", err)
-	}
-}
-
-func TestCallerChannelRefusesEmptyInputs(t *testing.T) {
-	s, _ := coordServer(t)
-	if _, err := s.callerChannel(context.Background(), "", "sometoken"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for an empty name, got %v", err)
-	}
-}
-
-func TestCallerChannelRefusesAnUnknownChannel(t *testing.T) {
-	s, _ := coordServer(t)
-	if _, err := s.callerChannel(context.Background(), "does-not-exist", "sometoken"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for an unknown channel, got %v", err)
-	}
-}
-
-func TestCallerChannelRefusesAWrongToken(t *testing.T) {
-	ch := &agentopsv1alpha1.Channel{}
-	ch.Name, ch.Namespace = "voice-desk", "agent-ops"
-	s, _ := coordServer(t, ch)
-	if _, err := s.callerChannel(context.Background(), "voice-desk", "wrong"); err != errWrongToken {
-		t.Fatalf("want errWrongToken for a wrong token, got %v", err)
 	}
 }
 
@@ -657,14 +634,6 @@ func TestHandleCoordinateEscalateRefusesAWrongToken(t *testing.T) {
 	}
 }
 
-func TestProjectConversationNamesThePipelineWhenNotCoordinated(t *testing.T) {
-	c := &state.ConversationRecord{Name: "conv-1", PipelineRef: "pipeline-a"}
-	p := projectConversation(c)
-	if p.Pipeline != "pipeline-a" {
-		t.Fatalf("want the pipelineRef's name when there is no coordinatorRef, got %q", p.Pipeline)
-	}
-}
-
 func TestHandleCoordinateReadRejectsBadJSON(t *testing.T) {
 	s, _ := coordServer(t)
 	req := httptest.NewRequest("POST", "/coordinate/read", strings.NewReader("not json"))
@@ -703,7 +672,7 @@ func TestHandleCoordinateReadDefaultsTargetToTheCallerItself(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var out conversationProjection
+	var out contract.Projection
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -775,7 +744,7 @@ func TestHandleCoordinateAgentsListsTheCallersOwnEntries(t *testing.T) {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Agents []agentEntryView `json:"agents"`
+		Agents []contract.AgentEntry `json:"agents"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
@@ -804,7 +773,7 @@ func TestHandleCoordinateTreeDefaultsToTheCallersOwnSubtree(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
-	var out treeNode
+	var out contract.TreeNode
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)
 	}
@@ -854,7 +823,7 @@ func TestHandleCoordinateOpenRootsAuthenticatesAPlainMemberViaItsAncestorRoot(t 
 		t.Fatalf("want 200, got %d: %s", rec.Code, rec.Body.String())
 	}
 	var out struct {
-		Roots []openRootView `json:"roots"`
+		Roots []contract.OpenRoot `json:"roots"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@
   "entries": [
     "file api/v1alpha1/conversation_types.go",
     "file cmd/manager/main.go",
-    "file internal/chat/coordinate.go",
     "file internal/chat/router.go",
     "file internal/controller/conversation_controller.go",
     "file internal/dispatch/dispatch.go",

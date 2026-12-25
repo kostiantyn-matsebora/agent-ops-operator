@@ -40,10 +40,13 @@ func memberWorkReportServer(t *testing.T, parent *agentopsv1alpha1.Conversation,
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithObjects(objs...).
 		WithStatusSubresource(member, parent).Build()
+	bus := memory.Open()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}, member
+	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	composeCoordination(t, s, c, bus, store)
+	return s, member
 }
 
 func TestHandleWorkDoneRoutesAMemberResultToItsParent(t *testing.T) {
@@ -116,13 +119,15 @@ func TestHandleWorkDoneLogsWhenRoutingToTheParentFails(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithObjects(objs...).
 		WithStatusSubresource(member, parent).Build()
+	bus := memory.Open()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
 	wrapped := listFailsForID{store, "parent-uid-1"}
-	q := &channelshandler.OpQueue{Conversations: wrapped, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: wrapped, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
 		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
 	s := &Server{Reader: c, Client: c, Conversations: wrapped, Runs: runs, Blobs: blobs,
-		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}
+		Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	composeCoordination(t, s, c, bus, wrapped)
 
 	rec := postWorkDone(t, s, map[string]any{
 		"convo": member.Name, "runId": "r1", "status": "succeeded", "result": "found the leak",
@@ -215,10 +220,13 @@ func rootWorkReportServer(t *testing.T, root *agentopsv1alpha1.Conversation) *Se
 	c := fake.NewClientBuilder().WithScheme(stateTestScheme(t)).
 		WithObjects(objs...).
 		WithStatusSubresource(root).Build()
+	bus := memory.Open()
 	store, runs, blobs := testConversations(t, c, "agent-ops"), testRuns(t, c, "agent-ops"), testBlobs(c, "agent-ops")
-	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
+	q := &channelshandler.OpQueue{Conversations: store, Runs: runs, Registry: channelshandler.NewRegistry(), Transport: bus}
 	router := &chat.Router{Client: c, Reader: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Ops: q}
-	return &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router}
+	s := &Server{Reader: c, Client: c, Conversations: store, Runs: runs, Blobs: blobs, Namespaces: kernel.Namespaces{Control: "agent-ops", Conversations: "agent-ops"}, Activity: activity.New(64), Router: router, Transport: bus}
+	composeCoordination(t, s, c, bus, store)
+	return s
 }
 
 // judgedRoot is a root whose run r1 consumed the given inputs.

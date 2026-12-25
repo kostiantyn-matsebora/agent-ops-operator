@@ -20,6 +20,7 @@ import (
 
 	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	coordinationtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
 	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
@@ -172,7 +173,7 @@ func TestActionTableReconcilers(t *testing.T) {
 		{"signalsource", (&signalstrigger.Source{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"pipeline", (&wiringtrigger.Pipeline{Reader: mgr.GetClient()}).SetupWithManager},
 		{"agentcapability", (&wiringtrigger.AgentCapability{Reader: mgr.GetClient()}).SetupWithManager},
-		{"coordinator", (&controller.CoordinatorReconciler{Client: mgr.GetClient()}).SetupWithManager},
+		{"coordinator", (&coordinationtrigger.Coordinator{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
 		{"conversation", (&controller.ConversationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
 		{"signal", (&signalstrigger.Signal{Commands: command.NewProcessor(nil), Namespace: ns}).SetupWithManager},
 		{"iconsync", func(m ctrl.Manager) error { return controller.SetupIconSyncControllers(m, nil) }},

@@ -60,10 +60,10 @@
 
 ## 8. Module `coordination` — backend-developer
 
-- [ ] 8.1 Write `coordination/contract` and its round-trip test. Verify: the test covers every exported contract type.
-- [ ] 8.2 Move the rules of `chat/coordinate.go` into `coordination/domain`, including the cycle walk and the per-level budgets. Verify: the coordination tests pass with only imports changed.
-- [ ] 8.3 Move the existing handlers for `/coordinate/*` and the coordinator reconciler into `coordination/handler`, and their triggers into `coordination/trigger`. Verify: the recorded responses are unchanged, and the scope check still runs before any cascade is enqueued.
-- [ ] 8.4 Add `coordination/module.go` and compose it. Verify: the module start test passes for `coordination`, and its baseline entries are gone.
+- [x] 8.1 Write `coordination/contract` and its round-trip test. Verify: the test covers every exported contract type.
+- [x] 8.2 Move the rules of `chat/coordinate.go` into `coordination/domain`, including the cycle walk and the per-level budgets. Verify: the coordination tests pass. The moved tests keep their assertions. Error-sentinel comparisons become `errors.Is` for lint, and a few tests are renamed to the new surface (`Authenticate`, `CodeFor`).
+- [x] 8.3 Move the existing handlers for `/coordinate/*` and the coordinator reconciler into `coordination/handler`, and their triggers into `coordination/trigger`. Verify: the recorded responses are unchanged, and the scope check still runs before any cascade is enqueued.
+- [x] 8.4 Add `coordination/module.go` and compose it. Verify: the module start test passes for `coordination`, and its baseline entries are gone.
 
 ## 9. Module `runtimes` — backend-developer
 

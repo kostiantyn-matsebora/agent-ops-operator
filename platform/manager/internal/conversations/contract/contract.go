@@ -1,7 +1,8 @@
 // Package contract is what the conversations module accepts and answers to
 // the modules around it: the command that opens or reuses a conversation for
-// a signal, the backlog question, and the command that delivers an addressed
-// reply. It carries plain data — no CRD type, no client (manager-modulith
+// a signal, the backlog question, the command that delivers an addressed
+// reply, and the three mechanics the coordination module asks of a conversation
+// — open a member, close one, append an input. It carries plain data — no CRD type, no client (manager-modulith
 // design D4). Only the part another module needs is here; the module's own
 // verbs arrive with the module (section 10).
 package contract
@@ -113,3 +114,60 @@ type ReplyResult struct {
 	// conversation acted on rather than a message it queued.
 	Performed bool `json:"performed,omitempty"`
 }
+
+// CreateMember opens a member conversation for one `agents[]` entry of a
+// Coordinator, caused by Caller, and queues Task on it. The coordination module
+// decides WHETHER a member may be opened (the cycle walk, the budgets, the
+// reuse rule); this is the conversation's own part — snapshotting the entry's
+// capability, resolving the workspace it mounts, allocating the name and
+// binding no channel (coordination-loop: "a caused conversation binds no
+// channel").
+type CreateMember struct {
+	// Caller is the calling conversation's name.
+	Caller string `json:"caller"`
+	// Coordinator is the Coordinator the caller acts for.
+	Coordinator string `json:"coordinator"`
+	// Entry names the `agents[]` entry the member is invoked as.
+	Entry string `json:"entry"`
+	Task  string `json:"task"`
+	// InitiationID is the member's correlation id, minted by the invoke.
+	InitiationID string `json:"initiationId"`
+}
+
+// MemberCreated answers a CreateMember with the member's allocated name.
+type MemberCreated struct {
+	Name string `json:"name"`
+}
+
+// CloseConversation closes one conversation by name, with a stamped reason.
+// With Cascade it closes every live conversation it caused first, children
+// before ancestors, and sweeps again after the conversation closes; without,
+// exactly that one. Closing an already-closed conversation, or one that no
+// longer exists, is a no-op.
+type CloseConversation struct {
+	Name    string `json:"name"`
+	Reason  string `json:"reason"`
+	Cascade bool   `json:"cascade,omitempty"`
+}
+
+// ConversationClosed answers a CloseConversation.
+type ConversationClosed struct{}
+
+// AppendInput appends one task input to a conversation, once: a repeat of an
+// id already pending, an input for a Closed conversation and an input for a
+// conversation that is gone are all no-ops. The target is named by Conversation
+// (its name) or by ConversationID (a causedBy.Parent, resolved to the live
+// record that carries it) — exactly one is set.
+type AppendInput struct {
+	Conversation   string `json:"conversation,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
+	// InputID is the idempotency key; empty mints a fresh one.
+	InputID string `json:"inputId,omitempty"`
+	Payload string `json:"payload"`
+	// From and Entry name the member the input is attributed to.
+	From  string `json:"from"`
+	Entry string `json:"entry"`
+}
+
+// InputAppended answers an AppendInput.
+type InputAppended struct{}

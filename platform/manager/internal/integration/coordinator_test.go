@@ -12,17 +12,27 @@ import (
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
+	coordinationhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
+
+// coordinatorHandler is the coordination module's reconcile handler over the
+// real API server, with the same rules cmd/manager hands the module.
+func coordinatorHandler(iconSync *iconsync.Syncer) *coordinationhandler.Coordinators {
+	return &coordinationhandler.Coordinators{
+		Client: k8sClient, IconSync: iconSync,
+		WorkspaceLayout: controller.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
+	}
+}
 
 func reconcileCoordinator(t *testing.T, name string) *agentopsv1alpha1.Coordinator {
 	t.Helper()
-	rc := &controller.CoordinatorReconciler{Client: k8sClient}
-	if _, err := rc.Reconcile(context.Background(),
-		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
+	if _, err := coordinatorHandler(nil).Reconcile(contract.ReconcileCoordinator{Namespace: ns, Name: name}); err != nil {
 		t.Fatal(err)
 	}
 	var co agentopsv1alpha1.Coordinator

@@ -1,4 +1,4 @@
-package controller
+package handler
 
 import (
 	"context"
@@ -7,10 +7,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
 )
 
@@ -20,39 +22,23 @@ func fakeCoordinatorClient(t *testing.T, objs ...runtime.Object) *fake.ClientBui
 	if err := agentopsv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
-	assignUIDs(objs)
+	for _, o := range objs {
+		if mo, ok := o.(metav1.Object); ok && mo.GetUID() == "" {
+			mo.SetUID(types.UID(mo.GetName()))
+		}
+	}
 	return fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...)
 }
 
-// allCoordinatorRequests lists every Coordinator in the given namespace, and
-// only that namespace — the requeue-all mapping fans out per-namespace, never
-// cluster-wide.
-func TestAllCoordinatorRequestsListsOnlyTheNamespace(t *testing.T) {
-	inNS := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co-a", Namespace: "ns-a"}}
-	otherNS := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co-b", Namespace: "ns-b"}}
-	c := fakeCoordinatorClient(t, inNS, otherNS).Build()
-
-	reqs := allCoordinatorRequests(context.Background(), c, "ns-a")
-	if len(reqs) != 1 || reqs[0].Name != "co-a" || reqs[0].Namespace != "ns-a" {
-		t.Fatalf("expected exactly co-a/ns-a, got %+v", reqs)
-	}
-}
-
-// A namespace with no Coordinators requeues nothing.
-func TestAllCoordinatorRequestsEmptyNamespace(t *testing.T) {
-	c := fakeCoordinatorClient(t).Build()
-	if reqs := allCoordinatorRequests(context.Background(), c, "ns-empty"); len(reqs) != 0 {
-		t.Fatalf("expected no requests, got %+v", reqs)
-	}
-}
-
-// A List that cannot resolve the CoordinatorList kind fails quietly: no
-// panic, no requests, so a mapping event that hits it drops the reconcile
-// rather than crashing the manager.
-func TestAllCoordinatorRequestsListErrorReturnsNil(t *testing.T) {
-	c := fake.NewClientBuilder().WithScheme(runtime.NewScheme()).Build()
-	if reqs := allCoordinatorRequests(context.Background(), c, "ns-a"); reqs != nil {
-		t.Fatalf("expected nil requests when List fails, got %+v", reqs)
+// coordinators is the handler over a client and a runtime config, with no
+// capability-refs rule beyond "everything resolves" — the wiring module's own
+// rule is tested where it lives.
+func coordinators(c client.Client, cfg runtimepod.Config) *Coordinators {
+	return &Coordinators{
+		Client: c, Runtime: cfg,
+		CapabilityRefs: func(context.Context, client.Reader, string, agentopsv1alpha1.AgentCapabilitySpec) []string {
+			return nil
+		},
 	}
 }
 
@@ -60,10 +46,8 @@ func TestAllCoordinatorRequestsListErrorReturnsNil(t *testing.T) {
 // reconcile) returns no error — the same client.IgnoreNotFound shape every
 // reconciler in this package takes.
 func TestCoordinatorReconcileMissingObjectReturnsNilError(t *testing.T) {
-	c := fakeCoordinatorClient(t).Build()
-	rc := &CoordinatorReconciler{Client: c}
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "ns-a", Name: "missing"}}
-	if _, err := rc.Reconcile(context.Background(), req); err != nil {
+	h := coordinators(fakeCoordinatorClient(t).Build(), runtimepod.Config{})
+	if _, err := h.Reconcile(contract.ReconcileCoordinator{Namespace: "ns-a", Name: "missing"}); err != nil {
 		t.Fatalf("Reconcile(missing) = %v, want nil", err)
 	}
 }
@@ -88,7 +72,7 @@ func TestSharedWorkspaceProblemsReturnsNilWhenOwnCapabilityDoesNotResolve(t *tes
 		Workspace:     agentopsv1alpha1.WorkspaceShared,
 	}}
 
-	got := sharedWorkspaceProblems(context.Background(), c, co, runtimepod.Config{})
+	got := coordinators(c, runtimepod.Config{}).sharedWorkspaceProblems(context.Background(), c, co)
 	if got != nil {
 		t.Fatalf("sharedWorkspaceProblems must report nothing when the Coordinator's own capability fails to resolve, got %v", got)
 	}
@@ -111,7 +95,7 @@ func TestSharedWorkspaceProblemsNoSharedEntryReportsNothing(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
 	co := sharedEntryCoordinator()
 	co.Spec.Agents = co.Spec.Agents[:1]
-	if got := sharedWorkspaceProblems(context.Background(), c, co, runtimepod.Config{}); got != nil {
+	if got := coordinators(c, runtimepod.Config{}).sharedWorkspaceProblems(context.Background(), c, co); got != nil {
 		t.Fatalf("want nil, got %v", got)
 	}
 }
@@ -119,7 +103,7 @@ func TestSharedWorkspaceProblemsNoSharedEntryReportsNothing(t *testing.T) {
 // A `shared` entry on a root resolving no workspace claim is named once per entry.
 func TestSharedWorkspaceProblemsNamesEachSharedEntryWithoutAClaim(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
-	got := sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator(), runtimepod.Config{})
+	got := coordinators(c, runtimepod.Config{}).sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator())
 	if len(got) != 2 ||
 		got[0] != "agents[backend]: workspace: shared requires a workspace claim, none resolves" ||
 		got[1] != "agents[frontend]: workspace: shared requires a workspace claim, none resolves" {
@@ -130,23 +114,23 @@ func TestSharedWorkspaceProblemsNamesEachSharedEntryWithoutAClaim(t *testing.T) 
 // The release's default workspace claim satisfies a `shared` entry.
 func TestSharedWorkspaceProblemsReleaseDefaultClaimResolves(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
-	got := sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator(), runtimepod.Config{WorkspacePVC: "agentops-workspace"})
+	got := coordinators(c, runtimepod.Config{WorkspacePVC: "agentops-workspace"}).sharedWorkspaceProblems(context.Background(), c, sharedEntryCoordinator())
 	if got != nil {
 		t.Fatalf("want nil, got %v", got)
 	}
 }
 
 // An agents[] entry naming neither ref is refused at admission by CEL
-// (integration test), so the default case in coordinatorEntryProblems is
+// (integration test), so the default case in entryProblems is
 // reachable only through a client that skips that validation — exactly what
 // a fake client is.
 func TestCoordinatorEntryProblemsNeitherRefIsUnreachableBranch(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
 	entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "neither", Description: "names nothing"}
-	got := coordinatorEntryProblems(context.Background(), c, "ns-a", entry, map[string]bool{}, runtimepod.Config{})
+	got := coordinators(c, runtimepod.Config{}).entryProblems(context.Background(), c, "ns-a", entry, domain.Path{})
 	want := "agents[neither]: capabilityRef or coordinatorRef"
 	if len(got) != 1 || got[0] != want {
-		t.Fatalf("coordinatorEntryProblems(neither ref) = %v, want [%q]", got, want)
+		t.Fatalf("entryProblems(neither ref) = %v, want [%q]", got, want)
 	}
 }
 
@@ -156,7 +140,7 @@ func readyCapability(name string) *agentopsv1alpha1.AgentCapability {
 	return capability
 }
 
-// coordinatorEntryProblems names a missing capability, an unready one, and
+// entryProblems names a missing capability, an unready one, and
 // accepts a Ready one.
 func TestCoordinatorEntryProblemsCapabilityRef(t *testing.T) {
 	notReady := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "cap-unready", Namespace: "ns-a"}}
@@ -168,7 +152,7 @@ func TestCoordinatorEntryProblemsCapabilityRef(t *testing.T) {
 	}
 	for ref, want := range cases {
 		entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "e", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: ref}}
-		got := coordinatorEntryProblems(context.Background(), c, "ns-a", entry, map[string]bool{}, runtimepod.Config{})
+		got := coordinators(c, runtimepod.Config{}).entryProblems(context.Background(), c, "ns-a", entry, domain.Path{})
 		if want == "" && len(got) != 0 || want != "" && (len(got) != 1 || got[0] != want) {
 			t.Fatalf("ref %s: got %v, want %q", ref, got, want)
 		}
@@ -182,25 +166,25 @@ func TestCoordinatorEntryProblemsCoordinatorRef(t *testing.T) {
 	good.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "cap-ok"}
 	bad := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "bad", Namespace: "ns-a"}}
 	c := fakeCoordinatorClient(t, readyCapability("cap-ok"), good, bad).Build()
-	run := func(ref string, visited map[string]bool) []string {
+	run := func(ref string, visited domain.Path) []string {
 		entry := agentopsv1alpha1.CoordinatorAgentEntry{Name: "e", CoordinatorRef: &agentopsv1alpha1.ObjectRef{Name: ref}}
-		return coordinatorEntryProblems(context.Background(), c, "ns-a", entry, visited, runtimepod.Config{})
+		return coordinators(c, runtimepod.Config{}).entryProblems(context.Background(), c, "ns-a", entry, visited)
 	}
-	if got := run("good", map[string]bool{}); len(got) != 0 {
+	if got := run("good", domain.Path{}); len(got) != 0 {
 		t.Fatalf("ready nested coordinator: got %v", got)
 	}
-	if got := run("gone", map[string]bool{}); len(got) != 1 || got[0] != "agents[e]: coordinator/gone" {
+	if got := run("gone", domain.Path{}); len(got) != 1 || got[0] != "agents[e]: coordinator/gone" {
 		t.Fatalf("missing: got %v", got)
 	}
-	if got := run("good", map[string]bool{"good": true}); len(got) != 1 || got[0] != "agents[e]: coordinator/good cycle" {
+	if got := run("good", domain.Path{"good": true}); len(got) != 1 || got[0] != "agents[e]: coordinator/good cycle" {
 		t.Fatalf("cycle: got %v", got)
 	}
-	if got := run("bad", map[string]bool{}); len(got) != 1 || got[0] != "agents[e]: coordinator/bad not ready" {
+	if got := run("bad", domain.Path{}); len(got) != 1 || got[0] != "agents[e]: coordinator/bad not ready" {
 		t.Fatalf("not ready: got %v", got)
 	}
 }
 
-// coordinatorProblems names every dangling reference of one Coordinator.
+// problems names every dangling reference of one Coordinator.
 func TestCoordinatorProblemsNamesEveryDanglingReference(t *testing.T) {
 	c := fakeCoordinatorClient(t).Build()
 	co := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
@@ -208,7 +192,7 @@ func TestCoordinatorProblemsNamesEveryDanglingReference(t *testing.T) {
 	co.Spec.SignalSourceRefs = []agentopsv1alpha1.ObjectRef{{Name: "src"}}
 	co.Spec.ChannelRefs = []agentopsv1alpha1.ObjectRef{{Name: "chan"}}
 	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{{Name: "e", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-x"}}}
-	got := coordinatorProblems(context.Background(), c, co, map[string]bool{}, runtimepod.Config{})
+	got := coordinators(c, runtimepod.Config{}).problems(context.Background(), c, co, domain.Path{})
 	want := []string{"agentcapability/cap-gone", "signalsource/src", "channel/chan", "agents[e]: agentcapability/cap-x"}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -226,12 +210,12 @@ func TestCoordinatorProblemsRootCapability(t *testing.T) {
 	notReady := &agentopsv1alpha1.AgentCapability{ObjectMeta: metav1.ObjectMeta{Name: "cap-unready", Namespace: "ns-a"}}
 	c := fakeCoordinatorClient(t, notReady).Build()
 	none := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
-	if got := coordinatorProblems(context.Background(), c, none, map[string]bool{}, runtimepod.Config{}); len(got) != 1 || got[0] != "profileRef or capabilityRef" {
+	if got := coordinators(c, runtimepod.Config{}).problems(context.Background(), c, none, domain.Path{}); len(got) != 1 || got[0] != "profileRef or capabilityRef" {
 		t.Fatalf("got %v", got)
 	}
 	unready := &agentopsv1alpha1.Coordinator{ObjectMeta: metav1.ObjectMeta{Name: "co", Namespace: "ns-a"}}
 	unready.Spec.AgentRef = &agentopsv1alpha1.ObjectRef{Name: "cap-unready"}
-	if got := coordinatorProblems(context.Background(), c, unready, map[string]bool{}, runtimepod.Config{}); len(got) != 1 || got[0] != "agentcapability/cap-unready not ready" {
+	if got := coordinators(c, runtimepod.Config{}).problems(context.Background(), c, unready, domain.Path{}); len(got) != 1 || got[0] != "agentcapability/cap-unready not ready" {
 		t.Fatalf("got %v", got)
 	}
 }

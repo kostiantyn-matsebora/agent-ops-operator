@@ -1,4 +1,4 @@
-package chat
+package handler
 
 import (
 	"context"
@@ -7,148 +7,100 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
-
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
-func coordFixture(t *testing.T, objs ...client.Object) (*Router, client.Client) {
+// The invoke is a hop the topology can draw: Coordinator -> the capability (or
+// nested Coordinator) the entry names. conversation.created joins two
+// conversations, neither a wiring node, so alone it moves nothing on the graph.
+type agentInvokedHopCase struct {
+	name, wantKind, wantName string
+	entry                    agentopsv1alpha1.CoordinatorAgentEntry
+	extra                    []client.Object
+}
+
+func testAgentInvokedHop(t *testing.T, tc agentInvokedHopCase) {
 	t.Helper()
-	return coordFixtureIntercepting(t, interceptor.Funcs{}, objs...)
-}
+	root := coordinatorRoot("root-1", "co-a")
+	objs := append([]client.Object{testCoordinator("co-a", tc.entry), root}, tc.extra...)
+	r, _ := coordFixture(t, objs...)
+	r.Activity = activity.New(50)
 
-// coordFixtureIntercepting is coordFixture with the fake client's calls
-// routed through funcs — a nil entry falls through to the fake unchanged.
-func coordFixtureIntercepting(t *testing.T, funcs interceptor.Funcs, objs ...client.Object) (*Router, client.Client) {
-	t.Helper()
-	assignUIDs(objs)
-	c := fake.NewClientBuilder().WithScheme(closeTestScheme(t)).
-		WithStatusSubresource(&agentopsv1alpha1.Conversation{}).
-		WithObjects(objs...).
-		WithInterceptorFuncs(withAutoUID(funcs)).Build()
-	q := &channelshandler.OpQueue{Conversations: newTestStore(c), Runs: newTestRuns(c), Registry: channelshandler.NewRegistry(), Transport: testBus()}
-	return &Router{Client: c, Reader: c, Conversations: newTestStore(c), Runs: newTestRuns(c), Blobs: newTestBlobs(c), Namespaces: kernel.Namespaces{Control: testNS, Conversations: testNS}, Ops: q}, c
-}
-
-// statusPatchRecorder is a SubResourceUpdate interceptor that records the name
-// of every object whose status is patched, in call order, and refuses the
-// patch for failOn while it is set — the close cascade's only status write is
-// closeConversationReason's, so the recorded order IS the close order.
-type statusPatchRecorder struct {
-	order  []string
-	failOn string
-	err    error
-}
-
-func (rec *statusPatchRecorder) update(ctx context.Context, cli client.Client, subResourceName string,
-	obj client.Object, opts ...client.SubResourceUpdateOption) error {
-	if rec.failOn != "" && obj.GetName() == rec.failOn {
-		return rec.err
+	out, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), tc.entry.Name, "go")
+	if err != nil {
+		t.Fatalf("invoke: %v", err)
 	}
-	rec.order = append(rec.order, obj.GetName())
-	return cli.SubResource(subResourceName).Update(ctx, obj, opts...)
-}
-
-func (rec *statusPatchRecorder) funcs() interceptor.Funcs {
-	return interceptor.Funcs{SubResourceUpdate: rec.update}
-}
-
-// withAutoUID mints a UID for a conversation CREATED mid-test (e.g. a new
-// coordinated member via InvokeMember), the way a real backend would —
-// the fake client never does. Falls through to any caller-supplied Create
-// func first, mirroring interceptor.Funcs' own nil-falls-through contract.
-func withAutoUID(funcs interceptor.Funcs) interceptor.Funcs {
-	inner := funcs.Create
-	funcs.Create = func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
-		if obj.GetUID() == "" {
-			obj.SetUID(types.UID(obj.GetName()))
+	events, _ := r.Activity.Since("", 0)
+	n := 0
+	for i := range events {
+		e := &events[i]
+		if e.Kind != activity.KindAgentInvoked {
+			continue
 		}
-		if inner != nil {
-			return inner(ctx, c, obj, opts...)
+		n++
+		if e.From == nil || e.From.Kind != activity.NodeCoordinator || e.From.Name != "co-a" ||
+			e.To == nil || e.To.Kind != tc.wantKind || e.To.Name != tc.wantName || e.Conversation != out.Member {
+			t.Fatalf("agent.invoked must run co-a -> %s/%s for %s, got %+v", tc.wantKind, tc.wantName, out.Member, e)
 		}
-		return c.Create(ctx, obj, opts...)
 	}
-	return funcs
+	if n != 1 {
+		t.Fatalf("want exactly one agent.invoked, got %d", n)
+	}
 }
 
-// causedMember is a LIVE member conversation of parent, labelled and
-// provenance-stamped the way createMember produces one.
-func causedMember(name, parent, entry string) *agentopsv1alpha1.Conversation {
+func twoEntryCoordinator() (*agentopsv1alpha1.Coordinator, []client.Object) {
+	worker := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "worker", Description: "does the work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"},
+	}
+	other := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "other", Description: "does other work",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-other"},
+	}
+	return testCoordinator("co-a", worker, other), []client.Object{
+		testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"),
+		testCapability("cap-other", "profile-other"), testProfile("profile-other"),
+	}
+}
+
+// coordMember builds a member conversation the way createMember does: the
+// causedBy field AND the label, since ListOpenRoots' directMemberEntries
+// trusts only the field and uses the label merely as an index — mirroring
+// httpapi's own coordMember test helper.
+func coordMember(name, parent, entry string) *agentopsv1alpha1.Conversation {
 	m := &agentopsv1alpha1.Conversation{}
 	m.Name, m.Namespace = name, testNS
-	m.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: parent, Entry: entry}
 	m.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: parent}
+	m.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: parent, Entry: entry}
 	return m
 }
 
-// closedConversation fetches name's current state from c, failing the test on
-// a missing object.
-func closedConversation(t *testing.T, c client.Client, name string) agentopsv1alpha1.Conversation {
-	t.Helper()
-	var got agentopsv1alpha1.Conversation
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: name}, &got); err != nil {
-		t.Fatalf("get %s: %v", name, err)
-	}
-	return got
-}
-
-// assertClosedWith fails unless every name is Closed carrying exactly reason.
-func assertClosedWith(t *testing.T, c client.Client, reason string, names ...string) {
-	t.Helper()
-	for _, name := range names {
-		got := closedConversation(t, c, name)
-		if got.Status.Phase != agentopsv1alpha1.ConversationClosed || got.Status.CloseReason != reason {
-			t.Fatalf("%s must be Closed with reason %q, got %+v", name, reason, got.Status)
-		}
+// automatedSignal is what a genuine alert/job origination's spec.signal
+// looks like — no LabelChatChannel, so isHumanInitiated reports false.
+func automatedSignal() *agentopsv1alpha1.SignalProvenance {
+	return &agentopsv1alpha1.SignalProvenance{
+		SourceRef: &agentopsv1alpha1.ObjectRef{Name: "alerts"},
+		Labels:    map[string]string{"alertname": "KubeJobFailed"},
 	}
 }
 
-// assertOpen fails if any name has reached Closed.
-func assertOpen(t *testing.T, c client.Client, names ...string) {
-	t.Helper()
-	for _, name := range names {
-		if got := closedConversation(t, c, name); got.Status.Phase == agentopsv1alpha1.ConversationClosed {
-			t.Fatalf("%s must still be open, got %+v", name, got.Status)
-		}
+// chatSignal is what a bare chat message's spec.signal looks like — carries
+// LabelChatChannel, so isHumanInitiated reports true even though
+// spec.signal is set.
+func chatSignal() *agentopsv1alpha1.SignalProvenance {
+	return &agentopsv1alpha1.SignalProvenance{
+		SourceRef: &agentopsv1alpha1.ObjectRef{Name: "console"},
+		Labels:    map[string]string{agentopsv1alpha1.LabelChatChannel: "console"},
 	}
-}
-
-func testProfile(name string) *agentopsv1alpha1.AgentProfile {
-	p := &agentopsv1alpha1.AgentProfile{}
-	p.Name, p.Namespace = name, testNS
-	return p
-}
-
-func testCapability(name, profile string) *agentopsv1alpha1.AgentCapability {
-	c := &agentopsv1alpha1.AgentCapability{}
-	c.Name, c.Namespace = name, testNS
-	c.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: profile}
-	return c
-}
-
-func testCoordinator(name string, agents ...agentopsv1alpha1.CoordinatorAgentEntry) *agentopsv1alpha1.Coordinator {
-	co := &agentopsv1alpha1.Coordinator{}
-	co.Name, co.Namespace = name, testNS
-	co.Spec.Agents = agents
-	return co
-}
-
-// coordinatorRoot is an UNCAUSED root conversation whose entry point is a
-// Coordinator — the shape createConversationForGroup would have produced.
-func coordinatorRoot(name, coordinator string) *agentopsv1alpha1.Conversation {
-	c := &agentopsv1alpha1.Conversation{}
-	c.Name, c.Namespace = name, testNS
-	c.Spec.CoordinatorRef = &agentopsv1alpha1.ObjectRef{Name: coordinator}
-	return c
 }
 
 func TestInvokeMemberCreatesANewConversation(t *testing.T) {
@@ -190,15 +142,6 @@ func TestInvokeMemberCreatesANewConversation(t *testing.T) {
 	}
 }
 
-// The invoke is a hop the topology can draw: Coordinator -> the capability (or
-// nested Coordinator) the entry names. conversation.created joins two
-// conversations, neither a wiring node, so alone it moves nothing on the graph.
-type agentInvokedHopCase struct {
-	name, wantKind, wantName string
-	entry                    agentopsv1alpha1.CoordinatorAgentEntry
-	extra                    []client.Object
-}
-
 func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
 	for _, tc := range []agentInvokedHopCase{
 		{"capability", activity.NodeCapability, "cap-worker",
@@ -209,35 +152,6 @@ func TestInvokeMemberEmitsAnAgentInvokedHop(t *testing.T) {
 			[]client.Object{testCoordinator("co-b")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) { testAgentInvokedHop(t, tc) })
-	}
-}
-
-func testAgentInvokedHop(t *testing.T, tc agentInvokedHopCase) {
-	t.Helper()
-	root := coordinatorRoot("root-1", "co-a")
-	objs := append([]client.Object{testCoordinator("co-a", tc.entry), root}, tc.extra...)
-	r, _ := coordFixture(t, objs...)
-	r.Activity = activity.New(50)
-
-	out, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), tc.entry.Name, "go")
-	if err != nil {
-		t.Fatalf("invoke: %v", err)
-	}
-	events, _ := r.Activity.Since("", 0)
-	n := 0
-	for i := range events {
-		e := &events[i]
-		if e.Kind != activity.KindAgentInvoked {
-			continue
-		}
-		n++
-		if e.From == nil || e.From.Kind != activity.NodeCoordinator || e.From.Name != "co-a" ||
-			e.To == nil || e.To.Kind != tc.wantKind || e.To.Name != tc.wantName || e.Conversation != out.Member {
-			t.Fatalf("agent.invoked must run co-a -> %s/%s for %s, got %+v", tc.wantKind, tc.wantName, out.Member, e)
-		}
-	}
-	if n != 1 {
-		t.Fatalf("want exactly one agent.invoked, got %d", n)
 	}
 }
 
@@ -306,7 +220,7 @@ func TestInvokeMemberRefusesAnUnknownAgent(t *testing.T) {
 	caller := coordinatorRoot("root-1", "co-a")
 	r, _ := coordFixture(t, co, caller)
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "nope", "task"); err != ErrUnknownAgent {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "nope", "task"); !errors.Is(err, ErrUnknownAgent) {
 		t.Fatalf("want ErrUnknownAgent, got %v", err)
 	}
 }
@@ -316,7 +230,7 @@ func TestInvokeMemberRefusesANonCoordinatorCaller(t *testing.T) {
 	caller.Name, caller.Namespace = "plain-1", testNS
 	r, _ := coordFixture(t, caller)
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task"); err != ErrNotCoordinatorRoot {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task"); !errors.Is(err, ErrNotCoordinatorRoot) {
 		t.Fatalf("want ErrNotCoordinatorRoot, got %v", err)
 	}
 }
@@ -337,7 +251,7 @@ func TestInvokeMemberRefusesACycle(t *testing.T) {
 
 	r, _ := coordFixture(t, coA, coB, root, member)
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, member.Name), "loopback", "task"); err != ErrCoordinatorCycle {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, member.Name), "loopback", "task"); !errors.Is(err, ErrCoordinatorCycle) {
 		t.Fatalf("want ErrCoordinatorCycle, got %v", err)
 	}
 }
@@ -352,7 +266,7 @@ func TestInvokeMemberRefusesADirectCycle(t *testing.T) {
 	root := coordinatorRoot("root-1", "co-a")
 	r, _ := coordFixture(t, coA, root)
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "loopback", "task"); err != ErrCoordinatorCycle {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, root.Name), "loopback", "task"); !errors.Is(err, ErrCoordinatorCycle) {
 		t.Fatalf("want ErrCoordinatorCycle, got %v", err)
 	}
 }
@@ -420,8 +334,8 @@ func TestNestedCoordinatorBudgetIsIndependentOfItsAncestor(t *testing.T) {
 		t.Fatalf("InvokeMember on the nested coordinator: %v", err)
 	}
 	var gotNested, gotRoot agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: nested.Name}, &gotNested)
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: nested.Name}, &gotNested)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
 	if gotNested.Status.Budget.AgentsInvoked != 1 {
 		t.Fatalf("the NESTED conversation's own budget must count the invoke, got %+v", gotNested.Status.Budget)
 	}
@@ -440,7 +354,7 @@ func TestInvokeMemberRefusesAtMaxAgentsAndClosesTheCaller(t *testing.T) {
 	caller.Status.Budget = &agentopsv1alpha1.ConversationBudget{MaxAgents: 1, AgentsInvoked: 1}
 	r, c := coordFixture(t, co, caller, testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task"); err != ErrMaxAgents {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task"); !errors.Is(err, ErrMaxAgents) {
 		t.Fatalf("want ErrMaxAgents, got %v", err)
 	}
 	var got agentopsv1alpha1.Conversation
@@ -479,12 +393,12 @@ func TestInvokeMemberRefusesAtMaxAgentsAndBubblesWhenCallerIsNested(t *testing.T
 	r, c := coordFixture(t, testCoordinator("co-a"), co, root, nestedCaller,
 		testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"))
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, nestedCaller.Name), "worker", "task"); err != ErrMaxAgents {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, nestedCaller.Name), "worker", "task"); !errors.Is(err, ErrMaxAgents) {
 		t.Fatalf("want ErrMaxAgents, got %v", err)
 	}
 	var gotCaller, gotRoot agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: nestedCaller.Name}, &gotCaller)
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: nestedCaller.Name}, &gotCaller)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
 
 	if gotCaller.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("a nested caller's spent budget closes it via the bubble, phase=%s", gotCaller.Status.Phase)
@@ -506,7 +420,7 @@ func TestCloseCoordinatedSelf(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
 	if got.Status.Phase != agentopsv1alpha1.ConversationClosed || got.Status.CloseReason != "resolved: done" {
 		t.Fatalf("self-close must succeed and record the reason: %+v", got.Status)
 	}
@@ -538,8 +452,8 @@ func TestCloseCoordinatedDirectMemberCascadesToGrandchildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gotMember, gotGrandchild agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: member.Name}, &gotMember)
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: grandchild.Name}, &gotGrandchild)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: member.Name}, &gotMember)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: grandchild.Name}, &gotGrandchild)
 	if gotMember.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("the direct member must close, got %s", gotMember.Status.Phase)
 	}
@@ -617,11 +531,11 @@ func TestCloseCoordinatedRefusesAGrandchildDirectly(t *testing.T) {
 	r, c := coordFixture(t, testCoordinator("co-a"), root, member, grandchild)
 
 	err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, root.Name), grandchild.Name, "trying to reach too far")
-	if err != ErrOutOfScope {
+	if !errors.Is(err, ErrOutOfScope) {
 		t.Fatalf("want ErrOutOfScope, got %v", err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: grandchild.Name}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: grandchild.Name}, &got)
 	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("an out-of-scope close must change nothing")
 	}
@@ -643,7 +557,7 @@ func TestEscalateUncausedRootPostsIntoAlreadyBoundChannelsAndStampsTheDigest(t *
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
 	if len(got.Spec.ChannelRefs) != 1 || got.Spec.ChannelRefs[0].Name != "ops-desk" {
 		t.Fatalf("escalate must leave the already-bound channels exactly as they were, got %v", got.Spec.ChannelRefs)
 	}
@@ -674,7 +588,7 @@ func TestEscalateUncausedRootNeverOverwritesAWiderBoundChannelSet(t *testing.T) 
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
 	if len(got.Spec.ChannelRefs) != 2 {
 		t.Fatalf("escalate must not narrow ChannelRefs to the Coordinator's own declared set, got %v", got.Spec.ChannelRefs)
 	}
@@ -694,8 +608,8 @@ func TestEscalateMemberBubblesToItsParentInsteadOfOpeningAThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gotMember, gotRoot agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: member.Name}, &gotMember)
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: member.Name}, &gotMember)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &gotRoot)
 
 	if gotMember.Status.Phase != agentopsv1alpha1.ConversationClosed {
 		t.Fatalf("a nested escalate closes the member, got %s", gotMember.Status.Phase)
@@ -741,40 +655,6 @@ func TestEscalateMemberRedeliveryAppendsTheResultOnlyOnce(t *testing.T) {
 	if len(gotRoot.Spec.Inputs) != 1 {
 		t.Fatalf("a redelivered escalate must append its result once, got %d inputs: %+v",
 			len(gotRoot.Spec.Inputs), gotRoot.Spec.Inputs)
-	}
-}
-
-func TestAppendMemberResultSkipsAClosedParent(t *testing.T) {
-	parent := coordinatorRoot("root-1", "co-a")
-	parent.Status.Phase = agentopsv1alpha1.ConversationClosed
-	r, c := coordFixture(t, testCoordinator("co-a"), parent)
-
-	err := r.AppendMemberResult(context.Background(),
-		&state.Provenance{Parent: "root-1", Entry: "worker"}, "member-1", "member-1", "member:member-1:r1", "the result")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
-	if len(got.Spec.Inputs) != 0 {
-		t.Fatalf("a closed parent gets nothing appended, got %+v", got.Spec.Inputs)
-	}
-}
-
-func TestAppendMemberResultIsIdempotentPerDedupID(t *testing.T) {
-	parent := coordinatorRoot("root-1", "co-a")
-	r, c := coordFixture(t, testCoordinator("co-a"), parent)
-
-	causedBy := &state.Provenance{Parent: "root-1", Entry: "worker"}
-	for i := 0; i < 2; i++ {
-		if err := r.AppendMemberResult(context.Background(), causedBy, "member-1", "member-1", "member:member-1:r1", "the result"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
-	if len(got.Spec.Inputs) != 1 {
-		t.Fatalf("the same dedup id must append once while pending, got %d inputs", len(got.Spec.Inputs))
 	}
 }
 
@@ -1054,12 +934,12 @@ func TestInvokeMemberAttachKeepsRecordedWorkspaceSharingAfterTheEntryChanges(t *
 	// exists (member-workspace-sharing: "The owner SHALL NOT be resolved
 	// again... A later edit... SHALL NOT move an existing member").
 	var gotCo agentopsv1alpha1.Coordinator
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "co-a"}, &gotCo); err != nil {
+	if err = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "co-a"}, &gotCo); err != nil {
 		t.Fatal(err)
 	}
 	gotCo.Spec.Agents[0].Workspace = agentopsv1alpha1.WorkspaceOwn
 	gotCo.Spec.Agents[0].RepoContext = agentopsv1alpha1.RepoContextLoad
-	if err := c.Update(context.Background(), &gotCo); err != nil {
+	if err = c.Update(context.Background(), &gotCo); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1184,28 +1064,6 @@ func TestInvokeMemberKeepsALongTitleWhole(t *testing.T) {
 	}
 }
 
-func TestAppendMemberResultSkipsNilOrSelfReferencingProvenance(t *testing.T) {
-	r, _ := coordFixture(t)
-
-	if err := r.AppendMemberResult(context.Background(), nil, "member-1", "member-1", "id-1", "result"); err != nil {
-		t.Fatalf("a nil provenance must be a no-op, got %v", err)
-	}
-	self := &state.Provenance{Parent: "member-1", Entry: "worker"}
-	if err := r.AppendMemberResult(context.Background(), self, "member-1", "member-1", "id-2", "result"); err != nil {
-		t.Fatalf("a self-referencing provenance must be a no-op, got %v", err)
-	}
-}
-
-func TestAppendMemberResultIgnoresAMissingParent(t *testing.T) {
-	r, _ := coordFixture(t)
-
-	err := r.AppendMemberResult(context.Background(),
-		&state.Provenance{Parent: "does-not-exist", Entry: "worker"}, "member-1", "member-1", "id-1", "result")
-	if err != nil {
-		t.Fatalf("a missing parent must be ignored, not error, got %v", err)
-	}
-}
-
 // A target a finalizer is still holding is not a live match (design
 // conversation-identity, Decision 5) — already departing, so a coordinated
 // close on it is a no-op, same as a target already gone.
@@ -1223,7 +1081,7 @@ func TestCloseCoordinatedTargetMarkedForDeletionIsANoOp(t *testing.T) {
 		t.Fatalf("a deletion-marked target must be a no-op, not error, got %v", err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "member-1"}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "member-1"}, &got)
 	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("a deletion-marked target must not be stamped Closed by a close racing its own delete")
 	}
@@ -1261,7 +1119,7 @@ func TestCloseCoordinatedCascadeSkipsClosedAndStaleLabelMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	var gotStale agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: staleLabel.Name}, &gotStale)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: staleLabel.Name}, &gotStale)
 	if gotStale.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("a member whose causedBy field disagrees with its label must not be closed")
 	}
@@ -1278,7 +1136,7 @@ func TestCloseCoordinatedSelfIsANoOpWhenAlreadyClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
 	if got.Status.CloseReason != "already done" {
 		t.Fatalf("closing an already-closed conversation must not overwrite its reason, got %q", got.Status.CloseReason)
 	}
@@ -1306,7 +1164,7 @@ func TestCloseCoordinatedTruncatesALongReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: "root-1"}, &got)
 	if len(got.Status.CloseReason) != agentopsv1alpha1.MaxCloseReason {
 		t.Fatalf("a close reason over the bound must be truncated, got length %d", len(got.Status.CloseReason))
 	}
@@ -1321,13 +1179,13 @@ func TestEscalateUncausedRootIsANoOpWhenAlreadyEscalated(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &got)
 
 	if err := r.Escalate(context.Background(), recOf(t, r.Conversations, got.Name), "second digest"); err != nil {
 		t.Fatal(err)
 	}
 	var second agentopsv1alpha1.Conversation
-	c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &second)
+	_ = c.Get(context.Background(), types.NamespacedName{Namespace: testNS, Name: root.Name}, &second)
 	if second.Status.EscalationMessage != "first digest" {
 		t.Fatalf("escalating an already-escalated conversation must not replay the digest, got %q", second.Status.EscalationMessage)
 	}
@@ -1371,87 +1229,8 @@ func TestCoordinatorAgentsFailsWhenTheCallerIsNotACoordinatorRoot(t *testing.T) 
 	notARoot.Name, notARoot.Namespace = "plain-1", testNS
 	r, _ := coordFixture(t, notARoot)
 
-	if _, err := r.CoordinatorAgents(context.Background(), recOf(t, r.Conversations, notARoot.Name)); err != ErrNotCoordinatorRoot {
+	if _, err := r.CoordinatorAgents(context.Background(), recOf(t, r.Conversations, notARoot.Name)); !errors.Is(err, ErrNotCoordinatorRoot) {
 		t.Fatalf("want ErrNotCoordinatorRoot, got %v", err)
-	}
-}
-
-func TestDescendantsWalksMultipleLevelsAndSkipsStaleLabels(t *testing.T) {
-	root := coordinatorRoot("root-1", "co-a")
-	member := &agentopsv1alpha1.Conversation{}
-	member.Name, member.Namespace = "member-1", testNS
-	member.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: root.Name}
-	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: root.Name, Entry: "worker"}
-
-	grandchild := &agentopsv1alpha1.Conversation{}
-	grandchild.Name, grandchild.Namespace = "grandchild-1", testNS
-	grandchild.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: member.Name}
-	grandchild.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: member.Name, Entry: "helper"}
-
-	staleLabel := &agentopsv1alpha1.Conversation{}
-	staleLabel.Name, staleLabel.Namespace = "stale-1", testNS
-	staleLabel.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: root.Name}
-	staleLabel.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "someone-else", Entry: "worker"}
-
-	r, _ := coordFixture(t, testCoordinator("co-a"), root, member, grandchild, staleLabel)
-	got, err := r.Descendants(context.Background(), root.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("want member-1 and grandchild-1 only (the stale label excluded), got %d: %+v", len(got), got)
-	}
-	names := map[string]bool{}
-	for _, d := range got {
-		names[d.Name] = true
-	}
-	if !names["member-1"] || !names["grandchild-1"] {
-		t.Fatalf("want member-1 and grandchild-1, got %v", names)
-	}
-}
-
-// A conversation recreated under a reused Name gets a FRESH id (AllocateName
-// permits the reuse, UIDs never repeat) — so a decoy still labeled for the
-// OLD life's id must not attach to the NEW root sharing its name
-// (conversation-identity Decision 1/7). Descendants resolves strictly by ID;
-// a Name-keyed walk would have let the decoy through.
-func TestDescendantsExcludesADecoyLabeledForAPriorLifesID(t *testing.T) {
-	newRoot := coordinatorRoot("root-1", "co-a")
-	newRoot.UID = types.UID("root-1-new-id")
-
-	decoy := &agentopsv1alpha1.Conversation{}
-	decoy.Name, decoy.Namespace = "decoy-1", testNS
-	decoy.UID = types.UID("decoy-id")
-	// Labeled and spec'd for the OLD life of "root-1", which no longer exists
-	// under this id — only the NAME was reused, not the conversation.
-	decoy.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: "root-1-old-id"}
-	decoy.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1-old-id", Entry: "worker"}
-
-	liveMember := &agentopsv1alpha1.Conversation{}
-	liveMember.Name, liveMember.Namespace = "member-1", testNS
-	liveMember.UID = types.UID("member-1-id")
-	liveMember.Labels = map[string]string{agentopsv1alpha1.LabelCausedBy: "root-1-new-id"}
-	liveMember.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1-new-id", Entry: "worker"}
-
-	r, _ := coordFixture(t, testCoordinator("co-a"), newRoot, decoy, liveMember)
-	got, err := r.Descendants(context.Background(), string(newRoot.UID))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].Name != "member-1" {
-		t.Fatalf("want member-1 only, the decoy's stale id excluded: %+v", got)
-	}
-}
-
-func TestDescendantsOfALeafIsEmpty(t *testing.T) {
-	root := coordinatorRoot("root-1", "co-a")
-	r, _ := coordFixture(t, testCoordinator("co-a"), root)
-	got, err := r.Descendants(context.Background(), root.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 0 {
-		t.Fatalf("want no descendants, got %+v", got)
 	}
 }
 
@@ -1506,7 +1285,7 @@ func TestInvokeMemberClosesTheMemberWhenTheCallerClosedMeanwhile(t *testing.T) {
 	}
 
 	_, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "worker", "task")
-	if err != ErrCallerClosed {
+	if !errors.Is(err, ErrCallerClosed) {
 		t.Fatalf("want ErrCallerClosed, got %v", err)
 	}
 	var list agentopsv1alpha1.ConversationList
@@ -1532,23 +1311,8 @@ func TestInvokeMemberRefusesAClosedCaller(t *testing.T) {
 	caller.Status.Phase = agentopsv1alpha1.ConversationClosed
 	r, _ := coordFixture(t, co, caller)
 
-	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "triage", "task"); err != ErrCallerClosed {
+	if _, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "triage", "task"); !errors.Is(err, ErrCallerClosed) {
 		t.Fatalf("want ErrCallerClosed, got %v", err)
-	}
-}
-
-func twoEntryCoordinator() (*agentopsv1alpha1.Coordinator, []client.Object) {
-	worker := agentopsv1alpha1.CoordinatorAgentEntry{
-		Name: "worker", Description: "does the work",
-		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-worker"},
-	}
-	other := agentopsv1alpha1.CoordinatorAgentEntry{
-		Name: "other", Description: "does other work",
-		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-other"},
-	}
-	return testCoordinator("co-a", worker, other), []client.Object{
-		testCapability("cap-worker", "profile-worker"), testProfile("profile-worker"),
-		testCapability("cap-other", "profile-other"), testProfile("profile-other"),
 	}
 }
 
@@ -1765,5 +1529,602 @@ func TestEscalateBudgetExceededLeavesMembersOpen(t *testing.T) {
 	}
 	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
 		t.Fatal("a budget edge must leave the member open")
+	}
+}
+
+// The three cases task 4.1 names, verbatim: a plain member resolves via its
+// ancestor root, a Coordinator's own root resolves via its own field, and a
+// Pipeline-addressed conversation resolves to nothing.
+func TestResolveActingCoordinatorThreeCases(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	member := &agentopsv1alpha1.Conversation{}
+	member.Name, member.Namespace = "member-1", testNS
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+	pipelineAddressed := &agentopsv1alpha1.Conversation{}
+	pipelineAddressed.Name, pipelineAddressed.Namespace = "plain-1", testNS
+	pipelineAddressed.Spec.PipelineRef = &agentopsv1alpha1.ObjectRef{Name: "pipeline-a"}
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), root, member, pipelineAddressed)
+
+	t.Run("a plain member resolves via its ancestor root", func(t *testing.T) {
+		got, err := r.ResolveActingCoordinator(context.Background(), recOf(t, r.Conversations, member.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != "co-a" || got.RootName != "root-1" {
+			t.Fatalf("got %+v, want Name=co-a RootName=root-1", got)
+		}
+	})
+	t.Run("a Coordinator's own root resolves via its own field", func(t *testing.T) {
+		got, err := r.ResolveActingCoordinator(context.Background(), recOf(t, r.Conversations, root.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != "co-a" || got.RootName != "root-1" {
+			t.Fatalf("got %+v, want Name=co-a RootName=root-1", got)
+		}
+	})
+	t.Run("a Pipeline-addressed conversation resolves to nothing", func(t *testing.T) {
+		got, err := r.ResolveActingCoordinator(context.Background(), recOf(t, r.Conversations, pipelineAddressed.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Name != "" || got.RootName != "" {
+			t.Fatalf("got %+v, want the zero value", got)
+		}
+	})
+}
+
+func TestResolveActingCoordinatorPropagatesABrokenAncestryChain(t *testing.T) {
+	member := &agentopsv1alpha1.Conversation{}
+	member.Name, member.Namespace = "member-1", testNS
+	member.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "missing-parent", Entry: "reaper"}
+	r, _ := coordFixture(t, member)
+
+	if _, err := r.ResolveActingCoordinator(context.Background(), recOf(t, r.Conversations, member.Name)); err == nil {
+		t.Fatal("want an error when the ancestry chain is broken")
+	}
+}
+
+// A nested Coordinator's own root — carries BOTH causedBy (from its invoking
+// parent) and its own coordinatorRef — resolves via its OWN field, never the
+// walk, exactly as D-A's order states: "reads the caller's own coordinatorRef
+// first."
+func TestResolveActingCoordinatorPrefersTheCallersOwnFieldOverTheWalk(t *testing.T) {
+	outerRoot := coordinatorRoot("root-1", "co-a")
+	nestedRoot := &agentopsv1alpha1.Conversation{}
+	nestedRoot.Name, nestedRoot.Namespace = "nested-1", testNS
+	nestedRoot.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "to-b"}
+	nestedRoot.Spec.CoordinatorRef = &agentopsv1alpha1.ObjectRef{Name: "co-b"}
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), testCoordinator("co-b"), outerRoot, nestedRoot)
+
+	got, err := r.ResolveActingCoordinator(context.Background(), recOf(t, r.Conversations, nestedRoot.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "co-b" {
+		t.Fatalf("a nested root must resolve via its OWN coordinatorRef, got %+v", got)
+	}
+	if got.RootName != "root-1" {
+		t.Fatalf("RootName is always the causedBy walk's own answer, got %q", got.RootName)
+	}
+}
+
+func TestListOpenRootsListsOnlyUncausedRootsOfTheCallersOwnCoordinator(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	sibling := coordinatorRoot("root-2", "co-a")
+	other := coordinatorRoot("root-3", "co-b")
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), testCoordinator("co-b"), caller, sibling, other)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "root-2" {
+		t.Fatalf("want only root-2 (co-a, open, not the caller), got %+v", got)
+	}
+}
+
+// A member root is excluded even when open — whatever Coordinator it
+// carries (coordinator-owner-reach: "A member root is excluded even when
+// open").
+func TestListOpenRootsExcludesAMemberRootEvenWhenItIsItselfANestedCoordinatorsRoot(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	nestedButCaused := &agentopsv1alpha1.Conversation{}
+	nestedButCaused.Name, nestedButCaused.Namespace = "nested-1", testNS
+	nestedButCaused.Spec.CoordinatorRef = &agentopsv1alpha1.ObjectRef{Name: "co-a"}
+	nestedButCaused.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "to-nested"}
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller, nestedButCaused)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a member — even one carrying coordinatorRef — must never be listed, got %+v", got)
+	}
+}
+
+func TestListOpenRootsExcludesAClosedRoot(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	closedSibling := coordinatorRoot("root-2", "co-a")
+	closedSibling.Status.Phase = agentopsv1alpha1.ConversationClosed
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller, closedSibling)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a closed root must never be listed, got %+v", got)
+	}
+}
+
+func TestListOpenRootsExcludesADifferentCoordinatorsRoot(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	otherCoordinatorRoot := coordinatorRoot("root-2", "co-b")
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), testCoordinator("co-b"), caller, otherCoordinatorRoot)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a different Coordinator's root must never be listed, got %+v", got)
+	}
+}
+
+// The caller's own root is excluded both when the caller IS the root...
+func TestListOpenRootsExcludesTheCallerWhenTheCallerIsItselfTheRoot(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a root caller must not list itself, got %+v", got)
+	}
+}
+
+// ...and when the caller is a MEMBER whose ancestor is the root (the reaper's
+// own shape) — closing it would cascade to close the caller's own
+// conversation mid-run.
+func TestListOpenRootsExcludesTheCallersOwnAncestorRootWhenCallerIsAMember(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), root, reaper)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, reaper.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("the reaper's own ancestor root must be excluded, got %+v", got)
+	}
+}
+
+// The reaper's primary case, end to end: it resolves co-a through its
+// ancestor root and sees exactly the OTHER open co-a roots, each carrying its
+// own direct members' entry names.
+func TestListOpenRootsReturnsSiblingRootsWithTheirDirectMembersProjection(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+
+	incident := coordinatorRoot("incident-1", "co-a")
+	incident.Spec.Title = "ingress 502s"
+	incident.Status.Brief = "checking the ingress"
+	member1 := coordMember("member-1", "incident-1", "endpoint-check")
+	member2 := coordMember("member-2", "incident-1", "log-scan")
+	closedMember := coordMember("member-3", "incident-1", "log-scan") // same entry re-invoked, closed first time
+	closedMember.Status.Phase = agentopsv1alpha1.ConversationClosed
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), root, reaper, incident, member1, member2, closedMember)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, reaper.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "incident-1" {
+		t.Fatalf("want only incident-1, got %+v", got)
+	}
+	row := got[0]
+	if row.Title != "ingress 502s" || row.Brief != "checking the ingress" || row.Phase != "" {
+		t.Fatalf("want the same projection shape list_conversations gives, got %+v", row)
+	}
+	wantMembers := map[string]bool{"endpoint-check": true, "log-scan": true}
+	if len(row.Members) != 2 {
+		t.Fatalf("want 2 distinct entry names (log-scan deduplicated), got %v", row.Members)
+	}
+	for _, m := range row.Members {
+		if !wantMembers[m] {
+			t.Fatalf("unexpected member entry %q in %v", m, row.Members)
+		}
+	}
+}
+
+// An Idle root that never produced a single member had no agent the reaper
+// could ever "re-check through" — its own stated method — so it is excluded
+// rather than surfaced identically forever. This is the job-cb5vg bug,
+// reproduced directly: a Coordinator-addressed root whose only run failed
+// before invoking anyone.
+func TestListOpenRootsExcludesAnIdleRootWithNoMembers(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	deadEnd := coordinatorRoot("root-2", "co-a")
+	deadEnd.Status.Phase = agentopsv1alpha1.ConversationIdle
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller, deadEnd)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("an Idle root with no members has nothing left to re-check, got %+v", got)
+	}
+}
+
+// A root still actively Working, with no member YET, is not a dead end — it
+// may invoke one before this very run ends. Only Idle-and-memberless is
+// excluded.
+func TestListOpenRootsIncludesAWorkingRootWithNoMembersYet(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	stillRunning := coordinatorRoot("root-2", "co-a")
+	stillRunning.Status.Phase = agentopsv1alpha1.ConversationWorking
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller, stillRunning)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "root-2" {
+		t.Fatalf("a Working root with no member yet must still be listed, got %+v", got)
+	}
+}
+
+// An Idle root WITH members is the ordinary healed-or-not case and is
+// unaffected by the dead-end exclusion above.
+func TestListOpenRootsIncludesAnIdleRootThatHasMembers(t *testing.T) {
+	caller := coordinatorRoot("root-1", "co-a")
+	healed := coordinatorRoot("root-2", "co-a")
+	healed.Status.Phase = agentopsv1alpha1.ConversationIdle
+	member := coordMember("member-1", "root-2", "k8s-observe")
+
+	r, _ := coordFixture(t, testCoordinator("co-a"), caller, healed, member)
+
+	got, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, caller.Name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "root-2" {
+		t.Fatalf("an Idle root with a member is the ordinary case, got %+v", got)
+	}
+}
+
+func TestListOpenRootsRefusesACallerWithNoCoordinatorScope(t *testing.T) {
+	pipelineAddressed := &agentopsv1alpha1.Conversation{}
+	pipelineAddressed.Name, pipelineAddressed.Namespace = "plain-1", testNS
+	r, _ := coordFixture(t, pipelineAddressed)
+
+	if _, err := r.ListOpenRoots(context.Background(), recOf(t, r.Conversations, pipelineAddressed.Name)); !errors.Is(err, ErrNoCoordinatorScope) {
+		t.Fatalf("want ErrNoCoordinatorScope, got %v", err)
+	}
+}
+
+// A Coordinator-owner may close a sibling root (aops-mcp-server: "A
+// Coordinator-owner may close a sibling root").
+func TestCloseCoordinatedPermitsASiblingRootOfTheCallersOwnCoordinator(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+	sibling := coordinatorRoot("incident-1", "co-a")
+	sibling.Spec.Signal = automatedSignal() // an alert — not a person's own request
+
+	r, c := coordFixture(t, testCoordinator("co-a"), root, reaper, sibling)
+
+	if err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, reaper.Name), "incident-1", "resolved by the reaper"); err != nil {
+		t.Fatalf("a Coordinator-owner must be able to close a sibling root: %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	_ = c.Get(context.Background(), nsName("incident-1"), &got)
+	if got.Status.Phase != agentopsv1alpha1.ConversationClosed {
+		t.Fatal("the sibling root must be closed")
+	}
+}
+
+// The job-cb5vg bug, as a scope test: the widened Coordinator-owner reach
+// must never close a sibling root a PERSON started — an addressed task
+// command (no spec.signal at all), a bare chat message (spec.signal
+// carrying LabelChatChannel), the reaper's own real sweep target. An
+// automated sibling (an alert, a job) stays closable, per the test above.
+func TestCloseCoordinatedRefusesASiblingRootAPersonStarted(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+
+	addressedTask := coordinatorRoot("task-1", "co-a") // no spec.signal — an addressed command
+	chatOrigin := coordinatorRoot("chat-1", "co-a")
+	chatOrigin.Spec.Signal = chatSignal()
+
+	r, c := coordFixture(t, testCoordinator("co-a"), root, reaper, addressedTask, chatOrigin)
+
+	for _, name := range []string{"task-1", "chat-1"} {
+		t.Run(name, func(t *testing.T) {
+			err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, reaper.Name), name, "sweeping")
+			if !errors.Is(err, ErrCannotCloseHumanRoot) {
+				t.Fatalf("want ErrCannotCloseHumanRoot, got %v", err)
+			}
+			var got agentopsv1alpha1.Conversation
+			_ = c.Get(context.Background(), nsName(name), &got)
+			if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+				t.Fatal("a person's own request must never be closed by the widened reach")
+			}
+		})
+	}
+}
+
+// Cross-Coordinator close is refused (aops-mcp-server scenario).
+func TestCloseCoordinatedRefusesADifferentCoordinatorsRoot(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+	otherCoordinatorRoot := coordinatorRoot("root-b", "co-b")
+
+	r, c := coordFixture(t, testCoordinator("co-a"), testCoordinator("co-b"), root, reaper, otherCoordinatorRoot)
+
+	err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, reaper.Name), "root-b", "trying to reach another Coordinator")
+	if !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	_ = c.Get(context.Background(), nsName("root-b"), &got)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a cross-Coordinator close must change nothing")
+	}
+}
+
+// A member — even deep, even within the caller's own Coordinator's tree — is
+// ALWAYS refused by the widened bound. The ordinary one-hop bound already
+// owns a direct member; this asserts the branch never reaches further.
+func TestCloseCoordinatedRefusesAMemberEvenWithinTheCallersOwnCoordinator(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+	incident := coordinatorRoot("incident-1", "co-a")
+	deepMember := coordMember("deep-member", "incident-1", "endpoint-check")
+
+	r, c := coordFixture(t, testCoordinator("co-a"), root, reaper, incident, deepMember)
+
+	err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, reaper.Name), "deep-member", "trying to reach a member")
+	if !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	_ = c.Get(context.Background(), nsName("deep-member"), &got)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a member must never be reached by the widened bound")
+	}
+}
+
+// A Pipeline-addressed caller (resolves to no Coordinator) keeps the narrow,
+// unwidened bound.
+func TestCloseCoordinatedKeepsTheNarrowBoundForAPipelineAddressedCaller(t *testing.T) {
+	caller := &agentopsv1alpha1.Conversation{}
+	caller.Name, caller.Namespace = "plain-1", testNS
+	other := &agentopsv1alpha1.Conversation{}
+	other.Name, other.Namespace = "other-1", testNS
+
+	r, c := coordFixture(t, caller, other)
+
+	err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, caller.Name), "other-1", "not mine to close")
+	if !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	_ = c.Get(context.Background(), nsName("other-1"), &got)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("a Pipeline-addressed caller must never reach the widened bound")
+	}
+}
+
+// The caller's own ancestor root is excluded from the widened close bound
+// too, even when named directly — the reaper cannot end its own existence by
+// closing the root that invoked it.
+func TestCloseCoordinatedRefusesTheCallersOwnAncestorRoot(t *testing.T) {
+	root := coordinatorRoot("root-1", "co-a")
+	reaper := &agentopsv1alpha1.Conversation{}
+	reaper.Name, reaper.Namespace = "reaper-1", testNS
+	reaper.Spec.CausedBy = &agentopsv1alpha1.Provenance{Parent: "root-1", Entry: "reaper"}
+
+	r, c := coordFixture(t, testCoordinator("co-a"), root, reaper)
+
+	err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, reaper.Name), "root-1", "trying to close my own root")
+	if !errors.Is(err, ErrOutOfScope) {
+		t.Fatalf("want ErrOutOfScope, got %v", err)
+	}
+	var got agentopsv1alpha1.Conversation
+	_ = c.Get(context.Background(), nsName("root-1"), &got)
+	if got.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		t.Fatal("the reaper must never be able to close its own ancestor root")
+	}
+}
+
+func TestIsHumanInitiated(t *testing.T) {
+	cases := []struct {
+		name string
+		conv *agentopsv1alpha1.Conversation
+		want bool
+	}{
+		{"an addressed task command carries no spec.signal at all", &agentopsv1alpha1.Conversation{}, true},
+		{"a bare chat message carries LabelChatChannel", &agentopsv1alpha1.Conversation{
+			Spec: agentopsv1alpha1.ConversationSpec{Signal: chatSignal()},
+		}, true},
+		{"an alert or a job carries spec.signal with no chat label", &agentopsv1alpha1.Conversation{
+			Spec: agentopsv1alpha1.ConversationSpec{Signal: automatedSignal()},
+		}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isHumanInitiated(crRec(tc.conv)); got != tc.want {
+				t.Fatalf("want %v, got %v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestCloseCoordinatedRefusesACoordinatorClosingItsOwnPersonStartedRoot(t *testing.T) {
+	chatRoot := coordinatorRoot("chat-1", "co-a")
+	chatRoot.Spec.Signal = chatSignal()
+	addressed := coordinatorRoot("task-1", "co-a") // no spec.signal — an addressed command
+	alert := coordinatorRoot("alert-1", "co-a")
+	alert.Spec.Signal = &agentopsv1alpha1.SignalProvenance{}
+
+	r, c := coordFixture(t, testCoordinator("co-a"), chatRoot, addressed, alert)
+
+	for _, name := range []string{"chat-1", "task-1"} {
+		t.Run(name, func(t *testing.T) {
+			var caller agentopsv1alpha1.Conversation
+			_ = c.Get(context.Background(), nsName(name), &caller)
+			if err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, caller.Name), name, "done"); !errors.Is(err, ErrCannotCloseHumanRoot) {
+				t.Fatalf("want ErrCannotCloseHumanRoot, got %v", err)
+			}
+			_ = c.Get(context.Background(), nsName(name), &caller)
+			if caller.Status.Phase == agentopsv1alpha1.ConversationClosed {
+				t.Fatal("a person's own root must stay open")
+			}
+		})
+	}
+	t.Run("a machine-originated root may still close itself", func(t *testing.T) {
+		var caller agentopsv1alpha1.Conversation
+		_ = c.Get(context.Background(), nsName("alert-1"), &caller)
+		if err := r.CloseCoordinated(context.Background(), recOf(t, r.Conversations, caller.Name), "alert-1", "resolved"); err != nil {
+			t.Fatalf("self-close of an alert root: %v", err)
+		}
+	})
+}
+
+// conversation-naming/spec.md: "A member conversation's name hints at the
+// invoked entry" — and a second invoke under a DIFFERENT caller for the
+// same entry name gets the next collision suffix, never a random one.
+func TestInvokeMemberNamesTheInvokedEntry(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "researcher", Description: "does the research",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-researcher"},
+	}
+	co := testCoordinator("co-naming", entry)
+	callerA := coordinatorRoot("root-naming-a", "co-naming")
+	callerB := coordinatorRoot("root-naming-b", "co-naming")
+	r, _ := coordFixture(t, co, callerA, callerB,
+		testCapability("cap-researcher", "profile-researcher"), testProfile("profile-researcher"))
+
+	resultA, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, callerA.Name), "researcher", "look into it")
+	if err != nil {
+		t.Fatalf("InvokeMember (A): %v", err)
+	}
+	if resultA.Member != "member-researcher" {
+		t.Fatalf("first member name = %q, want member-researcher", resultA.Member)
+	}
+
+	// A different parent invoking the SAME entry name is a genuinely new
+	// member — findReusableMember scopes reuse to (parent, entry), so this
+	// is not an attach.
+	resultB, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, callerB.Name), "researcher", "look into it too")
+	if err != nil {
+		t.Fatalf("InvokeMember (B): %v", err)
+	}
+	if !resultB.Created {
+		t.Fatalf("want a newly created member for a different caller, got attached to %s", resultB.Member)
+	}
+	if resultB.Member != "member-researcher-2" {
+		t.Fatalf("second member name = %q, want member-researcher-2", resultB.Member)
+	}
+}
+
+func authFixture(t *testing.T, objs ...client.Object) *Verbs {
+	t.Helper()
+	r, _ := coordFixture(t, objs...)
+	r.v.MasterToken = "master"
+	r.v.Tokens = Tokens{
+		Coordinator:   func(co, conv string) string { return "coordinator:" + co + ":" + conv },
+		ChannelReader: func(ch string) string { return "channel:" + ch },
+	}
+	return r.sync().v
+}
+
+func isUnauthenticated(err error) bool {
+	var ce *cqrs.Error
+	return errors.As(err, &ce) && ce.Code == cqrs.CodeUnauthorized
+}
+
+func TestAuthenticateRefusesEmptyInputs(t *testing.T) {
+	v := authFixture(t)
+	if _, err := v.Authenticate(contract.AuthenticateCaller{Token: "sometoken"}); !isUnauthenticated(err) {
+		t.Fatalf("want unauthorized for an empty id, got %v", err)
+	}
+	if _, err := v.Authenticate(contract.AuthenticateCaller{ConversationID: "root-1"}); !isUnauthenticated(err) {
+		t.Fatalf("want unauthorized for an empty token, got %v", err)
+	}
+}
+
+func TestAuthenticateRefusesAnUnknownConversation(t *testing.T) {
+	v := authFixture(t)
+	if _, err := v.Authenticate(contract.AuthenticateCaller{ConversationID: "does-not-exist", Token: "sometoken"}); !isUnauthenticated(err) {
+		t.Fatalf("want unauthorized for an unknown conversation, got %v", err)
+	}
+}
+
+func TestAuthenticateRefusesANonCoordinatorConversation(t *testing.T) {
+	plain := &agentopsv1alpha1.Conversation{}
+	plain.Name, plain.Namespace = "plain-1", testNS
+	v := authFixture(t, plain)
+	if _, err := v.Authenticate(contract.AuthenticateCaller{ConversationID: "plain-1", Token: "sometoken"}); !isUnauthenticated(err) {
+		t.Fatalf("want unauthorized for a conversation with no coordinatorRef, got %v", err)
+	}
+}
+
+func TestAuthenticateAcceptsTheDerivedToken(t *testing.T) {
+	v := authFixture(t, coordinatorRoot("root-1", "co-a"))
+	caller, err := v.Authenticate(contract.AuthenticateCaller{ConversationID: "root-1", Token: "coordinator:co-a:root-1"})
+	if err != nil || caller.Name != "root-1" {
+		t.Fatalf("got %+v, %v", caller, err)
+	}
+}
+
+func TestAuthenticateChannelReaderRefusesEmptyUnknownAndWrong(t *testing.T) {
+	ch := &agentopsv1alpha1.Channel{}
+	ch.Name, ch.Namespace = "voice-desk", testNS
+	v := authFixture(t, ch)
+	for _, q := range []contract.AuthenticateChannelReader{
+		{Token: "sometoken"}, {Channel: "does-not-exist", Token: "sometoken"}, {Channel: "voice-desk", Token: "wrong"},
+	} {
+		if _, err := v.AuthenticateChannelReader(q); !isUnauthenticated(err) {
+			t.Fatalf("want unauthorized for %+v, got %v", q, err)
+		}
+	}
+	if got, err := v.AuthenticateChannelReader(contract.AuthenticateChannelReader{Channel: "voice-desk", Token: "channel:voice-desk"}); err != nil || got.Name != "voice-desk" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestProjectionNamesThePipelineWhenNotCoordinated(t *testing.T) {
+	p := projectionOf(&state.ConversationRecord{Name: "conv-1", PipelineRef: "pipeline-a"})
+	if p.Pipeline != "pipeline-a" {
+		t.Fatalf("want the pipelineRef's name when there is no coordinatorRef, got %q", p.Pipeline)
 	}
 }

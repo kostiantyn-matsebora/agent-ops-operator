@@ -6,6 +6,7 @@
 package wiring
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -13,6 +14,7 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
@@ -96,6 +98,14 @@ func register(env module.Env, d Deps) error {
 		query.Register(env.Queries, claimants.ForSource),
 		query.Register(env.Queries, claimants.One),
 	)
+}
+
+// MissingCapabilityRefs names the references a capability spec holds that do
+// not resolve — the one rule a Pipeline, an AgentCapability and a Coordinator's
+// own capability are all validated by, for the modules that hold a capability and
+// are handed it rather than importing it.
+func MissingCapabilityRefs(ctx context.Context, c client.Reader, namespace string, spec agentopsv1alpha1.AgentCapabilitySpec) []string {
+	return handler.MissingCapabilityRefs(ctx, c, namespace, spec)
 }
 
 // SchemaChecks answers the adapter schema questions — does a configSchema

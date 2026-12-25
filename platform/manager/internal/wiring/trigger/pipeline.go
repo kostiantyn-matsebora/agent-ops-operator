@@ -42,7 +42,7 @@ func (t *Pipeline) Start(context.Context) error { return nil }
 // the older claimant went away, and there are no conflicts left to converge.
 func (t *Pipeline) SetupWithManager(mgr ctrl.Manager) error {
 	reconcilers.Track("pipeline", "Pipeline")
-	mapAny := handler.EnqueueRequestsFromMapFunc(requeueAllIn(t.Reader, func() client.ObjectList {
+	mapAny := handler.EnqueueRequestsFromMapFunc(reconcilers.RequeueAllIn(t.Reader, func() client.ObjectList {
 		return &agentopsv1alpha1.PipelineList{}
 	}))
 	err := ctrl.NewControllerManagedBy(mgr).

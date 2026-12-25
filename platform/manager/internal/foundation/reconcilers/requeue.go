@@ -1,4 +1,4 @@
-package trigger
+package reconcilers
 
 import (
 	"context"
@@ -7,14 +7,13 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
-
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 )
 
-// requeueAllIn maps an event on a referenced kind back to every holder in the
+// RequeueAllIn maps an event on a referenced kind back to every holder in the
 // object's namespace. Referenced kinds are few and holders fewer, so requeue
-// them all rather than index who names what.
-func requeueAllIn(c client.Reader, newList func() client.ObjectList) handler.MapFunc {
+// them all rather than index who names what. A list that cannot be read maps to
+// nothing: the next event, or the controller's own resync, retries.
+func RequeueAllIn(c client.Reader, newList func() client.ObjectList) handler.MapFunc {
 	return func(ctx context.Context, obj client.Object) []ctrl.Request {
 		list := newList()
 		if err := c.List(ctx, list, client.InNamespace(obj.GetNamespace())); err != nil {
@@ -32,10 +31,4 @@ func requeueAllIn(c client.Reader, newList func() client.ObjectList) handler.Map
 		}
 		return reqs
 	}
-}
-
-// resultOf maps a reconcile command's answer to the controller-runtime
-// result (design D9).
-func resultOf(r contract.ReconcileResult) ctrl.Result {
-	return ctrl.Result{RequeueAfter: r.RequeueAfter}
 }

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -28,6 +29,11 @@ import (
 // public wrapper), applies the same self-input/closed checks in the same
 // order, then runs HandleAddressedReply — the live reply lane every
 // production caller (httpapi's resolveReply) reaches the same way.
+// errSelfInput guards the rule that a conversation must never receive its own
+// output as an input (coordination-loop) — an inbound message whose origin
+// channel is named identically to its own target conversation.
+var errSelfInput = errors.New("refused: this input's origin is its own target conversation")
+
 func handleReply(ctx context.Context, r *Router, ch *agentopsv1alpha1.Channel, threadID, text string) error {
 	conv, err := r.ConversationByThread(ctx, ch, threadID)
 	if err != nil {
@@ -37,7 +43,7 @@ func handleReply(ctx context.Context, r *Router, ch *agentopsv1alpha1.Channel, t
 		return nil // dropped by contract: no conversation bound to this thread
 	}
 	if ch.Name == conv.Name {
-		return ErrSelfInput
+		return errSelfInput
 	}
 	if conv.Phase == state.PhaseClosed {
 		r.Ops.EnqueueMessage(ctx, ch, conv, &threadID, ClosedConversationNotice())

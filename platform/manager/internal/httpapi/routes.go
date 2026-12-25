@@ -9,6 +9,7 @@ import (
 	httptransport "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http"
 	channelscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/contract"
 	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
+	coordinationtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
 	controlplane "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/control-plane"
 	wiringcontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/contract"
 	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
@@ -41,6 +42,7 @@ type RouteInfo struct {
 // unauthenticated.
 func (s *Server) routes() []route {
 	s.ensureCommands()
+	coordination := &coordinationtrigger.HTTP{Commands: s.Commands, Queries: s.Queries}
 	return []route{
 		{"GET", "/healthz", "none", func(w http.ResponseWriter, r *http.Request) {
 			httptransport.WriteJSON(w, 200, map[string]any{fieldOK: true})
@@ -103,15 +105,16 @@ func (s *Server) routes() []route {
 		{"POST", "/activity", "anyAdapterAuth", httptransport.Sync(s.Commands, s.decodeActivityReport, encodeActivityAccepted)},
 		{"GET", "/status", "anyAdapterAuth", httptransport.Query(s.Queries, decodeIgnoringParams[StatusQuery], httptransport.EncodeJSON[statusResponse])},
 		{"GET", "/pipelines/{name}/resolved", "anyAdapterAuth", httptransport.Query(s.Queries, wiringtrigger.DecodePipelineResolved, httptransport.EncodeJSON[wiringcontract.PipelineResolved])},
-		// /coordinate/*: the coordinator token is checked inside each handler
-		// (per-conversation derived, see coordinate.go), no wrapper here.
-		{"POST", "/coordinate/invoke", "coordinatorToken", s.handleCoordinateInvoke},
-		{"POST", "/coordinate/close", "coordinatorToken", s.handleCoordinateClose},
-		{"POST", "/coordinate/escalate", "coordinatorToken", s.handleCoordinateEscalate},
-		{"POST", "/coordinate/read", "coordinatorToken", httptransport.Query(s.Queries, s.decodeCoordinateRead, httptransport.EncodeJSON[CoordinateReadResult])},
-		{"POST", "/coordinate/agents", "coordinatorToken", httptransport.Query(s.Queries, coordinateDecoder[CoordinateAgentsQuery](s, s.callerConversation, errNeedConversation), httptransport.EncodeJSON[CoordinateAgentsResult])},
-		{"POST", "/coordinate/tree", "coordinatorToken", httptransport.Query(s.Queries, coordinateDecoder[CoordinateTreeQuery](s, s.callerConversation, errNeedConversationTarget), httptransport.EncodeJSON[*treeNode])},
-		{"POST", "/coordinate/open-roots", "coordinatorToken", httptransport.Query(s.Queries, coordinateDecoder[CoordinateOpenRootsQuery](s, s.callerActingForCoordinator, errNeedConversation), httptransport.EncodeJSON[CoordinateOpenRootsResult])},
+		// /coordinate/*: the coordination module's own surface. The coordinator
+		// token is checked inside each handler (per-conversation derived), no
+		// wrapper here.
+		{"POST", "/coordinate/invoke", "coordinatorToken", coordination.Invoke},
+		{"POST", "/coordinate/close", "coordinatorToken", coordination.Close},
+		{"POST", "/coordinate/escalate", "coordinatorToken", coordination.Escalate},
+		{"POST", "/coordinate/read", "coordinatorToken", coordination.Read()},
+		{"POST", "/coordinate/agents", "coordinatorToken", coordination.Agents()},
+		{"POST", "/coordinate/tree", "coordinatorToken", coordination.Tree()},
+		{"POST", "/coordinate/open-roots", "coordinatorToken", coordination.OpenRoots()},
 	}
 }
 

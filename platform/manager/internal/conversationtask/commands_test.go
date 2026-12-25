@@ -30,8 +30,6 @@ func TestIdempotencyKeysAreTheProducersOwnDeterministicIDs(t *testing.T) {
 		{"reset context", ResetContextCommand{Conversation: "c", ConversationID: "id1"}, "command-reset-context:c:id1:r0"},
 		{"delete with a life", DeleteCommand{Conversation: "c", ConversationID: "id1"}, "delete:c:id1"},
 		{"delete without one", DeleteCommand{Conversation: "c"}, "delete:c"},
-		{"coordinate close", CloseCoordinatedCommand{Conversation: "t", Caller: "x"}, "coordinate-close:t"},
-		{"escalate", EscalateCommand{Conversation: "c"}, "escalate:c"},
 	}
 	for _, tc := range cases {
 		if got := tc.cmd.IdempotencyKey(); got != tc.want {
