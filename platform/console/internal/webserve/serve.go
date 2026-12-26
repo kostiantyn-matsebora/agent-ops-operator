@@ -71,10 +71,15 @@ const (
 // Keyed on the BUILD's own convention rather than on a list of names: Vite puts
 // every hashed artifact under assets/, and nothing else goes there.
 func cacheControl(name string) string {
-	if strings.HasPrefix(name, "assets/") {
+	if isHashedAsset(name) {
 		return immutableCache
 	}
 	return revalidateCache
+}
+
+// isHashedAsset reports whether a path names a content-hashed build artifact.
+func isHashedAsset(name string) bool {
+	return strings.HasPrefix(name, "assets/")
 }
 
 // spaHandler serves static assets and falls back to index.html for anything
@@ -86,6 +91,13 @@ func spaHandler(fsys http.FileSystem, stat fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := trimLeadingSlash(r.URL.Path)
 		if _, err := fs.Stat(stat, name); err != nil {
+			// A missing hashed asset is a stale page asking for a build that is
+			// gone. The entry page here would parse as JS or CSS and fail far
+			// from the cause, so it is a plain 404.
+			if isHashedAsset(name) {
+				http.NotFound(w, r)
+				return
+			}
 			r = r.Clone(r.Context())
 			r.URL.Path = "/"
 			name = "index.html"

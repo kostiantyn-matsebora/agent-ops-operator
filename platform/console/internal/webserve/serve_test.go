@@ -1,8 +1,10 @@
 package webserve
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/fstest"
 )
@@ -164,5 +166,38 @@ func TestSPAHandlerServesOriginalWithoutGzipSupport(t *testing.T) {
 	}
 	if rec.Body.String() != "console.log('app')" {
 		t.Fatalf("wrong body: %q", rec.Body.String())
+	}
+}
+
+// design D7, one row each.
+func TestD7Rows(t *testing.T) {
+	h := spaHandler(http.FS(fakeDist()), fakeDist())
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, path, http.NoBody))
+		return rec
+	}
+	rows := []struct {
+		name, path string
+		code       int
+		cache      string
+	}{
+		{"not an asset: entry page", "/conversations/x", 200, revalidateCache},
+		{"missing hashed asset: 404", "/assets/gone-zzz.js", 404, ""},
+		{"hashed asset: immutable", "/assets/app-abc123.js", 200, immutableCache},
+		{"entry page: never cached", "/", 200, revalidateCache},
+		{"stable-named file: never cached", "/favicon.svg", 200, revalidateCache},
+	}
+	for _, r := range rows {
+		rec := get(r.path)
+		if rec.Code != r.code {
+			t.Fatalf("%s: code %d, want %d", r.name, rec.Code, r.code)
+		}
+		if got := rec.Header().Get(headerCacheControl); r.cache != "" && got != r.cache {
+			t.Fatalf("%s: cache %q, want %q", r.name, got, r.cache)
+		}
+	}
+	if b := get("/assets/gone-zzz.js").Body.String(); strings.Contains(b, "app shell") {
+		t.Fatal("a missing hashed asset must never be the entry page")
 	}
 }

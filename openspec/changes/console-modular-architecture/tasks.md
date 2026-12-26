@@ -37,8 +37,8 @@
 
 ## 6. Frontend server — backend-developer
 
-- [ ] 6.1 Create `internal/webserve` and `cmd/frontend`: the entry page fallback, `404` for a missing hashed asset, long immutable caching for hashed assets, and no caching for the entry page and manifest files. Verify with table tests of every row in the design.
-- [ ] 6.2 Proxy `/api` to the console backend, the live stream unbuffered. Pass every request header untouched except hop-by-hop headers, and add no `X-Forwarded-For`. Verify a header passes through, no identity header is invented and a stream event arrives without delay.
+- [x] 6.1 Create `internal/webserve` and `cmd/frontend`: the entry page fallback, `404` for a missing hashed asset, long immutable caching for hashed assets, and no caching for the entry page and manifest files. Verify with table tests of every row in the design.
+- [x] 6.2 Proxy `/api` to the console backend, the live stream unbuffered. Pass every request header untouched except hop-by-hop headers, and add no `X-Forwarded-For`. Verify a header passes through, no identity header is invented and a stream event arrives without delay.
 
 ## 7. Frontend SDK, shell and loader — frontend-developer
 
