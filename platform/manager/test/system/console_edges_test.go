@@ -101,14 +101,16 @@ func TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager(
 	managerURL := fmt.Sprintf("http://%s.%s.svc:%d/", managerSvc, Namespace, managerPort)
 
 	// The invasive upgrade rolls the manager and re-creates the backend, whose
-	// Service endpoints take a moment to settle. Wait for the frontend→backend
-	// edge to actually work BEFORE judging the blocked cases: a probe fired
-	// mid-roll reads "connection refused" for a backend that is merely not up
-	// yet, which is not a policy denial. The positive control is the settle
-	// signal, the same way the split lane runs a wired flow first.
-	waitFor(t, "the frontend to reach the backend after the policy upgrade", 3*time.Minute, func() (bool, error) {
-		code, _ := e.do(t, http.MethodGet, e.Front.URL()+"/api/modules", nil, bearerPrefix+e.Values.UIToken)
-		return code == http.StatusOK, nil
+	// Service endpoints take a moment to settle. Wait for the IN-CLUSTER
+	// frontend→backend path to actually work BEFORE judging the blocked cases:
+	// a probe fired mid-roll reads "connection refused" for a backend that is
+	// merely not up yet, which is not a policy denial. The probe goes through
+	// the Service network the policy governs — a port-forward would bypass it
+	// and prove nothing. This positive control is the settle signal, the same
+	// way the split lane runs a wired flow first.
+	waitFor(t, "a frontend-labelled pod to reach the backend after the policy upgrade", 3*time.Minute, func() (bool, error) {
+		reached, _ := probe(ctx, e, frontProbe, backendSvc)
+		return reached, nil
 	})
 
 	t.Run("a pod carrying the frontend's labels reaches the backend", func(t *testing.T) {
