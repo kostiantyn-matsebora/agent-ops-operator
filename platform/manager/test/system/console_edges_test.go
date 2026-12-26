@@ -84,6 +84,17 @@ func TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager(
 	if err := e.K.WaitDeploymentAvailable(ctx, consoleFrontendName, 3*time.Minute); err != nil {
 		t.Fatalf("the frontend must be Available: %v", err)
 	}
+	// The upgrade rolls the manager and the backend (a Recreate singleton).
+	// Wait for BOTH to be Available before probing: a backend probed mid-roll
+	// reads "connection refused" for a Service with no endpoints yet, and a
+	// manager still down fails every read the console proxies. The split lane
+	// waits for the manager the same way.
+	if err := e.K.WaitDeploymentAvailable(ctx, "agentops-manager", 3*time.Minute); err != nil {
+		t.Fatalf("the manager must be Available after the policy upgrade: %v", err)
+	}
+	if err := e.K.WaitDeploymentAvailable(ctx, consoleBackendSvc, 3*time.Minute); err != nil {
+		t.Fatalf("the console backend must be Available after the policy upgrade: %v", err)
+	}
 
 	frontLabels := livePodLabels(t, ctx, e, "app.kubernetes.io/component=console-frontend")
 	adapterLabels := livePodLabels(t, ctx, e, nameLabel+"=agentops-adapter,"+adapterLabel+"="+consoleName)
