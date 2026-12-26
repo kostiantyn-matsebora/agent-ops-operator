@@ -8,7 +8,9 @@ CI SHALL check the manager's structure on a pull request that touches the manage
 - the size limits on functions and non-test files
 - the Go linter, which is the existing per-module Go gate
 
-The import check and the size limits are new. The Go gate already judges the lines a change adds, and this change adds no linter job.
+The import check and the size limits are new. The Go gate already judges the lines a change adds, and this change adds no new linter job.
+
+Wiring the layering job and the size job into the always-present check (`ci-green`) is in scope. The Go gate keeps its own existing job.
 
 Each check SHALL print the file, the line and the rule it failed, and never a suppressed or summarised count alone.
 

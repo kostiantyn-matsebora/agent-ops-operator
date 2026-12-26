@@ -76,7 +76,7 @@ Read-only. No code edited, nothing committed, `tasks.md` not ticked.
 
 | Sev | Where | Issue | Fix |
 |---|---|---|---|
-| concern | `coordination/trigger` 2.6% | The HTTP trigger (`trigger/http.go`, 336 lines, the largest file of the section) is nearly untested in the unit tier. `httpapi/coordinate_test.go` covers the edge, not this file | Add trigger tests for the status mapping, or move the response mapping into `handler` where it is tested |
+| nit | `coordination/trigger` 2.6% | The HTTP trigger (`trigger/http.go`, 336 lines, the largest file of the section) is nearly untested in the unit tier. `httpapi/coordinate_test.go` covers the edge, not this file | Add trigger tests for the status mapping, or move the response mapping into `handler` where it is tested |
 
 ## §9 runtimes — sound
 

@@ -258,9 +258,6 @@ for n in layering.md manager-layer-types manager-module-contract go-branching-fl
   assert_contains "$prompt" "$n"
   assert_contains "$(cat "$ROOT/.claude/agents/backend-developer.md")" "${n#make -C platform/manager }"
 done
-for n in layering.md manager-layer-types manager-module-contract go-branching-flow; do
-  assert_contains "$(cat "$ROOT/.claude/agents/backend-developer.md")" "$n"
-done
 
 it "the prompt names the work list and the report by their paths, never by an env var the model cannot expand"
 assert_not_contains "$prompt" '$WORK_LIST'

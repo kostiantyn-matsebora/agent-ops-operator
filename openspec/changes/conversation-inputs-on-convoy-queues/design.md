@@ -9,9 +9,9 @@ See `proposal.md` for the why. This page holds the facts the decisions rest on.
 | `internal/commandbus` (the `Bus` interface) | `lib/cqrs-command` (the `Transport` interface) |
 | `internal/commandbus/nats` | `lib/cqrs-command-nats` (the JetStream backend, convoy queues #532) |
 | `internal/state` and its `kube`/`nats` backends | `internal/foundation/state` and its backends |
-| `chat/coordinate.go` member-result append | `internal/coordination/handler` (§8) |
+| `chat/coordinate.go` member-result append | `internal/coordination/handler` (the `manager-modulith` change, tasks §8) |
 
-Chat origination (`chat/router.go`, `signalroute/conversation.go`) is transitional until the conversations module (§10).
+Chat origination (`chat/router.go`, `signalroute/conversation.go`) is transitional until the conversations module (the `manager-modulith` change, tasks §10).
 
 | Fact | Where |
 |---|---|

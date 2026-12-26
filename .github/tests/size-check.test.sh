@@ -82,6 +82,25 @@ assert_not_contains "$out" "Outer.func1"
 out=$(run --max-function 3)
 assert_contains "$out" "Outer.func1 is 5 lines"
 
+it "a closure inside a closure is named for the closure that holds it"
+fresh; cat > "$tree/internal/x/a.go" <<'GO'
+package x
+
+func Outer() {
+	f := func() {
+		g := func() {
+			_ = 1
+			_ = 2
+		}
+		g()
+	}
+	f()
+}
+GO
+out=$(run --max-function 3)
+assert_contains "$out" "Outer.func1.func1 is 4 lines"
+assert_not_contains "$out" "Outer.func2"
+
 it "braces and the word func inside strings, runes and comments do not move a body's end"
 fresh; cat > "$tree/internal/x/a.go" <<'GO'
 package x

@@ -210,11 +210,21 @@ func (b *Transport) removeConvoy(ctx context.Context, s jetstream.Stream, queue 
 	if err != nil {
 		return err
 	}
-	if err = b.convoys.Remove(ctx, cv); err != nil && !errors.Is(err, jetstream.ErrKeyNotFound) {
-		return err
+	if err = b.dropConvoy(ctx, s, cv); err != nil {
+		return fmt.Errorf("cqrs-command-nats: remove the convoy queue of %q on %q: %w", key, queue, err)
 	}
-	if err = s.DeleteConsumer(ctx, cv.Consumer); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
-		return fmt.Errorf("cqrs-command-nats: remove the consumer of %q on %q: %w", key, queue, err)
+	return nil
+}
+
+// dropConvoy removes one convoy queue: its registry entry first, so no claim
+// finds it half gone, then its consumer. An entry or consumer already gone is
+// not an error. The purge and the idle sweep both end a convoy queue here.
+func (b *Transport) dropConvoy(ctx context.Context, s jetstream.Stream, cv Convoy) error {
+	if err := b.convoys.Remove(ctx, cv); err != nil && !errors.Is(err, jetstream.ErrKeyNotFound) {
+		return fmt.Errorf("remove the registry entry: %w", err)
+	}
+	if err := s.DeleteConsumer(ctx, cv.Consumer); err != nil && !errors.Is(err, jetstream.ErrConsumerNotFound) {
+		return fmt.Errorf("remove the consumer: %w", err)
 	}
 	return nil
 }

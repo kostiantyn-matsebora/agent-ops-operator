@@ -18,7 +18,7 @@ The kernel SHALL be one package outside the layers, holding identifiers, namespa
 
 A store package SHALL hold its module's state records and the mappers between a record and a domain value or a CRD type.
 
-It SHALL import the state contract, the module's domain and contract packages and the CRD types. It SHALL hold no handler or domain rule.
+It SHALL import the state contract (`internal/foundation/state`, which is part of the foundation), the module's domain and contract packages and the CRD types. It SHALL hold no handler or domain rule.
 
 A domain package SHALL import no HTTP package, no Kubernetes client, no bus transport and no CRD type.
 

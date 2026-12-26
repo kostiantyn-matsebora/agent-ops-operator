@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/agent-runtime/
 ---
 
-**Version 5.1.0**
+**Version 5.1.1**
 
 This specification gives everything necessary to build and maintain an
 `AgentRuntime` — a harness agent-ops does not ship.
@@ -396,6 +396,7 @@ verdict, never an impression of the whole:
 
 | Version | Date | Changed |
 |---|---|---|
+| 5.1.1 | 2026-12-25 | Clarified `LC-1` and the `GET /work` and `POST /work/done` prose: the manager, not the runtime, enforces one inflight unit per conversation and in order, answering a poll with the next waiting input once the inflight unit is closed out (`manager-modulith`, approved by the owner with that change). It clarifies an obligation the manager already met and changes none, so this is PATCH. Every shipped runtime conforms: none polls while Working, and none relies on more than one unit being handed out. |
 | 5.1.0 | 2026-12-15 | Added `RT-5` and `RT-5.1` and the `repoContext` work-unit field (`member-shared-workspace`): a unit may ask the runtime to load none of the checkout's repository context. A runtime ignoring the unknown field keeps working, so this is MINOR. Every shipped runtime conforms. |
 | 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle. A runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |
 | 4.0.0 | 2026-12-06 | BREAKING: the runtime no longer clones a repository (`multi-repo-workspace`). Retired `RT-1` and `MGR-5`, and the variables `REPO_URL`, `REPO_REF`, `GIT_AUTH_TYPE`, `GIT_SSH_KEY` and `GIT_TOKEN`, and added `RT-4`, `MGR-6`, `WORKSPACE` and `START_DIR`, and changed the work unit's `agentFile` to the resolved agent file's absolute path under `/workspace`. The checkout moved from `/data/workspace` to `/workspace`, populated by an init container. |

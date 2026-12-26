@@ -100,7 +100,7 @@ The three doubtful boundaries, decided by the counts:
 
 | Boundary | Count | Decision |
 |---|---|---|
-| `runtimes` against `conversations` | 43 external `runtimepod.X` references, 15 of them naming/labels (`PodName`, `Label*`) | KEEP separate. The calls are one-way (`runtimepod` imports only `mcpcompile`+`state`) and per pod provisioning, not per request. Naming/labels move to the kernel, leaving the real `Build`/`ResolveFor`/`SnapshotFor` calls behind a sync query |
+| `runtimes` against `conversations` | 43 external `runtimepod.X` references, 15 of them naming/labels (`PodName`, `Label*`) | KEEP separate. The calls are one-way (`runtimepod` imports only `mcpcompile`+`state`) and per pod provisioning, not per request. Naming/labels move to the kernel as a shared vocabulary the `conversations` module and the `runtimes` module both read, leaving the real `Build`/`ResolveFor`/`SnapshotFor` calls behind a sync query |
 | adapter workload shared by `ChannelAdapter`/`SignalAdapter` | 3 call sites (channeladapter 1, signaladapter 2) | FOUNDATION. 332 lines of fixed-posture workload rendering, no per-kind rules. A module contract for three rare calls earns nothing |
 | `AdapterState`, written by `/channel/state` and `/signal/state` | 39 references across `httpapi` + `controller` | FOUNDATION-owned. An opaque per-adapter KV mechanism, not either module's domain state. Both reach it through a foundation service, never through each other (D6) |
 
@@ -181,7 +181,7 @@ The closed-inventory assembly (`OpenStores`) moves toward the composition (D8): 
 
 ### D7. The kernel is small, and CRD types stay at the edge
 
-`kernel/` holds identifiers, `Namespaces`, and the closed error vocabulary. A type enters it only when three modules need it.
+`kernel/` holds identifiers, `Namespaces`, and the closed error vocabulary. A type enters it only when two or more modules need it and neither owns it.
 
 `api/v1alpha1` types are read and written by a trigger (a reconciler) and by a store that maps a kind. A handler receives plain data. A domain package never sees a CRD type.
 
@@ -294,11 +294,11 @@ The four dependency bumps (#362, #313, #315, #361) are deferred to separate PRs 
 ## Risks / Trade-offs
 
 - **[A behaviour changes by accident in a move this large]** → tests move with their code and their assertions are not edited. The action table pins every response. The full tiers are recorded before and compared after.
-- **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. The first task counts them.
+- **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. Task 1.4 counts them.
 - **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The four deferred bumps rebase onto it as separate PRs.
 - **[Extractable is claimed and not true]** → the module start test composes each module alone. A remote sender for sync commands is stated as not built.
 - **[The record types cannot leave `internal/state`]** → RESOLVED by the task 1.7 spike: both backends open a collection from a module-supplied layout and pass conformance. nats gains a per-kind opener (D6). The fallback — records stay in the foundation as a storage schema — is not needed.
-- **[The size limits are wrong]** → the first task measures before the numbers bind.
+- **[The size limits are wrong]** → task 1.8 measures before the numbers bind.
 - **[A test reached into something that is now private]** → the test moves to the package that owns the thing. Each such case is listed in the pull request.
 
 ## Migration Plan

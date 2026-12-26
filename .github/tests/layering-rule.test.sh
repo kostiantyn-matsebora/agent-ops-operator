@@ -49,3 +49,5 @@ it "a rule file with no markers is refused, not rewritten"
 printf '## x\n' > "$dir/bare.md"
 python3 "$GEN" --rule "$dir/bare.md" >/dev/null 2>&1
 assert_status 2 "$?"
+
+summary

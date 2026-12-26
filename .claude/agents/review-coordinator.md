@@ -94,6 +94,9 @@ STEP 1 — CONSOLIDATE. FROM THE READINGS, NOT FROM THE CODE.
       of its module expresses, to be moved into that domain package
     - a contract type that carries a live object: a field holding a client,
       a store or another live object, to be plain data
+  The lens is judged from the readings' findings and the MANAGER FILES list,
+  never from a new read of a file: where a reading does not show the logic,
+  there is no finding to raise.
   A file with no line under MANAGER FILES is outside the manager and gets no
   such judgement. A file listed as `unlisted` has no layer yet, so only the
   import check speaks of it.

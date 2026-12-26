@@ -21,7 +21,8 @@ import (
 // submitter, then by whoever holds the task, one at a time.
 type taskDoc struct {
 	Task command.Task `json:"task"`
-	// Seq is the stream sequence of the task's message: its place in line.
+	// Seq is the sequence of the task's message in the one message stream every
+	// queue shares, so it is comparable across the record buckets: its place in line.
 	Seq     uint64 `json:"seq"`
 	Subject string `json:"subject,omitempty"`
 }

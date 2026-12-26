@@ -3,8 +3,9 @@
 The review is `cross-review.md`. Its verdict stands: no blocker for opening the
 pull request. This records the disposition of every finding.
 
-Two are fixed here. Two are resolved by facts the review did not have. Two are
-declared follow-ups. The #537 gate is the running system pack.
+One is fixed here (5). Two are resolved by facts the review did not have (4, 7).
+Three are deferred or declared follow-ups (1, 2, 3). The #537 gate is the running
+system pack (6).
 
 ## Findings
 
@@ -63,6 +64,13 @@ fails. That is the runtimes base floor, 30s. A failing read never hot-loops a
 conversation whose starts are failing.
 
 `peers_test.go` pins the fallback and the normal read.
+
+## 6 — the #537 system lanes
+
+Nothing to change in the tree. The lanes cannot be judged from a read of the
+code: the running system pack (rollout, long-run and reopen lanes) is the gate,
+and its result is recorded in `system-final-run.md`. A lane that fails there
+reopens this finding.
 
 ## 7 — the queue keyed on `Name`
 

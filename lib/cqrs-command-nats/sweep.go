@@ -127,9 +127,7 @@ func (b *Transport) sweepConvoy(ctx context.Context, s jetstream.Stream, cv Conv
 	if !b.isIdle(ctx, cons, now) {
 		return
 	}
-	if err = b.convoys.Remove(ctx, cv); err == nil {
-		_ = s.DeleteConsumer(ctx, cv.Consumer)
-	}
+	_ = b.dropConvoy(ctx, s, cv)
 }
 
 // isIdle reports whether a convoy queue's consumer holds nothing and has

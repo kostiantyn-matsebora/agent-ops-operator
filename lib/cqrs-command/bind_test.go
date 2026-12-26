@@ -45,3 +45,60 @@ func TestBindKeepsKeyWaiterWithoutKeyClaimer(t *testing.T) {
 		t.Fatalf("WaitingKey = %+v, %v, want the lane's queue", got, err)
 	}
 }
+
+// renewOnly renews a lease but claims and lists nothing by key.
+type renewOnly struct {
+	command.Transport
+	renewed *string
+}
+
+func (r renewOnly) Renew(_ context.Context, uid, _ string) error {
+	*r.renewed = uid
+	return nil
+}
+
+// A transport whose leases are renewable must stay renewable through Bind, or a
+// long handler on a bound lane would lose its lease mid-run.
+func TestBindKeepsRenewerOfTheTransport(t *testing.T) {
+	var renewed string
+	bound := command.Bind(renewOnly{Transport: memory.Open(), renewed: &renewed}, "in.conversation")
+	r, ok := bound.(command.Renewer)
+	if !ok {
+		t.Fatal("a bound view of a renewing transport must renew")
+	}
+	if err := r.Renew(context.Background(), "uid-1", "tok"); err != nil || renewed != "uid-1" {
+		t.Fatalf("Renew = %v, renewed %q, want it passed through", err, renewed)
+	}
+	if _, ok := bound.(command.KeyClaimer); ok {
+		t.Fatal("the view must not claim by key when the transport does not")
+	}
+}
+
+// renewKeyed is every optional capability at once.
+type renewKeyed struct {
+	command.Transport
+	command.KeyClaimer
+	command.KeyWaiter
+}
+
+func (renewKeyed) Renew(context.Context, string, string) error { return nil }
+
+func TestBindKeepsRenewerBesideTheKeyedCapabilities(t *testing.T) {
+	m := memory.Open()
+	bound := command.Bind(renewKeyed{Transport: m, KeyClaimer: m.(command.KeyClaimer), KeyWaiter: m.(command.KeyWaiter)}, "in.conversation")
+	if _, ok := bound.(command.Renewer); !ok {
+		t.Fatal("renewer lost beside the keyed capabilities")
+	}
+	if _, ok := bound.(command.KeyClaimer); !ok {
+		t.Fatal("key claiming lost beside the renewer")
+	}
+	if _, ok := bound.(command.KeyWaiter); !ok {
+		t.Fatal("key listing lost beside the renewer")
+	}
+}
+
+func TestBindOffersNoRenewerWhenTheTransportHasNone(t *testing.T) {
+	if _, ok := command.Bind(memory.Open(), "in.conversation").(command.Renewer); ok {
+		t.Fatal("the view must not renew when the transport does not")
+	}
+}

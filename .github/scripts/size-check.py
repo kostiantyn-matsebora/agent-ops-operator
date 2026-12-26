@@ -18,7 +18,7 @@ suite, so the scanner blanks comments, strings, runes and raw strings, then read
 the signature after each `func` keyword and matches braces to the end of its body.
 A function counts from its `func` line to its closing brace, inclusive. A closure
 counts separately and is named `<enclosing>.func<N>`, N its order inside the
-enclosing declaration.
+nearest enclosing declaration, a closure included (`Outer.func1.func1`).
 
 THERE IS NO BASELINE and no option that accepts a known violation: a function or
 file over the limit fails, wherever it is.
@@ -196,7 +196,10 @@ def functions(src):
             owner = ["<package>", 0, len(s), 0]
             decls.append(owner)
         owner[3] += 1
-        found.append((f"{owner[0]}.func{owner[3]}", p, end))
+        closure = f"{owner[0]}.func{owner[3]}"
+        found.append((closure, p, end))
+        # a closure is itself an enclosing declaration for the closures inside it
+        decls.append([closure, p, end, 0])
     line_of = lambda off: s.count("\n", 0, off) + 1  # noqa: E731
     return [(nm, line_of(a), line_of(b)) for nm, a, b in found]
 

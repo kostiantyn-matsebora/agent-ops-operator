@@ -12,17 +12,55 @@ import "context"
 // suite tests it directly. Bind only narrows the view the processor sees.
 func Bind(t Transport, lane Queue) Transport {
 	b := &boundTransport{t: t, lane: lane}
+	r, renews := t.(Renewer)
 	kc, claims := t.(KeyClaimer)
 	kw, waits := t.(KeyWaiter)
 	switch {
 	case claims && waits:
-		return &boundKeyWaitTransport{boundKeyTransport: &boundKeyTransport{boundTransport: b, kc: kc}, kw: kw}
+		v := &boundKeyWaitTransport{boundKeyTransport: &boundKeyTransport{boundTransport: b, kc: kc}, kw: kw}
+		if renews {
+			return &renewingKeyWaitTransport{boundKeyWaitTransport: v, Renewer: r}
+		}
+		return v
 	case claims:
-		return &boundKeyTransport{boundTransport: b, kc: kc}
+		v := &boundKeyTransport{boundTransport: b, kc: kc}
+		if renews {
+			return &renewingKeyTransport{boundKeyTransport: v, Renewer: r}
+		}
+		return v
 	case waits:
-		return &boundWaitTransport{boundTransport: b, kw: kw}
+		v := &boundWaitTransport{boundTransport: b, kw: kw}
+		if renews {
+			return &renewingWaitTransport{boundWaitTransport: v, Renewer: r}
+		}
+		return v
+	case renews:
+		return &renewingTransport{boundTransport: b, Renewer: r}
 	}
 	return b
+}
+
+// The renewing views offer Renewer exactly when the transport underneath does.
+// Renew names a task by uid and lease, never a queue, so it passes through
+// unchanged and each view is its variant plus the wrapped Renewer.
+type renewingTransport struct {
+	*boundTransport
+	Renewer
+}
+
+type renewingKeyTransport struct {
+	*boundKeyTransport
+	Renewer
+}
+
+type renewingWaitTransport struct {
+	*boundWaitTransport
+	Renewer
+}
+
+type renewingKeyWaitTransport struct {
+	*boundKeyWaitTransport
+	Renewer
 }
 
 type boundTransport struct {
