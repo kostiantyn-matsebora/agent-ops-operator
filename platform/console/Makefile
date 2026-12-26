@@ -1,8 +1,8 @@
 # Local development for the console.
 #
-# `go build` needs ui/dist to exist, because the SPA is embedded. `make ui`
-# produces it; `make dev-build` skips it entirely via the `dev` build tag, which
-# serves the SPA from disk instead.
+# The legacy single binary embeds the SPA only with `-tags embedui`, which needs
+# ui/dist: `make ui` produces it. `make dev-build` omits the tag and serves the
+# SPA from disk instead. A plain `go build ./...` needs neither.
 
 UI := ui
 DIST := $(UI)/dist
@@ -13,14 +13,14 @@ ui: ## build the SPA into ui/dist (what go:embed needs)
 
 .PHONY: build
 build: $(DIST) ## build the console binary with the SPA embedded
-	go build -o bin/console .
+	go build -tags embedui -o bin/console .
 
 $(DIST):
 	$(MAKE) ui
 
 .PHONY: dev-build
 dev-build: ## build without embedding; serves ui/dist (or $UI_DIR) from disk
-	go build -tags dev -o bin/console-dev .
+	go build -o bin/console-dev .
 
 .PHONY: test
 test: ## Go tests + the frontend suite

@@ -20,12 +20,12 @@
 
 ## 4. Console backend core and adapter components — backend-developer
 
-- [ ] 4.1 Create `internal/core` (session, identity headers, the module registry and `GET /api/modules`, the live stream, manager clients, feeds) and `cmd/backend`. Verify the backend builds and serves `/healthz`.
-- [ ] 4.2 Build the read-only Kubernetes source so its method set is `Get`, `List` and `Watch`. Verify with a unit test that asserts the method set, and that no write method compiles.
-- [ ] 4.3 Create `internal/channel`: read `GET /channel/ops/stream?adapter=console`, acknowledge each op once, tolerate a re-offer, post nothing through the channel contract, and hand ops to `conversations` through its `contract`. Verify with the fake manager that every op type is acknowledged once and `/channel/inbound` is never called.
-- [ ] 4.4 Create `internal/signal`: post a new conversation and a reply through the console's signal identity, a reply carrying `conversationId`. Propagate the correlation id verbatim and apply no dedup or cooldown. Verify with tests for a new request, a reply and the `409` and `404` replies.
-- [ ] 4.5 Call the manager's command surface from `conversations` with the `commandToken` and an `actor` taken from the forwarded identity. Verify a write with no forwarded identity is refused `403` and each action is one test.
-- [ ] 4.6 Enforce that the adapter components do not call each other and each is reached only through its `contract`. Verify the import check fails a planted edge in both directions.
+- [x] 4.1 Create `internal/core` (session, identity headers, the module registry and `GET /api/modules`, the live stream, manager clients, feeds) and `cmd/backend`. Verify the backend builds and serves `/healthz`.
+- [x] 4.2 Build the read-only Kubernetes source so its method set is `Get`, `List` and `Watch`. Verify with a unit test that asserts the method set, and that no write method compiles.
+- [x] 4.3 Create `internal/channel`: read `GET /channel/ops/stream?adapter=console`, acknowledge each op once, tolerate a re-offer, post nothing through the channel contract, and hand ops to `conversations` through its `contract`. Verify with the fake manager that every op type is acknowledged once and `/channel/inbound` is never called.
+- [x] 4.4 Create `internal/signal`: post a new conversation and a reply through the console's signal identity, a reply carrying `conversationId`. Propagate the correlation id verbatim and apply no dedup or cooldown. Verify with tests for a new request, a reply and the `409` and `404` replies.
+- [x] 4.5 Call the manager's command surface from `conversations` with the `commandToken` and an `actor` taken from the forwarded identity. Verify a write with no forwarded identity is refused `403` and each action is one test.
+- [x] 4.6 Enforce that the adapter components do not call each other and each is reached only through its `contract`. Verify the import check fails a planted edge in both directions.
 
 ## 5. Backend module components — backend-developer
 

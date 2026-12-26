@@ -1,4 +1,4 @@
-//go:build dev
+//go:build !embedui
 
 package main
 
@@ -8,8 +8,8 @@ import (
 	"os"
 )
 
-// `go build -tags dev` serves the SPA from disk instead of embedding it, so a
-// local console can be run against `npm run dev` output (or Vite's own dev
+// A build without `-tags embedui` serves the SPA from disk instead of embedding
+// it, so a local console can be run against `npm run dev` output (or Vite's own dev
 // server, proxying /api here) without a Go rebuild per UI edit.
 //
 // This exists so the embedded build is never the only way to work: a UI change

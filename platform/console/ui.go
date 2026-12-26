@@ -1,4 +1,4 @@
-//go:build !dev
+//go:build embedui
 
 package main
 

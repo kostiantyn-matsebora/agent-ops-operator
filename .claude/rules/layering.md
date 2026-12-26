@@ -145,7 +145,7 @@ The rules above for the manager's layers, the contract, the domain and the table
 
 | Group | Packages | May import | Imported by |
 |---|---|---|---|
-| `main` | `cmd/...` | the `main` layer's row | main group only |
+| `main` | `cmd/...`, `.` | the `main` layer's row | main group only |
 | `core` | `internal/core/...` | none | impure |
 | `webserve` | `internal/webserve/...` | `core` | main |
 
