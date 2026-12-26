@@ -237,9 +237,8 @@ func TestConversationInputsWaitingSurviveBusAndManagerRestart(t *testing.T) {
 	// Registered before the risky call: the bundle comes back even if an
 	// assertion below fails.
 	t.Cleanup(func() { scaleNatsStatefulSet(t, context.Background(), e, 3) })
-	t.Logf("%s: %d inputs waiting, stopping the bus", time.Now().Format(time.TimeOnly), len(markers))
-	scaleNatsStatefulSet(t, ctx, e, 0)
-	scaleNatsStatefulSet(t, ctx, e, 3)
+	t.Logf("%s: %d inputs waiting, rolling the bus", time.Now().Format(time.TimeOnly), len(markers))
+	rollNatsStatefulSet(t, ctx, e)
 	t.Logf("%s: the bus is back, rolling the manager", time.Now().Format(time.TimeOnly))
 	assertNoInputLost(t, e, conv.Name, markers, "after the bus restarted")
 
