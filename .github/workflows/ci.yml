@@ -313,6 +313,12 @@ jobs:
         run: npm run build --workspaces --if-present
       - if: steps.workspace.outputs.present == 'true'
         run: npm test --workspaces --if-present
+      # The standalone module build and the five extraction rules (console-modules
+      # "A check builds each module standalone"), plus the checker's own suite.
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run check:modules
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run test:tools
 
   # The one real-browser pass `modules` doesn't run. It needs a downloaded
   # Chromium `modules` has no reason to carry, so it is its own job rather

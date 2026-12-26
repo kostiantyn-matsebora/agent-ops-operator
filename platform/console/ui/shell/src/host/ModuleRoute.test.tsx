@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { Manifest } from '@agentops/console-sdk'
 import { moduleRouteElements } from './ModuleRoute'
@@ -53,6 +53,24 @@ describe('a module route', () => {
     first.unmount()
     mount(modules, '/ok')
     expect(await screen.findByText('fine')).toBeInTheDocument()
+    spy.mockRestore()
+  })
+
+  it('recovers on Try again after a failed chunk load', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    let calls = 0
+    const flaky = vi.fn(() => {
+      calls += 1
+      return calls === 1
+        ? Promise.reject(new Error('chunk 404'))
+        : Promise.resolve({ Index: () => <p>recovered</p> })
+    })
+    mount([manifest('flaky', flaky)], '/flaky')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('chunk 404')
+    fireEvent.click(screen.getByRole('button', { name: /try again/i }))
+    expect(await screen.findByText('recovered')).toBeInTheDocument()
+    expect(flaky).toHaveBeenCalledTimes(2)
     spy.mockRestore()
   })
 

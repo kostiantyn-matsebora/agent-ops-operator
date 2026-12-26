@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/channel/trigger"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/core"
 )
 
@@ -158,17 +161,57 @@ func TestBackendRefusesAnAbsentModuleAndTheModulesThatReadItDegrade(t *testing.T
 	}
 }
 
-func TestBackendDoesNotServeTheChannelWithNoConversationsModule(t *testing.T) {
-	mgr := fakeManager(t, `[{"name":"console","config":{"modules":{"conversations":{"enabled":false}}}}]`)
+// With no conversations module the channel adapter still runs: it acknowledges
+// each op (the manager keeps nothing to redeliver) and reports the Channel
+// Ready, even though there is no transcript to render. An op refused by the
+// absent receiver is logged and still acknowledged, so nothing strands.
+func TestBackendServesTheChannelWithNoConversationsModule(t *testing.T) {
+	trigger.StreamBackoffInitial, trigger.StreamBackoffMax = 5*time.Millisecond, 10*time.Millisecond
+	trigger.ChannelRefreshInterval, trigger.ChannelBootstrapInterval = time.Hour, time.Hour
+
+	var mu sync.Mutex
+	acked := map[string]int{}
+	mgr := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/channel/channels":
+			_, _ = w.Write([]byte(`[{"name":"console","config":{"modules":{"conversations":{"enabled":false}}}}]`))
+		case r.URL.Path == "/channel/ops/stream":
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprintf(w, "event: op\nid: op-1\ndata: %s\n\n", `{"id":"op-1","channel":"console","kind":"ensure-topic","threadId":"console-u1","conversation":"c1"}`)
+		case strings.HasSuffix(r.URL.Path, "/ack"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/channel/ops/"), "/ack")
+			mu.Lock()
+			acked[id]++
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(mgr.Close)
+
 	cfg := &core.Config{ManagerURL: mgr.URL, AdapterToken: "t", AdapterName: "console", UIToken: "secret", AuthEnabled: true}
 	b, err := newBackend(context.Background(), cfg, emptySource{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if b.receiver != nil {
-		t.Fatal("with no conversations module there is nobody to hand an op to")
+		t.Fatal("with no conversations module there is no receiver, and the adapter uses the absent one")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	b.start(ctx) // must return at once and start no adapter: an op consumed with no one to render it would be lost
+	defer cancel()
+	b.start(ctx)
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := acked["op-1"]
+		mu.Unlock()
+		if n > 0 {
+			return // acknowledged with no conversations module: the channel is served
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the channel adapter did not acknowledge the op with no conversations module composed")
 }

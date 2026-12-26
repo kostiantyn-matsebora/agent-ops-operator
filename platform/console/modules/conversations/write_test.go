@@ -247,7 +247,9 @@ func TestReplyingRefusesEachCaseWithItsOwnStatus(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	e.sub.failing = true
-	e.post("/api/conversations/ok/messages", `{"text":"x"}`, http.StatusBadGateway)
+	if got := e.post("/api/conversations/ok/messages", `{"text":"x"}`, http.StatusConflict); !strings.Contains(got["error"].(string), "held back") {
+		t.Fatalf("a held-back reply names the reason, not a generic upstream failure: %v", got)
+	}
 	if len(e.sub.replies) != 0 {
 		t.Fatal("nothing was posted")
 	}

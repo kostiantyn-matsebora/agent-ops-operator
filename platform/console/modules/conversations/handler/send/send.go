@@ -169,6 +169,12 @@ func (h *Handler) Reply(ctx context.Context, in ReplyRequest) (contract.Message,
 	})
 	if err != nil {
 		log.Printf("reply signal: %s", sanitize(err))
+		// A held-back reply (COMPAT-7) and a missing signal identity are the
+		// console's own refusals, not an upstream failure: name them so the
+		// person learns why, rather than a generic "sending failed".
+		if errors.Is(err, signal.ErrManagerTooOld) || errors.Is(err, signal.ErrNoIdentity) {
+			return contract.Message{}, &contract.Refusal{Kind: contract.RefusedConflict, Message: err.Error()}
+		}
 		return contract.Message{}, &contract.Refusal{Kind: contract.RefusedUpstream, Message: "sending failed"}
 	}
 	msg := h.transcripts.AppendLocal("local:"+domain.NowRFC3339(), thread, in.Identity, strings.TrimSpace(in.Text))

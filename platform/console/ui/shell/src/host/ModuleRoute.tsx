@@ -1,4 +1,4 @@
-import { Component, type ComponentType, type ReactNode, Suspense, lazy } from 'react'
+import { Component, type ComponentType, type ReactNode, Suspense, lazy, useState } from 'react'
 import { Route } from 'react-router-dom'
 import type { Manifest, Session } from '@agentops/console-sdk'
 import { type MountedRoute, pagesOf, routesOf } from './loader'
@@ -9,11 +9,14 @@ import { type MountedRoute, pagesOf, routesOf } from './loader'
 
 const pages = new WeakMap<Manifest, Map<string, ComponentType>>()
 
-/** One lazy component per (module, page), so a re-render never re-loads. */
-function pageOf(manifest: Manifest, key: string): ComponentType {
+/** One lazy component per (module, page, attempt), so a re-render never
+ * re-loads, but a retry builds a FRESH lazy: React.lazy keeps a rejected load
+ * forever, so reusing it would re-throw the same error without refetching. */
+function pageOf(manifest: Manifest, key: string, attempt: number): ComponentType {
   let byKey = pages.get(manifest)
   if (!byKey) pages.set(manifest, (byKey = new Map()))
-  let page = byKey.get(key)
+  const cacheKey = `${key}#${attempt}`
+  let page = byKey.get(cacheKey)
   if (!page) {
     page = lazy(async () => {
       const loaded = await pagesOf(manifest)
@@ -21,14 +24,14 @@ function pageOf(manifest: Manifest, key: string): ComponentType {
       if (!Page) throw new Error(`the module does not provide the page "${key}"`)
       return { default: Page }
     })
-    byKey.set(key, page)
+    byKey.set(cacheKey, page)
   }
   return page
 }
 
 /** A module that fails to load, or throws, fails ALONE, naming itself. */
 export class ModuleBoundary extends Component<
-  { module: string; children: ReactNode },
+  { module: string; children: ReactNode; onRetry?: () => void },
   { error?: Error }
 > {
   state: { error?: Error } = {}
@@ -47,7 +50,14 @@ export class ModuleBoundary extends Component<
         <main className="wk-pane wk-page" data-module={this.props.module}>
           <div className="wk-alert bad" role="alert">
             <b>The {this.props.module} module failed to load.</b> {this.state.error.message}{' '}
-            <button type="button" className="wk-btn link" onClick={() => this.setState({ error: undefined })}>
+            <button
+              type="button"
+              className="wk-btn link"
+              onClick={() => {
+                this.props.onRetry?.()
+                this.setState({ error: undefined })
+              }}
+            >
               Try again
             </button>
           </div>
@@ -59,9 +69,10 @@ export class ModuleBoundary extends Component<
 }
 
 function Mounted({ route }: Readonly<{ route: MountedRoute }>) {
-  const Page = pageOf(route.module, route.page)
+  const [attempt, setAttempt] = useState(0)
+  const Page = pageOf(route.module, route.page, attempt)
   return (
-    <ModuleBoundary module={route.module.id}>
+    <ModuleBoundary module={route.module.id} onRetry={() => setAttempt((n) => n + 1)}>
       <Suspense fallback={null}>
         <Page />
       </Suspense>

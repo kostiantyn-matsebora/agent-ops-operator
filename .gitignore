@@ -16,6 +16,9 @@ docs/diagrams/.export-work/
 # rather than one line per module: the per-module list silently stopped matching
 # the day the tree was regrouped, and eleven stale binaries turned up staged.
 platform/*/[!.]*[!.]
+# The console's two commands build their binaries one level deeper, beside
+# cmd/<name>/main.go, so the two-level pattern above never sees them.
+platform/*/cmd/*/[!.]*[!.]
 signals/*/[!.]*[!.]
 channels/*/[!.]*[!.]
 gateways/*/[!.]*[!.]

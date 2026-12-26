@@ -8,7 +8,7 @@
 ## 2. Build and inventory — deployment-engineer
 
 - [x] 2.1 Add the `Dockerfile.<variant>` rule to `.github/components.sh`: one image per variant named `<component>-<variant>`, no shared-recipe image for a directory with variants, uniqueness asserted. Verify `components.sh images` lists `console-backend` and `console-frontend` and no `console`.
-- [ ] 2.2 Add `platform/console/Dockerfile.backend` and `Dockerfile.frontend` with a `.dockerignore` beside each, so one copies no `ui/` tree and the other no `.go` file. Verify both build for `linux/amd64` and `linux/arm64` against this working copy's tree.
+- [x] 2.2 Add `platform/console/Dockerfile.backend` and `Dockerfile.frontend` with a `.dockerignore` beside each, so one copies no `ui/` tree and the other no `.go` file. Verify both build for `linux/amd64` and `linux/arm64` against this working copy's tree.
 - [x] 2.3 Update `ci.yml`: drop the UI-before-Go build step and add a node job for the workspace. Verify `release.yml` needs no change by running its tag parser on `console-backend-v1.2.0` and `console-frontend-v1.2.0`.
 - [x] 2.4 Add a test for the variant rule in the components test suite, including a name collision. Verify it fails without the rule.
 
