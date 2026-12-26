@@ -149,19 +149,18 @@ jobs:
       # Gated on the pack's own outcome, not shell `&&` chaining, so a pack
       # failure and a browser-suite failure stay distinguishable in the log.
       #
-      # console-looks task 6.3: `e2e-live/playwright.config.ts` now declares
-      # one Playwright PROJECT per registered look (`classic`, `workspace`),
-      # each at the desktop viewport. No `--project` flag below is deliberate:
-      # Playwright runs every project it finds when none is named, so this
-      # one invocation already runs the whole suite twice, once per look —
-      # confirmed with `playwright test --list` (doubles the test count, one
-      # `[classic]`/`[workspace]` prefix per test, no config error).
-      - name: Run e2e-live suite (both looks)
+      # console-modular-architecture: one look ships (`workspace`), so the
+      # e2e-live config declares one Playwright project at the desktop
+      # viewport. No `--project` flag below is deliberate: Playwright runs
+      # every project it finds when none is named. The suite goes through the
+      # FRONTEND Service `agentops-console` — the single entry a person reaches
+      # — never the backend's adapter Service, which admits only the frontend.
+      - name: Run e2e-live suite (through the frontend)
         if: inputs.tier == 'full' && steps.go-test.outcome == 'success'
         working-directory: platform/console/ui/shell
         run: |
           kubectl --context k3d-agentops-e2e port-forward \
-            svc/agentops-adapter-console 18099:8080 -n agent-ops &
+            svc/agentops-console 18099:8080 -n agent-ops &
           for i in $(seq 1 30); do
             curl -sf http://localhost:18099/ >/dev/null && break
             sleep 1
