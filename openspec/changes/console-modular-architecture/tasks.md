@@ -90,12 +90,12 @@
 
 ## 13. Unit tests
 
-- [ ] 13.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/console` and `platform/manager`. Every package passes.
-- [ ] 13.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
-- [ ] 13.3 Run the chart render tests and `TestEveryWiredFlowIsAllowed`. They pass.
-- [ ] 13.4 Run `npm test`, the standalone module build, the boundary test and the theme checks in the workspace. All pass.
-- [ ] 13.5 Run the mocked browser tier, `npm run test:e2e`, at every named viewport. It passes.
-- [ ] 13.6 Run `python3 .github/scripts/publication-guard.py --counts`, `python3 .github/scripts/retired-vocabulary-guard.py --counts` and the import check, each as its own call. Each reports no findings.
+- [x] 13.1 Run `go build ./... && go vet ./... && go test ./...` in `platform/console` and `platform/manager`. Every package passes.
+- [x] 13.2 Run `go test -tags conformance -count=1 ./test/conformance/` in `platform/manager`. It passes.
+- [x] 13.3 Run the chart render tests and `TestEveryWiredFlowIsAllowed`. They pass.
+- [x] 13.4 Run `npm test`, the standalone module build, the boundary test and the theme checks in the workspace. All pass.
+- [x] 13.5 Run the mocked browser tier, `npm run test:e2e`, at every named viewport. It passes.
+- [x] 13.6 Run `python3 .github/scripts/publication-guard.py --counts`, `python3 .github/scripts/retired-vocabulary-guard.py --counts` and the import check, each as its own call. Each reports no findings.
 
 ## 14. System tests
 
