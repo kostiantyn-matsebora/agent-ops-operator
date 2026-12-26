@@ -99,9 +99,9 @@
 
 ## 14. System tests
 
-- [ ] 14.1 Add a lane in `platform/manager/test/system/` in a cluster that enforces policies. A stray pod does not reach the console backend, and the frontend reaches no manager port.
-- [ ] 14.2 Add a lane that checks with `kubectl auth can-i` that the console backend's account is denied every write verb on every resource, and the frontend pod has no token.
-- [ ] 14.3 Add a lane for the stream. A live event arrives unbuffered through the frontend, and a message typed in the console returns to it and confirms the pending one.
+- [x] 14.1 Add a lane in `platform/manager/test/system/` in a cluster that enforces policies. A stray pod does not reach the console backend, and the frontend reaches no manager port.
+- [x] 14.2 Add a lane that checks with `kubectl auth can-i` that the console backend's account is denied every write verb on every resource, and the frontend pod has no token.
+- [x] 14.3 Add a lane for the stream. A live event arrives unbuffered through the frontend, and a message typed in the console returns to it and confirms the pending one.
 - [ ] 14.4 Run the system pack and the `e2e-live` suite against a real install through the Service `agentops-console`. Every console view renders from real data and the rollback leaves no object behind.
 
 ## 15. Documentation
