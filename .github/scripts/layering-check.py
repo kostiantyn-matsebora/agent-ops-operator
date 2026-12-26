@@ -184,14 +184,41 @@ def read_golist(text):
         out.append(obj)
 
 
+def _import_lines(fh):
+    """Yield (line number, line) for each line inside an import declaration,
+    so a string literal elsewhere in the file is never read as an import."""
+    in_block = False
+    for n, line in enumerate(fh, 1):
+        code = line.split("//", 1)[0].strip()
+        if in_block:
+            if code.startswith(")"):
+                in_block = False
+                continue
+            yield n, code
+        elif code.startswith("import"):
+            rest = code[len("import"):].strip()
+            if rest.startswith("("):
+                in_block = True
+                rest = rest[1:].strip()
+                if rest.endswith(")"):
+                    in_block = False
+                    rest = rest[:-1].strip()
+                if rest:
+                    yield n, rest
+            else:
+                yield n, rest
+        elif code.startswith("func ") or code.startswith("type ") or code.startswith("var "):
+            return
+
+
 def import_line(pkg_dir, files, imp):
     needle = f'"{imp}"'
     for f in files:
         path = os.path.join(pkg_dir, f)
         try:
             with open(path) as fh:
-                for n, line in enumerate(fh, 1):
-                    if needle in line:
+                for n, code in _import_lines(fh):
+                    if code.endswith(needle):
                         return path, n
         except OSError:
             continue

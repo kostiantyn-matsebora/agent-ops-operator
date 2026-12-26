@@ -111,11 +111,13 @@ func testClaimKeyWakesOnASubmit(t *testing.T, open func() Backing, d command.Dec
 		err  error
 	}
 	done := make(chan result, 1)
+	started := make(chan struct{})
 	go func() {
+		close(started)
 		task, err := kc.ClaimKey(ctx, queue, "key-wake", "c1")
 		done <- result{task, err}
 	}()
-	time.Sleep(idleWindow / 3)
+	<-started
 	task, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-wake", "key-wake"))
 	mustNoErr(t, err, "Submit")
 	select {

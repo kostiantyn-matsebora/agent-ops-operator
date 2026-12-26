@@ -799,7 +799,7 @@ It also holds a conversation's later messages longer behind a message the adapte
 **Conversation inputs ride this bus.** The `in.conversation` queue holds every input a conversation has not yet run.
 
 - **Install a durable bus on every `kube` installation.** Inputs no longer live on the conversation record.
-- **The family is never dropped.** It has no expiry and no dead-letter drop.
+- **The `in.conversation` queue is never dropped.** It has no expiry and no dead-letter drop.
 - **It is compiled in, not configured.** The ack wait is 65 minutes and the dedup window 24 hours, so a run can outlast any other queue's lease.
 
 **Other per-queue tuning has no value here.** Attempts, backoff, TTL, the dedup

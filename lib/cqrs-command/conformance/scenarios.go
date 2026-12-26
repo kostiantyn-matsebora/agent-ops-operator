@@ -672,7 +672,7 @@ func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declarat
 // own ack wait when it declares one, else the backing's bus-wide lease.
 func leaseOf(b Backing, d command.Declaration) time.Duration {
 	if d.Policy.AckWait > 0 {
-		return max(d.Policy.AckWait, b.LeaseDuration())
+		return d.Policy.AckWait
 	}
 	return b.LeaseDuration()
 }

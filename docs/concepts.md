@@ -2158,9 +2158,13 @@ reopened all read the same history in the same order.
 (`status.runs[].inputs[]`): its text, when it arrived, the surface it entered
 on, and who sent it.
 
-The waiting inputs are not on the record at all. They ride the `in.conversation`
+The waiting inputs are not on the record. They ride the `in.conversation`
 convoy queue until the run settles them, and the run's `inputs[]` is then the
 only copy of what a person said.
+
+For one release the deprecated `spec.inputs[]` still exists on the record. The
+migration sweeper reads both places and moves a legacy input to the queue,
+then the next release prunes the field.
 
 Text is inlined up to a cap and marked as a fragment beyond it, so a large
 payload is not copied into the conversation object.
@@ -2194,7 +2198,8 @@ payload is not copied into the conversation object.
     the message record. The record holds what people sent and what the agent
     answered.
   - **Waiting inputs are not on the record.** They ride the durable
-    `in.conversation` queue, which no restart empties.
+    `in.conversation` queue, which no restart empties. The deprecated
+    `spec.inputs[]` stays for one release while the sweeper dual-reads it.
   - It survives any restart and any rescheduling.
   - **A thread binding's `undeliveredReply` rides the same home**, naming a
     run whose reply failed delivery, cleared once delivery succeeds.

@@ -11,7 +11,7 @@ spelling of an assertion and never its meaning.
 ## Result
 
 - No assertion was weakened, skipped or deleted to go green.
-- Top-level tests: 1806 at baseline, 1959 now. 19 test names no longer exist, all accounted for below.
+- Top-level tests: 1806 at baseline, 1959 now. 19 top-level test names no longer exist, all accounted for below: 3 deleted in section B (`TestInflightBlocksDispatch`, `TestProcessedInputsSkipped`, `TestResolveActingCoordinatorMatchesChatPackage`) and 16 renamed with their function in section C. Section B also lists subtest cases and whole files, which this count leaves out.
 
 ## A. Behaviour changed on purpose
 

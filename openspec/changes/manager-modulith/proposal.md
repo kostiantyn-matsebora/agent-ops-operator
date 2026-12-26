@@ -37,17 +37,17 @@ A second reason is the future. A part of the manager cannot be moved into its ow
 
 #540 (`command-query-processor-library`) has merged (#623) and is archived. The library, the handler conversion and the other components' adoption are on `master`.
 
-**The owner overrode the start gate on 2026-12-25.** The branch opens before #537 and the bumps merge. They merge INTO this branch as they land. The conversations module (section 10) is written only after #537's record is on it. Every other module moves first.
+**The owner overrode the start gate on 2026-12-25.** The branch opens before #537 is done, and #537 is implemented on this branch. The conversations module (section 10) is written only after #537's record is on it. Every other module moves first.
 
 | Issue | Change | What this change needs from it |
 |---|---|---|
 | #537 | `conversation-inputs-on-convoy-queues` | the conversation record without its hand-built input queue, so the conversations module is designed once |
 
-The four dependency bumps merge into the branch too. They are controller-runtime (#362), client-go (#313), apimachinery (#315) and the Prometheus client (#361).
+The four dependency bumps are deferred by the same override (task 1.1): each is a separate PR, rebased on this branch after it merges, and none is merged into it. They are controller-runtime (#362), client-go (#313), apimachinery (#315) and the Prometheus client (#361).
 
 ## Delivery
 
-One long-lived branch, merged once. No other manager change runs while it is open, except #537, which merges into this branch.
+One long-lived branch, merged once. No other manager change runs while it is open, except #537, which is implemented on this branch.
 
 ## Capabilities
 

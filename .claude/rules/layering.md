@@ -13,7 +13,7 @@ paths:
 
 | Layer | Holds | Never holds |
 |---|---|---|
-| `trigger` | the door: an HTTP route, a controller `Reconcile`, a watch, a timer. It decodes the input and calls one handler | a decision, a loop over business data, a store call |
+| `trigger` | the door: an HTTP route, a controller `Reconcile`, a watch, a timer. It decodes the input and sends one command or runs one query, which a handler serves, and imports no handler | a decision, a loop over business data, a store call |
 | `handler` | one use case: it loads state, calls the domain, saves, and sends the next command | a rule of its own, an HTTP or Kubernetes type |
 | `store` | the storage edge: a state record (`internal/foundation/state`'s `Collection[T]` and its record types) and a CRD type (`api/v1alpha1`), mapped to and from the domain's own types | a decision |
 | `domain` | the rules, as pure functions and plain types | I/O, a client, the clock read directly, HTTP, Kubernetes, NATS, a CRD type |

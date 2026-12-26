@@ -474,12 +474,15 @@ type InflightRun struct {
 	// list. REMOVED IN THE NEXT RELEASE.
 	// +optional
 	InputIDs []string `json:"inputIds,omitempty"`
-	// TaskUID and ClaimToken name the input-queue message this run was claimed
-	// from and the lease that holds it: what POST /work/done needs to settle the
-	// message, which arrives in another request and possibly on another replica.
-	// Both are empty for a run dispatched from a legacy record input.
+	// TaskUID names the input-queue message this run was claimed from. With
+	// ClaimToken it is what POST /work/done needs to settle the message, which
+	// arrives in another request and possibly on another replica. Empty for a run
+	// dispatched from a legacy record input.
 	// +optional
 	TaskUID string `json:"taskUid,omitempty"`
+	// ClaimToken is the lease token the /work claim of the input-queue message
+	// holds, returned on POST /work/done to settle it. Empty for a run dispatched
+	// from a legacy record input.
 	// +optional
 	ClaimToken string `json:"claimToken,omitempty"`
 	// +optional

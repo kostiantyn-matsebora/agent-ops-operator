@@ -67,11 +67,11 @@ The caller SHALL NOT be able to tell whether the handler runs in its own process
 
 ### Requirement: A module owns its state
 
-Each collection of the state store SHALL have exactly one owner. The owner is a module, or the foundation for a shared mechanism collection.
+Each collection of the state store SHALL have one owning module, or SHALL be foundation-shared. The foundation holds the schema of a shared collection (the conversation, run and blob records) and the modules that use it own their own logic over it.
 
 The owner SHALL read and write it directly. Every other module SHALL read a module-owned collection through a query and change it through a command.
 
-A module SHALL be given its own collections and no others when it is composed. A foundation-owned collection SHALL be reached through a foundation service, never handed to a module as its own.
+A module SHALL be given its own collections and no others when it is composed. A foundation-shared collection SHALL be reached through a foundation service, never handed to a module as its own.
 
 Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
@@ -88,7 +88,7 @@ Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 #### Scenario: The shared conversation record
 
 - **WHEN** channels, coordination, runtimes and conversations all read or write the conversation record
-- **THEN** each reaches it through the foundation state store that owns it, and the conversations module owns the conversation logic, not the collection exclusively
+- **THEN** each reaches it through the foundation state store that holds its schema, and the conversations module owns the conversation logic over it, not the collection exclusively
 
 #### Scenario: An outside reader
 

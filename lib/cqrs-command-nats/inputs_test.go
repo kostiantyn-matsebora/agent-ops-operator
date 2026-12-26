@@ -46,9 +46,17 @@ func TestAnInputOutlivesTheSharedRecordsBucketRetention(t *testing.T) {
 
 	other := submitTo(t, bus, command.QueueConversation, "cmd-other", "key-other")
 	input := submitTo(t, bus, command.QueueConversationInput, "cmd-input", "conv-a")
-	time.Sleep(2500 * time.Millisecond) // past the shared bucket's retention
-
-	if doc, _, err := bus.getDoc(ctx, taskKeyOf(other)); err != nil || doc != nil {
+	// Poll until the shared bucket has aged the other queue's record out.
+	var doc *taskDoc
+	var err error
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		d, _, gerr := bus.getDoc(ctx, taskKeyOf(other))
+		doc, err = d, gerr
+		if gerr != nil || d == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+	if err != nil || doc != nil {
 		t.Fatalf("a record of another queue is still in the shared bucket past its retention: %+v, %v", doc, err)
 	}
 	got, err := bus.GetTask(ctx, input.UID)

@@ -125,6 +125,11 @@ assert_contains "$out" "internal/a/domain/x.go:4: upward-import:"
 it "...and the report names no source text"
 assert_not_contains "$out" 'import ('
 
+it "a string literal that looks like an import path is not the import's line"
+printf '// see "ex.test/m/internal/a/handler"\npackage x\n\nimport (\n\t"ex.test/m/internal/a/handler"\n)\n' > "$dir/src/internal/a/domain/x.go"
+out=$(run)
+assert_contains "$out" "internal/a/domain/x.go:5: upward-import:"
+
 it "another module's non-contract package is a cross-module import"
 write_golist "$dir/g.json" "internal/a/handler=internal/b/domain" "internal/b/domain="
 out=$(run)

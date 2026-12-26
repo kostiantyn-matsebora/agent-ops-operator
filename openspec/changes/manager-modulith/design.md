@@ -267,7 +267,7 @@ The skills are adapted from `ardanlabs/service`'s `layered-architecture-types`, 
 | the library, the sync mode, the query processor, the action table | #540, sections 1 to 4 |
 | the manager's routes, sweeps and reconcilers become handlers | #540, section 5, merged in #623. This change moves each handler into its module, one module at a time |
 | the other Go components adopt the library | #540, section 6 |
-| conversation inputs move to a convoy queue | #537, before this change starts |
+| conversation inputs move to a convoy queue | #537, implemented on this branch before the conversations move (the D14 override) |
 
 The action table (`docs/contracts/actions.md`) gains a module column here. Its recorded responses are the proof that a moved route answers as before.
 
@@ -285,7 +285,11 @@ The action table (`docs/contracts/actions.md`) gains a module column here. Its r
 
 The least coupled module moves first so the pattern is proved cheaply. `conversations` moves last because every other module calls it.
 
-**The start gate was overridden (owner, 2026-12-25).** The branch opens before #537 and the four bumps merge. They land on the branch as they merge. Step 4's `conversations` move waits for #537's record, and its inventory is re-run then. Every other module moves first.
+**The start gate was overridden (owner, 2026-12-25).** The branch opens before #537 is done, and #537 is implemented on this branch.
+
+Step 4's `conversations` move waits for #537's record, and its inventory is re-run then. Every other module moves first.
+
+The four dependency bumps (#362, #313, #315, #361) are deferred to separate PRs rebased on this branch, and are not merged into it (task 1.1).
 
 ## Risks / Trade-offs
 
