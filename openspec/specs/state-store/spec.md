@@ -278,7 +278,7 @@ A payload SHALL NOT be embedded in the conversation's control record.
 A payload SHALL NOT be embedded in the conversation's convoy queue message
 either. The message SHALL carry the key.
 
-#### Scenario: A pruned input releases its payload
+#### Scenario: A settled input releases its payload
 - **WHEN** the input a payload belongs to is settled and leaves its convoy queue
 - **THEN** the payload is deleted by its key and a later read of that key
   reports it absent

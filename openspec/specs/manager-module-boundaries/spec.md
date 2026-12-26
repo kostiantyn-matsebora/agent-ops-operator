@@ -185,3 +185,6 @@ The change SHALL alter no CRD field, no HTTP route or response, no chart value, 
 
 - **WHEN** the manager is rolled back to the version before this change
 - **THEN** it reads every record the newer version wrote
+
+The conversation input migration to the convoy queue is one-way. A rolled-back
+manager does not recover inputs the newer version moved off the record.

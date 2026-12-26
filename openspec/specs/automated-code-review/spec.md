@@ -1271,7 +1271,7 @@ The consolidation SHALL NOT raise a finding the import check already reports as 
 
 #### Scenario: A rule is written inside a trigger
 
-- **WHEN** a changed route handler decides something the module's domain package should decide
+- **WHEN** a changed trigger decides something the module's domain package should decide
 - **THEN** the consolidation raises one finding that names the file, the layer it is in and the layer the logic belongs to
 
 #### Scenario: A handler holds a rule of its own
