@@ -74,22 +74,22 @@ for the source and the reference material beside this file.
 ### Deprecated
 
 - **`Conversation.spec.inputs`, `status.processedInputIds` and
-  `status.inflight.inputIds`.** Release N keeps reading them and a leader
+  `status.inflight.inputIds`.** Chart 30.0.0 keeps reading them and a migration
   sweep moves each legacy input to its queue, by input id and on a timer.
-  Release N+1 removes the fields.
+  Chart 31.0.0 removes the fields.
 
 ### Upgrade
 
 1. **Install a durable command bus first** if the install uses
    `stateStore.backend: kube` with `commandBus.backend: memory`.
-2. **Apply the CRDs, then upgrade to release N.** No input is lost and no
+2. **Apply the CRDs, then upgrade to chart 30.0.0.** No input is lost and no
    downtime is needed. The sweep also catches inputs an old replica writes
    during the rollout.
 3. **Wait one release** and confirm no record carries a legacy input.
-4. **Upgrade to release N+1**, which removes the deprecated fields.
+4. **Upgrade to chart 31.0.0**, which removes the deprecated fields.
 
 {: .ao-callout}
-> **The release before N is not a rollback target after the first sweep.** It
+> **Chart 29.0.0 is not a rollback target after the first sweep.** It
 > does not read the queue, so it never sees an input the sweep moved.
 
 ## [29.0.0] — 2026-12-19

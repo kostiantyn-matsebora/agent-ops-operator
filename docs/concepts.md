@@ -190,7 +190,7 @@ Three ways it ends or releases:
 - **A held input is delayed, not pending.** An unavailable context fails the claim with a delay so it comes back.
 - **One input is one run.** Consecutive inputs are no longer batched into one unit.
 - **A `kube` installation needs a durable bus.** The `memory` bus loses inputs on a restart and is for tests and one replica.
-- **`spec.inputs[]`, `status.processedInputIds` and `status.inflight.inputIds` are deprecated.** A leader sweep moves legacy inputs to the queue and the next release removes the fields.
+- **`spec.inputs[]`, `status.processedInputIds` and `status.inflight.inputIds` are deprecated.** A migration sweep moves legacy inputs to the queue and the next release removes the fields.
 
 `status.runs[]` records each completed run — **what it answered**, **what it was
 asked**, and **who has been told**:
@@ -2163,7 +2163,7 @@ convoy queue until the run settles them, and the run's `inputs[]` is then the
 only copy of what a person said.
 
 For one release the deprecated `spec.inputs[]` still exists on the record. The
-migration sweeper reads both places and moves a legacy input to the queue,
+migration sweep reads both places and moves a legacy input to the queue,
 then the next release prunes the field.
 
 Text is inlined up to a cap and marked as a fragment beyond it, so a large
@@ -2199,7 +2199,7 @@ payload is not copied into the conversation object.
     answered.
   - **Waiting inputs are not on the record.** They ride the durable
     `in.conversation` queue, which no restart empties. The deprecated
-    `spec.inputs[]` stays for one release while the sweeper dual-reads it.
+    `spec.inputs[]` stays for one release while the migration sweep dual-reads it.
   - It survives any restart and any rescheduling.
   - **A thread binding's `undeliveredReply` rides the same home**, naming a
     run whose reply failed delivery, cleared once delivery succeeds.

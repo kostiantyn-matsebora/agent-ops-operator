@@ -49,5 +49,5 @@ spec:
 <!-- /generated -->
 
 The smallest kind here — how the queue it feeds is drained, strictly one
-unit at a time through the convoy queue, stays in
+unit at a time, stays in
 [Concepts](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/concepts.md).
