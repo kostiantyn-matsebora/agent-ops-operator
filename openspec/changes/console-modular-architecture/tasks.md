@@ -42,12 +42,12 @@
 
 ## 7. Frontend SDK, shell and loader — frontend-developer
 
-- [ ] 7.1 Create the `sdk` package: tokens and theme context, look context, the API client for the console backend only, the session, the live-update subscription and the manifest types. Verify it imports no module and no look, and it is versioned.
-- [ ] 7.2 Create the `shell` package: login, navigation, the router, the look and theme switch, the module registry and the loader. The shell calls only each manifest's `load()`. Verify a module listed with no manifest is skipped and the browser console names the id and the reason.
-- [ ] 7.3 Read the module list from `GET /api/modules`. Verify a module the list omits never loads and its chunk is never fetched.
-- [ ] 7.4 Generalise `boundary.test.ts`: keep its three rules and add the SDK rule and the rule that a module imports only the SDK. Verify with planted violations that each fails and names the file.
-- [ ] 7.5 Add the standalone module build check: build each UI component alone with the SDK and peers installed, and assert the five extraction rules. Verify a planted violation of each rule fails and names the module and the rule.
-- [ ] 7.6 Run the end-to-end, screenshot and demo suites from the npm workspace root, `platform/console`, with their scripts intact. Verify `npm run test:e2e`, `npm run screenshots` and `npm run demo` start from that root and find the frontend and the console backend.
+- [x] 7.1 Create the `sdk` package: tokens and theme context, look context, the API client for the console backend only, the session, the live-update subscription and the manifest types. Verify it imports no module and no look, and it is versioned.
+- [x] 7.2 Create the `shell` package: login, navigation, the router, the look and theme switch, the module registry and the loader. The shell calls only each manifest's `load()`. Verify a module listed with no manifest is skipped and the browser console names the id and the reason.
+- [x] 7.3 Read the module list from `GET /api/modules`. Verify a module the list omits never loads and its chunk is never fetched.
+- [x] 7.4 Generalise `boundary.test.ts`: keep its three rules and add the SDK rule and the rule that a module imports only the SDK. Verify with planted violations that each fails and names the file.
+- [x] 7.5 Add the standalone module build check: build each UI component alone with the SDK and peers installed, and assert the five extraction rules. Verify a planted violation of each rule fails and names the module and the rule.
+- [x] 7.6 Run the end-to-end, screenshot and demo suites from the npm workspace root, `platform/console`, with their scripts intact. Verify `npm run test:e2e`, `npm run screenshots` and `npm run demo` start from that root and find the frontend and the console backend.
 
 ## 8. Module UI components — frontend-developer
 

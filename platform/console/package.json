@@ -1,0 +1,20 @@
+{
+  "name": "agentops-console",
+  "private": true,
+  "version": "0.0.0",
+  "description": "The npm workspace root of the console frontend: the SDK, the shell and each module's UI component. One package-lock.json, here.",
+  "workspaces": ["ui/*", "modules/*/ui"],
+  "scripts": {
+    "dev": "npm run dev -w ui/shell",
+    "build": "npm run build -w ui/shell",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "test:coverage": "npm run test:coverage --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w ui/shell",
+    "test:e2e:coverage": "npm run test:e2e:coverage -w ui/shell",
+    "screenshots": "npm run screenshots -w ui/shell",
+    "demo": "npm run demo -w ui/shell",
+    "check:modules": "node tools/check-modules.mjs",
+    "test:tools": "node --test tools/*.test.mjs"
+  }
+}

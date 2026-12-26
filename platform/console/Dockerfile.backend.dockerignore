@@ -3,6 +3,7 @@ ui
 modules/*/ui
 package.json
 package-lock.json
+tools
 **/node_modules
 **/dist
 bin

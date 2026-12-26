@@ -4,12 +4,13 @@
 # (internal/webserve, task 6) embeds it only with `-tags embedui`, which needs
 # the built bundle: `make ui` produces it. A plain `go build ./...` needs neither.
 
-UI := ui
-DIST := $(UI)/dist
+UI := ui/shell
+DIST := internal/webserve/dist
 
 .PHONY: ui
-ui: ## build the SPA into ui/dist (what go:embed needs)
-	cd $(UI) && npm install && npm run build
+ui: ## build the shell (npm workspace root: this directory) and place it where go:embed reads it
+	npm ci && npm run build
+	rm -rf $(DIST) && cp -r $(UI)/dist $(DIST)
 
 .PHONY: build
 build: ## build the console backend binary
@@ -24,7 +25,7 @@ dev-build: build ## alias of build: the backend never embeds the SPA
 .PHONY: test
 test: ## Go tests + the frontend suite
 	go test ./...
-	cd $(UI) && npm test
+	npm test
 
 .PHONY: fmt
 fmt:
