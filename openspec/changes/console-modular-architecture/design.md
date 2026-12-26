@@ -31,9 +31,9 @@ This repository's older word "component" (`structure.md`: a directory built into
 |---|---|---|
 | "component" for a directory built into one image | container (C4). "Component" means a group of functionality inside a container | the console change uses the C4 meanings, and the old word would collide with them |
 
-The same task SHALL add the term to `.claude/rules/retired-vocabulary.md` and `.github/retired-vocabulary.json`, so the old meaning cannot return as a current claim.
+"Component" is an ordinary word, so a pattern guard cannot hold the old meaning, and the row is the whole record. The retired-vocabulary entries this change adds are the `agentops-console` image string and the `classic` look.
 
-The task that writes the row is written later.
+Tasks 15.1.4 and 15.1.5 write the row and the entries.
 
 ### The containers
 
@@ -555,7 +555,7 @@ The console backend's Service follows the `ChannelAdapter` naming rule, `agentop
 
 `agentops-console` stays the Service name because it is what an operator types for a port-forward and what the Ingress names. It moves from the old workload to the frontend. One console exists per release, so the fixed name does not collide.
 
-**Values.** `console.name`, `channelName`, `signalSourceName`, `port`, `auth`, `ingress` and `metrics.url` keep their meaning. `console.write.enabled` keeps it. `console.resources` now applies to the console backend.
+**Values.** `console.name`, `channelName`, `signalSourceName`, `auth`, `ingress` and `metrics.url` keep their meaning. `console.port` keeps meaning the port a browser reaches, now the frontend Service's, and `console.backend.port` is the port the console backend's `ChannelAdapter` names in `spec.port`. `console.write.enabled` keeps it. `console.resources` now applies to the console backend.
 
 | New value | Default | Meaning |
 |---|---|---|
