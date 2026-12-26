@@ -174,7 +174,7 @@ A hands-on session, a role agent and the fixing loop SHALL be given the same rul
 
 ### Requirement: Nothing an adopter observes changes
 
-The change SHALL alter no CRD field, no HTTP route or response, no chart value, no adapter or runtime contract and no stored record's shape.
+The structural move SHALL alter no CRD field, no HTTP route or response, no chart value and no adapter or runtime contract. The bundled conversation-input migration is the one exception to the stored-record shape, and it is one-way.
 
 #### Scenario: A recorded response is compared
 
@@ -186,5 +186,7 @@ The change SHALL alter no CRD field, no HTTP route or response, no chart value, 
 - **WHEN** the manager is rolled back to the version before this change
 - **THEN** it reads every record the newer version wrote
 
-The conversation input migration to the convoy queue is one-way. A rolled-back
-manager does not recover inputs the newer version moved off the record.
+#### Scenario: A rolled-back manager does not recover migrated inputs
+
+- **WHEN** the manager is rolled back after inputs moved to the convoy queue
+- **THEN** those inputs stay on the queue, because the migration is one-way
