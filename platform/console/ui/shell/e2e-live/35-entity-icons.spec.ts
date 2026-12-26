@@ -26,7 +26,7 @@ const f = loadFixtures()
 
 // Both looks render the detail page's object icon as an SVG `<path>` inside
 // its own, single `<h1>` — `workspace/pages/config/ConfigDetail.tsx`'s
-// `.wk-cfg-title`, `classic/pages/Config.tsx`'s PatternFly `<Title
+// `.wk-cfg-title`, the removed classic look's PatternFly `<Title
 // headingLevel="h1">`. Neither carries a shared class, so `h1 svg path` is
 // the one selector that reads correctly in both — `.first()` because a
 // PatternFly status `Label` (the health chip, further right in the same

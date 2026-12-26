@@ -17,7 +17,7 @@ const VOCABULARY = [
   { kind: 'builtin', name: 'close', position: 'thread', description: 'end the conversation' },
 ]
 
-const LOOKS = ['classic', 'workspace'] as const
+const LOOKS = ['workspace'] as const
 
 let h: Harness
 test.beforeEach(async () => {
@@ -29,7 +29,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, look: string, path: string) {
   await page.goto(`${h.url}${path}?look=${look}`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', look, { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', look, { timeout: 15_000 })
 }
 
 const visible = (page: Page, id: string) => page.getByTestId(id).first().isVisible()

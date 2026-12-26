@@ -6,7 +6,7 @@ import { LOOK_STORAGE_KEY, useLookStore, LookContext } from '@agentops/console-s
 import { LookSwitcher } from './LookSwitcher'
 
 const looks: LookEntry[] = [
-  { id: 'classic', label: 'Classic', load: () => Promise.reject(new Error('not loaded here')) },
+  { id: 'first', label: 'First', load: () => Promise.reject(new Error('not loaded here')) },
   { id: 'workspace', label: 'Workspace', load: () => Promise.reject(new Error('not loaded here')) },
   { id: 'third', label: 'Third', load: () => Promise.reject(new Error('not loaded here')) },
 ]
@@ -25,9 +25,9 @@ beforeEach(() => {
 
 describe('the look switcher', () => {
   it('lists every registered look by its label', () => {
-    mount('classic')
+    mount('first')
     const select = screen.getByRole('combobox', { name: 'Look' })
-    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['Classic', 'Workspace', 'Third'])
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['First', 'Workspace', 'Third'])
   })
 
   it('marks the active look', () => {
@@ -38,11 +38,28 @@ describe('the look switcher', () => {
   })
 
   it('stores a choice, ending a URL override', async () => {
-    mount('classic')
-    useLookStore.getState().force('classic')
+    mount('first')
+    useLookStore.getState().force('first')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Look' }), 'Workspace')
     expect(useLookStore.getState()).toMatchObject({ choice: 'workspace', forced: undefined })
     expect(JSON.parse(localStorage.getItem(LOOK_STORAGE_KEY)!).state.choice).toBe('workspace')
+  })
+
+  it('is absent while one look is registered, and appears when a second is', () => {
+    const [first, second] = looks
+    const { rerender } = render(
+      <LookContext.Provider value={{ active: first.id, looks: [first] }}>
+        <LookSwitcher />
+      </LookContext.Provider>,
+    )
+    expect(screen.queryByTestId('look-switcher')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Look' })).toBeNull()
+    rerender(
+      <LookContext.Provider value={{ active: first.id, looks: [first, second] }}>
+        <LookSwitcher />
+      </LookContext.Provider>,
+    )
+    expect(screen.getByRole('combobox', { name: 'Look' })).toBeInTheDocument()
   })
 
   it('offers no look with no provider: the registry is the shell\u2019s to provide', () => {

@@ -58,7 +58,7 @@ async function responsive(page: Page, what: string) {
 
 async function open(page: Page) {
   await page.goto(`${h.url}/conversations?look=workspace`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace', { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
   await expect(page.getByTestId(testid.row('tree-00'))).toBeVisible()
 }
 

@@ -28,13 +28,12 @@ export interface LookEntry {
 }
 
 export const LOOKS: readonly LookEntry[] = [
-  { id: 'classic', label: 'Classic', load: () => import('./classic') },
   { id: 'workspace', label: 'Workspace', load: () => import('./workspace') },
 ]
 
 /**
- * The look for a viewer who chose none, on an install that named none.
- * `workspace` since task 7.4 (design D12) — `classic` stays reachable by
- * naming it as the install or stored choice.
+ * The look for a viewer who chose none, on an install that named none, and the
+ * one every unregistered name falls through to — `classic`, removed by the
+ * workspace-only change, among them (design D9).
  */
 export const BUILD_DEFAULT_LOOK = 'workspace'

@@ -65,9 +65,9 @@
 
 ## 10. The `classic` look — frontend-developer
 
-- [ ] 10.1 Delete `looks/classic`, its pages, its components and the parity tests. Verify the build, the typecheck and every remaining suite pass and no file imports a deleted path.
-- [ ] 10.2 Keep the look registry with one look and hide the switcher while one is registered. Verify the switcher is absent with one look and appears when a second is registered in a test.
-- [ ] 10.3 Make a stored choice of `classic` and `?look=classic` fall through the unregistered-look rule and replace the stored value. Verify with the existing resolution tests.
+- [x] 10.1 Delete `looks/classic`, its pages, its components and the parity tests. Verify the build, the typecheck and every remaining suite pass and no file imports a deleted path.
+- [x] 10.2 Keep the look registry with one look and hide the switcher while one is registered. Verify the switcher is absent with one look and appears when a second is registered in a test.
+- [x] 10.3 Make a stored choice of `classic` and `?look=classic` fall through the unregistered-look rule and replace the stored value. Verify with the existing resolution tests.
 
 ## 11. Chart — deployment-engineer
 

@@ -40,8 +40,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 // fixture), never a per-spec choice, so a spec's own `page.goto('/x')` needs
 // no change: `./support/test` appends `?look=<id>` for it. Each project here
 // is one look; Playwright runs every project when none is named with
-// `--project`, so both looks run with no extra flag (see `system.yml`).
-const LOOKS: Look[] = ['classic', 'workspace']
+// `--project`, so the one look runs with no extra flag (see `system.yml`).
+const LOOKS: Look[] = ['workspace']
 
 export default defineConfig<{}, { look: Look }>({
   testDir: '.',

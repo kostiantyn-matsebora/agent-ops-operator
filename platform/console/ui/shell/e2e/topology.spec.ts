@@ -89,7 +89,7 @@ async function mockApi(page: Page) {
 // The same assertions in both looks: the look changes how the page is drawn,
 // never what it does (console-workspace-look, "The other pages keep their
 // structure"). `?look=` pins the look for the visit.
-const LOOKS = ['classic', 'workspace'] as const
+const LOOKS = ['workspace'] as const
 
 for (const look of LOOKS) {
 test(`[${look}] the graph animates exactly the edges the events name, and hiding a class keeps health honest`, async ({

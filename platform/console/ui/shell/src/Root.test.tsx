@@ -117,7 +117,7 @@ describe('a first visit', () => {
   // parameter left untouched — task 7.4's claim that this resolves to
   // workspace, the real BUILD_DEFAULT_LOOK, not a test override.
   it('opens in the build default look, workspace', async () => {
-    const firstVisitLooks: LookEntry[] = ['classic', 'workspace'].map((id) => ({
+    const firstVisitLooks: LookEntry[] = ['workspace'].map((id) => ({
       id, label: id, load: vi.fn(() => Promise.resolve(moduleFor(id))),
     }))
     session.current = { isLoading: false, data: {} }
@@ -129,6 +129,37 @@ describe('a first visit', () => {
     expect(await screen.findByText('workspace look')).toBeInTheDocument()
     expect(document.documentElement.getAttribute('data-look')).toBe('workspace')
     expect(BUILD_DEFAULT_LOOK).toBe('workspace')
+  })
+})
+
+describe('classic, a look this build no longer registers', () => {
+  const only = (): LookEntry[] =>
+    ['workspace'].map((id) => ({ id, label: id, load: vi.fn(() => Promise.resolve(moduleFor(id))) }))
+  const open = () => {
+    session.current = { isLoading: false, data: {} }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Root looks={only()} />
+      </QueryClientProvider>,
+    )
+  }
+
+  it('replaces a stored choice of classic and opens workspace', async () => {
+    useLookStore.getState().choose('classic')
+    open()
+    expect(await screen.findByText('workspace look')).toBeInTheDocument()
+    expect(useLookStore.getState().choice).toBeUndefined()
+    expect(JSON.parse(localStorage.getItem(LOOK_STORAGE_KEY)!).state.choice).toBeUndefined()
+    expect(document.documentElement.getAttribute('data-look')).toBe('workspace')
+  })
+
+  it('falls ?look=classic through to workspace and drops the stale stored value', async () => {
+    useLookStore.getState().choose('classic')
+    useLookStore.getState().force('classic')
+    open()
+    expect(await screen.findByText('workspace look')).toBeInTheDocument()
+    expect(useLookStore.getState().choice).toBeUndefined()
+    expect(screen.queryByLabelText('Look')).toBeNull()
   })
 })
 

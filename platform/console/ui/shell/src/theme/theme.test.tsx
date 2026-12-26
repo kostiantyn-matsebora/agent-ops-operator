@@ -1,7 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { ThemeSwitcher } from '../looks/classic/components/ThemeSwitcher'
 import { applyTheme, resolve, startThemeSync, useThemeStore } from '@agentops/console-sdk'
 
 // The theme is applied to <html>, because that is where PatternFly's tokens and
@@ -138,23 +135,5 @@ describe('Label contrast tokens (item 27)', () => {
 
   it('leaves grey Labels untouched — PatternFly\'s own stock gray pairing is never overridden', () => {
     expect(css).not.toMatch(/nonstatus--gray/)
-  })
-})
-
-describe('ThemeSwitcher', () => {
-  it('offers three states, because "follow the system" is a real choice', () => {
-    render(<ThemeSwitcher />)
-    expect(screen.getByLabelText('Light theme')).toBeInTheDocument()
-    expect(screen.getByLabelText('Dark theme')).toBeInTheDocument()
-    expect(screen.getByLabelText('Auto theme')).toBeInTheDocument()
-  })
-
-  it('applies the chosen theme and remembers it', async () => {
-    render(<ThemeSwitcher />)
-    await userEvent.click(screen.getByLabelText('Dark theme'))
-
-    expect(useThemeStore.getState().choice).toBe('dark')
-    expect(document.documentElement).toHaveClass('pf-v6-theme-dark')
-    expect(screen.getByTestId('theme-switcher')).toHaveAttribute('data-applied', 'dark')
   })
 })

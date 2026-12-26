@@ -9,7 +9,7 @@ import { VIEWPORTS, viewportUse } from './support/viewports'
 // selecting another row switches the thread without leaving the view. How the
 // panes are arranged is the look's own, so nothing here counts columns.
 
-const LOOKS = ['classic', 'workspace'] as const
+const LOOKS = ['workspace'] as const
 
 let h: Harness
 test.beforeEach(async () => { h = await startHarness() })
@@ -17,7 +17,7 @@ test.afterEach(async () => { await h.stop() })
 
 async function land(page: Page, look: string, path: string) {
   await page.goto(`${h.url}${path}?look=${look}`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', look, { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', look, { timeout: 15_000 })
 }
 
 for (const look of LOOKS) {

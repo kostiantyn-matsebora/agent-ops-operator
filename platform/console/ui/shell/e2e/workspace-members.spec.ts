@@ -27,7 +27,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, path = '/conversations') {
   await page.goto(`${h.url}${path}?look=workspace`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace', { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
 }
 
 /** The server's view of a conversation changed: the mock holds it, the stream announces it. */

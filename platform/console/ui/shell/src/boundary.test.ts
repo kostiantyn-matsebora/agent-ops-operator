@@ -93,7 +93,7 @@ for (const [k, v] of Object.entries(moduleRaw)) {
 describe('the layer boundary', () => {
   it('reads every source tree', () => {
     // A glob that matched nothing would make every assertion below vacuous.
-    expect(Object.keys(tree).length).toBeGreaterThan(30)
+    expect(Object.keys(tree).length).toBeGreaterThan(15)
     expect(tree['looks/registry.ts']).toBeDefined()
     expect(Object.keys(sdkTree).length).toBeGreaterThan(100)
     expect(Object.keys(moduleTrees).sort()).toEqual(['config', 'conversations', 'overview', 'queues', 'topology'])
@@ -156,25 +156,25 @@ describe('the boundary check itself', () => {
     expect(
       violations({
         ...ok,
-        'looks/classic/a.tsx': "import { x } from '../workspace/x'\nimport { L } from '../shared/LookSwitcher'",
-        'looks/classic/b.tsx': "const m = import('../workspace/x')",
+        'looks/sparkly/a.tsx': "import { x } from '../workspace/x'\nimport { L } from '../shared/LookSwitcher'",
+        'looks/sparkly/b.tsx': "const m = import('../workspace/x')",
         'looks/shared/c.tsx': "import { x } from '../workspace/x'",
       }),
     ).toEqual([
-      'looks/classic/a.tsx: look classic imports look workspace (../workspace/x)',
-      'looks/classic/b.tsx: look classic imports look workspace (../workspace/x)',
       'looks/shared/c.tsx: look shared imports look workspace (../workspace/x)',
+      'looks/sparkly/a.tsx: look sparkly imports look workspace (../workspace/x)',
+      'looks/sparkly/b.tsx: look sparkly imports look workspace (../workspace/x)',
     ])
   })
 
-  it('names every look that imports the API client, classic included', () => {
+  it('names every look that imports the API client, whichever it is', () => {
     expect(
       violations({
         ...ok,
         'looks/workspace/y.tsx': "import { api } from '@agentops/console-sdk/api/endpoints'\nimport type { S } from '@agentops/console-sdk/api/types'",
-        'looks/classic/App.tsx': "import { api } from '@agentops/console-sdk/api/endpoints'",
+        'looks/sparkly/App.tsx': "import { api } from '@agentops/console-sdk/api/endpoints'",
       }),
-    ).toEqual(['looks/classic/App.tsx: look imports api/endpoints', 'looks/workspace/y.tsx: look imports api/endpoints'])
+    ).toEqual(['looks/sparkly/App.tsx: look imports api/endpoints', 'looks/workspace/y.tsx: look imports api/endpoints'])
   })
 
   it('ignores an import mentioned only in a comment', () => {
@@ -193,7 +193,7 @@ describe('the SDK rule, planted', () => {
         'c.ts': "import { z } from '../../shell/src/looks/workspace/x'",
         'd.ts': "const m = import('../../../modules/conversations/ui/src/page')",
         'e.ts': "import { w } from '../../other/x'",
-        'f.ts': "import { v } from './looks/classic/x'",
+        'f.ts': "import { v } from './looks/sparkly/x'",
       }),
     ).toEqual([
       'a.ts: SDK imports the shell or a look (@agentops/console-shell)',
@@ -201,7 +201,7 @@ describe('the SDK rule, planted', () => {
       'c.ts: SDK imports the shell or a look (../../shell/src/looks/workspace/x)',
       'd.ts: SDK imports module conversations (../../../modules/conversations/ui/src/page)',
       'e.ts: SDK imports outside its package (../../other/x)',
-      'f.ts: SDK imports a look (./looks/classic/x)',
+      'f.ts: SDK imports a look (./looks/sparkly/x)',
     ])
   })
 

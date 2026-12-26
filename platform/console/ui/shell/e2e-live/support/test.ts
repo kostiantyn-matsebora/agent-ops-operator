@@ -16,7 +16,7 @@
 // calls would silently run look-less.
 import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
-export type Look = 'classic' | 'workspace'
+export type Look = 'workspace'
 
 function withLook(url: string, look: Look): string {
   const [path, query = ''] = url.split('?')
@@ -46,7 +46,7 @@ export const test = base.extend<{}, { look: Look }>({
   // fixture, and a worker fixture may only depend on another worker fixture.
   // The default only matters outside a configured project (e.g. `--list`);
   // every real run sets this per-project in `playwright.config.ts`.
-  look: ['classic', { scope: 'worker', option: true }],
+  look: ['workspace', { scope: 'worker', option: true }],
 
   page: async ({ page, look }, use) => {
     pinLook(page, look)

@@ -81,7 +81,6 @@ vi.mock('@agentops/console-sdk/model/conversationList', async (importOriginal) =
 }))
 
 const LOOKS = [
-  { id: 'classic', label: 'Classic', load: () => Promise.reject(new Error('unused')) },
   { id: 'workspace', label: 'Workspace', load: () => Promise.reject(new Error('unused')) },
 ]
 
@@ -105,11 +104,11 @@ beforeEach(() => {
 })
 
 describe('the workspace header', () => {
-  it('carries the look switcher, the colour scheme, the connection and who the viewer is', () => {
+  it('carries the colour scheme, the connection and who the viewer is, and no look switcher while one look is registered', () => {
     mount()
     const header = screen.getByRole('banner')
-    expect(within(header).getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace')
-    expect(within(header).getByRole('combobox', { name: 'Look' })).toHaveValue('workspace')
+    expect(within(header).queryByTestId(TESTID.lookSwitcher)).toBeNull()
+    expect(within(header).queryByRole('combobox', { name: 'Look' })).toBeNull()
     expect(within(header).getByTestId(TESTID.themeSwitcher)).toBeInTheDocument()
     for (const s of ['light', 'dark', 'system']) expect(within(header).getByTestId(testid.theme(s))).toBeInTheDocument()
     expect(within(header).getByTestId(TESTID.connection)).toHaveAttribute('data-state', 'connected')

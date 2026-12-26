@@ -15,7 +15,7 @@ test.afterEach(async () => {
 
 async function openDialog(page: Page) {
   await page.goto(`${h.url}/conversations?look=workspace`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace', { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
   await page.getByTestId(TESTID.newConversation).click()
   await expect(page.getByTestId(TESTID.destinationCards)).toBeVisible()
 }

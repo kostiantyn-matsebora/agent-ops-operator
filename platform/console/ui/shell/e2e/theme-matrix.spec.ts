@@ -127,7 +127,7 @@ for (const theme of THEMES) {
       // colours' luminance.
       test('the status ramp separates in grayscale', async ({ page }) => {
         await page.goto(`${h.url}/overview?theme=${theme.id}&look=workspace`)
-        await expect(page.getByTestId(TESTID.lookSwitcher)).toBeVisible({ timeout: 15_000 })
+        await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
         const ramp = await page.evaluate(() => {
           const names = ['success', 'warning', 'danger', 'neutral']
           const box = document.createElement('div')

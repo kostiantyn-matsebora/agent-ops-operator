@@ -23,7 +23,7 @@ test.afterEach(async () => {
 
 async function open(page: Page, path = `/conversations/${ROOT.name}`) {
   await page.goto(`${h.url}${path}?look=workspace`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace', { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
 }
 
 const reply = (page: Page) => page.locator(`[data-testid="${TESTID.message}"][data-kind="agent"]`)
@@ -134,14 +134,12 @@ test.describe('on a laptop', () => {
     expect(JSON.parse(stored!).state).toMatchObject({ navCollapsed: true, listWidth: 372 })
   })
 
-  test('is chosen from the header switcher, with no reload', async ({ page }) => {
-    await page.goto(`${h.url}/conversations`)
-    const switcher = page.getByRole('combobox', { name: 'Look' })
-    await expect(switcher).toBeVisible({ timeout: 15_000 })
-    await switcher.selectOption('workspace')
-    await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', 'workspace')
-    await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace')
-    expect(await page.evaluate(() => performance.getEntriesByType('navigation').length)).toBe(1)
+  test('offers no look switcher while one look is registered, and opens a stored classic in workspace', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('agentops-console-look', JSON.stringify({ state: { choice: 'classic' }, version: 0 })))
+    await page.goto(`${h.url}/conversations?look=classic`)
+    await expect(page.locator('html')).toHaveAttribute('data-look', 'workspace', { timeout: 15_000 })
+    await expect(page.getByRole('combobox', { name: 'Look' })).toHaveCount(0)
+    await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveCount(0)
   })
 })
 

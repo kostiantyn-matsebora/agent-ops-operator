@@ -22,7 +22,7 @@ test('the six viewports are exactly the ones console-looks/spec.md names, in its
   ])
 })
 
-const LOOKS = ['classic', 'workspace'] as const
+const LOOKS = ['workspace'] as const
 
 // One representative path per page the console has, plus a locator both
 // looks name that proves the page actually rendered before the controls on
@@ -37,19 +37,9 @@ const PAGES: readonly [string, string, (page: Page) => Locator][] = [
   [`/conversations/${ROOT.name}`, 'Conversation thread', (page) => page.getByTestId(testid.view('runs'))],
 ]
 
-// Known, pre-existing, structural gaps in the CLASSIC look alone — measured
-// live (never asserted from a guess): a 2px sideways overflow at phone width
-// on every page, and PatternFly's default control sizing falling short of
-// 44px on every page at every touch viewport. Both predate #510's remaining
-// items and are out of this change's "never in classic" scope — pinned as
-// `test.fail()` so the real assertion stays unweakened and the suite still
-// names them, rather than silently going green over a real gap.
-const CLASSIC_PHONE_OVERFLOWS = (look: string, vp: string) => look === 'classic' && vp === 'phone'
-const CLASSIC_TOUCH_TARGETS_ARE_TOO_SMALL = (look: string, vp: NamedViewport) => look === 'classic' && vp.touch
-
 async function open(page: Page, look: string, path: string) {
   await page.goto(`${h.url}${path}?look=${look}`)
-  await expect(page.getByTestId(TESTID.lookSwitcher)).toHaveAttribute('data-active', look, { timeout: 15_000 })
+  await expect(page.locator('html')).toHaveAttribute('data-look', look, { timeout: 15_000 })
 }
 
 /** Every control a person can act on, excluding a closed/off-canvas nav drawer's own links (its own reachability is a toggle-and-see check elsewhere) and a disabled control (not a target at all while disabled). */
@@ -83,7 +73,6 @@ for (const look of LOOKS) {
 
       for (const [path, pageName, ready] of PAGES) {
         test(`${pageName} does not scroll sideways`, async ({ page }) => {
-          test.fail(CLASSIC_PHONE_OVERFLOWS(look, vp.name), 'classic overflows by 2px at phone width on every page — measured, pre-existing, out of #510\'s remaining scope')
           await open(page, look, path)
           await expect(ready(page)).toBeVisible()
           const { scrollWidth, clientWidth } = await page.evaluate(() => ({
@@ -121,7 +110,6 @@ for (const look of LOOKS) {
 
         if (vp.touch) {
           test(`${pageName} keeps every control at least 44px`, async ({ page }) => {
-            test.fail(CLASSIC_TOUCH_TARGETS_ARE_TOO_SMALL(look, vp), 'classic falls short of the 44px touch target on every page at every touch viewport — PatternFly\'s default control sizing, measured, pre-existing, out of #510\'s remaining scope')
             await open(page, look, path)
             await expect(ready(page)).toBeVisible()
             const els = everyControlIncludingDisabled(page)
