@@ -22,7 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // bindPersistence points an existing Pipeline's context volume at a binding.
@@ -189,7 +189,7 @@ func TestNamingAVolumeRendersAClaimThatOutlivesThePipeline(t *testing.T) {
 	})
 	reconcilePipeline(t, "pv-bound-pipe")
 
-	name := runtimepod.PipelineClaimName("pv-bound-pipe", runtimepod.VolumeContext)
+	name := kernel.PipelineClaimName("pv-bound-pipe", kernel.VolumeContext)
 	var claim corev1.PersistentVolumeClaim
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &claim); err != nil {
 		t.Fatalf("the manager rendered no claim for the named volume: %v", err)
@@ -255,7 +255,7 @@ func TestAVolumeBindingResolvesToTheCreatedClaim(t *testing.T) {
 	reconcilePipeline(t, "pv-derived-pipe")
 	t.Cleanup(func() {
 		claim := &corev1.PersistentVolumeClaim{}
-		claim.Name, claim.Namespace = runtimepod.PipelineClaimName("pv-derived-pipe", runtimepod.VolumeContext), ns
+		claim.Name, claim.Namespace = kernel.PipelineClaimName("pv-derived-pipe", kernel.VolumeContext), ns
 		_ = k8sClient.Delete(context.Background(), claim)
 	})
 	srv := apiServer()
@@ -265,7 +265,7 @@ func TestAVolumeBindingResolvesToTheCreatedClaim(t *testing.T) {
 	}
 	drainIngestTasks(t)
 	conv := onlyConv(t, "pv-prof-derived")
-	want := runtimepod.PipelineClaimName("pv-derived-pipe", runtimepod.VolumeContext)
+	want := kernel.PipelineClaimName("pv-derived-pipe", kernel.VolumeContext)
 	if conv.Spec.ContextClaimName != want {
 		t.Fatalf("ContextClaimName = %q, want the claim the manager rendered (%q)",
 			conv.Spec.ContextClaimName, want)
@@ -287,7 +287,7 @@ func TestARouteMayDeclareReadWriteOnce(t *testing.T) {
 	})
 	reconcilePipeline(t, "pv-rwo-pipe")
 
-	name := runtimepod.PipelineClaimName("pv-rwo-pipe", runtimepod.VolumeContext)
+	name := kernel.PipelineClaimName("pv-rwo-pipe", kernel.VolumeContext)
 	var claim corev1.PersistentVolumeClaim
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &claim); err != nil {
 		t.Fatal(err)

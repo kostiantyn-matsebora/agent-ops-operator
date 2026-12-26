@@ -15,7 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // Section 11 — coordinator mode (coordinator-deployment-mode) end to end.
@@ -316,7 +316,7 @@ func TestCoordinatorCloseAndDeleteCascadeThroughConsole(t *testing.T) {
 	member := e.invokeMember(t, coordName, root.Name, "domain", "echo cascade-member-"+stamp)
 	e.WaitRun(t, member, 1, 3*time.Minute)
 
-	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(member)}
+	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(member)}
 	waitFor(t, "the member's runtime pod to exist", time.Minute, func() (bool, error) {
 		var pod corev1.Pod
 		return e.K.Get(ctx, memberPodName, &pod) == nil, nil

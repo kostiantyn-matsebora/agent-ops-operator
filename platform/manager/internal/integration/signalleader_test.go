@@ -6,6 +6,12 @@ import (
 	"testing"
 	"time"
 
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
+
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -18,14 +24,15 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signalroute"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
 )
 
 // The consumer pool is leader-gated by controller-runtime itself. These tests
@@ -40,7 +47,7 @@ type replica struct {
 }
 
 // startReplica starts one manager replica competing for the Lease in nsName.
-func startReplica(t *testing.T, nsName string, mod func(*controller.SignalReconciler)) *replica {
+func startReplica(t *testing.T, nsName string, mod func(*signals.Deps)) *replica {
 	t.Helper()
 	mgr, err := ctrl.NewManager(testEnv.Config, ctrl.Options{
 		Scheme:                        scheme,
@@ -48,7 +55,7 @@ func startReplica(t *testing.T, nsName string, mod func(*controller.SignalReconc
 		Metrics:                       metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress:        "0",
 		LeaderElection:                true,
-		LeaderElectionID:              controller.LeaderLeaseName,
+		LeaderElectionID:              contract.LeaderLeaseName,
 		LeaderElectionNamespace:       nsName,
 		LeaderElectionReleaseOnCancel: true,
 		LeaseDuration:                 durPtr(2 * time.Second),
@@ -66,31 +73,51 @@ func startReplica(t *testing.T, nsName string, mod func(*controller.SignalReconc
 	// The expiry sweep is a manager runnable in production (cmd/manager), and
 	// like every runnable it works only while this replica leads. A short
 	// period stands in for the production one.
-	backend, err := kube.OpenStores(storeClient, namespace.Namespaces{Control: nsName, Conversations: nsName}, kube.WithSweepInterval(200*time.Millisecond))
+	backend, err := kube.OpenStores(storeClient, kernel.Namespaces{Control: nsName, Conversations: nsName}, kube.WithSweepInterval(200*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned, ownedSweep, err := signalstore.OpenKube(storeClient, kernel.Namespaces{Control: nsName, Conversations: nsName}, kube.WithSweepInterval(200*time.Millisecond))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		go ownedSweep.Run(ctx)
 		backend.Run(ctx)
 		return nil
 	})); err != nil {
 		t.Fatal(err)
 	}
-	r := &controller.SignalReconciler{
-		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(),
-		Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs,
-		Signals: backend.Stores.Signals, CooldownWindows: backend.Stores.Cooldowns, Receipts: backend.Stores.Receipts,
-		Namespace: nsName,
-		Cooldowns: ingest.NewCooldownBook(),
-		Runtime:   runtimepod.Config{ContextPVC: "test-context"},
-		MaxQueued: 50, Identity: "integration-replica",
-		OrderRetry: time.Millisecond, RetryInterval: 100 * time.Millisecond,
+	commands, queries := command.NewProcessor(nil), query.NewProcessor()
+	control := kernel.Namespaces{Control: nsName, Conversations: nsName}
+	if _, err = wiring.Entry(wiring.Deps{Client: k8sClient, Reader: k8sClient, Namespaces: control, WorkspaceLayout: runtimes.WorkspaceLayoutProblem})(module.Env{Commands: command.NewProcessor(nil), Queries: queries}); err != nil {
+		t.Fatal(err)
+	}
+	peerBridges{
+		Reader: mgr.GetAPIReader(), Conversations: backend.Stores.Conversations, Runs: backend.Stores.Runs, Blobs: backend.Stores.Blobs, Inputs: testInputs,
+		Runtime: runtimepod.Config{ContextPVC: "test-context"}, MaxQueued: 50,
+	}.register(commands, queries, nsName)
+	deps := signals.Deps{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: scheme,
+		Namespaces: kernel.Namespaces{Control: nsName, Conversations: nsName}, Collections: owned,
+		Cooldowns: signals.NewCooldownBook(), Identity: "integration-replica",
+		Tuning: signals.Tuning{RetryInterval: 100 * time.Millisecond, OrderRetry: time.Millisecond},
 	}
 	if mod != nil {
-		mod(r)
+		mod(&deps)
 	}
-	if err := r.SetupWithManager(mgr); err != nil {
+	triggers, err := signals.Entry(deps)(module.Env{Commands: commands, Queries: queries, Bus: memory.Open()})
+	if err != nil {
 		t.Fatal(err)
+	}
+	for _, tr := range triggers {
+		attach, ok := tr.(module.Attacher)
+		if !ok {
+			continue // the pools run only in the manager binary
+		}
+		if err := attach.SetupWithManager(mgr); err != nil {
+			t.Fatal(err)
+		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	rep := &replica{mgr: mgr, stop: cancel, done: make(chan struct{})}
@@ -240,7 +267,7 @@ func holdLeaseElsewhere(t *testing.T, nsName string) {
 	t.Helper()
 	holder, dur, now := "other-replica_1", int32(3600), metav1.NewMicroTime(time.Now())
 	lease := &coordinationv1.Lease{
-		ObjectMeta: metav1.ObjectMeta{Name: controller.LeaderLeaseName, Namespace: nsName},
+		ObjectMeta: metav1.ObjectMeta{Name: contract.LeaderLeaseName, Namespace: nsName},
 		Spec:       coordinationv1.LeaseSpec{HolderIdentity: &holder, LeaseDurationSeconds: &dur, AcquireTime: &now, RenewTime: &now},
 	}
 	if err := k8sClient.Create(context.Background(), lease); err != nil {
@@ -252,7 +279,7 @@ func holdLeaseElsewhere(t *testing.T, nsName string) {
 func expireLease(t *testing.T, nsName string) {
 	t.Helper()
 	var lease coordinationv1.Lease
-	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: nsName, Name: controller.LeaderLeaseName}, &lease); err != nil {
+	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: nsName, Name: contract.LeaderLeaseName}, &lease); err != nil {
 		t.Fatal(err)
 	}
 	old, dur := metav1.NewMicroTime(time.Now().Add(-time.Hour)), int32(1)
@@ -289,7 +316,7 @@ func TestSignalHousekeepingAndConsumerRunOnTheLeaderOnly(t *testing.T) {
 	mkSignalIn(t, n, main, "expired", "expired-1")
 	terminate(t, n, "expired", agentopsv1alpha1.SignalRouted, time.Now().Add(-9*time.Hour))
 
-	standby := startReplica(t, n, func(r *controller.SignalReconciler) { r.MaxPerSource = 1 })
+	standby := startReplica(t, n, func(d *signals.Deps) { d.Bounds.MaxPerSource = 1 })
 
 	select {
 	case <-standby.mgr.Elected():
@@ -489,7 +516,7 @@ func TestDeletingASignalSourceReleasesItsSignalsAndItsWindow(t *testing.T) {
 			t.Fatalf("setup: envtest has no garbage collector, %s should outlive its source", name)
 		}
 	}
-	rc := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	rc := signalSourceReconciler()
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "rel-gone"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +528,7 @@ func TestDeletingASignalSourceReleasesItsSignalsAndItsWindow(t *testing.T) {
 	if signalGone(ns, "rel-other") {
 		t.Error("another source's signal is untouched")
 	}
-	if got, err := signalroute.GetCooldownWindow(ctx, stores.Cooldowns, "rel-gone"); err != nil || len(got) != 0 {
+	if got, err := signalstore.GetCooldownWindow(ctx, signalCollections.Cooldowns, "rel-gone"); err != nil || len(got) != 0 {
 		t.Errorf("the deleted source's window must read empty, got %v %v", got, err)
 	}
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "rel-gone"}}); err != nil {
@@ -528,11 +555,11 @@ func seedReleaseFixture(ctx context.Context, t *testing.T) agentopsv1alpha1.Sign
 	terminate(t, ns, "rel-routed", agentopsv1alpha1.SignalRouted, time.Now())
 	terminate(t, ns, "rel-failed", agentopsv1alpha1.SignalFailed, time.Now())
 	mkSignalIn(t, ns, &kept, "rel-other", "rel-other")
-	window := []state.CooldownEntry{{InitiationID: "rel-live", At: time.Now().UTC().Truncate(time.Second)}}
-	if err := signalroute.PutCooldownWindow(ctx, stores.Cooldowns, "rel-gone", window); err != nil {
+	window := []signalstore.CooldownEntry{{InitiationID: "rel-live", At: time.Now().UTC().Truncate(time.Second)}}
+	if err := signalstore.PutCooldownWindow(ctx, signalCollections.Cooldowns, "rel-gone", window); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := signalroute.GetCooldownWindow(ctx, stores.Cooldowns, "rel-gone"); err != nil || len(got) != 1 {
+	if got, err := signalstore.GetCooldownWindow(ctx, signalCollections.Cooldowns, "rel-gone"); err != nil || len(got) != 1 {
 		t.Fatalf("setup: the window was not recorded: %v %v", got, err)
 	}
 	return gone

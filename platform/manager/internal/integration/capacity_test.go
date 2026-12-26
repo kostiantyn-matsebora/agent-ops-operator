@@ -21,9 +21,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // mkChanConv creates a conversation with one task input, bound to the named
@@ -45,7 +46,7 @@ func mkChanConv(t *testing.T, name, profile string, channels ...string) *agentop
 	return conv
 }
 
-func reconcileWith(t *testing.T, rc *controller.ConversationReconciler, name string) ctrl.Result {
+func reconcileWith(t *testing.T, rc *convhandler.ConversationReconciler, name string) ctrl.Result {
 	t.Helper()
 	res, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}})
@@ -103,7 +104,7 @@ func TestOverCapConversationProvisionsNothing(t *testing.T) {
 	}
 	var cm corev1.ConfigMap
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.MCPConfigMapName("cap-second")}, &cm)
+		types.NamespacedName{Namespace: ns, Name: convhandler.MCPConfigMapName("cap-second")}, &cm)
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("a Pending conversation must have no MCP ConfigMap: %v", err)
 	}
@@ -114,9 +115,9 @@ func TestOverCapConversationProvisionsNothing(t *testing.T) {
 		if rec.Code != 200 {
 			break
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		_ = json.Unmarshal(rec.Body.Bytes(), &op)
-		if op.Kind == chat.OpEnsureTopic && op.Conversation == "cap-second" {
+		if op.Kind == channelsdomain.OpEnsureTopic && op.Conversation == "cap-second" {
 			t.Fatal("a Pending conversation must not get an ensure-topic op")
 		}
 	}
@@ -145,9 +146,9 @@ func TestQueuedNoticeIsSentOncePerEntry(t *testing.T) {
 		if rec.Code != 200 {
 			break
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		_ = json.Unmarshal(rec.Body.Bytes(), &op)
-		if op.Kind == chat.OpSend && op.ThreadID == nil {
+		if op.Kind == channelsdomain.OpSend && op.ThreadID == nil {
 			notices++
 		}
 	}
@@ -213,7 +214,7 @@ func TestFreedSlotAdmitsOldestPending(t *testing.T) {
 	if !podExists(t, "fifo-z-older") {
 		t.Fatal("admitted conversation must get a runtime pod")
 	}
-	if op := findOp(t, srv, "tg-fifo", chat.OpEnsureTopic, "fifo-z-older"); op == nil {
+	if op := findOp(t, srv, "tg-fifo", channelsdomain.OpEnsureTopic, "fifo-z-older"); op == nil {
 		t.Fatal("an admitted conversation must get its ensure-topic op")
 	}
 }
@@ -401,7 +402,7 @@ func TestDeletionTellsThreadsThenReleases(t *testing.T) {
 // NOT close-topic too — one lifecycle event, one operation.
 func assertDeleteConversationOpReached(t *testing.T, srv *httpapi.Server, adapter, thread string) {
 	t.Helper()
-	op := findOp(t, srv, adapter, chat.OpDeleteConversation, "close-1")
+	op := findOp(t, srv, adapter, channelsdomain.OpDeleteConversation, "close-1")
 	if op == nil {
 		t.Fatalf("%s: no delete-conversation op reached the adapter", adapter)
 	}
@@ -411,7 +412,7 @@ func assertDeleteConversationOpReached(t *testing.T, srv *httpapi.Server, adapte
 	if op.Message == nil {
 		t.Fatalf("%s: it must carry the notice the thread is owed", adapter)
 	}
-	if findOp(t, srv, adapter, chat.OpCloseTopic, "close-1") != nil {
+	if findOp(t, srv, adapter, channelsdomain.OpCloseTopic, "close-1") != nil {
 		t.Fatalf("%s: deletion must not also send close-topic", adapter)
 	}
 }
@@ -442,7 +443,7 @@ func TestDeletionCompletesFinalizerOnAdapterAck(t *testing.T) {
 	}
 	reconcileWith(t, rc, "close-ack-1")
 
-	op := findOp(t, srv, "tg-close-ack", chat.OpDeleteConversation, "close-ack-1")
+	op := findOp(t, srv, "tg-close-ack", channelsdomain.OpDeleteConversation, "close-ack-1")
 	if op == nil {
 		t.Fatal("no delete-conversation op reached the adapter")
 	}
@@ -496,14 +497,14 @@ func TestDefaultIdleTTLReachesThePod(t *testing.T) {
 // including the very one this helper is looking for. The MATCH itself is
 // left claimed, exactly as before, for a caller that completes it by hand
 // (e.g. POSTing /channel/ops/{id}/done to pin the response code).
-func findOp(t *testing.T, srv *httpapi.Server, adapter string, kind chat.OpKind, conversation string) *chat.Op {
+func findOp(t *testing.T, srv *httpapi.Server, adapter string, kind channelsdomain.OpKind, conversation string) *channelshandler.Op {
 	t.Helper()
 	for {
 		rec := adapterReq(srv, "GET", "/channel/ops?adapter="+adapter+"&contract=3&wait=0", nil, testMasterToken)
 		if rec.Code != 200 {
 			return nil
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil {
 			t.Fatal(err)
 		}
@@ -515,9 +516,9 @@ func findOp(t *testing.T, srv *httpapi.Server, adapter string, kind chat.OpKind,
 		// failing (finishEnsureTopic) — fail that op instead of settling it,
 		// and it would still block this very Key. A fabricated thread id is
 		// enough to settle it here; no test downstream of findOp reads it.
-		var body any = chat.OpResult{}
-		if op.Kind == chat.OpEnsureTopic {
-			body = chat.OpResult{ThreadID: "findop-" + op.ID}
+		var body any = channelsdomain.OpResult{}
+		if op.Kind == channelsdomain.OpEnsureTopic {
+			body = channelsdomain.OpResult{ThreadID: "findop-" + op.ID}
 		}
 		if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), body, testMasterToken); rec.Code != 200 {
 			t.Fatalf("findOp: completing a passed-over op: %d %s", rec.Code, rec.Body.String())

@@ -24,7 +24,7 @@ ALL_IMAGES=$(./.github/components.sh images)
 everything() {
   echo "modules=$ALL_MODULES"
   echo "images=$ALL_IMAGES"
-  for j in operator chart docs site system scripts; do echo "$j=true"; done
+  for j in operator chart docs site system scripts layers; do echo "$j=true"; done
 }
 
 # THE PATHS THAT REBUILD EVERYTHING. The shared Dockerfile is nine components'
@@ -54,6 +54,11 @@ echo "site=$(m '^docs/')"
 echo "system=$(m '^(platform/|runtimes/|signals/|channels/|gateways/|chart/|test/|\.github/workflows/system\.yml)')"
 # The workflow's own scripts, their suite, and the hooks the suite exercises.
 echo "scripts=$(m '^(\.github/scripts/|\.github/tests/|\.github/\.coveragerc|\.claude/hooks/)')"
+
+# The import and size checks read the manager's Go tree, and its table, and
+# nothing else, so a docs-only change skips them. Their own scripts
+# and tests are here too, since a change to a check must run it.
+echo "layers=$(m '^(platform/manager/|\.github/scripts/(layering-check|size-check)\.py|\.github/tests/(layering|size)-check\.test\.sh)')"
 
 echo "images=$(echo "$ALL_IMAGES" | jq -c --rawfile c "$changed_file" '
   ($c | split("\n") | map(select(length > 0))) as $files

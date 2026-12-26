@@ -72,6 +72,7 @@ jobs:
       site: ${{ steps.list.outputs.site }}
       system: ${{ steps.list.outputs.system }}
       scripts: ${{ steps.list.outputs.scripts }}
+      layers: ${{ steps.list.outputs.layers }}
     steps:
       # FULL HISTORY, because the filter below diffs against a base commit.
       # fetch-depth: 1 makes every diff report the whole tree as changed, which
@@ -173,7 +174,7 @@ jobs:
       # test. The script counts each block once: -coverpkg makes every test
       # binary list every block, so summing lines read 96% as 7%.
       - name: Hold the nats state backend's coverage floor
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/coverage-floor.sh" coverage.out internal/state/nats/ 90
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/coverage-floor.sh" coverage.out internal/foundation/state/nats/ 90
       # The suite FAILS without assets rather than skipping (verified: envtest
       # start returns an error and the package reports FAIL), so `go test ./...`
       # above already proves it ran. This only catches provisioning that
@@ -677,6 +678,29 @@ jobs:
             --path /dev/null \
             --messages "origin/${{ github.base_ref }}..${{ github.event.pull_request.head.sha }}"
 
+  # THE MANAGER'S LAYOUT, held as data (manager-modulith design D10, D11).
+  #
+  # `layering.json` states the modules, the layers and the allowed edges. Two checks
+  # read it and the tree. The size check is cheap and runs first. The import check
+  # needs `go list`, so it follows. Neither is a linter: lint is the Go gate in the
+  # `operator` job, which judges the lines a change adds. These judge the whole
+  # tree, and read no baseline: every violation fails. Skipped when nothing the
+  # checks read changed.
+  layering:
+    needs: discover
+    if: needs.discover.outputs.layers == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: platform/manager/go.mod
+          cache: true
+      - name: No function past 100 lines, no file past 600
+        run: make -C platform/manager layers-size
+      - name: No import against layering.json
+        run: make -C platform/manager layers-imports
+
   # The OTHER guard over the same published tree, and the opposite shape.
   #
   # `publication` is an ALLOWLIST because naming a private thing in a guard
@@ -1160,7 +1184,7 @@ jobs:
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed

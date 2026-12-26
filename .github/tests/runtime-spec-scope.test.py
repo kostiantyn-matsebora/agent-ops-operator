@@ -68,9 +68,9 @@ class TheRuleFileParses(unittest.TestCase):
             globs,
             [
                 "runtimes/**",
-                "platform/manager/internal/dispatch/**",
-                "platform/manager/internal/runtimepod/**",
-                "platform/manager/internal/httpapi/**",
+                "platform/manager/internal/conversations/handler/dispatch/**",
+                "platform/manager/internal/runtimes/handler/runtimepod/**",
+                "platform/manager/cmd/manager/httpapi/**",
                 "docs/contracts/runtime.md",
             ],
         )
@@ -106,18 +106,18 @@ class TheFiveNamedPathsAreEachReached(unittest.TestCase):
         self.assert_reached("runtimes/claude/runtime.js")
 
     def test_a_dispatch_package_file(self):
-        hits = [f for f in self.files if f.startswith("platform/manager/internal/dispatch/")]
-        self.assertTrue(hits, "no tracked file under platform/manager/internal/dispatch/")
+        hits = [f for f in self.files if f.startswith("platform/manager/internal/conversations/handler/dispatch/")]
+        self.assertTrue(hits, "no tracked file under platform/manager/internal/conversations/handler/dispatch/")
         self.assert_reached(hits[0])
 
     def test_a_runtimepod_package_file(self):
-        hits = [f for f in self.files if f.startswith("platform/manager/internal/runtimepod/")]
-        self.assertTrue(hits, "no tracked file under platform/manager/internal/runtimepod/")
+        hits = [f for f in self.files if f.startswith("platform/manager/internal/runtimes/handler/runtimepod/")]
+        self.assertTrue(hits, "no tracked file under platform/manager/internal/runtimes/handler/runtimepod/")
         self.assert_reached(hits[0])
 
     def test_a_httpapi_package_file(self):
-        hits = [f for f in self.files if f.startswith("platform/manager/internal/httpapi/")]
-        self.assertTrue(hits, "no tracked file under platform/manager/internal/httpapi/")
+        hits = [f for f in self.files if f.startswith("platform/manager/cmd/manager/httpapi/")]
+        self.assertTrue(hits, "no tracked file under platform/manager/cmd/manager/httpapi/")
         self.assert_reached(hits[0])
 
     def test_the_runtime_contract_page_itself(self):

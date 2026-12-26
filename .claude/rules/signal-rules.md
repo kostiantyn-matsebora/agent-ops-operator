@@ -1,9 +1,9 @@
 ---
 paths:
   - "signals/**"
-  - "platform/manager/internal/ingest/**"
-  - "platform/manager/internal/httpapi/signals.go"
-  - "platform/manager/internal/httpapi/server.go"
+  - "platform/manager/internal/signals/**"
+  - "platform/manager/cmd/manager/httpapi/signals.go"
+  - "platform/manager/cmd/manager/httpapi/server.go"
   - "platform/manager/internal/integration/charttemplate_test.go"
   - "chart/charts/kubernetes/**"
   - "chart/charts/home-assistant/**"
@@ -120,7 +120,7 @@ rebooting node.
   interact and nothing occupies the queue for an event that will not emit.
 - **THE PREDICATE IS THE MANAGER'S, COPIED VERBATIM** —
   `signals/k8s-events/drain.go`'s `nodeDraining` mirrors
-  `platform/manager/internal/controller/drain.go`'s `nodeUnschedulable`: a node
+  `platform/manager/internal/runtimes/domain/drain.go`'s `MaintenanceTaint` (called by the `NodeUnschedulable` wrapper in `handler/drain.go`): a node
   is draining when `spec.unschedulable` is true, or tainted `NoSchedule` /
   `NoExecute` with a key OUTSIDE the condition-taint set (`not-ready`,
   `unreachable`, the pressure taints, `network-unavailable`,
@@ -128,7 +128,7 @@ rebooting node.
   `invariants.md`'s "CONDITION TAINTS ARE NOT DRAINS" for why that distinction
   matters on the manager side too.
 - **THE TAINT SET IS PINNED LITERALLY, TWICE** — `signals/k8s-events/drain_test.go`'s
-  `TestConditionTaintSet` and `platform/manager/internal/controller/drain_test.go`'s
+  `TestConditionTaintSet` and `platform/manager/internal/runtimes/domain/drain_test.go`'s
   `TestConditionTaintSetMirroredBySignalK8sEvents` — because the two copies
   cannot import each other (modules here are standard-library only) and a key
   added to one without the other means the adapter and the manager disagree

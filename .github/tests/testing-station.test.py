@@ -120,7 +120,7 @@ class TheMeasure(unittest.TestCase):
 
     def test_code_a_tier_cannot_reach_is_excluded_from_that_tier_only(self):
         # The system pack runs the NATS backend, and the conformance harness is run by the unit tier.
-        path = "platform/manager/internal/state/conformance/suite.go"
+        path = "platform/manager/internal/foundation/state/conformance/suite.go"
         for tier, applies in (("system", True), ("unit", False)):
             excluded = self.T["excluded_from_coverage"] + self.T.get("excluded_from_tier", {}).get(tier, [])
             r = cd.measure({path: {1, 2}}, [{path: {1: False, 2: False}}], self.T["domains"][tier], excluded, [])

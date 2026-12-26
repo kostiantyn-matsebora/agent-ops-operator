@@ -1,6 +1,7 @@
 package entrylog
 
 import (
+	"sort"
 	"sync"
 	"time"
 
@@ -348,7 +349,7 @@ func lapse(t *command.Task, p command.Policy) {
 	t.Code, t.Detail, t.Lease, t.UpdatedAt = command.CodeUnavailable, leaseLapsed, nil, until
 	// A hand-over queue never redelivers: a message with no report by its
 	// delivery TTL is failed, and failed is final (design D-17).
-	if t.Attempt < t.MaxAttempts && p.DeliveryTTL <= 0 {
+	if p.DeliveryTTL <= 0 && (p.NeverDrop || t.Attempt < t.MaxAttempts) {
 		t.State, t.NotBefore = command.StateRetrying, until
 		return
 	}
@@ -364,4 +365,52 @@ func (l *Log) Task(uid string, now time.Time) (command.Task, bool) {
 		return command.Task{}, false
 	}
 	return l.fold(rec, now), true
+}
+
+// Purge removes, with no success recorded, every unsettled task of key on queue,
+// and returns the uids of the tasks it removed, so a backend can remove their
+// entries from its log. The key's subjects forget the entries, so the next plan
+// on the key starts from an empty subject, and no dedup mark is left, so a
+// command id the key held is free to be submitted again. A task a lease holds
+// is removed with the rest; its holder's later settle finds no task.
+func (l *Log) Purge(queue command.Queue, key command.Key) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	k := keyRef{queue, key}
+	live := append([]*record(nil), l.byKey[k]...)
+	uids := make([]string, 0, len(live))
+	var seqs []uint64
+	for _, rec := range live {
+		uids = append(uids, rec.msg.UID)
+		seqs = append(seqs, rec.seqs...)
+		l.finishLocked(rec)
+		delete(l.records, rec.msg.UID)
+		c := cmdRef{queue, rec.msg.CommandID}
+		l.byCmd[c] = without(l.byCmd[c], rec)
+		if len(l.byCmd[c]) == 0 {
+			delete(l.byCmd, c)
+		}
+	}
+	l.lastMsg[k] = dropSeqs(l.lastMsg[k], seqs)
+	l.lastEv[k] = dropSeqs(l.lastEv[k], seqs)
+	return uids
+}
+
+// UnsettledKey lists up to limit of the tasks of key on queue that are not
+// settled, oldest first, as they read now. It is a read, never an entry.
+func (l *Log) UnsettledKey(queue command.Queue, key command.Key, limit int, now time.Time) []command.Task {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	recs := append([]*record(nil), l.byKey[keyRef{queue, key}]...)
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].seq < recs[j].seq })
+	out := make([]command.Task, 0, len(recs))
+	for _, rec := range recs {
+		if len(out) >= limit {
+			break
+		}
+		if t := l.fold(rec, now); !t.State.Settled() {
+			out = append(out, t)
+		}
+	}
+	return out
 }

@@ -126,6 +126,18 @@ type Transport interface {
 	// Resolve matches against DefaultInventory. kind is KindDefault for a
 	// queue with no distinct kinds.
 	Stats(ctx context.Context, queue Queue, kind Kind) (QueueStats, error)
+
+	// Purge discards every unsettled message of one key on queue, and removes
+	// the key's convoy queue. It is the one way a message leaves a queue
+	// without being settled: a purge records NO success (a purge is not a
+	// settle), so the command ids it removes are not suppressed afterwards and
+	// a later Submit of one is a fresh task. It never touches another key, and
+	// there is no whole-queue purge. A task of the key that is held under a
+	// lease when it is purged is gone with the rest: its holder's Settle or
+	// Fail then reports ErrNotFound. Purging a key with nothing on it is not an
+	// error. A queue that cannot be purged by key (a regular queue, whose
+	// messages share one subject) is ErrInvalidRequest.
+	Purge(ctx context.Context, queue Queue, key Key) error
 }
 
 // Renewer is implemented by a Transport whose leases a long-running handler
@@ -136,4 +148,36 @@ type Renewer interface {
 	// Renew extends the live lease of a held task. A lease that lapsed or was
 	// taken is ErrLeaseLost.
 	Renew(ctx context.Context, taskUID string, leaseToken string) error
+}
+
+// KeyClaimer is implemented by a Transport that can hand out the next message
+// of ONE key, where Claim hands out the next of any. A consumer that serves
+// one key (a runtime pod's long poll for its own conversation) needs it:
+// a Claim that returned another key's message would run it in the wrong place.
+// It is an optional interface beside Renewer, so a backend with no such need
+// need not implement it.
+type KeyClaimer interface {
+	// ClaimKey blocks until the next message of key on queue may be handed
+	// out, or ctx is done, then returns it with a fresh Lease exactly as Claim
+	// does. It NEVER returns a message of another key, and the ordering of the
+	// key is Claim's own: a message is not handed out while an earlier one of
+	// its key is unsettled. A queue with no per-key delivery (a regular queue)
+	// is ErrInvalidRequest.
+	ClaimKey(ctx context.Context, queue Queue, key Key, consumerID string) (Task, error)
+}
+
+// KeyWaiter is implemented by a Transport that can list the messages of ONE key
+// still waiting for their settle. Peek cannot: it offers each key's head only,
+// and a convoy queue's later messages are never offered until the head settles.
+// A reader that needs to show or release what a key holds (the console's list
+// of a conversation's queued inputs, the release of their payloads on delete)
+// needs this read. It is an optional interface beside KeyClaimer.
+type KeyWaiter interface {
+	// WaitingKey lists up to limit of the key's unsettled messages on queue,
+	// oldest first: queued, retrying and the one running under a lease (each
+	// Task carries its State, so a caller tells the one in flight). It changes
+	// nothing: no claim, no lease, no entry. A settled task (succeeded, dead,
+	// expired) is not waiting. A key with nothing, and a queue that keeps no
+	// per-key order (a regular queue), list nothing.
+	WaitingKey(ctx context.Context, queue Queue, key Key, limit int) ([]Task, error)
 }

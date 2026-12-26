@@ -17,7 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// mcpConfig mirrors what internal/mcpcompile renders. Env values may carry
+// mcpConfig mirrors what internal/runtimes/handler/mcpcompile renders. Env values may carry
 // ${VAR} references to pod env, resolved here exactly as claude-code would.
 type mcpConfig struct {
 	Servers map[string]mcpServer `json:"mcpServers"`

@@ -24,7 +24,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
 // markPodUnschedulableOnVolume gives a pod the status a kubelet writes when a
@@ -86,15 +87,15 @@ func TestUnstartedPodIsReapedAndSaysWhy(t *testing.T) {
 		t.Fatal("a pod past its start deadline must be reaped, not left holding a slot")
 	}
 
-	cond := conditionOf(t, "stuck-1", controller.ConditionRuntimeStarted)
+	cond := conditionOf(t, "stuck-1", convhandler.ConditionRuntimeStarted)
 	if cond == nil {
 		t.Fatal("no RuntimeStarted condition: the outage's real failure was silence")
 	}
 	if cond.Status != metav1.ConditionFalse {
 		t.Fatalf("RuntimeStarted = %v, want False", cond.Status)
 	}
-	if cond.Reason != controller.ReasonVolumeUnavailable {
-		t.Fatalf("reason = %q, want %q", cond.Reason, controller.ReasonVolumeUnavailable)
+	if cond.Reason != runtimesdomain.ReasonVolumeUnavailable {
+		t.Fatalf("reason = %q, want %q", cond.Reason, runtimesdomain.ReasonVolumeUnavailable)
 	}
 	// The point of the whole mechanism: an operator reading this learns what
 	// is wrong, not merely that a timer expired.
@@ -256,15 +257,15 @@ func TestUnreachableRepositoryFailsThePodAndSaysWhy(t *testing.T) {
 		t.Fatal("a pod whose clone failed must be reaped, not left around")
 	}
 
-	cond := conditionOf(t, "clone-fail-1", controller.ConditionRuntimeStarted)
+	cond := conditionOf(t, "clone-fail-1", convhandler.ConditionRuntimeStarted)
 	if cond == nil {
 		t.Fatal("no RuntimeStarted condition: an unmet clone must not fail silently")
 	}
 	if cond.Status != metav1.ConditionFalse {
 		t.Fatalf("RuntimeStarted = %v, want False", cond.Status)
 	}
-	if cond.Reason != controller.ReasonInitContainerFailed {
-		t.Fatalf("reason = %q, want %q", cond.Reason, controller.ReasonInitContainerFailed)
+	if cond.Reason != runtimesdomain.ReasonInitContainerFailed {
+		t.Fatalf("reason = %q, want %q", cond.Reason, runtimesdomain.ReasonInitContainerFailed)
 	}
 	if want := `repository "infra": clone failed: authentication required`; !strings.Contains(cond.Message, want) {
 		t.Fatalf("condition message must quote the kubelet verbatim: got %q, want it to contain %q",
@@ -316,7 +317,7 @@ func TestAWorkerThatRanAndExitedIsNotMisreportedAsAnInitFailure(t *testing.T) {
 	if err := k8sClient.Get(context.Background(), key, &after); err == nil && after.UID == firstPodUID {
 		t.Fatal("the exited pod must have been deleted, not left in place")
 	}
-	if cond := conditionOf(t, "worker-crash-1", controller.ConditionRuntimeStarted); cond != nil {
+	if cond := conditionOf(t, "worker-crash-1", convhandler.ConditionRuntimeStarted); cond != nil {
 		t.Fatalf("an agent that ran and crashed must not be reported as a start failure: %+v", cond)
 	}
 }

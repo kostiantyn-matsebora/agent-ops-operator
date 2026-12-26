@@ -359,7 +359,7 @@ func wiringReport(u unit) string {
 
 // mcpServerKeys reads the file MCP_CONFIG names (the manager's own compiled
 // mcp.json, mounted exactly as a real runtime reads it — see
-// internal/mcpcompile) and returns its server keys, sorted. Absent env,
+// internal/runtimes/handler/mcpcompile) and returns its server keys, sorted. Absent env,
 // unreadable file or unparseable JSON all report no keys rather than
 // failing the run: a missing MCP binding is itself a fact worth reporting,
 // not a reason to crash.

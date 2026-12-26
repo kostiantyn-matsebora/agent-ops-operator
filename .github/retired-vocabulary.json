@@ -1726,6 +1726,22 @@
         "used to",
         "gone"
       ]
+    },
+    {
+      "id": "serial-input-queue",
+      "pattern": "\\bserial input queue\\b",
+      "says": "the in.conversation convoy queue: a conversation's inputs wait on a durable queue keyed by the conversation, never on the record (conversation-inputs-on-convoy-queues)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "replaced",
+        "replacement",
+        "used to",
+        "gone"
+      ]
     }
   ]
 }

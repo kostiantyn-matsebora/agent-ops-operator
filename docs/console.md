@@ -186,7 +186,8 @@ The view that separates **queued** from **stalled**. Two queues, kept apart
 because they fail differently:
 
 - **Work queue** — conversations waiting for a runtime slot, and inputs waiting
-  behind an inflight run (dispatch is strictly serial per conversation).
+  behind an inflight run (dispatch is strictly serial per conversation). The
+  waiting inputs come from the conversation's input queue through `/state`.
 - **Delivery queue** — channel ops waiting for an adapter to acknowledge them, and ops
   acknowledged but never reported. This exists in **no Kubernetes object**. Without
   the manager's `/status` it is reported unavailable rather than rendered empty.
@@ -1105,7 +1106,7 @@ a conversation with `causedBy.parent = ""`. **unread** is `unreadCount > 0`.
 | Turns table title | Run detail | `len(turns)` model calls. |
 | Tool calls table title | Run detail | `len(toolCalls)` |
 | Fresh tokens | Run turn | `tokensIn − cacheRead − cacheCreation`, shown as "—" if `tokensIn` is absent. |
-| Work row queued | Queues | `len(spec.inputs)` |
+| Work row queued | Queues | the count of queued inputs `/state` serves for the conversation |
 | Inflight age | Queues | `now − inflight.dispatchedAt`, stuck if > 15 min. |
 | Capacity in use / max / waiting | Queues | From the manager's `/status` `runtimeSlots`. |
 | Delivery queued / claimed | Queues | Per adapter, from `/status`. |

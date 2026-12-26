@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -21,8 +23,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 // mkServedSignalAdapter creates a SignalAdapter with no image, served by a
@@ -84,7 +87,7 @@ func TestExternallyServedAdapterCreatesNoWorkload(t *testing.T) {
 	mkServedSignalAdapter(t, "sb-served", "sb-host")
 	reconcileSignalAdapter(t, "sb-served")
 
-	name := controller.SignalAdapterDeploymentName("sb-served")
+	name := domain.AdapterWorkloadName("sb-served")
 	if !deploymentMissing(t, name) {
 		t.Fatal("an externally-served adapter must own no Deployment")
 	}
@@ -98,8 +101,8 @@ func TestExternallyServedAdapterCreatesNoWorkload(t *testing.T) {
 	}
 
 	a := signalAdapterOf(t, "sb-served")
-	ready := apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionReady)
-	if ready == nil || ready.Status != metav1.ConditionTrue || ready.Reason != controller.ReasonServedBy {
+	ready := apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionReady)
+	if ready == nil || ready.Status != metav1.ConditionTrue || ready.Reason != adapterkit.ReasonServedBy {
 		t.Fatalf("want Ready=True/ServedBy, got %+v", ready)
 	}
 }
@@ -114,7 +117,7 @@ func TestSourceOfAnExternallyServedAdapterResolvesServed(t *testing.T) {
 	mkSignalSource(t, "sb-src", "sb-adapter-served", "")
 	reconcileSignalAdapter(t, "sb-adapter-served")
 
-	rc := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	rc := signalSourceReconciler()
 	if _, err := rc.Reconcile(ctx,
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "sb-src"}}); err != nil {
 		t.Fatal(err)
@@ -123,7 +126,7 @@ func TestSourceOfAnExternallyServedAdapterResolvesServed(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "sb-src"}, &src); err != nil {
 		t.Fatal(err)
 	}
-	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionTrue(src.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatalf("Served must resolve for an externally-served adapter: %+v", src.Status.Conditions)
 	}
 }
@@ -137,15 +140,15 @@ func TestServingPodCarriesBothIdentities(t *testing.T) {
 
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("sb-two-id")}, &deploy); err != nil {
+		types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("sb-two-id")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	env := map[string]string{}
 	for _, e := range deploy.Spec.Template.Spec.Containers[0].Env {
 		env[e.Name] = e.Value
 	}
-	wantChannel := chat.DeriveAdapterToken(testMasterToken, "sb-two-id")
-	wantSignal := chat.DeriveSignalAdapterToken(testMasterToken, "sb-two-id-signal")
+	wantChannel := channelsdomain.DeriveAdapterToken(testMasterToken, "sb-two-id")
+	wantSignal := channelsdomain.DeriveSignalAdapterToken(testMasterToken, "sb-two-id-signal")
 	if env["ADAPTER_TOKEN"] != wantChannel {
 		t.Fatalf("channel token missing: %+v", env)
 	}
@@ -160,7 +163,7 @@ func TestServingPodCarriesBothIdentities(t *testing.T) {
 	}
 
 	// ONE Deployment despite two identities — the whole point of the mode.
-	if !deploymentMissing(t, controller.SignalAdapterDeploymentName("sb-two-id-signal")) {
+	if !deploymentMissing(t, domain.AdapterWorkloadName("sb-two-id-signal")) {
 		t.Fatal("two identities must not produce two Deployments")
 	}
 
@@ -199,7 +202,7 @@ func TestClearingServedByRemovesTheSignalToken(t *testing.T) {
 
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx,
-		types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("sb-clear")}, &deploy); err != nil {
+		types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("sb-clear")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range deploy.Spec.Template.Spec.Containers[0].Env {
@@ -210,7 +213,7 @@ func TestClearingServedByRemovesTheSignalToken(t *testing.T) {
 
 	// and the mode is reversible: with an image again, the workload comes back
 	reconcileSignalAdapter(t, "sb-clear-signal")
-	if deploymentMissing(t, controller.SignalAdapterDeploymentName("sb-clear-signal")) {
+	if deploymentMissing(t, domain.AdapterWorkloadName("sb-clear-signal")) {
 		t.Fatal("supplying an image again must recreate the workload")
 	}
 }
@@ -223,7 +226,7 @@ func TestSwitchingToServedByRemovesTheOldWorkload(t *testing.T) {
 	mkChannelAdapter(t, "sb-switch-host")
 	mkSignalAdapter(t, "sb-switch")
 	reconcileSignalAdapter(t, "sb-switch")
-	if deploymentMissing(t, controller.SignalAdapterDeploymentName("sb-switch")) {
+	if deploymentMissing(t, domain.AdapterWorkloadName("sb-switch")) {
 		t.Fatal("setup: the image mode should have produced a workload")
 	}
 
@@ -234,7 +237,7 @@ func TestSwitchingToServedByRemovesTheOldWorkload(t *testing.T) {
 		t.Fatal(err)
 	}
 	reconcileSignalAdapter(t, "sb-switch")
-	if !deploymentMissing(t, controller.SignalAdapterDeploymentName("sb-switch")) {
+	if !deploymentMissing(t, domain.AdapterWorkloadName("sb-switch")) {
 		t.Fatal("switching to servedBy must remove the workload it used to own")
 	}
 
@@ -246,7 +249,7 @@ func TestSwitchingToServedByRemovesTheOldWorkload(t *testing.T) {
 	// switching a served-by relationship touches no account at all.
 	var sa corev1.ServiceAccount
 	if err := k8sClient.Get(ctx,
-		types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("sb-switch")},
+		types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("sb-switch")},
 		&sa); err == nil {
 		t.Fatal("the operator created a ServiceAccount for an adapter workload; " +
 			"identities are the chart's, and one the operator makes is one it cannot grant")
@@ -296,7 +299,7 @@ func TestDanglingServedByIsDiagnosable(t *testing.T) {
 	reconcileSignalAdapter(t, "sb-dangling")
 
 	a := signalAdapterOf(t, "sb-dangling")
-	ready := apimeta.FindStatusCondition(a.Status.Conditions, controller.ConditionReady)
+	ready := apimeta.FindStatusCondition(a.Status.Conditions, adapterkit.ConditionReady)
 	if ready == nil || ready.Status != metav1.ConditionFalse {
 		t.Fatalf("want Ready=False for a dangling servedBy, got %+v", ready)
 	}

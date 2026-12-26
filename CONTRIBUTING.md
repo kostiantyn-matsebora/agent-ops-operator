@@ -224,6 +224,15 @@ one topic per file — terminology, wiring, invariants, and the gotchas that wer
 each paid for in debugging. **Read `invariants.md` before changing manager
 behaviour.**
 
+## The manager's layering
+
+The operator is six modules (`wiring`, `signals`, `channels`, `coordination`, `runtimes`, `conversations`) over a kernel and a foundation.
+
+- **Each module has five layers.** They are `contract`, `domain`, `store`, `handler` and `trigger`, plus a root package that composes them.
+- **An import goes down or across a contract.** Another module's trigger, handler, store and domain are private.
+- **`platform/manager/layering.json` is the one table.** A new package goes into it in the same change, never into a baseline, because there is none.
+- **`.claude/rules/layering.md` says where code goes.** `docs/testing.md` describes the three checks that hold it.
+
 ## Build and test
 
 Every module is its own Go module with standard-library-only dependencies,
@@ -246,6 +255,14 @@ golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/mast
 ```
 
 A suppression names its linter and its reason: `//nolint:gosec // fixed argv`.
+
+The operator has one spelling of each gate, in `platform/manager/Makefile`:
+
+| Target | Runs |
+|---|---|
+| `make -C platform/manager test` | build, vet and the whole suite |
+| `make -C platform/manager lint` | the Go gate on the lines you added, against `BASE` (default `origin/master`) |
+| `make -C platform/manager layers` | the size check and the import check |
 
 The operator lives in `platform/manager/`:
 

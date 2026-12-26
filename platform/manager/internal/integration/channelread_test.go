@@ -16,8 +16,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 type readResp struct {
@@ -647,13 +648,13 @@ func TestOriginReaderIsStampedWhenTheThreadIsCreated(t *testing.T) {
 		if rec.Code != 200 {
 			break
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		_ = json.Unmarshal(rec.Body.Bytes(), &op)
-		if op.Kind != chat.OpEnsureTopic {
+		if op.Kind != channelsdomain.OpEnsureTopic {
 			continue
 		}
 		if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-			chat.OpResult{ThreadID: "t-" + op.Channel}, "test-adapter-token"); rec.Code != 200 {
+			channelsdomain.OpResult{ThreadID: "t-" + op.Channel}, "test-adapter-token"); rec.Code != 200 {
 			t.Fatalf("done: %d %s", rec.Code, rec.Body.String())
 		}
 	}

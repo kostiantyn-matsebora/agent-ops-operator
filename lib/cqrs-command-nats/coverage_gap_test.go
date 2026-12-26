@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 )
 
 // The Option constructors are the public knob a caller turns to depart from
@@ -148,5 +150,26 @@ func TestRunStopsOnceTheBusIsClosed(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not return once the bus closed")
+	}
+}
+
+// A lapsed lease on a hand-over queue (a DeliveryTTL) is a final failure even
+// when the queue is also NeverDrop, matching entrylog.Retries: the adapter owns
+// retry there (design D-17). A NeverDrop queue with no DeliveryTTL still retries.
+func TestALapsedLeaseOnAHandOverQueueIsFinalEvenWhenNeverDrop(t *testing.T) {
+	now := time.Now()
+	b := &Transport{cfg: busConfig{inventory: []command.Declaration{
+		{Queue: "handover", Policy: command.Policy{NeverDrop: true, DeliveryTTL: time.Minute}},
+		{Queue: "durable", Policy: command.Policy{NeverDrop: true}},
+	}}}
+	lapsed := func(q command.Queue) command.Task {
+		return command.Task{Queue: q, State: command.StateRunning, Attempt: 9, MaxAttempts: 1,
+			Lease: &command.Lease{Until: now.Add(-time.Second)}}
+	}
+	if got := b.viewOf(lapsed("handover"), now).State; got != command.StateDead {
+		t.Fatalf("hand-over lapse state = %s, want dead", got)
+	}
+	if got := b.viewOf(lapsed("durable"), now).State; got != command.StateRetrying {
+		t.Fatalf("NeverDrop lapse state = %s, want retrying", got)
 	}
 }

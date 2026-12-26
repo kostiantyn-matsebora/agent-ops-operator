@@ -7,7 +7,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 )
 
-// The condition-taint set must match platform/manager/internal/controller's
+// The condition-taint set must match platform/manager/internal/runtimes/domain's
 // EXACTLY — see drain.go. Pinned literally on both sides so a key added to
 // one without the other fails the test that would have caught the drift,
 // rather than the incident it would eventually cause.

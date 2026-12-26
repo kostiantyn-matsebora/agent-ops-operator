@@ -4,11 +4,12 @@ permalink: /crds/conversation/
 kind: conversation
 description: >-
   Every spec field of the Conversation kind — one incident or task, an agent
-  session, a serial input queue and a thread per bound channel.
+  session, an input queue on the convoy bus and a thread per bound channel.
 ---
 
-A `Conversation` is one incident or task: an agent session, a serial input
-queue, and one thread per bound channel, all mirroring the same exchange.
+A `Conversation` is one incident or task: an agent session, one thread per
+bound channel, all mirroring the same exchange, and a key on the convoy bus's
+input queue. The queue lives on that bus, never on the record.
 
 A signal or a `/<pipeline> <task>` address opens one, and the manager writes
 it — the wiring's refs are snapshotted on at creation, so a later re-wire
@@ -38,7 +39,7 @@ spec:
   correlationId: <correlationId>            # the adopted initiationId of the signal that opened this conversation — …
   escalationChannelRefs:                    # the SNAPSHOT of the originating Coordinator's own `channelRefs`, taken …
   - name: <name>
-  inputs:                                   # the serial work queue — one inflight unit at a time, each entry pruned …
+  inputs:                                   # deprecated: inputs wait on the input queue (the convoy queue …
   - id: <id>
     type: task   # task | alert | reply | recurrence | job
   mcpConfigs:                               # toolingBinding binds MCP configs to a wiring: an ordered set of refs
@@ -95,7 +96,7 @@ spec:
 | `correlationId` | `string` |  | The adopted initiationId of the signal that opened this conversation — the sender-minted correlation identity equality routing matches on. |
 | `escalationChannelRefs` | `[]object` |  | The SNAPSHOT of the originating Coordinator's own `channelRefs`, taken at creation — set only alongside CoordinatorRef, and only for an UNCAUSED root (a member never binds it). |
 | `escalationChannelRefs[].name` | `string` | **yes** | Name of the referenced object. |
-| `inputs` | `[]object` |  | The serial work queue — one inflight unit at a time, each entry pruned once status.runs[].inputs[] records it. |
+| `inputs` | `[]object` |  | Deprecated: inputs wait on the input queue (the convoy queue in.conversation), never on the record. |
 | `inputs[].id` | `string` | **yes** | ID identifies this input within the conversation — the id status.runs[].inputIds echoes once the input is worked. |
 | `inputs[].type` | `string` | **yes** | InputType classifies a work unit. One of `task`, `alert`, `reply`, `recurrence`, `job`. |
 | `inputs[].agent` | `string` |  | DEPRECATED and no longer written. |

@@ -18,8 +18,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 func mkToolset(t *testing.T, name string, tools ...string) {
@@ -123,7 +123,7 @@ func clearRuntimePods(t *testing.T) {
 	ctx := context.Background()
 	var pods corev1.PodList
 	if err := k8sClient.List(ctx, &pods, client.InNamespace(ns),
-		client.MatchingLabels{runtimepod.LabelApp: runtimepod.LabelAppValue}); err != nil {
+		client.MatchingLabels{kernel.LabelApp: kernel.LabelAppValue}); err != nil {
 		t.Fatal(err)
 	}
 	for i := range pods.Items {
@@ -160,7 +160,7 @@ func mountedMCPConfigMap(t *testing.T, convName string) string {
 	t.Helper()
 	var pod corev1.Pod
 	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: runtimepod.PodName(convName)}, &pod); err != nil {
+		types.NamespacedName{Namespace: ns, Name: kernel.PodName(convName)}, &pod); err != nil {
 		t.Fatalf("runtime pod for %s: %v", convName, err)
 	}
 	for _, v := range pod.Spec.Volumes {

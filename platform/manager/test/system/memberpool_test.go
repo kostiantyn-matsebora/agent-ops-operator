@@ -23,7 +23,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // coordinatorRefEntry is one agents[] entry invoking ANOTHER Coordinator as a
@@ -44,7 +44,7 @@ func coordinatorRefEntry(name, nextCoordinator, description string) agentopsv1al
 // coordinator_test.go's own inline wait for a member's pod (11.4).
 func memberPodReady(t *testing.T, ctx context.Context, e *Env, conv string, timeout time.Duration) {
 	t.Helper()
-	podName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(conv)}
+	podName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(conv)}
 	waitFor(t, "runtime pod for "+conv+" to exist", timeout, func() (bool, error) {
 		var pod corev1.Pod
 		return e.K.Get(ctx, podName, &pod) == nil, nil
@@ -58,7 +58,7 @@ func memberPodReady(t *testing.T, ctx context.Context, e *Env, conv string, time
 // window, not just the instant checked.
 func memberPodNeverAppears(t *testing.T, ctx context.Context, e *Env, conv string, window time.Duration) {
 	t.Helper()
-	podName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(conv)}
+	podName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(conv)}
 	deadline := time.Now().Add(window)
 	for time.Now().Before(deadline) {
 		var pod corev1.Pod
@@ -186,7 +186,7 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 	alive := 0
 	for _, m := range members {
 		var pod corev1.Pod
-		if e.K.Get(ctx, types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(m)}, &pod) == nil {
+		if e.K.Get(ctx, types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(m)}, &pod) == nil {
 			alive++
 		}
 	}

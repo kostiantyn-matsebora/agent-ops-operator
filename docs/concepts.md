@@ -146,8 +146,12 @@ states plainly.
 
 ### Conversation
 
-**One incident or task.** A chat topic, an agent session, and an append-only
-queue of inputs (task / alert / reply / recurrence), executed strictly serially.
+**One incident or task.** A chat topic, an agent session, and a durable queue
+of inputs (task / alert / reply / recurrence), executed strictly serially.
+
+**The queue is the command processor's, not the record's.** A conversation is
+one key of the `in.conversation` convoy queue. One input is in flight, in
+order, and none is ever dropped.
 
 **Where you read phase, thread and runtime live depends on the state-store
 backend.** Under `kube`, `kubectl get conversations` shows them. Under the
@@ -170,12 +174,33 @@ Three ways it ends or releases:
 | `kubectl delete` | removes the object, archives every thread first |
 | `/exit` in its thread | **not an ending** — [releases the runtime](#releasing-a-runtime-by-hand--exit) and keeps the conversation |
 
+**The input queue is the command processor's convoy queue.**
+
+| Concern | Where it lives |
+|---|---|
+| Waiting inputs | the `in.conversation` queue, keyed by the conversation name |
+| One at a time, in order | the queue's convoy rule, never a lock on the record |
+| Delivery to the pod | `GET /work` claims the conversation's own key |
+| Settling | `POST /work/done` settles the claim |
+| Current run | `status.inflight`: run id, dispatch time, task uid and claim token |
+| Phase `Queued` and `Idle` | derived from the queue's count and the current run |
+| Delete | purges the conversation's key and nothing else |
+
+- **An input is never dropped.** The `conversation-inputs-on-convoy-queues` change's command-bus delta spec states these rules for the family:
+  - It has no expiry.
+  - It has no dead-letter drop.
+  - Its ack wait is longer than the longest run the runtime permits, so a running input is never redelivered.
+- **A held input is delayed, not pending.** An unavailable context fails the claim with a delay so it comes back.
+- **One input is one run.** Consecutive inputs are no longer batched into one unit.
+- **A `kube` installation needs a durable bus.** The `memory` bus loses inputs on a restart and is for tests and one replica.
+- **`spec.inputs[]`, `status.processedInputIds` and `status.inflight.inputIds` are deprecated.** A migration sweep moves legacy inputs to the queue and the next release removes the fields.
+
 `status.runs[]` records each completed run — **what it answered**, **what it was
 asked**, and **who has been told**:
 
 - **`inputs[]`** holds the messages the run consumed: text, arrival time, origin
   surface, sender. It is what makes a conversation's whole timeline readable
-  from status after the queue is pruned.
+  from status once the queue has settled them.
 - **`delivered[]`** names the bound channels whose thread already carries the
   reply.
 - **`deliveryTracked`** marks a run recorded by a manager that maintains those
@@ -377,7 +402,7 @@ consumption can later be paused without stopping ingest.
 
 **One `Signal` per message, never merged.** A repeat of an `initiationId` is
 its own `Signal`. The `Conversation` already accumulates an `initiationId`:
-its id is that value, and later messages append to it as inputs.
+its id is that value, and later messages join its input queue.
 
 **`spec.signalId` makes publish idempotent.** An adapter may send a
 per-message `signalId`, stable across a re-send of that message and
@@ -695,8 +720,9 @@ exists to prevent, and the same reason [no HTTP form names a
 Pipeline](#pipeline).
 
 `Conversation.spec.inputs[].agent` carried that override. It is **deprecated**:
-nothing writes it, and dispatch reads it for one release so an input queued
-before the upgrade still reaches the agent it was parsed with.
+nothing writes it, and the migration sweep carries it onto the queued message
+for one release so an input stored before the upgrade still reaches the agent
+it was parsed with.
 
 ### AgentCapability
 
@@ -2032,8 +2058,8 @@ The next message admits it again with a fresh pod — the same outcome an evicti
 already produces, reachable by a person.
 
 **It is the same release in both directions.** `/exit` and eviction share one
-definition of idle — `dispatch.NeedsWorker`: nothing inflight, nothing queued —
-so a conversation releasable by one is releasable by the other.
+definition of idle — `dispatch.NeedsWorker`: nothing inflight and nothing
+on the input queue — so a conversation releasable by one is releasable by the other.
 
 It refuses rather than forces:
 
@@ -2049,8 +2075,8 @@ It refuses rather than forces:
 1. Creates the replacement at once — the inflight run still needs a worker.
 2. Hands it nothing from `/work`.
 3. Idles it out the *long* TTL until it is reaped.
-4. Clears the inflight state, makes the input pending again, and **re-runs work
-   that may already have acted**.
+4. Clears the inflight state, fails the claim so the input is delivered again,
+   and **re-runs work that may already have acted**.
 
 Abandoning a run is `/close`'s job, and `/close` does it safely by ending the
 conversation so nothing re-dispatches.
@@ -2135,8 +2161,13 @@ reopened all read the same history in the same order.
 (`status.runs[].inputs[]`): its text, when it arrived, the surface it entered
 on, and who sent it.
 
-`spec.inputs[]` stays a QUEUE and is still pruned once processed. What changed
-is that pruning is no longer the last copy of what a person said.
+The waiting inputs are not on the record. They ride the `in.conversation`
+convoy queue until the run settles them, and the run's `inputs[]` is then the
+only copy of what a person said.
+
+For one release the deprecated `spec.inputs[]` still exists on the record. The
+migration sweep reads both places and moves a legacy input to the queue,
+then the next release prunes the field.
 
 Text is inlined up to a cap and marked as a fragment beyond it, so a large
 payload is not copied into the conversation object.
@@ -2166,9 +2197,12 @@ payload is not copied into the conversation object.
     it is still the same `agentops.dev/adapter-state-<key>` annotation on
     the `Channel` or `SignalSource` an adapter upgraded across this change
     already wrote. Under `nats` it is a key in the `adapterstate` bucket.
-  - Conversation state is the session id, threads, inputs, runs, phase and
+  - Conversation state is the session id, threads, runs, phase and
     the message record. The record holds what people sent and what the agent
     answered.
+  - **Waiting inputs are not on the record.** They ride the durable
+    `in.conversation` queue, which no restart empties. The deprecated
+    `spec.inputs[]` stays for one release while the migration sweep dual-reads it.
   - It survives any restart and any rescheduling.
   - **A thread binding's `undeliveredReply` rides the same home**, naming a
     run whose reply failed delivery, cleared once delivery succeeds.
@@ -2849,7 +2883,7 @@ origins:
 **"Finished" means all of:**
 
 - Phase `Idle`.
-- No pending inputs.
+- Nothing waiting on the conversation's input queue.
 - No inflight run.
 - No runtime pod.
 - Every recorded run delivered to every bound thread.

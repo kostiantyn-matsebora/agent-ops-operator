@@ -3,6 +3,7 @@ module github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager
 go 1.26.0
 
 require (
+	github.com/go-logr/logr v1.4.2
 	github.com/google/gofuzz v1.2.0
 	github.com/nats-io/nats-server/v2 v2.10.26
 	github.com/nats-io/nats.go v1.39.1
@@ -20,10 +21,7 @@ require (
 	sigs.k8s.io/yaml v1.4.0
 )
 
-require (
-	github.com/ThreeDotsLabs/watermill v1.5.3 // indirect
-	github.com/go-logr/logr v1.4.2 // indirect
-)
+require github.com/ThreeDotsLabs/watermill v1.5.3 // indirect
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
@@ -48,8 +46,8 @@ require (
 	github.com/json-iterator/go v1.1.12 // indirect
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.2
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.2
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.10
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.9
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-ctrlruntime v0.0.2
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http v0.0.2
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query v0.0.2

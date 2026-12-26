@@ -21,7 +21,8 @@ import (
 // submitter, then by whoever holds the task, one at a time.
 type taskDoc struct {
 	Task command.Task `json:"task"`
-	// Seq is the stream sequence of the task's message: its place in line.
+	// Seq is the sequence of the task's message in the one message stream every
+	// queue shares, so it is comparable across the record buckets: its place in line.
 	Seq     uint64 `json:"seq"`
 	Subject string `json:"subject,omitempty"`
 }
@@ -50,7 +51,7 @@ func keyOfUID(uid string) (string, bool) {
 var errConflict = errors.New("cqrs-command-nats: the record changed under this write")
 
 func (b *Transport) getDoc(ctx context.Context, rk string) (*taskDoc, uint64, error) {
-	e, err := b.tasks.Get(ctx, rk)
+	e, err := b.bucketOfKey(rk).kv.Get(ctx, rk)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrKeyNotFound) {
 			return nil, 0, nil
@@ -72,10 +73,11 @@ func (b *Transport) putDoc(ctx context.Context, rk string, d taskDoc, rev uint64
 		return 0, fmt.Errorf("cqrs-command-nats: encode task %q: %w", rk, err)
 	}
 	var next uint64
+	kv := b.bucketOfKey(rk).kv
 	if rev == 0 {
-		next, err = b.tasks.Create(ctx, rk, body)
+		next, err = kv.Create(ctx, rk, body)
 	} else {
-		next, err = b.tasks.Update(ctx, rk, body, rev)
+		next, err = kv.Update(ctx, rk, body, rev)
 	}
 	if err != nil {
 		var api *jetstream.APIError
@@ -96,7 +98,7 @@ func (b *Transport) viewOf(t command.Task, now time.Time) command.Task {
 	if t.State == command.StateRunning && t.Lease != nil && now.After(t.Lease.Until) {
 		until := t.Lease.Until
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = command.CodeUnavailable, "lease lapsed", nil, until
-		if t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+		if decl.Policy.DeliveryTTL <= 0 && (decl.Policy.NeverDrop || t.Attempt < t.MaxAttempts) {
 			t.State, t.NotBefore = command.StateRetrying, until
 		} else {
 			t.State, t.DeadAt, t.ParkedUntil = command.StateDead, until, until.Add(decl.Policy.ParkCoolOff)
@@ -134,18 +136,44 @@ type mirrored struct {
 // itself, so a lagging cache never holds up work. A process's own writes are
 // applied at once, so it reads what it wrote.
 type taskMirror struct {
-	mu    sync.RWMutex
-	docs  map[string]*mirrored
-	ready chan struct{}
-	once  sync.Once
-	wake  chan struct{}
-	// applied is the highest stream sequence the watch has delivered, which is
-	// how a listing knows the cache has caught up with a given write.
-	applied atomic.Uint64
+	mu   sync.RWMutex
+	docs map[string]*mirrored
+	wake chan struct{}
 }
 
 func newTaskMirror() *taskMirror {
-	return &taskMirror{docs: map[string]*mirrored{}, ready: make(chan struct{}), wake: make(chan struct{})}
+	return &taskMirror{docs: map[string]*mirrored{}, wake: make(chan struct{})}
+}
+
+// recordBucket is one bucket of task records and what the mirror knows of it.
+// Every bucket has its own stream, so its own sequence: applied is the highest
+// one the watch has delivered, which is how a listing knows the cache has
+// caught up with a given write to THAT bucket.
+type recordBucket struct {
+	kv      jetstream.KeyValue
+	stream  string
+	ready   chan struct{}
+	once    sync.Once
+	applied atomic.Uint64
+}
+
+func newRecordBucket(kv jetstream.KeyValue, name string) *recordBucket {
+	return &recordBucket{kv: kv, stream: "KV_" + name, ready: make(chan struct{})}
+}
+
+func (rb *recordBucket) waitReady(ctx context.Context) error {
+	select {
+	case <-rb.ready:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("cqrs-command-nats: waiting for the task mirror of %q: %w", rb.stream, ctx.Err())
+	}
+}
+
+// markApplied raises the highest delivered stream sequence to rev.
+func (rb *recordBucket) markApplied(rev uint64) {
+	for cur := rb.applied.Load(); rev > cur && !rb.applied.CompareAndSwap(cur, rev); cur = rb.applied.Load() {
+	}
 }
 
 func (m *taskMirror) apply(key string, d taskDoc, rev uint64) {
@@ -174,21 +202,12 @@ func (m *taskMirror) waiter() <-chan struct{} {
 	return m.wake
 }
 
-func (m *taskMirror) waitReady(ctx context.Context) error {
-	select {
-	case <-m.ready:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("cqrs-command-nats: waiting for the task mirror: %w", ctx.Err())
-	}
-}
-
 // run keeps the cache fed until ctx ends, restarting a watch that ends.
-func (m *taskMirror) run(ctx context.Context, kv jetstream.KeyValue) {
+func (m *taskMirror) run(ctx context.Context, rb *recordBucket) {
 	for ctx.Err() == nil {
-		w, err := kv.WatchAll(ctx)
+		w, err := rb.kv.WatchAll(ctx)
 		if err == nil {
-			m.feed(ctx, w)
+			m.feed(ctx, w, rb)
 			_ = w.Stop()
 		}
 		select {
@@ -199,7 +218,7 @@ func (m *taskMirror) run(ctx context.Context, kv jetstream.KeyValue) {
 	}
 }
 
-func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher) {
+func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher, rb *recordBucket) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -209,11 +228,11 @@ func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher) {
 				return
 			}
 			if e == nil {
-				m.once.Do(func() { close(m.ready) })
+				rb.once.Do(func() { close(rb.ready) })
 				continue
 			}
 			m.absorb(e)
-			m.markApplied(e.Revision())
+			rb.markApplied(e.Revision())
 		}
 	}
 }
@@ -227,12 +246,6 @@ func (m *taskMirror) absorb(e jetstream.KeyValueEntry) {
 	var d taskDoc
 	if json.Unmarshal(e.Value(), &d) == nil {
 		m.apply(e.Key(), d, e.Revision())
-	}
-}
-
-// markApplied raises the highest delivered stream sequence to rev.
-func (m *taskMirror) markApplied(rev uint64) {
-	for cur := m.applied.Load(); rev > cur && !m.applied.CompareAndSwap(cur, rev); cur = m.applied.Load() {
 	}
 }
 
@@ -286,13 +299,27 @@ func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []*m
 	return out
 }
 
-// fresh waits, a bounded time, until the cache has seen every write the stream
-// held when this was called, so a listing includes what other replicas wrote a
-// moment ago. It never holds up Submit, Claim, Settle or Fail, which read the
-// record itself, and it gives up quietly: a listing may be a little stale, and
-// is never refused.
+// fresh waits, a bounded time, until the cache has seen every write the
+// buckets held when this was called, so a listing includes what other replicas
+// wrote a moment ago. It never holds up Submit, Claim, Settle or Fail, which
+// read the record itself, and it gives up quietly: a listing may be a little
+// stale, and is never refused.
+// The buckets are waited on together, so the bound is one wait, never one per
+// bucket.
 func (b *Transport) fresh(ctx context.Context) {
-	s, err := b.js.Stream(ctx, b.tasksStream)
+	var wg sync.WaitGroup
+	for _, rb := range b.buckets() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b.freshBucket(ctx, rb)
+		}()
+	}
+	wg.Wait()
+}
+
+func (b *Transport) freshBucket(ctx context.Context, rb *recordBucket) {
+	s, err := b.js.Stream(ctx, rb.stream)
 	if err != nil {
 		return
 	}
@@ -302,7 +329,7 @@ func (b *Transport) fresh(ctx context.Context) {
 	}
 	target := info.State.LastSeq
 	deadline := time.Now().Add(2 * time.Second)
-	for b.mirror.applied.Load() < target && time.Now().Before(deadline) {
+	for rb.applied.Load() < target && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return
@@ -310,4 +337,29 @@ func (b *Transport) fresh(ctx context.Context) {
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
+}
+
+// buckets lists the record buckets this bus keeps: the shared one, and the
+// no-age-limit one when a declaration needs it.
+func (b *Transport) buckets() []*recordBucket {
+	if b.inputs == nil {
+		return []*recordBucket{b.shared}
+	}
+	return []*recordBucket{b.shared, b.inputs}
+}
+
+// bucketOfKey is the bucket a record key lives in. A key starts with its
+// queue's escaped name, and a NeverDrop queue's records are kept in the bucket
+// that no age limit can empty; every other key, including an archived dead
+// task's, is in the shared one. The prefix is read up to the first
+// dot, and escapeToken escapes every dot, so it is exactly the escaped queue
+// (the key taskKey writes). An archived task is a lookup by uid only: the
+// replacing task is the queue's record, so a lapsed archive loses no input.
+func (b *Transport) bucketOfKey(rk string) *recordBucket {
+	if b.inputs != nil {
+		if i := strings.IndexByte(rk, '.'); i > 0 && b.durable[rk[:i]] {
+			return b.inputs
+		}
+	}
+	return b.shared
 }

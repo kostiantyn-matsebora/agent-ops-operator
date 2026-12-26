@@ -9,7 +9,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
 )
 
 // Programmatic origination is an ordinary signal: `kind: task` posted to a
@@ -107,7 +107,7 @@ func TestTaskSignalNeedsNoChannelLabel(t *testing.T) {
 	rec := taskSignal(t, srv, "src-tasknochan", "tnc-1", "check the cluster", nil)
 	if rec.Code != 202 {
 		t.Fatalf("a task carries no %s label and must still be accepted: %d %s",
-			httpapi.LabelChatChannel, rec.Code, rec.Body.String())
+			agentopsv1alpha1.LabelChatChannel, rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
 	convs := convsForProfile(t, "prof-tasknochan")

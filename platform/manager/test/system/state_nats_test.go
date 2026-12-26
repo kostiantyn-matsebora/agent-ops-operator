@@ -94,6 +94,22 @@ func deleteOneNatsPod(t *testing.T, ctx context.Context, e *Env) {
 	waitNatsStatefulSetReady(t, ctx, e, int32(len(pods)))
 }
 
+// rollNatsStatefulSet restarts every server pod once, one at a time, keeping
+// quorum throughout. A full stop/start loses the meta leader, and on a single
+// node the consumer recovery outruns the readiness wait. A rolling restart
+// restarts the whole bus without that outage.
+func rollNatsStatefulSet(t *testing.T, ctx context.Context, e *Env) {
+	t.Helper()
+	pods := natsPods(t, ctx, e)
+	for _, p := range pods {
+		if err := e.K.Delete(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: Namespace, Name: p.Name}},
+			client.GracePeriodSeconds(0)); err != nil {
+			t.Fatal(err)
+		}
+		waitNatsStatefulSetReady(t, ctx, e, int32(len(pods)))
+	}
+}
+
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b

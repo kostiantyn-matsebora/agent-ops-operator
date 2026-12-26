@@ -4,21 +4,23 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // The vocabulary exists because a channel adapter holds NO Kubernetes access:
 // it cannot read a Pipeline and never will, so the manager is the only thing
 // that can tell a surface what is addressable.
 
-func getVocabulary(t *testing.T, srv *httpapi.Server) chat.Vocabulary {
+func getVocabulary(t *testing.T, srv *httpapi.Server) channelsdomain.Vocabulary {
 	t.Helper()
 	rec := adapterReq(srv, "GET", "/channel/vocabulary", nil, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("vocabulary: %d %s", rec.Code, rec.Body.String())
 	}
-	var v chat.Vocabulary
+	var v channelsdomain.Vocabulary
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestVocabularyServedToAnAuthenticatedAdapter(t *testing.T) {
 	}
 	var builtins []string
 	for _, e := range v.Entries {
-		if e.Kind == chat.KindBuiltin {
+		if e.Kind == channelsdomain.KindBuiltin {
 			builtins = append(builtins, e.Name)
 		}
 	}
@@ -85,7 +87,7 @@ func TestOpsPollCarriesTheRevisionOnBothOutcomes(t *testing.T) {
 	mkProfile(t, "vocab-profile")
 	mkPipeline(t, "vocab-pipe", []string{"vocab-src"}, []string{"vocab-chan"}, "vocab-profile")
 	reconcilePipeline(t, "vocab-pipe")
-	if rec := chatSignal(t, srv, "vocab-src", "vocab-chan", "/"+chat.ListCommand); rec.Code != 202 {
+	if rec := chatSignal(t, srv, "vocab-src", "vocab-chan", "/"+convhandler.ListCommand); rec.Code != 202 {
 		t.Fatalf("listing command: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
@@ -120,7 +122,7 @@ func TestReadyPipelineChangesTheObservedRevision(t *testing.T) {
 	}
 	var found bool
 	for _, e := range v.Entries {
-		if e.Kind == chat.KindPipeline && e.Name == "rev-pipe" {
+		if e.Kind == channelsdomain.KindPipeline && e.Name == "rev-pipe" {
 			found = true
 			if e.Profile != "rev-profile" {
 				t.Fatalf("profile not derived: %+v", e)
@@ -144,7 +146,7 @@ func TestReadyPipelineChangesTheObservedRevision(t *testing.T) {
 // correlation id). channel-output-only's design D-f moved it again, to 4,
 // for the channel contract's own 3.0.0→4.0.0 bump — but ONLY for one manager
 // release does an adapter still sending the retired wire value 3 keep
-// working, via chat.PreviousContractVersion/RetiredRoutesGraceOver
+// working, via channelsdomain.PreviousContractVersion/RetiredRoutesGraceOver
 // (server.go's contractOK) rather than forever, so this guard now pins 4 as
 // the CURRENT value and drives 3 only to prove the grace period, not
 // permanence.
@@ -156,9 +158,9 @@ func TestVocabularyIsPurelyAdditiveForOlderAdapters(t *testing.T) {
 		t.Fatalf("an older adapter's wire value must still be accepted during the grace period: %d %s",
 			rec.Code, rec.Body.String())
 	}
-	if chat.ContractVersion != "4" {
+	if channelsdomain.ContractVersion != "4" {
 		t.Fatalf("contract version moved to %q — update this guard deliberately, not incidentally",
-			chat.ContractVersion)
+			channelsdomain.ContractVersion)
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=telegram&contract=4&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
 		t.Fatalf("the current wire value must be accepted too: %d %s", rec.Code, rec.Body.String())
@@ -207,7 +209,7 @@ func TestPreVocabularyAdapterIsUnaffected(t *testing.T) {
 	// A command whose whole result is a reply still produces a send op — the
 	// path an older adapter meets most often. Note it asks with the RETIRED
 	// listing name, which such an adapter is the likeliest thing to send.
-	if rec := chatSignal(t, srv, "legacy-src", "legacy-chan", "/"+chat.RetiredListCommand); rec.Code != 202 {
+	if rec := chatSignal(t, srv, "legacy-src", "legacy-chan", "/"+convhandler.RetiredListCommand); rec.Code != 202 {
 		t.Fatalf("retired listing name: %d %s", rec.Code, rec.Body.String())
 	}
 	drainIngestTasks(t)
@@ -218,8 +220,8 @@ func TestPreVocabularyAdapterIsUnaffected(t *testing.T) {
 	// design D-f moved it to 4). This test still drives the RETIRED wire
 	// value 3 throughout — an adapter pinning it keeps working for the one
 	// manager release the grace period covers.
-	if chat.ContractVersion != "4" {
-		t.Fatalf("contract version is now %q — this test drives %q", chat.ContractVersion, "3")
+	if channelsdomain.ContractVersion != "4" {
+		t.Fatalf("contract version is now %q — this test drives %q", channelsdomain.ContractVersion, "3")
 	}
 }
 
@@ -245,11 +247,11 @@ func assertOpsArriveInParsableShape(t *testing.T, srv *httpapi.Server) {
 		if rec.Code == 204 {
 			break
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		if err := json.Unmarshal(rec.Body.Bytes(), &op); err != nil {
 			t.Fatalf("an older adapter must be able to parse every op: %v", err)
 		}
-		if op.Kind == chat.OpSend {
+		if op.Kind == channelsdomain.OpSend {
 			sawSend = true
 			assertSendOpHasRenderableMessage(t, op)
 		}
@@ -263,7 +265,7 @@ func assertOpsArriveInParsableShape(t *testing.T, srv *httpapi.Server) {
 	}
 }
 
-func assertSendOpHasRenderableMessage(t *testing.T, op chat.Op) {
+func assertSendOpHasRenderableMessage(t *testing.T, op channelshandler.Op) {
 	t.Helper()
 	if op.Message == nil || op.Message.Kind == "" {
 		t.Fatalf("send op lost its typed message: %+v", op)

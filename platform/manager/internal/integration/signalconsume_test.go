@@ -7,30 +7,25 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/handler"
+
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 )
 
 // testConsumer builds the Signal consumer the way main.go does, over the
 // API server last built by apiServer(): the same Ops, activity log, cooldown
 // map and runtime config the HTTP surface was given.
-func testConsumer() *controller.SignalReconciler {
+func testConsumer() consumerShim {
 	s := lastServer
-	maxQueued := s.MaxQueuedConversations
-	if maxQueued <= 0 {
-		maxQueued = 50
-	}
-	return &controller.SignalReconciler{
-		Client: k8sClient, Reader: k8sClient, Namespace: ns, Activity: s.Activity, Ops: s.Ops, Cooldowns: s.Cooldowns,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs,
-		Signals: stores.Signals, CooldownWindows: stores.Cooldowns, Receipts: stores.Receipts,
-		Runtime: s.Runtime, MaxQueued: maxQueued, Identity: "integration-replica",
-		OrderRetry: time.Millisecond,
-	}
+	return consumerShim{&handler.Consumer{
+		Reader: k8sClient, Namespace: ns, Activity: s.Activity, Cooldowns: s.Cooldowns,
+		Signals: signalCollections.Signals, CooldownWindows: signalCollections.Cooldowns, Receipts: signalCollections.Receipts,
+		Peers: serverPeers(), Identity: "integration-replica", OrderRetry: time.Millisecond,
+	}}
 }
 
 func signalNames(ctx context.Context) map[string]bool {
@@ -72,7 +67,7 @@ func consumeNewSignals(ctx context.Context, before map[string]bool) {
 }
 
 // consumeOnce reconciles one non-terminal Signal and reports whether it moved.
-func consumeOnce(consumer *controller.SignalReconciler, name string) bool {
+func consumeOnce(consumer consumerShim, name string) bool {
 	key := types.NamespacedName{Namespace: ns, Name: name}
 	var sig agentopsv1alpha1.Signal
 	if err := k8sClient.Get(context.Background(), key, &sig); err != nil {

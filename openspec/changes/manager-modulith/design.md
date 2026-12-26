@@ -4,17 +4,18 @@ See `proposal.md` for the why. These are the facts the decisions rest on.
 
 | Fact | Where |
 |---|---|
-| The manager's `internal/` holds about 40 000 lines of code and 56 000 lines of tests | `platform/manager/internal` |
-| Five packages hold most of it: `state` (9400), `httpapi` (6600), `commandbus` (6200), `controller` (5800), `chat` (5100) | line counts, tests excluded |
-| `state` and `commandbus` import nothing else under `internal/`, and each has backends and a conformance suite | `go list` import graph |
-| `httpapi` imports 16 of the manager's own packages, `controller` 14 and `chat` 11 | `go list` import graph |
-| `state.ConversationRecord` and `state.SignalRecord` are named in `chat` (83 places), `controller` (80), `httpapi` (49) and `signalroute` (27) | grep |
+| The manager's `internal/` holds about 38 000 lines of code and 61 000 lines of tests | `platform/manager/internal` |
+| Four packages hold most of it: `state` (10 000), `httpapi` (8300), `controller` (6800), `chat` (5300). The bus is now `lib/cqrs-command` and `lib/cqrs-command-nats` | line counts, tests excluded |
+| `state` imports nothing else under `internal/`, and has two backends and a conformance suite | `go list` import graph |
+| `httpapi` imports 13 of the manager's own packages, `controller` 14 and `chat` 8 | `go list` import graph |
+| `state.ConversationRecord` and `state.SignalRecord` are named in `chat` (88 places), `controller` (94), `httpapi` (82) and `signalroute` (27) | grep |
+| The manager's routes, sweeps and reconcilers are already commands and queries behind triggers. `internal/conversationtask` holds the conversation verb commands | #540 section 5, merged in #623 |
 | `state.Stores` is one closed inventory of seven fields, opened by one function per backend over per-kind layouts | `internal/state/stores.go`, `internal/state/kube/open.go` |
-| `command-query-processor-library` defines three layers: triggers, the application layer (the processors and message contracts) and handlers | its `design.md` D10 |
-| That change makes sync or async a property of the command, which the caller cannot choose | its `design.md` D4 |
+| `command-query-processor-library` defines three layers: triggers, the application layer (the processors and message contracts) and handlers | its archived `design.md` D10 |
+| That change makes sync or async a property of the command, which the caller cannot choose | its archived `design.md` D4 |
 | `ardanlabs/service` layers a service as `api`, `app`, `business` and `foundation`, forbids one domain importing another, and states the rules in agent skills | its `AGENTS.md` and `.agents/skills/` |
 | That starter kit's CI runs tests, `go vet`, `staticcheck` and `govulncheck`. It checks no import rule | its `.circleci/config.yml` |
-| No workflow in this repository runs a Go linter | grep over `.github/workflows/` |
+| The Go gate runs `golangci-lint` per module on the lines a change adds, with `staticcheck`, `funlen` (60 lines, 40 statements) and three `depguard` import rules. It reports through `ci-green` | `.golangci.yml`, `.github/actions/go-lint` |
 | The review's `file-reviewer` reads one file with no other file in view | `.claude/agents/file-reviewer.md` |
 
 ## Goals / Non-Goals
@@ -50,6 +51,13 @@ The layers are those of `ardanlabs/service`. The names follow `command-query-pro
 
 A layer imports downward only. A domain package imports no HTTP, no Kubernetes client, no NATS and no CRD type.
 
+The table (`layering.json`, task 2.1) ranks these finer:
+
+- A module's `store/` sits between handler and domain.
+- Its `contract/` sits at the domain's rank.
+- Its `module.go` (composition) and `cmd/manager` (main) sit above the trigger.
+- The kernel and CRD types are groups any layer may import, save where `deny_imports` forbids a prefix.
+
 Rejected: the starter kit's own names. `app` and `business` would sit beside "the application layer" that #540 already uses for the library, and two meanings of one word is how `structure.md` drifts.
 
 ### D2. Module first, layers inside
@@ -71,28 +79,53 @@ Moving a module to its own service is then moving one directory and writing one 
 
 Rejected: layer first, as the starter kit has it (`app/domain/<x>app`, `business/domain/<x>bus`). A module would be spread over three trees, and extraction would be a search.
 
-### D3. The modules, as a first cut
+### D3. The modules, settled against the call graph
 
-The first task confirms this table against the real call graph and writes the final one here.
+Task 1.4 extracted the import graph (`go list -json`) and counted the calls across each doubtful boundary. These are the final tables.
 
 | Module | Owns today's | Kinds it reconciles |
 |---|---|---|
-| `conversations` | `dispatch`, `convtask`, `namewords`, `storagebreaker`, the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
+| `conversations` | `dispatch`, `conversationtask`, `namewords`, `storagebreaker`, `chat/router.go` (chat origination), `signalroute/conversation.go` (signal origination), the conversation reconciler, slots and pools, the `/work*` and conversation verb routes | `Conversation` |
 | `runtimes` | `runtimepod`, `mcpcompile`, runtime start, mediation, drain, workspace validation | none. It builds pods for `conversations` |
-| `signals` | `ingest`, `signalroute`, the signal reconciler and release, `/signal/*` | `SignalSource`, `SignalAdapter` |
-| `channels` | `chat` except coordination and pipelines, `/channel/*`, adapter workloads | `Channel`, `ChannelAdapter` |
+| `signals` | `ingest`, `signalroute/route.go` (Admit/Route), the signal reconciler and release, `/signal/*` | `SignalSource`, `SignalAdapter` |
+| `channels` | `chat` delivery (`ops.go`, `fanout.go`, `handover.go`, `delivery.go`, `message.go`, `moves.go`, `provider.go`, `token.go`, `vocabulary.go`), `/channel/*` | `Channel`, `ChannelAdapter` |
 | `coordination` | `chat/coordinate.go`, `httpapi/coordinate.go`, the coordinator reconciler | `Coordinator` |
-| `wiring` | `addressing`, `configschema`, `chat/pipelines.go`, capability and reference validation | `Pipeline`, `AgentCapability` |
+| `wiring` | `addressing`, `configschema`, `chat/claimant.go`, `chat/pipelines.go`, `chat/addressed.go`, `capability_validate.go`, `expectedrefs.go` | `Pipeline`, `AgentCapability` |
 
-`activity`, `metrics`, `control-plane`, `namespace` and `cachescope` go to the foundation.
+**Foundation.** `activity`, `metrics`, `control-plane`, `cachescope`, `iconfetch`, `iconsync`, `reconcilers`, `claimants`, `capspec`, `inputqueue`, the generic half of `state` with its backends, the HTTP mux/auth/leader proxy (`httpmux`), and the shared adapter workload renderer.
 
 **The rule that settles a doubtful boundary.** Two things that call each other on every request are one module. A boundary costs a serialised message each way, so it belongs where calls are rare.
 
-Three boundaries are doubtful and the first task decides each by counting calls:
+The three doubtful boundaries, decided by the counts:
 
-- `runtimes` against `conversations`, since every reconcile builds a pod.
-- The adapter workload code, which `ChannelAdapter` and `SignalAdapter` share.
-- `AdapterState`, which both `/channel/state` and `/signal/state` write.
+| Boundary | Count | Decision |
+|---|---|---|
+| `runtimes` against `conversations` | 43 external `runtimepod.X` references, 15 of them naming/labels (`PodName`, `Label*`) | KEEP separate. The calls are one-way (`runtimepod` imports only `mcpcompile`+`state`) and per pod provisioning, not per request. Naming/labels move to the kernel as a shared vocabulary the `conversations` module and the `runtimes` module both read, leaving the real `Build`/`ResolveFor`/`SnapshotFor` calls behind a sync query |
+| adapter workload shared by `ChannelAdapter`/`SignalAdapter` | 3 call sites (channeladapter 1, signaladapter 2) | FOUNDATION. 332 lines of fixed-posture workload rendering, no per-kind rules. A module contract for three rare calls earns nothing |
+| `AdapterState`, written by `/channel/state` and `/signal/state` | 39 references across `httpapi` + `controller` | FOUNDATION-owned. An opaque per-adapter KV mechanism, not either module's domain state. Both reach it through a foundation service, never through each other (D6) |
+
+`activity` is foundation: a declared-lossy telemetry ring buffer, observed by `metrics` and read by `httpapi`, owning no kind. `iconfetch`/`iconsync` are foundation: a shared icon-resolution mechanism called from many kinds' reconcilers, owning no kind of its own.
+
+**Origination is conversations, not channels or signals.**
+
+- `chat/router.go` (986 lines) and `signalroute/conversation.go` create conversations. They move to `conversations`.
+- The signals module keeps the routing decision (`route.go` Admit/Route).
+- The channels module keeps delivery.
+- `signalroute`'s 48 calls into `chat`/`dispatch`/`runtimepod`/`namewords` are not a boundary problem. The origination half moves to conversations. The routing half reaches conversations through a command.
+
+**The handlers #540 already wrote (task 1.2 inventory).** Every route is a binding over a registered command or query. The move relocates each registration and its handler into the owning module. None is written again.
+
+| Surface | Registrations today | Target module |
+|---|---|---|
+| Conversation verbs (close/exit/reopen/delete/reset-context/escalate) | `conversationtask` commands, the `conv` queue consumer (`main.go`), `httpapi/conversationtasks.go` bindings | conversations |
+| Reconcile handlers (9 kinds) | `command.Register` in each `*_controller.go` | the kind's owning module |
+| `/work`, `/work/done`, `/work/context` | `httpapi/workdone_commands.go`, `contextreport_commands.go`, `handleWork` | conversations |
+| `/signal/*`, the `in.signal` consumer | `httpapi/signal_commands.go`, `api.IngestProcessor()`, `signalroute` | signals |
+| `/channel/*`, ops ack/done, state, read, status | `httpapi/ops_commands.go`, `state_commands.go`, `read_commands.go`, `status_commands.go`, chat delivery | channels |
+| `/coordinate/*` | `httpapi/coordinate_queries.go`, the coordinate commands | coordination |
+| `/pipelines/{name}/resolved`, the wiring queries | `httpapi/pipeline_queries.go`, `channels_queries.go` | wiring |
+| Orphan sweep | `controller/orphansweep.go` | conversations |
+| `/state/*` reads | `httpapi/queries.go`, `state_commands.go` | the owning module serves its kind. `tasks`/`activity`/`status` are foundation |
 
 ### D4. A module is a contract and a private implementation
 
@@ -118,23 +151,37 @@ The caller cannot tell where the handler runs. That is the property #540's D4 al
 
 Each field of `state.Stores` gets one owner. The owner reads and writes it directly. Every other module reads it through a query and changes it through a command.
 
-| Store field | Owner (first cut) |
+| Store field | Owner |
 |---|---|
-| `Conversations`, `Runs`, `Blobs` | `conversations` |
+| `Conversations`, `Runs`, `Blobs` | the foundation (a shared mechanism, see below) |
 | `Signals`, `Cooldowns`, `Receipts` | `signals` |
-| `AdapterState` | decided with D3's third doubtful boundary |
+| `AdapterState` | the foundation (a shared mechanism, D3) |
 
-The split is not final until `AdapterState` has an owner. Until D3's third doubtful boundary is decided, `AdapterState` stays in the foundation and no module receives it.
+`AdapterState` is the foundation's: an opaque per-adapter KV both adapter kinds write. They reach it through a foundation service, never through each other and never as a collection of their own.
+
+**`Conversations`, `Runs` and `Blobs` are foundation-shared too (owner decision).** The conversation record is genuinely shared, so it stays in `foundation/state` as a shared storage schema (the `AdapterState` pattern).
+
+- `channels` writes thread read marks and run-delivered markers. `coordination` reads the causedBy tree and budgets. `runtimes` takes the record to build a pod. `httpapi` serves it through `/state`.
+- Moving the record into `conversations/store` would turn each of those into a cross-module state read and force a contract rewrite of three completed modules.
+- The `conversations` module owns the conversation **logic** (origination, verbs, reconciler, dispatch, sweeps) and is composed with the foundation handles. It does not own the collection exclusively.
+- A record only one module touches still moves to that module's `store/` — `signals` did.
 
 A module's composition entry receives its own collections, never the whole `Stores`. So reaching another module's state does not compile.
 
-The record types (`ConversationRecord`, `SignalRecord` and the rest) and their per-kind layouts move into the owner's `store/`. The foundation keeps the generic contract and the generic constructors. Whether both backends open a collection from a layout the module supplies is **to verify** in a spike.
+The record types a single module owns (`SignalRecord` and the rest), their declarations, indexes and per-kind layouts move into the owner's `store/`. The shared conversation/run/blob records stay in `foundation/state`. The foundation keeps the generic contract and the generic constructors.
+
+**Spiked (task 1.7), both backends pass.** A module-style package outside `internal/state` supplied its own `CooldownWindow` layout to each backend, and the state conformance suite passed for that kind.
+
+- kube's exported `Open[T]` takes a `Layout[T]` directly. A module supplies its own today.
+- nats's generic `newCollection` takes a `Layout[T]` too, but only `OpenStores` is exported. The change adds a per-kind nats opener symmetric to `kube.Open`.
+
+The closed-inventory assembly (`OpenStores`) moves toward the composition (D8): each module opens its own collections, and `main` gathers them.
 
 `invariants.md` says the manager's reconcilers read the state store directly. That row is reworded: a module reads its own state directly, and everything else goes through a query. The `/state/*` door for outside readers does not change.
 
 ### D7. The kernel is small, and CRD types stay at the edge
 
-`kernel/` holds identifiers, `Namespaces`, and the closed error vocabulary. A type enters it only when three modules need it.
+`kernel/` holds identifiers, `Namespaces`, and the closed error vocabulary. A type enters it only when two or more modules need it and neither owns it.
 
 `api/v1alpha1` types are read and written by a trigger (a reconciler) and by a store that maps a kind. A handler receives plain data. A domain package never sees a CRD type.
 
@@ -146,9 +193,13 @@ The record types (`ConversationRecord`, `SignalRecord` and the rest) and their p
 
 ### D9. A reconciler is a trigger of the module that owns the kind
 
-The controller-runtime `Reconcile` stays a trigger. It sends the module's reconcile command and maps the result to a requeue, as #540's D6 states. Leader election still gates it.
+The controller-runtime `Reconcile` is already a trigger that sends a reconcile command (#540). It stays one, and moves to the module that owns the kind. It maps the result to a requeue, as #540's D6 states. Leader election still gates it.
 
-`internal/controller` and `internal/httpapi` stop existing as packages. Their files move to the `trigger/` of the module each serves. A small foundation package keeps the HTTP mux, auth and the leader proxy.
+`internal/controller` and `internal/httpapi` stop existing as packages. The controller's reconcilers move to the `trigger/` of the module each serves.
+
+The HTTP handlers move to `cmd/manager/httpapi`, the composition's HTTP edge. It imports the module composition roots, which re-export the handlers it serves. The edge thus reaches a module through its composition layer, not its internals. Per-module `trigger/` distribution is a follow-up.
+
+The foundation keeps the HTTP mux, auth and the leader proxy (`foundation/httpmux`).
 
 ### D10. One machine-readable table, read by everything
 
@@ -167,10 +218,11 @@ The controller-runtime `Reconcile` stays a trigger. It sends the module's reconc
 |---|---|---|
 | Import check | a package imports upward, or imports another module's non-contract package, or is listed in no module | `ci-green` |
 | Size limits | a function passes 100 lines or a non-test file passes 600 | `ci-green` |
-| Go lint | `staticcheck -checks=all` reports on the manager | `ci-green` |
 | Module start test | a module, composed alone with the memory bus and its own state, fails to start, or a call to an absent module panics instead of refusing | the manager's unit tests |
 
-The import check is a script under `.github/scripts/` with its own tests, reading `go list -json`. It prints file, line and rule.
+**Lint is the existing Go gate.** `.golangci.yml` runs `golangci-lint` per module on the lines a change adds. It already reports through `ci-green`. This change adds no linter job.
+
+The import check is a script under `.github/scripts/` with its own tests, reading `go list -json`. It prints file, line and rule. The gate's three `depguard` rules stay. The import check adds the module and layer edges they do not name.
 
 During the branch the check reads a **baseline** of known violations.
 
@@ -178,7 +230,23 @@ During the branch the check reads a **baseline** of known violations.
 - A baseline entry that no longer occurs fails, so the baseline only shrinks.
 - The last task deletes the baseline and the code that reads it. The merged check has no exception path.
 
-The two size numbers are a starting point. The first task measures the manager against them and records the final values here.
+The two size numbers are a starting point. They are a whole-tree ceiling. The gate's `funlen` already judges added lines, stricter, and stays. The size check catches what predates the gate.
+
+**Measured (task 1.8).** 206 non-test non-generated files, 2225 functions and closures. **6** pass 100 lines, **14** pass 600. The limits stay **100** and **600**.
+
+#540's conversion already split the large entry-point functions. What remains is file size. The worst, each split into its module's layers by the move:
+
+| File | Lines | Module that splits it |
+|---|---|---|
+| `controller/conversation_controller.go` | 2053 | conversations |
+| `httpapi/server.go` | 1778 | foundation + every module's trigger |
+| `chat/ops.go` | 1603 | channels |
+| `api/v1alpha1/conversation_types.go` | 1374 | CRD types, split across files in place |
+| `chat/coordinate.go` | 1067 | coordination |
+| `chat/router.go` | 986 | conversations |
+| `cmd/manager/main.go` | 783 | the composition (D8) |
+
+The six functions over 100 lines: `main` (563), `NewFakeManager` (131), `OpenStores` (119), `createRuntimePod` (116), `valuesYAML` (111), `toRecord` (102).
 
 `platform/manager/Makefile` gets `test`, `lint` and `layers` targets. CI, the skills and the role agents all call these, so there is one spelling of each command.
 
@@ -197,9 +265,9 @@ The skills are adapted from `ardanlabs/service`'s `layered-architecture-types`, 
 | Work | Done in |
 |---|---|
 | the library, the sync mode, the query processor, the action table | #540, sections 1 to 4 |
-| the manager's routes, sweeps and reconcilers become handlers | **here**, one module at a time. #540's section 5 is removed and points here |
+| the manager's routes, sweeps and reconcilers become handlers | #540, section 5, merged in #623. This change moves each handler into its module, one module at a time |
 | the other Go components adopt the library | #540, section 6 |
-| conversation inputs move to a convoy queue | #537, before this change starts |
+| conversation inputs move to a convoy queue | #537, implemented on this branch before the conversations move (the D14 override) |
 
 The action table (`docs/contracts/actions.md`) gains a module column here. Its recorded responses are the proof that a moved route answers as before.
 
@@ -217,14 +285,20 @@ The action table (`docs/contracts/actions.md`) gains a module column here. Its r
 
 The least coupled module moves first so the pattern is proved cheaply. `conversations` moves last because every other module calls it.
 
+**The start gate was overridden (owner, 2026-12-25).** The branch opens before #537 is done, and #537 is implemented on this branch.
+
+Step 4's `conversations` move waits for #537's record, and its inventory is re-run then. Every other module moves first.
+
+The four dependency bumps (#362, #313, #315, #361) are deferred to separate PRs rebased on this branch, and are not merged into it (task 1.1).
+
 ## Risks / Trade-offs
 
 - **[A behaviour changes by accident in a move this large]** → tests move with their code and their assertions are not edited. The action table pins every response. The full tiers are recorded before and compared after.
-- **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. The first task counts them.
-- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, and the prerequisites merge first.
+- **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. Task 1.4 counts them.
+- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The four deferred bumps rebase onto it as separate PRs.
 - **[Extractable is claimed and not true]** → the module start test composes each module alone. A remote sender for sync commands is stated as not built.
-- **[The record types cannot leave `internal/state`]** → the spike in step 1 decides before any module moves. If they cannot, they stay in the foundation as a storage schema and D6's ownership is enforced by the collections a module is given.
-- **[The size limits are wrong]** → the first task measures before the numbers bind.
+- **[The record types cannot leave `internal/state`]** → RESOLVED by the task 1.7 spike: both backends open a collection from a module-supplied layout and pass conformance. nats gains a per-kind opener (D6). The fallback — records stay in the foundation as a storage schema — is not needed.
+- **[The size limits are wrong]** → task 1.8 measures before the numbers bind.
 - **[A test reached into something that is now private]** → the test moves to the package that owns the thing. Each such case is listed in the pull request.
 
 ## Migration Plan

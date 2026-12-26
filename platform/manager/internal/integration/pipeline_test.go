@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
+
 	corev1 "k8s.io/api/core/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,10 +20,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 func mkPipeline(t *testing.T, name string, sources, channels []string, profile string) {
@@ -42,11 +45,7 @@ func mkPipeline(t *testing.T, name string, sources, channels []string, profile s
 
 func reconcilePipeline(t *testing.T, name string) *agentopsv1alpha1.Pipeline {
 	t.Helper()
-	rc := &controller.PipelineReconciler{Client: k8sClient}
-	if _, err := rc.Reconcile(context.Background(),
-		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
-		t.Fatal(err)
-	}
+	sendReconcilePipeline(t, ns, name)
 	var p agentopsv1alpha1.Pipeline
 	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &p); err != nil {
 		t.Fatal(err)
@@ -56,7 +55,7 @@ func reconcilePipeline(t *testing.T, name string) *agentopsv1alpha1.Pipeline {
 
 func reconcileSignalSource(t *testing.T, name string) *agentopsv1alpha1.SignalSource {
 	t.Helper()
-	rc := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	rc := signalSourceReconciler()
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
 		t.Fatal(err)
@@ -76,7 +75,7 @@ func cleanupConversation(t *testing.T, name string) {
 	t.Helper()
 	ctx := context.Background()
 	pod := &corev1.Pod{}
-	pod.Name, pod.Namespace = runtimepod.PodName(name), ns
+	pod.Name, pod.Namespace = kernel.PodName(name), ns
 	_ = k8sClient.Delete(ctx, pod, client.GracePeriodSeconds(0))
 	conv := &agentopsv1alpha1.Conversation{}
 	conv.Name, conv.Namespace = name, ns
@@ -156,7 +155,7 @@ func TestPipelineValidationAndSharing(t *testing.T) {
 	// the source names BOTH servers on Wired — the count is what tells an
 	// operator how many conversations one signal will open
 	src := reconcileSignalSource(t, "pipe-src")
-	wired := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionWired)
+	wired := apimeta.FindStatusCondition(src.Status.Conditions, signalscontract.ConditionWired)
 	if wired == nil || wired.Status != "True" ||
 		!strings.Contains(wired.Message, "pipe-ok") || !strings.Contains(wired.Message, "pipe-second") {
 		t.Fatalf("Wired must name every serving pipeline: %+v", wired)
@@ -241,7 +240,7 @@ func TestMultiChannelConversationMirroring(t *testing.T) {
 	// channel B's topic lands late — binding still recorded
 	claimTopic(t, srv, conv.Name, "mc-tb", "222")
 	mirroringAssertBothBindingsRecorded(t, ctx, conv.Name)
-	mirroringAssertOpeningMessageReachesLateChannelOnly(t, ctx, rc, srv, conv.Name)
+	mirroringAssertOpeningMessageReachesLateChannelOnly(ctx, t, rc, srv, conv.Name)
 
 	// run completes → manager fans the result out to BOTH channels' threads
 	rec = adapterReq(srv, "POST", "/work/done",
@@ -277,13 +276,13 @@ func claimTopic(t *testing.T, srv *httpapi.Server, convName, chanType, threadID 
 	if rec.Code != 200 {
 		t.Fatalf("%s ensure-topic expected: %d", chanType, rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic || op.Conversation != convName {
+	if op.Kind != channelsdomain.OpEnsureTopic || op.Conversation != convName {
 		t.Fatalf("op: %+v", op)
 	}
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: threadID}, "test-adapter-token"); rec.Code != 200 {
+		channelsdomain.OpResult{ThreadID: threadID}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("done: %d", rec.Code)
 	}
 }
@@ -295,18 +294,25 @@ func claimTopic(t *testing.T, srv *httpapi.Server, convName, chanType, threadID 
 // conversation's reply, then its acks, on one channel) — leaving an
 // earlier one claimed-but-unsettled would block every later one bound for
 // the same thread.
-func expectSend(t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) chat.Op {
+func expectSend(t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) channelshandler.Op {
 	t.Helper()
-	rec := adapterReq(srv, "GET", "/channel/ops?adapter="+chanType+"&contract=3&wait=0", nil, "test-adapter-token")
+	return expectSendCtx(context.Background(), t, srv, chanType, threadID, contains)
+}
+
+// expectSendCtx is expectSend for a caller already holding a context.
+func expectSendCtx(ctx context.Context, t *testing.T, srv *httpapi.Server, chanType, threadID, contains string) channelshandler.Op { //nolint:revive // the same four strings expectSend takes, beside the context
+	t.Helper()
+	rec := adapterReqCtx(ctx, srv, adapterHTTPReq{Method: "GET", Path: "/channel/ops?adapter=" + chanType + "&contract=3&wait=0", Token: "test-adapter-token"})
 	if rec.Code != 200 {
 		t.Fatalf("%s send expected: %d", chanType, rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || op.ThreadID == nil || *op.ThreadID != threadID || !strings.Contains(opBody(op), contains) {
-		t.Fatalf("%s send op: %+v", chanType, op)
+	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != threadID || !strings.Contains(opBody(op), contains) {
+		t.Fatalf("%s send op (want %q): %+v body=%q", chanType, contains, op, opBody(op))
 	}
-	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), chat.OpResult{}, "test-adapter-token"); rec.Code != 200 {
+	done := adapterHTTPReq{Method: "POST", Path: fmt.Sprintf("/channel/ops/%s/done", op.ID), Body: channelsdomain.OpResult{}, Token: "test-adapter-token"}
+	if rec := adapterReqCtx(ctx, srv, done); rec.Code != 200 {
 		t.Fatalf("%s complete send op: %d", chanType, rec.Code)
 	}
 	return op
@@ -354,13 +360,13 @@ func mirroringAssertBothBindingsRecorded(t *testing.T, ctx context.Context, conv
 // STARTED the conversation reaches channel B, which never showed it — and
 // not channel A, which is the surface it was typed on. One rule, per
 // destination: the chat lane needs no clause of its own.
-func mirroringAssertOpeningMessageReachesLateChannelOnly(t *testing.T, ctx context.Context, rc *controller.ConversationReconciler, srv *httpapi.Server, convName string) {
+func mirroringAssertOpeningMessageReachesLateChannelOnly(ctx context.Context, t *testing.T, rc *convhandler.ConversationReconciler, srv *httpapi.Server, convName string) {
 	t.Helper()
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: convName}}); err != nil {
 		t.Fatal(err)
 	}
 	opening := expectSend(t, srv, "mc-tb", "222", "mirror me")
-	if opening.Message.Kind != chat.MsgRelay || opening.Message.Origin != "mc-a" {
+	if opening.Message.Kind != channelsdomain.MsgRelay || opening.Message.Origin != "mc-a" {
 		t.Fatalf("the opening message must arrive attributed to the surface it was typed on: %+v", opening.Message)
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=mc-ta&contract=3&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
@@ -390,27 +396,28 @@ func mirroringAssertThreadedReplyRelaysAndAcksBoth(t *testing.T, ctx context.Con
 	drainIngestTasksCtx(ctx, t)
 	var bound agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: convName}, &bound)
-	n := len(bound.Spec.Inputs)
-	if n == 0 || bound.Spec.Inputs[n-1].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", bound.Spec.Inputs)
+	inputs := inputsOfCtx(ctx, t, &bound)
+	n := len(inputs)
+	if n == 0 || inputs[n-1].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("reply input expected: %+v", inputs)
 	}
 	// channel A: first the attributed relay, then the ack (FIFO). The ack is
-	// the busy variant — the processed task input is pruned only on reconcile,
-	// so the conversation still counts as busy.
+	// the idle variant: the run's input was settled off the queue when it
+	// reported, so nothing is queued or running.
 	//
 	// Attribution is STRUCTURED now: origin and sender are fields, not a "💬
 	// <b>…</b>: " prefix the manager composed. Each adapter decides how to mark
 	// somebody else's words, so asserting on markup here would be asserting on
 	// a decision the manager no longer makes.
 	relay := expectSend(t, srv, "mc-ta", "111", "and the disks?")
-	if relay.Message.Kind != chat.MsgRelay ||
+	if relay.Message.Kind != channelsdomain.MsgRelay ||
 		relay.Message.Origin != "mc-b" || relay.Message.Sender != "operator" {
 		t.Fatalf("relay attribution: %+v", relay.Message)
 	}
-	expectSend(t, srv, "mc-ta", "111", "Noted")
+	expectSendCtx(ctx, t, srv, "mc-ta", "111", "On it")
 	// origin channel B: ack only, never a relay of its own message
-	ack := expectSend(t, srv, "mc-tb", "222", "Noted")
-	if ack.Message.Kind == chat.MsgRelay {
+	ack := expectSendCtx(ctx, t, srv, "mc-tb", "222", "On it")
+	if ack.Message.Kind == channelsdomain.MsgRelay {
 		t.Fatalf("origin channel got a relay: %+v", ack.Message)
 	}
 	if rec := adapterReq(srv, "GET", "/channel/ops?adapter=mc-tb&contract=3&wait=0", nil, "test-adapter-token"); rec.Code != 204 {
@@ -477,10 +484,10 @@ func TestBrokenChannelNeverDeadlocks(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("good channel's ensure-topic expected: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: "777"}, "test-adapter-token"); rec.Code != 200 {
+		channelsdomain.OpResult{ThreadID: "777"}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("done: %d", rec.Code)
 	}
 	// one binding is enough — the dangling channel never blocks dispatch
@@ -537,9 +544,9 @@ func TestSingleChannelResultIsDeliveredByTheOperator(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec = adapterReq(srv, "GET", "/channel/ops?adapter=sc-tg&contract=3&wait=0", nil, "test-adapter-token")
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic {
+	if op.Kind != channelsdomain.OpEnsureTopic {
 		t.Fatalf("expected ensure-topic: %+v", op)
 	}
 	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
@@ -570,7 +577,7 @@ func TestSingleChannelResultIsDeliveredByTheOperator(t *testing.T) {
 		t.Fatalf("operator must post the result itself: %d", rec.Code)
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || op.ThreadID == nil || *op.ThreadID != "555" || !strings.Contains(opBody(op), "the single answer") {
+	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != "555" || !strings.Contains(opBody(op), "the single answer") {
 		t.Fatalf("result send op: %+v", op)
 	}
 }

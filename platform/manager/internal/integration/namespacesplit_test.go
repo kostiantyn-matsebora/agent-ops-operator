@@ -22,11 +22,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
 var splitNSCounter int
@@ -52,7 +52,7 @@ func createNamespace(t *testing.T) string {
 // suite-wide `stores` var is always opened equal (ns, ns) — a split test
 // needs its own, independently scoped, over the same underlying
 // WithWatch client production itself opens one from.
-func splitStores(t *testing.T, pair namespace.Namespaces) state.Stores {
+func splitStores(t *testing.T, pair kernel.Namespaces) state.Stores {
 	t.Helper()
 	backend, err := kube.OpenStores(storeClient, pair)
 	if err != nil {
@@ -63,24 +63,23 @@ func splitStores(t *testing.T, pair namespace.Namespaces) state.Stores {
 
 // splitReconciler is reconcilerWithCap's own split-aware sibling: a store
 // and a Namespaces pair that is not forced equal.
-func splitReconciler(t *testing.T, pair namespace.Namespaces) (*controller.ConversationReconciler, state.Stores) {
+func splitReconciler(t *testing.T, pair kernel.Namespaces) (*convhandler.ConversationReconciler, state.Stores) {
 	t.Helper()
 	st := splitStores(t, pair)
-	rc := &controller.ConversationReconciler{
+	rc := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: st.Conversations, Runs: st.Runs, Blobs: st.Blobs,
+		Conversations: st.Conversations, Runs: st.Runs, Blobs: st.Blobs, Inputs: testInputs,
 		Namespaces:             pair,
 		Scheme:                 scheme,
 		MaxActiveConversations: 100,
-		Runtime: runtimepod.Config{
-			Image: "busybox:stub", ServiceAccount: "default",
-			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
-		},
-	}
+	}, nil, runtimepod.Config{
+		Image: "busybox:stub", ServiceAccount: "default",
+		ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
+	})
 	return rc, st
 }
 
-func reconcileSplit(t *testing.T, rc *controller.ConversationReconciler, convNS, name string) {
+func reconcileSplit(t *testing.T, rc *convhandler.ConversationReconciler, convNS, name string) {
 	t.Helper()
 	if _, err := rc.Reconcile(context.Background(),
 		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: convNS, Name: name}}); err != nil {
@@ -92,7 +91,7 @@ func podExistsIn(t *testing.T, nsName, conv string) bool {
 	t.Helper()
 	var pod corev1.Pod
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: nsName, Name: runtimepod.PodName(conv)}, &pod)
+		types.NamespacedName{Namespace: nsName, Name: kernel.PodName(conv)}, &pod)
 	if err != nil && !apierrors.IsNotFound(err) {
 		t.Fatal(err)
 	}
@@ -103,7 +102,7 @@ func configMapExistsIn(t *testing.T, nsName, conv string) bool {
 	t.Helper()
 	var cm corev1.ConfigMap
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: nsName, Name: controller.MCPConfigMapName(conv)}, &cm)
+		types.NamespacedName{Namespace: nsName, Name: convhandler.MCPConfigMapName(conv)}, &cm)
 	if err != nil && !apierrors.IsNotFound(err) {
 		t.Fatal(err)
 	}
@@ -122,7 +121,7 @@ func configMapExistsIn(t *testing.T, nsName, conv string) bool {
 func TestSplitNamespacePlacesWorkloadInConversationsWiringInControl(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 
 	mkProfile(t, "split-wire-profile") // control namespace (ns)
 	mkMCPConfig(t, "split-wire-mcp", "k8s", "http://mcp.example/sse")
@@ -169,7 +168,7 @@ func TestSplitNamespacePlacesWorkloadInConversationsWiringInControl(t *testing.T
 	}
 
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: runtimepod.PodName("split-wire")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: kernel.PodName("split-wire")}, &pod); err != nil {
 		t.Fatal(err)
 	}
 	if pod.Namespace != convNS {
@@ -202,12 +201,9 @@ func TestSplitNamespacePipelineClaimRendersInConversations(t *testing.T) {
 	mkPipeline(t, "split-claim-pipe", nil, nil, "split-claim-profile")
 	bindPersistence(t, "split-claim-pipe", &agentopsv1alpha1.PersistenceBinding{VolumeName: "pv-split-claim"})
 
-	rc := &controller.PipelineReconciler{Client: k8sClient, ConversationsNamespace: convNS}
-	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "split-claim-pipe"}}); err != nil {
-		t.Fatal(err)
-	}
+	sendReconcilePipeline(t, convNS, "split-claim-pipe")
 
-	claimName := runtimepod.PipelineClaimName("split-claim-pipe", runtimepod.VolumeContext)
+	claimName := kernel.PipelineClaimName("split-claim-pipe", kernel.VolumeContext)
 	var claim corev1.PersistentVolumeClaim
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: convNS, Name: claimName}, &claim); err != nil {
 		t.Fatalf("claim must render in the conversations namespace: %v", err)
@@ -225,7 +221,7 @@ func TestSplitNamespacePipelineClaimRendersInConversations(t *testing.T) {
 func TestSplitNamespaceCloseReleasesPodAndConfigMapInConversations(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 
 	mkProfile(t, "split-close-profile")
 	mkMCPConfig(t, "split-close-mcp", "k8s", "http://mcp.example/sse")
@@ -282,18 +278,18 @@ func getSplitConv(t *testing.T, convNS, name string) *agentopsv1alpha1.Conversat
 func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testing.T) {
 	ctx := context.Background()
 	convNS := createNamespace(t)
-	pair := namespace.Namespaces{Control: ns, Conversations: convNS}
+	pair := kernel.Namespaces{Control: ns, Conversations: convNS}
 	st := splitStores(t, pair)
 
 	mkOrphanPod := func(nsName, conv string) *corev1.Pod {
 		p := &corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{
-				Name: runtimepod.PodName(conv), Namespace: nsName,
+				Name: kernel.PodName(conv), Namespace: nsName,
 				// The sweep now lists by the conversation-ID label
 				// (conversation-identity Decision 7), never the display-name
 				// one — conv stands in for an ID here too, since no record
 				// of either exists for this pod to match against.
-				Labels: map[string]string{runtimepod.LabelApp: runtimepod.LabelAppValue, runtimepod.LabelConversationID: conv},
+				Labels: map[string]string{kernel.LabelApp: kernel.LabelAppValue, kernel.LabelConversationID: conv},
 			},
 			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "runtime", Image: "busybox:stub"}}},
 		}
@@ -312,7 +308,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 	control := mkOrphanPod(ns, "split-control-orphan")
 	t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), control, client.GracePeriodSeconds(0)) })
 
-	sweeper := &controller.OrphanSweeper{Client: k8sClient, Conversations: st.Conversations, Namespace: convNS}
+	sweeper := &convhandler.OrphanSweeper{Client: k8sClient, Conversations: st.Conversations, Namespace: convNS}
 	// envtest's API server sets CreationTimestamp itself (it cannot be
 	// backdated on Create as the fake-client unit test does), so a FUTURE
 	// `now` stands in for "old enough to judge" instead — Sweep's own
@@ -337,7 +333,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 // TestEqualNamespacesReproduceTodaysPlacement pins split-conversation-
 // namespace's one-code-path promise (design decision 2) at the envtest
 // level: a pair built the way cmd/manager/main.go builds one when
-// CONVERSATION_NAMESPACE is unset — namespace.Resolve(control, "") —
+// CONVERSATION_NAMESPACE is unset — kernel.Resolve(control, "") —
 // collapses to one namespace, and a conversation's reconcile places every
 // object there, exactly as it did before this change. No branch anywhere
 // in ConversationReconciler reads Namespaces.Distinct() to decide behavior
@@ -345,7 +341,7 @@ func TestOrphanSweeperDeletesAnUnrecordedPodInTheConversationsNamespace(t *testi
 // assumption about it.
 func TestEqualNamespacesReproduceTodaysPlacement(t *testing.T) {
 	ctx := context.Background()
-	pair := namespace.Resolve(ns, "")
+	pair := kernel.Resolve(ns, "")
 	if pair.Distinct() {
 		t.Fatalf("an unset CONVERSATION_NAMESPACE must resolve to one namespace, got %+v", pair)
 	}

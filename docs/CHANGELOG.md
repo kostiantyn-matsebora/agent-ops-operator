@@ -21,9 +21,25 @@ for the source and the reference material beside this file.
 - **A synchronous mode beside the async one.** A sync command or query is a
   pure `func(C)(R, error)` handler. It answers in the request and never
   touches the Transport.
+- **Three structural checks over the manager's layout.** Each reads no
+  baseline, so a violation fails wherever it is.
+  - **The import check** (`layering-check.py`) reads the one table,
+    `platform/manager/layering.json`.
+  - **The size check** (`size-check.py`) refuses a function past 100 lines or
+    a file past 600.
+  - **The module start test** (`test/modtest`) composes one module alone and
+    shows that a call to an absent module refuses.
+  - **`make -C platform/manager test`, `lint` and `layers`** are the one
+    spelling of each gate, and CI runs the same targets.
 
 ### Changed
 
+- **The manager is a modular monolith.** Six modules, `wiring`, `signals`,
+  `channels`, `coordination`, `runtimes` and `conversations`, each in five
+  layers (contract, domain, store, handler, trigger), over a kernel and a
+  foundation. The HTTP edge moved to `cmd/manager/httpapi`. **No upgrade step
+  is needed.** No CRD, route, chart value or contract field changes, and no
+  image other than `manager` is rebuilt.
 - **Every async manager verb is a typed command with a pure handler.** The
   families moved are `close`, `reopen`, `delete`, `reset-context`, `exit`,
   `coordinate-close`, `escalate` and `signal-inbound`. Each is registered
@@ -37,6 +53,45 @@ for the source and the reference material beside this file.
   and each adapter, signal, gateway and platform component consume `lib/` for
   env, sleep, logging, emitcap and pending, plus the clients' retry and the
   HTTP binding's SSE and auth helpers, instead of their own copies.
+- **BREAKING: conversation inputs ride a durable convoy queue.** A
+  conversation is one key of the `in.conversation` queue, with one input in
+  flight, in order, and none ever dropped. `GET /work` claims the
+  conversation's key and `POST /work/done` settles it. The runtime contract
+  does not change and no runtime needs a new image. `contracts/runtime.md`
+  now names the convoy queue behind `/work`, a wording clarification only.
+  - **The record no longer carries a queue.** `spec.inputs`,
+    `status.processedInputIds` and `status.inflight.inputIds` are deprecated
+    and nothing writes them. `status.inflight` keeps the run id, dispatch
+    time, task uid and claim token.
+  - **Phase and capacity come from the queue.** `Queued` and `Idle` read its
+    count, and deleting a conversation purges its key.
+  - **One input is one run.** Consecutive inputs are no longer batched into a
+    single unit.
+  - **`/state/conversations` serves the waiting inputs** from the queue.
+  - **A `kube` installation needs a durable bus.** The `memory` command bus
+    loses waiting inputs on a restart and stays valid for tests and one
+    replica only.
+
+### Deprecated
+
+- **`Conversation.spec.inputs`, `status.processedInputIds` and
+  `status.inflight.inputIds`.** Chart 30.0.0 keeps reading them and a migration
+  sweep moves each legacy input to its queue, by input id and on a timer.
+  Chart 31.0.0 removes the fields.
+
+### Upgrade
+
+1. **Install a durable command bus first** if the install uses
+   `stateStore.backend: kube` with `commandBus.backend: memory`.
+2. **Apply the CRDs, then upgrade to chart 30.0.0.** No input is lost and no
+   downtime is needed. The sweep also catches inputs an old replica writes
+   during the rollout.
+3. **Wait one release** and confirm no record carries a legacy input.
+4. **Upgrade to chart 31.0.0**, which removes the deprecated fields.
+
+{: .ao-callout}
+> **Chart 29.0.0 is not a rollback target after the first sweep.** It
+> does not read the queue, so it never sees an input the sweep moved.
 
 ## [29.0.0] — 2026-12-19
 

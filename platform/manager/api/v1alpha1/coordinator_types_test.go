@@ -24,3 +24,14 @@ func TestCoordinatorInlineCapabilityReturnsTheEmbeddedSpec(t *testing.T) {
 		t.Fatalf("InlineCapability() = %+v, want the embedded AgentCapabilitySpec", got)
 	}
 }
+
+func TestAgentEntryFindsTheNamedEntryOrNothing(t *testing.T) {
+	co := &Coordinator{}
+	co.Spec.Agents = []CoordinatorAgentEntry{{Name: "scout"}, {Name: "fixer"}}
+	if got := co.AgentEntry("fixer"); got == nil || got.Name != "fixer" {
+		t.Fatalf("the named entry must be found, got %+v", got)
+	}
+	if got := co.AgentEntry("nobody"); got != nil {
+		t.Fatalf("an undeclared entry must be nil, got %+v", got)
+	}
+}

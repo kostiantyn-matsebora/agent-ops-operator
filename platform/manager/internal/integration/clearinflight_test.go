@@ -19,6 +19,13 @@ func clearInflight(t *testing.T, name string) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)
 	}
+	// The run ends: its claim is settled, which frees the conversation's key for
+	// the next input.
+	if inf := conv.Status.Inflight; inf != nil && inf.TaskUID != "" {
+		if err := testInputs.Settle(ctx, inf.TaskUID, inf.ClaimToken); err != nil {
+			t.Fatal(err)
+		}
+	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	conv.Status.Inflight = nil
 	if err := k8sClient.Status().Patch(ctx, &conv, patch); err != nil {

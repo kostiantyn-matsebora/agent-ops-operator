@@ -135,5 +135,44 @@ mixed=$(python3 "$PROMPT" reader-system --input "$tmp/input.json" --group mixed)
 assert_equals "1" "$(printf '%s\n' "$mixed" | grep -c "REVIEW CRITERIA OF THE deployment-engineer ROLE")"
 assert_equals "1" "$(printf '%s\n' "$mixed" | grep -c "REVIEW CRITERIA OF THE frontend-developer ROLE")"
 
+# THE BOUNDARY LENS. The coordinator is told where each changed manager file
+# sits so it can judge a rule written in the wrong layer, which one file read
+# alone cannot see. An import that breaks the table is the import check's
+# failure, so the coordinator's definition must say it posts nothing for one.
+python3 - "$tmp/input.json" "$tmp/manager-input.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["paths"] += ["platform/manager/internal/signals/trigger/route.go",
+               "platform/manager/internal/wiring/contract/types.go",
+               "platform/manager/internal/signals/handler/route_test.go",
+               "platform/manager/internal/chat/router.go",
+               "platform/manager/layering.json"]
+json.dump(d, open(sys.argv[2], "w"))
+PY
+
+it "the coordinator is handed each changed manager Go file's module and layer"
+mc=$(python3 "$PROMPT" coordinator --input "$tmp/manager-input.json" --readings "$tmp/readings" 2>/dev/null)
+assert_contains "$mc" "MANAGER FILES"
+assert_contains "$mc" "platform/manager/internal/signals/trigger/route.go: signals / trigger"
+assert_contains "$mc" "platform/manager/internal/wiring/contract/types.go: wiring / contract"
+
+it "a manager package the table does not list yet is said to be unlisted"
+assert_contains "$mc" "platform/manager/internal/chat/router.go: unlisted"
+
+it "a test file, a non-Go file and a file outside the manager get no module or layer"
+assert_not_contains "$mc" "route_test.go:"
+assert_not_contains "$mc" "layering.json:"
+assert_not_contains "$mc" "signals/cron/main.go:"
+nm=$(python3 "$PROMPT" coordinator --input "$tmp/input.json" --readings "$tmp/readings" 2>/dev/null)
+assert_not_contains "$nm" "MANAGER FILES"
+
+it "the coordinator's definition carries the boundary lens and does not re-raise a failed import check"
+CO="$ROOT/.claude/agents/review-coordinator.md"
+assert_contains "$(cat "$CO")" "BOUNDARY LENS"
+assert_contains "$(cat "$CO")" "a trigger that holds a rule"
+assert_contains "$(cat "$CO")" "a handler that holds a rule of its own"
+assert_contains "$(cat "$CO")" "a contract type that carries a live object"
+assert_contains "$(cat "$CO")" "THE IMPORT CHECK IS NOT YOURS"
+
 rm -rf "$tmp"
 summary

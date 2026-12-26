@@ -13,7 +13,7 @@ out=$(run openspec/changes/x/tasks.md openspec/specs/y/spec.md)
 assert_contains "$out" "modules=[]"
 it "...and runs no component job"
 assert_contains "$out" "images=[]"
-for j in operator chart docs site system scripts; do
+for j in operator chart docs site system scripts layers; do
   it "...$j stays off for openspec"; assert_contains "$out" "$j=
 "; done
 it "...the flags are empty, not true"
@@ -36,6 +36,27 @@ out=$(run .golangci.yml)
 assert_contains "$out" "operator=true"
 it "...but a canary fixture alone does not start the envtest job"
 assert_not_contains "$(run .github/tests/go-quality/spaghetti_sample.go.txt)" "operator=true"
+
+it "a docs-only change skips the import and size checks"
+out=$(run docs/concepts.md docs/guides/x.md)
+assert_contains "$out" "layers=
+"
+it "...so does a chart-only change, which holds no Go tree"
+assert_contains "$(run chart/values.yaml)" "layers=
+"
+it "a change inside the manager runs them"
+assert_contains "$(run platform/manager/internal/conversations/handler/router.go)" "layers=true"
+it "...as does an edit to the table"
+assert_contains "$(run platform/manager/layering.json)" "layers=true"
+it "...and an edit to a check or its own test"
+assert_contains "$(run .github/scripts/layering-check.py)" "layers=true"
+assert_contains "$(run .github/scripts/size-check.py)" "layers=true"
+assert_contains "$(run .github/tests/size-check.test.sh)" "layers=true"
+it "...but another component's change does not"
+assert_contains "$(run signals/cron/main.go)" "layers=
+"
+it "...and an unknown change set runs them with everything else"
+assert_contains "$(bash "$ROOT/.github/scripts/ci-discover.sh")" "layers=true"
 
 it "the shared Dockerfile rebuilds everything"
 out=$(run .github/docker/go-module.Dockerfile)

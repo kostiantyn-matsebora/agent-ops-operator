@@ -34,7 +34,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // orphanSweepStandinPod builds a minimal, never-scheduled-to-run pod — the
@@ -45,9 +45,9 @@ import (
 // conversation-id label key is set (idValue == nil omits the key entirely,
 // standing in for a pod built before this change ever labelled one).
 func orphanSweepStandinPod(name string, idValue *string) *corev1.Pod {
-	labels := map[string]string{runtimepod.LabelApp: runtimepod.LabelAppValue}
+	labels := map[string]string{kernel.LabelApp: kernel.LabelAppValue}
 	if idValue != nil {
-		labels[runtimepod.LabelConversationID] = *idValue
+		labels[kernel.LabelConversationID] = *idValue
 	}
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ConversationsNamespace, Name: name, Labels: labels},

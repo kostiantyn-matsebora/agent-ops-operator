@@ -20,7 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // secretForbiddenClient wraps k8sClient and fails the test the instant
@@ -136,7 +136,7 @@ func TestExpectedReferencesConditionNamesEveryKindWithNoSecretRead(t *testing.T)
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "er-conv"}, &got); err != nil {
 		t.Fatal(err)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, controller.ConditionExpectedReferences)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, convhandler.ConditionExpectedReferences)
 	if cond == nil || cond.Status != "True" {
 		t.Fatalf("ConditionExpectedReferences expected True: %+v", got.Status.Conditions)
 	}
@@ -177,7 +177,7 @@ func TestExpectedReferencesConditionNamesARawMCPConfigMapRef(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "er-raw-conv"}, &got); err != nil {
 		t.Fatal(err)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, controller.ConditionExpectedReferences)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, convhandler.ConditionExpectedReferences)
 	if cond == nil || cond.Status != "True" {
 		t.Fatalf("ConditionExpectedReferences expected True: %+v", got.Status.Conditions)
 	}

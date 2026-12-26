@@ -4,7 +4,7 @@ package system
 
 // Section 8 (multi-repo-workspace, task 8) — what only a live cluster adds
 // to the layout rule and the init-container boundary already pinned at the
-// unit tier (internal/runtimepod, platform/workspace-sync's own suite) and
+// unit tier (internal/runtimes/handler/runtimepod, platform/workspace-sync's own suite) and
 // envtest (internal/integration/multirepoworkspace_*): a REAL git clone,
 // through a REAL init container, into a REAL PVC-backed workspace a REAL
 // kubelet mounts — and a REAL pod reap when that init container fails.
@@ -378,7 +378,7 @@ func assertContainerHoldsNoCredential(t *testing.T, pod *corev1.Pod, worker core
 }
 
 // workspaceSyncInitContainerName mirrors
-// internal/runtimepod/workspacesync.go's own unexported
+// internal/runtimes/handler/runtimepod/workspacesync.go's own unexported
 // workspaceSyncContainerName — duplicated rather than imported, the same
 // reason piWorkerContainer (runtimepi_test.go) duplicates "worker" rather
 // than importing an unexported controller constant.
@@ -400,7 +400,7 @@ func findPodContainer(pod *corev1.Pod, name string) (corev1.Container, bool) {
 
 // containerHasEnvFromSecret reports whether c carries an env var named
 // envName sourced via valueFrom.secretKeyRef from secretName — the shape
-// workspaceRepoCredEnv (internal/runtimepod/workspacesync.go) builds, never
+// workspaceRepoCredEnv (internal/runtimes/handler/runtimepod/workspacesync.go) builds, never
 // a literal value.
 func containerHasEnvFromSecret(c corev1.Container, envName, secretName string) bool {
 	for _, ev := range c.Env {

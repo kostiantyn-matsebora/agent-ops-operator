@@ -16,7 +16,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
+	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
+
+	signalstore "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/store"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,18 +35,25 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
+	"errors"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/consumer"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command/memory"
+	query "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/ingest"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
 var (
@@ -60,6 +73,9 @@ var (
 	// production wires it (state-store design D-4): every Get carries the
 	// revision its Update compares against, so a test never reads a stale one.
 	stores state.Stores
+
+	// signalCollections are the signals module's own collections over the same client.
+	signalCollections signalstore.Collections
 
 	// storeClient is the same WithWatch client `stores` was opened over,
 	// package-level so a namespace-split test (namespacesplit_test.go) can
@@ -91,10 +107,11 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	k8sClient, err = client.New(cfg, client.Options{Scheme: scheme})
+	rawClient, err := client.New(cfg, client.Options{Scheme: scheme})
 	if err != nil {
 		panic(err)
 	}
+	k8sClient = &queueingClient{Client: rawClient}
 
 	// The informer cache backing routingClient — started once for the whole
 	// suite, exactly like a manager's own cache, and never stopped until
@@ -123,11 +140,15 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	backend, err := kube.OpenStores(storeClient, namespace.Namespaces{Control: ns, Conversations: ns})
+	backend, err := kube.OpenStores(storeClient, kernel.Namespaces{Control: ns, Conversations: ns})
 	if err != nil {
 		panic(err)
 	}
 	stores = backend.Stores
+	signalCollections, _, err = signalstore.OpenKube(storeClient, kernel.Namespaces{Control: ns, Conversations: ns})
+	if err != nil {
+		panic(err)
+	}
 
 	code := m.Run()
 	stopRoutingCache()
@@ -137,11 +158,17 @@ func TestMain(m *testing.M) {
 
 // testOps builds the channel plumbing against the envtest client; the queue's
 // registry is empty, so every channel type behaves as adapter-served.
-func testOps() *chat.OpQueue {
-	return &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Transport: memory.Open()}
+func testOps() *channelshandler.OpQueue {
+	return &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Transport: memory.Open()}
 }
 
-func reconciler() *controller.ConversationReconciler {
+// testInputs is the conversations' input queue every harness component shares,
+// over one in-process bus: a router submits, a server claims and a reconciler
+// reads, as the one queue of a real manager. Conversation names are unique per
+// test, so a shared bus keeps one test's inputs out of another's.
+var testInputs = &inputqueue.Queue{Bus: memory.Open()}
+
+func reconciler() *convhandler.ConversationReconciler {
 	return reconcilerWithOps(nil) // chat disabled in lifecycle tests
 }
 
@@ -151,7 +178,7 @@ func reconciler() *controller.ConversationReconciler {
 // and still counts as live, and a small shared cap would silently park an
 // unrelated test's conversation in Pending with no topic and no pod. Capacity
 // behavior gets its own reconciler with an explicit cap (capacity_test.go).
-func reconcilerWithOps(ops *chat.OpQueue) *controller.ConversationReconciler {
+func reconcilerWithOps(ops *channelshandler.OpQueue) *convhandler.ConversationReconciler {
 	return reconcilerWithCap(ops, 100)
 }
 
@@ -160,8 +187,8 @@ func reconcilerWithOps(ops *chat.OpQueue) *controller.ConversationReconciler {
 // the same margin reconcilerWithOps gives the conversations pool) — nothing
 // here is testing member admission, so it must never pend one on this
 // reconciler's zero value (separate-member-slot-pool).
-func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationReconciler {
-	return reconcilerWithPoolCaps(ops, cap, 100)
+func reconcilerWithCap(ops *channelshandler.OpQueue, conversationCap int) *convhandler.ConversationReconciler {
+	return reconcilerWithPoolCaps(ops, conversationCap, 100)
 }
 
 // reconcilerWithPoolCaps wires BOTH independent pools' own caps
@@ -169,21 +196,19 @@ func reconcilerWithCap(ops *chat.OpQueue, cap int) *controller.ConversationRecon
 // actually about the split (member pool admission, FIFO and eviction
 // scoping) need control over both ceilings at once, which reconcilerWithCap's
 // single parameter cannot express.
-func reconcilerWithPoolCaps(ops *chat.OpQueue, convCap, memberCap int) *controller.ConversationReconciler {
-	return &controller.ConversationReconciler{
+func reconcilerWithPoolCaps(ops *channelshandler.OpQueue, convCap, memberCap int) *convhandler.ConversationReconciler {
+	return wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns},
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		Scheme:                 scheme,
 		MaxActiveConversations: convCap,
 		MaxActiveMembers:       memberCap,
-		Ops:                    ops,
-		Runtime: runtimepod.Config{
-			Image: "busybox:stub", ServiceAccount: "default",
-			// left at the manager's default so the pod-env assertion below
-			// pins the shipped value rather than a test-only one
-			ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
-		},
-	}
+	}, ops, runtimepod.Config{
+		Image: "busybox:stub", ServiceAccount: "default",
+		// left at the manager's default so the pod-env assertion below
+		// pins the shipped value rather than a test-only one
+		ControlURL: "http://manager:8080", IdleTTLMinutes: 1,
+	})
 }
 
 func apiServer() *httpapi.Server {
@@ -203,15 +228,17 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 	// carries — see the Transport field's own comment further down for why a
 	// fresh one per Server is the right model.
 	bus := memory.Open()
-	ops := &chat.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: chat.NewRegistry(), Activity: acts, Transport: bus}
+	ops := &channelshandler.OpQueue{Conversations: stores.Conversations, Runs: stores.Runs, Registry: channelshandler.NewRegistry(), Activity: acts, Transport: bus}
 	srv := &httpapi.Server{
 		// routingClient mirrors production's mgr.GetClient(); Reader stays the
 		// raw k8sClient, as production's mgr.GetAPIReader() does.
 		Client: routingClient, Reader: k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Signals: stores.Signals,
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Signals: signalCollections.Signals,
 		Icons:        stores.Icons,
 		AdapterState: stores.AdapterState,
-		Namespaces:   namespace.Namespaces{Control: ns, Conversations: ns},
+		// The wiring module's query, which the resolved route asks.
+		Queries:    wiringQueries(),
+		Namespaces: kernel.Namespaces{Control: ns, Conversations: ns},
 		// A deployment that CAN carry context: continuity is now promised only
 		// where the conversation resolved somewhere to keep it, so a fixture with
 		// no context volume would (correctly) withhold every handle and make the
@@ -222,7 +249,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// The router carries the SAME runtime config, exactly as main.go wires
 		// it: /exit reports whether a released conversation keeps its context,
 		// and it must not answer that differently from dispatch.
-		Router:                 &chat.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Ops: ops, Activity: acts, Runtime: rt},
+		Router:                 &convhandler.Router{Client: routingClient, Reader: k8sClient, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Activity: acts},
 		AdapterToken:           "test-adapter-token",
 		CommandToken:           testCommandToken,
 		Activity:               acts,
@@ -230,7 +257,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		MaxActiveConversations: 5,
 		// The consumer shares it, as in production: a fresh Server is a fresh
 		// cooldown, which is how a test stands in for "outside the window".
-		Cooldowns: ingest.NewCooldownBook(),
+		Cooldowns: signals.NewCooldownBook(),
 		// A fresh, in-memory command bus (async-command-bus design D-1) —
 		// never nats, these are fast in-process envtest tests. Every accept
 		// handler in internal/httpapi (reopen, delete, reset-context,
@@ -243,6 +270,7 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 		// backend.
 		Transport: bus,
 	}
+	composeSignals(srv, routingClient, bus, acts)
 	lastServer = srv
 	return srv, acts
 }
@@ -252,6 +280,65 @@ func apiServerWithActivity() (*httpapi.Server, *activity.Log) {
 // the leader's consumer pool — which a test with no manager running stands in
 // for by reconciling the Signals a post created, synchronously.
 var lastServer *httpapi.Server
+
+// lastIngest is the in.signal consumer the signals module composed beside
+// lastServer — what the leader's pool is in production.
+var lastIngest module.Trigger
+
+// composeSignals composes the signals module over the API server just built,
+// as cmd/manager does: its accept handler on the server's command processor
+// (so /signal/inbound reaches it), its consumer pool kept to drain the lane.
+func composeSignals(srv *httpapi.Server, c client.Client, bus command.Transport, acts *activity.Log) {
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(bus).Lane(command.QueueConversation).Apply()
+	queries := srv.Queries
+	srv.Commands = commands
+	peerBridges{
+		Reader: k8sClient, Client: c, Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs,
+		Activity: acts, Runtime: srv.Runtime, MaxQueued: 50, Router: srv.Router, Ops: srv.Ops, Bus: bus,
+		Scheme: scheme, Registry: channelshandler.NewRegistry(),
+	}.register(commands, queries, ns)
+	composeCoordination(srv, c, commands, queries)
+	triggers, err := signals.Entry(signals.Deps{
+		Client: c, Reader: k8sClient, Scheme: scheme, Namespaces: srv.Namespaces, Collections: signalCollections,
+		Activity: acts, Cooldowns: srv.Cooldowns, Identity: "integration-replica",
+	})(module.Env{Commands: commands, Queries: queries, Bus: bus})
+	if err != nil {
+		panic(err)
+	}
+	for _, tr := range triggers {
+		if _, ok := tr.(*signalstrigger.Ingest); ok {
+			lastIngest = tr
+		}
+	}
+}
+
+// composeCoordination composes the coordination module over the API server
+// just built, as cmd/manager does: its verbs and queries on the shared
+// processors (so /coordinate/* reaches them), the conversations contract it
+// asks answered by the transitional bridge over the server's router.
+func composeCoordination(srv *httpapi.Server, c client.Client, commands *command.Processor, queries *query.Processor) {
+	bridge := srv.Router
+	if err := errors.Join(
+		command.RegisterWithContext(commands, bridge.CreateMember),
+		command.RegisterWithContext(commands, bridge.CloseNamed),
+		command.RegisterWithContext(commands, bridge.AppendMemberInput),
+	); err != nil {
+		panic(err)
+	}
+	if _, err := coordination.Entry(coordination.Deps{
+		Client: c, Reader: k8sClient, Namespaces: srv.Namespaces, Conversations: stores.Conversations, Inputs: testInputs, Activity: srv.Activity,
+		WorkspaceClaim:  runtimes.WorkspaceClaim(srv.Runtime),
+		WorkspaceLayout: runtimes.WorkspaceLayoutProblem, CapabilityRefs: wiring.MissingCapabilityRefs,
+		MasterToken: srv.AdapterToken,
+		Tokens: coordination.Tokens{
+			Coordinator:   func(co, conv string) string { return channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, co, conv) },
+			ChannelReader: func(ch string) string { return channelsdomain.DeriveChannelReaderToken(srv.AdapterToken, ch) },
+		},
+	})(module.Env{Commands: commands, Queries: queries, Bus: srv.Transport}); err != nil {
+		panic(err)
+	}
+}
 
 // pendingSignalRouteBefore is the signalNames() snapshot taken immediately
 // before the most recent POST /signal/inbound, recorded by rawAdapterReq
@@ -299,7 +386,7 @@ func drainConvTasks(t *testing.T) {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
 	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.ConversationProcessor().Dispatch,
+		Transport: srv.Transport, Queue: httpapi.ConversationQueue, Handler: srv.Commands.Dispatch,
 		Concurrency: 1, ConsumerID: "test-drain",
 	})
 	if err != nil {
@@ -341,7 +428,7 @@ func drainConvTasks(t *testing.T) {
 // replica's consumer.Pool next claims it, same as HandleConversationTask. No
 // manager process runs in these tests to do that claiming, so
 // drainIngestTasks stands in for it, running every task currently pending
-// or scheduled on httpapi.SignalIngestQueue to completion against
+// or scheduled on command.QueueSignal to completion against
 // lastServer, then — once the queue has actually drained, the point at
 // which the Signals a post implied finally exist — standing in for the
 // leader's separate SIGNAL ROUTING consumer too, exactly as a plain 200
@@ -358,22 +445,16 @@ func drainIngestTasksCtx(ctx context.Context, t *testing.T) {
 	if srv == nil || srv.Transport == nil {
 		return // nothing was wired to enqueue onto — nothing to drain
 	}
-	pool, err := consumer.New(consumer.Config{
-		Transport: srv.Transport, Queue: httpapi.SignalIngestQueue, Handler: srv.IngestProcessor().Dispatch,
-		Concurrency: 1, ConsumerID: "test-drain",
-	})
-	if err != nil {
-		t.Fatalf("drainIngestTasks: %v", err)
-	}
+	ingest := lastIngest
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = pool.Run(runCtx)
+		_ = ingest.Start(runCtx)
 	}()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		stats, err := srv.Transport.Stats(ctx, httpapi.SignalIngestQueue, command.KindDefault)
+		stats, err := srv.Transport.Stats(ctx, command.QueueSignal, command.KindDefault)
 		if err != nil {
 			cancel()
 			<-done
@@ -531,7 +612,7 @@ func TestConversationLifecycle(t *testing.T) {
 	// reconcile -> runtime pod created
 	reconcile(t, "life-1")
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName("life-1")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName("life-1")}, &pod); err != nil {
 		t.Fatalf("runtime pod not created: %v", err)
 	}
 	if pod.Spec.Containers[0].Image != "busybox:stub" {
@@ -745,7 +826,7 @@ func TestAgentRuntimeSelection(t *testing.T) {
 	reconcile(t, "rt-1")
 
 	var pod corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName("rt-1")}, &pod); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName("rt-1")}, &pod); err != nil {
 		t.Fatalf("runtime pod: %v", err)
 	}
 	c := pod.Spec.Containers[0]
@@ -761,4 +842,51 @@ func TestAgentRuntimeSelection(t *testing.T) {
 	if !ttlSeen {
 		t.Fatalf("runtime TTL not applied: %+v", c.Env)
 	}
+}
+
+// serveChannelDelivery answers a server's /channel/ops/{id}/ack and /done from
+// the queue the server holds now, for a test that swaps it after the server was
+// built: the channels module registered them over the queue it was given.
+func serveChannelDelivery(srv *httpapi.Server) {
+	commands := command.NewProcessor(nil)
+	command.Plug(commands).Transport(srv.Transport).Lane(command.QueueConversation).Apply()
+	srv.Commands = commands
+	deliver := &channelshandler.Deliver{Queue: srv.Ops}
+	if err := errors.Join(
+		command.RegisterWithContext(commands, deliver.Acknowledge),
+		command.RegisterWithContext(commands, deliver.Complete),
+	); err != nil {
+		panic(err)
+	}
+}
+
+// inputsOf lists a conversation's inputs that have not been consumed: those
+// waiting on the input queue, as the console's /state read lists them.
+func inputsOf(t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
+	t.Helper()
+	return inputsOfCtx(context.Background(), t, conv)
+}
+
+// inputsOfCtx is inputsOf for a test that already holds a context.
+func inputsOfCtx(ctx context.Context, t *testing.T, conv *agentopsv1alpha1.Conversation) []agentopsv1alpha1.InputItem {
+	t.Helper()
+	waiting, err := testInputs.Waiting(ctx, conv.Name)
+	if err != nil {
+		t.Fatalf("read the input queue of %s: %v", conv.Name, err)
+	}
+	out := make([]agentopsv1alpha1.InputItem, 0, len(waiting))
+	for i := range waiting {
+		out = append(out, apiInputOf(waiting[i].Item))
+	}
+	return out
+}
+
+// blobPayload reads a queued input's out-of-line payload.
+func blobPayload(t *testing.T, key string) string {
+	t.Helper()
+	blob, err := stores.Blobs.Get(context.Background(), state.Key(key))
+	if err != nil {
+		t.Fatalf("read payload %s: %v", key, err)
+	}
+	return blob.Payload
 }

@@ -15,6 +15,8 @@
 //	SYSTEM_CLUSTER        k3d cluster name (default agentops-e2e)
 //	SYSTEM_REUSE=1        keep an existing cluster and leave it running afterwards
 //	SYSTEM_SKIP_BUILD=1   images are already built and imported (with SYSTEM_REUSE)
+//	SYSTEM_MANAGER_LOCAL_LIBS=1  build the manager against the working tree's lib/ modules
+//	                      instead of the published tags (a lib change not yet released)
 //	SYSTEM_ARTIFACT_DIR   where failure diagnostics are written (default $TMPDIR/agentops-e2e)
 //	SYSTEM_TIER           smoke (default) or full — full adds the real-runtime lane
 //	SYSTEM_BUDGET         wall-clock budget of the gating tier (default 20m)
@@ -125,6 +127,15 @@ func run(m *testing.M) int {
 	if err := Install(ctx, cluster, values); err != nil {
 		fmt.Fprintln(os.Stderr, "install:", err)
 		return 1
+	}
+	// A reused install's helm upgrade can roll the manager, whose hard anti-affinity
+	// then leaves the new pod Pending on this one node and WaitReady never sees it
+	// available: clear what blocks it first (the fresh install rolls nothing).
+	if os.Getenv("SYSTEM_REUSE") == "1" {
+		if err := restartManagerSchedulable(ctx, cluster); err != nil {
+			fmt.Fprintln(os.Stderr, "reused install:", err)
+			return 1
+		}
 	}
 	k, err := NewKube(cluster.Kubeconfig, Namespace)
 	if err != nil {

@@ -21,7 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // mkRuntime creates an AgentRuntime carrying an image and, optionally, its own
@@ -67,7 +67,7 @@ func podFor(t *testing.T, conv string) *corev1.Pod {
 	reconcile(t, conv)
 	var pod corev1.Pod
 	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: runtimepod.PodName(conv)}, &pod); err != nil {
+		types.NamespacedName{Namespace: ns, Name: kernel.PodName(conv)}, &pod); err != nil {
 		t.Fatalf("runtime pod for %s: %v", conv, err)
 	}
 	return &pod
@@ -212,7 +212,7 @@ func TestCorrectingTheRuntimeReachesExistingConversations(t *testing.T) {
 	// The pod is rebuilt from the corrected CR — delete the old one first, since
 	// the reconciler leaves a healthy pod alone.
 	var old corev1.Pod
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: runtimepod.PodName(conv.Name)}, &old); err == nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: kernel.PodName(conv.Name)}, &old); err == nil {
 		if err := k8sClient.Delete(ctx, &old); err != nil {
 			t.Fatal(err)
 		}

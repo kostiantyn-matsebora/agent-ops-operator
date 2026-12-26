@@ -20,14 +20,11 @@ package conformance
 
 import (
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 const (
@@ -298,7 +295,23 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	// route below, are registered unauthenticated.
 	mux.HandleFunc("GET /work", f.handleWork)
 	mux.HandleFunc("POST /work/done", f.handleWorkDone)
-	auth := func(next http.HandlerFunc) http.HandlerFunc {
+	auth := f.bearerAuth(token)
+	f.registerStateRoutes(mux, auth)
+	f.registerChannelRoutes(mux, auth)
+
+	f.registerCommandRoutes(mux)
+
+	f.registerSignalRoutes(mux, auth)
+
+	f.registerConsoleRoutes(mux, auth)
+	f.srv = httptest.NewServer(mux)
+	return f
+}
+
+// bearerAuth wraps a route in the bearer-token check every authenticated route
+// of the real manager carries, counting a refusal.
+func (f *FakeManager) bearerAuth(token string) func(http.HandlerFunc) http.HandlerFunc {
+	return func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") != token {
 				f.mu.Lock()
@@ -310,6 +323,9 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 			next(w, r)
 		}
 	}
+}
+
+func (f *FakeManager) registerStateRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /state/conversations", auth(f.stateList))
 	mux.HandleFunc("GET /state/conversations/stream", auth(f.stateStream))
 	mux.HandleFunc("GET /state/conversations/{name}", auth(f.stateOne))
@@ -325,6 +341,9 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 		}
 		<-r.Context().Done()
 	}))
+}
+
+func (f *FakeManager) registerChannelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /channel/ops", auth(f.handleOps))
 	mux.HandleFunc("GET /channel/ops/stream", auth(f.handleOpsStream))
 	mux.HandleFunc("POST /channel/ops/{id}/ack", auth(f.handleAck))
@@ -365,7 +384,9 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	mux.HandleFunc("POST /channel/conversations/{name}/reset-context", auth(f.retiredRoute("POST /channel/conversations/{name}/reset-context",
 		"retired in channel contract 4.0.0: resetting context is a command",
 		"POST /command/conversations/{name}/reset-context")))
+}
 
+func (f *FakeManager) registerCommandRoutes(mux *http.ServeMux) {
 	// /command/* (design D-a/D-b, conversation-commands): the FOURTH
 	// credential, reach stated by it alone — no channel binding, unlike
 	// every /channel/* route above.
@@ -374,7 +395,9 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	mux.HandleFunc("POST /command/conversations/{name}/delete", f.commandAuth(f.handleCommandVerb("delete")))
 	mux.HandleFunc("POST /command/conversations/{name}/reset-context", f.commandAuth(f.handleCommandVerb("reset-context")))
 	mux.HandleFunc("POST /command/conversations/read", f.commandAuth(f.handleCommandRead))
+}
 
+func (f *FakeManager) registerSignalRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	// signalAuth sets X-Agentops-Signal-Contract FIRST, exactly as the real
 	// manager's own signalAuth wrapper does (design D-f) — a reply-capable
 	// adapter's version gate (e.g. signals/telegram's ReadyForReplies) must
@@ -398,7 +421,9 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	mux.HandleFunc("PUT /signal/state/{source}/{key}", signalAuth(f.statePut("signal")))
 	mux.HandleFunc("POST /signal/sources/{name}/status", signalAuth(f.handleStatus))
 	mux.HandleFunc("GET /signal/threads", signalAuth(f.handleSignalThreads))
+}
 
+func (f *FakeManager) registerConsoleRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	// The console reads these too; nothing conformance asserts on them.
 	mux.HandleFunc("GET /activity", auth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"events": []any{}, "next": 0})
@@ -410,8 +435,6 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	}))
 	mux.HandleFunc("POST /activity", auth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
 	mux.HandleFunc("GET /status", auth(func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]any{}) }))
-	f.srv = httptest.NewServer(mux)
-	return f
 }
 
 // URL is the manager base URL for MANAGER_URL.
@@ -546,422 +569,4 @@ func (f *FakeManager) Unauthorized() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.unauthorized
-}
-
-func (f *FakeManager) handleOps(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	req := OpsRequest{Adapter: q.Get("adapter"), Contract: q.Get("contract")}
-	fmt.Sscanf(q.Get("wait"), "%d", &req.Wait)
-	if req.Contract != f.ContractVersion {
-		req.Refused = true
-		f.mu.Lock()
-		f.opsRequests = append(f.opsRequests, req)
-		f.mu.Unlock()
-		writeJSON(w, 400, map[string]string{"error": "contract=" + f.ContractVersion + " is required"})
-		return
-	}
-	f.mu.Lock()
-	f.opsRequests = append(f.opsRequests, req)
-	if f.rejectOpsAsNonLeader > 0 {
-		f.rejectOpsAsNonLeader--
-		f.mu.Unlock()
-		w.Header().Set(headerVocabulary, "r1")
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(503)
-		return
-	}
-	f.mu.Unlock()
-	w.Header().Set(headerVocabulary, "r1")
-	wait := req.Wait
-	if wait > 30 {
-		wait = 30
-	}
-	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(time.Until(deadline)):
-		}
-		f.mu.Lock()
-		f.cond.Broadcast()
-		f.mu.Unlock()
-		close(done)
-	}()
-	f.mu.Lock()
-	for len(f.queue) == 0 && time.Now().Before(deadline) && r.Context().Err() == nil {
-		f.cond.Wait()
-	}
-	if len(f.queue) == 0 {
-		f.mu.Unlock()
-		w.WriteHeader(204)
-		return
-	}
-	// A read changes nothing: the op stays offered until acknowledged.
-	raw := f.queue[0]
-	f.mu.Unlock()
-	w.Header().Set(headerContentType, mimeJSON)
-	w.WriteHeader(200)
-	_, _ = w.Write(raw)
-}
-
-func opID(raw json.RawMessage) string {
-	var op struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(raw, &op)
-	return op.ID
-}
-
-// handleAck is POST /channel/ops/{id}/ack: the hand-over. The op is never offered
-// again; a receipt adapter's op is consumed here, anyone else's awaits a report.
-// An op that is not offered answers 404, as the real manager does.
-func (f *FakeManager) handleAck(w http.ResponseWriter, r *http.Request) {
-	id, adapter := r.PathValue("id"), r.URL.Query().Get("adapter")
-	f.mu.Lock()
-	idx := -1
-	for i, raw := range f.queue {
-		if opID(raw) == id {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		f.mu.Unlock()
-		writeJSON(w, 404, map[string]string{"error": "no such message on the adapter's queues"})
-		return
-	}
-	f.queue = append(f.queue[:idx:idx], f.queue[idx+1:]...)
-	f.acks = append(f.acks, id)
-	receipt, ttl := f.receiptAdapters[adapter], f.deliveryTTLSeconds
-	if receipt {
-		f.completions = append(f.completions, Completion{ID: id})
-	}
-	f.mu.Unlock()
-	reply := map[string]any{"ok": true, "consumed": receipt}
-	if !receipt {
-		reply["deliveryTtlSeconds"] = ttl
-	}
-	writeJSON(w, 200, reply)
-}
-
-// handleOpsStream is the manager's GET /channel/ops/stream for a receipt
-// adapter: every op offered and not yet acknowledged, once per connection, then
-// each new one, as an SSE event. Nothing is claimed: an op the adapter never
-// acknowledges is pushed again on the next connection.
-func (f *FakeManager) handleOpsStream(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	req := OpsRequest{Adapter: q.Get("adapter"), Contract: q.Get("contract"), Stream: true}
-	f.mu.Lock()
-	f.opsRequests = append(f.opsRequests, req)
-	reject := f.rejectOpsAsNonLeader > 0
-	if reject {
-		f.rejectOpsAsNonLeader--
-	}
-	f.mu.Unlock()
-	if req.Contract != f.ContractVersion {
-		writeJSON(w, 400, map[string]string{"error": "contract=" + f.ContractVersion + " is required"})
-		return
-	}
-	if reject {
-		w.Header().Set("Retry-After", "0")
-		w.WriteHeader(503)
-		return
-	}
-	w.Header().Set(headerVocabulary, "r1")
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.WriteHeader(200)
-	flusher := w.(http.Flusher)
-	flusher.Flush()
-	pushed := map[string]bool{}
-	for r.Context().Err() == nil {
-		f.mu.Lock()
-		if f.rejectOpsAsNonLeader > 0 {
-			// A leader change drops the connection a non-leader was proxying.
-			f.mu.Unlock()
-			return
-		}
-		var due []json.RawMessage
-		seen := map[string]int{}
-		for _, raw := range f.queue {
-			// An op queued twice (at-least-once) is two messages with one id.
-			id := opID(raw)
-			key := fmt.Sprintf("%s#%d", id, seen[id])
-			seen[id]++
-			if !pushed[key] {
-				pushed[key] = true
-				due = append(due, raw)
-			}
-		}
-		f.mu.Unlock()
-		for _, raw := range due {
-			fmt.Fprintf(w, "event: op\nid: %s\ndata: %s\n\n", opID(raw), raw)
-			flusher.Flush()
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func (f *FakeManager) handleDone(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ThreadID string `json:"threadId"`
-		Error    string `json:"error"`
-	}
-	raw, _ := io.ReadAll(r.Body)
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &body)
-	}
-	f.mu.Lock()
-	f.completions = append(f.completions, Completion{ID: r.PathValue("id"), ThreadID: body.ThreadID, Error: body.Error})
-	f.mu.Unlock()
-	w.WriteHeader(204)
-}
-
-// handleWork mirrors handleOps: a long-poll that dequeues one work unit, or
-// answers 204 once wait (clamped to 30s, same as the real contract) elapses
-// with nothing queued.
-func (f *FakeManager) handleWork(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	req := WorkRequest{Convo: q.Get("convo"), Pod: q.Get("pod")}
-	fmt.Sscanf(q.Get("wait"), "%d", &req.Wait)
-	f.mu.Lock()
-	f.workRequests = append(f.workRequests, req)
-	f.mu.Unlock()
-	if req.Convo == "" {
-		writeJSON(w, 400, map[string]string{"error": "missing convo"})
-		return
-	}
-	wait := req.Wait
-	if wait > 30 {
-		wait = 30
-	}
-	deadline := time.Now().Add(time.Duration(wait) * time.Second)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(time.Until(deadline)):
-		}
-		f.mu.Lock()
-		f.cond.Broadcast()
-		f.mu.Unlock()
-		close(done)
-	}()
-	f.mu.Lock()
-	for len(f.workQueue) == 0 && time.Now().Before(deadline) && r.Context().Err() == nil {
-		f.cond.Wait()
-	}
-	if len(f.workQueue) == 0 {
-		f.mu.Unlock()
-		w.WriteHeader(204)
-		return
-	}
-	raw := f.workQueue[0]
-	f.workQueue = f.workQueue[1:]
-	f.mu.Unlock()
-	w.Header().Set(headerContentType, mimeJSON)
-	w.WriteHeader(200)
-	_, _ = w.Write(raw)
-}
-
-// handleWorkDone mirrors handleDone, recording the whole decoded body (so a
-// test can assert on exact field PRESENCE — API-5/API-7/API-9) and updating
-// the one derived, stateful fact this endpoint keeps about its own body: the
-// latest-wins runtimeContextId/brief (API-5).
-func (f *FakeManager) handleWorkDone(w http.ResponseWriter, r *http.Request) {
-	raw, _ := io.ReadAll(r.Body)
-	var body map[string]any
-	_ = json.Unmarshal(raw, &body)
-	runID, _ := body["runId"].(string)
-	convo, _ := body["convo"].(string)
-	f.mu.Lock()
-	reject := f.rejectWorkDone
-	if reject == 0 {
-		f.workCompletions = append(f.workCompletions, WorkCompletion{RunID: runID, Convo: convo, Raw: body})
-		st := f.workState[convo]
-		if v, ok := body["runtimeContextId"].(string); ok && v != "" {
-			st.ContextID = v
-		}
-		if v, ok := body["brief"].(string); ok && v != "" {
-			st.Brief = v
-		}
-		f.workState[convo] = st
-	}
-	f.mu.Unlock()
-	if reject != 0 {
-		writeJSON(w, reject, map[string]string{"error": errRejected})
-		return
-	}
-	writeJSON(w, 200, map[string]any{"ok": true})
-}
-
-// handleSignalInbound records the post and, when it is accepted at the
-// transport level, runs the reply-lane simulation (replylane.go): an
-// addressed signal (one carrying conversationId) is validated against
-// evaluateReplyLocked, mirroring internal/httpapi/replysignal.go's
-// resolveReply, and an unaddressed one is silently withheld while
-// cooldownBlocking holds for its source — both fire-and-forget, exactly as
-// the real manager never reports either outcome over this response.
-func (f *FakeManager) handleSignalInbound(w http.ResponseWriter, r *http.Request) {
-	var post SignalPost
-	raw, _ := io.ReadAll(r.Body)
-	_ = json.Unmarshal(raw, &post)
-	post.Bearer = strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")
-	f.mu.Lock()
-	post.Rejected = f.rejectSignals != 0
-	f.signalPosts = append(f.signalPosts, post)
-	reject := f.rejectSignals
-	if reject == 0 {
-		f.applyReplyLaneLocked(post)
-	}
-	f.mu.Unlock()
-	if reject != 0 {
-		writeJSON(w, reject, map[string]string{"error": errRejected})
-		return
-	}
-	writeJSON(w, 200, map[string]any{"queued": len(post.Signals)})
-}
-
-func (f *FakeManager) handleStatus(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Ready   bool   `json:"ready"`
-		Reason  string `json:"reason"`
-		Message string `json:"message"`
-	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
-	f.mu.Lock()
-	f.statusReports = append(f.statusReports, StatusReport{Name: r.PathValue("name"), Ready: in.Ready, Reason: in.Reason, Message: in.Message})
-	f.mu.Unlock()
-	w.WriteHeader(204)
-}
-
-func (f *FakeManager) stateGet(kind string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("channel")
-		if name == "" {
-			name = r.PathValue("source")
-		}
-		f.mu.Lock()
-		v := f.state[kind+"/"+name+"/"+r.PathValue("key")]
-		f.mu.Unlock()
-		writeJSON(w, 200, map[string]string{"value": v})
-	}
-}
-
-func (f *FakeManager) statePut(kind string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("channel")
-		if name == "" {
-			name = r.PathValue("source")
-		}
-		var in struct {
-			Value string `json:"value"`
-		}
-		_ = json.NewDecoder(r.Body).Decode(&in)
-		f.mu.Lock()
-		f.state[kind+"/"+name+"/"+r.PathValue("key")] = in.Value
-		f.mu.Unlock()
-		w.WriteHeader(204)
-	}
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set(headerContentType, mimeJSON)
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// SetConversation stores (or replaces) a Conversation record, in the wire
-// shape /state/conversations serves ({name,id,revision,createdAt,
-// deletionRequestedAt,spec,status}), and broadcasts it as a `put` frame.
-func (f *FakeManager) SetConversation(name, id string, spec, status map[string]any) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.convs == nil {
-		f.convs = map[string]map[string]any{}
-	}
-	f.convRev++
-	rec := map[string]any{"name": name, "id": id, "revision": fmt.Sprint(f.convRev),
-		"createdAt": "2026-01-01T00:00:00Z", "deletionRequestedAt": nil, "spec": spec, "status": status}
-	f.convs[name] = rec
-	if f.convsByID == nil {
-		f.convsByID = map[string]string{}
-	}
-	f.convsByID[id] = name
-	body, _ := json.Marshal(rec)
-	frame := []byte(fmt.Sprintf("event: put\nid: %d\ndata: %s\n\n", f.convRev, body))
-	for _, ch := range f.stateWatch {
-		select {
-		case ch <- frame:
-		default:
-		}
-	}
-}
-
-// FailConversationRead makes GET /state/conversations/{name} answer status
-// until ClearConversationRead; the listing and stream are unaffected.
-func (f *FakeManager) FailConversationRead(name string, status int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.stateFail == nil {
-		f.stateFail = map[string]int{}
-	}
-	f.stateFail[name] = status
-}
-
-func (f *FakeManager) ClearConversationRead(name string) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	delete(f.stateFail, name)
-}
-
-func (f *FakeManager) stateList(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	items := make([]any, 0, len(f.convs))
-	for _, rec := range f.convs {
-		items = append(items, rec)
-	}
-	rev := fmt.Sprint(f.convRev)
-	f.mu.Unlock()
-	writeJSON(w, 200, map[string]any{"revision": rev, "items": items})
-}
-
-func (f *FakeManager) stateOne(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	f.mu.Lock()
-	status, failing := f.stateFail[name]
-	rec, ok := f.convs[name]
-	f.mu.Unlock()
-	switch {
-	case failing:
-		writeJSON(w, status, map[string]string{"error": "injected"})
-	case !ok:
-		writeJSON(w, 404, map[string]string{"error": "not found"})
-	default:
-		writeJSON(w, 200, rec)
-	}
-}
-
-func (f *FakeManager) stateStream(w http.ResponseWriter, r *http.Request) {
-	ch := make(chan []byte, 16)
-	f.mu.Lock()
-	f.stateWatch = append(f.stateWatch, ch)
-	f.mu.Unlock()
-	w.Header().Set(headerContentType, mimeEventStream)
-	w.WriteHeader(200)
-	fl, _ := w.(http.Flusher)
-	if fl != nil {
-		fl.Flush()
-	}
-	for {
-		select {
-		case <-r.Context().Done():
-			return
-		case frame := <-ch:
-			w.Write(frame)
-			if fl != nil {
-				fl.Flush()
-			}
-		}
-	}
 }

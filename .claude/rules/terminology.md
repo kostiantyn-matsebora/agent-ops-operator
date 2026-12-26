@@ -22,7 +22,7 @@
 |---|---|
 | `AgentProfile` | who the agent is, how it behaves — repo, role, prompts, limits. Selects no execution |
 | `AgentRuntime` | what executes it — image, pod defaults, `spec.contextStorage`. No volume: persistence is wiring |
-| `Conversation` | session + serial input queue + one thread per bound channel |
+| `Conversation` | session + one thread per bound channel, with its inputs on the durable `in.conversation` convoy queue (one key per conversation) |
 | `Pipeline` | the wiring — see `wiring.md` |
 | `AgentCapability` | the capability, standalone — same fields a Pipeline/Coordinator may embed inline. Unwired is inert |
 | `Coordinator` | wiring for a composition — `agents[]` of `capabilityRef`/`coordinatorRef`, plus its own capability |

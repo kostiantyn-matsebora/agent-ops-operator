@@ -9,7 +9,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // AN ANSWER REACHES A BOUND THREAD WITH ITS TAGS INTACT.
@@ -102,7 +102,7 @@ func TestChatSignalWithTagShapedTextIsVerbatim(t *testing.T) {
 	reconcileWithOps(t, srv, convs[0].Name)
 	var sawCard bool
 	for _, op := range drainOps(t, srv, "tg-mirror") {
-		if op.Kind != chat.OpSend || op.Message == nil {
+		if op.Kind != channelsdomain.OpSend || op.Message == nil {
 			continue
 		}
 		if !strings.Contains(op.Message.Body, "<details>") {

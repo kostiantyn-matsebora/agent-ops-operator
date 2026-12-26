@@ -11,7 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
 // mrwRepos is a two-entry repositories[] list, reused by every case below
@@ -46,9 +46,9 @@ func TestWorkingDirNeedsTwoOrMoreRepositories(t *testing.T) {
 	}
 	got := reconcilePipeline(t, "mrw-ready-workingdir-count")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonWorkingDirNeedsRepositories {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonWorkingDirNeedsRepositories {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonWorkingDirNeedsRepositories)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonWorkingDirNeedsRepositories)
 	}
 }
 
@@ -66,9 +66,9 @@ func TestWorkingDirNamesAnUnresolvedRepository(t *testing.T) {
 	}
 	got := reconcilePipeline(t, "mrw-ready-workingdir-unknown")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonWorkingDirUnresolved {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonWorkingDirUnresolved {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonWorkingDirUnresolved)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonWorkingDirUnresolved)
 	}
 }
 
@@ -86,9 +86,9 @@ func TestAgentFileRepoNamesAnUnresolvedRepository(t *testing.T) {
 	}
 	got := reconcilePipeline(t, "mrw-ready-agentfile-unknown")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonAgentFileRepoUnresolved {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonAgentFileRepoUnresolved {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonAgentFileRepoUnresolved)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonAgentFileRepoUnresolved)
 	}
 }
 
@@ -106,9 +106,9 @@ func TestAgentFileRepoIsRequiredWithTwoOrMoreRepositories(t *testing.T) {
 	}
 	got := reconcilePipeline(t, "mrw-ready-agentfile-required")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonAgentFileRepoRequired {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonAgentFileRepoRequired {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonAgentFileRepoRequired)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonAgentFileRepoRequired)
 	}
 }
 
@@ -135,9 +135,9 @@ func TestDanglingPromptQualifierFailsReady(t *testing.T) {
 	}
 	got := reconcilePipeline(t, "mrw-ready-prompt-qualifier")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonAgentFileRepoUnresolved {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonAgentFileRepoUnresolved {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonAgentFileRepoUnresolved)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonAgentFileRepoUnresolved)
 	}
 }
 
@@ -177,8 +177,8 @@ func TestCoordinatorWorkingDirNeedsTwoOrMoreRepositories(t *testing.T) {
 	}
 	got := reconcileCoordinator(t, "mrw-ready-co-workingdir")
 	cond := mustReadyCondition(t, got.Status.Conditions)
-	if cond.Status != "False" || cond.Reason != controller.ReasonWorkingDirNeedsRepositories {
+	if cond.Status != "False" || cond.Reason != runtimesdomain.ReasonWorkingDirNeedsRepositories {
 		t.Fatalf("got status=%s reason=%s message=%q, want False/%s",
-			cond.Status, cond.Reason, cond.Message, controller.ReasonWorkingDirNeedsRepositories)
+			cond.Status, cond.Reason, cond.Message, runtimesdomain.ReasonWorkingDirNeedsRepositories)
 	}
 }

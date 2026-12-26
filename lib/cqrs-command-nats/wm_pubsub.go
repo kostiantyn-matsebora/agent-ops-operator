@@ -426,11 +426,7 @@ func (s *Subscriber) attachConvoy(ctx context.Context, cv Convoy, out *outbox, w
 	}
 	actx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cons, err := s.cfg.js.CreateOrUpdateConsumer(actx, s.cfg.stream, jetstream.ConsumerConfig{
-		Durable: cv.Consumer, FilterSubject: cv.Subject, AckPolicy: jetstream.AckExplicitPolicy,
-		AckWait: s.ackWait, MaxDeliver: s.maxDeliver,
-		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
-	})
+	cons, err := s.cfg.js.CreateOrUpdateConsumer(actx, s.cfg.stream, convoyConsumerConfig(cv, s.ackWait, s.maxDeliver))
 	if err != nil {
 		return nil, fmt.Errorf("cqrs-command-nats: attach convoy queue %q: %w", cv.Consumer, err)
 	}
@@ -442,17 +438,7 @@ func (s *Subscriber) attachConvoy(ctx context.Context, cv Convoy, out *outbox, w
 // acked, delayed or left to its ack-wait by the handler's answer.
 func (s *Subscriber) consume(ctx context.Context, cons jetstream.Consumer, out *outbox, wg *sync.WaitGroup) (<-chan struct{}, error) {
 	cc, err := cons.Consume(func(js jetstream.Msg) {
-		m := message.NewMessage(js.Headers().Get(msgIDHeader), js.Data())
-		for k, v := range js.Headers() {
-			if len(k) > len(metaPrefix) && k[:len(metaPrefix)] == metaPrefix && len(v) > 0 {
-				m.Metadata.Set(k[len(metaPrefix):], v[0])
-			}
-		}
-		m.Metadata.Set(metaReply, js.Reply())
-		if md, err := js.Metadata(); err == nil {
-			m.Metadata.Set(metaAttempt, strconv.FormatUint(md.NumDelivered, 10))
-		}
-		m.SetContext(ctx)
+		m := watermillMessage(ctx, js)
 		if !out.send(ctx, m) {
 			return
 		}
@@ -468,6 +454,36 @@ func (s *Subscriber) consume(ctx context.Context, cons jetstream.Consumer, out *
 		cc.Stop()
 	}()
 	return cc.Closed(), nil
+}
+
+// watermillMessage is a delivered JetStream message as the Watermill message
+// the bus works with: its id, payload, the metadata the publisher stamped, the
+// reply subject its acknowledgement goes to, and the delivery count.
+func watermillMessage(ctx context.Context, js jetstream.Msg) *message.Message {
+	m := message.NewMessage(js.Headers().Get(msgIDHeader), js.Data())
+	for k, v := range js.Headers() {
+		if len(k) > len(metaPrefix) && k[:len(metaPrefix)] == metaPrefix && len(v) > 0 {
+			m.Metadata.Set(k[len(metaPrefix):], v[0])
+		}
+	}
+	m.Metadata.Set(metaReply, js.Reply())
+	if md, err := js.Metadata(); err == nil {
+		m.Metadata.Set(metaAttempt, strconv.FormatUint(md.NumDelivered, 10))
+	}
+	m.SetContext(ctx)
+	return m
+}
+
+// convoyConsumerConfig is the shared durable consumer of one convoy queue: one
+// message of the key in flight. Every replica, and every kind of attach, asks
+// for exactly this, since a consumer's config is created once and a different
+// one is refused.
+func convoyConsumerConfig(cv Convoy, ackWait time.Duration, maxDeliver int) jetstream.ConsumerConfig {
+	return jetstream.ConsumerConfig{
+		Durable: cv.Consumer, FilterSubject: cv.Subject, AckPolicy: jetstream.AckExplicitPolicy,
+		AckWait: ackWait, MaxDeliver: maxDeliver,
+		MaxAckPending: 1, // the sequential convoy: one message of the key in flight
+	}
 }
 
 // settle waits for the handler's answer, renewing the ack-wait while it runs.

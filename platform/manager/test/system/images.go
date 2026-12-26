@@ -119,6 +119,7 @@ func BuildAndImport(ctx context.Context, c *Cluster, need map[string]bool) error
 
 func dockerBuild(ctx context.Context, img Image) error {
 	root := repoRoot()
+	img = withLocalLibs(img)
 	args := []string{"buildx", "build", "--load",
 		"-f", filepath.Join(root, img.Dockerfile),
 		"-t", img.Tag}
@@ -134,4 +135,18 @@ func dockerBuild(ctx context.Context, img Image) error {
 		return fmt.Errorf("building %s: %w", img.Tag, err)
 	}
 	return nil
+}
+
+// withLocalLibs points the manager's build at the working tree's lib/ modules
+// when SYSTEM_MANAGER_LOCAL_LIBS=1: the manager's own Dockerfile resolves them
+// at the published tag, which cannot carry a library change that has not been
+// released yet (manager.workspace.Dockerfile says why). Any other image, and
+// the unset knob, build exactly as before.
+func withLocalLibs(img Image) Image {
+	if img.Component != "manager" || os.Getenv("SYSTEM_MANAGER_LOCAL_LIBS") != "1" {
+		return img
+	}
+	img.Context = "."
+	img.Dockerfile = filepath.Join("platform", "manager", "test", "system", "manager.workspace.Dockerfile")
+	return img
 }

@@ -14,8 +14,9 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 // The console end to end, manager-side: the adapter CR the chart ships must
@@ -30,7 +31,7 @@ func TestConsoleAdapterReconcilesToAReachableWorkload(t *testing.T) {
 	createConsoleAdapterAndChannel(t, ctx)
 	reconcileAdapter(t, "console")
 
-	workload := types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("console")}
+	workload := types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("console")}
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx, workload, &deploy); err != nil {
 		t.Fatalf("console workload not created: %v", err)
@@ -89,10 +90,10 @@ func assertConsoleWorkloadShape(t *testing.T, pod *corev1.PodSpec) {
 	if env["LISTEN_ADDR"] != ":8080" || env["ADAPTER_NAME"] != "console" || env["MANAGER_URL"] == "" {
 		t.Fatalf("contract env wrong: %+v", env)
 	}
-	if env["ADAPTER_TOKEN"] != chat.DeriveAdapterToken(testMasterToken, "console") {
+	if env["ADAPTER_TOKEN"] != channelsdomain.DeriveAdapterToken(testMasterToken, "console") {
 		t.Fatal("console must receive its own derived contract token")
 	}
-	prefix := controller.CredentialEnvPrefix("console")
+	prefix := adapterkit.CredentialEnvPrefix("console")
 	found := false
 	for _, ef := range pod.Containers[0].EnvFrom {
 		if ef.Prefix == prefix && ef.SecretRef != nil && ef.SecretRef.Name == "agentops-console-console" {
@@ -130,13 +131,13 @@ func assertConsoleChannelServedOnceAvailable(t *testing.T, ctx context.Context, 
 		t.Fatal(err)
 	}
 	reconcileAdapter(t, "console")
-	chanRec := &controller.ChannelReconciler{Client: k8sClient, Registry: chat.NewRegistry()}
+	chanRec := channelReconciler(channelshandler.NewRegistry())
 	if _, err := chanRec.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "console"}}); err != nil {
 		t.Fatal(err)
 	}
 	var served agentopsv1alpha1.Channel
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console"}, &served)
-	if !apimeta.IsStatusConditionTrue(served.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionTrue(served.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatalf("console Channel should be Served: %+v", served.Status.Conditions)
 	}
 }
@@ -173,9 +174,9 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("ensure-topic op expected for the console: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic || op.Conversation != "console-conv" {
+	if op.Kind != channelsdomain.OpEnsureTopic || op.Conversation != "console-conv" {
 		t.Fatalf("op: %+v", op)
 	}
 
@@ -185,7 +186,7 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console-conv"}, &created)
 	threadID := "console-" + string(created.UID)
 	rec = adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: threadID}, testMasterToken)
+		channelsdomain.OpResult{ThreadID: threadID}, testMasterToken)
 	if rec.Code != 200 {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body.String())
 	}
@@ -209,8 +210,9 @@ func TestConsoleWiredPipelineBindsAConsoleThread(t *testing.T) {
 	// (handleReplySignal) has run.
 	drainIngestTasks(t)
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console-conv"}, &after)
-	last := after.Spec.Inputs[len(after.Spec.Inputs)-1]
+	all := inputsOf(t, &after)
+	last := all[len(all)-1]
 	if last.Type != agentopsv1alpha1.InputReply || last.Payload != "also check the disks" {
-		t.Fatalf("UI message did not enter the queue as a reply: %+v", after.Spec.Inputs)
+		t.Fatalf("UI message did not enter the queue as a reply: %+v", all)
 	}
 }

@@ -41,7 +41,7 @@ import (
 //     pod-spec and RBAC rendering (no Secret read, AOPS_MCP_TOKEN derivation,
 //     no ServiceAccount granted) — none of it is something the runtime
 //     BINARY does or could violate from the manager-facing wire. Already
-//     owned by internal/runtimepod's own tests and the chart's RBAC
+//     owned by internal/runtimes/handler/runtimepod's own tests and the chart's RBAC
 //     templates; fabricating a "the runtime never echoes an env secret" check
 //     here and labeling it SEC-1/2/3 would test an invented, adjacent
 //     property rather than the documented one.

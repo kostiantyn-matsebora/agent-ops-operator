@@ -13,7 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 )
 
 // Coordinator-mode wiring: hand-authored Coordinator and AgentCapability
@@ -102,13 +102,13 @@ func waitCoordinatorReady(ctx context.Context, k *Kube, name string, timeout tim
 
 // coordinatorToken derives the per-conversation `coordinator:<name>:<conv>`
 // bearer token the manager re-derives on `/coordinate/*`
-// (aops-mcp-server, chat.DeriveCoordinatorToken) — the SAME derivation a
+// (aops-mcp-server, channelsdomain.DeriveCoordinatorToken) — the SAME derivation a
 // coordinated conversation's own pod carries as AOPS_MCP_TOKEN. Computed here
 // from the master key the pack's own install already holds
 // (e.Values.AdapterToken) so a test can speak the mcp-aops forwarding
 // contract directly against the live manager, without deploying that server.
 func coordinatorToken(e *Env, coordinatorName, conversationName string) string {
-	return chat.DeriveCoordinatorToken(e.Values.AdapterToken, coordinatorName, conversationName)
+	return channelsdomain.DeriveCoordinatorToken(e.Values.AdapterToken, coordinatorName, conversationName)
 }
 
 // coordinateCall POSTs to the manager's `/coordinate/*` surface with a bearer

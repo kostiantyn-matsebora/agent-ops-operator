@@ -10,9 +10,15 @@ It exists so a part of the manager can move into its own service without editing
 
 Every Go package under the manager SHALL be listed in one machine-readable table that names its module and its layer, or names it as the foundation or the kernel.
 
-The layers SHALL be trigger, handler, domain and foundation. A package SHALL import only packages of its own layer or a lower one. A module's contract package belongs to the domain layer.
+The layers SHALL be trigger, handler, store, domain and foundation, ranked downward in that order. A module's contract package sits at the domain's rank.
+
+A module's composition (`module.go`) and main (`cmd/manager`) sit above the trigger. A package SHALL import only packages of its own layer or a lower one.
 
 The kernel SHALL be one package outside the layers, holding identifiers, namespaces and the error vocabulary. Any package MAY import it, and it SHALL import only the standard library and the foundation.
+
+A store package SHALL hold its module's state records and the mappers between a record and a domain value or a CRD type.
+
+It SHALL import the state contract (`internal/foundation/state`, which is part of the foundation), the module's domain and contract packages and the CRD types. It SHALL hold no handler or domain rule.
 
 A domain package SHALL import no HTTP package, no Kubernetes client, no bus transport and no CRD type.
 
@@ -63,11 +69,15 @@ The caller SHALL NOT be able to tell whether the handler runs in its own process
 - **WHEN** an async command's routing is changed from in-process delivery to the bus
 - **THEN** no caller of that command changes
 
-### Requirement: A module owns its state
+### Requirement: A module owns its state, and shared state is foundation-owned
 
-Each collection of the state store SHALL have exactly one owning module. The owner SHALL read and write it directly. Every other module SHALL read it through a query and change it through a command.
+Each collection of the state store SHALL have one owning module, or SHALL be foundation-shared. The foundation holds the schema of a shared collection.
 
-A module SHALL be given its own collections and no others when it is composed.
+The shared collections are the conversation, run and blob records and the adapter-state collection. The modules that use one own their own logic over it.
+
+The owner SHALL read and write it directly. Every other module SHALL read a module-owned collection through a query and change it through a command.
+
+A module SHALL be given its own collections and no others when it is composed. A foundation-shared collection SHALL be reached through the foundation state store, never handed to a module as its own.
 
 Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
@@ -75,6 +85,16 @@ Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
 - **WHEN** code in one module names a collection another module owns
 - **THEN** it does not compile, because the module was never given that collection
+
+#### Scenario: A shared mechanism collection
+
+- **WHEN** a channel adapter and a signal adapter both write `AdapterState`
+- **THEN** each reaches it through the foundation state store that owns it, and neither imports the other
+
+#### Scenario: The shared conversation record
+
+- **WHEN** channels, coordination, runtimes and conversations all read or write the conversation record
+- **THEN** each reaches it through the foundation state store that holds its schema, and the conversations module owns the conversation logic over it, not the collection exclusively
 
 #### Scenario: An outside reader
 

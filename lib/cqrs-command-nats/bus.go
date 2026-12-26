@@ -109,11 +109,17 @@ type Transport struct {
 	stream string
 	cfg    busConfig
 
-	tasks       jetstream.KeyValue
-	tasksStream string
-	convoys     *convoyController
-	pub         *Publisher
-	mirror      *taskMirror
+	// shared holds the records of every queue, in a bucket whose entries age
+	// out. inputs, when a declaration is NeverDrop, holds that queue's records
+	// in a bucket with no age limit, since a bucket's age limit is the whole
+	// bucket's and cannot spare one family. durable names, by escaped queue,
+	// the queues whose records go there.
+	shared  *recordBucket
+	inputs  *recordBucket
+	durable map[string]bool
+	convoys *convoyController
+	pub     *Publisher
+	mirror  *taskMirror
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -150,6 +156,11 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Trans
 	if err != nil {
 		return nil, err
 	}
+	shared := newRecordBucket(tasks, tasksBucket)
+	inputs, durable, err := openDurableBucket(ctx, conn.js, scope, replicas, cfg.inventory)
+	if err != nil {
+		return nil, err
+	}
 	registry, err := openBucket(ctx, conn.js, jetstream.KeyValueConfig{Bucket: bucketName(scope, "cbconvoys"), History: 1, Replicas: replicas})
 	if err != nil {
 		return nil, err
@@ -157,19 +168,50 @@ func Open(ctx context.Context, conn *Conn, scope string, opts ...Option) (*Trans
 	bctx, cancel := context.WithCancel(context.Background())
 	b := &Transport{
 		js: conn.js, nc: conn.nc, subj: subj, stream: stream, cfg: cfg,
-		tasks: tasks, tasksStream: "KV_" + tasksBucket,
+		shared: shared, inputs: inputs, durable: durable,
 		convoys: newConvoyController(registry, subj), ctx: bctx, cancel: cancel,
 		feeds: map[command.Queue]<-chan *message.Message{}, held: map[string]*message.Message{},
 	}
 	b.Retired = retireLegacyStreams(ctx, conn.js, scope)
 	b.pub = newPublisher(b.pubsubConfig())
 	b.mirror = newTaskMirror()
-	go b.mirror.run(bctx, tasks) //nolint:contextcheck // the transport's own lifetime context, cancelled by Close, must outlive Open's ctx
-	if err := b.mirror.waitReady(ctx); err != nil {
-		cancel()
-		return nil, fmt.Errorf("cqrs-command-nats: open: %w", err)
+	for _, rb := range b.buckets() {
+		go b.mirror.run(bctx, rb) //nolint:contextcheck // the transport's own lifetime context, cancelled by Close, must outlive Open's ctx
+	}
+	for _, rb := range b.buckets() {
+		if err := rb.waitReady(ctx); err != nil {
+			cancel()
+			return nil, fmt.Errorf("cqrs-command-nats: open: %w", err)
+		}
 	}
 	return b, nil
+}
+
+// inputsBucketBase names the bucket of a NeverDrop queue's records.
+const inputsBucketBase = "cbinputs"
+
+// openDurableBucket opens the bucket with no age limit when the inventory has a
+// NeverDrop declaration, and says which queues keep their records in it. An
+// inventory with none opens nothing, so an install that never declares one needs
+// no metadata change to start.
+func openDurableBucket(ctx context.Context, js jetstream.JetStream, scope string, replicas int, inv []command.Declaration) (*recordBucket, map[string]bool, error) {
+	durable := map[string]bool{}
+	for _, d := range inv {
+		if d.Policy.NeverDrop {
+			durable[escapeToken(string(d.Queue))] = true
+		}
+	}
+	if len(durable) == 0 {
+		return nil, nil, nil
+	}
+	name := bucketName(scope, inputsBucketBase)
+	// No TTL: a bucket's age limit is the bucket's alone, and none may remove an
+	// input a person is still waiting on.
+	kv, err := openBucket(ctx, js, jetstream.KeyValueConfig{Bucket: name, History: 8, Replicas: replicas})
+	if err != nil {
+		return nil, nil, err
+	}
+	return newRecordBucket(kv, name), durable, nil
 }
 
 // legacyStreams are the streams the log-based bus created. No code reads them

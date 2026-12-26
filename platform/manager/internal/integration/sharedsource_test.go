@@ -15,7 +15,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 )
 
 // convsFromPipeline lists conversations whose recorded origin is this pipeline.
@@ -253,7 +255,7 @@ func TestAttributionIsExactForIdenticallyWiredPipelines(t *testing.T) {
 		if len(convs) != 1 {
 			t.Fatalf("%s: want 1 conversation, got %d", name, len(convs))
 		}
-		p := chat.PipelineForConversation(ctx, k8sClient, ns, recOf(t, convs[0].Name))
+		p := claimants.PipelineForConversation(ctx, k8sClient, ns, recOf(t, convs[0].Name))
 		if p == nil || p.Name != name {
 			t.Fatalf("%s: attribution must read the recorded origin, got %v", name, p)
 		}
@@ -287,10 +289,10 @@ func TestAmbiguousBareChatMessageIsRefusedWithTheChoices(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("the refusal must reach the surface: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	body := opBody(op)
-	for _, want := range []string{"/amb-a", "/amb-b", "prof-amb-a", "prof-amb-b", "/" + chat.ListCommand} {
+	for _, want := range []string{"/amb-a", "/amb-b", "prof-amb-a", "prof-amb-b", "/" + convhandler.ListCommand} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the refusal must carry %q — it is the teaching moment: %q", want, body)
 		}
@@ -339,7 +341,7 @@ func TestAgentsListingMatchesWhatTheTypeaheadOffers(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("/agents must emit a send op: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	body := opBody(op)
 	if !strings.Contains(body, "/list-ready") {
@@ -431,7 +433,7 @@ func TestThreadReplyNeedsNoAddressOnASharedSurface(t *testing.T) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "thread-conv"}, &after); err != nil {
 		t.Fatal(err)
 	}
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", after.Spec.Inputs)
+	if got := inputsOf(t, &after); len(got) != 1 || got[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("a prefix-free thread reply must be appended as an input: %+v", got)
 	}
 }

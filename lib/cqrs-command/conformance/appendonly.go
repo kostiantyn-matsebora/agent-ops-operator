@@ -258,7 +258,7 @@ func assertFoldedFailure(t *testing.T, got command.Task) {
 func testLapsedLeaseRedeliversWithNoWrite(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	lease := b.LeaseDuration()
+	lease := leaseOf(b, d)
 	if d.Policy.TTL > 0 && d.Policy.TTL <= lease {
 		t.Skip("queue's TTL does not outlive a lapsed lease")
 	}

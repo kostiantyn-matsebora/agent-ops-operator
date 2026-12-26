@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
+
 	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -15,10 +17,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/kube"
-	natsstate "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/kube"
+	natsstate "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state/nats"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // stateBackendEnv names the variable selecting the state store backend. The
@@ -58,35 +60,45 @@ func stateBackendFromEnv() (string, error) {
 // and nowhere else: the reconcilers, the HTTP API and chat each take the
 // typed fields they use, so what a component may do with state is what its
 // field types allow.
-func newStateStores(backend string, mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newStateStores(backend string, mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, signals.Collections, error) {
 	switch backend {
 	case backendKube:
 		return newKubeStores(mgr, namespaces)
 	case backendNats:
 		return newNatsStores(mgr, namespaces)
 	}
-	return state.Stores{}, fmt.Errorf("%s=%q is not a state backend this manager carries", stateBackendEnv, backend)
+	return state.Stores{}, signals.Collections{}, fmt.Errorf("%s=%q is not a state backend this manager carries", stateBackendEnv, backend)
 }
 
 // newKubeStores is unchanged from before this change beyond the namespace
 // pair: an uncached client for the compare-and-swap writes, lists served from
 // the informer cache (state-store design D-4, amended).
-func newKubeStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newKubeStores(mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, signals.Collections, error) {
 	c, err := client.NewWithWatch(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 	if err != nil {
-		return state.Stores{}, fmt.Errorf("building the uncached client for the kube state store: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("building the uncached client for the kube state store: %w", err)
 	}
 	kubeStores, err := kube.OpenStores(c, namespaces, kube.WithCachedLists(mgr.GetCache()))
 	if err != nil {
-		return state.Stores{}, fmt.Errorf("opening the kube state store: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("opening the kube state store: %w", err)
+	}
+	owned, sweep, err := signals.OpenKube(c, namespaces, kube.WithCachedLists(mgr.GetCache()))
+	if err != nil {
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("opening the signals module's kube collections: %w", err)
 	}
 	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
 		kubeStores.Run(ctx)
 		return nil
 	})); err != nil {
-		return state.Stores{}, fmt.Errorf("registering the kube state store's expiry sweep: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("registering the kube state store's expiry sweep: %w", err)
 	}
-	return kubeStores.Stores, nil
+	if err := mgr.Add(manager.RunnableFunc(func(ctx context.Context) error {
+		sweep.Run(ctx)
+		return nil
+	})); err != nil {
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("registering the signals expiry sweep: %w", err)
+	}
+	return kubeStores.Stores, owned, nil
 }
 
 // newNatsStores opens the nats backend (task 2.8): NATS_URL, credentials and
@@ -101,14 +113,14 @@ func newKubeStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Sto
 // variable so a test can bound it.
 var natsOpenTimeout time.Duration
 
-func newNatsStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Stores, error) {
+func newNatsStores(mgr ctrl.Manager, namespaces kernel.Namespaces) (state.Stores, signals.Collections, error) {
 	cfg, err := natsstate.ConfigFromEnv()
 	if err != nil {
-		return state.Stores{}, fmt.Errorf("nats state store: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("nats state store: %w", err)
 	}
 	conn, err := natsstate.Connect(cfg)
 	if err != nil {
-		return state.Stores{}, fmt.Errorf("nats state store: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("nats state store: %w", err)
 	}
 
 	// A cluster still forming its quorum cannot place a replicated bucket yet.
@@ -122,7 +134,11 @@ func newNatsStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Sto
 	// single-namespace value already was.
 	backend, err := natsstate.OpenStoresWhenReady(openCtx, conn, namespaces.Control, natsstate.DefaultOpenRetryInterval)
 	if err != nil {
-		return state.Stores{}, fmt.Errorf("opening the nats state store: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("opening the nats state store: %w", err)
+	}
+	owned, err := signals.OpenNats(openCtx, backend)
+	if err != nil {
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("opening the signals module's nats collections: %w", err)
 	}
 	if len(backend.Retired) > 0 {
 		ctrl.Log.WithName("setup").Info("removed buckets no code uses any more", "buckets", backend.Retired)
@@ -131,19 +147,19 @@ func newNatsStores(mgr ctrl.Manager, namespaces namespace.Namespaces) (state.Sto
 		backend.Run(ctx)
 		return nil
 	})); err != nil {
-		return state.Stores{}, fmt.Errorf("registering the nats state store's expiry sweep: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("registering the nats state store's expiry sweep: %w", err)
 	}
 
 	// The one-time import's kube SOURCE spans both namespaces, by kind (task
 	// 3.2): conversation kinds read from Conversations, everything else from
 	// Control — exactly kube.OpenStores' own split below.
-	if err := registerNatsImport(mgr, conn, backend, namespaces); err != nil {
-		return state.Stores{}, err
+	if err := registerNatsImport(mgr, conn, backend, owned, namespaces); err != nil {
+		return state.Stores{}, signals.Collections{}, err
 	}
 	if err := mgr.AddReadyzCheck("state-store", natsReadinessCheck(conn, backend, mgr.Elected())); err != nil {
-		return state.Stores{}, fmt.Errorf("registering the nats state store's readiness check: %w", err)
+		return state.Stores{}, signals.Collections{}, fmt.Errorf("registering the nats state store's readiness check: %w", err)
 	}
-	return backend.Stores, nil
+	return backend.Stores, owned, nil
 }
 
 // natsReadinessCheck answers "not ready" while the server cannot be reached,
@@ -181,7 +197,7 @@ func natsReadinessCheck(conn *natsstate.Conn, backend *natsstate.Backend, electe
 // backend read-only and the SignalSource/Channel names and adapter-state
 // entries the generic contract cannot enumerate on its own (import.go's own
 // SourceNames).
-func registerNatsImport(mgr ctrl.Manager, conn *natsstate.Conn, backend *natsstate.Backend, namespaces namespace.Namespaces) error {
+func registerNatsImport(mgr ctrl.Manager, conn *natsstate.Conn, backend *natsstate.Backend, owned signals.Collections, namespaces kernel.Namespaces) error {
 	kubeClient, err := client.NewWithWatch(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 	if err != nil {
 		return fmt.Errorf("building the read-only client for the import's kube source: %w", err)
@@ -190,7 +206,12 @@ func registerNatsImport(mgr ctrl.Manager, conn *natsstate.Conn, backend *natssta
 	if err != nil {
 		return fmt.Errorf("opening the import's kube source: %w", err)
 	}
+	kubeOwned, _, err := signals.OpenKube(kubeClient, namespaces)
+	if err != nil {
+		return fmt.Errorf("opening the import's kube source for the signals module: %w", err)
+	}
 	importer := &natsstate.Importer{
+		Kinds:  []natsstate.ImportKind{signals.ImportKind(kubeOwned, owned)},
 		Source: kubeStores.Stores,
 		// SignalSource and adapter state are control-plane reads, same as
 		// every other kube-store kind outside the conversation ones.
@@ -222,8 +243,8 @@ func runWhenElected(ctx context.Context, elected <-chan struct{}, r runner) erro
 
 // kubeSourceNames implements natsstate.SourceNames over the kube client: the
 // SignalSource/Channel listing is unguarded (neither type is a kind
-// internal/state's own static check restricts), and the adapter-state read
-// goes through internal/state/kube's one export built for this.
+// internal/foundation/state's own static check restricts), and the adapter-state read
+// goes through internal/foundation/state/kube's one export built for this.
 type kubeSourceNames struct {
 	c         client.Reader
 	namespace string

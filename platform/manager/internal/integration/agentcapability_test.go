@@ -13,10 +13,8 @@ import (
 
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
-	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
 )
 
 // mkCapability creates an AgentCapability naming a profile.
@@ -35,11 +33,7 @@ func mkCapability(t *testing.T, name, profile string) *agentopsv1alpha1.AgentCap
 
 func reconcileCapability(t *testing.T, name string) *agentopsv1alpha1.AgentCapability {
 	t.Helper()
-	rc := &controller.AgentCapabilityReconciler{Client: k8sClient}
-	if _, err := rc.Reconcile(context.Background(),
-		ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
-		t.Fatal(err)
-	}
+	sendReconcileCapability(t, name)
 	var c agentopsv1alpha1.AgentCapability
 	if err := k8sClient.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: name}, &c); err != nil {
 		t.Fatal(err)

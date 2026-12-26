@@ -23,9 +23,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 func mkChannel(t *testing.T, name, typ string) {
@@ -138,7 +139,7 @@ func TestOutdatedContractIsRefused(t *testing.T) {
 	if rec.Code != 400 {
 		t.Fatalf("contract 2 must be refused, got %d", rec.Code)
 	}
-	if !strings.Contains(rec.Body.String(), chat.ContractVersion) {
+	if !strings.Contains(rec.Body.String(), channelsdomain.ContractVersion) {
 		t.Fatalf("the refusal must name the version to build against: %s", rec.Body.String())
 	}
 }
@@ -190,12 +191,12 @@ func TestInboundCreatesConversationAndAckOp(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("expected queued send op: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
 	// the listing names PIPELINES: they are what a message can address, and
 	// what carries the capabilities the conversation will get. Listing profiles
 	// would advertise names a user cannot actually address.
-	if op.Kind != chat.OpSend || !strings.Contains(opBody(op), "/inb-pipe") {
+	if op.Kind != channelsdomain.OpSend || !strings.Contains(opBody(op), "/inb-pipe") {
 		t.Fatalf("agents send op must list addressable pipelines: %+v", op)
 	}
 	if strings.Contains(opBody(op), "/prof-inb") {
@@ -235,9 +236,9 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("ensure-topic op expected: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpEnsureTopic || op.Conversation != "topic-1" ||
+	if op.Kind != channelsdomain.OpEnsureTopic || op.Conversation != "topic-1" ||
 		op.Topic == nil || op.Topic.Title != "needs a topic" {
 		t.Fatalf("op: %+v", op)
 	}
@@ -249,7 +250,7 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 
 	// adapter completes with a non-numeric thread id (string id space)
 	rec = adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID),
-		chat.OpResult{ThreadID: "1234567890.000200"}, "test-adapter-token")
+		channelsdomain.OpResult{ThreadID: "1234567890.000200"}, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("done: %d %s", rec.Code, rec.Body.String())
 	}
@@ -290,7 +291,7 @@ func TestEnsureTopicRoundTripAndDispatchGate(t *testing.T) {
 func assertDuplicateDoneKeepsThread(t *testing.T, srv *httpapi.Server, opID string) {
 	t.Helper()
 	rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", opID),
-		chat.OpResult{ThreadID: "9999"}, "test-adapter-token")
+		channelsdomain.OpResult{ThreadID: "9999"}, "test-adapter-token")
 	if rec.Code != 200 {
 		t.Fatalf("duplicate done: %d", rec.Code)
 	}
@@ -345,8 +346,8 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	drainIngestTasks(t)
 	var after agentopsv1alpha1.Conversation
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "reply-1"}, &after)
-	if len(after.Spec.Inputs) != 1 || after.Spec.Inputs[0].Type != agentopsv1alpha1.InputReply {
-		t.Fatalf("reply input expected: %+v", after.Spec.Inputs)
+	if got := inputsOf(t, &after); len(got) != 1 || got[0].Type != agentopsv1alpha1.InputReply {
+		t.Fatalf("reply input expected: %+v", got)
 	}
 
 	// busy ack queued for the adapter, addressed to the thread
@@ -354,9 +355,9 @@ func TestThreadedReplyQueuesInputWithBusyAck(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("busy ack op expected: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if op.Kind != chat.OpSend || op.ThreadID == nil || *op.ThreadID != "4242" || !strings.Contains(opBody(op), "Noted") {
+	if op.Kind != channelsdomain.OpSend || op.ThreadID == nil || *op.ThreadID != "4242" || !strings.Contains(opBody(op), "Noted") {
 		t.Fatalf("busy ack: %+v", op)
 	}
 }
@@ -388,7 +389,7 @@ func TestAdapterStateAndChannelListing(t *testing.T) {
 
 // opBody is the message body an op would render from, or "" when the op carries
 // no message. Assertions are on MEANING — the markup belongs to the adapter.
-func opBody(op chat.Op) string {
+func opBody(op channelshandler.Op) string {
 	if op.Message == nil {
 		return ""
 	}
@@ -430,7 +431,7 @@ func TestAcknowledgedOpStatesItsDeliveryTTL(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.ID == "" || got.Kind != string(chat.OpEnsureTopic) {
+	if got.ID == "" || got.Kind != string(channelsdomain.OpEnsureTopic) {
 		t.Fatalf("the op payload changed shape: %+v", got)
 	}
 	// Reading changed nothing: the same op is offered again.
@@ -486,7 +487,7 @@ func TestDeliveryPendingSurfacesAnOwedReply(t *testing.T) {
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "conv-owed"}}); err != nil {
 		t.Fatal(err)
 	}
-	cond := conversationCondition(t, "conv-owed", controller.ConditionDeliveryPending)
+	cond := conversationCondition(t, "conv-owed", convhandler.ConditionDeliveryPending)
 	if cond == nil || cond.Status != metav1.ConditionTrue {
 		t.Fatalf("an undelivered answer must be visible: %+v", cond)
 	}
@@ -499,15 +500,15 @@ func TestDeliveryPendingSurfacesAnOwedReply(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("expected the reply op: %d", rec.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec.Body.Bytes(), &op)
-	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), chat.OpResult{}, "test-adapter-token"); rec.Code != 200 {
+	if rec := adapterReq(srv, "POST", fmt.Sprintf("/channel/ops/%s/done", op.ID), channelsdomain.OpResult{}, "test-adapter-token"); rec.Code != 200 {
 		t.Fatalf("done: %d", rec.Code)
 	}
 	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "conv-owed"}}); err != nil {
 		t.Fatal(err)
 	}
-	if cond := conversationCondition(t, "conv-owed", controller.ConditionDeliveryPending); cond == nil || cond.Status != metav1.ConditionFalse {
+	if cond := conversationCondition(t, "conv-owed", convhandler.ConditionDeliveryPending); cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("a delivered answer must clear the condition: %+v", cond)
 	}
 }
