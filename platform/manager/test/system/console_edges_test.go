@@ -125,7 +125,14 @@ func TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager(
 	})
 
 	t.Run("a pod carrying the frontend's labels reaches the backend", func(t *testing.T) {
-		assertReached(t, ctx, e, frontProbe, backendSvc)
+		// Retried: the probe pod is newly created, and the policy controller
+		// takes a moment to add its IP to the admit set. The real frontend pod,
+		// already present when the policy programmed, reaches at once; a fresh
+		// probe can read a transient refusal until its IP lands.
+		waitFor(t, "a frontend-labelled pod to reach the backend", 2*time.Minute, func() (bool, error) {
+			reached, _ := probe(ctx, e, frontProbe, backendSvc)
+			return reached, nil
+		})
 	})
 	t.Run("a stray pod of the release namespace does not reach the backend Service", func(t *testing.T) {
 		assertBlocked(t, ctx, e, strayProbe, backendSvc)
