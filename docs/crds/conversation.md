@@ -4,11 +4,12 @@ permalink: /crds/conversation/
 kind: conversation
 description: >-
   Every spec field of the Conversation kind — one incident or task, an agent
-  session, an input queue and a thread per bound channel.
+  session, an input queue on the convoy bus and a thread per bound channel.
 ---
 
-A `Conversation` is one incident or task: an agent session, an input
-queue, and one thread per bound channel, all mirroring the same exchange.
+A `Conversation` is one incident or task: an agent session, one thread per
+bound channel, all mirroring the same exchange, and a key on the convoy bus's
+input queue. The queue lives on that bus, never on the record.
 
 A signal or a `/<pipeline> <task>` address opens one, and the manager writes
 it — the wiring's refs are snapshotted on at creation, so a later re-wire

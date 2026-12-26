@@ -97,7 +97,7 @@ func (b *Transport) viewOf(t command.Task, now time.Time) command.Task {
 	if t.State == command.StateRunning && t.Lease != nil && now.After(t.Lease.Until) {
 		until := t.Lease.Until
 		t.Code, t.Detail, t.Lease, t.UpdatedAt = command.CodeUnavailable, "lease lapsed", nil, until
-		if decl.Policy.NeverDrop || (t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0) {
+		if decl.Policy.DeliveryTTL <= 0 && (decl.Policy.NeverDrop || t.Attempt < t.MaxAttempts) {
 			t.State, t.NotBefore = command.StateRetrying, until
 		} else {
 			t.State, t.DeadAt, t.ParkedUntil = command.StateDead, until, until.Add(decl.Policy.ParkCoolOff)

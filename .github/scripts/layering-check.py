@@ -164,6 +164,8 @@ def edge_rule(table, imp, tgt):
         return None if tl in row["other_modules"] else "cross-module-import"
     if tl == il or tl in row["same_module"]:
         return None
+    # ranks ascend: a higher rank is a higher layer, so a target ranked above the
+    # importer is an upward import and one below it, not listed, is forbidden.
     return "upward-import" if layers[tl]["rank"] > row["rank"] else "forbidden-edge"
 
 

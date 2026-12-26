@@ -47,7 +47,7 @@ require (
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.6
-	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.7
+	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.8
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-ctrlruntime v0.0.2
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-http v0.0.2
 	github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-query v0.0.2

@@ -74,7 +74,10 @@ type keyClaim struct {
 func (kc *keyClaim) pull(ctx context.Context) (t command.Task, ok bool, err error) {
 	if kc.cons == nil {
 		if kc.cons, err = kc.b.attachKey(ctx, kc.queue, kc.key, kc.sub); err != nil {
-			return command.Task{}, false, err
+			// An unreachable broker fails an attach as it fails a pull, so it
+			// is tried again after a pause until the claim's context ends.
+			kc.retryLater(ctx)
+			return command.Task{}, false, nil
 		}
 	}
 	batch, err := kc.cons.Fetch(1, jetstream.FetchMaxWait(pollWait(ctx)))
