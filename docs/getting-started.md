@@ -38,7 +38,7 @@ fifteen minutes, most of it the install.
 
 ## Install
 
-One command. The token is your model credential; the console token (`demo`) is
+One command. The token is your model credential. The console token (`demo`) is
 just to sign in — pick a real one outside a laptop.
 
 ```sh
@@ -65,15 +65,16 @@ wired to the console.
 
 ## Ask it something
 
-1. **Forward the console's port.** If it refuses, the manager is still starting
-   — retry in a few seconds.
+1. **Forward the console's port.** The Service `agentops-console` is the
+   console's one entry. If it refuses, the manager is still starting — retry in
+   a few seconds.
 
    ```sh
-   kubectl -n agent-ops port-forward svc/agentops-adapter-console 8080:8080
+   kubectl -n agent-ops port-forward svc/agentops-console 8080:8080
    ```
 
    ```powershell
-   kubectl -n agent-ops port-forward svc/agentops-adapter-console 8080:8080
+   kubectl -n agent-ops port-forward svc/agentops-console 8080:8080
    ```
 
 2. **Open <http://localhost:8080>** and sign in with `demo`.

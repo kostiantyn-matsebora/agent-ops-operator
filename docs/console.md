@@ -9,7 +9,7 @@ watching it on, and **also a signal source**, so you can start one.
 As a channel, it conforms to the [channel adapter specification](contracts/channel-adapter.md),
 version 1.3.0.
 
-It ships as its own pod, **enabled by default**, and is disabled with one value.
+It ships as two workloads, a backend and a frontend, **enabled by default**, and is disabled with one value.
 
 ```yaml
 console:
@@ -18,20 +18,235 @@ console:
 
 ## What it is, structurally
 
-The console holds **two adapter identities in one pod**:
+The console is **two containers**. This page uses the C4 words for them.
 
-| Identity | CR | What it buys |
+| Word | Means here |
+|---|---|
+| Container | A separately running, deployable unit. The console has two |
+| Component | A group of related functionality inside a container, not separately deployable |
+| Module | A feature slice of two components, one in each container, kept in one directory |
+
+| Container | Image | Owned by | Holds |
+|---|---|---|---|
+| Console backend | `agentops-console-backend` | the console's `ChannelAdapter` | the channel and signal adapter components, the browser-facing API, every manager identity and the read-only Kubernetes grant |
+| Console frontend | `agentops-console-frontend` | the chart | the browser bundle and the proxy to the backend. **No credential and no token** |
+
+The frontend is the single entry. It serves the application and proxies
+`/api`, the live stream included, to the console backend. A browser reaches
+nothing else.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/img/console/containers-dark.svg">
+  <img alt="The auth proxy passes identity headers to the console frontend, which proxies the api and the live stream to the console backend." src="assets/img/console/containers-light.svg">
+</picture>
+
+What the backend reaches upstream:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/img/console/backend-edges-dark.svg">
+  <img alt="The console backend reads the manager's ops stream, state and activity and writes signals and commands to it, reads the Kubernetes API with get, list and watch only, and optionally queries a metrics backend for history." src="assets/img/console/backend-edges-light.svg">
+</picture>
+
+The only writes the backend makes go to the manager. It has no write verb on
+the Kubernetes API.
+
+### The two workloads
+
+| Object | Name | Owned by |
 |---|---|---|
-| Channel | `ChannelAdapter/console` + `Channel/console` | conversations bound to it get a console thread, so the transcript IS the channel rather than a rendering of one |
-| Signal | `SignalAdapter/console` (`servedBy` the ChannelAdapter) + `SignalSource/console` | "start a conversation" travels the sanctioned lane — a chat signal from a claimed source |
+| Frontend Deployment | `agentops-console-frontend` | the chart |
+| Frontend Service | `agentops-console` | the chart |
+| Backend Deployment and Service | `agentops-adapter-<console.name>` | the `ChannelAdapter` reconciler, because `spec.port` is set |
+| Backend account, Role, RoleBinding | `agentops-adapter-<console.name>` | the chart |
+
+- **`agentops-console` is the frontend's Service.** It is what an Ingress
+  names and what a port-forward targets.
+- **The backend's Service admits the frontend alone.** Anything that used to
+  target `agentops-adapter-console` must target `agentops-console` instead.
+- **The backend is a singleton on `Recreate`.** It holds the ops loop, the
+  browser streams and the multiplexed feeds.
+- **The frontend is stateless.** `console.frontend.replicas` scales it.
+
+### The identities
+
+The console backend holds **four manager identities in one pod**, and the
+frontend holds none.
+
+| Identity | How it arrives | What it buys |
+|---|---|---|
+| Channel | the reconciler-injected `ADAPTER_TOKEN`, derived. Resource `ChannelAdapter/console` + `Channel/console` | conversations bound to it get a console thread, so the transcript IS the channel rather than a rendering of one |
+| Signal | the injected `SIGNAL_ADAPTER_TOKEN`, derived. Resource `SignalAdapter/console` (`servedBy` the ChannelAdapter) + `SignalSource/console` | "start a conversation" and every reply travel the sanctioned lane, a chat signal from a claimed source |
+| State read | the channel token, opened by `spec.stateAccess: true` | Conversations and Signals, read through `/state/*` |
+| Command | the key `commandToken` of the console `Channel`'s Secret, projected as `AGENTOPS_CRED_CONSOLE_commandToken` | close, reopen, delete, reset-context and read-marking |
 
 The SignalAdapter is **externally served**: it declares
 `servedBy: {kind: ChannelAdapter, name: console}`, owns no Deployment, Service
 or ServiceAccount, and the ChannelAdapter reconciler injects
-`SIGNAL_ADAPTER_TOKEN` into the same pod. Two identities, **one** Deployment.
+`SIGNAL_ADAPTER_TOKEN` into the same pod. Two adapter identities, **one**
+backend Deployment.
 See [concepts](concepts.md#servedby--two-identities-one-pod).
 
-It fans in six sources the browser never touches directly:
+### The components of the backend
+
+| Component | Directory | Is |
+|---|---|---|
+| BFF core | `internal/core` | session, identity headers, the module registry and `GET /api/modules`, the live stream, the read-only Kubernetes source, the manager clients and the shared feeds |
+| Channel adapter | `internal/channel` | reads `GET /channel/ops/stream?adapter=console`, acknowledges each op once on receipt, posts nothing through the channel contract |
+| Signal adapter | `internal/signal` | posts a new conversation or a reply as the console's signal identity, applies no dedup, cooldown or grouping |
+| Module component | `modules/<id>` | `overview`, `queues`, `config`, `topology`, `conversations` |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/img/console/backend-components-dark.svg">
+  <img alt="The console frontend sends the api and the live stream to the BFF core, which routes under /api/id to the overview, queues, config, topology and conversations module components." src="assets/img/console/backend-components-light.svg">
+</picture>
+
+The drawing leaves out the two adapter components and the cross-module
+reads. Those edges are the allowed ones below.
+
+| From | To | Through |
+|---|---|---|
+| Channel adapter | `conversations` | its `contract` |
+| `conversations` | Signal adapter | its `contract` |
+| `overview` | `config` | its `contract`, for the problem rollup |
+| `topology` | `conversations` | its `contract`, for the conversation counts |
+| Channel adapter | Signal adapter | none, and the reverse is refused too |
+
+**A component imports another only through its `contract`.** The two adapter
+components never call each other, which is what keeps one process honest in
+both roles: an op the channel side renders can never come back as a signal.
+
+The backend owns **no state**. It rebuilds every view from the manager and
+from Kubernetes, so a layer named `source` (the readers of and clients for an
+upstream system) takes the place of the manager's `store`.
+
+### A module is one directory
+
+```text
+platform/console/
+  go.mod  package.json             one Go module, one npm workspace root
+  Dockerfile.backend               -> agentops-console-backend
+  Dockerfile.frontend              -> agentops-console-frontend
+  layering.json                    the import table of the backend
+  cmd/backend/  cmd/frontend/
+  internal/
+    core/ channel/ signal/         the BFF core and the two adapter components
+    kernel/                        plain data every component shares
+    webserve/                      the frontend server
+  modules/<id>/
+    module.go                      the composition entry
+    contract/ trigger/ handler/ domain/ source/    the backend component
+    ui/                            the UI component, one npm package
+  ui/
+    sdk/                           the versioned SDK
+    shell/                         the shell, the look and the themes
+```
+
+A module's two components share a directory and no source. They meet through
+the module's HTTP routes, every one of them under `/api/<id>/`.
+
+| Module | Backend routes | Page |
+|---|---|---|
+| `overview` | `/api/overview/...` | [Overview](#overview) |
+| `queues` | `/api/queues/...` | [Queues](#queues) |
+| `config` | `/api/config/...` | [Configuration](#configuration) |
+| `topology` | `/api/topology/...` | [Topology](#topology) |
+| `conversations` | `/api/conversations/...` | [Conversations](#conversations) |
+
+The BFF core answers `/api/login`, `/api/logout`, `/api/session`,
+`/api/stream`, `/api/modules` and `/api/icons`.
+
+**A module is optional.** `console.modules.<id>.enabled: false` removes it.
+
+- **A disabled module is never composed.** Its routes do not exist and a
+  request to them answers `404` with the error `module_disabled`.
+- **Its entry is absent from `GET /api/modules`.** The shell loads a module
+  only if that list names it and the build holds its manifest.
+- **A listed module with no manifest is skipped.** The browser console names
+  the id and the reason.
+
+**A new backend is a new module.** It adds three things.
+
+- Its directory, with a `source` holding the credential for that system.
+- Routes under `/api/<id>/`.
+- A manifest.
+
+The shell, the BFF core, the frontend server and the other modules do not
+change. The browser never reaches such a backend directly.
+
+### The layering check
+
+`layering.json` at the module root is the one table. It is read by the same
+import check the manager uses:
+
+```sh
+python3 .github/scripts/layering-check.py --root platform/console
+```
+
+| Layer | May import |
+|---|---|
+| `contract` | the kernel |
+| `domain` | its own `contract`, the kernel |
+| `source` | its own `domain` and `contract`, the BFF core |
+| `handler` | its own `domain`, `source` and `contract`, other components' `contract`, the BFF core |
+| `trigger` | its own `handler` and `contract`, the BFF core |
+
+A package in no entry fails as `unlisted`, so there is no baseline. The check
+reports file, line and rule.
+
+**The Kubernetes source is read-only by construction.** The BFF core hands a
+module one type whose method set is `Get`, `List` and `Watch`. A write call
+does not compile. The Role is the second lock, not the first.
+
+### The frontend
+
+The frontend server (`internal/webserve`) is a small Go program with these
+rules.
+
+| Request | Answer |
+|---|---|
+| A path that is not an asset and not under `/api` | the entry page |
+| A missing path that names a hashed asset | `404`, never the entry page |
+| An asset with a content hash in its name | cached for a long time, immutable |
+| The entry page and the manifest files | never cached |
+| `/api`, the live stream included | proxied to the backend, unbuffered, never cached |
+
+**It is transparent to identity headers.** It passes every request header to
+the backend untouched, except the hop-by-hop headers HTTP defines. It adds no
+`X-Forwarded-For` and rewrites no identity header.
+
+The browser side has three packages.
+
+| Package | Holds |
+|---|---|
+| `ui/sdk` | the tokens and theme context, the look context, the API client for the backend only, the session, the live-update subscription and the manifest types. Versioned |
+| `ui/shell` | login, navigation, the router, the look and theme switch, the module registry and the loader |
+| `modules/<id>/ui` | the module's pages and its manifest |
+
+**A manifest** carries `id`, `routes`, `nav`, `permissions`, `sdk` and `load`.
+The shell calls only `load()`. Today it is a dynamic import and each module is
+a lazy chunk, so a later change can fetch one module from another origin
+without touching the shell or another module.
+
+**Five rules keep a module extractable.** A check builds each module's UI
+alone, with only the SDK and the peers installed, and names the module and the
+rule on a failure.
+
+| Rule | Is |
+|---|---|
+| a | one workspace package per module, the component library, the framework, the router and the query library as peers |
+| b | a module imports only the SDK |
+| c | self-contained styles, tokens only, no global CSS and no side-effect import |
+| d | routes, nav and permissions in the manifest, the shell owns the router |
+| e | state and data through the SDK, no store and no connection of its own |
+
+```sh
+cd platform/console
+npm run check:modules
+```
+
+### What the backend fans in
+
+**The console backend fans in six sources** the browser never touches directly:
 
 | Source | From | Why the console owns it |
 |---|---|---|
@@ -51,7 +266,7 @@ Nothing downstream of the cache can tell which backend a kind came from.
 A `resync` frame on either state stream relists through the plain `GET`,
 the same recovery a Kubernetes 410 already triggers.
 
-Plus two write paths, both through the manager's signal surface: `POST
+Plus two write paths, both made by the backend through the manager's signal surface: `POST
 /signal/inbound` with `conversationId` (reply) and `POST /signal/inbound`
 with neither (originate). The route `/channel/inbound` carried the reply
 path before channel-output-only, and is now retired.
@@ -59,32 +274,80 @@ path before channel-output-only, and is now retired.
 A third path, commands, goes through its own surface and its own
 credential — see [Commands](#commands) below.
 
-## Look
+## Look, theme and colour scheme
 
-The console ships two looks — one behaviour layer, two presentations. Colour
-scheme (light, dark, system) is `useTheme.ts`'s separate choice, and either
-look takes it.
+Three independent choices decide how the console is drawn.
 
-| Look | Is |
+| Level | Decides | Stored under |
+|---|---|---|
+| Colour scheme | light, dark or system | `agentops-console-theme` |
+| Theme | a named set of colour tokens | `agentops-console-palette` |
+| Look | the shell's layout only | `agentops-console-look` |
+
+**There is one look, `workspace`.** The registry stays, so a second look is
+one registration, and the switcher in the masthead is hidden while only one is
+registered. The `classic` look is removed.
+
+| Input | Outcome |
 |---|---|
-| `workspace` | the current build default — rounded panes on a canvas |
-| `classic` | the console's original shell, still fully supported |
+| `console.defaultLook: classic` | the look was removed, so the render succeeds with a warning in `NOTES.txt`. The backend logs one line at start and reports `workspace` |
+| `console.defaultLook` with any other unknown name | the render fails and names `workspace` |
+| A stored viewer choice of `classic`, or `?look=classic` | skipped as an unregistered look, and a stored one is replaced |
 
-The switcher, in the masthead, sets the viewer's own choice and stores it
-under `agentops-console-look`.
+### The theme contract
+
+**A theme is a named token set in a registry, and a module draws with tokens
+only.** A new palette reaches every module without editing one.
+
+| Group | Tokens |
+|---|---|
+| brand | `brand`, `brand-soft`, `brand-strong`, `on-brand` |
+| accent | `accent`, `accent-soft`, `on-accent` |
+| status | `success`, `warning`, `danger`, `neutral` |
+| surfaces | `canvas`, `surface`, `surface-alt` |
+| text | `text`, `text-subtle` |
+| borders | `border`, `border-strong` |
+| code | `code-bg`, `code-comment`, `code-keyword`, `code-name`, `code-number`, `code-string` |
+| graph | `edge-idle`, `lane-border`, `lane-fill` |
+
+Each token is the custom property `--ao-<name>`, defined for both colour
+schemes. A theme that omits one is refused at registration, naming the theme
+and the token.
 
 Resolution order, first match wins:
 
 | Order | Source | Stored? |
 |---|---|---|
-| 1 | this page load's `?look=` query parameter | no |
-| 2 | the viewer's stored choice (the switcher) | yes |
-| 3 | the install's named default (`console.defaultLook`) | chart value |
-| 4 | the build default (`workspace`) | no |
+| 1 | this page load's `?theme=` query parameter | no |
+| 2 | the viewer's stored choice | yes |
+| 3 | the install's named default (`console.defaultTheme`) | chart value |
+| 4 | the build default (`default`) | no |
 
-A step naming a look this build does not register is skipped. A stored
-choice naming one is cleared rather than kept as a fallback, so a later
-install default is not shadowed by a stale value.
+The look resolves the same way, with `?look=` and `console.defaultLook`.
+
+- **An unregistered name is skipped** at any step.
+- **A stored choice naming one is cleared**, so a later install default is not shadowed by a stale value.
+- **The session carries the install's defaults** to the browser.
+
+**The status ramp differs in lightness as well as hue**, and no status is
+carried by colour alone. A grayscale render separates the four. The default
+theme's ramp was adjusted by a small step to meet that.
+
+| Token | Scheme | Before | Now |
+|---|---|---|---|
+| `warning` | light | `#a86400` | `#c47a00` |
+| `neutral` | light | `#6a7178` | `#737b82` |
+| `success` | dark | `#55c98a` | `#6fd9a0` |
+| `danger` | dark | `#f2708a` | `#e85a78` |
+
+Every other token of the default theme keeps its value.
+
+**Two checks keep a module on the contract.**
+
+- **The module check** fails a literal colour or a custom property defined
+  outside the contract (rule c above), naming the file.
+- **The theme matrix** renders every registered module under every registered
+  theme in both schemes, and renders the status ramp in grayscale.
 
 ## How it stays current
 
@@ -1055,7 +1318,7 @@ separates installing `commandAuth` from the console's own next render, so
 
 | With the credential | Without it |
 |---|---|
-| Close, reopen, delete, reset-context and read-marking all work, each sent with the identity forwarded to the console as `actor` | Reads are unaffected. Every command action is **unavailable**, not erroring — omitted from both looks' row menu and selection bar rather than shown and refused |
+| Close, reopen, delete, reset-context and read-marking all work, each sent with the identity forwarded to the console as `actor` | Reads are unaffected. Every command action is **unavailable**, not erroring — omitted from the row menu and selection bar rather than shown and refused |
 
 `GET /api/session` reports `canCommand`, and the UI reads only that field.
 Nothing renders a disabled button waiting on a credential it cannot see.
@@ -1216,8 +1479,8 @@ workloads and cordon nodes.
   payloads: alert bodies, agent results — and can instruct any joined agent.
 - **An unconfigured token authorizes nobody**, and is indistinguishable from a
   wrong one. "No token set" must never read as "no authentication required".
-- **`ClusterIP`, no Ingress by default.** Reaching it means a port-forward or a
-  deliberate decision.
+- **`ClusterIP`, no Ingress by default.** Reaching it means a port-forward to
+  `svc/agentops-console`, the frontend's Service, or a deliberate decision.
 - **Exposing it takes two things, not one.** The token is sent as a request
   header on every call, so an Ingress without TLS puts it on the wire in clear
   text, and TLS alone still leaves a single shared secret as the only gate.
@@ -1232,7 +1495,7 @@ workloads and cordon nodes.
     When it is absent it records `token`, so an install without a proxy has an
     audit trail that names nobody. Once one is in place you can stop
     authenticating twice — see below.
-- **Root of a hostname only.** The SPA is embedded at build time with an
+- **Root of a hostname only.** The SPA is built with an
   absolute asset base, so it emits `/assets/...` URLs and cannot be served under
   a sub-path — that configuration routes correctly and then renders a blank
   page. `console.ingress.path` exists and is validated rather than quietly
@@ -1246,6 +1509,38 @@ workloads and cordon nodes.
 
 What it **cannot** do: write anything to the Kubernetes API. Its Role carries no
 write verb, and no write path exists in the module.
+
+### One edge per identity
+
+Each edge of the console carries one kind of traffic, under one identity.
+
+| Edge | Carries | Admitted by |
+|---|---|---|
+| Ingress or proxy to the frontend | browser traffic with identity headers | the frontend's policy: the release namespace and `networkPolicy.consoleFrom` |
+| Frontend to backend | `/api` and the live stream | the backend's policy: the frontend pods and nothing else |
+| Backend to manager | the ops stream and acknowledgements, state reads, the activity stream, signals, commands | the manager's existing rule for pods labelled `app.kubernetes.io/name: agentops-adapter` |
+| Backend to the Kubernetes API | `get`, `list`, `watch` | the Role below |
+
+- **The two policies render with `global.agentops.networkPolicy.enabled`**,
+  which is off by default. Without it nothing restricts who reaches the
+  backend, and the residual risk below applies in full.
+- **The frontend holds nothing.** It runs as the release's floor account, bound
+  to nothing, with no ServiceAccount token mounted and no Secret.
+- **The manager does not admit the frontend.** It never needs the manager.
+- **Policies restrict ingress only.** Egress is outside them.
+- **The backend's policy selects `agentops.dev/adapter: <console.name>`**, the
+  label the reconciler sets. It is built from `console.name`, never from
+  `console.channelName`.
+
+**The residual risk is a forged header.** The backend believes the identity
+headers because its policy admits the frontend alone.
+
+- **Where policies are off or not enforced**, a stray pod could send the
+  backend a forged header and be recorded as a person. That is the default
+  install.
+- **It is not new.** Any pod could reach the console in such a cluster before
+  the split too.
+- **A shared secret is not available.** The frontend holds no token.
 
 ### Where the UI token comes from
 
@@ -1329,9 +1624,10 @@ carries no identity for nginx to copy and the console stays read-only.
 
 What this mode requires of the proxy:
 
-- **It must be the only route to the Service.** A port-forward, or any pod in
-  the namespace, reaches `agentops-adapter-console:8080` directly and is served
-  without question. In a shared namespace, restrict that with a NetworkPolicy.
+- **It must be the only route to the frontend.** A port-forward, or any pod in
+  the release namespace, reaches `agentops-console:8080` directly and is served
+  without question. The frontend's policy admits the release namespace and
+  `networkPolicy.consoleFrom`. In a shared namespace, narrow that.
 - **It must STRIP client-supplied identity headers.** The console *believes*
   `X-Forwarded-Email` and its five siblings. It cannot distinguish a header the
   proxy set from one a client sent, since both arrive on the same connection. A
@@ -1369,7 +1665,8 @@ What does **not** change:
 ## RBAC
 
 Namespaced, read-only, bound to the ServiceAccount the ChannelAdapter reconciler
-creates (`agentops-adapter-console`). The operator grants adapters nothing — this
+creates (`agentops-adapter-console`), which the **backend** runs as. The
+frontend holds no Role at all. The operator grants adapters nothing — this
 Role is the chart's grant.
 
 | Group | Resources | Verbs |
@@ -1410,13 +1707,21 @@ this reason.
 | Value | Default | Meaning |
 |---|---|---|
 | `console.enabled` | `true` | the whole component |
-| `console.name` | `console` | ChannelAdapter/SignalAdapter CR name, and therefore the workload, SA and Service |
+| `console.name` | `console` | ChannelAdapter/SignalAdapter CR name, and therefore the backend's workload, SA and Service |
 | `console.channelName` | `""` (= `name`) | Channel CR pipelines reference |
 | `console.signalSourceName` | `""` (= `name`) | SignalSource it originates from |
 | `console.write.enabled` | `true` | gates both write paths |
 | `console.metrics.url` | `""` | optional Prometheus/VictoriaMetrics query endpoint for long windows |
-| `console.image.*` | | image, bumped per release |
-| `console.port` | `8080` | browser-facing port. The reconciler owns the Service |
+| `console.backend.image.repository` / `.tag` | the release image | the backend image, `agentops-console-backend` |
+| `console.backend.port` | `8080` | the port the backend listens on, the `ChannelAdapter`'s `spec.port` |
+| `console.frontend.image.repository` / `.tag` | the release image | the frontend image, `agentops-console-frontend` |
+| `console.frontend.replicas` | `1` | the frontend scales, the backend does not |
+| `console.frontend.resources` | `{}` | the frontend's resources. `console.resources` applies to the backend |
+| `console.image` | retired | ignored, and `NOTES.txt` names the keys above |
+| `console.port` | `8080` | browser-facing port, the frontend Service's. The Ingress targets it |
+| `console.defaultLook` | `workspace` | the look a viewer who chose none gets. `classic` is tolerated with a warning and falls back |
+| `console.defaultTheme` | `default` | the theme a viewer who chose none gets. An unknown id fails the render and names the known ones |
+| `console.modules.<id>.enabled` | `true` | one switch per module: `overview`, `queues`, `config`, `topology`, `conversations`. An unknown id fails the render and names the known ones |
 | `console.auth.existingSecret` / `.uiToken` | `""` | supply or pin the browser token instead of generating one |
 | `console.auth.enabled` | `true` | whether the console authenticates browsers itself. `false` requires the next value |
 | `console.auth.externalAuthenticator` | `""` | **required** when `auth.enabled: false` — names what authenticates instead (see the trust boundary) |
@@ -1441,24 +1746,31 @@ and a certificate host cannot drift apart.
 
 ## Building it
 
-The frontend is React 18 + TypeScript + Vite + PatternFly 6 — Kiali's stack, so
-Kiali familiarity is inherited rather than imitated.
+The console is one directory, `platform/console`, that builds **two images**.
+It is one Go module and one npm workspace root.
 
-It is built in a Docker stage and embedded into the Go binary with
-`go:embed all:ui/dist`, so the deployable artifact is what every other adapter
-is: **one Go image serving one port**, with nothing fetched at runtime.
+| Dockerfile | Image | Builds |
+|---|---|---|
+| `Dockerfile.backend` | `agentops-console-backend` | `cmd/backend`, with no browser bundle in it |
+| `Dockerfile.frontend` | `agentops-console-frontend` | the workspace's bundle, embedded in `cmd/frontend` |
 
-npm exists at build time only, inside `console/` and its image. No other module,
-and not the manager, gains a build step.
+Each has a `.dockerignore` beside it. The backend copies no `ui/` tree and the
+frontend copies no `.go` file. A release tags them apart, as
+`console-backend-v<semver>` and `console-frontend-v<semver>`.
+
+The frontend is React 18 + TypeScript + Vite + PatternFly 6, Kiali's stack, so
+Kiali familiarity is inherited rather than imitated. npm exists at build time
+only, inside `platform/console` and the frontend image.
 
 ```sh
-cd console
-make ui          # build the SPA into ui/dist (what go:embed needs)
-make build       # the binary, SPA embedded
-make dev-build   # -tags dev: serves ui/dist (or $UI_DIR) from disk instead
-make test        # Go tests + the frontend suite
+cd platform/console
+make ui            # build the workspace and place the bundle where the frontend embeds it
+make build         # the backend binary, which embeds nothing
+make test          # Go tests + the workspace's suites
+npm run check:modules   # build each module's UI alone and assert rules a to e
 ```
 
-For UI work, run `npm run dev` in `console/ui` (it proxies `/api` to
-`localhost:8080`) against a console started with the `dev` tag or port-forwarded
-from the cluster.
+For UI work, run `npm run dev` in `platform/console` (it proxies `/api` to
+`localhost:8080`) against a backend started locally or port-forwarded from the
+cluster. A frontend built without `-tags embedui` serves the bundle from disk
+(`UI_DIR`, for example `ui/shell/dist`), so a UI edit needs no Go rebuild.

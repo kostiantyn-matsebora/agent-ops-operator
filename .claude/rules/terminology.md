@@ -15,6 +15,7 @@
 | `spec.runtimeRef` on the profile | `Pipeline.spec.runtimeRef` (deprecated on profile) | an `AgentRuntime` carries the SA, so choosing one is choosing cluster power |
 | a per-CRD-kind glyph on the topology graph | the resolved icon (`EntityIcon`, `kindIcon`) | one drawing system, declared-or-kind-default, instead of two |
 | "identity only" for what a profile lacks | REACH | the system prompt IS the agent's judgement, not a label |
+| "component" for a top-level directory built into one image | CONTAINER (C4) | "component" is a group of functionality INSIDE a container — a module's backend or UI component keeps the word |
 
 ### The six conversation-shaped kinds
 

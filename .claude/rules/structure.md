@@ -5,7 +5,7 @@ container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |
 |---|---|---|
-| `platform/` | `manager` `console` `housekeeping` `context-sync` `egress-proxy` `mcp-aops` | product components |
+| `platform/` | `manager` `console` (two images) `housekeeping` `context-sync` `egress-proxy` `mcp-aops` | product components |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
@@ -15,8 +15,15 @@ container, one directory, grouped by runtime role.
 
 - **PATH = PUBLISHED IDENTITY.** Plural group → singular prefix, singular
   group → nothing: `signals/cron`→`agentops-signal-cron`,
-  `platform/console`→`agentops-console`. `.github/components.sh` derives
-  and asserts uniqueness — moving a directory renames a published image.
+  `platform/housekeeping`→`agentops-housekeeping`. `.github/components.sh`
+  derives and asserts uniqueness — moving a directory renames a published
+  image.
+  - **A directory builds more than one image with `Dockerfile.<variant>`
+    files.** Each ships `<component>-<variant>`:
+    `platform/console`→`agentops-console-backend` and
+    `agentops-console-frontend`. Such a directory ships the variants only,
+    never an image of the bare name, and a `Dockerfile` beside a variant is
+    refused.
 - **THE GROUPING ABOVE IS NOT A NAMESPACE.** `platform/` groups by runtime
   role, not by where a release puts the workload. See `invariants.md`'s
   placement rule.
@@ -27,8 +34,10 @@ container, one directory, grouped by runtime role.
   - Every other `platform/` component stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
   lets 9 components share one Dockerfile while building only from their own
-  dir. An own Dockerfile (`manager`, `console`, `egress-proxy`,
-  `runtime-claude`) always wins. Shared binary path is `/app`, forced.
+  dir. An own Dockerfile (`manager`, `egress-proxy`, `runtime-claude`) or a
+  variant's (`console`) always wins. Each variant has a
+  `Dockerfile.<variant>.dockerignore` beside it. Shared binary path is
+  `/app`, forced.
 - **Self-contained modules** — a component imports only its own tree and
   `lib/`, never another component. Nothing outside `platform/manager/`
   imports its `api/`/`internal/`. The `lib/` contract clients re-declare the
@@ -120,12 +129,35 @@ is on beside it. The other three are optional bundles under `chart/charts/<name>
 
 ### `platform/console/`
 
-A ChannelAdapter that is ALSO the viewer, read-only watch of eleven
-agentops kinds plus pods/deployments/cronjobs. **NO write path to the
-Kubernetes API** — the only write anywhere is `POST /channel/inbound`.
+**TWO CONTAINERS, ONE DIRECTORY, ONE Go MODULE, ONE npm WORKSPACE ROOT.**
+`docs/console.md` owns the detail.
 
-Conversations and Signals are the two kinds it does NOT watch over
-Kubernetes: it reads both through the manager's `/state/*` surface
-instead, over its own `ChannelAdapter`'s derived token
-(`spec.stateAccess: true`). Topology is THREE VIEWS (Model, Components,
-Infrastructure) of one activity feed. `docs/console.md` owns the detail.
+| Container | Image | Is |
+|---|---|---|
+| Console backend | `Dockerfile.backend` → `agentops-console-backend` | the workload of the console's `ChannelAdapter` — channel AND signal adapter, the browser-facing API, every manager identity, a read-only Role. **NO write path to the Kubernetes API** |
+| Console frontend | `Dockerfile.frontend` → `agentops-console-frontend` | the single entry: serves the bundle, proxies `/api`. NO credential, NO token |
+
+Service `agentops-console` is the FRONTEND's. The backend's Service
+`agentops-adapter-<console.name>` admits the frontend alone.
+
+| Path | Holds |
+|---|---|
+| `cmd/backend/`, `cmd/frontend/` | the two mains. `cmd/backend/modules.go` composes only the enabled modules |
+| `internal/core/` | the BFF core — session, identity headers, the module registry and `GET /api/modules`, the live stream, the read-only Kubernetes source, the manager clients, the feeds. Shared code, NOT a layered component |
+| `internal/channel/`, `internal/signal/` | the two adapter components. They never import each other |
+| `internal/kernel/` | plain data every component shares and none owns |
+| `internal/webserve/` | the frontend server — assets, entry-page fallback, the unbuffered `/api` proxy |
+| `modules/<id>/` | `overview` `queues` `config` `topology` `conversations`. Backend component: `contract` `trigger` `handler` `domain` `source` + `module.go`. UI component: `ui/`, one npm package with a manifest |
+| `ui/sdk/`, `ui/shell/` | the versioned SDK, and the shell with its one look (`workspace`) and its themes |
+| `layering.json` | the import table, read by `layering-check.py --root platform/console` |
+
+- **Every module route is `/api/<id>/...`.** The core owns `/api/{login,
+  logout,session,stream,modules,icons}`. A disabled module is never composed.
+- **`source` replaces the manager's `store`** — the backend owns NO state.
+- **A module's UI imports only the SDK**, and `npm run check:modules` builds
+  each alone and asserts the five extraction rules.
+- **Conversations and Signals** are read through the manager's `/state/*`
+  surface over the channel token (`spec.stateAccess: true`), never over
+  Kubernetes.
+- **Topology is THREE VIEWS** (Model, Components, Infrastructure) of one
+  activity feed.

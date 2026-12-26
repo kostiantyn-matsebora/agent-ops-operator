@@ -123,11 +123,8 @@ identity, mediated egress and at-least-once delivery are already in it.
 | **Routine work on a model you host** | Route the lanes that run all day to a local model. Nothing they read ever leaves. |
 
 **Console — all in one place.** The [console](docs/console.md) ships enabled and
-[read-only on your cluster](docs/console.md) — every conversation as it happens,
-what is queued, what is stuck and why, and the whole install as a live network,
-down to each model and tool call.
-
-It is a channel too, so you answer the agent right there.
+[read-only on your cluster](docs/console.md): every conversation as it happens,
+what is queued and stuck, the install as a live network. It is a channel too, so you answer right there. It is two workloads behind one entry.
 **[Watch one signal, start to finish](https://kostiantyn-matsebora.github.io/agent-ops-operator/#tour)** — a minute, no sound.
 
 ## The kinds you declare

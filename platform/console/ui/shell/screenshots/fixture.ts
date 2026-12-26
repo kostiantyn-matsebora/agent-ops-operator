@@ -56,7 +56,8 @@ const overview: Overview = {
   stream: { connected: true, cursor: '18244', events: 1842, resyncs: 0 },
   workloads: [
     { name: 'agentops-manager', image: 'agentops-manager:0.14.0', desired: 1, ready: 1, restarts: 0 },
-    { name: 'agentops-adapter-console', image: 'agentops-console:0.14.0', desired: 1, ready: 1, restarts: 0 },
+    { name: 'agentops-adapter-console', image: 'agentops-console-backend:0.14.0', desired: 1, ready: 1, restarts: 0 },
+    { name: 'agentops-console-frontend', image: 'agentops-console-frontend:0.14.0', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-adapter-telegram', image: 'agentops-channel-telegram:0.6.1', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-signal-k8s-events', image: 'agentops-signal-k8s-events:0.4.2', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-signal-alertmanager', image: 'agentops-signal-vmalertmanager:0.5.0', desired: 1, ready: 1, restarts: 1 },
@@ -67,7 +68,7 @@ const overview: Overview = {
     { name: 'sandbox', image: 'agentops-runtime-claude:0.5.1-sandbox' },
   ],
   adapters: [
-    { kind: 'channeladapters', name: 'console', image: 'agentops-console:0.14.0', health: 'ok', serves: 1 },
+    { kind: 'channeladapters', name: 'console', image: 'agentops-console-backend:0.14.0', health: 'ok', serves: 1 },
     { kind: 'channeladapters', name: 'telegram', image: 'agentops-channel-telegram:0.6.1', health: 'ok', serves: 1 },
     { kind: 'signaladapters', name: 'k8s-events', image: 'agentops-signal-k8s-events:0.4.2', health: 'ok', serves: 1 },
     { kind: 'signaladapters', name: 'alertmanager', image: 'agentops-signal-vmalertmanager:0.5.0', health: 'ok', serves: 1 },

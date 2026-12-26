@@ -429,6 +429,57 @@ RUNTIME_DIAGRAMS: dict[str, dict] = {
 }
 
 
+# The console page's drawings (console-modular-architecture): the two containers
+# and the backend's upstream edges and components. They live beside the others
+# so the palette is read from the stylesheet and the drift check covers them.
+# The chain grammar draws one label per column gap, so the adapter components
+# and the cross-module reads are a table on the page, not a drawing.
+CONSOLE_DIAGRAMS: dict[str, dict] = {
+    "containers": {
+        "dir": "console",
+        "alt": "The auth proxy passes identity headers to the console "
+               "frontend, which proxies the api and the live stream to the "
+               "console backend.",
+        "cols": [
+            [("Auth proxy", "ingress, sets headers", "plain")],
+            [("Console frontend", "no credential, no token", "subject")],
+            [("Console backend", "every manager identity", "subject")],
+        ],
+        "arrows": ["identity headers", "api, live stream"],
+    },
+    "backend-edges": {
+        "dir": "console",
+        "alt": "The console backend reads the manager's ops stream, state and "
+               "activity and writes signals and commands to it, reads the "
+               "Kubernetes API with get, list and watch only, and optionally "
+               "queries a metrics backend for history.",
+        "cols": [
+            [("Console backend", "the one writer", "subject")],
+            [("Manager", "channel, signal, command", "plain"),
+             ("Kubernetes API", "read-only Role", "plain"),
+             ("Metrics backend", "optional", "plain")],
+        ],
+        "arrows": [["ops, state, writes", "get, list, watch", "history"]],
+    },
+    "backend-components": {
+        "dir": "console",
+        "alt": "The console frontend sends the api and the live stream to the "
+               "BFF core, which routes under /api/id to the overview, queues, "
+               "config, topology and conversations module components.",
+        "cols": [
+            [("Console frontend", "shell and module UI", "plain")],
+            [("BFF core", "session, registry, feeds", "yours")],
+            [("overview", "module component", "subject"),
+             ("queues", "module component", "subject"),
+             ("config", "module component", "subject"),
+             ("topology", "module component", "subject"),
+             ("conversations", "module component", "subject")],
+        ],
+        "arrows": ["api, live stream", "/api/<id>/ routes"],
+    },
+}
+
+
 def _ink(kind: str, p: dict[str, str]) -> tuple[str, str, str]:
     """fill, stroke, and the accent bar down the left edge.
 

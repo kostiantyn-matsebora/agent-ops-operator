@@ -33,14 +33,29 @@ Three things at once, and the third is the one people miss.
 It reads Kubernetes and it reads the manager. It is **not a second source of
 truth** — every view is the cluster, rendered.
 
+## Two workloads, one entry
+
+The console runs as two containers.
+
+| Workload | Does | Holds |
+|---|---|---|
+| Backend | The channel and signal adapter, and the browser's API | Every credential the console has |
+| Frontend | Serves the app and proxies `/api` to the backend | **No credential** |
+
+**The Service `agentops-console` is the one entry.** It is the frontend's, so
+the Ingress and your port-forward target it.
+
+The backend admits the frontend alone. Anything of your own that pointed at the
+old adapter Service must point at `agentops-console` instead.
+
 ## The tour
 
-Five views, one question each, shown here in the **`workspace`** look — the
-current build default.
+Five views, one question each. Each is an optional module, covered below.
 
-A `?look=classic` link, the switcher, or an install's own `console.defaultLook`
-still gives you the original shell over the same views and data. Every field
-and control is in
+There is **one look**, the workspace. The earlier `classic` look is removed.
+An install that still names it gets a warning at render time and the default.
+
+Every field and control is in
 [the console reference](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/console.md).
 
 {: .ao-tabs #console}
@@ -73,6 +88,38 @@ and control is in
   Every kind in a table, a Pipeline's whole route on one line.
 
   ![Three pipelines, each showing its profile, the sources it claims, the channels it posts to, its toolsets, tools mode, MCP configs and Ready status.]({{ '/assets/img/console/configuration-light.png' | relative_url }})
+
+## Themes
+
+A theme is a named set of colour and spacing tokens. Every module draws from
+tokens alone, so a theme restyles all five views at once.
+
+| Who chooses | How |
+|---|---|
+| The install | `console.defaultTheme`, for a viewer who has chosen none |
+| A viewer | Their own choice, which wins and is remembered |
+
+A theme id the console does not ship fails the render, so a typo never reaches
+a browser.
+
+## Modules
+
+Each view is a module, and each is optional.
+
+| Module | View |
+|---|---|
+| `overview` | Overview |
+| `queues` | Queues |
+| `config` | Configuration |
+| `topology` | Topology |
+| `conversations` | Conversations |
+
+Turn one off with `console.modules.<id>.enabled: false`.
+
+- A disabled module is never composed, so its backend routes do not exist.
+- Its view leaves the navigation, because the frontend loads only the modules
+  the backend lists.
+- An id not in the table fails the render and names the ones that are.
 
 ## Authentication
 

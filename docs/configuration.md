@@ -612,13 +612,15 @@ them authenticate nobody — the threat, and this control's honest limit, are on
   the Kubernetes one holds an acting role — an agent reaches the cluster through
   it, so it is the same wall.
 - The **manager's work contract** takes no credential.
-- The **console's API** answers below its authenticating proxy.
+- The **console's API** answers below its authenticating proxy. The frontend
+  is the console's one entry. The backend believes the identity headers it is
+  sent, so it must be reachable from the frontend alone.
 
 Two switches, and they close different things. One is on by default.
 
 | Key | Default | What it bounds |
 |---|---|---|
-| `global.agentops.networkPolicy.enabled` | `false` | **who may connect** — one policy per component, allowing only the callers your wiring implies |
+| `global.agentops.networkPolicy.enabled` | `false` | **who may connect** — one policy per component, allowing only the callers your wiring implies. The console gets two: the frontend admits the release namespace and `consoleFrom`, and the backend admits the frontend alone |
 | `global.agentops.runtimeDefaults.egressMediation.enabled` | **`true`** | **what a connected agent may do** — the bound toolsets, enforced outside the agent |
 
 **Network policy applies successfully on a cluster that does not enforce it, and
@@ -638,7 +640,7 @@ global:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring
-      # your ingress controller, or the console becomes unreachable
+      # your ingress controller, or the console frontend becomes unreachable
       consoleFrom:
         - namespaceSelector:
             matchLabels:
@@ -897,8 +899,16 @@ hand-written copy is not.
 | `adapterAuth.secretName` | `agentops-adapter-token` | the token every adapter authenticates with. Change it and every adapter 401s until restarted |
 | `controlPlaneAuth.secretName` | `agentops-control-plane-token` | the token guarding `/control-plane/*` (`docs/contracts.md`). Generated the same way as `adapterAuth`, into its own Secret. Unset, the surface refuses every request with 503 |
 | `stateReadAuth.secretName` | `agentops-state-read-token` | the token guarding `/state/*` for a caller that is not an adapter — today, housekeeping and the console. Generated the same way, into its own Secret, and refused at render if it equals `adapterAuth.token` or `controlPlaneAuth.token` |
-| `console.enabled` | `true` | the browser console, on by default |
-| `console.defaultLook` | `workspace` | the look a viewer who chose none gets — `workspace` or `classic`. A viewer's own choice always wins |
+| `console.enabled` | `true` | the browser console, on by default. It renders two workloads, the backend and the frontend |
+| `console.backend.image.repository` / `.tag` | the release image | the console backend, image `agentops-console-backend`. `--reuse-values` from a release before the split carries no such key, so pass both image keys explicitly. The render refuses an empty image rather than deploying one |
+| `console.frontend.image.repository` / `.tag` | the release image | the console frontend, image `agentops-console-frontend` |
+| `console.backend.port` | `8080` | the port the backend listens on, which its `ChannelAdapter` names in `spec.port` |
+| `console.frontend.replicas` | `1` | the frontend is stateless and scales. The backend is a singleton |
+| `console.frontend.resources` | `{}` | the frontend's resources. `console.resources` applies to the backend |
+| `console.image` | retired | **ignored**. The console was one image, `agentops-console`, and is two now. `NOTES.txt` names the keys that replace it. Remove it, and set the two new keys if it was a pin |
+| `console.defaultLook` | `workspace` | the look a viewer who chose none gets. `workspace` is the one look. `classic` was removed and is tolerated with a `NOTES.txt` warning, then falls back to `workspace`. Any other value fails the render. A viewer's own choice always wins |
+| `console.defaultTheme` | `default` | the theme a viewer who chose none gets. An id the console does not ship fails the render and names the known ones. A viewer's own choice always wins |
+| `console.modules.<id>.enabled` | `true` | one switch per module: `overview`, `queues`, `config`, `topology`, `conversations`. Only an explicit `false` disables one. An unknown id fails the render and names the known ones |
 
 The console's own values — its token, ingress, TLS and forward-auth — are in
 [console.md](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/console.md),

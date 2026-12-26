@@ -93,7 +93,8 @@ where one kind merely references another.</figcaption>
 
 - **[ChannelAdapter]({{ '/crds/channel-adapter/' | relative_url }})** — the
   workload serving a Channel. It renders answers on its surface and carries
-  what people reply back in.
+  what people reply back in. The console is one: its backend is the adapter,
+  and a second workload, the frontend, serves the app.
 
 **Pipeline and Coordinator share one capability shape** — the same six
 fields, inline on either or factored out as an AgentCapability.

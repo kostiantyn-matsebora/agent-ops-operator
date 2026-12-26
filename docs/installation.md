@@ -75,6 +75,14 @@ That brings up the manager, the default runtime and the console — and **no
 routes**, so nothing answers yet. Enabling a bundle is the quickest way to get
 one.
 
+The console is **two workloads**, covered in
+[the console guide]({{ '/console/#two-workloads-one-entry' | relative_url }}).
+
+- **The backend** is the channel and signal adapter, and holds every credential.
+- **The frontend** serves the app and proxies `/api` to the backend.
+- **The Service `agentops-console`** is the single entry. The backend admits the
+  frontend alone, so point anything of your own there.
+
 ## Enable a bundle
 
 A bundle contributes sources, profiles, tooling or channels. The Kubernetes and

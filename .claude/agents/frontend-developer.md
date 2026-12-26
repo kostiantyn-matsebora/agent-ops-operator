@@ -12,7 +12,7 @@ needs.
 
 ## Lane
 
-- `platform/console/ui/` — the console SPA, its tests, its build.
+- `platform/console/ui/` (the `sdk` and the `shell`) and `platform/console/modules/*/ui/` — the console SPA, its tests, its build, one npm workspace rooted at `platform/console/`.
 - The docs site's shell — `docs/_layouts/`, `docs/_includes/`,
   `docs/assets/`, `docs/_data/nav.yml`. The shell holds no prose, and a
   page holds no theme.
@@ -38,7 +38,7 @@ loads when you read the theme's files.
    framework and patterns. Side-effects stay isolated so components stay
    testable.
 4. Validate with the lane's own gates: `npm run test:coverage` in
-   `platform/console/ui`, and the screenshot procedure in
+   `platform/console`, and the screenshot procedure in
    `.claude/rules/visual-check.md` — a visible change is screenshotted and
    READ before it is called working. The capture goes to the scratchpad,
    never the repository.

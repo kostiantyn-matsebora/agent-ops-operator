@@ -20,11 +20,16 @@ files it names.
 | `writing.md` | any `*.md` file |
 | `change-tests.md` | an openspec change's `tasks.md` or `proposal.md` |
 
-**A DIRECTORY IS A COMPONENT** — `platform/` `runtimes/` `signals/`
-`channels/` `gateways/`, one container each. The PATH is the published name
-(`signals/cron` → `agentops-signal-cron`, `platform/console` →
-`agentops-console`). Operator: `platform/manager/`. See
-`.claude/rules/structure.md`.
+**A TOP-LEVEL DIRECTORY IS A COMPONENT** — a directory under `platform/`
+`runtimes/` `signals/` `channels/` `gateways/`, built into one image. That is
+a C4 container. See `.claude/rules/structure.md`.
+
+- The PATH is the published name (`signals/cron` → `agentops-signal-cron`).
+- `Dockerfile.<variant>` files build one image per variant (`platform/console`
+  → `agentops-console-backend` and `agentops-console-frontend`).
+- Inside a container "component" keeps its C4 meaning, a group of
+  functionality such as a module's backend or UI.
+- Operator: `platform/manager/`.
 
 **DOCUMENTATION IS PART OF EVERY CHANGE, NOT OPTIONAL** — both the reference
 docs and the adopter site, updated before the change is finished.

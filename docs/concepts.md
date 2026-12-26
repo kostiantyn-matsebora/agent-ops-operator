@@ -557,6 +557,12 @@ When `servedBy` is set:
 
 A single env var is the whole mechanism.
 
+**The console is the one shipped case.** `SignalAdapter/console` is `servedBy`
+`ChannelAdapter/console`, and that adapter's workload is the **console
+backend**, one of the console's two containers. The other, the frontend, is a
+chart workload that holds no adapter identity at all. See
+[the console](console.md#what-it-is-structurally).
+
 **The identities share a process, never a scope.** The two derivation contexts
 differ, and each surface still validates only against its own CRD list, so a
 channel token remains a stranger to `/signal/*` and vice versa.
@@ -1181,7 +1187,7 @@ A release resolves two namespaces, not one:
 
 | Namespace | Holds | Set by |
 |---|---|---|
-| control | the manager, every wiring/identity CR, the state store, adapters, the console, every MCP server | `.Release.Namespace` |
+| control | the manager, every wiring/identity CR, the state store, adapters, the console (backend and frontend), every MCP server | `.Release.Namespace` |
 | conversations | runtime pods and what they run as, mount or resolve | `global.agentops.conversationNamespace` |
 
 Equal values are the single-namespace layout — the same deployment this chart
@@ -1201,7 +1207,7 @@ conversations if a runtime pod runs as it, mounts it, or resolves it.**
 | the manager, its Service, Lease and control-namespace Role (it holds a second Role in conversations) | control |
 | the nodes ClusterRole (cluster-scoped, so no namespace) | none |
 | every wiring and identity CR, `Signal` and the rest of the state store | control |
-| NATS, adapters, the gateway, the console, every MCP server | control |
+| NATS, adapters, the gateway, the console (backend and frontend), every MCP server | control |
 
 No manager HTTP surface carries a namespace — see [contracts](contracts.md).
 
@@ -2267,7 +2273,7 @@ create a second source of truth beside the backend it already has.
 | Manager — activity ring | recent per-hop telemetry | **deliberately lossy** | none: not state-store state | recent history. Clients are told to resync rather than handed silence |
 | Runtime pod | a conversation's accumulated context, repo checkout | PVC when enabled, else ephemeral | none: not state-store state | with `persistence.context.enabled` off, conversational context. With it on, nothing |
 | Channel / signal adapters | transport cursors | the state store, through `/channel/state`/`/signal/state` | `kube`: the same `agentops.dev/adapter-state-<key>` annotation on `Channel` / `SignalSource`, the Kubernetes API's own guarantee. `nats`: a key in the `adapterstate` bucket, quorum-committed | nothing |
-| Console | transcript buffer, config cache, activity index | Conversations and Signals read through the manager's [state read surface](contracts.md#the-state-read-surface), everything else rebuilt by Kubernetes list→watch and cursor replay. The transcript is a CACHE of `status.runs[]` | none: the console holds no state of its own, and holds no Kubernetes RBAC on either kind it now reaches through the manager | nothing authoritative. Acks and notices only |
+| Console backend | transcript buffer, config cache, activity index | Conversations and Signals read through the manager's [state read surface](contracts.md#the-state-read-surface), everything else rebuilt by Kubernetes list→watch and cursor replay. The transcript is a CACHE of `status.runs[]` | none: the console holds no state of its own, and holds no Kubernetes RBAC on either kind it now reaches through the manager. The frontend holds nothing at all | nothing authoritative. Acks and notices only |
 | Housekeeping job | none (scans disk, lists conversations through the manager's state read surface) | the claims it mounts | none: not state-store state, and no Kubernetes grant on `Conversation` at all | nothing: it runs to completion on a schedule and every decision is re-made from scratch |
 
 **The backend column names what a row's guarantee rests on.** Conversation

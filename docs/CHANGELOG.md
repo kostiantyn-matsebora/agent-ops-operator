@@ -12,6 +12,23 @@ for the source and the reference material beside this file.
 
 ### Added
 
+- **Console modules.** `overview`, `queues`, `config`, `topology` and
+  `conversations`, each one directory holding a backend component and a UI
+  component. `console.modules.<id>.enabled` switches one off, and a disabled
+  module is never composed. Its routes answer `404` with `module_disabled`.
+  [Console](console.md#a-module-is-one-directory)
+- **A theme contract.** A theme is a named token set in a registry, and a
+  module draws with tokens only. `console.defaultTheme` names the install's
+  default and `?theme=` overrides it for one page load.
+  [Console](console.md#the-theme-contract)
+- **One directory can build several images.** A `Dockerfile.<variant>` ships
+  one image per variant, named `<component>-<variant>`.
+- **The import check reads any root.** `layering-check.py --root
+  platform/console` reads `platform/console/layering.json`, which adds the
+  `source` layer in place of the manager's `store`.
+- **Per-edge console policies.** With `networkPolicy.enabled`, the frontend
+  admits the release namespace and `consoleFrom`, and the backend admits the
+  frontend alone.
 - **A shared CQRS library under `lib/`.** Modules `cqrs`, `cqrs-command`,
   `cqrs-query`, `cqrs-http`, `cqrs-command-nats`, `cqrs-test` and
   `cqrs-ctrlruntime`, one client per contract (`managerclient`,
@@ -34,6 +51,44 @@ for the source and the reference material beside this file.
 
 ### Changed
 
+- **BREAKING: the console is two images and two workloads.** `agentops-console`
+  is retired and replaced by `agentops-console-backend` and
+  `agentops-console-frontend`, versioned together.
+  - **The backend** is the workload of the console's `ChannelAdapter`. It holds
+    the channel, signal, state-read and command identities and a read-only
+    Role, and it admits ingress from the frontend alone.
+  - **The frontend** serves the application and proxies `/api`, the live stream
+    included, to the backend. It holds no credential and mounts no token.
+  - **Service `agentops-console` is now the frontend's.** The backend keeps
+    `agentops-adapter-<console.name>`, reachable only from the frontend. The
+    Ingress targets `agentops-console`.
+  - **The browser API moved under the module's id**, `/api/<id>/...`. The
+    session, login, logout, stream, modules and icons stay under `/api`.
+  - **`commandToken` is copied into the console `Channel`'s Secret**, equal to
+    the manager's command credential. A render test holds the two equal.
+  - **A reply waits for the manager's signal contract** to report `2.7.0`
+    (`COMPAT-7`) before the backend sends `conversationId`.
+- **BREAKING: the `classic` look is removed.** The look registry stays with one
+  look, `workspace`, and the switcher is hidden while one is registered.
+  `console.defaultLook: classic` still renders, with a warning in `NOTES.txt`,
+  and falls back to `workspace`. A stored choice of `classic`, or
+  `?look=classic`, is skipped and replaced. Any other unknown look fails the
+  render.
+- **The default theme's status ramp is lighter or darker by a small step**, so
+  the four statuses separate in grayscale. Warning and neutral move in the
+  light scheme and success and danger in the dark one. Every other token keeps
+  its value.
+
+  | Token | Scheme | Before | Now |
+  |---|---|---|---|
+  | `warning` | light | `#a86400` | `#c47a00` |
+  | `neutral` | light | `#6a7178` | `#737b82` |
+  | `success` | dark | `#55c98a` | `#6fd9a0` |
+  | `danger` | dark | `#f2708a` | `#e85a78` |
+
+- **The console UI is an npm workspace.** The lockfile moved to
+  `platform/console`, and the SDK, the shell and each module's UI are packages
+  of it. `npm run screenshots` and `npm run demo` run from that root.
 - **The manager is a modular monolith.** Six modules, `wiring`, `signals`,
   `channels`, `coordination`, `runtimes` and `conversations`, each in five
   layers (contract, domain, store, handler, trigger), over a kernel and a
@@ -72,6 +127,12 @@ for the source and the reference material beside this file.
     loses waiting inputs on a restart and stays valid for tests and one
     replica only.
 
+### Removed
+
+- **The image `agentops-console` and the values that configured it.**
+  `console.image` is ignored.
+- **The `classic` look**, its pages, its components and its parity tests.
+
 ### Deprecated
 
 - **`Conversation.spec.inputs`, `status.processedInputIds` and
@@ -92,6 +153,43 @@ for the source and the reference material beside this file.
 {: .ao-callout}
 > **Chart 29.0.0 is not a rollback target after the first sweep.** It
 > does not read the queue, so it never sees an input the sweep moved.
+
+### Upgrade: the console split
+
+1. **Upgrade the manager and the adapters first.** The console backend needs
+   the output-only channel contract and the command surface, which chart
+   29.0.0 already carries.
+2. **Apply the CRDs**, as for every chart upgrade. The console split adds none.
+3. **Upgrade the chart.** The release then does the following.
+   - Points the console's `ChannelAdapter` at the backend image, which rolls
+     its one Deployment and keeps its Service `agentops-adapter-<name>`.
+   - Renders the frontend and its Service `agentops-console`, and points the
+     Ingress at it.
+   - Adds `commandToken` to the console's Secret.
+   - With `networkPolicy.enabled`, renders the backend's policy, which admits
+     the frontend alone, and the frontend's.
+4. **Nothing an operator holds changes.** The UI token and the reader salt
+   stay. A values file that sets only retained keys renders what it rendered.
+
+| Case | Action |
+|---|---|
+| Anything outside the chart that targets Service `agentops-adapter-<name>` (a hand-written Ingress, a proxy, a port-forward) | point it at `agentops-console`, since the backend now admits only the frontend |
+| An authenticating proxy in the release namespace | nothing, the frontend admits the release namespace and `consoleFrom` as before |
+| A value of `console.image` | remove it, and set `console.backend.image` and `console.frontend.image` if it was a pin |
+| `helm upgrade --reuse-values` from a release before the split | pass `console.backend.image.repository` and `.tag`, and `console.frontend.image.repository` and `.tag`, explicitly. The reused values carry none, and the render refuses an empty image rather than deploying one |
+| `console.defaultLook: classic` | set `workspace` or drop the value, to silence the warning |
+
+**Rollback.** Roll the chart back to the previous release.
+
+- The `ChannelAdapter` returns to the old image and the old policy.
+- The chart-rendered frontend objects go with the release.
+- **The `commandToken` key stays in the console's Secret** and does nothing.
+- **A manual image pin does not roll back with the chart**, so any frontend
+  object left behind is deleted by name. That is the Deployment
+  `agentops-console-frontend`, the Service `agentops-console` and the
+  NetworkPolicies `agentops-console` and `agentops-console-backend`.
+- The `SignalAdapter` and its token stay and are harmless, since the old
+  console served both identities.
 
 ## [29.0.0] — 2026-12-19
 
