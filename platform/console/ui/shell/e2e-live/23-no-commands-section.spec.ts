@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 
 // Item #23 — there is no "COMMANDS" section in the sidebar, and `/help` /
 // `/pipelines` never render as sidebar ROWS. Both remain real slash commands

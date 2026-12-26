@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid, ANY_ROW } from '../src/model/testids'
+import { TESTID, testid, ANY_ROW } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 import { ManagerClient } from './support/manager'
 import { findConversationByName, waitFor } from './support/kube'

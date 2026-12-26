@@ -1,0 +1,18 @@
+/*
+ * The classic look hosts the modules' pages, which are drawn in the page
+ * vocabulary of shared/wk.css (a `.wk` root). Inside classic's own masthead and
+ * sidebar that root fills the content area and takes no gutter of its own.
+ */
+.wk.wk-embedded {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.wk.wk-embedded-scopes {
+  height: auto;
+  padding: 0 8px;
+  background: transparent;
+  border: 0;
+}

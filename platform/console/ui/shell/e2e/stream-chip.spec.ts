@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { TESTID } from '../src/model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { MODULES } from './support/mock'
 
 // The masthead chip, in a real browser.

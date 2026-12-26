@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/coverage'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { at, base, MEMBER, REPLY_TEXT, OWN_TEXT, ROOT, ROWS, SIGNAL_TEXT, startHarness, type Harness } from './support/mock'
 import { VIEWPORTS, viewportUse } from './support/viewports'
 
@@ -36,7 +36,7 @@ test.describe('on a wide screen', () => {
     await expect(reply(page)).toBeVisible()
     const gutter = 16
     const nav = await page.getByTestId(TESTID.appNav).boundingBox()
-    const thread = await page.locator('section.tp').boundingBox()
+    const thread = await page.getByTestId(TESTID.threadPane).boundingBox()
     const header = await page.getByRole('banner').boundingBox()
     expect(nav!.x).toBeCloseTo(gutter, 0)
     expect(thread!.x + thread!.width).toBeCloseTo(2560 - gutter, 0)
@@ -125,11 +125,11 @@ test.describe('on a laptop', () => {
     await splitter.focus()
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
-    const before = (await page.locator('section.lp').boundingBox())!.width
+    const before = (await page.getByTestId(TESTID.inbox).boundingBox())!.width
     expect(before).toBeCloseTo(340 + 32, 0)
     await page.reload()
     await expect(page.getByTestId(TESTID.appNav)).toHaveClass(/collapsed/)
-    await expect.poll(async () => (await page.locator('section.lp').boundingBox())!.width).toBeCloseTo(before, 0)
+    await expect.poll(async () => (await page.getByTestId(TESTID.inbox).boundingBox())!.width).toBeCloseTo(before, 0)
     const stored = await page.evaluate(() => localStorage.getItem('agentops-console-workspace-layout'))
     expect(JSON.parse(stored!).state).toMatchObject({ navCollapsed: true, listWidth: 372 })
   })
@@ -150,8 +150,8 @@ test.describe('on a tablet in landscape', () => {
 
   test('keeps the list beside the thread, and the navigation is a drawer', async ({ page }) => {
     await open(page)
-    await expect(page.locator('section.lp')).toBeVisible()
-    await expect(page.locator('section.tp')).toBeVisible()
+    await expect(page.getByTestId(TESTID.inbox)).toBeVisible()
+    await expect(page.getByTestId(TESTID.threadPane)).toBeVisible()
     await expect(page.getByTestId(TESTID.appNav)).toBeHidden()
     await page.getByRole('button', { name: 'Toggle navigation' }).click()
     await expect(page.getByTestId(TESTID.appNav)).toBeVisible()
@@ -165,16 +165,16 @@ test.describe('on a phone', () => {
 
   test('shows one pane at a time, with a way back, and every message\u2019s copy control at touch size', async ({ page }) => {
     await open(page)
-    await expect(page.locator('section.tp')).toBeVisible()
-    await expect(page.locator('section.lp')).toBeHidden()
+    await expect(page.getByTestId(TESTID.threadPane)).toBeVisible()
+    await expect(page.getByTestId(TESTID.inbox)).toBeHidden()
     for (const button of await page.getByRole('button', { name: 'Copy message' }).all()) {
       await expect(button).toBeVisible()
       const box = (await button.boundingBox())!
       expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44)
     }
     await page.getByRole('button', { name: 'Back to the list' }).click()
-    await expect(page.locator('section.lp')).toBeVisible()
-    await expect(page.locator('section.tp')).toBeHidden()
+    await expect(page.getByTestId(TESTID.inbox)).toBeVisible()
+    await expect(page.getByTestId(TESTID.threadPane)).toBeHidden()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   })
 })
@@ -194,6 +194,9 @@ test('reduced motion: a conversation a signal opens still arrives in place, with
   // `prefersReducedMotion()` itself reads.
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await open(page, '/conversations')
+  // The module loads on its own chunk, so the list — and the stream it subscribes
+  // — is up only once a row is drawn; an event pushed before that has no listener.
+  await expect(page.getByTestId(testid.row(ROOT.name))).toBeVisible()
   const arriving = {
     ...base, name: 'signal-row', title: 'checkout-api is restarting again', source: 'cron', phase: 'Idle',
     created: at(50), lastActivity: at(50),

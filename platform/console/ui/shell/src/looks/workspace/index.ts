@@ -1,27 +1,10 @@
 import type { LookModule } from '../registry'
-import { ConversationsPage } from './conversations/Conversations'
-import { LoginPage } from './pages/Login'
-import { ConfigDetailPage, ConfigKindPage, ConfigPage } from './pages/config'
-import { OverviewPage } from './pages/Overview'
-import { QueuesPage } from './pages/Queues'
-import { TopologyPage } from './pages/topology'
 import { Shell as WorkspaceShell } from './Shell'
 
 // The workspace look: the conversations as one workspace — a navigation
 // panel, a list and a thread — filling the window, drawn with its own plain
-// CSS (workspace.css) over the model layer. It imports `model/` and
-// `api/types`, never the API client and never another look.
-//
+// CSS (shared/wk.css). It supplies the chrome and the page vocabulary the
+// modules' pages are drawn in, and mounts the routes their manifests declare.
+// It imports the SDK, never the API client and never another look.
 
 export const Shell: LookModule['Shell'] = WorkspaceShell
-
-export const pages: LookModule['pages'] = {
-  Overview: OverviewPage,
-  Queues: QueuesPage,
-  Config: ConfigPage,
-  ConfigKind: ConfigKindPage,
-  ConfigDetail: ConfigDetailPage,
-  Topology: TopologyPage,
-  Conversations: ConversationsPage,
-  Login: LoginPage,
-}

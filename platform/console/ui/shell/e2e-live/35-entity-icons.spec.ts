@@ -1,6 +1,6 @@
 import { expect, test } from './support/test'
-import { testid } from '../src/model/testids'
-import { BUILTIN_ICONS } from '../src/icons/builtin'
+import { testid } from '@agentops/console-sdk/model/testids'
+import { BUILTIN_ICONS } from '@agentops/console-sdk/icons/builtin'
 import { loadFixtures } from './support/fixtures'
 import { kubectl } from './support/kube'
 

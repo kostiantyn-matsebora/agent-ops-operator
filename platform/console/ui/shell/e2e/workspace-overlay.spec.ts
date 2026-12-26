@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/coverage'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { at, base, startHarness, type Harness } from './support/mock'
 
 // Nothing in a thread may sit over the list. A notice with a copy control (a
@@ -57,7 +57,7 @@ test('no copy control in a thread leaves anything positioned against the page', 
   await expect(page.getByTestId(TESTID.joinHintFix)).toBeVisible()
   const escaped = await page.evaluate(() => {
     const out: string[] = []
-    for (const cp of document.querySelectorAll('.wk-cp')) {
+    for (const cp of document.querySelectorAll('[data-testid="copy-control"]')) {
       for (const pseudo of ['::before', '::after']) {
         const s = getComputedStyle(cp, pseudo)
         if (s.content === 'none' || s.position !== 'absolute') continue

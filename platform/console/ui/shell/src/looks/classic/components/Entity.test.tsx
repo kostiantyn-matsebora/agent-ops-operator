@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
-import { BUILTIN_ICONS } from '../../../icons/builtin'
+import { BUILTIN_ICONS } from '@agentops/console-sdk/icons/builtin'
 import { EntityIcon, EntityName } from './Entity'
 
 // Every mention of an entity draws the icon it declares, whether the caller
@@ -9,8 +9,8 @@ import { EntityIcon, EntityName } from './Entity'
 // image that fails to load swaps to that same default rather than showing a
 // broken image or nothing.
 
-vi.mock('../../../model/entityIcon', async () => {
-  const actual = await vi.importActual<typeof import('../../../model/entityIcon')>('../../../model/entityIcon')
+vi.mock('@agentops/console-sdk/model/entityIcon', async () => {
+  const actual = await vi.importActual<typeof import('@agentops/console-sdk/model/entityIcon')>('@agentops/console-sdk/model/entityIcon')
   return {
     ...actual,
     useEntityIcon: () => (_kind: string, name?: string) => (name === 'k8s-ops' ? 'aops:kubernetes' : 'aops:pipeline'),

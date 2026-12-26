@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/coverage'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { at, MEMBER, ROOT, startHarness, type Harness } from './support/mock'
 
 // EVERY LOOK OFFERS THE SAME CONVERSATION ACTIONS (console-looks). A look may

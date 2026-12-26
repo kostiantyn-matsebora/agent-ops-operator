@@ -1,42 +1,52 @@
 import type { ReactElement } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { useModuleNav } from '../../host/ModuleHost'
-import { sameScope, scopeKey, useInboxScopes, type Scope, type ScopeEntry } from '../../model/conversationList'
-import { useConfigKinds } from '../../model/config'
-import { GENERAL_FEED_NAME } from '../../model/session'
-import { testid } from '../../model/testids'
-import { Chevron, Icon, type IconName } from './icons'
-import { EntityIcon } from './pages/config/parts'
-import { useWorkspaceScope } from './layout'
+import { NavLink } from 'react-router-dom'
+import { ConversationScopes, Label } from '../shared/ConversationScopes'
+import { useModuleHost } from '../../host/ModuleHost'
+import { useConfigKinds } from '@agentops/console-sdk/model/config'
+import { Chevron, iconNamed } from '@agentops/console-sdk/ui/icons'
+import { EntityIcon } from '@agentops/console-sdk/ui/parts'
 
 // THE NAVIGATION PANEL: the pages, the channel, the conversation scopes with
 // their counts, the pipelines and coordinators, and the archive
 // (console-workspace-look). Folded, it is a strip of icons — and every count
 // stays, as a badge on its icon.
 
-const PAGES: { to: string; label: string; icon: IconName }[] = [
-  { to: '/overview', label: 'Overview', icon: 'overview' },
-  { to: '/queues', label: 'Queues', icon: 'queues' },
-  { to: '/topology', label: 'Topology', icon: 'topology' },
-]
-
-const SCOPE_ICON: Record<Scope['kind'], IconName> = {
-  open: 'all',
-  working: 'working',
-  mine: 'mine',
-  errored: 'errored',
-  pipeline: 'pipeline',
-  coordinator: 'pipeline',
-  closed: 'archive',
-  general: 'hash',
-}
-
-function Label({ icon, label }: Readonly<{ icon: IconName; label: string }>) {
+/** The configuration module's own entries: the browser's index and each kind, under its icon. */
+function ConfigKinds({ folded, onPicked }: Readonly<{ folded: boolean; onPicked: () => void }>): ReactElement {
+  const { data: kinds } = useConfigKinds()
   return (
-    <span className="lb">
-      <Icon name={icon} />
-      <span>{label}</span>
-    </span>
+    <>
+      {folded ? null : <h3>Configuration</h3>}
+      <ul>
+        <li>
+          <NavLink
+            to="/config"
+            className="wk-nv"
+            aria-label={folded ? 'All kinds' : undefined}
+            title={folded ? 'All kinds' : undefined}
+            onClick={onPicked}
+          >
+            <Label icon="config" label="All kinds" />
+          </NavLink>
+        </li>
+        {(Array.isArray(kinds) ? kinds : []).map((k) => (
+          <li key={k.kind}>
+            <NavLink
+              to={`/config/${k.kind}`}
+              className="wk-nv"
+              aria-label={folded ? k.title : undefined}
+              title={folded ? k.title : undefined}
+              onClick={onPicked}
+            >
+              <span className="lb">
+                <EntityIcon kind={k.kind} />
+                {!folded && <span>{k.title}</span>}
+              </span>
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
@@ -49,70 +59,18 @@ export function NavPanel({
   onToggleCollapsed: () => void
   onPicked: () => void
 }>): ReactElement {
-  const { pathname } = useLocation()
-  const navigate = useNavigate()
-  const scope = useWorkspaceScope((s) => s.scope)
-  const setScope = useWorkspaceScope((s) => s.setScope)
-  const { general, fixed, targets, closed } = useInboxScopes()
-  const { data: kinds } = useConfigKinds()
-  const moduleNav = useModuleNav()
+  const { modules, nav } = useModuleHost()
   const folded = collapsed && !drawer
-  const onConversations = pathname.startsWith('/conversations')
-  const onFeed = pathname === `/conversations/${GENERAL_FEED_NAME}` || pathname === `/conversations/${encodeURIComponent(GENERAL_FEED_NAME)}`
-
-  const heading = (text: string) => (folded ? null : <h3>{text}</h3>)
-
-  const pick = (s: Scope) => {
-    if (s.kind === 'general') {
-      void navigate(`/conversations/${GENERAL_FEED_NAME}`)
-    } else {
-      setScope(s)
-      if (!onConversations || onFeed) void navigate('/conversations')
-    }
-    onPicked()
-  }
-
-  const scopeButton = (e: ScopeEntry) => {
-    const active = e.scope.kind === 'general' ? onFeed : onConversations && !onFeed && sameScope(scope, e.scope)
-    const label = e.label
-    return (
-      <li key={scopeKey(e.scope)}>
-        <button
-          type="button"
-          className="wk-nv"
-          aria-pressed={active}
-          aria-label={folded ? `${label}${e.count ? `, ${e.count}` : ''}` : undefined}
-          title={folded ? label : undefined}
-          data-testid={testid.scope(label)}
-          onClick={() => pick(e.scope)}
-        >
-          <Label icon={SCOPE_ICON[e.scope.kind]} label={label} />
-          {e.count !== undefined && (!folded || e.count > 0) && <b className="wk-num">{e.count}</b>}
-        </button>
-      </li>
-    )
-  }
+  // The scopes and the kinds are a module's own, so they are present only while it is.
+  const has = (id: string) => modules.some((m) => m.id === id)
 
   return (
     <>
       <div className="wk-sidein">
-        {heading('Pages')}
+        {folded ? null : <h3>Pages</h3>}
         <ul>
-          {PAGES.map((p) => (
-            <li key={p.to}>
-              <NavLink
-                to={p.to}
-                className="wk-nv"
-                aria-label={folded ? p.label : undefined}
-                title={folded ? p.label : undefined}
-                onClick={onPicked}
-              >
-                <Label icon={p.icon} label={p.label} />
-              </NavLink>
-            </li>
-          ))}
           {/* What the loaded modules' manifests declare, in their own order. */}
-          {moduleNav.map((n) => (
+          {nav.map((n) => (
             <li key={`${n.module}:${n.to}`}>
               <NavLink
                 to={n.to}
@@ -121,49 +79,13 @@ export function NavPanel({
                 title={folded ? n.label : undefined}
                 onClick={onPicked}
               >
-                <Label icon="hash" label={n.label} />
+                <Label icon={iconNamed(n.icon)} label={n.label} />
               </NavLink>
             </li>
           ))}
         </ul>
-        {heading('Channel')}
-        <ul>{scopeButton(general)}</ul>
-        {heading('Conversations')}
-        <ul>{fixed.map(scopeButton)}</ul>
-        {targets.length > 0 && heading('Pipelines & coordinators')}
-        {targets.length > 0 && <ul>{targets.map(scopeButton)}</ul>}
-        {heading('Closed')}
-        <ul>{scopeButton(closed)}</ul>
-        {heading('Configuration')}
-        <ul>
-          <li>
-            <NavLink
-              to="/config"
-              className="wk-nv"
-              aria-label={folded ? 'All kinds' : undefined}
-              title={folded ? 'All kinds' : undefined}
-              onClick={onPicked}
-            >
-              <Label icon="config" label="All kinds" />
-            </NavLink>
-          </li>
-          {(Array.isArray(kinds) ? kinds : []).map((k) => (
-            <li key={k.kind}>
-              <NavLink
-                to={`/config/${k.kind}`}
-                className="wk-nv"
-                aria-label={folded ? k.title : undefined}
-                title={folded ? k.title : undefined}
-                onClick={onPicked}
-              >
-                <span className="lb">
-                  <EntityIcon kind={k.kind} />
-                  {!folded && <span>{k.title}</span>}
-                </span>
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        {has('conversations') && <ConversationScopes folded={folded} onPicked={onPicked} />}
+        {has('config') && <ConfigKinds folded={folded} onPicked={onPicked} />}
       </div>
       {!drawer && (
         <div className="wk-sidefoot">
@@ -183,4 +105,3 @@ export function NavPanel({
     </>
   )
 }
-

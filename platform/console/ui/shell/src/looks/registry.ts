@@ -10,23 +10,10 @@ import type { ComponentType } from 'react'
 // names a look, so the switcher, the resolution order and the lazy loading
 // pick a new entry up with no other source change.
 
-/** The pages every look provides. Each is a route's whole content. */
-export interface LookPages {
-  Overview: ComponentType
-  Queues: ComponentType
-  Config: ComponentType
-  ConfigKind: ComponentType
-  ConfigDetail: ComponentType
-  Topology: ComponentType
-  Conversations: ComponentType
-  Login: ComponentType<{ configured: boolean; onLogin: () => void }>
-}
-
-/** What a look's folder exports from its index: the shell, and its pages. */
+/** What a look's folder exports from its index: its shell. Pages are the modules'. */
 export interface LookModule {
-  /** Renders the look's header, navigation and routes. */
+  /** Renders the look's header and navigation, and mounts the routes the modules' manifests declare. */
   Shell: ComponentType
-  pages: LookPages
 }
 
 export interface LookEntry {

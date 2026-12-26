@@ -1,6 +1,6 @@
 import { expect, test } from './support/coverage'
-import { testid } from '../src/model/testids'
-import { BUILTIN_ICONS } from '../src/icons/builtin'
+import { testid } from '@agentops/console-sdk/model/testids'
+import { BUILTIN_ICONS } from '@agentops/console-sdk/icons/builtin'
 import { startHarness, type Harness } from './support/mock'
 
 // console-entity-icons, scenario "A fetched icon fails to load" (under "One
@@ -24,8 +24,8 @@ test('a row draws its pipeline\'s declared icon, and another with none draws the
   const declared = page.getByTestId(testid.row('working-1')) // pipeline: k8s-observe, declared above
   const defaulted = page.getByTestId(testid.row('pending-1')) // pipeline: alert-triage, nothing declared
   await expect(declared).toBeVisible({ timeout: 15_000 })
-  await expect(defaulted.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline)
-  await expect(declared.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.kubernetes)
+  await expect(page.getByTestId(testid.entityIcon('pending-1')).locator('svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline)
+  await expect(page.getByTestId(testid.entityIcon('working-1')).locator('svg path')).toHaveAttribute('d', BUILTIN_ICONS.kubernetes)
 })
 
 test('a declared icon that fails to load falls back to the kind default', async ({ page }) => {
@@ -36,7 +36,7 @@ test('a declared icon that fails to load falls back to the kind default', async 
   // The <img> is present first (the declared reference resolves to an image
   // before the browser reports it cannot load), then swaps to the built-in
   // path once the real `onerror` event fires — jsdom never fires this.
-  await expect(row.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
+  await expect(page.getByTestId(testid.entityIcon('pending-1')).locator('svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
 })
 
 // entity-icons design D-11: the browser never fetches a third party for a
@@ -50,7 +50,7 @@ test('a <set>:<name> reference resolves through the console origin and reaches n
   await page.goto(`${h.url}/conversations`)
   const row = page.getByTestId(testid.row('pending-1'))
   await expect(row).toBeVisible({ timeout: 15_000 })
-  await expect(row.locator('.wk-av svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
+  await expect(page.getByTestId(testid.entityIcon('pending-1')).locator('svg path')).toHaveAttribute('d', BUILTIN_ICONS.pipeline, { timeout: 15_000 })
   const foreign = requested.filter((u) => !u.startsWith(h.url) && !u.startsWith('data:'))
   expect(foreign).toEqual([])
   expect(requested.some((u) => u.startsWith(h.url + '/api/icons?ref='))).toBe(true)

@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid, ANY_ROW } from '../src/model/testids'
+import { TESTID, testid, ANY_ROW } from '@agentops/console-sdk/model/testids'
 import { ManagerClient } from './support/manager'
 import { loadFixtures } from './support/fixtures'
 

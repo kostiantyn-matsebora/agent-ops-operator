@@ -17,7 +17,7 @@ import type {
   ActivityEvent, ActivityResponse, VocabularyResponse, ConversationDetail, ConversationGraph,
   ConversationPage, Detail, Finding, InventoryRow, KindInfo, Overview, Queues, Session,
   SourcesResponse, TopologyResponse,
-} from '../src/api/types'
+} from '@agentops/console-sdk/api/types'
 
 /** The clock the capture pins the browser to. */
 export const NOW = new Date('2025-06-11T09:40:00Z')

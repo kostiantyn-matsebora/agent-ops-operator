@@ -7,7 +7,7 @@ import { ModuleHostProvider, useModuleHost, useModuleNav } from './ModuleHost'
 // The module list decides what runs (console-modules: "an absent module never loads").
 
 const session = vi.hoisted(() => ({ current: { data: { authenticated: true, canWrite: false } as unknown } }))
-vi.mock('../api/hooks', () => ({ useSession: () => session.current }))
+vi.mock('@agentops/console-sdk/api/queries', () => ({ useSession: () => session.current }))
 
 const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Item #27 — the purple coordinator-name chip (`ConversationRow.tsx`'s

@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Table item #8 — Open excludes a REAL closed conversation always, with no

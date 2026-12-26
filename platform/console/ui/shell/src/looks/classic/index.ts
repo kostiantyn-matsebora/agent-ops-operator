@@ -1,24 +1,9 @@
 import type { LookModule } from '../registry'
 import { App } from './App'
-import { ConfigDetailPage, ConfigKindPage, ConfigPage } from './pages/Config'
-import { LoginPage } from './pages/Login'
-import { OverviewPage } from './pages/Overview'
-import { QueuesPage } from './pages/Queues'
-import { TopologyPage } from './pages/Topology'
-import { ChatView } from './pages/chat/ChatView'
 
-// The classic look: the console as it was before looks existed, moved here
-// with only its import paths changed.
+// The classic look: the console's original PatternFly chrome. It no longer draws
+// pages of its own — it mounts the routes the modules' manifests declare, so a
+// module's page is the same in both looks. Removed by the workspace-only change
+// (console-modular-architecture, section 10).
 
 export const Shell: LookModule['Shell'] = App
-
-export const pages: LookModule['pages'] = {
-  Overview: OverviewPage,
-  Queues: QueuesPage,
-  Config: ConfigPage,
-  ConfigKind: ConfigKindPage,
-  ConfigDetail: ConfigDetailPage,
-  Topology: TopologyPage,
-  Conversations: ChatView,
-  Login: LoginPage,
-}

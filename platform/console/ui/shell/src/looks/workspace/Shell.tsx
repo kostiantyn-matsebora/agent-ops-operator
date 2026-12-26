@@ -1,24 +1,19 @@
 import { Component, type CSSProperties, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import type { Session } from '../../api/types'
+import type { Session } from '@agentops/console-sdk/api/types'
 import { useModuleHost } from '../../host/ModuleHost'
 import { moduleRouteElements } from '../../host/ModuleRoute'
-import { useCommands } from '../../model/commands'
-import { signOut, useConsoleSession, useLiveStream } from '../../model/session'
-import { TESTID } from '../../model/testids'
-import { ConversationsPage } from './conversations/Conversations'
+import { useCommands } from '@agentops/console-sdk/model/commands'
+import { signOut, useConsoleSession, useLiveStream } from '@agentops/console-sdk/model/session'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { Header } from './Header'
 import {
   DEFAULT_NAV_WIDTH, MIN_NAV_WIDTH, NAV_COLLAPSED_WIDTH, useArrangement, useWorkspaceLayout,
-} from './layout'
+} from '@agentops/console-sdk/ui/layout'
 import { NavPanel } from './NavPanel'
 import { LoginPage } from './pages/Login'
-import { ConfigDetailPage, ConfigKindPage, ConfigPage } from './pages/config'
-import { OverviewPage } from './pages/Overview'
-import { QueuesPage } from './pages/Queues'
-import { TopologyPage } from './pages/topology'
-import { Splitter } from './Splitter'
-import './workspace.css'
+import { Splitter } from '@agentops/console-sdk/ui/Splitter'
+import '../shared/wk.css'
 
 // THE WORKSPACE SHELL: the header, the navigation panel and the routes, filling
 // the whole window (console-workspace-look: "The workspace fills the
@@ -77,6 +72,10 @@ function Workspace({ session }: Readonly<{ session: Session }>): ReactElement {
     return () => document.removeEventListener('keydown', onKey)
   }, [drawerOpen])
 
+  // The conversations are the workspace's home where a module serves them, and the
+  // first page the navigation offers where none does.
+  const landing = host.nav.some((n) => n.to === '/conversations') ? '/conversations' : (host.nav[0]?.to ?? '/')
+
   const navShown = drawer ? drawerOpen : !layout.navHidden
   const navWidth = layout.navCollapsed ? NAV_COLLAPSED_WIDTH : layout.navWidth
   const style = { '--wk-navw': `${navWidth}px` } as CSSProperties
@@ -125,16 +124,11 @@ function Workspace({ session }: Readonly<{ session: Session }>): ReactElement {
         />
         <div className="wk-main">
           <Boundary>
+            {/* Until the module list is read there is no route to match, so a deep link must wait
+                rather than land on "not found". */}
+            {host.ready ? (
             <Routes>
-              <Route path="/" element={<Navigate to="/conversations" replace />} />
-              <Route path="/overview" element={<OverviewPage />} />
-              <Route path="/queues" element={<QueuesPage />} />
-              <Route path="/config" element={<ConfigPage />} />
-              <Route path="/config/:kind" element={<ConfigKindPage />} />
-              <Route path="/config/:kind/:name" element={<ConfigDetailPage />} />
-              <Route path="/topology" element={<TopologyPage />} />
-              <Route path="/conversations" element={<ConversationsPage />} />
-              <Route path="/conversations/:name" element={<ConversationsPage />} />
+              <Route path="/" element={<Navigate to={landing} replace />} />
               {/* The routes the loaded modules' manifests declare, and nothing else. */}
               {moduleRouteElements(host.modules, session)}
               <Route
@@ -149,6 +143,9 @@ function Workspace({ session }: Readonly<{ session: Session }>): ReactElement {
                 }
               />
             </Routes>
+            ) : (
+              <main className="wk-pane wk-page" aria-busy="true" />
+            )}
           </Boundary>
         </div>
       </div>

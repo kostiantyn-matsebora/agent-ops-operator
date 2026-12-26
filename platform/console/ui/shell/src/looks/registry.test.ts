@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILD_DEFAULT_LOOK, LOOKS, type LookPages } from './registry'
+import { BUILD_DEFAULT_LOOK, LOOKS } from './registry'
 
 describe('the look registry', () => {
   it('lists classic and workspace', () => {
@@ -16,15 +16,11 @@ describe('the look registry', () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it('loads each look as a shell and every page of the contract', async () => {
-    const contract: (keyof LookPages)[] = [
-      'Overview', 'Queues', 'Config', 'ConfigKind', 'ConfigDetail', 'Topology', 'Conversations', 'Login',
-    ]
+  it('loads each look as a shell and nothing else: its pages are the modules', async () => {
     for (const look of LOOKS) {
       const mod = await look.load()
       expect(typeof mod.Shell, look.id).toBe('function')
-      expect(Object.keys(mod.pages).sort(), look.id).toEqual([...contract].sort())
-      for (const page of contract) expect(typeof mod.pages[page], `${look.id}.${page}`).toBe('function')
+      expect(Object.keys(mod), look.id).toEqual(['Shell'])
     }
   })
 })

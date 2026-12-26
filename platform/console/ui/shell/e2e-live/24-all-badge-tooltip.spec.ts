@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { testid } from '../src/model/testids'
+import { testid } from '@agentops/console-sdk/model/testids'
 
 // Item #24 — the "All" scope's count badge explains the gap between its
 // number (every conversation, server-side, before any filter) and the rows a

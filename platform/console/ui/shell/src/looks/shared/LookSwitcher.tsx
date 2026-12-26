@@ -1,6 +1,6 @@
 import { useContext, useId } from 'react'
 import { useLookStore, LookContext } from '@agentops/console-sdk'
-import { TESTID } from '../../model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 
 // The look switcher, rendered by every look's header.
 //

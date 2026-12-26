@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/coverage'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { startHarness, type Harness } from './support/mock'
 import { mockStart } from './support/mock-start'
 

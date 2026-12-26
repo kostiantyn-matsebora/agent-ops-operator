@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 
 // Item #31 QA — at a real phone width, the Inbox panel used to render as a
 // fixed-width column beside the list regardless of how little room was

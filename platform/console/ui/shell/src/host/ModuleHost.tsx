@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from 'react'
 import { SDK_VERSION, useModuleList, type Manifest } from '@agentops/console-sdk'
-import { useSession } from '../api/hooks'
+import { useSession } from '@agentops/console-sdk/api/queries'
 import { type NavEntry, type Skipped, navOf, resolveModules } from './loader'
 import { BUILD_MANIFESTS } from './registry'
 

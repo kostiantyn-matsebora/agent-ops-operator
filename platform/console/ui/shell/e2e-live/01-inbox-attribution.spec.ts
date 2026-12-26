@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Table items #1, #7, #13 — what a conversation ROW in the list actually

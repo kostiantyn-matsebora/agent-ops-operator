@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { kindIcon, useEntityIcon, type EntityOriginator } from '../../../model/entityIcon'
-import { resolveIcon } from '../../../model/icon'
-import { PlainText } from './Text'
+import { kindIcon, useEntityIcon, type EntityOriginator } from '@agentops/console-sdk/model/entityIcon'
+import { resolveIcon } from '@agentops/console-sdk/model/icon'
+import { PlainText } from '@agentops/console-sdk/ui/classic/Text'
 
 // THE ONE ENTITY ICON EVERY SURFACE DRAWS, in this look.
 //

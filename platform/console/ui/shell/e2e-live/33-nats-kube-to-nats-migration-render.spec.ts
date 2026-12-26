@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { listConversations } from './support/kube'
 
 // nats-state-store-default task 5.10 — the migration lane

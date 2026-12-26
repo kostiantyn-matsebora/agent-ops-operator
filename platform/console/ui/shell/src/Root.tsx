@@ -1,5 +1,5 @@
 import { type ComponentType, type LazyExoticComponent, Suspense, lazy, useEffect, useLayoutEffect, useMemo } from 'react'
-import { useSession } from './api/hooks'
+import { useSession } from '@agentops/console-sdk/api/queries'
 import { ModuleHostProvider } from './host/ModuleHost'
 import { BUILD_DEFAULT_LOOK, LOOKS, type LookEntry } from './looks/registry'
 import { LookContext, applyLook, resolveLook, useLookStore } from '@agentops/console-sdk'

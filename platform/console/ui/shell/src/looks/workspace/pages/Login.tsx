@@ -1,5 +1,5 @@
 import { type FormEvent, type ReactElement, useId, useState } from 'react'
-import { signIn } from '../../../model/session'
+import { signIn } from '@agentops/console-sdk/model/session'
 import { Logo } from '../../../components/Logo'
 
 // Signing in. The token IS the boundary, and an unconfigured console answers

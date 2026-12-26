@@ -6,7 +6,7 @@ import '@patternfly/react-core/dist/styles/base.css'
 import './theme/theme.css'
 import { Root } from './Root'
 import { startThemeSync, startLookFromUrl } from '@agentops/console-sdk'
-import { createQueryClient } from './api/queryClient'
+import { createQueryClient } from '@agentops/console-sdk/api/queryClient'
 
 // Applied BEFORE the first render: doing it in an effect would paint the
 // default theme for a frame and flash on every load.

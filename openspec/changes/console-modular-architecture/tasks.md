@@ -51,10 +51,10 @@
 
 ## 8. Module UI components — frontend-developer
 
-- [ ] 8.1 Move the overview, queues, config and topology pages and the model files only they use into `modules/<id>/ui`, each with a manifest and one npm package. Verify their vitest suites move unedited and pass, and each page renders from the shell.
-- [ ] 8.2 Move the conversations UI the same way, including the composer, the batch actions, signal routing and the channel inbox. Verify its suites pass and the viewport run passes at every named viewport.
-- [ ] 8.3 Move what two modules share into the SDK or the shell, and delete it from the old folders. Verify nothing is shared by copying, by a search that finds no duplicate.
-- [ ] 8.4 Replace the four-column layout requirement with the look-neutral one in the workspace look. Verify the layout tests pass and look at the console at each viewport by screenshot.
+- [x] 8.1 Move the overview, queues, config and topology pages and the model files only they use into `modules/<id>/ui`, each with a manifest and one npm package. Verify their vitest suites move unedited and pass, and each page renders from the shell.
+- [x] 8.2 Move the conversations UI the same way, including the composer, the batch actions, signal routing and the channel inbox. Verify its suites pass and the viewport run passes at every named viewport.
+- [x] 8.3 Move what two modules share into the SDK or the shell, and delete it from the old folders. Verify nothing is shared by copying, by a search that finds no duplicate.
+- [x] 8.4 Replace the four-column layout requirement with the look-neutral one in the workspace look. Verify the layout tests pass and look at the console at each viewport by screenshot.
 
 ## 9. Theming — frontend-developer
 

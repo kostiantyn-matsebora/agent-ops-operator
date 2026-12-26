@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Table item #10 — the selection bar's text must actually be legible

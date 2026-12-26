@@ -101,7 +101,7 @@ export const CONFIG_KINDS = [
 
 /** `GET /api/modules`: which modules the backend composed — the shell loads only these. */
 export const MODULES = {
-  sdk: '1.0.0',
+  sdk: '1.1.0',
   modules: ['config', 'conversations', 'overview', 'queues', 'topology'].map((id) => ({
     id, version: '1.0.0', sdk: '^1.0.0', permissions: ['read', 'write'],
   })),

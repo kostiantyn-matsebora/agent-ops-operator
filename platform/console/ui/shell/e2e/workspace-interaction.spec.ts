@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/coverage'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { at, base, startHarness, type Harness } from './support/mock'
 import { VIEWPORTS } from './support/viewports'
 
@@ -98,7 +98,7 @@ test.describe('a busy install', () => {
       const name = `tree-${String(i).padStart(2, '0')}`
       await page.getByTestId(testid.open(name)).click()
       await expect(page).toHaveURL(new RegExp(`/conversations/${name}`))
-      await expect(page.locator('section.tp .wk-th h2')).toContainText(`Incident ${i}`)
+      await expect(page.getByTestId(TESTID.threadTitle)).toContainText(`Incident ${i}`)
       await responsive(page, `open ${name}`)
     }
   })
@@ -128,7 +128,7 @@ test.describe('a busy install', () => {
       ['open a member', async () => {
         await page.getByTestId(testid.open('tree-02-m1')).click()
         await expect(page).toHaveURL(/tree-02-m1/)
-        await expect(page.locator('section.tp .wk-th h2')).toContainText('member 1 of 2')
+        await expect(page.getByTestId(TESTID.threadTitle)).toContainText('member 1 of 2')
       }],
       ['Closed scope', async () => { await page.getByTestId(testid.scope('Closed')).click() }],
       ['back to Open scope', async () => { await page.getByTestId(testid.scope('Open')).click() }],
@@ -152,7 +152,7 @@ test.describe('a busy install', () => {
     expect(slow, `slow actions: ${JSON.stringify(slow)}`).toEqual([])
     // After all of it, the page still does what it is asked.
     await page.getByTestId(testid.open('tree-05')).click()
-    await expect(page.locator('section.tp .wk-th h2')).toContainText('Incident 5')
+    await expect(page.getByTestId(TESTID.threadTitle)).toContainText('Incident 5')
   })
 
   test('the list pane resizes by dragging and by keyboard without sticking', async ({ page }) => {
@@ -209,9 +209,9 @@ test.describe('a writer', () => {
     await page.getByRole('button', { name: 'Select', exact: true }).click()
     await page.getByTestId(testid.open('tree-01')).click()
     await page.getByTestId(TESTID.closeSelected).click()
-    await expect(page.locator('.wk-modal-scrim')).toBeVisible()
+    await expect(page.getByTestId(TESTID.modalScrim)).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.locator('.wk-modal-scrim')).toHaveCount(0)
+    await expect(page.getByTestId(TESTID.modalScrim)).toHaveCount(0)
     await page.getByRole('button', { name: 'Done selecting' }).click()
     // The dialog is gone and the page takes clicks again.
     await page.getByTestId(testid.open('tree-02')).click()

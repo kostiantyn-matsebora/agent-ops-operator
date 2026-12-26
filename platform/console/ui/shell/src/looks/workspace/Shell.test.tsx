@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import type { Session } from '../../api/types'
-import { TESTID, testid } from '../../model/testids'
+import type { Session } from '@agentops/console-sdk/api/types'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { LookContext } from '@agentops/console-sdk'
-import { DEFAULT_WORKSPACE_LAYOUT, useWorkspaceLayout } from './layout'
+import { DEFAULT_WORKSPACE_LAYOUT, useWorkspaceLayout } from '@agentops/console-sdk/ui/layout'
 import { Shell } from './Shell'
 
 // The shell over a mocked model: the header's controls, the navigation's
@@ -19,50 +19,52 @@ let session: { data?: Session; isLoading: boolean } = { data: SESSION, isLoading
 let inFlight = 0
 let connection: 'connected' | 'disconnected' = 'connected'
 
-vi.mock('../../api/hooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../api/hooks')>()),
+vi.mock('@agentops/console-sdk/api/queries', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agentops/console-sdk/api/queries')>()),
   // The nav's per-kind entries resolve their icon through `useEntityIcon()`,
   // which reads the vocabulary directly off `api/hooks` — mocked here so a
   // Shell render needs no `QueryClientProvider`, same as every other hook
   // this file already stubs at its own boundary.
   useVocabulary: () => ({ data: { icons: {}, entries: [] } }),
 }))
-vi.mock('../../model/config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/config')>()),
+vi.mock('@agentops/console-sdk/model/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agentops/console-sdk/model/config')>()),
   useConfigKinds: () => ({
     data: [{ kind: 'pipelines', title: 'Pipelines', count: 1, synced: true }],
     isLoading: false,
     error: null,
   }),
 }))
-vi.mock('../../model/session', () => ({
+vi.mock('@agentops/console-sdk/model/session', () => ({
   GENERAL_FEED_NAME: 'channel:general',
   useConsoleSession: () => ({ ...session, refetch: vi.fn() }),
   useLiveStream: () => connection === 'connected',
   signIn: vi.fn(async () => true),
   signOut: vi.fn(async () => undefined),
 }))
-vi.mock('../../model/actions', async (importOriginal) => {
-  const idle = { mutate: () => undefined, isPending: false, reset: () => undefined, data: undefined, error: null }
-  return {
-    ...(await importOriginal<typeof import('../../model/actions')>()),
-    useReopen: () => idle, useMarkRead: () => idle, useMarkUnread: () => idle,
-    useCloseBatch: () => idle, useDeleteBatch: () => idle, useVocabulary: () => ({ data: { entries: [] } }),
-  }
+// The module host: what the console backend named and this build can run. The pages
+// themselves are the modules' (and have their own suites); here each route is a stub.
+vi.mock('../../host/ModuleHost', async () => {
+  const { navOf } = await import('../../host/loader')
+  const manifest = (id: string, label: string, to: string, order: number, icon: string) => ({
+    id, sdk: '^1.1.0', permissions: ['read'], load: () => Promise.resolve({ Page: () => <div>{label} page</div> }),
+    routes: [{ path: to, page: 'Page', permission: 'read' }], nav: [{ label, to, order, icon }],
+  })
+  const modules = [
+    manifest('overview', 'Overview', '/overview', 10, 'overview'),
+    manifest('queues', 'Queues', '/queues', 20, 'queues'),
+    manifest('topology', 'Topology', '/topology', 30, 'topology'),
+    manifest('config', 'Configuration', '/config', 40, 'config'),
+    manifest('conversations', 'Conversations', '/conversations', 50, 'all'),
+  ] as never[]
+  return { useModuleHost: () => ({ modules, skipped: [], nav: navOf(modules, { authenticated: true, canWrite: true }), ready: true }) }
 })
-vi.mock('../../model/newConversation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/newConversation')>()),
-  useNewConversation: () => ({
-    availability: 'ready', externalAuthenticator: '', wired: [], unwired: [], ambiguous: false, vocabularyLoading: false,
-    startable: [], busy: false, start: async () => ({ ok: true }),
-  }),
-}))
-vi.mock('../../model/commands', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/commands')>()),
+vi.mock('@agentops/console-sdk/model/commands', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agentops/console-sdk/model/commands')>()),
   useCommands: () => ({ inFlight, connection, sending: () => false }),
 }))
-vi.mock('../../model/conversationList', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/conversationList')>()),
+vi.mock('@agentops/console-sdk/model/conversationList', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@agentops/console-sdk/model/conversationList')>()),
   useConversationList: () => ({ data: { items: [], total: 0 }, isLoading: false, error: null, items: [], tree: [], rows: [], collapsibleNames: [] }),
   useArrivals: () => ({ newNames: new Set(), clear: () => undefined }),
   useInboxScopes: () => ({
@@ -162,11 +164,13 @@ describe('the navigation panel', () => {
     mount()
     const nav = screen.getByTestId(TESTID.appNav)
     for (const page of ['Overview', 'Queues', 'Topology']) expect(within(nav).getByRole('link', { name: page })).toBeInTheDocument()
+    // Each entry is a module's own, from its manifest — nothing the shell names itself.
+    expect(within(nav).getByRole('link', { name: 'Conversations' })).toHaveAttribute('href', '/conversations')
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page')
     // Configuration is its own section now — every kind listed underneath,
     // each wearing its own icon (console-entity-icons: "Navigation | each
     // kind under Configuration").
-    expect(within(nav).getByText('Configuration')).toBeInTheDocument()
+    expect(within(nav).getByRole('heading', { name: 'Configuration' })).toBeInTheDocument()
     expect(within(nav).getByRole('link', { name: 'All kinds' })).toHaveAttribute('href', '/config')
     expect(within(nav).getByRole('link', { name: 'Pipelines' })).toHaveAttribute('href', '/config/pipelines')
     expect(within(nav).getByTestId(testid.scope('General feed'))).toBeInTheDocument()
@@ -178,8 +182,8 @@ describe('the navigation panel', () => {
   it('lists the conversations ahead of the configuration', () => {
     mount()
     const nav = screen.getByTestId(TESTID.appNav)
-    const conversations = within(nav).getByText('Conversations')
-    const configuration = within(nav).getByText('Configuration')
+    const conversations = within(nav).getByRole('heading', { name: 'Conversations' })
+    const configuration = within(nav).getByRole('heading', { name: 'Configuration' })
     expect(conversations.compareDocumentPosition(configuration) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

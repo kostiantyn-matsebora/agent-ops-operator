@@ -1,0 +1,29 @@
+{
+  "name": "@agentops/console-module-config",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The config module's UI component: its pages and its manifest. Imports only the console SDK.",
+  "main": "./src/manifest.ts",
+  "scripts": {
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage --coverage.reporter=lcov"
+  },
+  "peerDependencies": {
+    "@agentops/console-sdk": "^1.1.0",
+    "@tanstack/react-query": "^5.62.0",
+    "react": "^18.3.1",
+    "react-router-dom": "^7.18.2"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
+    "@testing-library/user-event": "^14.5.2",
+    "@types/react": "^18.3.12",
+    "@vitest/coverage-v8": "^2.1.9",
+    "jsdom": "^25.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

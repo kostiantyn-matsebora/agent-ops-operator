@@ -1,5 +1,5 @@
 import { Component, type ReactNode, useEffect, useState } from 'react'
-import { NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   Alert, Badge, Button, Nav, NavExpandable, NavItem, NavList, Masthead, MastheadBrand, MastheadContent,
   MastheadMain, MastheadToggle, Page, PageSidebar, PageSidebarBody, PageToggleButton, Label, Popover,
@@ -10,23 +10,22 @@ import {
   TopologyIcon,
 } from '@patternfly/react-icons'
 import globalBreakpointXl from '@patternfly/react-tokens/dist/esm/t_global_breakpoint_xl'
-import { useInboxCounts, useLiveStream, useSession } from '../../api/hooks'
-import { signOut } from '../../model/session'
-import { useConfigKinds } from '../../model/config'
-import { TESTID } from '../../model/testids'
+import { useInboxCounts, useLiveStream, useSession } from '@agentops/console-sdk/api/queries'
+import { signOut } from '@agentops/console-sdk/model/session'
+import { useConfigKinds } from '@agentops/console-sdk/model/config'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { Logo } from '../../components/Logo'
 import { Empty, Loading } from './components/States'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
 import { EntityIcon } from './components/Entity'
 import { LookSwitcher } from '../shared/LookSwitcher'
 import { useShell } from '../../shell'
-import { NewConversation } from './pages/NewConversation'
+import '../shared/wk.css'
+import './classic.css'
+import { ConversationScopes } from '../shared/ConversationScopes'
+import { useModuleHost } from '../../host/ModuleHost'
+import { moduleRouteElements } from '../../host/ModuleRoute'
 import { LoginPage } from './pages/Login'
-import { OverviewPage } from './pages/Overview'
-import { QueuesPage } from './pages/Queues'
-import { ConfigPage, ConfigDetailPage, ConfigKindPage } from './pages/Config'
-import { TopologyPage } from './pages/Topology'
-import { ChatView } from './pages/chat/ChatView'
 
 /**
  * An error boundary per route. A large graph or a malformed object must degrade
@@ -59,14 +58,14 @@ class Boundary extends Component<{ children: ReactNode }, { error?: Error }> {
   }
 }
 
-const NAV_BEFORE = [
-  { to: '/overview', label: 'Overview', icon: <TachometerAltIcon /> },
-  { to: '/queues', label: 'Queues', icon: <ListIcon /> },
-]
-const NAV_AFTER = [
-  { to: '/topology', label: 'Topology', icon: <TopologyIcon /> },
-  { to: '/conversations', label: 'Conversations', icon: <CommentsIcon /> },
-]
+/** The glyph for a manifest's `nav.icon`; an unknown one is the plain list mark. */
+const NAV_ICON: Record<string, ReactNode> = {
+  overview: <TachometerAltIcon />,
+  queues: <ListIcon />,
+  topology: <TopologyIcon />,
+  config: <CogIcon />,
+  all: <CommentsIcon />,
+}
 
 /**
  * Configuration's own sublist — each of the thirteen kinds, under the
@@ -129,6 +128,8 @@ export function App() {
   // conversations are reached through Closed only").
   const unread = useInboxCounts()
   const location = useLocation()
+  const navigate = useNavigate()
+  const host = useModuleHost()
   // Mirrors PatternFly's OWN mobile breakpoint (`Page`'s `isMobile()`), since
   // `onPageResize` fires only on an actual resize EVENT, never at mount — an
   // initial `true` here left the nav sidebar open and `pf-m-expanded` on a
@@ -198,8 +199,12 @@ export function App() {
                 something while looking at whatever made you want to. Living in
                 the masthead means it is one click from every page instead of
                 only from the two that happened to render it. */}
-            <ToolbarItem>
-              <NewConversation />
+            <ToolbarItem style={{ alignSelf: 'center' }}>
+              {session.data.canOriginate && host.modules.some((m) => m.id === 'conversations') && (
+                <Button variant="primary" style={{ whiteSpace: 'nowrap', height: 'fit-content' }} data-testid={TESTID.newConversation} onClick={() => void navigate('/conversations?new=1')}>
+                  New conversation
+                </Button>
+              )}
             </ToolbarItem>
 
             <ToolbarGroup align={{ default: 'alignEnd' }} style={{ flexWrap: 'wrap', rowGap: 8 }}>
@@ -279,37 +284,39 @@ export function App() {
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <Nav aria-label="console">
             <NavList>
-              {NAV_BEFORE.map((item) => (
-                <NavItem key={item.to} isActive={location.pathname.startsWith(item.to)}>
-                  <NavLink to={item.to} aria-label={item.label} title={navCollapsed ? item.label : undefined}>
-                    <span className="pf-v6-c-nav__link-icon" aria-hidden="true">{item.icon}</span>
-                    {!navCollapsed && <span className="pf-v6-c-nav__link-text">{item.label}</span>}
-                  </NavLink>
-                </NavItem>
-              ))}
-              <ConfigNav navCollapsed={navCollapsed} />
-              {NAV_AFTER.map((item) => (
-                <NavItem key={item.to} isActive={location.pathname.startsWith(item.to)}>
-                  <NavLink to={item.to} aria-label={item.label} title={navCollapsed ? item.label : undefined}>
-                    <span className="pf-v6-c-nav__link-icon" aria-hidden="true">{item.icon}</span>
-                    {!navCollapsed && <span className="pf-v6-c-nav__link-text">{item.label}</span>}
-                    {item.to === '/conversations' && (unread.data?.unreadTotal ?? 0) > 0 && (
-                      <Badge
-                        isRead={false}
-                        data-testid="unread-badge"
-                        style={
-                          navCollapsed
-                            ? { position: 'absolute', top: 2, right: 6, fontSize: 10, minWidth: 16, height: 16, lineHeight: '16px', padding: '0 4px' }
-                            : { marginLeft: 8 }
-                        }
-                      >
-                        {unread.data?.unreadTotal}
-                      </Badge>
-                    )}
-                  </NavLink>
-                </NavItem>
-              ))}
+              {/* What the loaded modules' manifests declare, in their own order. */}
+              {host.nav.map((item) =>
+                item.module === 'config' ? (
+                  <ConfigNav key={`${item.module}:${item.to}`} navCollapsed={navCollapsed} />
+                ) : (
+                  <NavItem key={`${item.module}:${item.to}`} isActive={location.pathname.startsWith(item.to)}>
+                    <NavLink to={item.to} aria-label={item.label} title={navCollapsed ? item.label : undefined}>
+                      <span className="pf-v6-c-nav__link-icon" aria-hidden="true">{NAV_ICON[item.icon ?? ''] ?? <ListIcon />}</span>
+                      {!navCollapsed && <span className="pf-v6-c-nav__link-text">{item.label}</span>}
+                      {item.to === '/conversations' && (unread.data?.unreadTotal ?? 0) > 0 && (
+                        <Badge
+                          isRead={false}
+                          data-testid="unread-badge"
+                          style={
+                            navCollapsed
+                              ? { position: 'absolute', top: 2, right: 6, fontSize: 10, minWidth: 16, height: 16, lineHeight: '16px', padding: '0 4px' }
+                              : { marginLeft: 8 }
+                          }
+                        >
+                          {unread.data?.unreadTotal}
+                        </Badge>
+                      )}
+                    </NavLink>
+                  </NavItem>
+                ),
+              )}
             </NavList>
+            {/* The conversations module's scopes, when it is loaded and the sidebar is open. */}
+            {!navCollapsed && host.nav.some((n) => n.to === '/conversations') && (
+              <div className="wk wk-side wk-embedded-scopes">
+                <ConversationScopes folded={false} onPicked={() => undefined} />
+              </div>
+            )}
           </Nav>
           <div style={{ marginTop: 'auto', padding: 8, textAlign: navCollapsed ? 'center' : 'right' }}>
             <Button
@@ -346,24 +353,20 @@ export function App() {
       isContentFilled
     >
       <Boundary>
-        <Routes>
-          <Route path="/" element={<Navigate to="/overview" replace />} />
-          <Route path="/overview" element={<OverviewPage />} />
-          <Route path="/queues" element={<QueuesPage />} />
-          <Route path="/config" element={<ConfigPage />} />
-          <Route path="/config/:kind" element={<ConfigKindPage />} />
-          <Route path="/config/:kind/:name" element={<ConfigDetailPage />} />
-          <Route path="/topology" element={<TopologyPage />} />
-          {/* One view for both routes (design D-A) — `ChatView` reads the
-              optional `:name` param itself and renders the thread beside the
-              list rather than leaving for a second page. */}
-          <Route path="/conversations" element={<ChatView />} />
-          <Route path="/conversations/:name" element={<ChatView />} />
-          <Route
-            path="*"
-            element={<Empty title="Not found">That page does not exist.</Empty>}
-          />
-        </Routes>
+        {host.ready ? (
+          // The modules' pages are drawn in the page vocabulary both looks share (`.wk`), so they
+          // sit inside the masthead and the sidebar the way the workspace's own panes do.
+          <div className="wk wk-embedded" data-look-root="classic">
+          <Routes>
+            <Route path="/" element={<Navigate to={host.nav[0]?.to ?? '/'} replace />} />
+            {/* The routes the loaded modules' manifests declare, and nothing else. */}
+            {moduleRouteElements(host.modules, session.data)}
+            <Route path="*" element={<Empty title="Not found">That page does not exist.</Empty>} />
+          </Routes>
+          </div>
+        ) : (
+          <Loading />
+        )}
       </Boundary>
     </Page>
   )

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './support/test'
-import { TESTID } from '../src/model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Item #22 — `/close` is destructive enough to be worth a confirm dialog

@@ -4,27 +4,38 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { App } from './App'
 import { useShell } from '../../shell'
-import { TESTID } from '../../model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 
 // The shell: the navigation folds to its icons and remembers it, so a wide
 // view keeps the width across reloads.
 
-vi.mock('../../api/hooks', () => ({
+vi.mock('@agentops/console-sdk/api/queries', () => ({
   useSession: () => ({ isLoading: false, data: { authenticated: true, configured: true }, refetch: () => {} }),
   useLiveStream: () => true,
   useInboxCounts: () => ({ data: { unreadTotal: 3 } }),
   useKinds: () => ({ data: [{ kind: 'pipelines', title: 'Pipelines', count: 1, synced: true }], isLoading: false }),
   useVocabulary: () => ({ data: { icons: {} } }),
 }))
-vi.mock('../../api/client', () => ({ api: {} }))
+vi.mock('@agentops/console-sdk/api/endpoints', () => ({ api: {} }))
 vi.mock('./components/ThemeSwitcher', () => ({ ThemeSwitcher: () => null }))
-vi.mock('./pages/NewConversation', () => ({ NewConversation: () => null }))
-vi.mock('./pages/Overview', () => ({ OverviewPage: () => <div>overview page</div> }))
-vi.mock('./pages/Queues', () => ({ QueuesPage: () => null }))
-vi.mock('./pages/Config', () => ({ ConfigPage: () => null, ConfigDetailPage: () => null, ConfigKindPage: () => null }))
-vi.mock('./pages/Topology', () => ({ TopologyPage: () => <div>topology page</div> }))
-vi.mock('./pages/chat/ChatView', () => ({ ChatView: () => <div>chat view</div> }))
 vi.mock('./pages/Login', () => ({ LoginPage: () => null }))
+// The module host: the pages are the modules' own (and have their own suites); here
+// each route is a stub, so this file is about the chrome and its navigation.
+vi.mock('../../host/ModuleHost', async () => {
+  const { navOf } = await import('../../host/loader')
+  const manifest = (id: string, label: string, to: string, order: number, icon: string) => ({
+    id, sdk: '^1.1.0', permissions: ['read'], load: () => Promise.resolve({ Page: () => <div>{label} page</div> }),
+    routes: [{ path: to, page: 'Page', permission: 'read' }], nav: [{ label, to, order, icon }],
+  })
+  const modules = [
+    manifest('overview', 'Overview', '/overview', 10, 'overview'),
+    manifest('queues', 'Queues', '/queues', 20, 'queues'),
+    manifest('topology', 'Topology', '/topology', 30, 'topology'),
+    manifest('config', 'Configuration', '/config', 40, 'config'),
+    manifest('conversations', 'Conversations', '/conversations', 50, 'all'),
+  ] as never[]
+  return { useModuleHost: () => ({ modules, skipped: [], nav: navOf(modules, { authenticated: true, canWrite: true }), ready: true }) }
+})
 
 const shell = (path = '/topology') =>
   render(

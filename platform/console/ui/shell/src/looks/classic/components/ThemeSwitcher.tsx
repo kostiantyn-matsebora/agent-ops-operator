@@ -1,6 +1,6 @@
 import { ToggleGroup, ToggleGroupItem, Tooltip } from '@patternfly/react-core'
 import { resolve, useThemeStore, type ThemeChoice } from '@agentops/console-sdk'
-import { TESTID, testid } from '../../../model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 
 // The theme switcher.
 //

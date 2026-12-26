@@ -1,5 +1,5 @@
 import { expect, test } from './support/coverage'
-import { testid } from '../src/model/testids'
+import { testid } from '@agentops/console-sdk/model/testids'
 import { at, base, ROOT, startHarness, type Harness } from './support/mock'
 
 // console-workspace-feedback: "Nothing changes size while it animates" —

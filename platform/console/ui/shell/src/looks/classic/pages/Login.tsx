@@ -3,7 +3,7 @@ import {
   ActionGroup, Alert, Bullseye, Button, Card, CardBody, CardTitle,
   Form, FormGroup, TextInput,
 } from '@patternfly/react-core'
-import { signIn } from '../../../model/session'
+import { signIn } from '@agentops/console-sdk/model/session'
 
 /**
  * The token IS the boundary: whoever holds it can read every CR the console's

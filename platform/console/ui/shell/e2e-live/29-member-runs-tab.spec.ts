@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID } from '../src/model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Item #29 QA — a member conversation carries the SAME `turns[]`/`toolCalls[]`

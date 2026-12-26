@@ -1,5 +1,5 @@
 import { expect, test } from './support/coverage'
-import { testid } from '../src/model/testids'
+import { testid } from '@agentops/console-sdk/model/testids'
 import { at, base, startHarness } from './support/mock'
 
 // A busy install streams hundreds of changes in a burst — runs starting, members

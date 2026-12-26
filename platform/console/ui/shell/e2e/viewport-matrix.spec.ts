@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './support/coverage'
 import type { Locator } from '@playwright/test'
-import { TESTID, testid } from '../src/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { ROOT, startHarness, type Harness } from './support/mock'
 import { VIEWPORTS, viewportUse, type NamedViewport } from './support/viewports'
 
@@ -46,12 +46,6 @@ const PAGES: readonly [string, string, (page: Page) => Locator][] = [
 // names them, rather than silently going green over a real gap.
 const CLASSIC_PHONE_OVERFLOWS = (look: string, vp: string) => look === 'classic' && vp === 'phone'
 const CLASSIC_TOUCH_TARGETS_ARE_TOO_SMALL = (look: string, vp: NamedViewport) => look === 'classic' && vp.touch
-// Measured live: at phone width classic's Topology toolbar pushes its zoom
-// controls to a negative x — off the left edge entirely, not merely small.
-// Not reproduced at tablet portrait/landscape (wide enough there). Same
-// "never in classic" scope boundary as the two gaps above.
-const CLASSIC_PHONE_TOPOLOGY_ZOOM_IS_OFFSCREEN = (look: string, vp: string, pageName: string) =>
-  look === 'classic' && vp === 'phone' && pageName === 'Topology'
 
 async function open(page: Page, look: string, path: string) {
   await page.goto(`${h.url}${path}?look=${look}`)
@@ -99,7 +93,6 @@ for (const look of LOOKS) {
         })
 
         test(`${pageName} has every control reachable`, async ({ page }) => {
-          test.fail(CLASSIC_PHONE_TOPOLOGY_ZOOM_IS_OFFSCREEN(look, vp.name, pageName), 'classic\'s Topology toolbar pushes its zoom controls off the left edge at phone width — measured, pre-existing, out of #510\'s remaining scope')
           await open(page, look, path)
           await expect(ready(page)).toBeVisible()
           const els = controls(page)

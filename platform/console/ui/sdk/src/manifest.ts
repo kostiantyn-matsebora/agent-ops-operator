@@ -22,6 +22,8 @@ export interface ManifestNav {
   to: string
   /** Ascending; ties keep the module list's order. */
   order: number
+  /** A glyph of the SDK's icon set (`ui/icons`) for a look that draws one. Unknown or absent: a generic mark. */
+  icon?: string
   /** Hidden unless the session holds it. Defaults to `read`. */
   permission?: Permission
 }

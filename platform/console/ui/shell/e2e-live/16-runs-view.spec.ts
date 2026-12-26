@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID } from '../src/model/testids'
+import { TESTID } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Table item #16 — the Runs view keeps a run's raw result text UNCHANGED,

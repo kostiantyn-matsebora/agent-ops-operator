@@ -12,9 +12,8 @@ import { LOOK_STORAGE_KEY, useLookStore } from '@agentops/console-sdk'
 // loader ran, not on bundle names.
 
 const session = vi.hoisted(() => ({ current: { isLoading: false, data: {} as { defaultLook?: string } | undefined } }))
-vi.mock('./api/hooks', () => ({ useSession: () => session.current }))
+vi.mock('@agentops/console-sdk/api/queries', () => ({ useSession: () => session.current }))
 
-const noPage = () => null
 const moduleFor = (id: string): LookModule => ({
   Shell: () => (
     <div>
@@ -22,10 +21,6 @@ const moduleFor = (id: string): LookModule => ({
       <LookSwitcher />
     </div>
   ),
-  pages: {
-    Overview: noPage, Queues: noPage, Config: noPage, ConfigKind: noPage, ConfigDetail: noPage,
-    Topology: noPage, Conversations: noPage, Login: noPage,
-  },
 })
 
 let looks: LookEntry[]

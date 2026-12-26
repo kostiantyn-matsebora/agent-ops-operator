@@ -3,8 +3,9 @@ import { ruleB, sdkViolations, specifiers } from '../../../tools/lib/rules.mjs'
 
 // THE LAYER BOUNDARY, ASSERTED RATHER THAN STATED (design D2).
 //
-//   1. model/ imports no component library, no stylesheet and no look.
-//   2. A look never imports api/client.
+//   1. model/ imports no component library, no stylesheet and no look — in the
+//      SDK and in every module.
+//   2. A look never imports the API client (`api/endpoints`, in the SDK).
 //   3. A look never imports another look. looks/shared/ is the one folder two
 //      looks may share, and it imports no look either.
 //   4. The SDK imports no module, no look and no shell (console-modules).
@@ -19,6 +20,8 @@ type Sources = Record<string, string>
 
 /** Packages that draw: a model file importing one is presentation in the model. */
 const PRESENTATION = [/^@patternfly\//, /^react-dom(\/|$)/, /^react-markdown$/, /^rehype-/, /^remark-/, /^highlight\.js/, /^victory/]
+/** The API client: the one door to the console backend's routes, which a look never opens. */
+const ENDPOINTS = '@agentops/console-sdk/api/endpoints'
 const STYLESHEET = /\.(css|scss|sass|less)(\?|$)/
 
 function normalize(parts: string[]): string {
@@ -64,10 +67,10 @@ export function violations(sources: Sources): string[] {
         if (STYLESHEET.test(spec)) found.push(`${file}: model imports stylesheet ${spec}`)
         if (target?.startsWith('looks/')) found.push(`${file}: model imports look ${spec}`)
       }
+      if (look && spec === ENDPOINTS) found.push(`${file}: look imports api/endpoints`)
       if (look && target) {
         const other = lookOf(target)
         if (other && other !== look && other !== 'shared') found.push(`${file}: look ${look} imports look ${other} (${spec})`)
-        if (target === 'api/client.ts') found.push(`${file}: look imports api/client`)
       }
     }
   }
@@ -80,7 +83,7 @@ const tree: Sources = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.
 // The SDK's sources and every module's, keyed by their path under their own src/.
 const sdkRaw = import.meta.glob('../../sdk/src/**/*.{ts,tsx}', { eager: true, query: '?raw', import: 'default' }) as Sources
 const sdkTree: Sources = Object.fromEntries(Object.entries(sdkRaw).map(([k, v]) => [k.replace('../../sdk/src/', ''), v]))
-const moduleRaw = import.meta.glob('../../../../modules/*/ui/src/**/*.{ts,tsx}', { eager: true, query: '?raw', import: 'default' }) as Sources
+const moduleRaw = import.meta.glob('../../../modules/*/ui/src/**/*.{ts,tsx}', { eager: true, query: '?raw', import: 'default' }) as Sources
 const moduleTrees: Record<string, Sources> = {}
 for (const [k, v] of Object.entries(moduleRaw)) {
   const m = /modules\/([^/]+)\/ui\/src\/(.*)$/.exec(k)!
@@ -88,14 +91,18 @@ for (const [k, v] of Object.entries(moduleRaw)) {
 }
 
 describe('the layer boundary', () => {
-  it('reads the whole source tree', () => {
+  it('reads every source tree', () => {
     // A glob that matched nothing would make every assertion below vacuous.
-    expect(Object.keys(tree).length).toBeGreaterThan(100)
+    expect(Object.keys(tree).length).toBeGreaterThan(30)
     expect(tree['looks/registry.ts']).toBeDefined()
+    expect(Object.keys(sdkTree).length).toBeGreaterThan(100)
+    expect(Object.keys(moduleTrees).sort()).toEqual(['config', 'conversations', 'overview', 'queues', 'topology'])
   })
 
-  it('holds across src/', () => {
+  it('holds across the shell, the SDK and every module', () => {
     expect(violations(tree)).toEqual([])
+    expect(violations(sdkTree)).toEqual([])
+    for (const [id, files] of Object.entries(moduleTrees)) expect(violations(files), id).toEqual([])
   })
 
   it('holds for the SDK: it imports no module, no look and no shell', () => {
@@ -111,7 +118,7 @@ describe('the layer boundary', () => {
 })
 
 describe('the boundary check itself', () => {
-  const ok = { 'api/client.ts': '', 'api/types.ts': '', 'looks/shared/LookSwitcher.tsx': '', 'looks/workspace/x.ts': '' }
+  const ok = { 'api/types.ts': '', 'looks/shared/LookSwitcher.tsx': '', 'looks/workspace/x.ts': '' }
 
   it('names a model file that imports a component library, a stylesheet or a look', () => {
     expect(
@@ -160,14 +167,14 @@ describe('the boundary check itself', () => {
     ])
   })
 
-  it('names every look that imports api/client, classic included', () => {
+  it('names every look that imports the API client, classic included', () => {
     expect(
       violations({
         ...ok,
-        'looks/workspace/y.tsx': "import { api } from '../../api/client'\nimport type { S } from '../../api/types'",
-        'looks/classic/App.tsx': "import { api } from '../../api/client'",
+        'looks/workspace/y.tsx': "import { api } from '@agentops/console-sdk/api/endpoints'\nimport type { S } from '@agentops/console-sdk/api/types'",
+        'looks/classic/App.tsx': "import { api } from '@agentops/console-sdk/api/endpoints'",
       }),
-    ).toEqual(['looks/classic/App.tsx: look imports api/client', 'looks/workspace/y.tsx: look imports api/client'])
+    ).toEqual(['looks/classic/App.tsx: look imports api/endpoints', 'looks/workspace/y.tsx: look imports api/endpoints'])
   })
 
   it('ignores an import mentioned only in a comment', () => {

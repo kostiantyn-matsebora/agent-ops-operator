@@ -1,11 +1,11 @@
 import type { ReactElement } from 'react'
-import type { Session } from '../../api/types'
-import type { Connection } from '../../model/commands'
-import { TESTID, testid } from '../../model/testids'
+import type { Session } from '@agentops/console-sdk/api/types'
+import type { Connection } from '@agentops/console-sdk/model/commands'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { resolve, useThemeStore, type ThemeChoice } from '@agentops/console-sdk'
 import { Logo } from '../../components/Logo'
 import { LookSwitcher } from '../shared/LookSwitcher'
-import { Icon } from './icons'
+import { Icon } from '@agentops/console-sdk/ui/icons'
 
 // THE HEADER: the navigation's menu button, the mark, the connection and the
 // work in flight, who the viewer is, the look and the colour scheme. A control
