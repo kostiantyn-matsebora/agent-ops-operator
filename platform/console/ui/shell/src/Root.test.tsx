@@ -5,13 +5,16 @@ import userEvent from '@testing-library/user-event'
 import { BUILD_DEFAULT_LOOK, type LookEntry, type LookModule } from './looks/registry'
 import { LookSwitcher } from './looks/shared/LookSwitcher'
 import { Root } from './Root'
-import { LOOK_STORAGE_KEY, useLookStore } from '@agentops/console-sdk'
+import {
+  DEFAULT_THEME, LOOK_STORAGE_KEY, THEME_STORAGE_KEY, useLookStore, usePaletteStore, type Theme,
+} from '@agentops/console-sdk'
+import { ThemeSelect } from './looks/shared/ThemeSelect'
 
 // The root resolves the look and loads ONLY that look's module. Two test looks
 // with spy loaders stand in for the registry, so the assertion is on which
 // loader ran, not on bundle names.
 
-const session = vi.hoisted(() => ({ current: { isLoading: false, data: {} as { defaultLook?: string } | undefined } }))
+const session = vi.hoisted(() => ({ current: { isLoading: false, data: {} as { defaultLook?: string; defaultTheme?: string } | undefined } }))
 vi.mock('@agentops/console-sdk/api/queries', () => ({ useSession: () => session.current }))
 
 const moduleFor = (id: string): LookModule => ({
@@ -138,5 +141,79 @@ describe('switching', () => {
     expect(document.documentElement.getAttribute('data-look')).toBe('beta')
     expect(JSON.parse(localStorage.getItem(LOOK_STORAGE_KEY)!).state.choice).toBe('beta')
     expect(looks[beta].load).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the theme, apart from the colour scheme and the look', () => {
+  const dusk: Theme = { ...DEFAULT_THEME, id: 'dusk', label: 'Dusk' }
+  const themes = [DEFAULT_THEME, dusk]
+  const themed = (
+    <QueryClientProvider client={new QueryClient()}>
+      <Root
+        looks={[{ id: 'alpha', label: 'A', load: () => Promise.resolve({ Shell: () => <div><p>alpha look</p><ThemeSelect /></div> }) }]}
+        buildDefault="alpha"
+        themes={themes}
+      />
+    </QueryClientProvider>
+  )
+  const attr = () => document.documentElement.getAttribute('data-palette')
+
+  beforeEach(() => {
+    usePaletteStore.setState({ choice: undefined, forced: undefined })
+    document.documentElement.classList.remove('pf-v6-theme-dark')
+  })
+
+  it('applies the install default, and the viewer’s choice outranks it', async () => {
+    session.current = { isLoading: false, data: { defaultTheme: 'dusk' } }
+    const { unmount } = render(themed)
+    await screen.findByText('alpha look')
+    expect(attr()).toBe('dusk')
+    unmount()
+    usePaletteStore.getState().choose('default')
+    render(themed)
+    await screen.findByText('alpha look')
+    expect(attr()).toBe('default')
+  })
+
+  it('pins a theme from the URL for one load, leaving the stored choice', async () => {
+    usePaletteStore.getState().choose('default')
+    usePaletteStore.getState().force('dusk')
+    render(themed)
+    await screen.findByText('alpha look')
+    expect(attr()).toBe('dusk')
+    expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY)!).state.choice).toBe('default')
+  })
+
+  it('replaces a stored theme this build does not register, and shows the install default', async () => {
+    session.current = { isLoading: false, data: { defaultTheme: 'dusk' } }
+    usePaletteStore.getState().choose('retired')
+    render(themed)
+    await screen.findByText('alpha look')
+    expect(attr()).toBe('dusk')
+    expect(usePaletteStore.getState().choice).toBeUndefined()
+  })
+
+  it('switches without a reload and leaves the scheme and the look alone', async () => {
+    document.documentElement.classList.add('pf-v6-theme-dark')
+    render(themed)
+    await screen.findByText('alpha look')
+    await userEvent.selectOptions(screen.getByLabelText('Theme'), 'dusk')
+    expect(attr()).toBe('dusk')
+    expect(document.documentElement.classList.contains('pf-v6-theme-dark')).toBe(true)
+    expect(document.documentElement.getAttribute('data-look')).toBe('alpha')
+    expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY)!).state.choice).toBe('dusk')
+  })
+
+  it('shows no control while one theme is registered', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Root
+          looks={[{ id: 'alpha', label: 'A', load: () => Promise.resolve({ Shell: () => <div><p>alpha look</p><ThemeSelect /></div> }) }]}
+          buildDefault="alpha"
+        />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('alpha look')
+    expect(screen.queryByLabelText('Theme')).toBeNull()
   })
 })

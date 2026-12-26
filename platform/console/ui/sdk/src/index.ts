@@ -17,7 +17,7 @@ export type { Session } from './api/session'
 
 export { STREAM_URL, isConnected, onConnectionChange, subscribe, useLiveConnection } from './live'
 
-export { TOKEN_NAMES, token, tokenVar } from './tokens'
+export { TOKEN_GROUPS, TOKEN_NAMES, token, tokenVar } from './tokens'
 export type { TokenName } from './tokens'
 
 export { applyTheme, resolve, startThemeSync, systemTheme, useTheme, useThemeStore } from './theme/useTheme'
@@ -27,3 +27,13 @@ export { LOOK_STORAGE_KEY, applyLook, lookFromQuery, resolveLook, startLookFromU
 export type { LookInputs, LookResolution, LookSource } from './theme/useLook'
 export { LookContext, useLookContext } from './look'
 export type { LookContextValue, LookInfo } from './look'
+
+export { BUILD_DEFAULT_THEME, DEFAULT_THEME, THEMES, createThemeRegistry, defineTheme, themeCss } from './theme/themes'
+export type { Scheme, Theme, TokenValues } from './theme/themes'
+export {
+  THEME_STORAGE_KEY, applyPalette, resolvePalette, startThemeFromUrl, themeFromQuery, usePaletteStore,
+} from './theme/usePalette'
+export type { PaletteInputs, PaletteResolution, PaletteSource } from './theme/usePalette'
+
+export { PaletteContext, usePaletteContext } from './palette'
+export type { PaletteContextValue } from './palette'

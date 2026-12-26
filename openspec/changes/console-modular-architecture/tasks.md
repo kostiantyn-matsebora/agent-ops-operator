@@ -58,10 +58,10 @@
 
 ## 9. Theming — frontend-developer
 
-- [ ] 9.1 Define the theme contract as the semantic tokens in the SDK: brand, accent, a status ramp, surfaces, text, borders, code and graph. Make the current palette the default theme with unchanged values. Verify a unit test lists the tokens and the default theme defines every one.
-- [ ] 9.2 Add the theme registry and its resolution: `?theme=`, the viewer's stored choice, the install default and the build default, an unregistered name skipped, independent of colour scheme and look. Verify a resolution table test.
-- [ ] 9.3 Add the check that fails a literal colour or a custom property defined outside the contract in a module. Verify a planted literal and a planted private variable each fail and name the file.
-- [ ] 9.4 Add the visual test that renders every registered module under every registered theme in both schemes, and a grayscale render of the status ramp. Verify the four statuses separate in grayscale.
+- [x] 9.1 Define the theme contract as the semantic tokens in the SDK: brand, accent, a status ramp, surfaces, text, borders, code and graph. Make the current palette the default theme with unchanged values. Verify a unit test lists the tokens and the default theme defines every one.
+- [x] 9.2 Add the theme registry and its resolution: `?theme=`, the viewer's stored choice, the install default and the build default, an unregistered name skipped, independent of colour scheme and look. Verify a resolution table test.
+- [x] 9.3 Add the check that fails a literal colour or a custom property defined outside the contract in a module. Verify a planted literal and a planted private variable each fail and name the file.
+- [x] 9.4 Add the visual test that renders every registered module under every registered theme in both schemes, and a grayscale render of the status ramp. Verify the four statuses separate in grayscale.
 
 ## 10. The `classic` look — frontend-developer
 

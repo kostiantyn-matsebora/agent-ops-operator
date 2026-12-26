@@ -19,6 +19,7 @@ import { Empty, Loading } from './components/States'
 import { ThemeSwitcher } from './components/ThemeSwitcher'
 import { EntityIcon } from './components/Entity'
 import { LookSwitcher } from '../shared/LookSwitcher'
+import { ThemeSelect } from '../shared/ThemeSelect'
 import { useShell } from '../../shell'
 import '../shared/wk.css'
 import './classic.css'
@@ -252,6 +253,9 @@ export function App() {
               </ToolbarItem>
               <ToolbarItem>
                 <LookSwitcher />
+              </ToolbarItem>
+              <ToolbarItem>
+                <ThemeSelect />
               </ToolbarItem>
               <ToolbarItem>
                 <ThemeSwitcher />

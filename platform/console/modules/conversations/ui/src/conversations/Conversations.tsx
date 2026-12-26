@@ -330,9 +330,15 @@ export function ConversationsPage(): ReactElement {
   const collapsed = listCollapsed && !single
   const back = single ? () => void navigate('/conversations') : undefined
 
-  const style = useMemo(
-    () => ({ '--wk-listw': `${collapsed ? LIST_COLLAPSED_WIDTH : listWidth}px` }) as CSSProperties,
-    [collapsed, listWidth],
+  // The list column's width is a layout value, set as the grid's own columns
+  // rather than a custom property of the module's: a module defines none
+  // (console-theming). In the single arrangement the stylesheet's one column stands.
+  const style = useMemo<CSSProperties | undefined>(
+    () =>
+      single
+        ? undefined
+        : { gridTemplateColumns: `${collapsed ? LIST_COLLAPSED_WIDTH : listWidth}px var(--wk-gap) minmax(0, 1fr)` },
+    [single, collapsed, listWidth],
   )
 
   let thread: ReactElement

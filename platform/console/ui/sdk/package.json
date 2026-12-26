@@ -12,6 +12,7 @@
     "./model/*": "./src/model/*.ts",
     "./graph/*": "./src/graph/*.ts",
     "./ui/*": "./src/ui/*.ts",
+    "./theme/*": "./src/theme/*.ts",
     "./icons/*": "./src/icons/*.ts",
     "./testing/*": "./src/testing/*.ts",
     "./graph/Canvas": "./src/graph/Canvas.tsx",

@@ -9,6 +9,10 @@
 // takes its inputs as data (design D6: "the boundary test is generalised, not
 // dropped"; console-modules: "A check builds each module standalone").
 
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
 /** Strips comments, so a sentence that mentions an import is not one. */
 export function code(body) {
   return body.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"])\/\/.*$/gm, '$1')
@@ -167,6 +171,37 @@ export function ruleA(id, pkg, files) {
   return found.sort()
 }
 
+/**
+ * THE THEME CONTRACT'S custom properties, read from the SDK's own list
+ * (ui/sdk/src/tokens.ts, TOKEN_GROUPS) so the check and the SDK cannot name two
+ * contracts. A property outside this list is private to whoever defines it.
+ */
+export const CONTRACT_PROPERTIES = (() => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const text = readFileSync(join(here, '..', '..', 'ui', 'sdk', 'src', 'tokens.ts'), 'utf8')
+  const groups = /TOKEN_GROUPS\s*=\s*\{([\s\S]*?)\}\s*as const/.exec(text)
+  if (!groups) throw new Error('tools/lib/rules.mjs: TOKEN_GROUPS not found in ui/sdk/src/tokens.ts')
+  return new Set([...groups[1].matchAll(/'([a-z-]+)'/g)].map((m) => `--ao-${m[1]}`))
+})()
+
+const DEFINES_IN_CSS = /(?:^|[;{\s])(--[\w-]+)\s*:/g
+const DEFINES_IN_TS = [/['"`](--[\w-]+)['"`]\s*:/g, /setProperty\(\s*['"`](--[\w-]+)/g]
+const READS_AO = /var\(\s*(--ao-[\w-]+)/g
+
+/** The custom properties a source DEFINES that the contract does not name, and the `--ao-*` it reads that the contract does not name. */
+function privateProperties(body, isCss) {
+  const text = code(body)
+  const defined = (isCss ? [DEFINES_IN_CSS] : DEFINES_IN_TS).flatMap((re) => [...text.matchAll(re)].map((m) => m[1]))
+  const out = []
+  for (const p of new Set(defined)) {
+    if (!CONTRACT_PROPERTIES.has(p)) out.push(`${p} is defined here and is not a theme token; a module takes its colour from the contract and defines no custom property`)
+  }
+  for (const m of text.matchAll(READS_AO)) {
+    if (!CONTRACT_PROPERTIES.has(m[1]) && !defined.includes(m[1])) out.push(`${m[1]} is read here and is not a theme token`)
+  }
+  return [...new Set(out)]
+}
+
 const COLOUR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|hwb)\s*\(/g
 const SIDE_EFFECT_STYLE = /\.(css|scss|sass|less)(\?|$)/
 
@@ -196,6 +231,7 @@ export function ruleC(files) {
       }
       if (COLOUR.test(code(body))) found.push(`${file}: a colour is written literally; take it from a theme token`)
       COLOUR.lastIndex = 0
+      for (const what of privateProperties(body, true)) found.push(`${file}: ${what}`)
       continue
     }
     if (!isSource(file)) continue
@@ -204,6 +240,7 @@ export function ruleC(files) {
     }
     if (COLOUR.test(code(body))) found.push(`${file}: a colour is written literally; take it from a theme token`)
     COLOUR.lastIndex = 0
+    for (const what of privateProperties(body, false)) found.push(`${file}: ${what}`)
   }
   return found.sort()
 }

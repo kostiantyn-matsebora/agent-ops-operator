@@ -5,6 +5,7 @@ import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { resolve, useThemeStore, type ThemeChoice } from '@agentops/console-sdk'
 import { Logo } from '../../components/Logo'
 import { LookSwitcher } from '../shared/LookSwitcher'
+import { ThemeSelect } from '../shared/ThemeSelect'
 import { Icon } from '@agentops/console-sdk/ui/icons'
 
 // THE HEADER: the navigation's menu button, the mark, the connection and the
@@ -118,6 +119,7 @@ export function Header({
         {session.identity || 'unknown'}
       </span>
       <LookSwitcher className="wk-look" />
+      <ThemeSelect className="wk-look" />
       <SchemeControl />
       {onSignOut && (
         <button type="button" className="wk-btn" onClick={onSignOut}>

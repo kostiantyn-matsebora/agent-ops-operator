@@ -170,19 +170,20 @@ Every existing capability has one owner afterwards. The last column says whether
 - A later backend (a pipeline editor, a control plane) is a new module with no change to the shell or the BFF core.
 - A module can be lifted out later. Five rules and a check keep that true from the first day.
 - A theme is a contract, so a new palette reaches every module without editing one.
-- Adopter-visible behaviour does not change, except the two exceptions below.
+- Adopter-visible behaviour does not change, except the three exceptions below.
 
 **Non-Goals:**
 
 - The Builder and Control plane modules and their backends.
 - Module Federation. The loader seam is built and the remote loader is not.
 - Egress policies.
-- Any behaviour change beyond the two exceptions.
+- Any behaviour change beyond the three exceptions.
 
-**The two exceptions to "no adopter-visible change":**
+**The three exceptions to "no adopter-visible change":**
 
 1. The `classic` look is removed.
 2. The image, the values and the workloads change: two images and two workloads in place of one.
+3. The default theme's status ramp is lighter or darker by a small step, so the four statuses separate in grayscale (D8).
 
 ## Decisions
 
@@ -462,11 +463,13 @@ Rejected:
 | Theme | a named token set | new |
 | Look | shell layout only | yes, with one look |
 
-**The theme contract** names the semantic tokens in `console-theming`: brand, accent, a status ramp, surfaces, text, borders, code and graph. The current palette is the default theme and its values do not change.
+**The theme contract** names the semantic tokens in `console-theming`: brand, accent, a status ramp, surfaces, text, borders, code and graph. The current palette is the default theme and its values do not change, except the status ramp below.
 
 **Resolution** is `?theme=` over the viewer's stored choice over the install default over the build default. A name that is unregistered at any step is skipped.
 
 **The status ramp** differs in lightness as well as hue, and no status is carried by colour alone. A grayscale render must separate the four.
+
+The default theme's ramp did not meet that, so its lightness was adjusted. Warning and neutral moved in light, and success and danger moved in dark. Every other token keeps its value. The shift is small, and the hues stay recognisable.
 
 **Enforcement.** A required check fails a literal colour or a custom property defined outside the contract. A visual test renders every registered module under every registered theme in both schemes.
 

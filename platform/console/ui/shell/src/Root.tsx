@@ -2,7 +2,10 @@ import { type ComponentType, type LazyExoticComponent, Suspense, lazy, useEffect
 import { useSession } from '@agentops/console-sdk/api/queries'
 import { ModuleHostProvider } from './host/ModuleHost'
 import { BUILD_DEFAULT_LOOK, LOOKS, type LookEntry } from './looks/registry'
-import { LookContext, applyLook, resolveLook, useLookStore } from '@agentops/console-sdk'
+import {
+  BUILD_DEFAULT_THEME, LookContext, PaletteContext, THEMES, applyLook, applyPalette, resolveLook, resolvePalette,
+  useLookStore, usePaletteStore, type Theme,
+} from '@agentops/console-sdk'
 
 // The root: resolves the look in force and mounts it, loaded lazily so a
 // viewer downloads only that look.
@@ -22,7 +25,9 @@ function shellOf(entry: LookEntry): LazyExoticComponent<ComponentType> {
 export function Root({
   looks = LOOKS,
   buildDefault = BUILD_DEFAULT_LOOK,
-}: Readonly<{ looks?: readonly LookEntry[]; buildDefault?: string }>) {
+  themes = THEMES,
+  buildDefaultTheme = BUILD_DEFAULT_THEME,
+}: Readonly<{ looks?: readonly LookEntry[]; buildDefault?: string; themes?: readonly Theme[]; buildDefaultTheme?: string }>) {
   const choice = useLookStore((s) => s.choice)
   const forced = useLookStore((s) => s.forced)
   const session = useSession()
@@ -41,6 +46,28 @@ export function Root({
   const waiting =
     session.isLoading && !registered.includes(forced ?? '') && !registered.includes(choice ?? '')
 
+  // The theme resolves apart from the look and never waits: it is values, not
+  // a download, so the install's default simply re-resolves when the session lands.
+  const themeChoice = usePaletteStore((s) => s.choice)
+  const themeForced = usePaletteStore((s) => s.forced)
+  const palette = resolvePalette({
+    query: themeForced,
+    stored: themeChoice,
+    installDefault: session.data?.defaultTheme,
+    registered: themes.map((t) => t.id),
+    buildDefault: buildDefaultTheme,
+  })
+
+  useEffect(() => {
+    if (palette.staleStored) usePaletteStore.getState().forget()
+  }, [palette.staleStored])
+
+  useLayoutEffect(() => {
+    applyPalette(palette.theme, themes, buildDefaultTheme)
+  }, [palette.theme, themes, buildDefaultTheme])
+
+  const paletteContext = useMemo(() => ({ active: palette.theme, themes }), [palette.theme, themes])
+
   useEffect(() => {
     if (resolution.staleStored) useLookStore.getState().forget()
   }, [resolution.staleStored])
@@ -58,11 +85,13 @@ export function Root({
 
   return (
     <LookContext.Provider value={context}>
-      <ModuleHostProvider>
-        <Suspense fallback={null}>
-          <Shell />
-        </Suspense>
-      </ModuleHostProvider>
+      <PaletteContext.Provider value={paletteContext}>
+        <ModuleHostProvider>
+          <Suspense fallback={null}>
+            <Shell />
+          </Suspense>
+        </ModuleHostProvider>
+      </PaletteContext.Provider>
     </LookContext.Provider>
   )
 }

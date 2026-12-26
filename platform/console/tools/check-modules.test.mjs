@@ -146,6 +146,36 @@ describe('rule c: self-contained styles, tokens only', () => {
   })
 })
 
+describe('rule c: the theme contract is the only source of colour', () => {
+  it('fails a literal colour naming the module and the file', async () => {
+    const found = await plant({ 'src/demo.module.css': '.root { color: #123456 }\n' })
+    has(found, 'c', 'demo.module.css: a colour is written literally')
+    assert.ok(found.some((v) => v.line === 'module demo: rule c: demo.module.css: a colour is written literally; take it from a theme token'), found.map((v) => v.line).join('\n'))
+  })
+
+  it('fails a custom property defined outside the contract, in a stylesheet and in a component', async () => {
+    const found = await plant({
+      'src/demo.module.css': '.root { --demo-ink: var(--ao-text); color: var(--demo-ink) }\n',
+      'src/pages.tsx': GOOD['src/pages.tsx'].replace('<p className', `<p style={{ '--demo-gap': '4px' } as never} className`),
+    })
+    has(found, 'c', 'demo.module.css: --demo-ink is defined here and is not a theme token')
+    has(found, 'c', 'pages.tsx: --demo-gap is defined here and is not a theme token')
+  })
+
+  it('fails a property set from script, and a contract-looking name the contract does not have', async () => {
+    const found = await plant({
+      'src/pages.tsx': GOOD['src/pages.tsx'] + `\nexport const f = (e: HTMLElement) => e.style.setProperty('--demo-x', '1')\n`,
+      'src/demo.module.css': '.root { color: var(--ao-sparkle) }\n',
+    })
+    has(found, 'c', 'pages.tsx: --demo-x is defined here')
+    has(found, 'c', 'demo.module.css: --ao-sparkle is read here and is not a theme token')
+  })
+
+  it('passes a module that reads only contract tokens', async () => {
+    assert.deepEqual((await plant({ 'src/demo.module.css': '.root { color: var(--ao-danger); border: 1px solid var(--ao-border) }\n' })).map((v) => v.line), [])
+  })
+})
+
 describe('rule d: the manifest declares, the shell owns the router', () => {
   it('fails a module that creates a router', async () => {
     const found = await plant({

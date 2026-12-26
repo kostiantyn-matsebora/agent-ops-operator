@@ -22,6 +22,7 @@ export const TESTID = {
   appNav: 'app-nav',
   themeSwitcher: 'theme-switcher',
   lookSwitcher: 'look-switcher',
+  themeSelect: 'theme-select',
 
   // ---- the conversations workspace ----
   chatView: 'chat-view',

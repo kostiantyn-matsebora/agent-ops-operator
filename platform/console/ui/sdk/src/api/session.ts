@@ -27,4 +27,6 @@ export interface Session {
   metrics: boolean
   /** The install's default look; omitted when it names no known look. */
   defaultLook?: string
+  /** The install's default theme (`console.defaultTheme`); omitted when the install names none. */
+  defaultTheme?: string
 }
