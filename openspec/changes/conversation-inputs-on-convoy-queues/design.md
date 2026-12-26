@@ -133,7 +133,7 @@ Two reasons:
 - An empty key is refused. `command.Bind` forwards it, so a lane-bound view offers it exactly when the transport does.
 - The conformance scenario `testWaitingKeyListsOneKey` runs on both backends. The manager's `inputqueue` package is the only caller.
 
-`Purge` and `ClaimKey` are the two additions. `ClaimKey` is the optional interface `command.KeyClaimer`. `Purge` is on `command.Transport` itself, and both backends implement it.
+`Purge`, `ClaimKey` and `WaitingKey` are the three additions. `ClaimKey` is the optional interface `command.KeyClaimer` and `WaitingKey` is `command.KeyWaiter`. `Purge` is on `command.Transport` itself, and both backends implement all three.
 
 **`Purge` as built (task 2.3).** It removes the key's unsettled tasks and the key's convoy queue, and records no success.
 
@@ -253,4 +253,4 @@ During N's rollout an old replica still appends to the record. The sweep runs on
 - **Resolved (task 1.2).** A chat signal's stored `Signal` outlives its `in.signal` message but goes terminal when the input is queued and then expires. D1's premise holds in full.
 - **Resolved (task 2.1).** The family name is `in.conversation` (`command.QueueConversationInput`).
 - **Resolved (task 3).** Nothing that consumes `Feed` needs the input family's events. The reconciler's own feed (`controller/feed.go`) is the state store's conversation feed, and a `Submit` writes the record beside the bus submit (`LastActivity`), which is what wakes the reconciler. `/state/tasks/stream` is a generic task feed that passes any queue's events through. The out-queue mirror (`channels/handler/run.go`) filters by command id and its `out.` prefix, so an `in.conversation` event is ignored. The console reads queued inputs through `/state/conversations`, not the feed.
-- The ack wait is a constant (`InputRunLimit`). Whether it follows the runtime's `RUN_TIMEOUT_MS` from the environment is open, and matters only if an install raises that limit past 65 minutes.
+- The ack wait is a compiled constant, `InputRunLimit` plus `InputAckMargin` (`InputAckWait`). Whether it follows the runtime's `RUN_TIMEOUT_MS` from the environment is open, and matters only if an install raises that limit past 65 minutes.

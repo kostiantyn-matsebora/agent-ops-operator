@@ -186,6 +186,13 @@ assert_contains "$out" "may not import net/http"
 assert_contains "$out" "may not import k8s.io/api/core/v1"
 assert_contains "$out" "may not import ex.test/m/api/v1"
 
+it "a domain or contract importing a CRD type is a forbidden edge even with no deny list"
+write_table "$dir/t2.json" 't["deny_imports"] = {}'
+write_golist "$dir/g.json" "internal/a/domain=api/v1" "internal/b/contract=api/v1" "api/v1="
+out=$(python3 "$CHECK" --table "$dir/t2.json" --golist "$dir/g.json" 2>&1)
+assert_status 1 "$?"
+assert_contains "$out" "forbidden-edge"
+
 it "a store may import a CRD type, a domain may not"
 write_golist "$dir/g.json" "internal/a/store=api/v1" "api/v1="
 out=$(run)

@@ -100,6 +100,7 @@ func TestRetries(t *testing.T) {
 		{"retryable, attempts spent", bounded, command.CodeConflict, 5, 5, false},
 		{"not retryable", bounded, command.CodeForbidden, 1, 5, false},
 		{"hand-over never retries", handover, command.CodeConflict, 1, 5, false},
+		{"hand-over wins over never-drop", command.Policy{NeverDrop: true, DeliveryTTL: time.Minute}, command.CodeConflict, 1, 5, false},
 		{"never-drop, attempts spent", never, command.CodeConflict, 99, 0, true},
 		{"never-drop, not retryable", never, command.CodeForbidden, 99, 0, true},
 	}

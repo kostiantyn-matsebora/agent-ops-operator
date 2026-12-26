@@ -132,6 +132,9 @@ def classify(table, pkg):
     return None
 
 
+PURE_LAYERS = ("domain", "contract")
+
+
 def edge_rule(table, imp, tgt):
     """The rule an import of `tgt` by `imp` breaks, or None."""
     layers = table["layers"]
@@ -147,7 +150,10 @@ def edge_rule(table, imp, tgt):
         return None if tg in ("crd", "kernel") else "upward-import"
     if ig == "foundation":
         return None if tg in ("foundation", "kernel", "crd") else "upward-import"
-    if tg in ("kernel", "crd"):
+    if tg == "crd":
+        # a pure layer imports no CRD type, whatever deny_imports lists
+        return "forbidden-edge" if il in PURE_LAYERS else None
+    if tg == "kernel":
         return None
     if tg == "foundation":
         return None if layers[il]["foundation"] else "forbidden-edge"

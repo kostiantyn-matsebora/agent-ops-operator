@@ -38,7 +38,7 @@ a stable ID, prefixed by the section it belongs to:
 
 Long-polls for this conversation's next work unit.
 
-The manager claims the conversation's own key of the `in.conversation` convoy queue. A new input reaches an idle pod as soon as it is submitted.
+The manager answers with the conversation's next input as soon as one is waiting. It answers with nothing while a unit is still inflight.
 
 `GET $CONTROL_URL/work?convo=$CONVO_ID&pod=$POD_NAME&wait=25`
 
@@ -101,7 +101,7 @@ see [Composing the allowlist](#composing-the-allowlist).
 
 Reports a run's outcome and closes out the inflight unit.
 
-The manager settles the queue claim the run held, so the next input becomes claimable.
+The manager closes out the inflight unit, so the next waiting input becomes available to `GET /work`.
 
 `POST $CONTROL_URL/work/done`
 
@@ -211,7 +211,7 @@ the poll loop.
 
 | ID | Requirement |
 |---|---|
-| `LC-1` | One inflight unit per conversation, in order. The convoy queue enforces it, so a runtime polling while Working MUST get nothing back. |
+| `LC-1` | One inflight unit per conversation, in order. The manager enforces it, so a runtime polling while Working MUST get nothing back. |
 | `LC-2` | A runtime MUST exit on exactly one LIFECYCLE condition: no work for `RUNTIME_IDLE_TTL_M` minutes. |
 | `LC-3` | `/exit` deletes the pod. Refused while a run is in progress. |
 | `LC-4` | Missing or unusable required configuration, detected before the first `GET /work` poll, MUST end the process with a nonzero exit naming what is missing. That is a CRASH the kubelet surfaces and restarts, not a lifecycle exit, and it does not breach `LC-2`'s one-exit rule. |

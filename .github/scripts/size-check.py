@@ -168,6 +168,10 @@ def signature_end(s, p):
     return body_open(s, i), name
 
 
+class UnparsableFunction(ValueError):
+    """A `func` body whose braces never balance; carries the line it opens on."""
+
+
 def functions(src):
     """-> [(name, first_line, last_line)] for every function and closure."""
     s = blank(src)
@@ -180,8 +184,8 @@ def functions(src):
         if open_at < 0:
             continue
         end = match(s, open_at, "{", "}")
-        if end < 0:
-            continue
+        if end < 0:  # a body that never closes is a file this check cannot read
+            raise UnparsableFunction(s.count("\n", 0, p) + 1)
         top = p == 0 or s[p - 1] == "\n"
         if top and name is not None:
             decls.append([name, p, end, 0])
@@ -217,7 +221,13 @@ def find(root, max_function, max_file):
         total = len(src.splitlines())
         if total > max_file:
             found.append((f"file {rel}", path, 1, "file-too-long", f"{total} lines, limit {max_file}"))
-        for name, a, b in functions(src):
+        try:
+            funcs = functions(src)
+        except UnparsableFunction as err:
+            found.append((f"parse {rel}", path, err.args[0], "unparsable",
+                          "the function opening here has no closing brace"))
+            continue
+        for name, a, b in funcs:
             size = b - a + 1
             if size > max_function:
                 found.append((f"function {rel} {name}", path, a, "function-too-long",

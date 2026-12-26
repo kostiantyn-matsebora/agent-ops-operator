@@ -120,7 +120,7 @@ rebooting node.
   interact and nothing occupies the queue for an event that will not emit.
 - **THE PREDICATE IS THE MANAGER'S, COPIED VERBATIM** —
   `signals/k8s-events/drain.go`'s `nodeDraining` mirrors
-  `platform/manager/internal/runtimes/handler/drain.go`'s `NodeUnschedulable`: a node
+  `platform/manager/internal/runtimes/domain/drain.go`'s `MaintenanceTaint` (called by the `NodeUnschedulable` wrapper in `handler/drain.go`): a node
   is draining when `spec.unschedulable` is true, or tainted `NoSchedule` /
   `NoExecute` with a key OUTSIDE the condition-taint set (`not-ready`,
   `unreachable`, the pressure taints, `network-unavailable`,

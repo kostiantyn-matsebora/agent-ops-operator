@@ -109,6 +109,12 @@ assert_contains "$out" "Tricky is 12 lines"
 assert_not_contains "$out" "Fake"
 assert_not_contains "$out" "After"
 
+it "a function body that never closes is a finding, not a silent skip"
+fresh; printf 'package x\n\nfunc Open() {\n\t_ = 1\n' > "$tree/internal/x/a.go"
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "a.go:3: unparsable"
+
 it "a function type with no body is not a function"
 fresh; cat > "$tree/internal/x/a.go" <<'GO'
 package x

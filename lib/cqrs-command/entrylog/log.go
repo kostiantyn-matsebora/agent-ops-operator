@@ -349,7 +349,7 @@ func lapse(t *command.Task, p command.Policy) {
 	t.Code, t.Detail, t.Lease, t.UpdatedAt = command.CodeUnavailable, leaseLapsed, nil, until
 	// A hand-over queue never redelivers: a message with no report by its
 	// delivery TTL is failed, and failed is final (design D-17).
-	if p.NeverDrop || (t.Attempt < t.MaxAttempts && p.DeliveryTTL <= 0) {
+	if p.DeliveryTTL <= 0 && (p.NeverDrop || t.Attempt < t.MaxAttempts) {
 		t.State, t.NotBefore = command.StateRetrying, until
 		return
 	}

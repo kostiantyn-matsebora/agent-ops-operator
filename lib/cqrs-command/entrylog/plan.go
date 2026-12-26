@@ -374,14 +374,18 @@ func (l *Log) foldEntries(rec *record) command.Task {
 }
 
 // Retries reports whether a failed attempt under policy p is retried rather
-// than ended dead. A NeverDrop queue retries every failure, whatever its code
-// and however many attempts were spent. Any other queue retries a retryable
-// code with attempts left, and a hand-over queue never retries (design D-17).
+// than ended dead. A hand-over queue (a DeliveryTTL) never retries, whatever
+// else its policy says: the adapter owns retry there (design D-17). A NeverDrop
+// queue retries every failure, whatever its code and however many attempts were
+// spent. Any other queue retries a retryable code with attempts left.
 func Retries(p command.Policy, code command.ErrorCode, attempt, maxAttempts int) bool {
+	if p.DeliveryTTL > 0 {
+		return false
+	}
 	if p.NeverDrop {
 		return true
 	}
-	return code.Retryable() && attempt < maxAttempts && p.DeliveryTTL <= 0
+	return code.Retryable() && attempt < maxAttempts
 }
 
 // Backoff is the wait before attempt's retry: Min doubling to Max, jittered

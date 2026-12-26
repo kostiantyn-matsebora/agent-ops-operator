@@ -75,7 +75,7 @@ Each collection of the state store SHALL have one owning module, or SHALL be fou
 
 The owner SHALL read and write it directly. Every other module SHALL read a module-owned collection through a query and change it through a command.
 
-A module SHALL be given its own collections and no others when it is composed. A foundation-shared collection SHALL be reached through a foundation service, never handed to a module as its own.
+A module SHALL be given its own collections and no others when it is composed. A foundation-shared collection SHALL be reached through the foundation state store, never handed to a module as its own.
 
 Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 
@@ -87,7 +87,7 @@ Readers outside the manager SHALL keep reading through `/state/*`, unchanged.
 #### Scenario: A shared mechanism collection
 
 - **WHEN** a channel adapter and a signal adapter both write `AdapterState`
-- **THEN** each reaches it through the foundation service that owns it, and neither imports the other
+- **THEN** each reaches it through the foundation state store that owns it, and neither imports the other
 
 #### Scenario: The shared conversation record
 

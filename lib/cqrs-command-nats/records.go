@@ -303,10 +303,18 @@ func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []*m
 // wrote a moment ago. It never holds up Submit, Claim, Settle or Fail, which
 // read the record itself, and it gives up quietly: a listing may be a little
 // stale, and is never refused.
+// The buckets are waited on together, so the bound is one wait, never one per
+// bucket.
 func (b *Transport) fresh(ctx context.Context) {
+	var wg sync.WaitGroup
 	for _, rb := range b.buckets() {
-		b.freshBucket(ctx, rb)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b.freshBucket(ctx, rb)
+		}()
 	}
+	wg.Wait()
 }
 
 func (b *Transport) freshBucket(ctx context.Context, rb *recordBucket) {
