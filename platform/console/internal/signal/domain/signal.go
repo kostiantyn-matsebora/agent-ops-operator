@@ -40,8 +40,9 @@ type Signal struct {
 }
 
 // NewStart builds the signal that opens a conversation. mint supplies the
-// initiation id when the request carries none.
-func NewStart(req contract.StartRequest, mint func() string) (Signal, error) {
+// initiation id when the request carries none. signalID names this one
+// message (ADP-9: every signal carries one).
+func NewStart(req contract.StartRequest, mint func() string, signalID string) (Signal, error) {
 	if req.Channel == "" {
 		return Signal{}, contract.ErrNoChannel
 	}
@@ -49,7 +50,7 @@ func NewStart(req contract.StartRequest, mint func() string) (Signal, error) {
 	if id == "" {
 		id = mint()
 	}
-	return Signal{InitiationID: id, Payload: req.Task, Reader: req.Reader, Labels: labels(req.Channel, req.Sender)}, nil
+	return Signal{InitiationID: id, SignalID: signalID, Payload: req.Task, Reader: req.Reader, Labels: labels(req.Channel, req.Sender)}, nil
 }
 
 // NewReply builds the signal that continues a conversation. The correlation id
@@ -82,8 +83,8 @@ func FreshInitiationID(now time.Time) string {
 	return "console-" + strconv.FormatInt(now.UnixNano(), 36)
 }
 
-// FreshSignalID mints a per-message id, distinct from the conversation-wide
-// correlation id a reply's initiation id carries.
+// FreshSignalID mints a per-message id for a start or a reply, distinct from
+// the conversation-wide correlation id a reply's initiation id carries.
 func FreshSignalID(now time.Time) string {
-	return "console-reply-" + strconv.FormatInt(now.UnixNano(), 36)
+	return "console-msg-" + strconv.FormatInt(now.UnixNano(), 36)
 }

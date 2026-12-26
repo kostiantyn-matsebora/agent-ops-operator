@@ -172,6 +172,13 @@ type FakeManager struct {
 	// durable-chat-ops-broker's non-leader rejection, simulated without a
 	// second manager process.
 	rejectOpsAsNonLeader int
+	// failAcks counts down the next acknowledgements answered 500 with the op
+	// left offered — the one way a receipt adapter is ever offered an op twice.
+	failAcks int
+	// doneCalls is the id of every POST /channel/ops/{id}/done, in order —
+	// kept apart from completions, which an acknowledgement also feeds for a
+	// receipt adapter.
+	doneCalls []string
 
 	// retiredHits counts a call to one of the five routes channel-output-only
 	// retired (design D-f), keyed "METHOD PATH" — a channel adapter under
@@ -256,6 +263,21 @@ func (f *FakeManager) SetDeliveryTTLSeconds(n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deliveryTTLSeconds = n
+}
+
+// FailNextAcks makes the next n acknowledgements answer 500 and leave their op
+// offered, so the adapter is offered it again after reconnecting.
+func (f *FakeManager) FailNextAcks(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failAcks = n
+}
+
+// DoneCalls returns the id of every op reported through /done so far.
+func (f *FakeManager) DoneCalls() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.doneCalls...)
 }
 
 // Acks returns the id of every op acknowledged so far, in order.

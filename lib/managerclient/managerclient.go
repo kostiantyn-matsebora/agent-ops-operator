@@ -87,12 +87,6 @@ func (m *Manager) ReadyForReplies() bool {
 	return versionAtLeast(seen, MinReplyContract)
 }
 
-// VersionAtLeast reports whether have is at least want, comparing two
-// dot-separated numeric versions. It is exported so a contract client that
-// wraps another transport (the console's core.Manager) can reuse the same
-// gate instead of re-deriving it.
-func VersionAtLeast(have, want string) bool { return versionAtLeast(have, want) }
-
 // versionAtLeast compares two dot-separated numeric versions. An empty or
 // unparseable segment reads as 0, so "2.7" is at least "2.7.0" and a blank
 // have is never at least anything.

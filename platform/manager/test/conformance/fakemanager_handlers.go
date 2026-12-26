@@ -82,6 +82,14 @@ func opID(raw json.RawMessage) string {
 func (f *FakeManager) handleAck(w http.ResponseWriter, r *http.Request) {
 	id, adapter := r.PathValue("id"), r.URL.Query().Get("adapter")
 	f.mu.Lock()
+	if f.failAcks > 0 {
+		// The op stays offered: the adapter sees a failed receipt and must
+		// be offered the same op again on its next connection.
+		f.failAcks--
+		f.mu.Unlock()
+		writeJSON(w, 500, map[string]string{"error": "ack failed (injected)"})
+		return
+	}
 	idx := -1
 	for i, raw := range f.queue {
 		if opID(raw) == id {
@@ -176,6 +184,7 @@ func (f *FakeManager) handleDone(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.completions = append(f.completions, Completion{ID: r.PathValue("id"), ThreadID: body.ThreadID, Error: body.Error})
+	f.doneCalls = append(f.doneCalls, r.PathValue("id"))
 	f.mu.Unlock()
 	w.WriteHeader(204)
 }

@@ -506,7 +506,7 @@ func TestConsoleConformance(t *testing.T) {
 	)
 	// -tags dev serves the SPA from disk instead of embedding ui/dist, so no
 	// npm build stands between the suite and the adapter under test.
-	p := start(t, "console", build(t, "platform/console", "dev"), env)
+	p := start(t, "console", build(t, "platform/console/cmd/backend"), env)
 	p.Port = port
 	waitHealthy(t, p)
 	waitFor(t, "the console to list its channels", 15*time.Second, func() bool { return mgr.Listed("channel", "console") > 0 })
@@ -528,9 +528,11 @@ func TestConsoleConformance(t *testing.T) {
 
 	send := map[string]any{"id": "op-send", "channel": "console", "conversation": "c1", "kind": "send", "threadId": topic.ThreadID,
 		"message": map[string]any{"kind": "answer", "body": "**found it** — the disk is full", "status": "succeeded"}}
+	// 4. at-least-once: the first receipt fails, so the manager offers the op
+	// again on the reconnect — the only way a receipt adapter sees one twice.
+	mgr.FailNextAcks(1)
 	mgr.QueueOp(send)
-	mgr.QueueOp(send) // 4. at-least-once
-	waitFor(t, "both send deliveries", 20*time.Second, func() bool { n, _ := completionsFor(mgr, "op-send"); return n >= 2 })
+	waitFor(t, "the re-offered send to be acknowledged", 20*time.Second, func() bool { n, _ := completionsFor(mgr, "op-send"); return n >= 1 })
 	transcript := func() string {
 		req, _ := http.NewRequest("GET", p.URL()+"/api/conversations/c1", nil)
 		req.Header.Set("Authorization", "Bearer ui-secret")
@@ -618,7 +620,7 @@ func consoleAssertThreadlessSendVisibleOrError(t *testing.T, mgr *FakeManager, p
 	// The console reports nothing back, so the send must be VISIBLE on the
 	// channel's general feed.
 	waitFor(t, "the thread-less send on the general feed", 10*time.Second, func() bool {
-		b, _ := json.Marshal(consoleReadJSON(t, p, "/api/channel/feed")["messages"])
+		b, _ := json.Marshal(consoleReadJSON(t, p, "/api/conversations/channel-feed")["messages"])
 		return strings.Contains(string(b), "general feed fallback")
 	})
 }

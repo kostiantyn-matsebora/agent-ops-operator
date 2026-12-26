@@ -55,7 +55,7 @@ func (h *Handler) Start(ctx context.Context, req contract.StartRequest) (contrac
 	if h.poster == nil {
 		return contract.StartResult{}, contract.ErrNoIdentity
 	}
-	sig, err := domain.NewStart(req, func() string { return domain.FreshInitiationID(h.now()) })
+	sig, err := domain.NewStart(req, func() string { return domain.FreshInitiationID(h.now()) }, domain.FreshSignalID(h.now()))
 	if err != nil {
 		return contract.StartResult{}, err
 	}

@@ -5,7 +5,6 @@ package source
 import (
 	"context"
 	"net/http"
-	"sync"
 
 	"github.com/kostiantyn-matsebora/agent-ops-operator/lib/managerclient"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/core"
@@ -22,55 +21,39 @@ const inboundPath = "/signal/inbound"
 type Inbound struct {
 	mgr    *core.Manager
 	source string
-
-	mu sync.Mutex
-	// contractSeen is the X-Agentops-Signal-Contract value from the most
-	// recent /signal/* response. Empty until one arrives: a manager that
-	// predates the header and one not yet spoken to both hold a reply back
-	// (COMPAT-7, signal-adapter-contract).
-	contractSeen string
+	// probe is the signal-contract client. It owns the COMPAT-7 version
+	// knowledge: every /signal/* response it reads records the manager's
+	// X-Agentops-Signal-Contract, and ReadyForReplies answers from that.
+	probe *managerclient.Manager
 }
 
 // NewInbound builds the client over a manager client already authenticated as
 // the signal identity.
 func NewInbound(mgr *core.Manager, source string) *Inbound {
-	return &Inbound{mgr: mgr, source: source}
+	return &Inbound{
+		mgr:    mgr,
+		source: source,
+		probe:  managerclient.NewManager(mgr.BaseURL, mgr.Token),
+	}
 }
 
 // Source names the SignalSource the console originates from.
 func (i *Inbound) Source() string { return i.source }
 
-// ReadyForReplies reports whether a prior /signal/* response carried a
-// contract version at or past managerclient.MinReplyContract (COMPAT-7). An
-// older manager ignores conversationId and would open a fresh conversation
-// instead of joining the one named. With nothing seen yet it asks the manager
-// once through GET /signal/sources, the same poll every other signal adapter
-// learns the version from — a reply must not wait for an unrelated start.
+// ReadyForReplies is COMPAT-7's gate: false until a /signal/* response has
+// named contract 2.7.0 or later. An older manager ignores conversationId and
+// would open a fresh conversation instead of joining the one named. With
+// nothing seen yet it asks the manager once through GET /signal/sources, the
+// same poll every other signal adapter learns the version from — a reply must
+// not wait for an unrelated start.
 func (i *Inbound) ReadyForReplies(ctx context.Context) bool {
-	i.mu.Lock()
-	seen := i.contractSeen
-	i.mu.Unlock()
-	if managerclient.VersionAtLeast(seen, managerclient.MinReplyContract) {
+	if i.probe.ReadyForReplies() {
 		return true
 	}
-	_, hdr, err := i.mgr.DoH(ctx, http.MethodGet, "/signal/sources?adapter="+i.source, nil, nil)
-	i.recordContract(hdr.Get(managerclient.SignalContractHeader))
-	if err != nil {
+	if _, err := i.probe.Sources(ctx, i.source); err != nil {
 		return false
 	}
-	i.mu.Lock()
-	seen = i.contractSeen
-	i.mu.Unlock()
-	return managerclient.VersionAtLeast(seen, managerclient.MinReplyContract)
-}
-
-func (i *Inbound) recordContract(v string) {
-	if v == "" {
-		return
-	}
-	i.mu.Lock()
-	i.contractSeen = v
-	i.mu.Unlock()
+	return i.probe.ReadyForReplies()
 }
 
 // response is the manager's /signal/inbound answer. reason carries the drop
@@ -107,11 +90,10 @@ func (i *Inbound) Post(ctx context.Context, s domain.Signal) (reason string, err
 	if s.ConversationID != "" {
 		into = nil
 	}
-	code, hdr, err := i.mgr.DoH(ctx, http.MethodPost, inboundPath, map[string]any{
+	code, err := i.mgr.Do(ctx, http.MethodPost, inboundPath, map[string]any{
 		"source":  i.source,
 		"signals": []map[string]any{item},
 	}, into)
-	i.recordContract(hdr.Get(managerclient.SignalContractHeader))
 	switch {
 	case code == http.StatusNotFound:
 		return "", wrap(contract.ErrNotFound, err)

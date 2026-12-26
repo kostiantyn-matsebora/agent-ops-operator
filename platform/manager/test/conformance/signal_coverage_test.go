@@ -109,3 +109,65 @@ func TestEachSignalModuleHasItsOwnConformanceTest(t *testing.T) {
 		owner[ptr] = m
 	}
 }
+
+// dualRoleImplementations is every binary that plays a channel adapter AND a
+// signal adapter, keyed by its main package directory: the channel set and the
+// signal set each run against it, under their own test. The console backend is
+// the one today (console-modular-architecture, design D13).
+var dualRoleImplementations = map[string]struct{ channel, signal func(*testing.T) }{
+	consoleBackendDir: {channel: TestConsoleConformance, signal: TestSignalConsoleConformance},
+}
+
+// shippedDualRoleBinaries lists each platform component whose image is a
+// backend (it carries a Dockerfile.backend), as the directory of its main
+// package.
+func shippedDualRoleBinaries(t *testing.T) []string {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(repoRoot(), "platform", "*", "Dockerfile.backend"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, m := range matches {
+		rel, err := filepath.Rel(repoRoot(), filepath.Join(filepath.Dir(m), "cmd", "backend"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, filepath.ToSlash(rel))
+	}
+	sort.Strings(out)
+	return out
+}
+
+func TestEveryDualRoleBackendIsUnderTestInBothSets(t *testing.T) {
+	bins := shippedDualRoleBinaries(t)
+	if len(bins) == 0 {
+		t.Fatalf("no platform/*/Dockerfile.backend found — the listing, not the claim, is broken")
+	}
+	for _, b := range bins {
+		impl, ok := dualRoleImplementations[b]
+		if !ok {
+			t.Errorf("%s is a shipped backend the conformance suite does not run — list it in dualRoleImplementations", b)
+			continue
+		}
+		if impl.channel == nil || impl.signal == nil {
+			t.Errorf("%s must be listed with BOTH its channel test and its signal test", b)
+			continue
+		}
+		if reflect.ValueOf(impl.channel).Pointer() == reflect.ValueOf(impl.signal).Pointer() {
+			t.Errorf("%s runs one test for both roles — each role needs its own", b)
+		}
+	}
+}
+
+func TestDualRoleImplementationListNamesNoMissingBinary(t *testing.T) {
+	present := map[string]bool{}
+	for _, b := range shippedDualRoleBinaries(t) {
+		present[b] = true
+	}
+	for b := range dualRoleImplementations {
+		if !present[b] {
+			t.Errorf("dualRoleImplementations lists %s, which is not a shipped backend under platform/", b)
+		}
+	}
+}

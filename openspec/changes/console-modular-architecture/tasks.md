@@ -85,8 +85,8 @@
 
 ## 12. Conformance — testing-specialist
 
-- [ ] 12.1 List the console backend binary among the implementations under test and extend the suite's coverage assertion to it, since today it checks only `signals/`. Verify `go test -tags conformance -count=1 ./test/conformance/` runs the channel set and the signal set against it.
-- [ ] 12.2 Add scenarios for the four obligations: no op re-ingested as a signal, the correlation id propagated verbatim, no dedup or cooldown in the adapter, and receipt-only acknowledgement. Verify each scenario fails against a build that breaks its rule.
+- [x] 12.1 List the console backend binary among the implementations under test and extend the suite's coverage assertion to it, since today it checks only `signals/`. Verify `go test -tags conformance -count=1 ./test/conformance/` runs the channel set and the signal set against it.
+- [x] 12.2 Add scenarios for the four obligations: no op re-ingested as a signal, the correlation id propagated verbatim, no dedup or cooldown in the adapter, and receipt-only acknowledgement. Verify each scenario fails against a build that breaks its rule.
 
 ## 13. Unit tests
 
