@@ -182,9 +182,21 @@ func strayNamespace(t *testing.T, ctx context.Context, e *Env) string {
 // once it is Running. Cleanup is registered before the create.
 func startProbe(t *testing.T, ctx context.Context, e *Env, namespace, name string, labels map[string]string) *corev1.Pod {
 	t.Helper()
+	// A probe stands in for a workload by carrying its SELECTOR labels, which
+	// are what a NetworkPolicy matches. Copying the live pod's labels verbatim
+	// also copies pod-template-hash, and the workload's ReplicaSet then deletes
+	// the probe as a pod matching its selector with a foreign hash. Strip the
+	// hash (and the statefulset revision) so the probe is nobody's to reclaim.
+	probeLabels := map[string]string{}
+	for k, v := range labels {
+		if k == "pod-template-hash" || k == "controller-revision-hash" || k == "apps.kubernetes.io/pod-index" {
+			continue
+		}
+		probeLabels[k] = v
+	}
 	grace := int64(0)
 	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: probeLabels},
 		Spec: corev1.PodSpec{
 			TerminationGracePeriodSeconds: &grace,
 			RestartPolicy:                 corev1.RestartPolicyNever,
