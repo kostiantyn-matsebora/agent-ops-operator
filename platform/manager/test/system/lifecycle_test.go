@@ -73,8 +73,11 @@ func consoleStartAndFindConversation(t *testing.T, ctx context.Context, e *Env, 
 			return false, err
 		}
 		for _, c := range items {
+			// Match THIS lane's own conversation by its unique stamp in the
+			// title, not merely source+age: the stream lane (14.3) also opens a
+			// console conversation, and source+age alone can pick that one up.
 			if c.Spec.Signal != nil && c.Spec.Signal.SourceRef != nil && c.Spec.Signal.SourceRef.Name == SourceConsole &&
-				c.CreationTimestamp.Time.After(start) {
+				c.CreationTimestamp.Time.After(start) && strings.Contains(c.Spec.Title, stamp) {
 				name = c.Name
 				return true, nil
 			}
