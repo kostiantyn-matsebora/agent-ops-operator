@@ -182,14 +182,14 @@ runs:
           -Dsonar.projectKey=${{ inputs.organization }}_agent-ops-operator_${{ steps.component.outputs.name }}
           -Dsonar.projectName=agentops-${{ steps.component.outputs.name }}
           -Dsonar.sources=${{ inputs.sources }}
-          -Dsonar.exclusions=**/zz_generated.deepcopy.go,**/node_modules/**,**/dist/**,**/coverage/**,ui/e2e/**,ui/e2e-live/**,ui/screenshots/**,ui/demo/**
+          -Dsonar.exclusions=**/zz_generated.deepcopy.go,**/node_modules/**,**/dist/**,**/coverage/**,**/e2e/**,**/e2e-live/**,**/screenshots/**,**/demo/**
           -Dsonar.coverage.exclusions=test/system/**,test/conformance/**
           -Dsonar.tests=${{ inputs.tests }}
           -Dsonar.test.inclusions=${{ inputs.test-inclusions }}
           -Dsonar.go.coverage.reportPaths=coverage.out
           -Dsonar.python.coverage.reportPaths=coverage.xml
-          -Dsonar.javascript.lcov.reportPaths=coverage.lcov,ui/coverage/lcov.info
-          -Dsonar.typescript.lcov.reportPaths=ui/coverage/lcov.info
+          -Dsonar.javascript.lcov.reportPaths=coverage.lcov,coverage/lcov.info,ui/coverage/lcov.info
+          -Dsonar.typescript.lcov.reportPaths=coverage/lcov.info,ui/coverage/lcov.info
           -Dsonar.qualitygate.wait=true
           -Dsonar.qualitygate.timeout=600
           ${{ steps.pr.outputs.args }}

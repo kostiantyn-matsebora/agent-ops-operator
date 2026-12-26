@@ -250,7 +250,7 @@ start_docker() {
 ## one browser the specs use. `--with-deps` also installs the system libraries, which
 ## needs root: a sandbox without it leaves the browser installed but unable to launch,
 ## and the verify line says so by trying to launch it.
-UI_DIR="${UI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/platform/console/ui}"
+UI_DIR="${UI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/platform/console}"
 
 playwright_ready() {
   [ -x "$UI_DIR/node_modules/.bin/playwright" ] || return 1

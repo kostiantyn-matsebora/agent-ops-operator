@@ -48,8 +48,8 @@ assert_contains "$out" ".claude/rules/documentation.md"
 assert_contains "$out" "docs/CLAUDE.md"
 
 it "the theme gets the palette rule beside the console's"
-assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/palette-and-mark.md"
-assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/terminology.md"
+assert_contains "$(r platform/console/ui/shell/src/theme/tokens.ts)" ".claude/rules/palette-and-mark.md"
+assert_contains "$(r platform/console/ui/shell/src/theme/tokens.ts)" ".claude/rules/terminology.md"
 
 it "every path a scoped rule's own frontmatter names routes to that rule"
 for f in palette-and-mark signal-rules chart layering; do
@@ -97,6 +97,7 @@ print(rr.role_for(sys.argv[1]) or '')" "$1"; }
 
 it "a path routes to its role: console, chart, tests, contract, backend"
 assert_equals "frontend-developer"  "$(role platform/console/ui/src/App.tsx)"
+assert_equals "frontend-developer"  "$(role platform/console/modules/overview/ui/src/App.tsx)"
 assert_equals "deployment-engineer" "$(role chart/values.yaml)"
 assert_equals "testing-specialist"  "$(role platform/manager/internal/chat/router_test.go)"
 assert_equals "api-architect"       "$(role platform/manager/api/v1alpha1/conversation_types.go)"

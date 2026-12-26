@@ -6,6 +6,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"time"
 )
 
 // APIPrefix is the path the frontend hands to the console backend.
@@ -71,4 +72,12 @@ func NewFrontend(backend *url.URL, ui http.Handler) (http.Handler, error) {
 	mux.Handle(APIPrefix, api)
 	mux.Handle("/", ui)
 	return mux, nil
+}
+
+// HTTPServer returns an http.Server for handler on addr with the header
+// timeout every adapter uses. The frontend wires its own server: importing
+// the BFF core for three lines would couple the credential-free container to
+// the one that holds every identity.
+func HTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 }

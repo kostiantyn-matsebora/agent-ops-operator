@@ -21,7 +21,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/core"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/webserve"
 )
 
@@ -57,7 +56,7 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	srv := core.HTTPServer(addr, h)
+	srv := webserve.HTTPServer(addr, h)
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)

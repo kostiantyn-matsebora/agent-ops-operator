@@ -130,21 +130,21 @@ jobs:
             | jq -rR '. as $raw | try (fromjson | select(.Action == "output") | .Output) catch $raw'
       # Full tier only, from here on: the pack above already produced a
       # k3d cluster with the chart Ready. These steps reuse it for
-      # platform/console/ui/e2e-live rather than paying for a second one.
+      # platform/console/ui/shell/e2e-live rather than paying for a second one.
       - name: Set up Node
         if: inputs.tier == 'full'
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: platform/console/ui/package-lock.json
+          cache-dependency-path: platform/console/package-lock.json
       - name: Install console UI dependencies
         if: inputs.tier == 'full'
-        working-directory: platform/console/ui
+        working-directory: platform/console
         run: npm ci
       - name: Install Playwright browsers
         if: inputs.tier == 'full'
-        working-directory: platform/console/ui
+        working-directory: platform/console/ui/shell
         run: npx playwright install --with-deps chromium
       # Gated on the pack's own outcome, not shell `&&` chaining, so a pack
       # failure and a browser-suite failure stay distinguishable in the log.
@@ -158,7 +158,7 @@ jobs:
       # `[classic]`/`[workspace]` prefix per test, no config error).
       - name: Run e2e-live suite (both looks)
         if: inputs.tier == 'full' && steps.go-test.outcome == 'success'
-        working-directory: platform/console/ui
+        working-directory: platform/console/ui/shell
         run: |
           kubectl --context k3d-agentops-e2e port-forward \
             svc/agentops-adapter-console 18099:8080 -n agent-ops &
@@ -184,8 +184,8 @@ jobs:
         with:
           name: e2e-live-${{ github.run_id }}
           path: |
-            platform/console/ui/e2e-live/playwright-report
-            platform/console/ui/e2e-live/test-results
+            platform/console/ui/shell/e2e-live/playwright-report
+            platform/console/ui/shell/e2e-live/test-results
           if-no-files-found: ignore
       # Pairs with SYSTEM_REUSE above: whatever "Run the pack" deferred,
       # this tears down unconditionally, on a pack failure or a browser

@@ -34,6 +34,9 @@ COPY modules/conversations/ui/package.json modules/conversations/ui/
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY ui/ ui/
 COPY modules/ modules/
+# The boundary test imports the extraction-rule library, so the typecheck
+# needs tools/ beside the workspaces.
+COPY tools/ tools/
 RUN npm run build -w ui/shell
 # PRE-COMPRESS, once, here: the assets never change after this line, and a build
 # can afford -9 where a request handler cannot. `-k` keeps the original for
@@ -50,7 +53,9 @@ RUN go mod download
 COPY . .
 # internal/webserve embeds the bundle, which is build output and absent here.
 COPY --from=ui /w/ui/shell/dist ./internal/webserve/dist
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -o /out/console-frontend ./cmd/frontend
+# embedui: the bundle is embedded, never read from disk — the image carries no
+# ui/ tree.
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -tags embedui -o /out/console-frontend ./cmd/frontend
 
 FROM gcr.io/distroless/static:nonroot
 LABEL org.opencontainers.image.source=https://github.com/kostiantyn-matsebora/agent-ops-operator
