@@ -692,7 +692,12 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	defer cancel()
 	bus := open().Transport()
 
-	deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-stat-dead", "key-stat-dead"))
+	// A NeverDrop queue never ends a task dead, so it has no dead count to read.
+	wantDead := 0
+	if !d.Policy.NeverDrop {
+		deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-stat-dead", "key-stat-dead"))
+		wantDead = 1
+	}
 
 	running, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-stat-running", "key-stat-running"))
 	mustNoErr(t, err, "Submit running")
@@ -710,11 +715,11 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	if stats.Queue != queue || stats.Kind != d.Kind {
 		t.Fatalf("Stats identifies %q/%q, want %q/%q", stats.Queue, stats.Kind, queue, d.Kind)
 	}
-	assertStatCounts(t, stats, pending)
+	assertStatCounts(t, stats, pending, wantDead)
 	assertStatIdentities(t, stats, pending, running)
 }
 
-func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Task) {
+func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Task, wantDead int) {
 	t.Helper()
 	if stats.Running != 1 {
 		t.Fatalf("Running = %d, want 1", stats.Running)
@@ -722,8 +727,8 @@ func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Ta
 	if stats.Pending < 1 {
 		t.Fatalf("Pending = %d, want at least 1 (%s still queued)", stats.Pending, pending.UID)
 	}
-	if stats.Dead != 1 {
-		t.Fatalf("Dead = %d, want 1", stats.Dead)
+	if stats.Dead != wantDead {
+		t.Fatalf("Dead = %d, want %d", stats.Dead, wantDead)
 	}
 }
 

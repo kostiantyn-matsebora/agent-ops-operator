@@ -12,6 +12,10 @@ import (
 // testLease is how long a claim runs before the broker hands it on.
 const testLease = 600 * time.Millisecond
 
+// testAckWait stands in for a queue's own, longer ack wait. It stays under
+// the 1.1s Advance waits, so a lapse is still passed by one Advance.
+const testAckWait = 900 * time.Millisecond
+
 // fastInventory is DefaultInventory with durations short enough to wait out in
 // real time: a real broker's timers cannot be moved by a fake clock, so the
 // suite runs against this one and Advance waits.
@@ -28,8 +32,10 @@ func fastInventory() []command.Declaration {
 		p.ParkCoolOff = scale(p.ParkCoolOff)
 		p.TTL = scale(p.TTL)
 		p.DeliveryTTL = scale(p.DeliveryTTL)
+		// A queue that declares its own ack wait keeps it distinct from the
+		// bus-wide lease (testLease), so the suite still tells the two apart.
 		if p.AckWait > 0 {
-			p.AckWait = testLease
+			p.AckWait = testAckWait
 		}
 	}
 	return inv

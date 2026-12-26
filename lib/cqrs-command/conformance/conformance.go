@@ -153,7 +153,7 @@ func declarationScenarios() []declarationScenario {
 		{name: "bounded retry into dead", boundedOnly: true, run: testBoundedRetryIntoDead},
 		{name: "TTL expiry counts as settled", run: testTTLExpiryCountsAsSettled},
 		{name: "dead-letter listing", boundedOnly: true, run: testDeadLetterListing},
-		{name: "per-queue statistics", boundedOnly: true, run: testPerQueueStatistics},
+		{name: "per-queue statistics", run: testPerQueueStatistics},
 		{name: "per-invocation in-flight cap", run: testPerInvocationInFlightCap},
 		{name: "running resumes after a command id", retryOnly: true, run: testRunningResumesAfterACommandID},
 		{name: "nothing is rewritten", retryOnly: true, run: testNothingIsRewritten},

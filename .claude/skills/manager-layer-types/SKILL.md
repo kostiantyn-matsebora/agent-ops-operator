@@ -19,7 +19,7 @@ Read `.claude/rules/layering.md` for the layers and `platform/manager/layering.j
 |---|---|---|
 | `trigger` | the wire type: a request body, a response body, a controller request | `type startRequest struct{ ... }` with JSON tags |
 | `handler` | nothing of its own, it works in domain types and the contract's | a function taking a command, returning a result |
-| `store` | the storage edge: a state record (`internal/state`'s `Collection[T]` record types) and a CRD type (`api/v1alpha1`) | the record type and its mapper |
+| `store` | the storage edge: a state record (`internal/foundation/state`'s `Collection[T]` record types) and a CRD type (`api/v1alpha1`) | the record type and its mapper |
 | `domain` | the module's entities and values, plain structs with no tags | `type Conversation struct{ ... }` |
 | `contract` | the plain data other modules read, and the interface that carries it | a value type and a small interface |
 

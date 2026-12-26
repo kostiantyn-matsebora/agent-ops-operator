@@ -164,7 +164,8 @@ helm upgrade agent-ops `
 
 {: .ao-callout}
 > **Conversation inputs move to a durable queue.** An install on
-> `stateStore.backend: kube` needs a durable command bus first. The sweep and
+> `stateStore.backend: kube` with `commandBus.backend: memory` needs a durable
+> command bus first. The sweep and
 > rollback steps are in the changelog's Upgrade block.
 
 Read [the changelog](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/CHANGELOG.md)

@@ -342,7 +342,10 @@ func (b *Transport) buckets() []*recordBucket {
 // bucketOfKey is the bucket a record key lives in. A key starts with its
 // queue's escaped name, and a NeverDrop queue's records are kept in the bucket
 // that no age limit can empty; every other key, including an archived dead
-// task's, is in the shared one.
+// task's, is in the shared one. The prefix is read up to the first
+// dot, and escapeToken escapes every dot, so it is exactly the escaped queue
+// (the key taskKey writes). An archived task is a lookup by uid only: the
+// replacing task is the queue's record, so a lapsed archive loses no input.
 func (b *Transport) bucketOfKey(rk string) *recordBucket {
 	if b.inputs != nil {
 		if i := strings.IndexByte(rk, '.'); i > 0 && b.durable[rk[:i]] {

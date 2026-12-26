@@ -52,7 +52,7 @@ spec:
 | `kind` | `string` |  | Kind selects the input lane: alert (absent), job, task or chat — the same closed vocabulary the signals contract's NormalizedSignal.Kind and InputOrigin.SignalKind already carry as a plain string. |
 | `labels` | `map[string]string` |  | Attribution only — rendered on signal cards, feeding no routing decision (the manager routes purely by InitiationID equality), except the reserved chat labels naming the originating surface. |
 | `payload` | `string` |  | This ONE message's content, handed to the agent. |
-| `reader` | `string` |  | The opaque key of the person who sent this, for a chat signal only — see NormalizedSignal.Reader. |
+| `reader` | `string` |  | The opaque key of the person who sent this, for a chat signal only — see the signals contract's NormalizedSignal.Reader. |
 | `severity` | `string` |  | This signal's own urgency rating. One of `critical`, `error`, `warning`, `info`. |
 | `signalId` | `string` |  | The sender's id for this one MESSAGE, stable across every re-send of it (design D-8). |
 | `title` | `string` |  | Title overrides the conversation title a routed claimant opens with. |

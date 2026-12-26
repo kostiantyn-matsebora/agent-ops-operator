@@ -238,4 +238,9 @@ out=$(run)
 assert_status 1 "$?"
 assert_contains "$out" "cross-module-import"
 
+it "an unreadable go list file exits 2 with a message, not a traceback"
+out=$(python3 "$CHECK" --table "$dir/t.json" --golist "$dir/missing.json" 2>&1)
+assert_status 2 "$?"
+assert_contains "$out" "cannot read the import graph"
+
 summary

@@ -26,7 +26,7 @@ import spec of the path in the file, since `go list` carries no positions.
 Usage:
     layering-check.py [--table T] [--golist FILE|-]
 
-Exit status: 0 clean, 1 violations, 2 the table is invalid.
+Exit status: 0 clean, 1 violations, 2 the table or the import graph is unreadable.
 """
 
 import argparse
@@ -264,6 +264,17 @@ def _name(c):
     return c[2] if c[1] is None else f"{c[1]}/{c[2]}"
 
 
+def read_golist_text(a):
+    """The `go list -json` text: stdin, a file, or a fresh run beside the table."""
+    if a.golist == "-":
+        return sys.stdin.read()
+    if a.golist:
+        with open(a.golist) as fh:
+            return fh.read()
+    return subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.dirname(os.path.abspath(a.table)),
+                          check=True, capture_output=True, text=True).stdout
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--table", default=DEFAULT_TABLE)
@@ -276,14 +287,12 @@ def main(argv=None):
         print(f"layering.json invalid: {e}", file=sys.stderr)
         return 2
 
-    if a.golist == "-":
-        text = sys.stdin.read()
-    elif a.golist:
-        with open(a.golist) as fh:
-            text = fh.read()
-    else:
-        text = subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.dirname(os.path.abspath(a.table)),
-                              check=True, capture_output=True, text=True).stdout
+    try:
+        text = read_golist_text(a)
+    except (OSError, subprocess.CalledProcessError) as e:
+        detail = (e.stderr or "").strip() if isinstance(e, subprocess.CalledProcessError) else ""
+        print(f"layering: cannot read the import graph: {e} {detail}".rstrip(), file=sys.stderr)
+        return 2
     found = find(table, read_golist(text))
 
     bad = 0

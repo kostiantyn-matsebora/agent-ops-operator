@@ -111,7 +111,7 @@ spec:
               reader:
                 description: |-
                   Reader is the opaque key of the person who sent this, for a chat
-                  signal only — see NormalizedSignal.Reader.
+                  signal only — see the signals contract's NormalizedSignal.Reader.
                 type: string
               severity:
                 description: Severity is this signal's own urgency rating. Absent
