@@ -139,15 +139,27 @@ func TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager(
 	t.Run("the real frontend proxies the API to the backend", func(t *testing.T) {
 		// The frontend→backend edge, end to end, through the Service a browser
 		// reaches: a JSON answer from the backend's own /api, not the entry page.
-		code, out := e.do(t, http.MethodGet, e.Front.URL()+"/api/modules", nil, bearerPrefix+e.Values.UIToken)
-		if code != http.StatusOK || !strings.Contains(out, `"`) || strings.Contains(strings.ToLower(out), "<html") {
+		// Retried: the backend is a Recreate singleton the upgrade rolls, and its
+		// Service has no endpoints for the gap, which the proxy answers 502.
+		var code int
+		var out string
+		waitFor(t, "GET /api/modules through the frontend", 2*time.Minute, func() (bool, error) {
+			code, out = e.do(t, http.MethodGet, e.Front.URL()+"/api/modules", nil, bearerPrefix+e.Values.UIToken)
+			return code == http.StatusOK && strings.Contains(out, `"`) && !strings.Contains(strings.ToLower(out), "<html"), nil
+		})
+		if code != http.StatusOK {
 			t.Fatalf("GET /api/modules through the frontend: %d %s", code, out)
 		}
 	})
 	t.Run("the backend still reaches the manager", func(t *testing.T) {
 		// A backend that lost the manager would answer nothing of what it reads
 		// through /state: the console's own conversation listing is that read.
-		code, out := e.do(t, http.MethodGet, e.Front.URL()+"/api/conversations/", nil, bearerPrefix+e.Values.UIToken)
+		var code int
+		var out string
+		waitFor(t, "listing conversations through the frontend", 2*time.Minute, func() (bool, error) {
+			code, out = e.do(t, http.MethodGet, e.Front.URL()+"/api/conversations/", nil, bearerPrefix+e.Values.UIToken)
+			return code == http.StatusOK, nil
+		})
 		if code != http.StatusOK {
 			t.Fatalf("listing conversations through the frontend: %d %s", code, out)
 		}
