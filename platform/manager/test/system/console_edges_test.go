@@ -100,6 +100,17 @@ func TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager(
 	backendPod := podURL(t, ctx, e, adapterLabel+"="+consoleName+","+nameLabel+"=agentops-adapter")
 	managerURL := fmt.Sprintf("http://%s.%s.svc:%d/", managerSvc, Namespace, managerPort)
 
+	// The invasive upgrade rolls the manager and re-creates the backend, whose
+	// Service endpoints take a moment to settle. Wait for the frontend→backend
+	// edge to actually work BEFORE judging the blocked cases: a probe fired
+	// mid-roll reads "connection refused" for a backend that is merely not up
+	// yet, which is not a policy denial. The positive control is the settle
+	// signal, the same way the split lane runs a wired flow first.
+	waitFor(t, "the frontend to reach the backend after the policy upgrade", 3*time.Minute, func() (bool, error) {
+		code, _ := e.do(t, http.MethodGet, e.Front.URL()+"/api/modules", nil, bearerPrefix+e.Values.UIToken)
+		return code == http.StatusOK, nil
+	})
+
 	t.Run("a pod carrying the frontend's labels reaches the backend", func(t *testing.T) {
 		assertReached(t, ctx, e, frontProbe, backendSvc)
 	})
@@ -236,16 +247,18 @@ func assertReached(t *testing.T, ctx context.Context, e *Env, pod *corev1.Pod, u
 	}
 }
 
-// assertBlocked fails unless the dial TIMED OUT — a policy DROP. A refusal or
-// any other failure would mean something else is wrong, and reads as red.
+// assertBlocked fails unless the dial was blocked. A dropped SYN times out, a
+// rejected one is refused — either reads as the policy having admitted nothing
+// (the same pair assertRuntimePodAcceptsNoIngress accepts). A reset or an error
+// reading a reply would mean the connection WAS made, and reads as red.
 func assertBlocked(t *testing.T, ctx context.Context, e *Env, pod *corev1.Pod, url string) {
 	t.Helper()
 	reached, detail := probe(ctx, e, pod, url)
 	if reached {
 		t.Fatalf("%s/%s must NOT reach %s: %s", pod.Namespace, pod.Name, url, detail)
 	}
-	if !strings.Contains(detail, "timed out") {
-		t.Fatalf("the denial of %s from %s/%s must read as a dropped connection, not another failure: %s", url, pod.Namespace, pod.Name, detail)
+	if !strings.Contains(detail, "timed out") && !strings.Contains(detail, "refused") {
+		t.Fatalf("the denial of %s from %s/%s must read as a blocked connection, not another failure: %s", url, pod.Namespace, pod.Name, detail)
 	}
 }
 
