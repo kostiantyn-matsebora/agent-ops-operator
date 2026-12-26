@@ -119,12 +119,18 @@ func (r *fakeReceiver) received() []conversations.Op {
 	return append([]conversations.Op(nil), r.ops...)
 }
 
+var tuneOnce sync.Once
+
 func run(t *testing.T, f *fakeManager, recv conversations.OpReceiver, done func() bool) {
 	t.Helper()
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	trigger.StreamBackoffInitial, trigger.StreamBackoffMax = 5*time.Millisecond, 10*time.Millisecond
-	trigger.ChannelRefreshInterval, trigger.ChannelBootstrapInterval = time.Hour, time.Hour
+	tuneOnce.Do(func() {
+		// Once for the whole binary: a previous test's refresh loop may still be
+		// unwinding, and rewriting these per test would race with its read.
+		trigger.StreamBackoffInitial, trigger.StreamBackoffMax = 5*time.Millisecond, 10*time.Millisecond
+		trigger.ChannelRefreshInterval, trigger.ChannelBootstrapInterval = time.Hour, time.Hour
+	})
 	cfg := &core.Config{ManagerURL: srv.URL, AdapterToken: "t", AdapterName: "console"}
 	ctx, cancel := context.WithCancel(context.Background())
 	finished := make(chan struct{})

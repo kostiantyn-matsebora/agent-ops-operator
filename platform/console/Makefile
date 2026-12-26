@@ -1,8 +1,8 @@
 # Local development for the console.
 #
-# The legacy single binary embeds the SPA only with `-tags embedui`, which needs
-# ui/dist: `make ui` produces it. `make dev-build` omits the tag and serves the
-# SPA from disk instead. A plain `go build ./...` needs neither.
+# The backend (cmd/backend) embeds no SPA. The frontend server
+# (internal/webserve, task 6) embeds it only with `-tags embedui`, which needs
+# the built bundle: `make ui` produces it. A plain `go build ./...` needs neither.
 
 UI := ui
 DIST := $(UI)/dist
@@ -12,15 +12,14 @@ ui: ## build the SPA into ui/dist (what go:embed needs)
 	cd $(UI) && npm install && npm run build
 
 .PHONY: build
-build: $(DIST) ## build the console binary with the SPA embedded
-	go build -tags embedui -o bin/console .
+build: ## build the console backend binary
+	go build -o bin/console-backend ./cmd/backend
 
 $(DIST):
 	$(MAKE) ui
 
 .PHONY: dev-build
-dev-build: ## build without embedding; serves ui/dist (or $UI_DIR) from disk
-	go build -o bin/console-dev .
+dev-build: build ## alias of build: the backend never embeds the SPA
 
 .PHONY: test
 test: ## Go tests + the frontend suite

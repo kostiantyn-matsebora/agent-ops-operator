@@ -63,13 +63,13 @@ func TestActivityConsumerIngestsAndIndexes(t *testing.T) {
 	srv := httptest.NewServer(&sseServer{seen: make(chan string, 4), frames: []string{
 		": keep-alive\n\n",
 		sseEvent(t, ActivityEvent{Cursor: "0000000000000001", TS: now, Kind: "run.dispatched",
-			From: &NodeRef{"pipeline", "k8s-ops"}, To: &NodeRef{"runtime", "default"},
+			From: &NodeRef{Kind: "pipeline", Name: "k8s-ops"}, To: &NodeRef{Kind: "runtime", Name: "default"},
 			Conversation: "chat-1", Status: "ok"}),
 		sseEvent(t, ActivityEvent{Cursor: "0000000000000002", TS: now, Kind: "run.completed",
-			From: &NodeRef{"runtime", "default"}, To: &NodeRef{"pipeline", "k8s-ops"},
+			From: &NodeRef{Kind: "runtime", Name: "default"}, To: &NodeRef{Kind: "pipeline", Name: "k8s-ops"},
 			Conversation: "chat-1", Status: "ok", LatencyMs: 4000}),
 		sseEvent(t, ActivityEvent{Cursor: "0000000000000003", TS: now, Kind: "run.completed",
-			From: &NodeRef{"runtime", "default"}, To: &NodeRef{"pipeline", "k8s-ops"},
+			From: &NodeRef{Kind: "runtime", Name: "default"}, To: &NodeRef{Kind: "pipeline", Name: "k8s-ops"},
 			Conversation: "chat-2", Status: "error", LatencyMs: 2000}),
 	}})
 	defer srv.Close()
@@ -120,7 +120,7 @@ func TestActivityConsumerIngestsAndIndexes(t *testing.T) {
 func TestActivityWindowIsBounded(t *testing.T) {
 	w := NewActivityWindow(NewManager("http://unused", "t"), 5)
 	for i := 0; i < 50; i++ {
-		w.add(ActivityEvent{Cursor: fmt.Sprintf("%016d", i+1), TS: time.Now(), Kind: "input.queued"})
+		w.Add(ActivityEvent{Cursor: fmt.Sprintf("%016d", i+1), TS: time.Now(), Kind: "input.queued"})
 	}
 	if got := len(w.Since("", 0)); got != 5 {
 		t.Fatalf("window held %d events, want 5", got)
@@ -279,7 +279,7 @@ func TestEdgesConfirmADeliveryByOpID(t *testing.T) {
 	n := 0
 	add := func(kind, op string, from, to *NodeRef) {
 		n++
-		w.add(ActivityEvent{Cursor: fmt.Sprintf("%016d", n), TS: time.Now(), Kind: kind, From: from, To: to, OpID: op})
+		w.Add(ActivityEvent{Cursor: fmt.Sprintf("%016d", n), TS: time.Now(), Kind: kind, From: from, To: to, OpID: op})
 	}
 	unconfirmed := func() bool {
 		for _, s := range w.Edges(time.Minute) {

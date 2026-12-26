@@ -2,10 +2,10 @@
   "comment": [
     "THE ONE MACHINE-READABLE TABLE for the console backend's layout (console-modular-architecture design D4). Read by .github/scripts/layering-check.py --root platform/console, in the manager's table format (platform/manager/layering.json). Nothing else states the rule as data.",
     "SHAPE. As the manager's: `layers` is the vocabulary and the allowed edges, a top-level list of packages is a GROUP, `group_rules` says what each group may import and which layers may import it, `modules` maps a COMPONENT to its packages, one list per layer.",
-    "THE COMPONENTS are the five module components (overview, queues, config, topology, conversations, under modules/<id>/) and the two adapter components (channel, signal, under internal/). The BFF core (internal/core) is shared code and a group, not a component. webserve is the frontend server: it imports no other console package.",
+    "THE COMPONENTS are the five module components (overview, queues, config, topology, conversations, under modules/<id>/) and the two adapter components (channel, signal, under internal/). The BFF core (internal/core) is shared code and a group, not a component. webserve is the frontend server: it imports no other console package. THE KERNEL (internal/kernel) is the plain data every component shares and none owns: the object, the resource names, the read of each agentops.dev spec, health and the manager's status shapes. Every layer may import it, and it imports nothing.",
     "`source` replaces the manager's `store`: the console backend owns no state, so a component has readers of and clients for an upstream system and no storage layer. A module's UI component (modules/<id>/ui) holds no Go and is not in this table.",
     "`edges` is the allowed contract imports between components. A component absent from it imports no other component. The channel adapter reaches `conversations`, `conversations` reaches the signal adapter, and the two adapters never reach each other. `main` is exempt: it composes every component.",
-    "THE ROOT PACKAGE (`.`) is the legacy single binary, listed under `main` until its code is moved into modules/<id> and internal/core (tasks 5.1 to 5.3) and cmd/frontend takes the browser bundle (task 6.1). It imports no other console package. Delete the entry with the package.",
+    "THE ROOT HOLDS NO GO. The legacy single binary is gone: its code lives in modules/<id>, internal/core and the two adapter components, and the browser bundle is served by internal/webserve (task 6). A package in no entry is `unlisted` and fails, so a Go file added to the root fails the check.",
     "NO BASELINE. A package in no entry is `unlisted` and fails. Tests are not checked."
   ],
   "module": "github.com/kostiantyn-matsebora/agent-ops-operator/platform/console",
@@ -92,8 +92,10 @@
     ]
   },
   "main": [
-    "cmd/...",
-    "."
+    "cmd/..."
+  ],
+  "kernel": [
+    "internal/kernel/..."
   ],
   "core": [
     "internal/core/..."
@@ -102,8 +104,14 @@
     "internal/webserve/..."
   ],
   "group_rules": {
-    "core": {
+    "kernel": {
       "imports": [],
+      "from_layers": "all"
+    },
+    "core": {
+      "imports": [
+        "kernel"
+      ],
       "from_layers": "impure"
     },
     "webserve": {
@@ -114,10 +122,14 @@
     }
   },
   "edges": {
-    "overview": [],
+    "overview": [
+      "config"
+    ],
     "queues": [],
     "config": [],
-    "topology": [],
+    "topology": [
+      "conversations"
+    ],
     "conversations": [
       "signal"
     ],

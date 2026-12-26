@@ -12,6 +12,8 @@ type Server struct {
 	Gate     *Gate
 	Registry *Registry
 	Stream   *Stream
+	// Icons answers GET /api/icons; nil leaves the route unserved.
+	Icons http.Handler
 }
 
 // NewServer builds the core. cursor is the activity feed's position, sent on
@@ -33,6 +35,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.Gate.Logout)
 	mux.HandleFunc("GET /api/session", s.Gate.Session)
 	mux.Handle("GET /api/stream", s.Gate.Read(s.Stream))
+	if s.Icons != nil {
+		mux.Handle("GET /api/icons", s.Gate.Read(s.Icons))
+	}
 	s.Registry.Mount(mux)
 	return mux
 }

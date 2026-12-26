@@ -53,8 +53,8 @@ type OpMessage struct {
 
 // OpChoice is one offered action.
 type OpChoice struct {
-	Label   string
-	Command string
+	Label   string `json:"label"`
+	Command string `json:"command"`
 }
 
 // OpReceiver is how the channel adapter hands the module what it received.

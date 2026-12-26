@@ -1,5 +1,3 @@
-// Package conversations is the conversations module's composition. This file
-// holds the command surface only; the rest of the module is moved in beside it.
 package conversations
 
 import (

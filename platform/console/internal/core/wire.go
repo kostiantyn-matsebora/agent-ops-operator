@@ -1,5 +1,7 @@
 package core
 
+import "github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/kernel"
+
 // wire.go: the console's wire vocabulary in one place — HTTP header names,
 // media types, the JSON error field, and the
 // Kubernetes watch / SSE event names. Every one is a contract with a peer (the
@@ -38,23 +40,23 @@ const (
 	watchError    = "ERROR"
 )
 
-// Resource plurals: the Kubernetes API's name for each kind the console reads,
-// and the kind string its own JSON carries.
+// Resource plurals: the Kubernetes API's name for each kind the console reads.
+// The names are the kernel's; these are the core's own short forms.
 const (
-	kindAgentCapabilities = "agentcapabilities"
-	kindAgentProfiles     = "agentprofiles"
-	kindAgentRuntimes     = "agentruntimes"
-	kindChannels          = "channels"
-	kindChannelAdapters   = "channeladapters"
-	kindConversations     = "conversations"
-	kindCoordinators      = "coordinators"
-	kindMCPConfigs        = "mcpconfigs"
-	kindMCPToolsets       = "mcptoolsets"
-	kindPipelines         = "pipelines"
-	kindSignalAdapters    = "signaladapters"
-	kindSignals           = "signals"
-	kindSignalSources     = "signalsources"
-	kindCronJobs          = "cronjobs"
-	kindDeployments       = "deployments"
-	kindPods              = "pods"
+	kindAgentCapabilities = kernel.KindAgentCapabilities
+	kindAgentProfiles     = kernel.KindAgentProfiles
+	kindAgentRuntimes     = kernel.KindAgentRuntimes
+	kindChannels          = kernel.KindChannels
+	kindChannelAdapters   = kernel.KindChannelAdapters
+	kindConversations     = kernel.KindConversations
+	kindCoordinators      = kernel.KindCoordinators
+	kindMCPConfigs        = kernel.KindMCPConfigs
+	kindMCPToolsets       = kernel.KindMCPToolsets
+	kindPipelines         = kernel.KindPipelines
+	kindSignalAdapters    = kernel.KindSignalAdapters
+	kindSignals           = kernel.KindSignals
+	kindSignalSources     = kernel.KindSignalSources
+	kindCronJobs          = kernel.KindCronJobs
+	kindDeployments       = kernel.KindDeployments
+	kindPods              = kernel.KindPods
 )

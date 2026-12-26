@@ -63,7 +63,7 @@ func (r *Refresher) Refresh(ctx context.Context) {
 		return
 	}
 	adopted := false
-	served := 0
+	var names []string
 	for _, info := range infos {
 		cfg, err := core.ParseChannelConfig(info.Config)
 		if err != nil {
@@ -71,14 +71,15 @@ func (r *Refresher) Refresh(ctx context.Context) {
 			continue
 		}
 		r.report(ctx, info.Name, condition{ready: true, reason: reasonReady, message: messageReady})
-		served++
+		names = append(names, info.Name)
 		if !adopted {
 			r.settings.Adopt(cfg)
 			adopted = true
 		}
 	}
+	r.settings.AdoptChannels(names)
 	r.mu.Lock()
-	r.serving = served > 0
+	r.serving = len(names) > 0
 	r.mu.Unlock()
 }
 

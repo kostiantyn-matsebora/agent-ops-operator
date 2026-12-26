@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/console/internal/kernel"
 )
 
 // In-cluster Kubernetes access over net/http — no client-go, keeping this
@@ -32,8 +34,8 @@ const (
 	tokenMaxAge  = 5 * time.Minute
 
 	// APIGroup is the only group the console ever reads.
-	APIGroup   = "agentops.dev"
-	APIVersion = "v1alpha1"
+	APIGroup   = kernel.APIGroup
+	APIVersion = kernel.APIVersion
 )
 
 // Kinds are the agentops.dev resource plurals the console watches over the
@@ -77,41 +79,14 @@ var InstallKinds = []string{ //nolint:gochecknoglobals // read-only kind invento
 	kindPods,
 }
 
-// groupVersion locates a resource plural in the API. Everything not listed is
-// an agentops.dev custom resource — the console's own group is the default
-// precisely because it is nearly everything the console reads.
-var groupVersion = map[string]struct{ Group, Version string }{ //nolint:gochecknoglobals // read-only kind inventory
-	kindCronJobs:    {"batch", "v1"},
-	kindDeployments: {"apps", "v1"},
-	kindPods:        {"", "v1"}, // core group: /api/v1, no /apis prefix
-}
-
-// Singular renders a plural resource name for display.
-var Singular = map[string]string{ //nolint:gochecknoglobals // read-only kind inventory
-	kindAgentCapabilities: "AgentCapability",
-	kindAgentProfiles:     "AgentProfile",
-	kindAgentRuntimes:     "AgentRuntime",
-	kindChannels:          "Channel",
-	kindChannelAdapters:   "ChannelAdapter",
-	kindConversations:     "Conversation",
-	kindCoordinators:      "Coordinator",
-	kindMCPConfigs:        "MCPConfig",
-	kindMCPToolsets:       "MCPToolset",
-	kindPipelines:         "Pipeline",
-	kindSignalAdapters:    "SignalAdapter",
-	kindSignals:           "Signal",
-	kindSignalSources:     "SignalSource",
-	kindCronJobs:          "CronJob",
-	kindDeployments:       "Deployment",
-	kindPods:              "Pod",
-}
+// Singular renders a plural resource name for display (the kernel's table).
+var Singular = kernel.Singular //nolint:gochecknoglobals // alias of a read-only kind inventory
 
 // AgentOpsKind reports whether a plural is one of ours — the console's own
 // kinds are what the Configuration and Topology views enumerate; the install
 // kinds are facts about the deployment, not objects a user wires.
 func AgentOpsKind(kind string) bool {
-	_, isInstall := groupVersion[kind]
-	return !isInstall
+	return kernel.IsAgentOpsKind(kind)
 }
 
 // Kube is a minimal in-cluster API client.
@@ -216,68 +191,13 @@ func (e *apiError) Error() string { return fmt.Sprintf("kubernetes API %d: %s", 
 // the caller must relist rather than resume.
 var ErrWatchExpired = errors.New("watch expired, relist required")
 
-// Object is one custom resource, kept as parsed metadata plus the untouched
-// spec/status. The console interprets as little as it can get away with:
-// opaque `config` blocks pass through to the browser verbatim, exactly as the
-// manager treats them.
-type Object struct {
-	Kind     string          `json:"kind"` // resource plural
-	Metadata Metadata        `json:"metadata"`
-	Spec     json.RawMessage `json:"spec,omitempty"`
-	Status   json.RawMessage `json:"status,omitempty"`
-}
-
-// Metadata is the object metadata the console displays or keys on.
-type Metadata struct {
-	Name              string `json:"name"`
-	Namespace         string `json:"namespace,omitempty"`
-	UID               string `json:"uid,omitempty"`
-	ResourceVersion   string `json:"resourceVersion,omitempty"`
-	CreationTimestamp string `json:"creationTimestamp,omitempty"`
-	// DeletionTimestamp is set once an object is being deleted and a finalizer
-	// still holds it. For a Conversation that is the close-topics finalizer
-	// draining, which can hold the object for up to two minutes — long enough
-	// for a closed conversation to keep reading as an open one.
-	DeletionTimestamp string            `json:"deletionTimestamp,omitempty"`
-	Labels            map[string]string `json:"labels,omitempty"`
-	Annotations       map[string]string `json:"annotations,omitempty"`
-}
-
-// Condition is the standard metav1.Condition shape, read generically from
-// status.conditions so every kind drills down the same way.
-type Condition struct {
-	Type               string `json:"type"`
-	Status             string `json:"status"`
-	Reason             string `json:"reason,omitempty"`
-	Message            string `json:"message,omitempty"`
-	LastTransitionTime string `json:"lastTransitionTime,omitempty"`
-}
-
-// Conditions parses status.conditions. A kind that reports none yields nil —
-// "no conditions" is a real answer, never an error.
-func (o *Object) Conditions() []Condition {
-	if len(o.Status) == 0 {
-		return nil
-	}
-	var st struct {
-		Conditions []Condition `json:"conditions"`
-	}
-	if err := json.Unmarshal(o.Status, &st); err != nil {
-		return nil
-	}
-	return st.Conditions
-}
-
-// Condition returns one condition by type, or nil.
-func (o *Object) Condition(condType string) *Condition {
-	for _, c := range o.Conditions() {
-		if c.Type == condType {
-			cp := c
-			return &cp
-		}
-	}
-	return nil
-}
+// Object, Metadata and Condition are the kernel's: plain data every component
+// shares. The aliases keep the source's own signatures readable.
+type (
+	Object    = kernel.Object
+	Metadata  = kernel.Metadata
+	Condition = kernel.Condition
+)
 
 type objectList struct {
 	Metadata struct {
@@ -303,7 +223,7 @@ const (
 // irregularity in the REST layout, and the reason this is a lookup rather than
 // string concatenation at every call site.
 func (k *Kube) resourcePath(kind string) string {
-	gv, ok := groupVersion[kind]
+	gv, ok := kernel.GroupVersions[kind]
 	if !ok {
 		gv.Group, gv.Version = APIGroup, APIVersion
 	}

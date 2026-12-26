@@ -90,8 +90,9 @@ type ModuleSetting struct {
 type Settings struct {
 	defaults *Config
 
-	mu      sync.RWMutex
-	channel ChannelConfig
+	mu       sync.RWMutex
+	channel  ChannelConfig
+	channels []string
 }
 
 // NewSettings builds the resolver over the process defaults.
@@ -105,6 +106,35 @@ func (s *Settings) Adopt(cfg ChannelConfig) {
 	s.mu.Lock()
 	s.channel = cfg
 	s.mu.Unlock()
+}
+
+// AdoptChannels records the names of the Channels this adapter serves, sorted.
+// It replaces the previous list whole.
+func (s *Settings) AdoptChannels(names []string) {
+	sorted := append([]string(nil), names...)
+	sort.Strings(sorted)
+	s.mu.Lock()
+	s.channels = sorted
+	s.mu.Unlock()
+}
+
+// ChannelNames lists the served Channels, sorted.
+func (s *Settings) ChannelNames() []string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]string(nil), s.channels...)
+}
+
+// PrimaryChannel is the console Channel conversations bind to: with several
+// served, the first by name, which only decides which one the UI treats as "the
+// console channel". Empty while none has resolved.
+func (s *Settings) PrimaryChannel() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.channels) == 0 {
+		return ""
+	}
+	return s.channels[0]
 }
 
 // Channel returns the adopted Channel config.
@@ -132,6 +162,15 @@ func (s *Settings) WritesAllowed() bool {
 		return *v
 	}
 	return s.defaults.WriteEnabled
+}
+
+// MetricsURL is the optional metrics backend's query endpoint: the served
+// Channel's config first, the process default second. Empty means none.
+func (s *Settings) MetricsURL() string {
+	if v := strings.TrimSpace(s.Channel().MetricsURL); v != "" {
+		return v
+	}
+	return strings.TrimSpace(s.defaults.MetricsURL)
 }
 
 // ExternalAuthenticatorName is the release's declaration of what authenticates

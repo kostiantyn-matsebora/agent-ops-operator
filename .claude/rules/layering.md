@@ -145,8 +145,9 @@ The rules above for the manager's layers, the contract, the domain and the table
 
 | Group | Packages | May import | Imported by |
 |---|---|---|---|
-| `main` | `cmd/...`, `.` | the `main` layer's row | main group only |
-| `core` | `internal/core/...` | none | impure |
+| `main` | `cmd/...` | the `main` layer's row | main group only |
+| `kernel` | `internal/kernel/...` | none | all |
+| `core` | `internal/core/...` | `kernel` | impure |
 | `webserve` | `internal/webserve/...` | `core` | main |
 
 #### The modules
@@ -165,10 +166,10 @@ The rules above for the manager's layers, the contract, the domain and the table
 
 | Module | May import the contract of |
 |---|---|
-| `overview` | none |
+| `overview` | `config` |
 | `queues` | none |
 | `config` | none |
-| `topology` | none |
+| `topology` | `conversations` |
 | `conversations` | `signal` |
 | `channel` | `conversations` |
 | `signal` | none |

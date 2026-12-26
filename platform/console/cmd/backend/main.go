@@ -54,12 +54,15 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	b := newBackend(ctx, cfg, src)
+	b, err := newBackend(ctx, cfg, src)
+	if err != nil {
+		return fmt.Errorf("compose modules: %w", err)
+	}
 	log.Printf("agent-ops console backend starting (adapter=%s, namespace=%s, listen=%s, modules=%d)",
-		cfg.AdapterName, cfg.Namespace, cfg.ListenAddr, len(b.server.Registry.List().Modules))
+		cfg.AdapterName, cfg.Namespace, cfg.ListenAddr, len(b.svc.Registry.List().Modules))
 	b.start(ctx)
 
-	srv := core.HTTPServer(cfg.ListenAddr, b.server.Handler())
+	srv := core.HTTPServer(cfg.ListenAddr, b.svc.Handler())
 	go func() {
 		<-ctx.Done()
 		// The grace period outlives the signal that ended ctx, so it must not

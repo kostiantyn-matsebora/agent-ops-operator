@@ -29,11 +29,11 @@
 
 ## 5. Backend module components — backend-developer
 
-- [ ] 5.1 Move `overview` (including history, shown only when a metrics backend is configured) into `modules/overview` with `contract`, `trigger`, `handler`, `domain`, `source` and `module.go`. Verify the module's tests move unedited and pass, and its routes sit under `/api/overview/`.
-- [ ] 5.2 Move `queues`, `config` and `topology` the same way. Verify the same for each, and that the topology still builds from the one activity feed.
-- [ ] 5.3 Move `conversations`, including signal routing, the channel inbox and the transcript overlay. Verify the transcript merges the in-memory overlay with the durable record and the record wins where they differ.
-- [ ] 5.4 Give each module a composition entry and let `cmd/backend` call only the enabled ones. Verify the module start test composes each module alone and that a call to an absent module is refused instead of panicking.
-- [ ] 5.5 Serve `GET /api/modules` from the registry. Verify a module with `console.modules.<id>.enabled: false` is absent from the answer.
+- [x] 5.1 Move `overview` (including history, shown only when a metrics backend is configured) into `modules/overview` with `contract`, `trigger`, `handler`, `domain`, `source` and `module.go`. Verify the module's tests move unedited and pass, and its routes sit under `/api/overview/`.
+- [x] 5.2 Move `queues`, `config` and `topology` the same way. Verify the same for each, and that the topology still builds from the one activity feed.
+- [x] 5.3 Move `conversations`, including signal routing, the channel inbox and the transcript overlay. Verify the transcript merges the in-memory overlay with the durable record and the record wins where they differ.
+- [x] 5.4 Give each module a composition entry and let `cmd/backend` call only the enabled ones. Verify the module start test composes each module alone and that a call to an absent module is refused instead of panicking.
+- [x] 5.5 Serve `GET /api/modules` from the registry. Verify a module with `console.modules.<id>.enabled: false` is absent from the answer.
 
 ## 6. Frontend server — backend-developer
 
