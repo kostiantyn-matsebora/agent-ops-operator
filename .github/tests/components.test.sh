@@ -59,4 +59,11 @@ assert_contains "$real" "console-backend console-frontend"
 it "...and no bare console"
 assert_not_contains " $real" " console "
 
+it "both console images share ONE sonar unit, the bare component"
+assert_equals "console" "$("$SCRIPT" images | jq -r '[.[] | select(.context=="./platform/console") | .unit] | unique | join(",")')"
+it "...and sonar-name answers empty for the console, as for any image directory"
+assert_equals "" "$("$SCRIPT" sonar-name platform/console)"
+it "a directory without variants has unit == component"
+assert_equals "manager" "$("$SCRIPT" images | jq -r '.[] | select(.context=="./platform/manager") | .unit')"
+
 summary

@@ -71,17 +71,17 @@
 
 ## 11. Chart — deployment-engineer
 
-- [ ] 11.1 Point the console's `ChannelAdapter` at the console backend image and keep the `SignalAdapter` `servedBy` it, the `SignalSource` and the `Channel` as they are. Verify the render holds exactly one console backend Deployment and the Service `agentops-adapter-<console.name>`.
-- [ ] 11.2 Render the frontend Deployment, the Service `agentops-console`, a floor ServiceAccount with no token mounted, and `console.frontend.replicas`. Verify the render tests and that the pod mounts no token.
-- [ ] 11.3 Define the frontend's labels once in a helper used by its Deployment, Service and policy. Verify a render test proves each policy selects exactly the pods of its own workload.
-- [ ] 11.4 Admit the frontend from the release namespace and `consoleFrom`, as today, and admit the console backend only from the frontend. Verify `TestEveryWiredFlowIsAllowed` covers the frontend to console backend edge and the manager's policy is unchanged.
-- [ ] 11.5 Keep the console backend's read-only Role and add no verb. Verify with a render test that no write verb and no `secrets` access appear.
-- [ ] 11.6 Point the Ingress at the Service `agentops-console`. Verify the render and that the Ingress names no adapter Service.
-- [ ] 11.7 Add the values `console.backend.*`, `console.frontend.*`, `console.defaultTheme` and `console.modules.<id>.enabled`, with the failures for an unknown theme or module id. Verify each failure names the accepted values.
-- [ ] 11.7.1 Keep `console.write.enabled`, `console.signalSourceName` and `console.metrics.url` with their meaning and their defaults, and keep `name`, `channelName`, `port`, `auth` and `ingress`. Verify with a render test that each still reaches the console backend as before, and that a values file setting only retained keys renders what it rendered.
-- [ ] 11.8 Tolerate `console.defaultLook: classic` with a warning in `NOTES.txt` and fail any other unknown value. Ignore `console.image` and name its replacements in the notes. Verify a render test per case.
-- [ ] 11.9 Copy the command credential into the console `Channel`'s Secret as `commandToken`. Verify a render test that the copy equals the manager's credential on a fresh install and on an upgrade, and a cluster-less upgrade mints no new value.
-- [ ] 11.10 Pass `defaultTheme` to the console backend as a key of the `Channel`'s `config` with a `configSchema` property. Verify the session carries it.
+- [x] 11.1 Point the console's `ChannelAdapter` at the console backend image and keep the `SignalAdapter` `servedBy` it, the `SignalSource` and the `Channel` as they are. Verify the render holds exactly one console backend Deployment and the Service `agentops-adapter-<console.name>`.
+- [x] 11.2 Render the frontend Deployment, the Service `agentops-console`, a floor ServiceAccount with no token mounted, and `console.frontend.replicas`. Verify the render tests and that the pod mounts no token.
+- [x] 11.3 Define the frontend's labels once in a helper used by its Deployment, Service and policy. Verify a render test proves each policy selects exactly the pods of its own workload.
+- [x] 11.4 Admit the frontend from the release namespace and `consoleFrom`, as today, and admit the console backend only from the frontend. Verify `TestEveryWiredFlowIsAllowed` covers the frontend to console backend edge and the manager's policy is unchanged.
+- [x] 11.5 Keep the console backend's read-only Role and add no verb. Verify with a render test that no write verb and no `secrets` access appear.
+- [x] 11.6 Point the Ingress at the Service `agentops-console`. Verify the render and that the Ingress names no adapter Service.
+- [x] 11.7 Add the values `console.backend.*`, `console.frontend.*`, `console.defaultTheme` and `console.modules.<id>.enabled`, with the failures for an unknown theme or module id. Verify each failure names the accepted values.
+- [x] 11.7.1 Keep `console.write.enabled`, `console.signalSourceName` and `console.metrics.url` with their meaning and their defaults, and keep `name`, `channelName`, `port`, `auth` and `ingress`. Verify with a render test that each still reaches the console backend as before, and that a values file setting only retained keys renders what it rendered.
+- [x] 11.8 Tolerate `console.defaultLook: classic` with a warning in `NOTES.txt` and fail any other unknown value. Ignore `console.image` and name its replacements in the notes. Verify a render test per case.
+- [x] 11.9 Copy the command credential into the console `Channel`'s Secret as `commandToken`. Verify a render test that the copy equals the manager's credential on a fresh install and on an upgrade, and a cluster-less upgrade mints no new value.
+- [x] 11.10 Pass `defaultTheme` to the console backend as a key of the `Channel`'s `config` with a `configSchema` property. Verify the session carries it.
 
 ## 12. Conformance — testing-specialist
 

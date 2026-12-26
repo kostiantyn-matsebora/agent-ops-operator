@@ -1535,3 +1535,54 @@ nodeSelector:
 {{ toYaml . | indent 2 }}
 {{- end }}
 {{- end -}}
+
+{{- /* THE CONSOLE FRONTEND'S SELECTOR LABELS, defined ONCE. Its Deployment
+(selector and pod template), its Service and its NetworkPolicy all take them
+from here, so a policy cannot select labels the pods do not carry — the
+failure networkpolicy.yaml documents: a wrong label leaves a pod unrestricted
+and looks correct. A test renders all three and proves each selects exactly
+the frontend's pods and not the console backend's. */ -}}
+{{- define "agentops.consoleFrontendLabels" -}}
+app.kubernetes.io/name: agentops-console-frontend
+app.kubernetes.io/component: console-frontend
+{{- end -}}
+
+{{- /* THE CONSOLE BACKEND'S PORT, read defensively: `--reuse-values` keeps a
+previous release's `console:` map without the `backend:` sub-map. */ -}}
+{{- define "agentops.consoleBackendPort" -}}
+{{- (.Values.console.backend | default dict).port | default 8080 -}}
+{{- end -}}
+
+{{- /* THE COMMAND CREDENTIAL, base64, resolved ONCE per render and shared by
+its two Secrets: the manager's own (command-auth.yaml) and the console's copy
+(a `commandToken` key of the Secret its Channel reads, console.yaml). Helm
+cannot hand a generated value from one template file to another, so the first
+caller resolves it and records it on `.Values.commandAuth`; the second reads
+the record, whichever file Helm renders first.
+
+SOURCES, IN ORDER: an explicit commandAuth.token, the live Secret, then — only
+when the chart owns the Secret AND the render can tell "missing" from
+"unknown" (an install, or a renderer connected to a cluster) — generation. A
+cluster-less upgrade therefore resolves to the empty string and mints nothing,
+the same rule adapter-auth.yaml follows. */ -}}
+{{- define "agentops.commandCredentialB64" -}}
+{{- $ca := .Values.commandAuth -}}
+{{- if hasKey $ca "_resolved" -}}
+{{- get $ca "_resolved" -}}
+{{- else -}}
+{{- $val := "" -}}
+{{- if $ca.token -}}
+{{- $val = $ca.token | b64enc -}}
+{{- else -}}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace ($ca.existingSecret | default $ca.secretName) -}}
+{{- if and $existing $existing.data -}}
+{{- $val = index $existing.data "token" | default "" -}}
+{{- end -}}
+{{- if and (not $val) (not $ca.existingSecret) (or .Release.IsInstall (eq (include "agentops.clusterConnected" .) "true")) -}}
+{{- $val = randAlphaNum 32 | b64enc -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $ca "_resolved" $val -}}
+{{- $val -}}
+{{- end -}}
+{{- end -}}

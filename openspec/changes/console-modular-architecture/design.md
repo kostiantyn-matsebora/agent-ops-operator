@@ -668,6 +668,7 @@ This is an upgrade of the chart and nothing else. The order below is what an ope
 | Anything outside the chart that targets Service `agentops-adapter-<name>` (a hand-written Ingress, a proxy, a port-forward) | point it at `agentops-console`, since the console backend now admits only the frontend |
 | An authenticating proxy in the release namespace | nothing, the frontend admits the release namespace and `consoleFrom` as today |
 | A value of `console.image` | remove it, and set the two new keys if it was a pin |
+| `helm upgrade --reuse-values` from a release before the split | pass `console.backend.image` and `console.frontend.image` explicitly. The reused values carry no such keys, and the render refuses an empty image rather than deploying one |
 
 **Rollback.** Roll the chart back to the previous release.
 

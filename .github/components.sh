@@ -29,6 +29,12 @@
 #
 #               platform/console   -> console-backend, console-frontend
 #
+#             Every entry also carries `unit`, its directory's SonarCloud project.
+#             One Go module is ONE analysis, so the variants share the bare
+#             component name (platform/console -> `console`, the project that
+#             predates the split) and a context therefore has one unit however
+#             many images it builds. Without a variant, unit equals component.
+#
 #             The component is derived from its PATH: <group>/<leaf>, where a
 #             PLURAL group names a kind of component and contributes its singular
 #             as a prefix, and a singular group is a namespace and contributes
@@ -130,8 +136,8 @@ images() {
       fi
       for v in "${variants[@]}"; do
         out+=("$(jq -nc --arg c "$component-${v##*/Dockerfile.}" --arg ctx "$context" --arg df "$v" \
-          --arg p "$(platforms_for "$component-${v##*/Dockerfile.}")" \
-          '{component:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
+          --arg p "$(platforms_for "$component-${v##*/Dockerfile.}")" --arg u "$component" \
+          '{component:$c, unit:$u, context:$ctx, dockerfile:$df, platforms:$p}')")
       done
       continue
     fi
@@ -139,7 +145,7 @@ images() {
     [ -f "$dockerfile" ] || dockerfile="$SHARED_DOCKERFILE"
     out+=("$(jq -nc --arg c "$component" --arg ctx "$context" --arg df "$dockerfile" \
       --arg p "$(platforms_for "$component")" \
-      '{component:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
+      '{component:$c, unit:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
   done <<< "$dirs"
   # UNIQUE, asserted rather than assumed. A flat directory name was unique by
   # construction; a derived one is not — two groups could produce one component
@@ -168,7 +174,7 @@ sonar_name() {
   # image and is named by its path, `lib/cqrs` -> `lib-cqrs`.
   local dir="${1#./}"
   local component
-  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .component')
+  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .unit' | sort -u)
   if [ -n "$component" ]; then
     echo ""
   else

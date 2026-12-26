@@ -124,12 +124,14 @@ func TestConsoleBundleIsCRsAndRBACOnly(t *testing.T) {
 	// the reconciler owns the workload and the Service — a chart-shipped one
 	// would make the console deployable only by this chart
 	for _, doc := range splitDocs(out) {
-		if !strings.Contains(doc, "agentops-adapter-console") {
+		// the FRONTEND is the chart's own workload and only NAMES the backend
+		// Service in its env; it is asserted by the frontend tests below
+		if !strings.Contains(doc, "agentops-adapter-console") || strings.Contains(doc, "agentops-console-frontend") {
 			continue
 		}
 		for _, forbidden := range []string{"kind: Deployment", "kind: Service\n"} {
 			if strings.Contains(doc, forbidden) {
-				t.Fatalf("chart must not ship %s for the console:\n%s", forbidden, doc)
+				t.Fatalf("chart must not ship %s for the console backend:\n%s", forbidden, doc)
 			}
 		}
 	}
@@ -377,28 +379,23 @@ func TestConsoleIngressIsOptIn(t *testing.T) {
 	}
 }
 
-// The backend is the Service the ChannelAdapter reconciler owns. A chart that
-// shipped its own would make the console deployable only by this chart.
-func TestConsoleIngressTargetsTheReconcilersService(t *testing.T) {
+// The Ingress points at the FRONTEND Service and never at the backend's
+// (console-ingress): only the frontend reaches the backend, and it proxies /api
+// and the live stream itself, so the Ingress needs one rule per host.
+func TestConsoleIngressTargetsTheFrontendService(t *testing.T) {
 	doc := consoleIngress(t, helmTemplate(t, ingressOn, ingressHost))
-	for _, want := range []string{"name: agentops-adapter-console", "number: 8080"} {
+	for _, want := range []string{"name: agentops-console\n", "number: 8080"} {
 		if !strings.Contains(doc, want) {
 			t.Fatalf("Ingress backend missing %q:\n%s", want, doc)
 		}
 	}
-	// scoped to console documents: the chart ships a Service for the MANAGER,
-	// which is its own and unrelated
-	for _, d := range splitDocs(helmTemplate(t, ingressOn, ingressHost)) {
-		if !strings.Contains(d, "agentops-adapter-console") {
-			continue
-		}
-		// "kind: Service\n" with the newline: the console RoleBinding's subject
-		// is `kind: ServiceAccount`, which a prefix match would flag
-		for _, forbidden := range []string{"kind: Deployment", "kind: Service\n"} {
-			if strings.Contains(d, forbidden) {
-				t.Fatalf("chart must not ship %s for the console:\n%s", forbidden, d)
-			}
-		}
+	if strings.Contains(doc, "agentops-adapter-") {
+		t.Fatalf("the Ingress must name no adapter Service:\n%s", doc)
+	}
+	// the frontend port follows console.port, never console.backend.port
+	moved := consoleIngress(t, helmTemplate(t, ingressOn, ingressHost, "--set=console.port=9443", "--set=console.backend.port=9444"))
+	if !strings.Contains(moved, "number: 9443") || strings.Contains(moved, "9444") {
+		t.Fatalf("the Ingress must target console.port:\n%s", moved)
 	}
 }
 
@@ -411,7 +408,14 @@ func TestConsoleIngressExtraHosts(t *testing.T) {
 			t.Fatalf("missing rule for %s:\n%s", want, doc)
 		}
 	}
-	if n := strings.Count(doc, "name: agentops-adapter-console"); n != 3 {
+	n := 0
+	for _, l := range strings.Split(stripComments(doc), "\n") {
+		if strings.TrimSpace(l) == "name: agentops-console" {
+			n++
+		}
+	}
+	// the Ingress's own metadata.name plus one backend per host
+	if n != 1+3 {
 		t.Fatalf("expected 3 rules to the same backend, found %d:\n%s", n, doc)
 	}
 }

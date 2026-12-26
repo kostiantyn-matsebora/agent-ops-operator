@@ -1,10 +1,12 @@
 {{- /*
 The agent-ops console: a ChannelAdapter that is also the viewer.
 
-CRs ONLY. There is no Deployment and no Service here — the ChannelAdapter
-reconciler owns both (spec.port makes it own Service agentops-adapter-<name>
-and inject LISTEN_ADDR), exactly as for every other adapter. A chart that
-shipped connectivity would make the console installable only by this chart.
+TWO WORKLOADS. The console BACKEND is the ChannelAdapter's workload: no
+Deployment and no Service for it here — the reconciler owns both (spec.port
+makes it own Service agentops-adapter-<name> and inject LISTEN_ADDR), exactly
+as for every other adapter. The FRONTEND is the chart's own Deployment and
+Service `agentops-console` (console-frontend.yaml): it holds no credential and
+no Kubernetes token, and is the only thing the Ingress and a browser reach.
 
 The one thing the chart MUST supply is RBAC: the operator grants adapters no
 Kubernetes permissions, ever. spec.kubernetesAccess mounts the pod's SA token —
@@ -86,6 +88,31 @@ own knownLooks.
 {{- if not (has $defaultLook $looks) }}
 {{- fail (printf "console.defaultLook must be one of %s (got %q)" (join ", " $looks) $defaultLook) }}
 {{- end }}
+{{- /*
+THE THEME, validated like the look: the chart fails where the browser falls
+back. The list mirrors the console's own theme registry (ui/sdk/src/theme).
+*/ -}}
+{{- $themes := list "default" }}
+{{- $defaultTheme := $c.defaultTheme | default "default" }}
+{{- if not (has $defaultTheme $themes) }}
+{{- fail (printf "console.defaultTheme must be one of %s (got %q)" (join ", " $themes) $defaultTheme) }}
+{{- end }}
+{{- /*
+MODULES: console.modules.<id>.enabled, one per module the console is built
+from. An id the build does not know FAILS the render and names the known ones,
+so a typo does not read as a module switched off. Only an explicit false
+disables one; the list mirrors platform/console/modules.
+*/ -}}
+{{- $moduleIDs := list "config" "conversations" "overview" "queues" "topology" }}
+{{- $modules := $c.modules | default dict }}
+{{- range $id, $_ := $modules }}
+{{- if not (has $id $moduleIDs) }}
+{{- fail (printf "console.modules.%s is not a console module; the module ids are %s" $id (join ", " $moduleIDs)) }}
+{{- end }}
+{{- end }}
+{{- $backend := $c.backend | default dict }}
+{{- $backendImage := $backend.image | default dict }}
+{{- $backendPort := include "agentops.consoleBackendPort" . }}
 {{- $auth := $c.auth | default dict }}
 {{- $authEnabled := true }}
 {{- if hasKey $auth "enabled" }}{{ $authEnabled = $auth.enabled }}{{ end }}
@@ -158,14 +185,11 @@ no env of its own — a ChannelAdapter is pure implementation — so the only wa
 it receives commandAuth's value is as a further key of THIS Secret, the one
 its Channel already reads.
 
-NEVER GENERATED HERE. command-auth.yaml owns generation; this block only
-ever re-derives the SAME explicit value or the SAME live Secret commandAuth's
-own template reads, so the two Secrets cannot disagree by construction. On a
-fresh install (or the first upgrade that introduces commandAuth) neither an
-explicit value nor a live Secret exists yet, so $cmdValB64 is empty and the
-key is simply omitted this round — it appears on the next connected render,
-once command-auth.yaml's own Secret is live, the same way `readerSalt` above
-appears one upgrade after the release that first needed it.
+NEVER GENERATED HERE ALONE. `agentops.commandCredentialB64` resolves the value
+once per render — explicit, the live Secret, or (install / connected renderer
+only) a fresh one — and command-auth.yaml writes the SAME string, so the two
+Secrets cannot disagree, on the install that mints it included. A cluster-less
+upgrade resolves to nothing: the key is omitted and no value is invented.
 
 A STALE copy — one already written, that no longer matches the live
 commandAuth value — FAILS rather than being silently overwritten: an operator
@@ -173,20 +197,11 @@ who edited this Secret by hand gets told, instead of the chart erasing
 whatever they set.
 */}}
 {{- $cmdSecretName := .Values.commandAuth.existingSecret | default .Values.commandAuth.secretName }}
-{{- $cmdExplicit := .Values.commandAuth.token | default "" }}
-{{- $cmdExistingVal := "" }}
-{{- if not $cmdExplicit }}
-{{- $cmdExisting := lookup "v1" "Secret" .Release.Namespace $cmdSecretName }}
-{{- if and $cmdExisting $cmdExisting.data }}
-{{- $cmdExistingVal = index $cmdExisting.data "token" | default "" }}
-{{- end }}
-{{- end }}
-{{- $cmdValB64 := "" }}
-{{- if $cmdExplicit }}
-{{- $cmdValB64 = $cmdExplicit | b64enc }}
-{{- else if $cmdExistingVal }}
-{{- $cmdValB64 = $cmdExistingVal }}
-{{- end }}
+{{- /* the SAME value command-auth.yaml renders, resolved once per render by one
+helper — so the copies are equal on the install that generates it, and a
+cluster-less upgrade (neither explicit, nor live, nor an install) resolves to
+nothing and mints nothing */ -}}
+{{- $cmdValB64 := include "agentops.commandCredentialB64" . }}
 {{- $existingCmdToken := "" }}
 {{- if and $existing $existing.data }}
 {{- $existingCmdToken = index $existing.data "commandToken" | default "" }}
@@ -248,10 +263,13 @@ spec:
   # object's own shipped default, never the ChannelAdapter kind default
   # (entity-icons D-8).
   icon: {{ $c.adapterIcon | default "aops:console-adapter" | quote }}
-  image: {{ printf "%s:%s" $c.image.repository (toString $c.image.tag) | quote }}
-  # browser-facing surface: the reconciler owns Service agentops-adapter-<name>
+  # the console BACKEND image (console.image is the retired single image,
+  # ignored — NOTES.txt names its replacements)
+  image: {{ printf "%s:%s" (required "console.backend.image.repository is required" $backendImage.repository) (toString (required "console.backend.image.tag is required" $backendImage.tag)) | quote }}
+  # the backend's own port, reached only by the frontend (its NetworkPolicy
+  # admits nothing else): the reconciler owns Service agentops-adapter-<name>
   # and injects LISTEN_ADDR
-  port: {{ $c.port }}
+  port: {{ $backendPort }}
   # one replica serves both the browsers and the channel ops loop, which is
   # what makes thread transcripts deterministic
   singleton: true
@@ -320,6 +338,23 @@ spec:
         description: >-
           Optional Prometheus/VictoriaMetrics query endpoint for windows beyond
           the manager's in-memory activity buffer.
+      defaultTheme:
+        type: string
+        enum: [default]
+        description: >-
+          The theme a viewer gets when they have chosen none. A viewer's own
+          choice wins; the session carries this value to the browser.
+      modules:
+        type: object
+        description: >-
+          Per-module switches, keyed by module id (config, conversations,
+          overview, queues, topology). A module absent here is enabled; only an
+          explicit enabled false disables it.
+        additionalProperties:
+          type: object
+          properties:
+            enabled:
+              type: boolean
       defaultLook:
         type: string
         enum: [workspace, classic]
@@ -392,6 +427,14 @@ spec:
     {{- end }}
     # the install's default look; a viewer's stored choice still wins
     defaultLook: {{ $defaultLook | quote }}
+    # the install's default theme, carried to the browser by the session
+    defaultTheme: {{ $defaultTheme | quote }}
+    # which modules the console backend registers; absent means enabled
+    modules:
+      {{- range $id := $moduleIDs }}
+      {{ $id }}:
+        enabled: {{ if hasKey (get $modules $id | default dict) "enabled" }}{{ (get $modules $id).enabled }}{{ else }}true{{ end }}
+      {{- end }}
 ---
 # The ORIGINATION identity. Externally served: no image, no workload — the
 # ChannelAdapter above already holds the process, and this CR exists to give it
@@ -619,8 +662,9 @@ spec:
             pathType: {{ $ing.pathType | default "Prefix" }}
             backend:
               service:
-                # owned by the ChannelAdapter reconciler, not by this chart
-                name: {{ $sa }}
+                # the FRONTEND Service (console-frontend.yaml), never the
+                # backend's: only the frontend reaches the backend
+                name: agentops-console
                 port:
                   number: {{ $c.port }}
     {{- end }}

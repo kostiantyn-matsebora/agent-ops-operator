@@ -20,14 +20,12 @@ adopter should never have to pin a value or reinstall the release just to pick
 up a new generated credential.
 
 The console's COPY of this value, written as key `commandToken` into its own
-credential Secret, is rendered from `console.yaml` instead — a ChannelAdapter
-carries no env of its own, so the console can only receive a credential as a
-key of the Secret its Channel already reads. That file re-derives the same
-explicit-or-live-lookup value (never generating its own), so the two Secrets
-agree without this chart ever needing to share a freshly-generated value
-across two template files within one render — which it cannot do: `lookup`
-sees only what the cluster already holds, never a sibling template's
-not-yet-applied output.
+credential Secret, is rendered from `console.yaml` — a ChannelAdapter carries
+no env of its own, so the console can only receive a credential as a key of
+the Secret its Channel already reads. Both files take the value from ONE
+helper, `agentops.commandCredentialB64`, which resolves it once per render
+(explicit, live Secret, generated) and records it, so a freshly generated
+value is the same in both Secrets on the install that mints it.
 */ -}}
 {{- if not .Values.commandAuth.existingSecret }}
 {{- $name := .Values.commandAuth.secretName }}
@@ -41,13 +39,9 @@ not-yet-applied output.
 {{- if and $explicit (eq $explicit (.Values.stateReadAuth.token | default "")) }}
 {{- fail "commandAuth.token must differ from stateReadAuth.token: one credential would open both surfaces" }}
 {{- end }}
-{{- $existing := lookup "v1" "Secret" .Release.Namespace $name }}
-{{- $existingVal := "" }}
-{{- if and $existing $existing.data }}
-{{- $existingVal = index $existing.data "token" | default "" }}
-{{- end }}
-{{- $connected := eq (include "agentops.clusterConnected" .) "true" }}
-{{- if or $explicit $existingVal .Release.IsInstall $connected }}
+{{- /* resolved once, shared with the console's copy — see the helper */ -}}
+{{- $valB64 := include "agentops.commandCredentialB64" . }}
+{{- if $valB64 }}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -57,21 +51,12 @@ metadata:
     app.kubernetes.io/name: agentops-manager
   annotations:
     # a render with no cluster (connected=false, not install, not explicit)
-    # omits this object entirely, same as before `clusterConnected` existed —
-    # `keep` is what stops THAT renderer's absence of it from reading as a
-    # delete once a connected renderer has created it for real
+    # omits this object entirely — `keep` is what stops THAT renderer's
+    # absence of it from reading as a delete once a connected renderer has
+    # created it for real
     helm.sh/resource-policy: keep
 type: Opaque
 data:
-  {{- if $explicit }}
-  token: {{ $explicit | b64enc }}
-  {{- else if $existingVal }}
-  {{- /* adopt a Secret already there — a previous release retained it, or a
-         connected render created it on an earlier upgrade — rather than mint
-         a credential every caller of /command/* still holds */}}
-  token: {{ $existingVal }}
-  {{- else }}
-  token: {{ randAlphaNum 32 | b64enc }}
-  {{- end }}
+  token: {{ $valB64 }}
 {{- end }}
 {{- end }}

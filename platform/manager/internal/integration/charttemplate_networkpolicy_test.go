@@ -92,6 +92,26 @@ func assertEveryWiredFlowIsAllowed(t *testing.T, layout []string) {
 		t.Errorf("the manager policy does not admit its own kind for the leader-proxy lane (saw %d, want >= 3): %s", n, manager)
 	}
 
+	// console-network-identity: the frontend -> console backend edge (/api and
+	// the live stream). The backend admits the frontend and nothing else, so a
+	// policy that stopped naming the frontend severs the whole console while
+	// every pod still reads Ready. The frontend's own labels are the helper's.
+	consoleBackend, ok := policies["agentops-console-backend"]
+	if !ok {
+		t.Fatal("the console backend has no policy, so every pod of the namespace could forge an identity header")
+	}
+	if !strings.Contains(consoleBackend, "app.kubernetes.io/name: agentops-console-frontend") {
+		t.Errorf("the console backend policy does not admit the frontend; the console breaks when policy is enforced:\n%s", consoleBackend)
+	}
+	if !strings.Contains(consoleBackend, "port: 8080") {
+		t.Errorf("the console backend policy does not carry the backend port:\n%s", consoleBackend)
+	}
+	// ...and the frontend does NOT reach the manager: its policy admits the
+	// frontend nowhere, and the manager's own list names no frontend label.
+	if strings.Contains(manager, "agentops-console-frontend") {
+		t.Errorf("the manager policy must not admit the console frontend:\n%s", manager)
+	}
+
 	// The adapters' policy is the BUNDLE's, because only it knows their ports.
 	tg := helmTemplate(t, withLayout(layout,
 		"--set", "global.agentops.networkPolicy.enabled=true",
@@ -319,6 +339,7 @@ func TestPoliciesFollowConfiguredPortsAndNames(t *testing.T) {
 		"--set", "global.agentops.networkPolicy.enabled=true",
 		"--set", "console.name=my-console",
 		"--set", "console.port=9443",
+		"--set", "console.backend.port=8080",
 		"--set", "telegram.enabled=true",
 		"--set", "telegram.channelAdapter.name=tg-chan",
 		"--set", "telegram.channelAdapter.port=9001",
@@ -329,17 +350,25 @@ func TestPoliciesFollowConfiguredPortsAndNames(t *testing.T) {
 
 	policies := splitPolicies(out)
 
-	console, ok := policies["agentops-console"]
+	frontend, ok := policies["agentops-console"]
 	if !ok {
-		t.Fatal("no console policy")
+		t.Fatal("no console frontend policy")
+	}
+	backend, ok := policies["agentops-console-backend"]
+	if !ok {
+		t.Fatal("no console backend policy")
 	}
 	// The pod label carries the ADAPTER name. Reading the Channel name instead
-	// selects nothing and leaves the console open while looking correct.
-	if !strings.Contains(console, "agentops.dev/adapter: my-console") {
-		t.Errorf("console policy does not select the configured adapter name:\n%s", console)
+	// selects nothing and leaves the backend open while looking correct.
+	if !strings.Contains(backend, "agentops.dev/adapter: my-console") {
+		t.Errorf("console backend policy does not select the configured adapter name:\n%s", backend)
 	}
-	if !strings.Contains(console, "port: 9443") {
-		t.Errorf("console policy does not use the configured port:\n%s", console)
+	// console.port is the frontend's; console.backend.port is the backend's
+	if !strings.Contains(frontend, "port: 9443") {
+		t.Errorf("console frontend policy does not use the configured port:\n%s", frontend)
+	}
+	if !strings.Contains(backend, "port: 8080") {
+		t.Errorf("console backend policy does not use the backend port:\n%s", backend)
 	}
 
 	for name, want := range map[string]string{

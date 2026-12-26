@@ -58,7 +58,8 @@ runs:
           echo "name=$NAMED" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        name=$("$GITHUB_WORKSPACE"/.github/components.sh images | jq -r --arg c "./${{ inputs.dir }}" '.[] | select(.context == $c) | .component')
+        name=$("$GITHUB_WORKSPACE"/.github/components.sh images | jq -r --arg c "./${{ inputs.dir }}" '.[] | select(.context == $c) | .unit' | sort -u)
+        # one unit per directory, however many images it builds (components.sh)
         [ -n "$name" ] || { echo "::error::${{ inputs.dir }} is not a component components.sh lists"; exit 1; }
         echo "name=$name" >> "$GITHUB_OUTPUT"
     # A MISSING PROJECT IS CREATED INSIDE THE MONOREPO BINDING, NEVER BY THE

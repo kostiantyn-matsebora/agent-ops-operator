@@ -1168,57 +1168,30 @@ console:
   # to present separate starting points rather than one list of choices.
   signalSourceName: ""
   displayName: agent-ops console
-  image:
-    repository: ghcr.io/kostiantyn-matsebora/agentops-console
-    # 0.25.1 makes the console LIVE rather than polling. A stream event now
-    # carries the changed object, projected into the shapes the snapshots serve,
-    # so a listing, a kind detail and an open conversation update in place. A
-    # change counter used to sit in every query key, which made each event a
-    # cache miss and blanked the page for a second — sending a message did it
-    # three times. Views that cannot be applied — install counts, the traffic
-    # graph, cross-object findings, resolved capabilities — re-read on a stable
-    # key, so they change without blanking. The browser cache is bounded to five
-    # minutes off screen and persists nothing. Sending a message asks for
-    # nothing either: the manager delivers it back to this channel, so the
-    # bubble arrives on the stream like any other.
-    # 0.15.13 scopes the graph to what you clicked, and fixes a graph that
-    # rendered tiny in a corner. Selecting an element narrows the picture to the
-    # ROUTE THROUGH IT — everything upstream and everything downstream, to a
-    # depth defaulting to all. The route may not turn around: this system shares
-    # objects on purpose (one runtime per install, one channel per several
-    # pipelines), and an undirected walk turns each into a shortcut. Measured
-    # live, that put the Home Assistant toolsets 3 hops from a Kubernetes
-    # pipeline and made every depth show the whole graph.
-    # Routes are oriented by FLOW, not by how an edge is drawn: `served-by`
-    # points from the served CR to its adapter for both kinds, but a signal
-    # adapter FEEDS its source while a channel adapter delivers outward. Taken
-    # as drawn, every signal adapter was a dead end scoping to two nodes.
-    # The depth control offers only the levels a route actually HAS. A Pipeline
-    # is the centre of its own route — sources, profile, toolsets, configs and
-    # channels are all one hop — so four buttons there gave two pictures and
-    # read as broken. A route one hop deep offers no choice and no control.
-    # A scope reports what it put out of view on the same terms class hiding
-    # does, so it can simplify without concealing a failure.
-    # The corner: a graph inside an inactive tab measured a 0x0 host, fitted to
-    # it, and clamped to minimum zoom for good. The fit now waits for a host
-    # with a size, so it works in a tab, a drawer, or wherever one lands next.
-    # 0.40.0: a send carrying no thread id now surfaces on the channel's
-    # general feed instead of completing as success with nothing to show.
-    # 0.41.0: reads Conversations and Signals through the manager's /state/*
-    # surface (spec.stateAccess) instead of a Kubernetes watch, takes channel
-    # ops over GET /channel/ops/stream, adds the read-only signals view, and
-    # waits out a refused manager connection instead of losing the send.
-    # 0.44.0: the Open scope replaces All, the Closed badge counts unread roots
-    # only, selection counts roots, and "Archive" reads "Closed".
-    # 0.45.0: the Queues work table pages, long titles clip with a hover tooltip,
-    # and the narrow columns stop wrapping.
-    # 0.46.0: reads correlationId, the conversation's identity moved off it to
-    # conversationId, and the channel adapter contract moves to 3. The Queues
-    # work-queue card shows the conversations and members pools side by side.
-    # 0.48.0 draws an icon for every kind, from `spec.icon` or the kind's
-    # default (manager 0.68.0 serves them).
-    tag: 0.49.0
-  # Browser-facing port; the reconciler owns the Service and injects LISTEN_ADDR.
+  # RETIRED. The console is two images now (backend.image, frontend.image). A
+  # value set here is ignored, and the post-install notes name its replacements.
+  # `repository`/`tag` are no longer defaulted, so this stays empty.
+  image: {}
+  # The console BACKEND: the ChannelAdapter's workload (the reconciler owns its
+  # Deployment, Recreate, and its Service agentops-adapter-<name>). It holds both
+  # manager identities and the read-only Role, and admits ingress from the
+  # frontend alone. console.resources applies to it.
+  backend:
+    image:
+      repository: ghcr.io/kostiantyn-matsebora/agentops-console-backend
+      tag: 0.50.0
+    # the port the backend listens on (ChannelAdapter spec.port)
+    port: 8080
+  # The console FRONTEND: the chart's own stateless Deployment, serving the
+  # browser bundle and proxying /api to the backend. No credential, no token.
+  frontend:
+    image:
+      repository: ghcr.io/kostiantyn-matsebora/agentops-console-frontend
+      tag: 0.50.0
+    replicas: 1
+    resources: {}
+  # Browser-facing port: the frontend Service `agentops-console`'s port, which
+  # the Ingress targets. The backend's own port is backend.port.
   port: 8080
   write:
     # Gates BOTH write paths: the chat composer and "new conversation". On by
@@ -1240,6 +1213,22 @@ console:
   # still wins, and changing this never rewrites a stored choice. Any other
   # value fails the render.
   defaultLook: workspace
+  # The theme a viewer gets when they have chosen none. A viewer's own choice
+  # wins. Any theme id the console does not ship fails the render.
+  defaultTheme: default
+  # One switch per console module. Only an explicit false disables one; an id
+  # not listed here fails the render, naming the ones that are.
+  modules:
+    overview:
+      enabled: true
+    queues:
+      enabled: true
+    config:
+      enabled: true
+    topology:
+      enabled: true
+    conversations:
+      enabled: true
   auth:
     # Use an existing Secret (key: uiToken) instead of generating one.
     existingSecret: ""
@@ -1319,6 +1308,7 @@ console:
       # Full raw override — a list of Ingress tls entries, used verbatim and
       # taking precedence over the derived form.
       existing: []
+  # The console BACKEND's resources (see frontend.resources for the frontend).
   resources: {}
 
 # Telegram — shipped as the embedded `telegram` subchart
