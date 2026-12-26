@@ -65,8 +65,8 @@ github.com/klauspost/compress v1.20.2 h1:v5tiZvm1KGLyg5d5oXdXe3lsSPrbEUiKoXGia//
 github.com/klauspost/compress v1.20.2/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2 h1:paPhxmWZPyLiMHCFToWe8ujnjYMlTVJUgAt+yOHOsq4=
 github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs v0.0.2/go.mod h1:/5UwP3s/MKH66uF0qgdNnqJu48LejQnq8mHpBcDKimM=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.9 h1:IC9V7XH/iBa6mNP++oVT3mytdRy3wl+9NpGwELmtgz8=
-github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.9/go.mod h1:dbPmncgIxzcsOn1EtrW2pS+Z20BXZeRyq3NXfsRYh3M=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.10 h1:MUbs1WHj376DTo47XohW61kHuV7KB4N/YYYMtyg8ovI=
+github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command v0.0.10/go.mod h1:dbPmncgIxzcsOn1EtrW2pS+Z20BXZeRyq3NXfsRYh3M=
 github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.9 h1:B+YIFyCzmTyowCZQ8/0CGrFoS8IDT4W/piiihXwqxcw=
 github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command-nats v0.0.9/go.mod h1:yof5jP5YhYKOfBDcAt81/3y53lUq7g/oDtGdVbRzLY0=
 github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-ctrlruntime v0.0.2 h1:13mNBGCqyPpd7l/fwvMnKlPIfPsDn1ovHoSB8mSyllk=
