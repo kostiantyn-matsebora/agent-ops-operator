@@ -245,6 +245,14 @@ var writeVerbs = []string{"create", "update", "patch", "delete", "deletecollecti
 // readVerbs are every verb that reads.
 var readVerbs = []string{"get", "list", "watch"}
 
+// selfSubjectReview names the resources Kubernetes grants every authenticated
+// user by default (system:basic-user), not the console's own Role.
+var selfSubjectReview = map[string]bool{
+	"selfsubjectaccessreviews": true,
+	"selfsubjectrulesreviews":  true,
+	"selfsubjectreviews":       true,
+}
+
 // 14.2 The live authorizer — not the rendered Role, which the chart's render
 // tests check — denies the console backend's account every write verb on every
 // resource the cluster serves, and secrets entirely; and the frontend pod holds
@@ -310,6 +318,14 @@ func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string)
 			group = list.GroupVersion[:i]
 		}
 		for _, r := range list.APIResources {
+			// The self-subject reviews are granted to EVERY authenticated user
+			// by the default system:basic-user ClusterRole — they are how any
+			// account asks "can I?" (kubectl auth can-i itself). They are not a
+			// business write and not the console's own grant, so the sweep skips
+			// them: the claim is about what the console's Role gives it.
+			if selfSubjectReview[r.Name] {
+				continue
+			}
 			namespaces := []string{""}
 			if r.Namespaced {
 				namespaces = []string{Namespace, ConversationsNamespace}

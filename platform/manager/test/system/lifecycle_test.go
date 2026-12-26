@@ -39,7 +39,7 @@ func TestConsoleLifecycle(t *testing.T) {
 // 9.2 first: no session, no write.
 func assertUnauthenticatedConsoleWriteRefused(t *testing.T, e *Env) {
 	t.Helper()
-	if code, out := e.do(t, "POST", e.Console.URL()+"/api/conversations", []byte(`{"task":"echo nope"}`), ""); code != 401 {
+	if code, out := e.do(t, "POST", e.Console.URL()+"/api/conversations/start", []byte(`{"task":"echo nope"}`), ""); code != 401 {
 		t.Fatalf("an unauthenticated write must be refused, got %d %s", code, out)
 	}
 }
