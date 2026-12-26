@@ -295,7 +295,7 @@ The four dependency bumps (#362, #313, #315, #361) are deferred to separate PRs 
 
 - **[A behaviour changes by accident in a move this large]** → tests move with their code and their assertions are not edited. The action table pins every response. The full tiers are recorded before and compared after.
 - **[A cross-module call is slower and wordier than a function call]** → D3's rule puts a boundary only where calls are rare. The first task counts them.
-- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The bumps land on the branch as they merge.
+- **[A long branch drifts from `master`]** → nothing else touches the manager while it is open, except #537 merging into the branch. The four deferred bumps rebase onto it as separate PRs.
 - **[Extractable is claimed and not true]** → the module start test composes each module alone. A remote sender for sync commands is stated as not built.
 - **[The record types cannot leave `internal/state`]** → RESOLVED by the task 1.7 spike: both backends open a collection from a module-supplied layout and pass conformance. nats gains a per-kind opener (D6). The fallback — records stay in the foundation as a storage schema — is not needed.
 - **[The size limits are wrong]** → the first task measures before the numbers bind.

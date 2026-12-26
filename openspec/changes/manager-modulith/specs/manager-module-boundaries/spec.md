@@ -71,7 +71,9 @@ The caller SHALL NOT be able to tell whether the handler runs in its own process
 
 ### Requirement: A module owns its state
 
-Each collection of the state store SHALL have one owning module, or SHALL be foundation-shared. The foundation holds the schema of a shared collection (the conversation, run and blob records) and the modules that use it own their own logic over it.
+Each collection of the state store SHALL have one owning module, or SHALL be foundation-shared. The foundation holds the schema of a shared collection.
+
+The shared collections are the conversation, run and blob records and the adapter-state collection. The modules that use one own their own logic over it.
 
 The owner SHALL read and write it directly. Every other module SHALL read a module-owned collection through a query and change it through a command.
 

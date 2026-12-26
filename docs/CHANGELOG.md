@@ -57,7 +57,8 @@ for the source and the reference material beside this file.
   conversation is one key of the `in.conversation` queue, with one input in
   flight, in order, and none ever dropped. `GET /work` claims the
   conversation's key and `POST /work/done` settles it. The runtime contract
-  does not change and no runtime needs a new image.
+  does not change and no runtime needs a new image. `contracts/runtime.md`
+  now names the convoy queue behind `/work`, a wording clarification only.
   - **The record no longer carries a queue.** `spec.inputs`,
     `status.processedInputIds` and `status.inflight.inputIds` are deprecated
     and nothing writes them. `status.inflight` keeps the run id, dispatch

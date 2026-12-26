@@ -122,6 +122,9 @@ func TestKeyOperationsRefuseARegularQueue(t *testing.T) {
 	if err := bus.Purge(ctx, command.QueueConversation, "k"); !errors.Is(err, command.ErrInvalidRequest) {
 		t.Fatalf("Purge on a regular queue = %v, want ErrInvalidRequest", err)
 	}
+	if _, err := bus.WaitingKey(ctx, command.QueueConversation, "k", 1); !errors.Is(err, command.ErrInvalidRequest) {
+		t.Fatalf("WaitingKey on a regular queue = %v, want ErrInvalidRequest", err)
+	}
 }
 
 func TestKeyOperationsRefuseABadRequest(t *testing.T) {

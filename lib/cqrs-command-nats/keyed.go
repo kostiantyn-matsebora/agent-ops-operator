@@ -250,6 +250,9 @@ func (b *Transport) WaitingKey(ctx context.Context, queue command.Queue, key com
 	if key == "" {
 		return nil, fmt.Errorf("%w: WaitingKey needs a key", command.ErrInvalidRequest)
 	}
+	if b.route(string(queue)) == ModeRegular {
+		return nil, fmt.Errorf("%w: queue %q is a regular queue, its messages are not scoped by key", command.ErrInvalidRequest, queue)
+	}
 	b.fresh(ctx)
 	now := time.Now()
 	var out []command.Task
