@@ -40,7 +40,7 @@
 - [x] 6.1 Add a system lane that restarts the bus and the manager with inputs waiting and finds every input delivered once. Verify: the lane passes in `platform/manager/test/system/`.
 - [x] 6.2 Add a system lane that rolls the manager while a replica of the earlier release still appends to the record, and finds every input run once. Verify: the lane passes.
 - [x] 6.3 Add a system lane with a run longer than the ack wait of the other queues. Verify: the input is not delivered a second time.
-- [ ] 6.4 Run the pack on a cluster and the dispatched `system-smoke.yml`. Verify: both green, and the result is recorded.
+- [x] 6.4 Run the pack on a cluster and the dispatched `system-smoke.yml`. Verify: both green, and the result is recorded.
 
 ## 7. Documentation
 

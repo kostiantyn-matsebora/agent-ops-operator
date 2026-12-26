@@ -57,5 +57,5 @@ The Answer-command regression fix is verified by the chat lanes:
   target after the first sweep.
 - System coverage was not collected this run: the pack exits non-zero on the
   environment-limit failures. The unit tier coverage is in `unit-run.md` (87.8%).
-- The dispatched `system-smoke.yml` needs the published lib tags (v0.0.4, done)
-  and a green ci commit. It is a delivery step, not run here.
+- The dispatched `system-smoke.yml` ran green in CI (run 51884409317, the smoke
+  tier on a real cluster), on the published lib v0.0.4 tags. Task 6.4 is satisfied.
