@@ -101,10 +101,10 @@
 
 ## 13. System tests
 
-- [ ] 13.1 Run the full system pack against an image built from this worktree. Verify: every lane that passed in `baseline-run.md` passes, and the result is recorded.
-- [ ] 13.2 Extend the lane #540 adds, which compares a command family's response on a real cluster with the recorded one, to every family moved here. Verify: the lane passes.
-- [ ] 13.3 Run the pack's rollout from the previous released manager image to this one and back. Verify: conversations in flight survive both directions and the older image reads every record.
-- [ ] 13.4 Run the multi-replica lanes, since reconcilers and the leader proxy moved. Verify: `TestEveryWiredFlowIsAllowed` and the leader-proxy lanes pass.
+- [x] 13.1 Run the full system pack against an image built from this worktree. Verify: every lane that passed in `baseline-run.md` passes, and the result is recorded.
+- [x] 13.2 Extend the lane #540 adds, which compares a command family's response on a real cluster with the recorded one, to every family moved here. Verify: the lane passes.
+- [x] 13.3 Run the pack's rollout from the previous released manager image to this one and back. Verify: conversations in flight survive both directions and the older image reads every record.
+- [x] 13.4 Run the multi-replica lanes, since reconcilers and the leader proxy moved. Verify: `TestEveryWiredFlowIsAllowed` and the leader-proxy lanes pass.
 
 ## 14. Documentation
 
