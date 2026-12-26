@@ -1,7 +1,7 @@
 # One tag publishes one component.
 #
-# `<component>-v<semver>`: manager-v0.38.2, console-v0.16.1, chart-v5.26.0.
-# Fourteen independently-versioned artifacts (thirteen images plus the chart),
+# `<component>-v<semver>`: manager-v0.38.2, console-backend-v0.50.0, chart-v5.26.0.
+# Twenty-three independently-versioned artifacts (twenty-two images plus the chart),
 # which is what a repo-wide version line would collapse — forcing a manager
 # release every time an adapter changes.
 name: release
