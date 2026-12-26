@@ -1,9 +1,9 @@
 ## 1. Gates before any move — backend-developer
 
-- [ ] 1.1 Confirm `channel-output-only` is archived and merged. Verify `openspec/specs/console-adapter/spec.md` on master holds its output-only text, since this change's `console-adapter` delta is written against it.
-- [ ] 1.2 Spike the npm workspace root above the module directories: the lockfile location, hoisting and a Docker build context that copies only what each image needs. Verify with a throwaway build of both Dockerfile variants and record the result in `design.md`.
-- [ ] 1.3 Verify that the `ChannelAdapter` reconciler cleans up on a rollback, by pointing a test adapter back to the old image and listing what is left. Record any object the rollback step must delete.
-- [ ] 1.4 Check whether the manager's import check reads layer names from `layering.json`. If `manager-modulith` has not merged, generalise the check here. Verify the choice is written in `design.md`.
+- [x] 1.1 Confirm `channel-output-only` is archived and merged. Verify `openspec/specs/console-adapter/spec.md` on master holds its output-only text, since this change's `console-adapter` delta is written against it.
+- [x] 1.2 Spike the npm workspace root above the module directories: the lockfile location, hoisting and a Docker build context that copies only what each image needs. Verify with a throwaway build of both Dockerfile variants and record the result in `design.md`.
+- [x] 1.3 Verify that the `ChannelAdapter` reconciler cleans up on a rollback, by pointing a test adapter back to the old image and listing what is left. Record any object the rollback step must delete.
+- [x] 1.4 Check whether the manager's import check reads layer names from `layering.json`. If `manager-modulith` has not merged, generalise the check here. Verify the choice is written in `design.md`.
 
 ## 2. Build and inventory — deployment-engineer
 
