@@ -186,7 +186,10 @@ Three ways it ends or releases:
 | Phase `Queued` and `Idle` | derived from the queue's count and the current run |
 | Delete | purges the conversation's key and nothing else |
 
-- **An input is never dropped.** The family has no expiry, no dead-letter drop and an ack wait longer than the longest run the runtime permits, so a running input is never redelivered. The `conversation-inputs-on-convoy-queues` change's command-bus delta spec states both rules.
+- **An input is never dropped.** The `conversation-inputs-on-convoy-queues` change's command-bus delta spec states these rules for the family:
+  - It has no expiry.
+  - It has no dead-letter drop.
+  - Its ack wait is longer than the longest run the runtime permits, so a running input is never redelivered.
 - **A held input is delayed, not pending.** An unavailable context fails the claim with a delay so it comes back.
 - **One input is one run.** Consecutive inputs are no longer batched into one unit.
 - **A `kube` installation needs a durable bus.** The `memory` bus loses inputs on a restart and is for tests and one replica.

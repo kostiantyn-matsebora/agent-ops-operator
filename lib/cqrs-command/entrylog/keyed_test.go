@@ -105,8 +105,10 @@ func TestRetries(t *testing.T) {
 		{"never-drop, not retryable", never, command.CodeForbidden, 99, 0, true},
 	}
 	for _, c := range cases {
-		if got := Retries(c.p, c.code, c.att, c.max); got != c.want {
-			t.Errorf("%s: Retries = %v, want %v", c.name, got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			if got := Retries(c.p, c.code, c.att, c.max); got != c.want {
+				t.Errorf("Retries = %v, want %v", got, c.want)
+			}
+		})
 	}
 }

@@ -69,7 +69,7 @@ The caller SHALL NOT be able to tell whether the handler runs in its own process
 - **WHEN** an async command's routing is changed from in-process delivery to the bus
 - **THEN** no caller of that command changes
 
-### Requirement: A module owns its state
+### Requirement: A module owns its state, and shared state is foundation-owned
 
 Each collection of the state store SHALL have one owning module, or SHALL be foundation-shared. The foundation holds the schema of a shared collection.
 

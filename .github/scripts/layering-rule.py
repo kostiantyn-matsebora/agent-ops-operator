@@ -77,7 +77,7 @@ def main(argv=None):
         with open(a.rule) as fh:
             text = fh.read()
         new = splice(text, block)
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as e:
         print(f"layering-rule: {e}", file=sys.stderr)
         return 2
     if a.check:

@@ -50,4 +50,10 @@ printf '## x\n' > "$dir/bare.md"
 python3 "$GEN" --rule "$dir/bare.md" >/dev/null 2>&1
 assert_status 2 "$?"
 
+it "a table that is not valid JSON is refused cleanly, with no traceback"
+printf '{not json' > "$dir/bad.json"
+out=$(python3 "$GEN" --table "$dir/bad.json" --rule "$dir/layering.md" --check 2>&1)
+assert_status 2 "$?"
+assert_not_contains "$out" "Traceback"
+
 summary

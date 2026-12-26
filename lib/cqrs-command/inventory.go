@@ -155,6 +155,9 @@ func inboundDeclarations() []Declaration {
 		{
 			// Key: the root conversation. In-flight cap paces a bulk batch
 			// (a console bulk close, a cascade) sharing one InvocationID.
+			// No AckWait: this queue's handler opens or acts on the
+			// conversation and returns; the long-running run is the
+			// in.conversation family's, which declares the longer lease.
 			Queue: QueueConversation,
 			Kind:  KindDefault,
 			Policy: Policy{
