@@ -1,13 +1,15 @@
 ---
 name: manager-layer-types
-description: Which Go type each layer of the manager owns, and how a value is mapped at each edge. Use when adding or changing a type in `platform/manager/`, or when a type is about to cross a layer.
+description: Which Go type each layer of the manager owns, and how a value is mapped at each edge. Use when adding or changing a type in `platform/manager/` or in the console backend (`platform/console/`), or when a type is about to cross a layer.
 ---
 
-# Types of the manager's layers
+# Types of the layers (the manager and the console backend)
 
 Adapted from the Ardan Labs `service` layering. Their storage edge is a relational one. Ours is a **state record** and a **CRD type**.
 
-Read `.claude/rules/layering.md` for the layers and `platform/manager/layering.json` for the table.
+Read `.claude/rules/layering.md` for the layers and `platform/manager/layering.json` or `platform/console/layering.json` for the table of the root you are in.
+
+**The console backend has no `store`.** It owns no state, so its storage-edge layer is `source`: it reads or calls an upstream system (the manager, Kubernetes) and maps what it gets into the domain's type, by the same rule as below. The wire type of a `source` is the upstream's, and it never leaves the `source`.
 
 ## One rule
 
@@ -43,4 +45,4 @@ Read `.claude/rules/layering.md` for the layers and `platform/manager/layering.j
 
 - The domain type has no JSON tag and no `metav1` field.
 - No trigger type is passed to a handler. The trigger maps it first.
-- `make -C platform/manager layers` passes.
+- `make -C platform/manager layers` passes, or in the console backend `python3 .github/scripts/layering-check.py --root platform/console`.

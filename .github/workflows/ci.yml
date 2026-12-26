@@ -215,24 +215,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # THE CONSOLE'S GO BUILD EMBEDS ITS BROWSER BUNDLE — `go:embed all:ui/dist`
-      # — and that bundle is build output, so it is absent from a fresh
-      # checkout. Without this step the module does not COMPILE, in a job about
-      # Go rather than about the bundle, and the error names an embed pattern
-      # rather than a missing build.
-      #
-      # It passes locally for anyone who has ever run the UI build, which is why
-      # it survived until CI ran on a clean tree.
-      - uses: actions/setup-node@v4
-        if: matrix.module == 'platform/console'
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: platform/console/ui/package-lock.json
-      - name: Build the console UI, which its Go build embeds
-        if: matrix.module == 'platform/console'
-        working-directory: platform/console/ui
-        run: npm ci && npm run build
+      # NO UI BUILD BEFORE THE GO BUILD. The console backend embeds no browser
+      # bundle (console-modular-architecture D1/D2): the bundle is the
+      # frontend image's, built by the `console-ui` job below.
       - uses: actions/setup-go@v5
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -259,6 +244,7 @@ jobs:
         if: matrix.module == 'platform/console'
         working-directory: platform/console/ui
         run: |
+          npm ci
           npm run test:coverage
           sed -i 's#^SF:#SF:ui/#' coverage/lcov.info
       # THE UNIT NAME, FROM components.sh sonar-name. A module that publishes an
@@ -281,6 +267,43 @@ jobs:
           token: ${{ secrets.SONAR_TOKEN }}
           organization: ${{ secrets.SONAR_ORG }}
           pr: ${{ inputs.pr }}
+
+  # THE CONSOLE'S NPM WORKSPACE, one job for every UI package: the root
+  # installs once from one lockfile, then each package typechecks, builds and
+  # tests. It runs only once the workspace root exists, so the job reads as
+  # skipped, never red, in a tree that has not moved to a workspace yet.
+  console-ui:
+    needs: discover
+    if: contains(needs.discover.outputs.modules, 'platform/console')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/console
+    steps:
+      - uses: actions/checkout@v4
+      - id: workspace
+        working-directory: .
+        run: |
+          if [ -f platform/console/package.json ] && grep -q '"workspaces"' platform/console/package.json; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::platform/console is not an npm workspace yet; nothing to run"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.workspace.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/console/package-lock.json
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm ci
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run typecheck --workspaces --if-present
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run build --workspaces --if-present
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm test --workspaces --if-present
 
   # The one real-browser pass `modules` doesn't run. It needs a downloaded
   # Chromium `modules` has no reason to carry, so it is its own job rather
@@ -1184,7 +1207,7 @@ jobs:
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator, modules, console-ui, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed

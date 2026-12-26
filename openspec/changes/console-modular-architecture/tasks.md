@@ -7,16 +7,16 @@
 
 ## 2. Build and inventory — deployment-engineer
 
-- [ ] 2.1 Add the `Dockerfile.<variant>` rule to `.github/components.sh`: one image per variant named `<component>-<variant>`, no shared-recipe image for a directory with variants, uniqueness asserted. Verify `components.sh images` lists `console-backend` and `console-frontend` and no `console`.
+- [x] 2.1 Add the `Dockerfile.<variant>` rule to `.github/components.sh`: one image per variant named `<component>-<variant>`, no shared-recipe image for a directory with variants, uniqueness asserted. Verify `components.sh images` lists `console-backend` and `console-frontend` and no `console`.
 - [ ] 2.2 Add `platform/console/Dockerfile.backend` and `Dockerfile.frontend` with a `.dockerignore` beside each, so one copies no `ui/` tree and the other no `.go` file. Verify both build for `linux/amd64` and `linux/arm64` against this working copy's tree.
-- [ ] 2.3 Update `ci.yml`: drop the UI-before-Go build step and add a node job for the workspace. Verify `release.yml` needs no change by running its tag parser on `console-backend-v1.2.0` and `console-frontend-v1.2.0`.
-- [ ] 2.4 Add a test for the variant rule in the components test suite, including a name collision. Verify it fails without the rule.
+- [x] 2.3 Update `ci.yml`: drop the UI-before-Go build step and add a node job for the workspace. Verify `release.yml` needs no change by running its tag parser on `console-backend-v1.2.0` and `console-frontend-v1.2.0`.
+- [x] 2.4 Add a test for the variant rule in the components test suite, including a name collision. Verify it fails without the rule.
 
 ## 3. Layout and layering — backend-developer
 
-- [ ] 3.1 Create `platform/console/layering.json` for the console backend: the layers, the five module components, the two adapter components, the BFF core and the allowed edges. Verify it parses with the manager's table format.
-- [ ] 3.2 Parameterise the import check by root and read the layer names from the table. Verify the manager's own check passes unchanged and a planted violation in the console backend is reported with file, line and rule.
-- [ ] 3.3 Generate `.claude/rules/layering.md` with one section per root and adapt the three skills. Verify the rule is generated, never typed.
+- [x] 3.1 Create `platform/console/layering.json` for the console backend: the layers, the five module components, the two adapter components, the BFF core and the allowed edges. Verify it parses with the manager's table format.
+- [x] 3.2 Parameterise the import check by root and read the layer names from the table. Verify the manager's own check passes unchanged and a planted violation in the console backend is reported with file, line and rule.
+- [x] 3.3 Generate `.claude/rules/layering.md` with one section per root and adapt the three skills. Verify the rule is generated, never typed.
 
 ## 4. Console backend core and adapter components — backend-developer
 

@@ -1,14 +1,21 @@
 #!/usr/bin/env python3
-"""The manager's import check (manager-modulith design D1, D10, D11).
+"""The import check (manager-modulith design D1, D10, D11), one per root.
 
-Reads `platform/manager/layering.json` (the one table that states the rule as
-data) and `go list -json ./...` (the import graph), and fails when:
+Reads `<root>/layering.json` (the one table that states the rule as data) and
+`go list -json ./...` run in that root (the import graph). The root is the
+manager (`platform/manager`, the default) or the console backend
+(`platform/console`). Group names and module layer names come from the table:
+a group is a top-level list of packages (other than `comment`) with a row in
+`group_rules`, and a module layer is any row of `layers` that is not a group.
+It fails when:
 
   unlisted              a package with Go files is in no entry of the table
   upward-import         a package imports a package of a HIGHER layer, or the
                         kernel/foundation imports a module
   forbidden-edge        a downward import the layer's own row does not allow
   cross-module-import   a package imports another module's non-contract package
+  component-edge        a module imports another module's contract, and the
+                        table's optional `edges` does not name that edge
   forbidden-dependency  an import starts with a prefix the layer denies
                         (HTTP, Kubernetes, the bus transport, CRD types in a
                         domain or a contract)
@@ -24,7 +31,7 @@ REPORT. `file:line: rule: message`, never source text. The line is the first
 import spec of the path in the file, since `go list` carries no positions.
 
 Usage:
-    layering-check.py [--table T] [--golist FILE|-]
+    layering-check.py [--root DIR] [--table T] [--golist FILE|-]
 
 Exit status: 0 clean, 1 violations, 2 the table or the import graph is unreadable.
 """
@@ -36,10 +43,14 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_TABLE = os.path.join(ROOT, "platform", "manager", "layering.json")
+DEFAULT_ROOT = os.path.join(ROOT, "platform", "manager")
+TABLE_NAME = "layering.json"
 
-GROUPS = ("kernel", "foundation", "crd", "main", "harness")
-MODULE_LAYERS = ("composition", "contract", "trigger", "handler", "store", "domain")
+# The table's own keys. Every other top-level list is a group of packages.
+RESERVED = {"comment", "module", "layers", "deny_imports", "modules", "group_rules", "edges"}
+# Who may import a group: every layer, those with `foundation: true`, `main` alone, or nobody.
+FROM_LAYERS = {"all", "impure", "main", "none"}
+GROUP_RULE_FIELDS = {"imports", "from_layers"}
 LAYER_FIELDS = {"rank", "same_module", "other_modules", "foundation"}
 
 
@@ -73,6 +84,17 @@ def matches(entry, pkg):
     return pkg == entry
 
 
+def groups_of(t):
+    """The group names: top-level lists of packages, in the table's order."""
+    return [k for k, v in t.items() if k not in RESERVED and isinstance(v, list)]
+
+
+def module_layers(t):
+    """The layers a module may have: every row of `layers` that is not a group."""
+    groups = set(groups_of(t))
+    return [name for name in t["layers"] if name not in groups]
+
+
 def load_table(path):
     try:
         with open(path) as fh:
@@ -84,9 +106,11 @@ def load_table(path):
 
 
 def validate(t):
-    for key in ("module", "layers", "modules", *GROUPS):
+    for key in ("module", "layers", "modules", "group_rules", "main"):
         if key not in t:
             raise TableError(f"missing `{key}`")
+    groups = groups_of(t)
+    mlayers = module_layers(t)
     layers = t["layers"]
     for name, row in layers.items():
         if set(row) != LAYER_FIELDS:
@@ -95,19 +119,20 @@ def validate(t):
             for ref in row[field]:
                 if ref not in layers:
                     raise TableError(f"layer `{name}`.{field} names unknown layer `{ref}`")
-    for g in ("main", "foundation"):
-        if g not in layers:
-            raise TableError(f"`layers` has no `{g}`")
+    if "main" not in layers:
+        raise TableError("`layers` has no `main`")
+    validate_group_rules(t, groups)
+    validate_edges(t)
     for scope in t.get("deny_imports", {}):
-        if scope != "kernel" and scope not in layers:
+        if scope not in groups and scope not in layers:
             raise TableError(f"deny_imports names unknown layer `{scope}`")
     entries = []  # (entry, where)
-    for g in GROUPS:
+    for g in groups:
         for e in t[g]:
             entries.append((e, g))
     for mname, mod in t["modules"].items():
         for layer, pkgs in mod.items():
-            if layer not in MODULE_LAYERS:
+            if layer not in mlayers:
                 raise TableError(f"module `{mname}` names unknown layer `{layer}`")
             for e in pkgs:
                 entries.append((e, f"{mname}.{layer}"))
@@ -120,9 +145,34 @@ def validate(t):
                 raise TableError(f"package `{a}` ({wa}) and `{b}` ({wb}) are listed twice")
 
 
+def validate_group_rules(t, groups):
+    rules = t["group_rules"]
+    for g in groups:
+        if g != "main" and g not in rules:
+            raise TableError(f"group `{g}` has no row in `group_rules`")
+    for g, row in rules.items():
+        if g == "main" or g not in groups:
+            raise TableError(f"`group_rules` names `{g}`, which is not a group other than `main`")
+        if set(row) != GROUP_RULE_FIELDS:
+            raise TableError(f"group `{g}` must have exactly the fields {sorted(GROUP_RULE_FIELDS)}")
+        if row["from_layers"] not in FROM_LAYERS:
+            raise TableError(f"group `{g}`.from_layers must be one of {sorted(FROM_LAYERS)}")
+        for ref in row["imports"]:
+            if ref != "*" and ref not in groups:
+                raise TableError(f"group `{g}`.imports names unknown group `{ref}`")
+
+
+def validate_edges(t):
+    mods = t["modules"]
+    for src, dsts in t.get("edges", {}).items():
+        for name in (src, *dsts):
+            if name not in mods:
+                raise TableError(f"`edges` names unknown module `{name}`")
+
+
 def classify(table, pkg):
     """-> (group, module, layer) or None."""
-    for g in GROUPS:
+    for g in groups_of(table):
         if any(matches(e, pkg) for e in table[g]):
             return (g, None, g)
     for mname, mod in table["modules"].items():
@@ -132,41 +182,50 @@ def classify(table, pkg):
     return None
 
 
-PURE_LAYERS = ("domain", "contract")
-
-
 def edge_rule(table, imp, tgt):
     """The rule an import of `tgt` by `imp` breaks, or None."""
+    ig, im, il = imp
+    tg, tm, tl = tgt
+    rules = table["group_rules"]
+    if ig in rules and "*" in rules[ig]["imports"]:
+        return None
+    if tg in rules and rules[tg]["from_layers"] == "none":
+        return "forbidden-edge"
+    if ig in rules:
+        allowed = rules[ig]["imports"]
+        return None if tg == ig or tg in allowed else "upward-import"
+    return layer_rule(table, imp, tgt)
+
+
+def layer_rule(table, imp, tgt):
+    """The rule a module layer or `main` breaks by importing `tgt`."""
     layers = table["layers"]
     ig, im, il = imp
     tg, tm, tl = tgt
-    if ig == "harness":
-        return None
-    if tg == "harness":
-        return "forbidden-edge"
-    if ig == "kernel":
-        return None if tg in ("kernel", "foundation") else "upward-import"
-    if ig == "crd":
-        return None if tg in ("crd", "kernel") else "upward-import"
-    if ig == "foundation":
-        return None if tg in ("foundation", "kernel", "crd") else "upward-import"
-    if tg == "crd":
-        # a pure layer imports no CRD type, whatever deny_imports lists
-        return "forbidden-edge" if il in PURE_LAYERS else None
-    if tg == "kernel":
-        return None
-    if tg == "foundation":
-        return None if layers[il]["foundation"] else "forbidden-edge"
+    rules = table["group_rules"]
+    row = layers[il]
     if tg == "main":
         return None if ig == "main" else "upward-import"
-    row = layers[il]
+    if tg in rules and rules[tg]["from_layers"] == "main":
+        return None if ig == "main" else "forbidden-edge"
+    if tg in rules:
+        # `impure` is a layer that may reach beyond its module's plain data
+        return None if rules[tg]["from_layers"] == "all" or row["foundation"] else "forbidden-edge"
     if ig == "main" or im != tm:
-        return None if tl in row["other_modules"] else "cross-module-import"
+        if tl not in row["other_modules"]:
+            return "cross-module-import"
+        return None if ig == "main" or component_edge_ok(table, im, tm) else "component-edge"
     if tl == il or tl in row["same_module"]:
         return None
     # ranks ascend: a higher rank is a higher layer, so a target ranked above the
     # importer is an upward import and one below it, not listed, is forbidden.
     return "upward-import" if layers[tl]["rank"] > row["rank"] else "forbidden-edge"
+
+
+def component_edge_ok(table, src, dst):
+    """No `edges` key: any module may reach another's contract. With one: only a named edge."""
+    edges = table.get("edges")
+    return edges is None or dst in edges.get(src, [])
 
 
 def denied(table, scope, imp_path):
@@ -249,7 +308,7 @@ def find(table, packages):
             found.append((f"unlisted {rel}", os.path.join(here, files[0]), 1, "unlisted",
                           f"{rel} is in no entry of layering.json"))
             continue
-        scope = "kernel" if me[0] == "kernel" else me[2]
+        scope = me[2]
         for imp in p.get("Imports", []):
             f, n = import_line(here, files, imp)
             if denied(table, scope, imp):
@@ -279,15 +338,17 @@ def read_golist_text(a):
     if a.golist:
         with open(a.golist) as fh:
             return fh.read()
-    return subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.dirname(os.path.abspath(a.table)),
+    return subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.abspath(a.root),
                           check=True, capture_output=True, text=True).stdout
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--table", default=DEFAULT_TABLE)
+    ap.add_argument("--root", default=DEFAULT_ROOT, help="the Go module the table describes (default platform/manager)")
+    ap.add_argument("--table", help="the table (default <root>/layering.json)")
     ap.add_argument("--golist", help="`go list -json` output to read instead of running it (- is stdin)")
     a = ap.parse_args(argv)
+    a.table = a.table or os.path.join(a.root, TABLE_NAME)
 
     try:
         table = load_table(a.table)

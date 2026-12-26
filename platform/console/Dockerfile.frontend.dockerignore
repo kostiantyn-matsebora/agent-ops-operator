@@ -1,0 +1,9 @@
+# The frontend compiles no backend: every Go file is out except the frontend
+# server's own two directories. A host's node_modules and dist never win over
+# the build stage's.
+**/*.go
+!cmd/frontend/**/*.go
+!internal/webserve/**/*.go
+**/node_modules
+**/dist
+bin

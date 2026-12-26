@@ -5,7 +5,7 @@ description: How to lay out decisions in a Go function so the happy path reads s
 
 # Branching flow
 
-Adapted from the Ardan Labs `service` branching-logic guidance. It complements `.claude/rules/go.md`, whose linters hold the numbers.
+Adapted from the Ardan Labs `service` branching-logic guidance. It complements `.claude/rules/go.md`, whose linters hold the numbers. It applies in both layered roots, `platform/manager/` and the console backend (`platform/console/`): a decision lives in the `domain` package of either.
 
 ## The shape
 

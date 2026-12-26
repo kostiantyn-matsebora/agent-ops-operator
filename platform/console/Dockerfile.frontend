@@ -1,0 +1,59 @@
+# agent-ops console frontend — the browser bundle and the small Go server that
+# serves it (cmd/frontend, internal/webserve). Multi-arch. Published as
+# agentops-console-frontend.
+#
+# Stage 1 builds the npm workspace; stage 2 embeds the shell's build into the
+# frontend server. Dockerfile.frontend.dockerignore keeps every Go file out of
+# the context except the server's own two directories, so this image can never
+# compile the backend in.
+#
+#   docker buildx build --platform linux/amd64,linux/arm64 \
+#     -f platform/console/Dockerfile.frontend \
+#     -t ghcr.io/kostiantyn-matsebora/agentops-console-frontend:<tag> ./platform/console/
+# Never overwrite a pushed tag — bump it on every change.
+#
+# PUBLISHED BY TAG, never by hand: `console-frontend-v<semver>` runs
+# .github/workflows/release.yml.
+
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
+WORKDIR /w
+# The root and EVERY workspace manifest first, so a source-only edit reuses the
+# install layer. `npm ci` FAILS if a workspace manifest is missing, so a new
+# module's ui/ package adds its line here, and forgetting it fails loudly.
+# package-lock.json is committed at the workspace root, never optional.
+COPY package.json package-lock.json ./
+COPY ui/sdk/package.json ui/sdk/
+COPY ui/shell/package.json ui/shell/
+COPY modules/queues/ui/package.json modules/queues/ui/
+COPY modules/overview/ui/package.json modules/overview/ui/
+COPY modules/config/ui/package.json modules/config/ui/
+COPY modules/topology/ui/package.json modules/topology/ui/
+COPY modules/conversations/ui/package.json modules/conversations/ui/
+# --ignore-scripts (docker:S6505): esbuild's platform binary resolves as an
+# optionalDependency, so no install script is needed.
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY ui/ ui/
+COPY modules/ modules/
+RUN npm run build -w ui/shell
+# PRE-COMPRESS, once, here: the assets never change after this line, and a build
+# can afford -9 where a request handler cannot. `-k` keeps the original for
+# clients that do not offer gzip.
+RUN find ui/shell/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.json' -o -name '*.svg' -o -name '*.map' \) \
+      -exec gzip -9 -k -f {} \; \
+ && echo "compressed:" && du -sh ui/shell/dist
+
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+# internal/webserve embeds the bundle, which is build output and absent here.
+COPY --from=ui /w/ui/shell/dist ./internal/webserve/dist
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -o /out/console-frontend ./cmd/frontend
+
+FROM gcr.io/distroless/static:nonroot
+LABEL org.opencontainers.image.source=https://github.com/kostiantyn-matsebora/agent-ops-operator
+COPY --from=build /out/console-frontend /console-frontend
+USER 65532:65532
+ENTRYPOINT ["/console-frontend"]
