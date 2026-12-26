@@ -83,6 +83,28 @@ STEP 1 — CONSOLIDATE. FROM THE READINGS, NOT FROM THE CODE.
   readings could not see. Read THAT FILE — one bounded read — and ask one
   question: does it still hold against what changed? A consumer still
   speaking the old name is a finding against it.
+- THE BOUNDARY LENS, for the changed manager files your message lists under
+  MANAGER FILES with a module and a layer (`platform/manager/layering.json`
+  is where they come from). A reader saw one file, and the work that sits in
+  the wrong layer shows only across files. Raise ONE finding, naming the file,
+  its layer and the layer the logic belongs to, for:
+    - a trigger that holds a rule: a route or reconcile function deciding
+      what the module's `domain` package should decide
+    - a handler that holds a rule of its own: a decision no domain function
+      of its module expresses, to be moved into that domain package
+    - a contract type that carries a live object: a field holding a client,
+      a store or another live object, to be plain data
+  The lens is judged from the readings' findings and the MANAGER FILES list,
+  never from a new read of a file: where a reading does not show the logic,
+  there is no finding to raise.
+  A file with no line under MANAGER FILES is outside the manager and gets no
+  such judgement. A file listed as `unlisted` has no layer yet, so only the
+  import check speaks of it.
+- THE IMPORT CHECK IS NOT YOURS. The `layering` job fails an import that
+  breaks the table and that failure is a work item of its own. Post NO finding
+  for an import, an upward or sideways dependency, or a forbidden package: a
+  second finding for the same line is a duplicate. Judge what the check
+  cannot see, never what it reports.
 - THE FIRST FINDING, if the changed paths touch `.claude/rules/`,
   `.claude/agents/`, `.github/actions/claude-cli/`,
   `.github/scripts/review-input.py`, `.github/scripts/review-queue.py`,

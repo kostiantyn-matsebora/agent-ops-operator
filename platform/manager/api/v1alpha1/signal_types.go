@@ -61,7 +61,7 @@ type SignalSpec struct {
 	// +optional
 	SignalID string `json:"signalId,omitempty"`
 	// Kind selects the input lane: alert (absent), job, task or chat — the
-	// same closed vocabulary httpapi.NormalizedSignal.Kind and
+	// same closed vocabulary as the signals contract's NormalizedSignal.Kind and
 	// InputOrigin.SignalKind already carry as a plain string.
 	// +optional
 	Kind string `json:"kind,omitempty"`
@@ -78,7 +78,7 @@ type SignalSpec struct {
 	// +optional
 	Labels map[string]string `json:"labels,omitempty"`
 	// Reader is the opaque key of the person who sent this, for a chat
-	// signal only — see NormalizedSignal.Reader.
+	// signal only — see the signals contract's NormalizedSignal.Reader.
 	// +optional
 	Reader string `json:"reader,omitempty"`
 	// Payload is this ONE message's content, handed to the agent. Left

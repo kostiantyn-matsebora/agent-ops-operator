@@ -11,8 +11,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // A conversation thread should read as: the EVENT, then the work, then the
@@ -21,15 +22,15 @@ import (
 // said what had happened at all.
 
 // drainOps claims every queued op for an adapter and returns them in order.
-func drainOps(t *testing.T, srv *httpapi.Server, adapter string) []chat.Op {
+func drainOps(t *testing.T, srv *httpapi.Server, adapter string) []channelshandler.Op {
 	t.Helper()
-	var out []chat.Op
+	var out []channelshandler.Op
 	for i := 0; i < 50; i++ {
 		rec := adapterReq(srv, "GET", "/channel/ops?adapter="+adapter+"&contract=3&wait=0", nil, testMasterToken)
 		if rec.Code != 200 {
 			return out
 		}
-		var op chat.Op
+		var op channelshandler.Op
 		_ = json.Unmarshal(rec.Body.Bytes(), &op)
 		out = append(out, op)
 	}
@@ -37,10 +38,10 @@ func drainOps(t *testing.T, srv *httpapi.Server, adapter string) []chat.Op {
 }
 
 // cardsFor returns the input cards among a batch of ops.
-func cardsFor(ops []chat.Op) []chat.Op {
-	var out []chat.Op
+func cardsFor(ops []channelshandler.Op) []channelshandler.Op {
+	var out []channelshandler.Op
 	for _, op := range ops {
-		if op.Kind == chat.OpSend && op.Message != nil && op.Message.Kind == chat.MsgSignal {
+		if op.Kind == channelsdomain.OpSend && op.Message != nil && op.Message.Kind == channelsdomain.MsgSignal {
 			out = append(out, op)
 		}
 	}
@@ -52,14 +53,14 @@ func cardsFor(ops []chat.Op) []chat.Op {
 // again: claiming an op without completing it leaves it pending, and the
 // reconciler's re-enqueue then dedups against it forever — which is exactly how
 // a real adapter wedges a conversation, and worth not reproducing in a helper.
-func bindThread(t *testing.T, srv *httpapi.Server, ops []chat.Op, threadID string) {
+func bindThread(t *testing.T, srv *httpapi.Server, ops []channelshandler.Op, threadID string) {
 	t.Helper()
 	for _, op := range ops {
-		if op.Kind != chat.OpEnsureTopic {
+		if op.Kind != channelsdomain.OpEnsureTopic {
 			continue
 		}
 		rec := adapterReq(srv, "POST", "/channel/ops/"+op.ID+"/done",
-			chat.OpResult{ThreadID: threadID}, testMasterToken)
+			channelsdomain.OpResult{ThreadID: threadID}, testMasterToken)
 		if rec.Code != 200 {
 			t.Fatalf("complete ensure-topic: %d %s", rec.Code, rec.Body.String())
 		}
@@ -178,7 +179,7 @@ func TestChatSignalIsNotDeliveredToItsOwnSurface(t *testing.T) {
 		reconcileWithOps(t, srv, conv.Name)
 	}
 	for _, op := range drainOps(t, srv, "tg-nocard") {
-		if op.Message != nil && (op.Message.Kind == chat.MsgSignal || op.Message.Kind == chat.MsgRelay) {
+		if op.Message != nil && (op.Message.Kind == channelsdomain.MsgSignal || op.Message.Kind == channelsdomain.MsgRelay) {
 			t.Fatalf("a message must not go back to the surface that displayed it: %+v", op.Message)
 		}
 	}
@@ -241,7 +242,7 @@ func TestInputWithoutOriginIsDeliveredNowhere(t *testing.T) {
 		reconcileWithOps(t, srv, conv.Name)
 	}
 	for _, op := range drainOps(t, srv, "tg-legacy") {
-		if op.Message != nil && (op.Message.Kind == chat.MsgSignal || op.Message.Kind == chat.MsgRelay) {
+		if op.Message != nil && (op.Message.Kind == channelsdomain.MsgSignal || op.Message.Kind == channelsdomain.MsgRelay) {
 			t.Fatalf("pre-provenance inputs must deliver nothing: %+v", op.Message)
 		}
 	}
@@ -258,14 +259,14 @@ func TestOpsEndpointRequiresTheContractVersion(t *testing.T) {
 	if rec.Code != 400 {
 		t.Fatalf("an undeclared contract must be refused: %d %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), chat.ContractVersion) {
+	if !strings.Contains(rec.Body.String(), channelsdomain.ContractVersion) {
 		t.Fatalf("the refusal must name the expected version: %s", rec.Body.String())
 	}
 	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-contract&contract=1&wait=0", nil, testMasterToken)
 	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `contract \"1\"`) {
 		t.Fatalf("an outdated contract must be refused by name: %d %s", rec.Code, rec.Body.String())
 	}
-	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-contract&contract="+chat.ContractVersion+"&wait=0",
+	rec = adapterReq(srv, "GET", "/channel/ops?adapter=tg-contract&contract="+channelsdomain.ContractVersion+"&wait=0",
 		nil, testMasterToken)
 	if rec.Code != 204 {
 		t.Fatalf("the current contract must be served: %d %s", rec.Code, rec.Body.String())
@@ -309,7 +310,7 @@ func TestAnswerFansOutAsOneSemanticMessagePerChannel(t *testing.T) {
 			t.Fatalf("%s: want one message, got %+v", adapter, ops)
 		}
 		m := ops[0].Message
-		if m.Kind != chat.MsgAnswer || m.Status != "succeeded" || m.Body != "**restarted** `api`" {
+		if m.Kind != channelsdomain.MsgAnswer || m.Status != "succeeded" || m.Body != "**restarted** `api`" {
 			t.Fatalf("%s: each channel gets the same SEMANTIC answer to render itself: %+v", adapter, m)
 		}
 		// Complete it: design D-2 serializes every op sharing this
@@ -325,7 +326,7 @@ func TestAnswerFansOutAsOneSemanticMessagePerChannel(t *testing.T) {
 		t.Fatalf("failed work done: %d", rec.Code)
 	}
 	ops := drainOps(t, srv, "tg-fan-a")
-	if len(ops) != 1 || ops[0].Message.Kind != chat.MsgNotice || ops[0].Message.Level != chat.NoticeWarn {
+	if len(ops) != 1 || ops[0].Message.Kind != channelsdomain.MsgNotice || ops[0].Message.Level != channelsdomain.NoticeWarn {
 		t.Fatalf("a failed run must report as a warning notice: %+v", ops)
 	}
 }

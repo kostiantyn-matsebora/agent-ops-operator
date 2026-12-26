@@ -10,7 +10,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // Explicit workload release (state-store design D-7): the manager deletes a
@@ -31,7 +31,7 @@ func mkProvisioned(t *testing.T, name string) {
 		t.Fatal("the conversation must be admitted and get a pod")
 	}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
-		Namespace: ns, Name: controller.MCPConfigMapName(name),
+		Namespace: ns, Name: convhandler.MCPConfigMapName(name),
 	}}
 	if err := k8sClient.Create(context.Background(), cm); err != nil && !apierrors.IsAlreadyExists(err) {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func configMapExists(t *testing.T, name string) bool {
 	t.Helper()
 	var cm corev1.ConfigMap
 	err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.MCPConfigMapName(name)}, &cm)
+		types.NamespacedName{Namespace: ns, Name: convhandler.MCPConfigMapName(name)}, &cm)
 	if err != nil && !apierrors.IsNotFound(err) {
 		t.Fatal(err)
 	}

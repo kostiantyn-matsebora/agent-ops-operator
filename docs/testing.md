@@ -238,15 +238,43 @@ A fork pull request runs every tier its secret access allows and is not failed
 for the rest. Secrets being unavailable to forks is the intended access
 boundary, not a limitation to work around.
 
+## The manager's three structural checks
+
+The manager is six modules in five layers (`.claude/rules/layering.md`).
+Three checks hold that shape, and none of them reads a baseline.
+
+| Check | Runs | Fails on |
+|---|---|---|
+| Import check | `.github/scripts/layering-check.py` | an import the table forbids, a package in no entry, a forbidden prefix in a domain, contract or kernel package |
+| Size check | `.github/scripts/size-check.py` | a function over 100 lines or a file over 600, generated and test files exempt |
+| Module start test | `platform/manager/test/modtest` and each module's `module_test.go` | a module that cannot compose alone, or a call to an absent module that does not refuse |
+
+- **The table is data.** `platform/manager/layering.json` is the one source. The import check reads it and `go list`, and the rules file's table is generated from it.
+- **The size check is cheap.** It reads files and needs no toolchain, so it runs first.
+- **The module start test needs no cluster.** `modtest.Host` composes one module over the in-memory bus, with its collections in memory. It drives the module through `Send` and `Ask`.
+- **An absent module refuses.** Reaching a module that was not composed fails with the kernel's `Absent`, never a panic and never a nil result.
+
+Run the first two from the repository root, or with `make`:
+
+```sh
+make -C platform/manager layers          # the size check, then the import check
+make -C platform/manager layers-size
+make -C platform/manager layers-imports
+```
+
+The module start tests are ordinary `go test`, so `make -C platform/manager test` runs them.
+
+CI runs the first two as the `layering` job, reporting through `ci-green`. The job is skipped when no file the checks read changed.
+
 ## The state store conformance suite
 
 The manager reaches conversation state, `Signal`s, each source's cooldown
 window and receipt counters, and adapter state through one GENERIC
-contract (`internal/state`): `Collection[T]`, `Expiring[T]`, `Appended[P,
+contract (`internal/foundation/state`): `Collection[T]`, `Expiring[T]`, `Appended[P,
 T]` and `Blobs`, composed into one closed inventory, `Stores`, naming every
 kind the manager keeps.
 
-A **conformance suite** (`internal/state/conformance`) is what a backend
+A **conformance suite** (`internal/foundation/state/conformance`) is what a backend
 passes to exist, driven by the inventory rather than written per kind.
 
 One engine per capability — `Run`, `RunExpiring`, `RunAppended`, `RunBlobs`
@@ -275,7 +303,7 @@ fails, naming the field, if one is left unwired.
 decision is made from, one sub-benchmark per field of `Stores`:
 
 ```sh
-cd platform/manager && go test -run '^$' -bench . -benchmem ./internal/state/...
+cd platform/manager && go test -run '^$' -bench . -benchmem ./internal/foundation/state/...
 ```
 
 | Metric | Read it as |
@@ -339,6 +367,7 @@ tests.
   no write) run on `lib/cqrs-command/memory`, which keeps an entry log, and skip on
   `lib/cqrs-command-nats`. The per-invocation in-flight cap is checked only on a
   backend that enforces it.
+- **The input family has its own scenarios.** A key-scoped claim and a key-scoped waiting read run on both backends, and a purge removes one key and no other. A conversation's inputs surviving a restart is a system lane, and `memory` declares that it does not.
 - **`lib/cqrs-command-nats` has its own tests for what the suite cannot see:** two
   replicas holding one sequential convoy in order and one at a time, a stopped
   replica's message moving to another, a handler that outlives its ack wait
@@ -355,7 +384,8 @@ What a real cluster decides about the command processor is the system tier's job
 - credential projection and network policy
 - a claim completed on a different replica
 - ordering under parallel consumers
-- restart durability
+- restart durability, including conversation inputs waiting on the queue
+- the migration sweep moving legacy record inputs while the manager rolls
 - a genuine channel failure ending as a final failure in a dead letter
 
 | Lane | Decides |

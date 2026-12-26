@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -13,9 +13,9 @@ import (
 
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/runtimepod"
 )
 
 // The two manager-side verbs a surface can reach: reopen and delete.
@@ -266,11 +266,10 @@ func TestDeleteCascadesToDescendantsAtAnyDepth(t *testing.T) {
 // be reopened; deletion makes that false, and correcting it is the point.
 func TestDeletionTellsEveryBoundThread(t *testing.T) {
 	ops := testOps()
-	r := &controller.ConversationReconciler{
+	r := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
-		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
-	}
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
+	}, ops, runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"})
 	mkChannel(t, "gone-ch", "tg")
 	conv := mkVerbConv(t, "gone-conv", []string{"gone-ch"}, agentopsv1alpha1.ConversationClosed)
 	// already archived by its close: deletion must still speak
@@ -297,7 +296,7 @@ func TestDeletionTellsEveryBoundThread(t *testing.T) {
 	if op == nil {
 		t.Fatal("deletion must enqueue an operation for the bound thread")
 	}
-	if op.Kind != chat.OpDeleteConversation {
+	if op.Kind != channelsdomain.OpDeleteConversation {
 		t.Fatalf("deletion must send delete-conversation, got %q", op.Kind)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "77" {
@@ -318,11 +317,10 @@ func TestDeletionTellsEveryBoundThread(t *testing.T) {
 // retries forever and logs an error on every reconcile pass.
 func TestCloseTopicSkipsAThreadWithNoTopicYet(t *testing.T) {
 	ops := testOps()
-	r := &controller.ConversationReconciler{
+	r := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
-		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
-	}
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
+	}, ops, runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"})
 	mkChannel(t, "no-topic-ch", "tg")
 	conv := mkVerbConv(t, "no-topic-conv", []string{"no-topic-ch"}, agentopsv1alpha1.ConversationClosed)
 	conv.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: "no-topic-ch", ThreadID: ""}}
@@ -352,11 +350,10 @@ func TestCloseTopicSkipsAThreadWithNoTopicYet(t *testing.T) {
 // skip above is a re-evaluated condition, not a permanent exclusion.
 func TestCloseTopicResumesOnceATopicArrives(t *testing.T) {
 	ops := testOps()
-	r := &controller.ConversationReconciler{
+	r := wirePeers(&convhandler.ConversationReconciler{
 		Client:        k8sClient,
-		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Namespaces: namespace.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100, Ops: ops,
-		Runtime: runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"},
-	}
+		Conversations: stores.Conversations, Runs: stores.Runs, Blobs: stores.Blobs, Inputs: testInputs, Namespaces: kernel.Namespaces{Control: ns, Conversations: ns}, Scheme: scheme, MaxActiveConversations: 100,
+	}, ops, runtimepod.Config{Image: "busybox:stub", ServiceAccount: "default"})
 	mkChannel(t, "late-topic-ch", "tg")
 	conv := mkVerbConv(t, "late-topic-conv", []string{"late-topic-ch"}, agentopsv1alpha1.ConversationClosed)
 	conv.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: "late-topic-ch", ThreadID: ""}}
@@ -385,7 +382,7 @@ func TestCloseTopicResumesOnceATopicArrives(t *testing.T) {
 	if op == nil {
 		t.Fatal("a thread that just got a real topic must have close-topic enqueued")
 	}
-	if op.Kind != chat.OpCloseTopic {
+	if op.Kind != channelsdomain.OpCloseTopic {
 		t.Fatalf("expected close-topic, got %q", op.Kind)
 	}
 	if op.ThreadID == nil || *op.ThreadID != "99" {

@@ -89,7 +89,7 @@ func (b *Transport) settleImplied(ctx context.Context, d *mirrored, t command.Ta
 }
 
 func (b *Transport) drop(ctx context.Context, d *mirrored) {
-	if err := b.tasks.Delete(ctx, d.key, jetstream.LastRevision(d.rev)); err == nil {
+	if err := b.bucketOfKey(d.key).kv.Delete(ctx, d.key, jetstream.LastRevision(d.rev)); err == nil {
 		b.mirror.remove(d.key, d.rev+1)
 		if b.handover(d.doc.Task.Queue) {
 			_ = b.deleteMessage(d.doc.Seq)
@@ -127,9 +127,7 @@ func (b *Transport) sweepConvoy(ctx context.Context, s jetstream.Stream, cv Conv
 	if !b.isIdle(ctx, cons, now) {
 		return
 	}
-	if err = b.convoys.Remove(ctx, cv); err == nil {
-		_ = s.DeleteConsumer(ctx, cv.Consumer)
-	}
+	_ = b.dropConvoy(ctx, s, cv)
 }
 
 // isIdle reports whether a convoy queue's consumer holds nothing and has

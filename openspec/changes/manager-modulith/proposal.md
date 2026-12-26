@@ -2,14 +2,14 @@
 
 The manager has no declared structure, and nothing checks one. Every gate the repository has measures behaviour. None measures shape, so shape drifted.
 
-| Symptom | Measured on `master` |
+| Symptom | Measured on `master` after #623 |
 |---|---|
-| One HTTP object holds everything | `httpapi.Server` has 89 fields and 124 methods, and `server.go` is 1906 lines |
-| Domain rules live in entry points | `handleWorkDone` is 214 lines and `ConversationReconciler.reconcile` is 252 |
-| Wiring is one function | `main()` is 480 lines |
+| One HTTP object holds everything | `httpapi.Server` has about 140 fields and 223 methods, and `server.go` is 1778 lines |
+| Domain rules live in unsplit handlers | the reconcile handler is one registered closure in `internal/controller`, and no package is named domain |
+| Wiring is one function | `main()` is 563 lines |
 | Entry points import each other | `internal/httpapi` imports `internal/controller` |
-| A package mixes rules and delivery | `internal/chat/ops.go` is 1573 lines and `router.go` is 963 |
-| No Go linter runs in CI | no `staticcheck`, `golangci-lint` or import rule in any workflow |
+| A package mixes rules and delivery | `internal/chat/ops.go` is 1603 lines and `router.go` is 986 |
+| Nothing checks whole-tree shape | the Go gate judges added lines only. No import rule names a module or a layer |
 
 The review reads one file at a time, so it cannot see a package importing the wrong neighbour. `structure.md` says what each package holds, but not which package may import which.
 
@@ -27,26 +27,27 @@ A second reason is the future. A part of the manager cannot be moved into its ow
   - the shared kernel is small
   - each module has its own composition entry
   - a reconciler belongs to the module that owns its kind
-- **The handler conversion happens here.** Section 5 of `command-query-processor-library` turns the manager's routes, sweeps and reconcilers into handlers. That section moves into this change, so each handler is written once, in its module.
-- **The structure is checked mechanically.** An import check by layer and by module, size limits, and a Go linter report through `ci-green`. A build test proves each module starts alone.
+- **The handlers move into their modules.** `command-query-processor-library` (#540) already converted the routes, sweeps and reconcilers into commands and queries behind triggers, in its section 5. This change moves each handler into its module and splits the domain rules out of the handlers that still hold them.
+- **The structure is checked mechanically.** An import check by layer and by module and whole-tree size limits report through `ci-green`, beside the Go gate that already judges added lines. A build test proves each module starts alone.
 - **The same rules reach every way code is written.** A path-scoped rule and skills for hands-on work, the role agents and the fixer for the conveyor, and a cross-file boundary lens for the review.
 
 **Nothing an adopter sees changes.** No CRD field, HTTP route, chart value or adapter contract changes. The existing test tiers pass unchanged, and that is the proof.
 
 ## Prerequisites
 
-This change starts only after both of these have merged.
+#540 (`command-query-processor-library`) has merged (#623) and is archived. The library, the handler conversion and the other components' adoption are on `master`.
+
+**The owner overrode the start gate on 2026-12-25.** The branch opens before #537 is done, and #537 is implemented on this branch. The conversations module (section 10) is written only after #537's record is on it. Every other module moves first.
 
 | Issue | Change | What this change needs from it |
 |---|---|---|
 | #537 | `conversation-inputs-on-convoy-queues` | the conversation record without its hand-built input queue, so the conversations module is designed once |
-| #540 | `command-query-processor-library` | the shared library, the sync mode and the query processor (its sections 1 to 4), and the other components' adoption (its section 6) |
 
-The four open dependency bumps for the manager also merge first. They are controller-runtime, client-go, apimachinery and the Prometheus client.
+The four dependency bumps are deferred by the same override (task 1.1): each is a separate PR, rebased on this branch after it merges, and none is merged into it. They are controller-runtime (#362), client-go (#313), apimachinery (#315) and the Prometheus client (#361).
 
 ## Delivery
 
-One long-lived branch, merged once. No other manager change runs while it is open.
+One long-lived branch, merged once. No other manager change runs while it is open, except #537, which is implemented on this branch.
 
 ## Capabilities
 
@@ -65,9 +66,9 @@ One long-lived branch, merged once. No other manager change runs while it is ope
 |---|---|
 | `platform/manager/internal/` | every package moves into a module or the foundation. Import paths change everywhere |
 | `platform/manager/cmd/manager/` | `main()` becomes a composition of module entries |
-| `platform/manager` tests | about 56 000 lines move with the code they test. Assertions do not change |
-| `openspec/changes/command-query-processor-library/` | its section 5 is removed and points here. Its design D9 steps 5 and 6 point here |
-| `.github/workflows/ci.yml` | new jobs in `ci-green`'s `needs:` for the import check, the size limits and the linter |
+| `platform/manager` tests | about 61 000 lines move with the code they test. Assertions do not change |
+| `docs/contracts/actions.md` | gains a module column. Its recorded responses are the proof a moved route answers as before |
+| `.github/workflows/ci.yml` | new jobs in `ci-green`'s `needs:` for the import check and the size limits. The Go gate already reports there |
 | `.github/scripts/` | the import check and its tests |
 | `.claude/rules/` | new `layering.md`. `structure.md` rewrites the manager table. `invariants.md` rewords the state-store door row |
 | `.claude/skills/` | new skills for layer types, module contracts and branching |

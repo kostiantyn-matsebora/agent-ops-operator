@@ -16,14 +16,15 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // invokeChild drives the real /coordinate/invoke path from callerName —
@@ -41,7 +42,7 @@ func convSystemID(t *testing.T, name string) string {
 
 func invokeChild(t *testing.T, srv *httpapi.Server, callerName, callerCoordinatorRef, agent, task string) string {
 	t.Helper()
-	token := chat.DeriveCoordinatorToken(srv.AdapterToken, callerCoordinatorRef, callerName)
+	token := channelsdomain.DeriveCoordinatorToken(srv.AdapterToken, callerCoordinatorRef, callerName)
 	rec := postCoordinateReq(t, srv, "/coordinate/invoke", token,
 		map[string]any{"conversation": convSystemID(t, callerName), "agent": agent, "task": task})
 	out := decodeCoordinateInvokeResponse(t, rec)
@@ -51,14 +52,14 @@ func invokeChild(t *testing.T, srv *httpapi.Server, callerName, callerCoordinato
 }
 
 // markMemberDispatched simulates a runtime claiming a member's one pending
-// task as its current run, carrying the task's own input id as
-// Inflight.InputIDs so a later /work/done also consumes it. This must
+// task as its current run, carrying the claim so a later /work/done also
+// settles it. This must
 // happen BEFORE the member calls `invoke`: `/coordinate/invoke`'s own
 // stampMove (coordinate.go, design D-A) only marks a move on an EXISTING
 // inflight entry, and `/work/done`'s move-per-turn judge (moveperturn.go,
 // coordination-loop: "every root turn ends in a move") reads an un-moved
 // turn on a coordinatorRef-carrying conversation as a MISS — appending a
-// corrective input that would leave PendingInputs non-empty, so the member
+// corrective input that would leave an input waiting, so the member
 // would never go idle however its run is reported.
 func markMemberDispatched(t *testing.T, name, runID string) {
 	t.Helper()
@@ -67,11 +68,15 @@ func markMemberDispatched(t *testing.T, name, runID string) {
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
 		t.Fatal(err)
 	}
-	ids := make([]string, 0, len(conv.Spec.Inputs))
-	for _, in := range conv.Spec.Inputs {
-		ids = append(ids, in.ID)
+	inflight := &agentopsv1alpha1.InflightRun{RunID: runID, DispatchedAt: metav1.Now()}
+	// What /work does for an input on the queue: claim it, and record the claim
+	// on the run so /work/done settles it.
+	claimCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if claimed, err := testInputs.Claim(claimCtx, name, "test-pod"); err == nil {
+		inflight.TaskUID, inflight.ClaimToken = claimed.TaskUID, claimed.ClaimToken
 	}
-	conv.Status.Inflight = &agentopsv1alpha1.InflightRun{RunID: runID, InputIDs: ids, DispatchedAt: metav1.Now()}
+	conv.Status.Inflight = inflight
 	if err := k8sClient.Status().Update(ctx, &conv); err != nil {
 		t.Fatal(err)
 	}
@@ -193,13 +198,17 @@ func mkNestedChain(t *testing.T, depth int) {
 	}
 }
 
+// chainShape is how deep the nested chain goes and the member pool ceiling it runs under.
+type chainShape struct{ depth, membersCap int }
+
 // walkNestedChain invokes each level from its parent and reconciles it,
 // failing if any level is left Pending. Level 1's caller is the root, which
 // is not pool-counted, so it needs no dispatched/done bookkeeping. Every
 // later level is BUSY when it invokes its child, then reports done: idle and
 // evictable, which lets a chain deeper than the ceiling keep moving (D-7).
-func walkNestedChain(t *testing.T, srv *httpapi.Server, rc *controller.ConversationReconciler, rootName string, depth, membersCap int) []string {
+func walkNestedChain(t *testing.T, srv *httpapi.Server, rc *convhandler.ConversationReconciler, rootName string, shape chainShape) []string {
 	t.Helper()
+	depth, membersCap := shape.depth, shape.membersCap
 	callerName, callerCoordinatorRef := rootName, "co-nest-chain-1"
 	var members []string
 	for i := 1; i <= depth; i++ {
@@ -253,7 +262,7 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 	srv := apiServer()
 	rc := reconcilerWithPoolCaps(nil, 100, membersCap)
 
-	members := walkNestedChain(t, srv, rc, root.Name, depth, membersCap)
+	members := walkNestedChain(t, srv, rc, root.Name, chainShape{depth: depth, membersCap: membersCap})
 
 	alive := 0
 	for _, m := range members {

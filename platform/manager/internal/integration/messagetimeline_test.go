@@ -9,8 +9,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // A CONVERSATION KEEPS ITS QUESTIONS, NOT ONLY ITS ANSWERS.
@@ -71,12 +72,12 @@ func TestConsumedInputSurvivesPruning(t *testing.T) {
 	})
 	runOne(t, srv, "record-conv", "it was OOMKilled")
 
-	// The record and the processed marker are ONE write: at this point nothing
-	// has reconciled, so a crash here is exactly the window the ordering
-	// guarantee covers — and the message is already durable.
+	// The record is written before the input is settled off the queue, so a
+	// crash between the two is the window the ordering guarantee covers — and
+	// the message is already durable.
 	conv := getConv(t, "record-conv")
-	if len(conv.Status.ProcessedInputIDs) != 1 || conv.Status.ProcessedInputIDs[0] != "in-1" {
-		t.Fatalf("the input must be marked processed: %+v", conv.Status.ProcessedInputIDs)
+	if left := inputsOf(t, conv); len(left) != 0 {
+		t.Fatalf("the consumed input must be settled off the queue: %+v", left)
 	}
 	if len(conv.Status.Runs) != 1 || len(conv.Status.Runs[0].Inputs) != 1 {
 		t.Fatalf("the run must record what it consumed: %+v", conv.Status.Runs)
@@ -198,9 +199,9 @@ func TestDeliveryIsDecidedPerSurfaceNotPerTransport(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		reconcileWithOps(t, srv, conv.Name)
 	}
-	var relays []chat.Op
+	var relays []channelshandler.Op
 	for _, op := range drainOps(t, srv, "tg-twosurf") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			relays = append(relays, op)
 		}
 	}
@@ -284,9 +285,9 @@ func TestSurfaceThatDoesNotEchoReceivesItsOwnUsersMessages(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		reconcileWithOps(t, srv, conv.Name)
 	}
-	var relays []chat.Op
+	var relays []channelshandler.Op
 	for _, op := range drainOps(t, srv, "viewer-adapter") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			relays = append(relays, op)
 		}
 	}
@@ -298,7 +299,7 @@ func TestSurfaceThatDoesNotEchoReceivesItsOwnUsersMessages(t *testing.T) {
 		reconcileWithOps(t, srv, conv.Name)
 	}
 	for _, op := range drainOps(t, srv, "viewer-adapter") {
-		if op.Message != nil && op.Message.Kind == chat.MsgRelay {
+		if op.Message != nil && op.Message.Kind == channelsdomain.MsgRelay {
 			t.Fatalf("re-derivation must dedup on the stable op id: %+v", op)
 		}
 	}

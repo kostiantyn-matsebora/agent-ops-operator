@@ -18,7 +18,7 @@ it "groups a component's file under the component"
 assert_equals "signals/cron:component:1" "$(printf 'signals/cron/main.go\n' | q | groups)"
 
 it "groups a nested path under its component, not its parent directory"
-assert_equals "platform/manager:component:2" "$(printf 'platform/manager/internal/httpapi/a.go\nplatform/manager/api/v1alpha1/b.go\n' | q | groups)"
+assert_equals "platform/manager:component:2" "$(printf 'platform/manager/cmd/manager/httpapi/a.go\nplatform/manager/api/v1alpha1/b.go\n' | q | groups)"
 
 it "keeps two components apart"
 assert_equals "platform/console:component:1 platform/manager:component:1" "$(printf 'platform/manager/x.go\nplatform/console/ui/y.ts\n' | q | groups)"

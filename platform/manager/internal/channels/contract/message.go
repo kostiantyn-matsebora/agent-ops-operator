@@ -1,0 +1,245 @@
+package contract
+
+// THE MANAGER COMPOSES MEANING; ADAPTERS COMPOSE PRESENTATION. A message is
+// plain data the producers of a thread compose and the channels module carries
+// to an adapter; its shape is the outbound message contract.
+
+// MessageKind names what the manager is saying. Four kinds cover everything it
+// ever says; an adapter that does not recognise one should render the body
+// rather than drop the message.
+type MessageKind string
+
+const (
+	// MsgSignal is the event that opened or advanced a conversation, as it
+	// arrived — the alert, the job tick, the posted task. Carries the payload
+	// inline so an adapter can attach it, quote it, or fold it away.
+	MsgSignal MessageKind = "signal"
+	// MsgAnswer is agent output, reported through /work/done.
+	MsgAnswer MessageKind = "answer"
+	// MsgRelay is a user message from one channel mirrored onto its siblings,
+	// with the attribution kept structured so the adapter formats it.
+	MsgRelay MessageKind = "relay"
+	// MsgNotice is everything the manager says on its own behalf: acks,
+	// guidance, listings, refusals.
+	MsgNotice MessageKind = "notice"
+)
+
+// NoticeLevel is the severity of a notice. Two-valued on purpose — errors that
+// need durable recording surface as Conversation conditions, not as chat.
+type NoticeLevel string
+
+const (
+	// NoticeInfo is an ack, a listing, a confirmation.
+	NoticeInfo NoticeLevel = "info"
+	// NoticeWarn is a refusal or a problem the reader must act on.
+	NoticeWarn NoticeLevel = "warn"
+)
+
+// RunStatus values carried on an answer, so an adapter can style a failure
+// differently from a result without parsing the body.
+const (
+	StatusSucceeded = "succeeded"
+	StatusFailed    = "failed"
+)
+
+// Message is one semantic outbound message. Fields are populated per Kind; the
+// zero value of an unused field is omitted on the wire.
+//
+// PROSE FIELDS ARE MARKDOWN, in one deliberately small subset:
+//
+//	**bold**   *italic*   `inline code`   ```fenced code```   [text](url)
+//
+// Anything outside that subset is UNDEFINED — an adapter may render it, escape
+// it, or strip it, and no caller may depend on which. The subset is small
+// because the alternative to naming it is every adapter inventing its own, which
+// is the leak this contract exists to close, one dialect later.
+//
+// Structured fields stay typed rather than being folded into the prose, so an
+// adapter can render `labels` as a table, a chip row, or nothing at all.
+type Message struct {
+	Kind MessageKind `json:"kind"`
+
+	// Body is the prose, in the markdown subset above. Every kind has one.
+	Body string `json:"body,omitempty"`
+
+	// ---- signal ----
+
+	// Pipeline is the route that originated the conversation, INFERRED from its
+	// materialized bindings and EMPTY when that inference is ambiguous. A
+	// conversation records no pipelineRef, so an empty value here means "not
+	// determinable", never "none" — render it as absent rather than guessing.
+	Pipeline string `json:"pipeline,omitempty"`
+	// Source is the SignalSource the input came from, read off the input's
+	// recorded origin.
+	Source string `json:"source,omitempty"`
+	// Title is the conversation title, for adapters that head a card with it.
+	Title string `json:"title,omitempty"`
+	// Labels are the signal's grouping labels, structured so each surface
+	// decides how much of them to show.
+	Labels map[string]string `json:"labels,omitempty"`
+	// Severity is the originating input's own severity rating
+	// (signal-severity) — one of critical/error/warning/info — OMITTED
+	// wherever that input carried none, the same posture as Labels. An
+	// adapter with no use for it renders the rest of the card unchanged.
+	Severity string `json:"severity,omitempty"`
+
+	// InputRef names the ConversationInput holding the full payload, so an
+	// adapter can cite where the event lives for anyone with cluster access.
+	// Named for the INPUT, not the source: `source` on this same message means
+	// the SignalSource, and two fields a letter apart meaning different objects
+	// is the kind of naming that produces one bug per adapter.
+	InputRef string `json:"inputRef,omitempty"`
+
+	// OriginKind is this signal's underlying v1alpha1.OriginKind
+	// ("signal" | "channel" | "member") — never required reading, purely
+	// ADDITIVE. An adapter with no use for it renders the card exactly as it
+	// always has: Source still carries the SignalSource name, or — for an
+	// OriginMember input, a member's result bubbling to its parent
+	// (coordination-loop) — the MEMBER's name instead, which this field is
+	// what lets a reader tell apart from an ordinary signal source. It exists
+	// because the console builds a SECOND, richer view of exactly that
+	// exchange (the invoke card, straight from the member's own conversation)
+	// and needs to skip presenting this generic card for the same content a
+	// second time; every other adapter has no such view and is unaffected.
+	OriginKind string `json:"originKind,omitempty"`
+
+	// ---- any kind ----
+
+	// Choices are the actions this message offers. Optional on every kind.
+	Choices []Choice `json:"choices,omitempty"`
+
+	// ExpectsReply marks a message that ASKS THE READER FOR SOMETHING, and
+	// cannot proceed until they answer.
+	//
+	// It exists because a transport's own command menu SENDS on tap: a person
+	// picking `/k8s-ops` from Telegram's list posts it bare, with no room to
+	// type the task. Answering "usage: /k8s-ops <task>" makes the menu useless
+	// for the thing it exists to start.
+	//
+	// The manager states that an answer is wanted. What a surface DOES about it
+	// is the surface's business — Telegram opens the reply box on the reader's
+	// behalf, a console focuses its composer, and an adapter that does neither
+	// is still conformant because the prose says what to send.
+	//
+	// It pairs with InReplyTo: the reply arrives linked to this message, and
+	// this message is linked to the one that prompted it, which is how the
+	// answer finds its way back to the command without anything being stored.
+	ExpectsReply bool `json:"expectsReply,omitempty"`
+
+	// InReplyTo is the transport's OWN handle for the message this one answers,
+	// supplied by the surface the original arrived on.
+	//
+	// OPAQUE. The manager stores and returns it unaltered and never parses,
+	// validates, compares or constructs one — the same treatment threadId and
+	// previousThreadId already get. That a message answers another is MEANING;
+	// what the handle looks like is the transport's business.
+	//
+	// It is what lets an adapter offer an action on somebody's OWN WORDS
+	// without holding state to remember them: the transport already links the
+	// two messages, so a selection can carry the original forward with nothing
+	// retained between the offer and the choice.
+	InReplyTo string `json:"inReplyTo,omitempty"`
+
+	// ---- relay ----
+
+	// Origin is the channel the message was typed on.
+	Origin string `json:"origin,omitempty"`
+	// Sender is the transport-side identity, when the adapter supplied one.
+	Sender string `json:"sender,omitempty"`
+
+	// ---- answer ----
+
+	// Status is the run outcome ("succeeded" / a failure string).
+	Status string `json:"status,omitempty"`
+
+	// ---- notice ----
+
+	// Level is the notice severity.
+	Level NoticeLevel `json:"level,omitempty"`
+}
+
+// TopicDescriptor is what ensure-topic carries instead of a baked title. The
+// adapter names the thread from its own template and enforces its own limits —
+// Telegram forum topics cap at 128 characters and take no markup, a web chat has
+// neither constraint.
+//
+// The descriptor and the first card in the thread carry the SAME data, so an
+// adapter can choose not to repeat itself: the alert name in the topic, the
+// labels in the card.
+type TopicDescriptor struct {
+	Conversation string `json:"conversation"`
+	// Pipeline is inferred and may be empty — see Message.Pipeline.
+	Pipeline string            `json:"pipeline,omitempty"`
+	Source   string            `json:"source,omitempty"`
+	Title    string            `json:"title,omitempty"`
+	Labels   map[string]string `json:"labels,omitempty"`
+	// Kind is the originating signal kind (alert | job | task | chat), so an
+	// adapter can prefix or icon a topic by lane.
+	Kind string `json:"kind,omitempty"`
+	// PreviousThreadID is a HINT, set only when a closed conversation is
+	// reopened: the thread this conversation used before its topics were
+	// archived.
+	//
+	// The adapter decides what it means. One whose transport can un-archive
+	// returns this same id and the conversation continues where it left off;
+	// one whose transport has no such notion ignores it and returns a new id,
+	// which is already correct — that asymmetry is why this is a hint on an
+	// existing op rather than a `reopen-topic` kind every adapter would have to
+	// implement, most of them as a second name for ensure-topic.
+	//
+	// Whether a transport can un-archive is TRANSPORT KNOWLEDGE, and the
+	// manager holds none — the same rule that keeps parse_mode and message
+	// length limits out of internal/.
+	PreviousThreadID string `json:"previousThreadId,omitempty"`
+}
+
+// SignalMessage builds the card for an input that reached the manager as a
+// signal.
+//
+// A SIGNAL IS NOT PROSE. Its structured fields ARE the message and an adapter
+// renders a CARD from them — the block grammar never applies to it, and its
+// payload is a machine document or a person's typed words either way.
+func SignalMessage(c SignalCard) Message {
+	return Message{
+		Kind: MsgSignal, Pipeline: c.Pipeline, Source: c.Source, Title: c.Title,
+		Labels: c.Labels, InputRef: c.InputRef, Body: c.Body, OriginKind: c.OriginKind,
+	}
+}
+
+// SignalCard is what a signal card is built from.
+type SignalCard struct {
+	Pipeline, Source, Title, InputRef string
+	Labels                            map[string]string
+	Body, OriginKind                  string
+}
+
+// WithSeverity returns the message carrying the signal's declared severity.
+func (m Message) WithSeverity(severity string) Message {
+	m.Severity = severity
+	return m
+}
+
+// AnswerMessage builds agent output with its run outcome.
+//
+// THE BODY IS WHAT THE AGENT PRINTED, byte for byte. Whatever grammar it wrote
+// travels as written, and the adapter serving each surface reads it — which is
+// how this contract has always treated markdown.
+func AnswerMessage(body, status string) Message {
+	return Message{Kind: MsgAnswer, Body: body, Status: status}
+}
+
+// RelayMessage builds a user message mirrored onto a sibling channel.
+func RelayMessage(origin, sender, body string) Message {
+	return Message{Kind: MsgRelay, Origin: origin, Sender: sender, Body: body}
+}
+
+// Notice builds an informational message from the manager.
+func Notice(body string) Message {
+	return Message{Kind: MsgNotice, Level: NoticeInfo, Body: body}
+}
+
+// Warn builds a warning from the manager — a refusal, or something the reader
+// has to act on.
+func Warn(body string) Message {
+	return Message{Kind: MsgNotice, Level: NoticeWarn, Body: body}
+}

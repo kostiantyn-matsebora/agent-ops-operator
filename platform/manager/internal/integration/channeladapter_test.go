@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -13,8 +14,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
 )
 
 const testMasterToken = "test-adapter-token"
@@ -24,13 +27,14 @@ const testMasterToken = "test-adapter-token"
 // tell the two surfaces apart, same pattern as httpapi's own cmdTestToken.
 const testCommandToken = "test-command-token"
 
-func adapterReconciler() *controller.ChannelAdapterReconciler {
-	return &controller.ChannelAdapterReconciler{
+func adapterReconciler() channelAdapterShim {
+	return channelAdapterShim{&channelshandler.Adapters{
 		Client: k8sClient, Scheme: scheme,
 		ManagerURL:          "http://manager:8080",
 		MasterToken:         testMasterToken,
 		FloorServiceAccount: testFloorServiceAccount,
-	}
+		Checks:              wiring.SchemaChecks(),
+	}}
 }
 
 func reconcileAdapter(t *testing.T, name string) {
@@ -76,7 +80,7 @@ func TestChannelAdapterDeployment(t *testing.T) {
 	reconcileAdapter(t, "cad-main")
 
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("cad-main")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("cad-main")}, &deploy); err != nil {
 		t.Fatalf("adapter deployment not created: %v", err)
 	}
 	assertOwnedSingletonDeployment(t, &deploy)
@@ -84,8 +88,8 @@ func TestChannelAdapterDeployment(t *testing.T) {
 	assertPodRunsAsFloorWithNoAdapterSA(t, ctx, &pod)
 	assertAdapterContractEnv(t, &pod, "cad-main")
 	assertChannelCredentialProjection(t, &pod, map[string]string{
-		controller.CredentialEnvPrefix("cad-chan-a"): "bot-secret-a",
-		controller.CredentialEnvPrefix("cad-chan-b"): "bot-secret-b",
+		adapterkit.CredentialEnvPrefix("cad-chan-a"): "bot-secret-a",
+		adapterkit.CredentialEnvPrefix("cad-chan-b"): "bot-secret-b",
 	})
 
 	var adapter agentopsv1alpha1.ChannelAdapter
@@ -93,10 +97,10 @@ func TestChannelAdapterDeployment(t *testing.T) {
 	if adapter.Status.ServedChannels != 3 {
 		t.Fatalf("servedChannels: %d", adapter.Status.ServedChannels)
 	}
-	if !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, controller.ConditionDeployed) {
+	if !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, adapterkit.ConditionDeployed) {
 		t.Fatalf("Deployed condition: %+v", adapter.Status.Conditions)
 	}
-	if apimeta.IsStatusConditionTrue(adapter.Status.Conditions, controller.ConditionReady) {
+	if apimeta.IsStatusConditionTrue(adapter.Status.Conditions, adapterkit.ConditionReady) {
 		t.Fatal("Ready should be false with no available replicas (no kubelet)")
 	}
 }
@@ -128,7 +132,7 @@ func assertPodRunsAsFloorWithNoAdapterSA(t *testing.T, ctx context.Context, pod 
 	}
 	var sa corev1.ServiceAccount
 	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns,
-		Name: controller.AdapterDeploymentName("cad-main")}, &sa); err == nil {
+		Name: channelshandler.AdapterDeploymentName("cad-main")}, &sa); err == nil {
 		t.Fatal("the operator created a ServiceAccount for the adapter workload")
 	}
 }
@@ -144,7 +148,7 @@ func assertAdapterContractEnv(t *testing.T, pod *corev1.PodSpec, adapterName str
 	if env["MANAGER_URL"] != "http://manager:8080" || env["ADAPTER_NAME"] != adapterName {
 		t.Fatalf("contract env wrong: %+v", env)
 	}
-	if env["ADAPTER_TOKEN"] != chat.DeriveAdapterToken(testMasterToken, adapterName) {
+	if env["ADAPTER_TOKEN"] != channelsdomain.DeriveAdapterToken(testMasterToken, adapterName) {
 		t.Fatalf("ADAPTER_TOKEN not the derived token")
 	}
 }
@@ -173,7 +177,7 @@ func TestChannelAdapterCredentialChangeRollsTemplate(t *testing.T) {
 	mkAdapter(t, "roll-main")
 	reconcileAdapter(t, "roll-main")
 
-	name := types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("roll-main")}
+	name := types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("roll-main")}
 	var before appsv1.Deployment
 	_ = k8sClient.Get(ctx, name, &before)
 
@@ -208,12 +212,12 @@ func TestChannelAdapterCredentialCollision(t *testing.T) {
 	col := mkAdapter(t, "guard-col")
 	reconcileAdapter(t, "guard-col")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "guard-col"}, col)
-	dep := apimeta.FindStatusCondition(col.Status.Conditions, controller.ConditionDeployed)
+	dep := apimeta.FindStatusCondition(col.Status.Conditions, adapterkit.ConditionDeployed)
 	if dep == nil || dep.Reason != "CredentialCollision" {
 		t.Fatalf("collision not reported: %+v", col.Status.Conditions)
 	}
 	var deploy appsv1.Deployment
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("guard-col")}, &deploy)
+	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("guard-col")}, &deploy)
 	efs := deploy.Spec.Template.Spec.Containers[0].EnvFrom
 	if len(efs) != 1 || efs[0].SecretRef.Name != "sec-2" { // "col-chan" sorts first
 		t.Fatalf("collision handling wrong (first sorted channel should win): %+v", efs)
@@ -222,8 +226,8 @@ func TestChannelAdapterCredentialCollision(t *testing.T) {
 
 func TestChannelServedCondition(t *testing.T) {
 	ctx := context.Background()
-	registry := chat.NewRegistry()
-	chanRec := &controller.ChannelReconciler{Client: k8sClient, Registry: registry}
+	registry := channelshandler.NewRegistry()
+	chanRec := channelReconciler(registry)
 	reconcileChan := func(name string) {
 		t.Helper()
 		if _, err := chanRec.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
@@ -236,16 +240,16 @@ func TestChannelServedCondition(t *testing.T) {
 	reconcileChan("srv-typo")
 	var ch agentopsv1alpha1.Channel
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "srv-typo"}, &ch)
-	if !apimeta.IsStatusConditionFalse(ch.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionFalse(ch.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatalf("unserved type should be Served=False: %+v", ch.Status.Conditions)
 	}
 
 	// in-process registry entry -> Served=True
-	registry.Register("srv-builtin", func(ctx context.Context, name string) (chat.Provider, error) { return nil, nil })
+	registry.Register("srv-builtin", func(ctx context.Context, name string) (channelshandler.Provider, error) { return nil, errNoProvider })
 	mkTypedChannel(t, "srv-web", "srv-builtin", "")
 	reconcileChan("srv-web")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "srv-web"}, &ch)
-	if !apimeta.IsStatusConditionTrue(ch.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionTrue(ch.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatalf("registry-served type should be Served=True: %+v", ch.Status.Conditions)
 	}
 
@@ -253,7 +257,7 @@ func TestChannelServedCondition(t *testing.T) {
 	mkTypedChannel(t, "srv-ext", "srv-adapter", "")
 	reconcileChan("srv-ext")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "srv-ext"}, &ch)
-	if !apimeta.IsStatusConditionFalse(ch.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionFalse(ch.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatal("expected Served=False before adapter exists")
 	}
 	mkAdapter(t, "srv-adapter")
@@ -261,7 +265,7 @@ func TestChannelServedCondition(t *testing.T) {
 	// no kubelet: make the workload report availability, then let the adapter
 	// reconciler compute Ready
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("srv-adapter")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("srv-adapter")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	deploy.Status.AvailableReplicas = 1
@@ -274,7 +278,7 @@ func TestChannelServedCondition(t *testing.T) {
 	reconcileAdapter(t, "srv-adapter")
 	reconcileChan("srv-ext")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "srv-ext"}, &ch)
-	served := apimeta.FindStatusCondition(ch.Status.Conditions, controller.ConditionServed)
+	served := apimeta.FindStatusCondition(ch.Status.Conditions, adapterkit.ConditionServed)
 	if served == nil || served.Status != "True" || served.Reason != "AdapterReady" {
 		t.Fatalf("Served should flip True via ready adapter: %+v", served)
 	}
@@ -294,7 +298,7 @@ func TestAdapterAuthScoping(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	derived := chat.DeriveAdapterToken(testMasterToken, "scope-slack")
+	derived := channelsdomain.DeriveAdapterToken(testMasterToken, "scope-slack")
 
 	// cross-key: derived token polling another adapter's key -> 403
 	if rec := get("/channel/ops?adapter=scope-tg-type&contract=3&wait=0", derived); rec.Code != 403 {
@@ -319,7 +323,7 @@ func TestAdapterAuthScoping(t *testing.T) {
 
 	// listing carries credentialEnvPrefix for credentialed channels (3.2)
 	rec := get("/channel/channels?adapter=scope-tg-type", testMasterToken)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), controller.CredentialEnvPrefix("scope-chan")) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), adapterkit.CredentialEnvPrefix("scope-chan")) {
 		t.Fatalf("listing missing credentialEnvPrefix: %d %s", rec.Code, rec.Body.String())
 	}
 	_ = ctx
@@ -371,7 +375,7 @@ func TestChannelAdapterServiceOwnership(t *testing.T) {
 	}
 	reconcileAdapter(t, "svc-chan")
 
-	name := types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("svc-chan")}
+	name := types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("svc-chan")}
 	var svc corev1.Service
 	if err := k8sClient.Get(ctx, name, &svc); err != nil {
 		t.Fatalf("Service not rendered for ported adapter: %v", err)
@@ -433,10 +437,10 @@ func TestChannelAdapterInstanceLabel(t *testing.T) {
 	reconcileAdapter(t, "inst-chan-b")
 
 	var deployA, deployB appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("inst-chan-a")}, &deployA); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("inst-chan-a")}, &deployA); err != nil {
 		t.Fatal(err)
 	}
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("inst-chan-b")}, &deployB); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("inst-chan-b")}, &deployB); err != nil {
 		t.Fatal(err)
 	}
 	for _, deploy := range []appsv1.Deployment{deployA, deployB} {
@@ -454,7 +458,7 @@ func TestChannelAdapterInstanceLabel(t *testing.T) {
 	}
 
 	var svcB corev1.Service
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("inst-chan-b")}, &svcB); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("inst-chan-b")}, &svcB); err != nil {
 		t.Fatalf("Service not rendered for ported adapter: %v", err)
 	}
 	if svcB.Labels["app.kubernetes.io/instance"] != "inst-chan-b" {
@@ -470,14 +474,14 @@ func TestChannelAdapterWithoutPortHasNoService(t *testing.T) {
 	reconcileAdapter(t, "noport-chan")
 	var svc corev1.Service
 	err := k8sClient.Get(ctx, types.NamespacedName{
-		Namespace: ns, Name: controller.AdapterDeploymentName("noport-chan"),
+		Namespace: ns, Name: channelshandler.AdapterDeploymentName("noport-chan"),
 	}, &svc)
 	if err == nil {
 		t.Fatal("Service must not be rendered without spec.port")
 	}
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx, types.NamespacedName{
-		Namespace: ns, Name: controller.AdapterDeploymentName("noport-chan"),
+		Namespace: ns, Name: channelshandler.AdapterDeploymentName("noport-chan"),
 	}, &deploy); err != nil {
 		t.Fatal(err)
 	}
@@ -517,7 +521,7 @@ func TestChannelAdapterNamesItsIdentityAndCreatesNone(t *testing.T) {
 	reconcileAdapter(t, "k8s-chan")
 
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.AdapterDeploymentName("k8s-chan")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("k8s-chan")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	pod := deploy.Spec.Template.Spec
@@ -532,3 +536,6 @@ func TestChannelAdapterNamesItsIdentityAndCreatesNone(t *testing.T) {
 		t.Fatal("the operator created a ServiceAccount; the chart owns adapter identities")
 	}
 }
+
+// errNoProvider is what a registry factory answers when a test never builds one.
+var errNoProvider = errors.New("no provider built in this test")

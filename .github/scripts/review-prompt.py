@@ -233,6 +233,41 @@ def coverage(d: dict, readings_dir: pathlib.Path) -> dict:
     return {"sha": d.get("headSha") or "", "paths": paths}
 
 
+MANAGER_DIR = "platform/manager/"
+
+
+def manager_places(paths: list[str], table_path: pathlib.Path | None = None) -> list[str]:
+    """One line per changed non-test Go file of the manager: its module and
+    layer, read from `layering.json` through the guard's own classifier, so the
+    review and the import check cannot disagree about where a package sits. A
+    file outside the manager gets no line, and nothing is said when the table
+    cannot be read."""
+    check = load_script.load("layering-check")
+    try:
+        table = check.load_table(str(table_path or check.DEFAULT_TABLE))
+    except check.TableError:
+        return []
+    lines = []
+    for p in sorted(paths):
+        if not p.startswith(MANAGER_DIR) or not p.endswith(".go") or p.endswith("_test.go"):
+            continue
+        pkg = p[len(MANAGER_DIR):].rsplit("/", 1)[0] if "/" in p[len(MANAGER_DIR):] else "."
+        where = check.classify(table, pkg)
+        if where is None:
+            lines.append(f"  {p}: unlisted")
+        else:
+            lines.append(f"  {p}: {where[2] if where[1] is None else where[1] + ' / ' + where[2]}")
+    return lines
+
+
+def manager_block(paths: list[str]) -> list[str]:
+    places = manager_places(paths)
+    if not places:
+        return []
+    return ["MANAGER FILES (module / layer, from platform/manager/layering.json; the boundary lens judges these):",
+            *places]
+
+
 def coordinator(d: dict, readings_dir: pathlib.Path) -> tuple[str, list[str]]:
     by_group = _load_readings(d, readings_dir)
     readings = [{"group": g, "reading": r} for g, r in sorted(by_group.items())]
@@ -260,6 +295,7 @@ def coordinator(d: dict, readings_dir: pathlib.Path) -> tuple[str, list[str]]:
 
     lines = [header(d).rstrip("\n"),
              "CHANGED PATHS:", *("  " + p for p in d["paths"]),
+             *manager_block(d["paths"]),
              "REVIEW THREADS:", json.dumps(d["threads"], indent=1),
              *carried_lines,
              counts_line]

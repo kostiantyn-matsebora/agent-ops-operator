@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 )
 
 // recOf reads a conversation through the state store, the way the code under

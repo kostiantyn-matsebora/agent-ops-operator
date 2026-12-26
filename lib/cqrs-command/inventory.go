@@ -46,6 +46,20 @@ type Policy struct {
 	// backoff, because the consumer retries against its own surface until the
 	// TTL. Zero keeps the lease-and-retry queue the other declarations are.
 	DeliveryTTL time.Duration
+	// AckWait, when positive, is how long a claim's lease runs before the
+	// broker hands the message to another consumer, instead of the bus-wide
+	// lease. A queue whose handler can run longer than the bus-wide lease (a
+	// conversation's run) declares one that outlives the handler. Zero uses
+	// the bus-wide lease.
+	AckWait time.Duration
+	// NeverDrop makes the queue's messages durable past every limit another
+	// queue lives with: a failure of ANY code, retryable or not, retries after
+	// its backoff and never ends the task dead, so the dead-letter drop does
+	// not exist for it, and Attempts bounds nothing. A task leaves the queue
+	// only by Settle, or by Purge of its key. A backend keeps the queue's
+	// records where no age limit can remove them (design D1 of
+	// conversation-inputs-on-convoy-queues). Pair it with TTL zero.
+	NeverDrop bool
 }
 
 // Declaration is one row of the closed queue inventory (design D-5): a
@@ -62,6 +76,24 @@ type Declaration struct {
 const (
 	QueueConversation Queue = "conv"
 	QueueSignal       Queue = "in.signal"
+	// QueueConversationInput is the input family (design D1/D2 of
+	// conversation-inputs-on-convoy-queues): one convoy queue per
+	// conversation, the conversation's name the key. Its messages are a
+	// person's words and cannot be derived again, so it is declared
+	// NeverDrop.
+	QueueConversationInput Queue = "in.conversation"
+)
+
+// The input family's timing. A run can last the runtime's RUN_TIMEOUT_MS
+// default, and the broker redelivers a message nobody acknowledges within the
+// ack wait, so the ack wait outlives a run by a margin (design D6). The dedup
+// window outlasts the longest retry of a submit, since the family has no
+// processed-id list behind it (design D9).
+const (
+	InputRunLimit    = time.Hour
+	InputAckMargin   = 5 * time.Minute
+	InputAckWait     = InputRunLimit + InputAckMargin
+	InputDedupWindow = 24 * time.Hour
 )
 
 // OutFamily is the Queue DefaultInventory declares the "out.<channel>"
@@ -103,7 +135,7 @@ func OutQueue(channel string) Queue {
 // the number — edits its own copy without racing every other caller or
 // test.
 //
-// Six entries: "conv" and "in.signal" each
+// Seven entries: "conv", "in.signal" and "in.conversation" each
 // have one policy (KindDefault); the "out" family has four, one per kind,
 // each a COMPLETE Declaration rather than a sparse override of attempts and
 // backoff alone — the table's own TTL column already varies across them
@@ -116,12 +148,16 @@ func DefaultInventory() []Declaration {
 	return append(inboundDeclarations(), outboundDeclarations()...)
 }
 
-// inboundDeclarations is the two queues work enters through: "conv" and "in.signal".
+// inboundDeclarations is the queues work enters through: "conv", "in.signal"
+// and the input family "in.conversation".
 func inboundDeclarations() []Declaration {
 	return []Declaration{
 		{
 			// Key: the root conversation. In-flight cap paces a bulk batch
 			// (a console bulk close, a cascade) sharing one InvocationID.
+			// No AckWait: this queue's handler opens or acts on the
+			// conversation and returns; the long-running run is the
+			// in.conversation family's, which declares the longer lease.
 			Queue: QueueConversation,
 			Kind:  KindDefault,
 			Policy: Policy{
@@ -143,6 +179,22 @@ func inboundDeclarations() []Declaration {
 				TTL:         0,
 				DedupWindow: time.Minute,
 				ParkCoolOff: 5 * time.Minute,
+			},
+		},
+		{
+			// Key: the conversation name. NeverDrop: no time to live, a retry
+			// with no limit that never dead-letters, records in a store with no
+			// age limit, and an ack wait that outlives a run. Never parked, so an
+			// id is never held back by a dead task.
+			Queue: QueueConversationInput,
+			Kind:  KindDefault,
+			Policy: Policy{
+				Backoff:     Backoff{Min: time.Second, Max: 30 * time.Second, Jitter: true},
+				TTL:         0,
+				DedupWindow: InputDedupWindow,
+				ParkCoolOff: 0,
+				AckWait:     InputAckWait,
+				NeverDrop:   true,
 			},
 		},
 	}

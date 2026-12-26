@@ -9,6 +9,8 @@ description: >-
 A `ConversationInput` is the queued input record — one work unit's payload
 kept out of line, naming its `Conversation` through `conversationRef`.
 
+The input itself waits on the conversation's `in.conversation` queue, and the queued message carries a reference to this payload.
+
 The manager writes one per oversized input, keeping the originating signal's
 labels and severity beside the payload rather than on the `Conversation`.
 

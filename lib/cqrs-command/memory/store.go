@@ -94,10 +94,25 @@ func (s *store) submit(req command.SubmitRequest) (command.Task, error) {
 }
 
 func (s *store) claim(ctx context.Context, queue command.Queue, consumerID string) (command.Task, error) {
+	return s.claimWith(ctx, queue, func(now time.Time) []entrylog.Claim {
+		return s.log.PlanClaim(queue, consumerID, now, s.leaseDuration)
+	})
+}
+
+// claimKey is claim over the one key's tasks alone.
+func (s *store) claimKey(ctx context.Context, queue command.Queue, key command.Key, consumerID string) (command.Task, error) {
+	return s.claimWith(ctx, queue, func(now time.Time) []entrylog.Claim {
+		return s.log.PlanClaimKey(queue, key, consumerID, now, s.leaseDuration)
+	})
+}
+
+// claimWith blocks until plan offers a claim, appends it and returns its task,
+// or until ctx is done.
+func (s *store) claimWith(ctx context.Context, queue command.Queue, plan func(time.Time) []entrylog.Claim) (command.Task, error) {
 	for {
 		s.mu.Lock()
 		now := s.now()
-		if plans := s.log.PlanClaim(queue, consumerID, now, s.leaseDuration); len(plans) > 0 {
+		if plans := plan(now); len(plans) > 0 {
 			s.appendLocked(plans[0].Append)
 			s.mu.Unlock()
 			return plans[0].Task, nil
@@ -221,6 +236,12 @@ func (s *store) peek(queue command.Queue, limit int) []command.Task {
 	return s.log.Offered(queue, limit, s.now())
 }
 
+func (s *store) waitingKey(queue command.Queue, key command.Key, limit int) []command.Task {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.log.UnsettledKey(queue, key, limit, s.now())
+}
+
 func (s *store) acknowledge(queue command.Queue, id command.CommandID, holder string) (command.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -233,4 +254,24 @@ func (s *store) acknowledge(queue command.Queue, id command.CommandID, holder st
 	}
 	s.appendLocked(c.Append)
 	return c.Task, nil
+}
+
+// purge removes every unsettled task of key on queue and their entries. No
+// entry is appended and no event is published: a purge is not a transition of
+// any task, and in particular not a success.
+func (s *store) purge(queue command.Queue, key command.Key) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gone := map[string]bool{}
+	for _, uid := range s.log.Purge(queue, key) {
+		gone[uid] = true
+	}
+	kept := s.entries[:0]
+	for i := range s.entries {
+		if !gone[s.entries[i].UID] {
+			kept = append(kept, s.entries[i])
+		}
+	}
+	s.entries = kept
+	s.notifyLocked()
 }

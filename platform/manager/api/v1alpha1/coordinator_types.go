@@ -224,3 +224,14 @@ func (c *Coordinator) CapabilityRef() *ObjectRef { return c.Spec.AgentRef }
 // Meaningless when CapabilityRef is non-nil. Satisfies
 // dispatch.CapabilityHolder.
 func (c *Coordinator) InlineCapability() AgentCapabilitySpec { return c.Spec.AgentCapabilitySpec }
+
+// AgentEntry returns the named `agents[]` entry, or nil when the Coordinator
+// declares none by that name.
+func (c *Coordinator) AgentEntry(name string) *CoordinatorAgentEntry {
+	for i := range c.Spec.Agents {
+		if c.Spec.Agents[i].Name == name {
+			return &c.Spec.Agents[i]
+		}
+	}
+	return nil
+}

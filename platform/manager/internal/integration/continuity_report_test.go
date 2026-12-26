@@ -10,9 +10,9 @@ import (
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // Losing context is the one failure that leaves a conversation looking entirely
@@ -39,7 +39,7 @@ func reportContinuity(t *testing.T, srv *httpapi.Server, convo, runID, status, c
 func continuityCondition(t *testing.T, name string) *metav1.Condition {
 	t.Helper()
 	c := loadConversation(t, name)
-	return apimeta.FindStatusCondition(c.Status.Conditions, controller.ConditionContextContinuity)
+	return apimeta.FindStatusCondition(c.Status.Conditions, convhandler.ConditionContextContinuity)
 }
 
 func TestUnavailableContextIsRecordedWithTheRuntimesOwnReason(t *testing.T) {
@@ -119,16 +119,16 @@ func TestAFailedRunsReasonReachesTheThread(t *testing.T) {
 	}
 
 	ops := drainOps(t, srv, "tg-cont")
-	var msg *chat.Message
+	var msg *channelsdomain.Message
 	for i := range ops {
-		if ops[i].Kind == chat.OpSend && ops[i].Message != nil {
+		if ops[i].Kind == channelsdomain.OpSend && ops[i].Message != nil {
 			msg = ops[i].Message
 		}
 	}
 	if msg == nil {
 		t.Fatal("a failed run must still reach the bound thread")
 	}
-	if msg.Kind != chat.MsgNotice || msg.Level != chat.NoticeWarn {
+	if msg.Kind != channelsdomain.MsgNotice || msg.Level != channelsdomain.NoticeWarn {
 		t.Fatalf("a failure is a warning notice, got kind=%s level=%s", msg.Kind, msg.Level)
 	}
 	// The bare "run failed (failed)" is what made the old fallback look kind.

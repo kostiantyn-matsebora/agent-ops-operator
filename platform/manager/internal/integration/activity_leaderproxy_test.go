@@ -18,9 +18,9 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/activity"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/namespace"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/activity"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // /activity* gets the same dumb-proxy treatment /channel/ops used to, for a
@@ -29,7 +29,7 @@ import (
 // leader-elected) only ever lands in the leader's own buffer. A reader
 // pinned to any replica must still see it.
 func TestActivityProxiesToLeaderWhenReachable(t *testing.T) {
-	assertActivityProxiedToLeader(t, namespace.Namespaces{Control: ns, Conversations: ns})
+	assertActivityProxiedToLeader(t, kernel.Namespaces{Control: ns, Conversations: ns})
 }
 
 // TestLeaderProxyFindsTheLeaderInControlUnderASplit: the manager's own
@@ -38,13 +38,13 @@ func TestActivityProxiesToLeaderWhenReachable(t *testing.T) {
 // never is, so under a split every non-leader silently served its own empty
 // buffer instead of proxying.
 func TestLeaderProxyFindsTheLeaderInControlUnderASplit(t *testing.T) {
-	assertActivityProxiedToLeader(t, namespace.Namespaces{Control: ns, Conversations: createNamespace(t)})
+	assertActivityProxiedToLeader(t, kernel.Namespaces{Control: ns, Conversations: createNamespace(t)})
 }
 
 // assertActivityProxiedToLeader runs a follower over the given namespace
 // pair, with the leader's pod and Lease in pair.Control, and asserts a read
 // on the follower answers from the leader's own log.
-func assertActivityProxiedToLeader(t *testing.T, pair namespace.Namespaces) {
+func assertActivityProxiedToLeader(t *testing.T, pair kernel.Namespaces) {
 	t.Helper()
 	ctx := context.Background()
 

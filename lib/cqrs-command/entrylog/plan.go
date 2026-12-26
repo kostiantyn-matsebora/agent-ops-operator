@@ -112,7 +112,20 @@ type Claim struct {
 func (l *Log) PlanClaim(queue command.Queue, holder string, now time.Time, lease time.Duration) []Claim {
 	l.mu.RLock()
 	defer l.mu.RUnlock()
-	cands := l.eligible(queue, now, MaxClaimCandidates)
+	return l.planClaims(l.eligible(queue, now, MaxClaimCandidates), holder, now, lease)
+}
+
+// PlanClaimKey is PlanClaim over one key's tasks of queue alone: it never
+// offers a task of another key, whatever its age. The rest of the rules
+// (queued or backed off, the key's earlier tasks settled, the invocation cap)
+// are PlanClaim's.
+func (l *Log) PlanClaimKey(queue command.Queue, key command.Key, holder string, now time.Time, lease time.Duration) []Claim {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return l.planClaims(l.eligibleOf(queue, l.byKey[keyRef{queue, key}], now, MaxClaimCandidates), holder, now, lease)
+}
+
+func (l *Log) planClaims(cands []candidate, holder string, now time.Time, lease time.Duration) []Claim {
 	out := make([]Claim, 0, len(cands))
 	for i := range cands {
 		out = append(out, l.planClaim(cands[i].rec, cands[i].t, holder, now, lease))
@@ -129,6 +142,12 @@ type candidate struct {
 // eligible lists up to limit tasks of queue that may be handed out now, oldest
 // first. The caller holds the read lock.
 func (l *Log) eligible(queue command.Queue, now time.Time, limit int) []candidate {
+	return l.eligibleOf(queue, l.live[queue], now, limit)
+}
+
+// eligibleOf is eligible over a subset of the queue's live records, in append
+// order. The invocation caps still count every live task of the queue.
+func (l *Log) eligibleOf(queue command.Queue, subset []*record, now time.Time, limit int) []candidate {
 	live := l.live[queue]
 	folded := make(map[*record]command.Task, len(live))
 	running := map[string]int{}
@@ -140,7 +159,7 @@ func (l *Log) eligible(queue command.Queue, now time.Time, limit int) []candidat
 		}
 	}
 	var out []candidate
-	for _, rec := range live {
+	for _, rec := range subset {
 		t := folded[rec]
 		if !claimable(t, now) || l.blockedByKey(rec, folded) || l.atCap(t, running) {
 			continue
@@ -227,9 +246,22 @@ func (l *Log) atCap(t command.Task, running map[string]int) bool {
 	return ok && decl.Policy.InFlightCapPerInvocation > 0 && running[t.InvocationID] >= decl.Policy.InFlightCapPerInvocation
 }
 
+// leaseOf is how long a claim under policy p runs: a hand-over queue's
+// delivery TTL (a claim there is an acknowledgement, design D-17), else the
+// queue's own ack wait, else the bus-wide lease.
+func leaseOf(p command.Policy, bus time.Duration) time.Duration {
+	switch {
+	case p.DeliveryTTL > 0:
+		return p.DeliveryTTL
+	case p.AckWait > 0:
+		return p.AckWait
+	}
+	return bus
+}
+
 func (l *Log) planClaim(rec *record, t command.Task, holder string, now time.Time, lease time.Duration) Claim {
-	if decl, ok := command.Resolve(l.inventory, rec.msg.Queue, rec.msg.Kind); ok && decl.Policy.DeliveryTTL > 0 {
-		lease = decl.Policy.DeliveryTTL // a claim here is an acknowledgement (design D-17)
+	if decl, ok := command.Resolve(l.inventory, rec.msg.Queue, rec.msg.Kind); ok {
+		lease = leaseOf(decl.Policy, lease)
 	}
 	e := l.descriptor(rec, TypeClaimed, now)
 	e.Attempt, e.Token, e.Holder, e.Until = t.Attempt+1, NewLeaseToken(), holder, now.Add(lease)
@@ -285,7 +317,7 @@ func (l *Log) failure(rec *record, t command.Task, code command.ErrorCode, detai
 	decl, _ := command.Resolve(l.inventory, t.Queue, t.Kind)
 	e := l.descriptor(rec, TypeFailed, now)
 	e.Attempt, e.Code, e.Detail = t.Attempt, code, detail
-	if code.Retryable() && t.Attempt < t.MaxAttempts && decl.Policy.DeliveryTTL <= 0 {
+	if Retries(decl.Policy, code, t.Attempt, t.MaxAttempts) {
 		e.NotBefore = now.Add(Backoff(decl.Policy.Backoff, t.Attempt))
 	} else {
 		e.Dead, e.ParkedUntil = true, now.Add(decl.Policy.ParkCoolOff)
@@ -339,6 +371,21 @@ func (l *Log) foldEntries(rec *record) command.Task {
 		foldEntry(&t, rec.events[i])
 	}
 	return t
+}
+
+// Retries reports whether a failed attempt under policy p is retried rather
+// than ended dead. A hand-over queue (a DeliveryTTL) never retries, whatever
+// else its policy says: the adapter owns retry there (design D-17). A NeverDrop
+// queue retries every failure, whatever its code and however many attempts were
+// spent. Any other queue retries a retryable code with attempts left.
+func Retries(p command.Policy, code command.ErrorCode, attempt, maxAttempts int) bool {
+	if p.DeliveryTTL > 0 {
+		return false
+	}
+	if p.NeverDrop {
+		return true
+	}
+	return code.Retryable() && attempt < maxAttempts
 }
 
 // Backoff is the wait before attempt's retry: Min doubling to Max, jittered

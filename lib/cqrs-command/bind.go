@@ -10,7 +10,58 @@ import "context"
 //
 // The underlying backend is unchanged and stays queue-aware; the conformance
 // suite tests it directly. Bind only narrows the view the processor sees.
-func Bind(t Transport, lane Queue) Transport { return &boundTransport{t: t, lane: lane} }
+func Bind(t Transport, lane Queue) Transport {
+	b := &boundTransport{t: t, lane: lane}
+	r, renews := t.(Renewer)
+	kc, claims := t.(KeyClaimer)
+	kw, waits := t.(KeyWaiter)
+	switch {
+	case claims && waits:
+		v := &boundKeyWaitTransport{boundKeyTransport: &boundKeyTransport{boundTransport: b, kc: kc}, kw: kw}
+		if renews {
+			return &renewingKeyWaitTransport{boundKeyWaitTransport: v, Renewer: r}
+		}
+		return v
+	case claims:
+		v := &boundKeyTransport{boundTransport: b, kc: kc}
+		if renews {
+			return &renewingKeyTransport{boundKeyTransport: v, Renewer: r}
+		}
+		return v
+	case waits:
+		v := &boundWaitTransport{boundTransport: b, kw: kw}
+		if renews {
+			return &renewingWaitTransport{boundWaitTransport: v, Renewer: r}
+		}
+		return v
+	case renews:
+		return &renewingTransport{boundTransport: b, Renewer: r}
+	}
+	return b
+}
+
+// The renewing views offer Renewer exactly when the transport underneath does.
+// Renew names a task by uid and lease, never a queue, so it passes through
+// unchanged and each view is its variant plus the wrapped Renewer.
+type renewingTransport struct {
+	*boundTransport
+	Renewer
+}
+
+type renewingKeyTransport struct {
+	*boundKeyTransport
+	Renewer
+}
+
+type renewingWaitTransport struct {
+	*boundWaitTransport
+	Renewer
+}
+
+type renewingKeyWaitTransport struct {
+	*boundKeyWaitTransport
+	Renewer
+}
 
 type boundTransport struct {
 	t    Transport
@@ -61,3 +112,51 @@ func (b *boundTransport) Acknowledge(ctx context.Context, _ Queue, id CommandID,
 func (b *boundTransport) Stats(ctx context.Context, _ Queue, kind Kind) (QueueStats, error) {
 	return b.t.Stats(ctx, b.lane, kind)
 }
+
+func (b *boundTransport) Purge(ctx context.Context, _ Queue, key Key) error {
+	return b.t.Purge(ctx, b.lane, key)
+}
+
+// boundKeyTransport is the bound view of a transport that also claims by key,
+// so the view offers KeyClaimer exactly when the transport underneath does.
+type boundKeyTransport struct {
+	*boundTransport
+	kc KeyClaimer
+}
+
+// ClaimKey narrows the wrapped transport's own ClaimKey to the lane.
+func (b *boundKeyTransport) ClaimKey(ctx context.Context, _ Queue, key Key, consumerID string) (Task, error) {
+	return b.kc.ClaimKey(ctx, b.lane, key, consumerID)
+}
+
+var _ KeyClaimer = (*boundKeyTransport)(nil)
+
+// boundKeyWaitTransport is the bound view of a transport that claims by key AND
+// lists one key's waiting messages, so the view offers KeyWaiter exactly when
+// the transport underneath does.
+type boundKeyWaitTransport struct {
+	*boundKeyTransport
+	kw KeyWaiter
+}
+
+// WaitingKey narrows the wrapped transport's own WaitingKey to the lane.
+func (b *boundKeyWaitTransport) WaitingKey(ctx context.Context, _ Queue, key Key, limit int) ([]Task, error) {
+	return b.kw.WaitingKey(ctx, b.lane, key, limit)
+}
+
+var _ KeyWaiter = (*boundKeyWaitTransport)(nil)
+
+// boundWaitTransport is the bound view of a transport that lists one key's
+// waiting messages but does not claim by key, so KeyWaiter is offered
+// independently of KeyClaimer.
+type boundWaitTransport struct {
+	*boundTransport
+	kw KeyWaiter
+}
+
+// WaitingKey narrows the wrapped transport's own WaitingKey to the lane.
+func (b *boundWaitTransport) WaitingKey(ctx context.Context, _ Queue, key Key, limit int) ([]Task, error) {
+	return b.kw.WaitingKey(ctx, b.lane, key, limit)
+}
+
+var _ KeyWaiter = (*boundWaitTransport)(nil)

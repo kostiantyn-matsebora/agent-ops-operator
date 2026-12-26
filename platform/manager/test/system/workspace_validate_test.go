@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	runtimesdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/domain"
 )
 
 // wsvRepos is a two-entry repositories[] list, real-looking but never
@@ -121,7 +121,7 @@ func TestWorkspacePipelineAgentFileRequiresRepoWithTwoRepositories(t *testing.T)
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonAgentFileRepoRequired)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonAgentFileRepoRequired)
 }
 
 // TestWorkspacePipelineAgentFileRepoUnresolved pins ReasonAgentFileRepoUnresolved:
@@ -139,7 +139,7 @@ func TestWorkspacePipelineAgentFileRepoUnresolved(t *testing.T) {
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonAgentFileRepoUnresolved)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonAgentFileRepoUnresolved)
 }
 
 // TestWorkspacePipelineWorkingDirNeedsRepositories pins
@@ -158,7 +158,7 @@ func TestWorkspacePipelineWorkingDirNeedsRepositories(t *testing.T) {
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonWorkingDirNeedsRepositories)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonWorkingDirNeedsRepositories)
 }
 
 // TestWorkspacePipelineWorkingDirUnresolved pins ReasonWorkingDirUnresolved:
@@ -176,7 +176,7 @@ func TestWorkspacePipelineWorkingDirUnresolved(t *testing.T) {
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonWorkingDirUnresolved)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonWorkingDirUnresolved)
 }
 
 // TestWorkspacePipelinePromptQualifierUnresolved pins the prompt half of
@@ -199,7 +199,7 @@ func TestWorkspacePipelinePromptQualifierUnresolved(t *testing.T) {
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonAgentFileRepoUnresolved)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonAgentFileRepoUnresolved)
 }
 
 // TestWorkspacePipelineReplyPromptQualifierUnresolved is the previous test's
@@ -221,7 +221,7 @@ func TestWorkspacePipelineReplyPromptQualifierUnresolved(t *testing.T) {
 	mustCreate(t, e.K, p)
 
 	cond := waitPipelineReadyCondition(t, e, p.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonAgentFileRepoUnresolved)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonAgentFileRepoUnresolved)
 }
 
 // TestWorkspaceCoordinatorAgentFileRepoUnresolved pins the SAME
@@ -243,7 +243,7 @@ func TestWorkspaceCoordinatorAgentFileRepoUnresolved(t *testing.T) {
 	mustCreate(t, e.K, co)
 
 	cond := waitCoordinatorReadyCondition(t, e, co.Name, 2*time.Minute)
-	assertReadyFalse(t, cond, controller.ReasonAgentFileRepoUnresolved)
+	assertReadyFalse(t, cond, runtimesdomain.ReasonAgentFileRepoUnresolved)
 }
 
 // TestWorkspaceCapabilityRefWithNoProfileStillGoesReady pins promptsOf's
@@ -276,7 +276,7 @@ func TestWorkspaceCapabilityRefWithNoProfileStillGoesReady(t *testing.T) {
 // TestWorkspaceCapabilityRefWithDanglingProfileStillGoesReady pins
 // promptsOf's OTHER early return: a profileRef that names nothing. A
 // Pipeline's own capabilityRef branch (pipeline_controller.go) never calls
-// validateCapabilitySpecRefs on the capability it fetches — that function
+// wiring/handler.MissingCapabilityRefs on the capability it fetches — that function
 // runs only for an INLINE capability reached through a Pipeline's own
 // profileRef — so a dangling profileRef living on the REFERENCED
 // AgentCapability is never named under "MissingReferences" the way a

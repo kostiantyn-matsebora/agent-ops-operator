@@ -11,12 +11,21 @@ import (
 	"strings"
 	"testing"
 
+	conversationstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/trigger"
+
+	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
+	signalstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/trigger"
+
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlconfig "sigs.k8s.io/controller-runtime/pkg/config"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
+	channelstrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/trigger"
+	coordinationtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/trigger"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/reconcilers"
+	wiringtrigger "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/trigger"
 )
 
 // actionsDocPath locates the action table from this package's directory,
@@ -27,6 +36,29 @@ func actionsDocPath() string {
 
 // docRow is one parsed markdown table row, cells trimmed and unbackticked.
 type docRow []string
+
+// moduleNames is the closed set of owners an action row may name (design D3).
+// A row whose module is empty or outside this set fails the table test.
+var moduleNames = map[string]bool{
+	"conversations": true,
+	"runtimes":      true,
+	"signals":       true,
+	"channels":      true,
+	"coordination":  true,
+	"wiring":        true,
+	"foundation":    true,
+}
+
+func checkModule(t *testing.T, label, module string) {
+	t.Helper()
+	if module == "" || module == "—" {
+		t.Errorf("%s: action row names no module", label)
+		return
+	}
+	if !moduleNames[module] {
+		t.Errorf("%s: module %q is not one of the manager's modules", label, module)
+	}
+}
 
 // parseTable reads the markdown table whose header row starts with header,
 // returning its data rows (the separator row skipped). It stops at the first
@@ -87,10 +119,11 @@ func TestActionTableRoutes(t *testing.T) {
 
 	docKeys := map[string]bool{}
 	for _, row := range rows {
-		if len(row) != 6 {
-			t.Fatalf("route row wants 6 cells (Method, Path, Kind, Auth, Response, Reads/writes): %v", row)
+		if len(row) != 7 {
+			t.Fatalf("route row wants 7 cells (Method, Path, Kind, Auth, Response, Reads/writes, Module): %v", row)
 		}
-		method, path, kind, auth, _, source := row[0], row[1], row[2], row[3], row[4], row[5]
+		method, path, kind, auth, _, source, module := row[0], row[1], row[2], row[3], row[4], row[5], row[6]
+		checkModule(t, method+" "+path, module)
 		if method == "ANY" {
 			method = "" // the catch-all registers for every method
 		}
@@ -137,16 +170,16 @@ func TestActionTableReconcilers(t *testing.T) {
 		name string
 		fn   func(ctrl.Manager) error
 	}{
-		{"channeladapter", (&controller.ChannelAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
-		{"channel", (&controller.ChannelReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"signaladapter", (&controller.SignalAdapterReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
-		{"signalsource", (&controller.SignalSourceReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"pipeline", (&controller.PipelineReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"agentcapability", (&controller.AgentCapabilityReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"coordinator", (&controller.CoordinatorReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"conversation", (&controller.ConversationReconciler{Client: mgr.GetClient(), Scheme: mgr.GetScheme()}).SetupWithManager},
-		{"signal", (&controller.SignalReconciler{Client: mgr.GetClient()}).SetupWithManager},
-		{"iconsync", func(m ctrl.Manager) error { return controller.SetupIconSyncControllers(m, nil) }},
+		{"channeladapter", (&channelstrigger.Adapter{Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"channel", (&channelstrigger.Channel{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"signaladapter", (&signalstrigger.Adapter{Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"signalsource", (&signalstrigger.Source{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"pipeline", (&wiringtrigger.Pipeline{Reader: mgr.GetClient()}).SetupWithManager},
+		{"agentcapability", (&wiringtrigger.AgentCapability{Reader: mgr.GetClient()}).SetupWithManager},
+		{"coordinator", (&coordinationtrigger.Coordinator{Reader: mgr.GetClient(), Commands: command.NewProcessor(nil)}).SetupWithManager},
+		{"conversation", (&conversationstrigger.Conversation{Commands: command.NewProcessor(nil), Concurrency: 1}).SetupWithManager},
+		{"signal", (&signalstrigger.Signal{Commands: command.NewProcessor(nil), Namespace: ns}).SetupWithManager},
+		{"iconsync", func(m ctrl.Manager) error { return iconsync.SetupControllers(m, nil) }},
 	}
 	for _, s := range setups {
 		if err := s.fn(mgr); err != nil {
@@ -156,12 +189,13 @@ func TestActionTableReconcilers(t *testing.T) {
 
 	docKeys := map[string]string{} // controller name -> kind
 	for _, row := range rows {
-		if len(row) != 5 {
-			t.Fatalf("reconciler row wants 5 cells (Controller, Kind, Trigger, Leader-gated, Changes): %v", row)
+		if len(row) != 6 {
+			t.Fatalf("reconciler row wants 6 cells (Controller, Kind, Trigger, Leader-gated, Changes, Module): %v", row)
 		}
+		checkModule(t, "reconciler "+row[0], row[5])
 		docKeys[row[0]] = row[1]
 	}
-	for _, info := range controller.RegisteredReconcilers() {
+	for _, info := range reconcilers.Registered() {
 		kind, ok := docKeys[info.Name]
 		if !ok {
 			t.Errorf("reconciler %q is registered, missing from docs/contracts/actions.md", info.Name)
@@ -174,5 +208,28 @@ func TestActionTableReconcilers(t *testing.T) {
 	}
 	for name := range docKeys {
 		t.Errorf("action table names reconciler %q, but nothing registers it", name)
+	}
+}
+
+// TestActionTableSweepsAndQueues requires every sweep, timer, runnable and
+// queue-message row to name its owning module (design D3). These tables are
+// not compared with a registration registry — the module column is the claim
+// the move honours, and an empty or unknown module fails the build.
+func TestActionTableSweepsAndQueues(t *testing.T) {
+	doc := readActionsDoc(t)
+	for _, tc := range []struct {
+		header string
+		label  string
+	}{
+		{"| Name | Trigger |", "sweep/runnable"},
+		{"| Queue | Delivery |", "queue"},
+	} {
+		rows := parseTable(t, doc, tc.header)
+		for _, row := range rows {
+			if len(row) < 2 {
+				t.Fatalf("%s row wants a name and a module: %v", tc.label, row)
+			}
+			checkModule(t, tc.label+" "+row[0], row[len(row)-1])
+		}
 	}
 }

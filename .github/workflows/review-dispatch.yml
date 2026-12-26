@@ -453,6 +453,12 @@ jobs:
               .claude/rules/ before editing — this project records decisions
               that were reverted before, and a fix that reintroduces one is
               worse than no fix.
+            - In `platform/manager/`, the layering rule binds the fix:
+              `.claude/rules/layering.md`, with the skills `manager-layer-types`,
+              `manager-module-contract` and `go-branching-flow` under
+              `.claude/skills/`. Before you finish, run
+              `make -C platform/manager layers` (the cheap check, first), then
+              `make -C platform/manager test` and `make -C platform/manager lint`.
             - If a finding makes a document untrue, fix the document too; this
               project treats documentation as part of the change.
             - Do NOT do work no item asks for. A cleanup nobody accepted is a
@@ -503,7 +509,7 @@ jobs:
             # toolchains are here — and `Bash(bash:*)` is NOT, because it grants
             # every command there is and would make this list decoration. The
             # suite has its own entry rather than arriving through `bash`.
-            --allowedTools "Read,Edit,MultiEdit,Write,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(go:*),Bash(npm:*),Bash(node:*),Bash(helm:*),Bash(python3 .github/scripts/:*),Bash(.github/tests/run.sh:*)"
+            --allowedTools "Read,Edit,MultiEdit,Write,Grep,Glob,Bash(git diff:*),Bash(git status:*),Bash(git log:*),Bash(go:*),Bash(make -C platform/manager layers:*),Bash(make -C platform/manager test:*),Bash(make -C platform/manager lint:*),Bash(npm:*),Bash(node:*),Bash(helm:*),Bash(python3 .github/scripts/:*),Bash(.github/tests/run.sh:*)"
             # THE INPUTS, THE REPORT AND THE SCRATCH DIRECTORY, reachable without
             # a permission prompt -- which in a pod-shaped run is a hang.
             --add-dir "${{ runner.temp }}/dispatch"

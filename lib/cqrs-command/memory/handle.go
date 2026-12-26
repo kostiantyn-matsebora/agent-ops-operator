@@ -49,3 +49,24 @@ func (h *handle) Peek(_ context.Context, queue command.Queue, limit int) ([]comm
 func (h *handle) Acknowledge(_ context.Context, queue command.Queue, id command.CommandID, holder string) (command.Task, error) {
 	return h.s.acknowledge(queue, id, holder)
 }
+
+// ClaimKey hands out the next message of key on queue and never another key's.
+func (h *handle) ClaimKey(ctx context.Context, queue command.Queue, key command.Key, consumerID string) (command.Task, error) {
+	return h.s.claimKey(ctx, queue, key, consumerID)
+}
+
+// Purge discards key's unsettled messages on queue with no success recorded.
+func (h *handle) Purge(_ context.Context, queue command.Queue, key command.Key) error {
+	h.s.purge(queue, key)
+	return nil
+}
+
+// WaitingKey lists key's unsettled messages on queue, a read that changes nothing.
+func (h *handle) WaitingKey(_ context.Context, queue command.Queue, key command.Key, limit int) ([]command.Task, error) {
+	return h.s.waitingKey(queue, key, limit), nil
+}
+
+var (
+	_ command.KeyClaimer = (*handle)(nil)
+	_ command.KeyWaiter  = (*handle)(nil)
+)

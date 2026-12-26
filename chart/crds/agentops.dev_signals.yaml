@@ -88,7 +88,7 @@ spec:
               kind:
                 description: |-
                   Kind selects the input lane: alert (absent), job, task or chat — the
-                  same closed vocabulary httpapi.NormalizedSignal.Kind and
+                  same closed vocabulary as the signals contract's NormalizedSignal.Kind and
                   InputOrigin.SignalKind already carry as a plain string.
                 type: string
               labels:
@@ -111,7 +111,7 @@ spec:
               reader:
                 description: |-
                   Reader is the opaque key of the person who sent this, for a chat
-                  signal only — see NormalizedSignal.Reader.
+                  signal only — see the signals contract's NormalizedSignal.Reader.
                 type: string
               severity:
                 description: Severity is this signal's own urgency rating. Absent

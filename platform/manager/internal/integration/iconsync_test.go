@@ -17,9 +17,9 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconfetch"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconfetch"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 )
 
 // failingIconSync names a ServiceTemplate the SSRF floor refuses outright
@@ -44,8 +44,7 @@ func TestCoordinatorIconFetchFailureAddsOneConditionAndNeverBlocksReady(t *testi
 		t.Fatal(err)
 	}
 
-	rc := &controller.CoordinatorReconciler{Client: k8sClient, IconSync: failingIconSync()}
-	if _, err := rc.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: co.Name}}); err != nil {
+	if _, err := coordinatorHandler(failingIconSync()).Reconcile(contract.ReconcileCoordinator{Namespace: ns, Name: co.Name}); err != nil {
 		t.Fatalf("reconcile must not fail on an icon fetch failure: %v", err)
 	}
 
@@ -56,7 +55,7 @@ func TestCoordinatorIconFetchFailureAddsOneConditionAndNeverBlocksReady(t *testi
 	if !apimeta.IsStatusConditionTrue(got.Status.Conditions, "Ready") {
 		t.Fatalf("Ready must be unaffected by an icon fetch failure: %+v", got.Status.Conditions)
 	}
-	cond := apimeta.FindStatusCondition(got.Status.Conditions, controller.ConditionIconFetched)
+	cond := apimeta.FindStatusCondition(got.Status.Conditions, iconsync.ConditionIconFetched)
 	if cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("want one IconFetched=False condition naming the failure: %+v", got.Status.Conditions)
 	}
@@ -80,7 +79,7 @@ func TestIconSyncControllersAreWiredByAFedManager(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := controller.SetupIconSyncControllers(mgr, failingIconSync()); err != nil {
+	if err := iconsync.SetupControllers(mgr, failingIconSync()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -111,7 +110,7 @@ func TestIconSyncControllersAreWiredByAFedManager(t *testing.T) {
 		if k8sClient.Get(ctx, key, &got) != nil {
 			return false
 		}
-		cond := apimeta.FindStatusCondition(got.Status.Conditions, controller.ConditionIconFetched)
+		cond := apimeta.FindStatusCondition(got.Status.Conditions, iconsync.ConditionIconFetched)
 		return cond != nil && cond.Status == metav1.ConditionFalse
 	})
 }

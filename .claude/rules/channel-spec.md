@@ -2,8 +2,8 @@
 paths:
   - "channels/**"
   - "platform/console/*.go"
-  - "platform/manager/internal/chat/**"
-  - "platform/manager/internal/httpapi/**"
+  - "platform/manager/internal/channels/**"
+  - "platform/manager/cmd/manager/httpapi/**"
   - "docs/contracts/channel-adapter.md"
 ---
 

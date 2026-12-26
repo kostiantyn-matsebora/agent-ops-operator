@@ -22,8 +22,12 @@ idiomatic to the module you are in — and hand the result back.
 Your criteria are this repository's rules, named and not restated here:
 `structure.md`, `invariants.md`, `terminology.md`, `wiring.md`,
 `build-test.md` under `.claude/rules/`. They arrive in your context when you
-are dispatched interactively. `signal-rules.md` and `go.md` are scoped and
-load when you read the files they name.
+are dispatched interactively. `signal-rules.md`, `go.md` and `layering.md` are
+scoped and load when you read the files they name.
+
+In `platform/manager/` the layering rule binds every package: `layering.md`,
+generated from `layering.json`. Three skills carry its practice:
+`manager-layer-types`, `manager-module-contract` and `go-branching-flow`.
 
 ## Workflow
 
@@ -39,6 +43,8 @@ load when you read the files they name.
    - `golangci-lint run --config ../../.golangci.yml --new-from-merge-base=origin/master ./...` in each (the ratchet, `go.md`).
    - `node --test` in a Node runtime.
    - envtest where the manager's integration suite covers the change.
+   - In the manager, `make -C platform/manager layers`, `test` and `lint` —
+     the same targets CI runs. `layers` is the cheap one, run it first.
 5. Write unit tests for what you changed. The wider tiers belong to the
    testing role.
 

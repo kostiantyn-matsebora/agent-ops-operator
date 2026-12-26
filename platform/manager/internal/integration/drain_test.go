@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/test/peers"
 )
 
 // mkNode creates a node and registers cleanup. Nodes are cluster-scoped, so
@@ -56,7 +57,7 @@ func placePodOnNode(t *testing.T, conv, node string) {
 // consumer leaves so the volume can detach before the machine reboots.
 func TestIdlePodIsReleasedWhenItsNodeIsCordoned(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
-	r.DrainAware = true
+	repeer(r, func(c *peers.Config) { c.DrainEnabled = true })
 	r.RuntimeStartDeadline = time.Hour
 
 	mkNode(t, "drain-node-a", false)
@@ -100,7 +101,7 @@ func TestIdlePodIsReleasedWhenItsNodeIsCordoned(t *testing.T) {
 // already have acted. The eviction will take it; we will not.
 func TestBusyPodSurvivesACordon(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
-	r.DrainAware = true
+	repeer(r, func(c *peers.Config) { c.DrainEnabled = true })
 	r.RuntimeStartDeadline = time.Hour
 
 	mkNode(t, "drain-node-b", false)
@@ -141,7 +142,7 @@ func TestDrainAwarenessIsOffByDefault(t *testing.T) {
 // the flag would miss exactly that case.
 func TestNoScheduleTaintCountsAsDraining(t *testing.T) {
 	r := reconcilerWithCap(nil, 100)
-	r.DrainAware = true
+	repeer(r, func(c *peers.Config) { c.DrainEnabled = true })
 	r.RuntimeStartDeadline = time.Hour
 
 	mkNode(t, "drain-node-d", false)
@@ -190,14 +191,5 @@ func taintNoSchedule(t *testing.T, name string) {
 // worker — the same state an answered conversation reaches.
 func drainClearInputs(t *testing.T, name string) {
 	t.Helper()
-	var conv agentopsv1alpha1.Conversation
-	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: name}, &conv); err != nil {
-		t.Fatal(err)
-	}
-	patch := client.MergeFrom(conv.DeepCopy())
-	conv.Spec.Inputs = nil
-	if err := k8sClient.Patch(context.Background(), &conv, patch); err != nil {
-		t.Fatal(err)
-	}
+	settleQueuedInputs(t, name)
 }

@@ -9,10 +9,17 @@ S="$ROOT/.github/scripts/review-rules.py"
 r() { python3 "$S" "$@" | tr '\n' ' '; }
 
 it "a manager file gets the doctrine: invariants, terminology, wiring, adapters — and no map, no lore"
-out=$(r platform/manager/internal/httpapi/signals.go)
+out=$(r platform/manager/cmd/manager/httpapi/signals.go)
 for f in invariants terminology wiring adapters; do assert_contains "$out" ".claude/rules/$f.md"; done
 assert_not_contains "$out" "structure.md"
 assert_not_contains "$out" "gotchas.md"
+
+it "the layering rule goes to a manager path and to no other component's"
+assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/rules/layering.md"
+assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
+assert_not_contains "$(r signals/cron/main.go)" "layering.md"
+assert_not_contains "$(r platform/console/main.go)" "layering.md"
+assert_not_contains "$(r chart/values.yaml)" "layering.md"
 
 it "the repository map goes only to what derives the tree"
 assert_contains "$(r .github/components.sh)" ".claude/rules/structure.md"
@@ -28,7 +35,7 @@ assert_contains "$(r .golangci.yml)" ".claude/rules/go.md"
 assert_not_contains "$(r docs/concepts.md)" ".claude/rules/go.md"
 
 it "an ingest file adds the signal rules"
-assert_contains "$(r platform/manager/internal/ingest/group.go)" ".claude/rules/signal-rules.md"
+assert_contains "$(r platform/manager/internal/signals/handler/ingest.go)" ".claude/rules/signal-rules.md"
 
 it "a chart file gets the chart rule, and wiring"
 out=$(r chart/values.yaml)
@@ -45,7 +52,7 @@ assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/pa
 assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/terminology.md"
 
 it "every path a scoped rule's own frontmatter names routes to that rule"
-for f in palette-and-mark signal-rules chart; do
+for f in palette-and-mark signal-rules chart layering; do
   for pat in $(sed -n '2,/^---$/p' "$ROOT/.claude/rules/$f.md" | grep -oE '"[^"]+"' | tr -d '"'); do
     sample=$(printf '%s' "$pat" | sed 's#/\*\*#/x/y.go#; s#\*\*#x/y.go#')
     assert_contains "$(r "$sample")" ".claude/rules/$f.md"

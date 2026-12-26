@@ -9,6 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/handler"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring"
+
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -17,8 +22,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelsdomain "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/adapterkit"
 )
 
 // testFloorServiceAccount stands in for the release's floor — the account the
@@ -26,13 +31,15 @@ import (
 // receives the name as bootstrap configuration; it never derives it.
 const testFloorServiceAccount = "agentops-runtime"
 
-func signalAdapterReconciler() *controller.SignalAdapterReconciler {
-	return &controller.SignalAdapterReconciler{
+func signalAdapterReconciler() adapterShim {
+	return adapterShim{&handler.Adapters{
 		Client: k8sClient, Scheme: scheme,
 		ManagerURL:          "http://manager:8080",
 		MasterToken:         testMasterToken,
+		DeriveToken:         channelsdomain.DeriveSignalAdapterToken,
+		Checks:              wiring.SchemaChecks(),
 		FloorServiceAccount: testFloorServiceAccount,
-	}
+	}}
 }
 
 func reconcileSignalAdapter(t *testing.T, name string) {
@@ -251,7 +258,7 @@ func TestSignalContractSurface(t *testing.T) {
 
 	// listing carries opaque config slot + credentialEnvPrefix
 	rec := get("GET", "/signal/sources?adapter=surf-t", testMasterToken, nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), controller.CredentialEnvPrefix("surf-src")) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), adapterkit.CredentialEnvPrefix("surf-src")) {
 		t.Fatalf("sources listing: %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -287,8 +294,8 @@ func TestSignalAuthScoping(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	sigTok := chat.DeriveSignalAdapterToken(testMasterToken, "auth-sig")
-	chanTok := chat.DeriveAdapterToken(testMasterToken, "auth-chan")
+	sigTok := channelsdomain.DeriveSignalAdapterToken(testMasterToken, "auth-sig")
+	chanTok := channelsdomain.DeriveAdapterToken(testMasterToken, "auth-chan")
 
 	// own key (the adapter's NAME) OK, cross-key 403
 	if rec := get("/signal/sources?adapter=auth-sig", sigTok); rec.Code != 200 {
@@ -305,7 +312,7 @@ func TestSignalAuthScoping(t *testing.T) {
 		t.Fatalf("signal token on channel surface: %d", rec.Code)
 	}
 	// same-name adapters on both surfaces never share a token
-	if chat.DeriveAdapterToken(testMasterToken, "x") == chat.DeriveSignalAdapterToken(testMasterToken, "x") {
+	if channelsdomain.DeriveAdapterToken(testMasterToken, "x") == channelsdomain.DeriveSignalAdapterToken(testMasterToken, "x") {
 		t.Fatal("derivation contexts collide")
 	}
 	// master keeps full scope on both surfaces
@@ -331,13 +338,15 @@ func TestSignalAdapterInjectsConversationNamespaceInBothLayouts(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mkSignalAdapter(t, tc.adapter)
-			rc := &controller.SignalAdapterReconciler{
+			rc := adapterShim{&handler.Adapters{
 				Client: k8sClient, Scheme: scheme,
 				ManagerURL:            "http://manager:8080",
 				MasterToken:           testMasterToken,
+				DeriveToken:           channelsdomain.DeriveSignalAdapterToken,
+				Checks:                wiring.SchemaChecks(),
 				FloorServiceAccount:   testFloorServiceAccount,
 				ConversationNamespace: tc.conversationNS,
-			}
+			}}
 			if _, err := rc.Reconcile(context.Background(),
 				ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: tc.adapter}}); err != nil {
 				t.Fatal(err)
@@ -352,7 +361,7 @@ func assertAdapterConversationNamespaceEnv(t *testing.T, adapter, conversationNS
 	t.Helper()
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(context.Background(),
-		types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName(adapter)}, &deploy); err != nil {
+		types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName(adapter)}, &deploy); err != nil {
 		t.Fatalf("workload not created: %v", err)
 	}
 	if deploy.Namespace != ns {
@@ -386,7 +395,7 @@ func TestSignalAdapterLifecycle(t *testing.T) {
 func assertSignalAdapterWorkloadShape(t *testing.T, ctx context.Context) {
 	t.Helper()
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("life-sig")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("life-sig")}, &deploy); err != nil {
 		t.Fatalf("workload not created: %v", err)
 	}
 	pod := deploy.Spec.Template.Spec
@@ -412,12 +421,12 @@ func assertSignalAdapterWorkloadShape(t *testing.T, ctx context.Context) {
 	}
 	assertSignalAdapterContractEnv(t, &pod)
 	efs := pod.Containers[0].EnvFrom
-	if len(efs) != 1 || efs[0].Prefix != controller.CredentialEnvPrefix("life-src-a") || efs[0].SecretRef.Name != "life-secret" {
+	if len(efs) != 1 || efs[0].Prefix != adapterkit.CredentialEnvPrefix("life-src-a") || efs[0].SecretRef.Name != "life-secret" {
 		t.Fatalf("projection wrong: %+v", efs)
 	}
 	var adapter agentopsv1alpha1.SignalAdapter
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-sig"}, &adapter)
-	if adapter.Status.ServedSources != 2 || !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, controller.ConditionDeployed) {
+	if adapter.Status.ServedSources != 2 || !apimeta.IsStatusConditionTrue(adapter.Status.Conditions, adapterkit.ConditionDeployed) {
 		t.Fatalf("status: %+v", adapter.Status)
 	}
 }
@@ -434,7 +443,7 @@ func assertSignalAdapterContractEnv(t *testing.T, pod *corev1.PodSpec) {
 	if _, has := env["LISTEN_ADDR"]; has {
 		t.Fatal("LISTEN_ADDR must not be injected without spec.port")
 	}
-	if env["ADAPTER_TOKEN"] != chat.DeriveSignalAdapterToken(testMasterToken, "life-sig") {
+	if env["ADAPTER_TOKEN"] != channelsdomain.DeriveSignalAdapterToken(testMasterToken, "life-sig") {
 		t.Fatal("ADAPTER_TOKEN is not the signal-context derived token")
 	}
 }
@@ -444,7 +453,7 @@ func assertSignalAdapterContractEnv(t *testing.T, pod *corev1.PodSpec) {
 func assertNoServiceWithoutPort(t *testing.T, ctx context.Context, adapterName string) {
 	t.Helper()
 	var svc corev1.Service
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName(adapterName)}, &svc); err == nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName(adapterName)}, &svc); err == nil {
 		t.Fatal("Service must not be rendered without spec.port")
 	}
 }
@@ -454,7 +463,7 @@ func assertNoServiceWithoutPort(t *testing.T, ctx context.Context, adapterName s
 // the source (pipeline-only wiring: unclaimed → Wired=False).
 func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx context.Context) {
 	t.Helper()
-	srcRec := &controller.SignalSourceReconciler{Client: k8sClient, Signals: stores.Signals, Cooldowns: stores.Cooldowns}
+	srcRec := signalSourceReconciler()
 	reconcileSrc := func(name string) {
 		t.Helper()
 		if _, err := srcRec.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: name}}); err != nil {
@@ -464,10 +473,10 @@ func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx conte
 	var src agentopsv1alpha1.SignalSource
 	reconcileSrc("life-src-a")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-src-a"}, &src)
-	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, controller.ConditionServed) {
+	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, adapterkit.ConditionServed) {
 		t.Fatal("expected Served=False before adapter Ready")
 	}
-	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, controller.ConditionWired) {
+	if !apimeta.IsStatusConditionFalse(src.Status.Conditions, signalscontract.ConditionWired) {
 		t.Fatalf("expected Wired=False while unclaimed: %+v", src.Status.Conditions)
 	}
 	mkProfile(t, "prof-wired")
@@ -475,11 +484,11 @@ func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx conte
 	reconcilePipeline(t, "life-wire-pipe")
 	reconcileSrc("life-src-a")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-src-a"}, &src)
-	if w := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionWired); w == nil || w.Status != "True" || !strings.Contains(w.Message, "life-wire-pipe") {
+	if w := apimeta.FindStatusCondition(src.Status.Conditions, signalscontract.ConditionWired); w == nil || w.Status != "True" || !strings.Contains(w.Message, "life-wire-pipe") {
 		t.Fatalf("Wired should flip True naming the pipeline: %+v", src.Status.Conditions)
 	}
 	var deploy appsv1.Deployment
-	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("life-sig")}, &deploy)
+	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("life-sig")}, &deploy)
 	deploy.Status.AvailableReplicas, deploy.Status.ReadyReplicas, deploy.Status.UpdatedReplicas, deploy.Status.Replicas = 1, 1, 1, 1
 	if err := k8sClient.Status().Update(ctx, &deploy); err != nil {
 		t.Fatal(err)
@@ -487,7 +496,7 @@ func assertSignalSourceServedFlipsWithWiringAndReadiness(t *testing.T, ctx conte
 	reconcileSignalAdapter(t, "life-sig")
 	reconcileSrc("life-src-a")
 	_ = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "life-src-a"}, &src)
-	if c := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionServed); c == nil || c.Status != "True" || c.Reason != "AdapterReady" {
+	if c := apimeta.FindStatusCondition(src.Status.Conditions, adapterkit.ConditionServed); c == nil || c.Status != "True" || c.Reason != "AdapterReady" {
 		t.Fatalf("Served should flip via ready adapter: %+v", src.Status.Conditions)
 	}
 }
@@ -505,7 +514,7 @@ func TestSignalAdapterServiceOwnership(t *testing.T) {
 	reconcileSignalAdapter(t, "svc-sig")
 
 	// spec.port declared → reconciler owns the Service and injects LISTEN_ADDR
-	name := types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("svc-sig")}
+	name := types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("svc-sig")}
 	var svc corev1.Service
 	if err := k8sClient.Get(ctx, name, &svc); err != nil {
 		t.Fatalf("Service not rendered for ported adapter: %v", err)
@@ -566,10 +575,10 @@ func TestSignalAdapterInstanceLabel(t *testing.T) {
 	reconcileSignalAdapter(t, "inst-sig-b")
 
 	var deployA, deployB appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("inst-sig-a")}, &deployA); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("inst-sig-a")}, &deployA); err != nil {
 		t.Fatal(err)
 	}
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("inst-sig-b")}, &deployB); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("inst-sig-b")}, &deployB); err != nil {
 		t.Fatal(err)
 	}
 	for _, deploy := range []appsv1.Deployment{deployA, deployB} {
@@ -587,7 +596,7 @@ func TestSignalAdapterInstanceLabel(t *testing.T) {
 	}
 
 	var svcB corev1.Service
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("inst-sig-b")}, &svcB); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("inst-sig-b")}, &svcB); err != nil {
 		t.Fatalf("Service not rendered for ported adapter: %v", err)
 	}
 	if svcB.Labels["app.kubernetes.io/instance"] != "inst-sig-b" {
@@ -610,7 +619,7 @@ func TestSignalAdapterNamesItsIdentityAndCreatesNone(t *testing.T) {
 	reconcileSignalAdapter(t, "k8s-sig")
 
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("k8s-sig")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("k8s-sig")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	pod := deploy.Spec.Template.Spec
@@ -641,7 +650,7 @@ func TestSignalAdapterNamesItsIdentityAndCreatesNone(t *testing.T) {
 		t.Fatal("the operator created a ServiceAccount. It is forbidden from binding RBAC " +
 			"to one, so an account it creates is one nobody can grant anything to")
 	}
-	err = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("k8s-sig")}, &sa)
+	err = k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("k8s-sig")}, &sa)
 	if err == nil {
 		t.Fatal("the operator created a ServiceAccount named after the workload")
 	}
@@ -661,7 +670,7 @@ func TestSignalAdapterNamingNoneRunsAsTheFloor(t *testing.T) {
 	reconcileSignalAdapter(t, "floor-sig")
 
 	var deploy appsv1.Deployment
-	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: controller.SignalAdapterDeploymentName("floor-sig")}, &deploy); err != nil {
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: domain.AdapterWorkloadName("floor-sig")}, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	if got := deploy.Spec.Template.Spec.ServiceAccountName; got != testFloorServiceAccount {

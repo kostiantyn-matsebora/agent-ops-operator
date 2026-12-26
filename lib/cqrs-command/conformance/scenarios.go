@@ -117,6 +117,9 @@ func testDedupAcrossEveryState(t *testing.T, open func() Backing, d command.Decl
 			if c.name == "retrying" && d.Policy.DeliveryTTL > 0 {
 				t.Skip("a hand-over queue has no retrying state: a failure is final")
 			}
+			if c.name == "dead" && d.Policy.NeverDrop {
+				t.Skip("a NeverDrop queue never ends a task dead")
+			}
 			c.run(ctx, t, env)
 		})
 	}
@@ -413,7 +416,7 @@ func testLeaseCompletionThroughASecondHandle(t *testing.T, open func() Backing, 
 func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	if d.Policy.TTL > 0 && d.Policy.TTL <= b.LeaseDuration() {
+	if d.Policy.TTL > 0 && d.Policy.TTL <= leaseOf(b, d) {
 		t.Skip("queue's TTL does not outlive a lapsed lease")
 	}
 	ctx, cancel := withTimeout()
@@ -440,7 +443,7 @@ func testRunningListsHeldLeases(t *testing.T, open func() Backing, d command.Dec
 		t.Fatalf("Running after settling a = %+v, want only b", got)
 	}
 
-	b.Advance(b.LeaseDuration() + time.Second)
+	b.Advance(leaseOf(b, d) + time.Second)
 	got, err = first.Running(ctx, queues, "")
 	mustNoErr(t, err, "Running after lapse")
 	if len(got) != 0 {
@@ -479,7 +482,7 @@ func assertRunningBothClaimed(ctx context.Context, t *testing.T, tr command.Tran
 func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	lease := b.LeaseDuration()
+	lease := leaseOf(b, d)
 	if d.Policy.TTL > 0 && d.Policy.TTL <= lease {
 		// A lapse this long also outlives the queue's own TTL, counted from
 		// the ORIGINAL SubmittedAt. Redelivery cannot be the right outcome
@@ -525,7 +528,7 @@ func testLeaseLapseRedelivery(t *testing.T, open func() Backing, d command.Decla
 func testLeaseLapseExpiresUnderAShortTTL(t *testing.T, open func() Backing, d command.Declaration, queue command.Queue) {
 	t.Helper()
 	b := open()
-	lease := b.LeaseDuration()
+	lease := leaseOf(b, d)
 	if d.Policy.TTL <= 0 || d.Policy.TTL > lease {
 		t.Skip("queue's TTL outlives the bus's lease; see testLeaseLapseRedelivery")
 	}
@@ -665,6 +668,15 @@ func testDeadLetterListing(t *testing.T, open func() Backing, d command.Declarat
 	}
 }
 
+// leaseOf is how long a claim on d's queue runs before it lapses: the queue's
+// own ack wait when it declares one, else the backing's bus-wide lease.
+func leaseOf(b Backing, d command.Declaration) time.Duration {
+	if d.Policy.AckWait > 0 {
+		return d.Policy.AckWait
+	}
+	return b.LeaseDuration()
+}
+
 func containsUID(tasks []command.Task, uid string) bool {
 	for i := range tasks {
 		if tasks[i].UID == uid {
@@ -680,7 +692,12 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	defer cancel()
 	bus := open().Transport()
 
-	deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-stat-dead", "key-stat-dead"))
+	// A NeverDrop queue never ends a task dead, so it has no dead count to read.
+	wantDead := 0
+	if !d.Policy.NeverDrop {
+		deadTask(ctx, t, bus, req(queue, d.Kind, "cmd-stat-dead", "key-stat-dead"))
+		wantDead = 1
+	}
 
 	running, err := bus.Submit(ctx, req(queue, d.Kind, "cmd-stat-running", "key-stat-running"))
 	mustNoErr(t, err, "Submit running")
@@ -698,11 +715,11 @@ func testPerQueueStatistics(t *testing.T, open func() Backing, d command.Declara
 	if stats.Queue != queue || stats.Kind != d.Kind {
 		t.Fatalf("Stats identifies %q/%q, want %q/%q", stats.Queue, stats.Kind, queue, d.Kind)
 	}
-	assertStatCounts(t, stats, pending)
+	assertStatCounts(t, stats, pending, wantDead)
 	assertStatIdentities(t, stats, pending, running)
 }
 
-func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Task) {
+func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Task, wantDead int) {
 	t.Helper()
 	if stats.Running != 1 {
 		t.Fatalf("Running = %d, want 1", stats.Running)
@@ -710,8 +727,8 @@ func assertStatCounts(t *testing.T, stats command.QueueStats, pending command.Ta
 	if stats.Pending < 1 {
 		t.Fatalf("Pending = %d, want at least 1 (%s still queued)", stats.Pending, pending.UID)
 	}
-	if stats.Dead != 1 {
-		t.Fatalf("Dead = %d, want 1", stats.Dead)
+	if stats.Dead != wantDead {
+		t.Fatalf("Dead = %d, want %d", stats.Dead, wantDead)
 	}
 }
 

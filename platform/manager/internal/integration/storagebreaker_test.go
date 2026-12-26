@@ -17,8 +17,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/storagebreaker"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/domain/storagebreaker"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 // markPodRunning simulates the kubelet successfully starting a runtime pod —
@@ -107,8 +107,8 @@ func TestOpenBreakerHoldsWorkAndSaysWhy(t *testing.T) {
 	if got := phaseOf(t, "held-1"); got != agentopsv1alpha1.ConversationPending {
 		t.Fatalf("phase = %q, want Pending", got)
 	}
-	cond := conditionOf(t, "held-1", controller.ConditionRuntimeStarted)
-	if cond == nil || cond.Reason != controller.ReasonStorageUnavailable {
+	cond := conditionOf(t, "held-1", convhandler.ConditionRuntimeStarted)
+	if cond == nil || cond.Reason != convhandler.ReasonStorageUnavailable {
 		t.Fatalf("held conversation must say STORAGE, not look like a queue; got %+v", cond)
 	}
 

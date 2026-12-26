@@ -2,7 +2,7 @@
 
 // member-shared-workspace, tasks 10.1-10.2: what only a REAL cluster adds to
 // the owner-resolution and claim-forcing rules already pinned at the unit
-// tier (internal/runtimepod's membersharedworkspace_test.go) and envtest
+// tier (internal/runtimes/handler/runtimepod's membersharedworkspace_test.go) and envtest
 // (internal/controller's coordinator readiness cases, internal/chat's
 // resolveWorkspaceSharing cases, internal/controller/close_workspace_sharing_test.go)
 // — a REAL kubelet mounting the SAME PersistentVolumeClaim subPath into TWO
@@ -29,7 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimepod"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // sharedWorkspacePVC pre-creates a PersistentVolumeClaim declared
@@ -315,7 +315,7 @@ func TestCoordinatorMemberRestartKeepsTheSharedTree(t *testing.T) {
 	member := e.invokeMember(t, coordName, root.Name, "shared-member", "read owner.txt")
 	e.WaitRun(t, member, 1, 3*time.Minute)
 
-	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(member)}
+	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(member)}
 	var podA corev1.Pod
 	if err := e.K.Get(ctx, memberPodName, &podA); err != nil {
 		t.Fatalf("the member's runtime pod must exist: %v", err)
@@ -380,8 +380,8 @@ func TestCoordinatorClosingTheOwnerLeavesTheSharedClaimInPlace(t *testing.T) {
 		t.Fatalf("the member must see the owner's file before the close: %+v", run)
 	}
 
-	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(member)}
-	rootPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: runtimepod.PodName(root.Name)}
+	memberPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(member)}
+	rootPodName := types.NamespacedName{Namespace: ConversationsNamespace, Name: kernel.PodName(root.Name)}
 
 	// "conversation" is the CALLER'S OWN declared identity, which the
 	// manager re-derives via conversationByID — it must be the backend-

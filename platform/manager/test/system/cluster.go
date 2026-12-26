@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os"
@@ -93,6 +94,13 @@ func EnsureCluster(ctx context.Context, name string, reuse bool) (*Cluster, erro
 			// A cgroup v1 host (a Firecracker cloud session is one) makes k3s's kubelet refuse to start
 			// by default, and k3d then waits out its whole timeout. Harmless on a v2 host.
 			k3sArg, "--kubelet-arg=fail-cgroupv1=false@server:0",
+			// The pack imports every image once and the lanes use them minutes
+			// later. On a disk-constrained node the kubelet's image GC (default
+			// 85% high) evicts the still-unused sidecar/runtime images before a
+			// runtime pod needs them, leaving it in ImagePullBackOff. Disable
+			// image GC for the e2e node so the imported images persist.
+			k3sArg, "--kubelet-arg=image-gc-high-threshold=100@server:0",
+			k3sArg, "--kubelet-arg=image-gc-low-threshold=99@server:0",
 			"--registry-config", regs,
 			"--wait", "--timeout", "180s",
 			"--no-lb",
@@ -172,22 +180,52 @@ func (c *Cluster) Helm(ctx context.Context, args ...string) (string, error) {
 func (c *Cluster) Import(ctx context.Context, images ...string) error {
 	for _, image := range images {
 		var last error
-		for attempt := 0; attempt < 3; attempt++ {
+		for attempt := 0; attempt < 5; attempt++ {
 			cmd := exec.CommandContext(ctx, lookPath("k3d"), "image", "import", "-c", c.Name, "-m", "direct", image)
 			out, err := cmd.CombinedOutput()
-			if err == nil {
+			if err == nil && c.imagePresent(ctx, image) {
 				last = nil
 				break
 			}
+			if err == nil {
+				err = fmt.Errorf("import reported success but the image is absent on the node")
+			}
 			last = fmt.Errorf("k3d image import %s (attempt %d): %v\n%s", image, attempt+1, err, out)
 			fmt.Fprintln(os.Stderr, last)
-			time.Sleep(5 * time.Second)
+			time.Sleep(10 * time.Second)
 		}
 		if last != nil {
 			return last
 		}
 	}
 	return nil
+}
+
+// imagePresent reports whether the node's containerd actually holds image.
+// k3d 5.9's import can report success yet drop the image (the flake Import's
+// own comment names). Verifying closes the gap between "import returned nil"
+// and "the kubelet can use it", so a runtime pod never meets ImagePullBackOff.
+func (c *Cluster) imagePresent(ctx context.Context, image string) bool {
+	out, err := exec.CommandContext(ctx, lookPath("docker"), "exec", coverNode(c), "crictl", "images", "-o", "json").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	var list struct {
+		Images []struct {
+			RepoTags []string `json:"repoTags"`
+		} `json:"images"`
+	}
+	if json.Unmarshal(out, &list) != nil {
+		return false
+	}
+	for _, img := range list.Images {
+		for _, tag := range img.RepoTags {
+			if tag == image || strings.HasSuffix(tag, "/"+image) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Forward is a kubectl port-forward to one Service. `kubectl port-forward

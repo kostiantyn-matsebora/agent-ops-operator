@@ -783,7 +783,7 @@ a chart key is a published interface, not prose.
 
 | Key | Default | Consequence |
 |---|---|---|
-| `commandBus.backend` | `nats` | `nats` keeps the messages and task records on a clustered server. `memory` keeps them in one process's heap — tests and local development only, refused above one `replicas` |
+| `commandBus.backend` | `nats` | `nats` keeps the messages and task records on a clustered server. `memory` keeps them in one process's heap and loses every waiting conversation input on a restart — tests and local development only, refused above one `replicas` |
 | `commandBus.consumerConcurrency` | `4` | consumers per queue, per replica |
 | `commandBus.handlerTimeout` | `5m` | the longest one message may be processed. At the deadline the handler is cancelled and the attempt fails, to be delivered again up to its attempts, then parked. Renders `COMMANDBUS_HANDLER_TIMEOUT` |
 | `commandBus.channelReceiptAdapters` | `[console]` | the channel adapters whose acknowledgement is only their receipt of an op: no delivery TTL, no report, and the manager deletes the op at the acknowledgement. Renders `CHANNEL_RECEIPT_ADAPTERS`. An empty list means none, so every adapter must report |
@@ -795,6 +795,12 @@ a chart key is a published interface, not prose.
 **Raise a delivery TTL only if a surface is slow.** An adapter spends its TTL retrying against the surface, so a longer one lets a rate-limited surface be ridden out for longer.
 
 It also holds a conversation's later messages longer behind a message the adapter lost.
+
+**Conversation inputs ride this bus.** The `in.conversation` queue holds every input a conversation has not yet run.
+
+- **Install a durable bus on every `kube` installation.** Inputs no longer live on the conversation record, so the `memory` backend is unsafe on `kube` even at one replica: a restart loses every waiting input, which cannot be derived again.
+- **The `in.conversation` queue is never dropped.** It has no expiry and no dead-letter drop.
+- **It is compiled in, not configured.** The ack wait is 65 minutes and the dedup window 24 hours, so a run can outlast any other queue's lease.
 
 **Other per-queue tuning has no value here.** Attempts, backoff, TTL, the dedup
 window and the park cool-off are compiled-in starting values, one set per

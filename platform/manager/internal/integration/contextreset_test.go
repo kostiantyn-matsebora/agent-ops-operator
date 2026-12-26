@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	convhandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/conversations/handler"
 )
 
 func setContextHandle(t *testing.T, name, handle string) {
@@ -80,7 +80,7 @@ func TestResetClearsTheHandleAndKeepsEverythingElse(t *testing.T) {
 	}
 	// And it must SAY it lost its memory — a conversation that silently
 	// resumed without one is the failure this verb exists to make impossible.
-	cond := apimeta.FindStatusCondition(conv.Status.Conditions, controller.ConditionContextContinuity)
+	cond := apimeta.FindStatusCondition(conv.Status.Conditions, convhandler.ConditionContextContinuity)
 	if cond == nil || cond.Status != metav1.ConditionFalse {
 		t.Fatalf("the loss must be recorded on the conversation; got %+v", cond)
 	}
@@ -149,7 +149,7 @@ func TestResetWithNoHandleIsANoOp(t *testing.T) {
 	if after.ContextID() != "" {
 		t.Fatalf("no handle was ever set, so none should appear: %q", after.ContextID())
 	}
-	if cond := apimeta.FindStatusCondition(after.Status.Conditions, controller.ConditionContextContinuity); cond != nil {
+	if cond := apimeta.FindStatusCondition(after.Status.Conditions, convhandler.ConditionContextContinuity); cond != nil {
 		t.Fatalf("a no-op reset must not stamp a continuity-loss condition: %+v", cond)
 	}
 }
@@ -175,7 +175,7 @@ func TestAFailedContinuationNeverResetsByItself(t *testing.T) {
 	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	apimeta.SetStatusCondition(&conv.Status.Conditions, metav1.Condition{
-		Type: controller.ConditionContextContinuity, Status: metav1.ConditionFalse,
+		Type: convhandler.ConditionContextContinuity, Status: metav1.ConditionFalse,
 		Reason: "Unavailable", Message: "context store unreachable",
 	})
 	if err := k8sClient.Status().Patch(context.Background(), &conv, patch); err != nil {

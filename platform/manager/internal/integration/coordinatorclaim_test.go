@@ -18,12 +18,13 @@ import (
 	"testing"
 	"time"
 
+	signalscontract "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals/contract"
+
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/chat"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/controller"
+	channelshandler "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
 )
 
 // mkCoordinator creates a Coordinator claiming sources with an inline
@@ -79,7 +80,7 @@ func TestSharedSourceWiredNamesPipelineAndCoordinator(t *testing.T) {
 	reconcileCoordinator(t, "mix-co")
 
 	src := reconcileSignalSource(t, "src-mix")
-	wired := apimeta.FindStatusCondition(src.Status.Conditions, controller.ConditionWired)
+	wired := apimeta.FindStatusCondition(src.Status.Conditions, signalscontract.ConditionWired)
 	if wired == nil || wired.Status != "True" ||
 		!strings.Contains(wired.Message, "mix-pipe") || !strings.Contains(wired.Message, "mix-co") {
 		t.Fatalf("Wired must name both the Pipeline and the Coordinator claimant: %+v", wired)
@@ -212,7 +213,7 @@ func TestAmbiguousBareChatNamesPipelineAndCoordinator(t *testing.T) {
 	if rec2.Code != 200 {
 		t.Fatalf("the refusal must reach the surface: %d", rec2.Code)
 	}
-	var op chat.Op
+	var op channelshandler.Op
 	_ = json.Unmarshal(rec2.Body.Bytes(), &op)
 	body := opBody(op)
 	for _, want := range []string{"/amb2-pipe", "/amb2-co", "prof-amb2-pipe", "prof-amb2-co"} {

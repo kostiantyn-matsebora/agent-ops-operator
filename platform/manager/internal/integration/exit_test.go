@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
-	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/httpapi"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/cmd/manager/httpapi"
 )
 
 // clearCapacityPool empties the namespace's WAITING SET before a capacity test.
@@ -40,10 +40,11 @@ func clearCapacityPool(t *testing.T) {
 	}
 	for i := range list.Items {
 		c := list.Items[i]
-		if len(c.Spec.Inputs) == 0 || c.Status.Phase == agentopsv1alpha1.ConversationClosed {
+		if len(inputsOf(t, &c)) == 0 || c.Status.Phase == agentopsv1alpha1.ConversationClosed {
 			continue
 		}
 		_ = k8sClient.Delete(ctx, &c)
+		_ = testInputs.Purge(ctx, c.Name)
 		dropCloseFinalizer(t, c.Name)
 	}
 }
@@ -60,9 +61,7 @@ func makeIdleOnThread(t *testing.T, name, channel, thread, contextID string) {
 	}
 	patch := client.MergeFrom(conv.DeepCopy())
 	conv.Status.Threads = []agentopsv1alpha1.ThreadBinding{{Channel: channel, ThreadID: thread}}
-	for _, in := range conv.Spec.Inputs {
-		conv.Status.ProcessedInputIDs = append(conv.Status.ProcessedInputIDs, in.ID)
-	}
+	settleQueuedInputs(t, name)
 	conv.Status.RuntimeContextID = contextID
 	if err := k8sClient.Status().Patch(ctx, &conv, patch); err != nil {
 		t.Fatal(err)
