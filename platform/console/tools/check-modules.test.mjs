@@ -54,6 +54,7 @@ const made = []
 async function plant(edits = {}) {
   const dir = join(WORK, `case-${n++}`, 'ui')
   made.push(dirname(dir))
+  /** @type {Record<string, string | null>} */
   const files = { ...GOOD, ...edits }
   for (const [path, text] of Object.entries(files)) {
     if (text === null) continue

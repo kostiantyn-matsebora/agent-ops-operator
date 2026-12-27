@@ -14,11 +14,11 @@ for f in invariants terminology wiring adapters; do assert_contains "$out" ".cla
 assert_not_contains "$out" "structure.md"
 assert_not_contains "$out" "gotchas.md"
 
-it "the layering rule goes to a manager path and to no other component's"
+it "the layering rule goes to a manager or console backend path and to no other component's"
 assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
+assert_contains "$(r platform/console/main.go)" ".claude/rules/layering.md"
 assert_not_contains "$(r signals/cron/main.go)" "layering.md"
-assert_not_contains "$(r platform/console/main.go)" "layering.md"
 assert_not_contains "$(r chart/values.yaml)" "layering.md"
 
 it "the repository map goes only to what derives the tree"

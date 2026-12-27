@@ -75,7 +75,7 @@ function bundledShared(output) {
       if (SHARED_LIBRARIES.includes(name)) hits.add(name)
     }
   }
-  return [...hits].sort()
+  return [...hits].sort((a, b) => a.localeCompare(b))
 }
 
 /**

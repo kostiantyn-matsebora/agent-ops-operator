@@ -45,6 +45,9 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_ROOT = os.path.join(ROOT, "platform", "manager")
 TABLE_NAME = "layering.json"
+# The manager's table is the default the other scripts read (review-prompt.py's
+# manager block). Kept as a public name so a consumer need not know the root.
+DEFAULT_TABLE = os.path.join(DEFAULT_ROOT, TABLE_NAME)
 
 # The table's own keys. Every other top-level list is a group of packages.
 RESERVED = {"comment", "module", "layers", "deny_imports", "modules", "group_rules", "edges"}

@@ -69,6 +69,7 @@ TABLE: list[tuple[str, list[str]]] = [
     ("docs/contracts/channel-adapter.md", ["channel-spec"]),
     ("docs/contracts/signal-adapter.md", ["signal-rules"]),
     ("platform/console/*.go", ["channel-spec"]),
+    ("platform/console/**", ["layering"]),
     ("platform/console/ui/shell/src/theme/**", ["palette-and-mark"]),
     ("platform/console/ui/shell/src/components/Logo.tsx", ["palette-and-mark"]),
     ("docs/assets/js/**", ["palette-and-mark"]),

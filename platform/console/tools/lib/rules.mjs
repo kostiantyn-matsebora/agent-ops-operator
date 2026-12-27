@@ -92,7 +92,7 @@ export function sdkViolations(files) {
       else if (/(^|\/)looks\//.test(land?.path ?? '')) found.push(`${file}: SDK imports a look (${spec})`)
     }
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 /**
@@ -114,7 +114,7 @@ export function ruleB(id, files) {
       }
     }
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 /** `src/x.ts` may read its own package's `package.json`, one level above src/ and nothing else there. */
@@ -168,7 +168,7 @@ export function ruleA(id, pkg, files) {
   for (const lib of used) {
     if (!(lib in peers)) found.push(`package.json: the source imports ${lib} but it is not a peer dependency`)
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 /**
@@ -242,7 +242,7 @@ export function ruleC(files) {
     COLOUR.lastIndex = 0
     for (const what of privateProperties(body, false)) found.push(`${file}: ${what}`)
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 const ROUTER_MAKERS = /\b(createBrowserRouter|createMemoryRouter|createHashRouter|BrowserRouter|MemoryRouter|HashRouter|RouterProvider|unstable_HistoryRouter|HistoryRouter)\b/
@@ -275,7 +275,7 @@ export function ruleD(id, files) {
     if (spec && ROUTER_MAKERS.test(text)) found.push(`${file}: creates a router; the shell owns the router`)
     if (ADDRESS_BAR.test(text)) found.push(`${file}: changes the address bar outside its mounted routes`)
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 const STORE_PACKAGES = /^(zustand|redux|@reduxjs\/toolkit|jotai|valtio|mobx|mobx-react|recoil|nanostores)(\/|$)/
@@ -302,7 +302,7 @@ export function ruleE(files) {
     if (m) found.push(`${file}: opens its own connection or query client (${m[0].trim()}); data and live updates come from the SDK`)
     if (SESSION_READ.test(text)) found.push(`${file}: reads the session itself (document.cookie); use the SDK's session`)
   }
-  return found.sort()
+  return found.sort((a, b) => a.localeCompare(b))
 }
 
 export const RULES = ['a', 'b', 'c', 'd', 'e']
