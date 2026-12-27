@@ -29,21 +29,21 @@ test('#26 no "Incidents" scope in the expanded sidebar or the collapsed icon rai
   // The collapsed icon rail is a SEPARATE render branch (`Inbox.tsx`'s
   // `collapsed` early return) — the expanded check above proves nothing
   // about it.
-  await page.getByRole('button', { name: 'collapse the inbox' }).click()
+  await page.getByRole('button', { name: 'Collapse the conversation list' }).click()
   const collapsedRail = page.getByTestId(TESTID.inboxCollapsed)
   await expect(collapsedRail).toBeVisible()
   await expect(collapsedRail.getByText('Incidents', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /incidents/i })).toHaveCount(0)
   await page.screenshot({ path: 'e2e-live/proofs/26-no-incidents-sidebar.png', fullPage: true })
 
-  await page.getByRole('button', { name: 'expand the inbox' }).click()
+  await page.getByRole('button', { name: 'Expand the conversation list' }).click()
   await expect(inbox).toBeVisible()
 })
 
-test('#26 the inbox lists only All / Unread / Working / Mine / Errored as fixed scopes', async ({ page }) => {
+test('#26 the inbox lists only Open / Working / Mine / Errored (and Closed) as fixed scopes', async ({ page }) => {
   await page.goto('/conversations')
   await expect(page.getByTestId(TESTID.inbox)).toBeVisible()
-  for (const label of ['All', 'Unread', 'Working', 'Mine', 'Errored']) {
+  for (const label of ['Open', 'Working', 'Mine', 'Errored', 'Closed']) {
     await expect(page.getByTestId(testid.scope(label))).toBeVisible()
   }
   await expect(page.getByTestId(testid.scope('Incidents'))).toHaveCount(0)

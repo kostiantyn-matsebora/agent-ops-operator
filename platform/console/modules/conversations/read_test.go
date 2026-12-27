@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -377,5 +378,33 @@ func TestTheDetailReportsTheRuntimePodAndAnArchivedThread(t *testing.T) {
 	}
 	if d.RuntimePodStatus == nil || d.RuntimePodStatus.Node != "node-7" || d.RuntimePodStatus.Problem == "" {
 		t.Fatalf("the pod's own words: %+v", d.RuntimePodStatus)
+	}
+}
+
+// THE SESSION ANSWERS WHAT THE SHELL OFFERS: canOriginate follows the signal
+// submitter, and canCommand needs the command credential AND an identity.
+func TestSessionCarriesCanOriginateAndCanCommand(t *testing.T) {
+	e := compose(t)
+	var authed map[string]any
+	e.get("/api/session", &authed)
+	if authed["canOriginate"] != true || authed["canCommand"] != true {
+		t.Fatalf("an identified browser with a credential and a source: %v", authed)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/session", nil)
+	rec := httptest.NewRecorder()
+	e.h.ServeHTTP(rec, req)
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["canCommand"] != false || body["canOriginate"] != true {
+		t.Fatalf("no identity means no command, origination is the install's: %v", body)
+	}
+
+	e.sub.source = ""
+	e.get("/api/session", &authed)
+	if authed["canOriginate"] != false {
+		t.Fatalf("no source to originate from: %v", authed)
 	}
 }

@@ -88,6 +88,15 @@ func Compose(svc *core.Services, submitter signal.Submitter) (Composed, error) {
 	if err != nil {
 		return Composed{}, fmt.Errorf("compose %s: %w", ID, err)
 	}
+	// The two facts the shell and the list read to decide what to offer: whether a
+	// conversation can be started at all, and whether a command can be attributed
+	// and sent (it needs the command credential AND an identity to attribute to).
+	svc.Gate.AddSessionFact(func(_ *http.Request, identity string) map[string]any {
+		return map[string]any{
+			"canOriginate": submitter.Available(),
+			"canCommand":   commander.Available() && identity != "",
+		}
+	})
 	svc.Stream.Add(trigger.Conversations(br, channels, cluster.Subscribe))
 	svc.Stream.Add(trigger.Messages(transcripts.Subscribe))
 	svc.Stream.Add(trigger.Vocabulary(vocabulary.Subscribe))

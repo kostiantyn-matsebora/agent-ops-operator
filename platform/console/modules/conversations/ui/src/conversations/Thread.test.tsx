@@ -184,6 +184,25 @@ describe('the composer', () => {
     expect(verbs).toEqual(['/exit', '/close'])
   })
 
+  it('asks before a typed /close, sends nothing on Cancel, and never asks for a typed /exit', async () => {
+    const verbs: string[] = []
+    const sent: string[] = []
+    mount({ vocabulary: VOCAB, onVerb: (v) => verbs.push(v), onSend: (t) => sent.push(t) })
+    const box = screen.getByRole('textbox', { name: 'message' })
+    await userEvent.type(box, '/close')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(screen.getByTestId(TESTID.closeConfirmModal)).toBeInTheDocument()
+    await userEvent.click(within(screen.getByTestId(TESTID.closeConfirmModal)).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId(TESTID.closeConfirmModal)).toBeNull()
+    expect(verbs).toEqual([])
+    expect(sent).toEqual([])
+    await userEvent.type(box, '/exit')
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(screen.queryByTestId(TESTID.closeConfirmModal)).toBeNull()
+    expect(verbs).toEqual(['/exit'])
+    expect(sent).toEqual([])
+  })
+
   it('shows no chips to a viewer who cannot write', () => {
     mount({ vocabulary: VOCAB, canWrite: false })
     expect(screen.queryByTestId(TESTID.quickChips)).toBeNull()

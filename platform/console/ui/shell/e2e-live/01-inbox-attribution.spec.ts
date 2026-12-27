@@ -17,7 +17,8 @@ test.beforeEach(async ({ page }) => {
 test('#1 a coordinator root shows its coordinator name as a chip', async ({ page }) => {
   const row = page.getByTestId(testid.row(f.conversations.coordOpenRoot))
   await expect(row).toBeVisible({ timeout: 20_000 })
-  await expect(row.getByText(f.coordinators.open, { exact: true })).toBeVisible()
+  // The coordinator's name leads the row's attribution line ("<name> · N members").
+  await expect(row.getByText(new RegExp(String.raw`^${f.coordinators.open}\b`))).toBeVisible()
   await page.screenshot({ path: 'e2e-live/proofs/01-coordinator-chip.png', fullPage: true })
 })
 

@@ -36,14 +36,19 @@ function titleIconPath(page: import('@playwright/test').Page) {
   return page.locator('h1').first().locator('svg path').first()
 }
 
+// The kubernetes bundle declares `aops:cluster-events` on its SignalSource.
 test('a chart-shipped SignalSource shows its bundle icon, never the kind default', async ({ page }) => {
   await page.goto('/config/signalsources/cluster-events')
   await expect(page.locator('h1')).toBeVisible({ timeout: 20_000 })
-  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS.kubernetes)
+  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS['cluster-events'])
+})
 
+// The prometheus bundle declares `aops:alert-source` on its `alerts` SignalSource
+// (rendered only where `prometheus.alertmanager.enabled`).
+test("the prometheus bundle's alerts SignalSource shows its bundle icon, never the kind default", async ({ page }) => {
   await page.goto('/config/signalsources/alerts')
   await expect(page.locator('h1')).toBeVisible({ timeout: 20_000 })
-  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS.alert)
+  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS['alert-source'])
 })
 
 test("a conversation shows its originating Pipeline's icon, not the Conversation kind's own default", async ({ page, look }) => {
@@ -76,7 +81,8 @@ test("a conversation shows its originating Pipeline's icon, not the Conversation
 test("a kind table's reference columns draw the resolved icon, not plain text", async ({ page }) => {
   await page.goto('/config/signals')
   await expect(page.locator('table')).toBeVisible({ timeout: 20_000 })
-  const row = page.locator('tr', { hasText: 'cluster-events' }).first()
+  // A Signal's `source` cell names the SignalSource that received it.
+  const row = page.locator('tr', { hasText: 'e2e-tasks' }).first()
   await expect(row).toBeVisible()
   await expect(row.locator('svg path').first()).toBeVisible()
 
@@ -111,8 +117,8 @@ test("a detail's Resolved capabilities card draws the Runtime's own icon", async
 test('a live-patched Channel icon appears on an already-open page with no reload', async ({ page }) => {
   await page.goto('/config/channels/console')
   await expect(page.locator('h1')).toBeVisible({ timeout: 20_000 })
-  // The chart's own default for the console channel (D-8).
-  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS.chat)
+  // The chart's own icon for the console channel.
+  await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS['console-channel'])
 
   try {
     kubectl(['patch', 'channel.agentops.dev', 'console', '--type=merge', '-p', '{"spec":{"icon":"aops:schedule"}}'])
@@ -120,7 +126,7 @@ test('a live-patched Channel icon appears on an already-open page with no reload
     // delta, not a re-fetch.
     await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS.schedule, { timeout: 20_000 })
   } finally {
-    kubectl(['patch', 'channel.agentops.dev', 'console', '--type=merge', '-p', '{"spec":{"icon":"aops:chat"}}'])
-    await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS.chat, { timeout: 20_000 })
+    kubectl(['patch', 'channel.agentops.dev', 'console', '--type=merge', '-p', '{"spec":{"icon":"aops:console-channel"}}'])
+    await expect(titleIconPath(page)).toHaveAttribute('d', BUILTIN_ICONS['console-channel'], { timeout: 20_000 })
   }
 })

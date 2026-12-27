@@ -33,6 +33,11 @@ func Compose(svc *core.Services, findings configcontract.Findings) error {
 	metrics := source.NewMetrics(svc.Settings.MetricsURL)
 	hist := history.New(metrics, func() int { return svc.Activity.StreamHealth().Events })
 
+	// Whether history charts exist at all, which the page reads to offer them.
+	svc.Gate.AddSessionFact(func(*http.Request, string) map[string]any {
+		return map[string]any{"metrics": metrics.Available()}
+	})
+
 	prefix := "/api/" + ID + "/"
 	err := svc.Registry.Register(core.Entry{
 		ID: ID, Version: version, SDK: sdk,

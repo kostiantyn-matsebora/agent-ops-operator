@@ -43,7 +43,9 @@ export function Composer({
     e?.preventDefault()
     const t = text.trim()
     if (!t || disabled) return
-    onSend(t)
+    // A typed thread command takes the chip's path, so `/close` asks first.
+    if (onCommand && (t === '/close' || t === '/exit')) onCommand(t)
+    else onSend(t)
     setText('')
   }
   function choose(entry: VocabularyEntry) {

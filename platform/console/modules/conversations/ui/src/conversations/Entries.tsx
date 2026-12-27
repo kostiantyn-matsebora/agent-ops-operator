@@ -5,7 +5,7 @@ import {
   copyText, isOwn, replyBlocks, signalAttributes, signalSeverity,
 } from '@agentops/console-sdk/model/message'
 import type { RunDetails as RunDetailsFact, WorkingRun } from '../model/run'
-import { TESTID } from '@agentops/console-sdk/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { chainStepLabel, useMemberExchange, type WaitedOn } from '../model/thread'
 import type { EntityOriginator } from '@agentops/console-sdk/model/entityIcon'
 import { Chevron, Icon, SEVERITY_ICON } from '@agentops/console-sdk/ui/icons'
@@ -166,7 +166,9 @@ function ReplyBody({ blocks }: Readonly<{ blocks: Block[] }>) {
   )
 }
 
-export const INVOKED_TESTID = (name: string) => `invoked-${name}`
+// The invoked-row test id is the SDK contract's, not a module-private string,
+// so the live specs select it through the same helper the UI renders.
+export const INVOKED_TESTID = testid.memberInvocation
 
 /** A member the reply opened: always visible, with the controls that open it. */
 function Invoked({ member }: Readonly<{ member: ConversationSummary }>) {

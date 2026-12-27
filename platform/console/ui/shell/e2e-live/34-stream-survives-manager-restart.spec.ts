@@ -75,7 +75,7 @@ async function run(browser: import('@playwright/test').Browser) {
     await modal.getByTestId(TESTID.closeConfirmOk).click()
   }
   try {
-    await expect(actor.getByText('This thread was archived')).toBeVisible({ timeout: 30_000 })
+    await expect(actor.getByText('This thread was closed')).toBeVisible({ timeout: 30_000 })
   } catch (e) {
     // The close was accepted and did nothing. Say what each manager saw, while
     // the pods that served it are still the live ones.

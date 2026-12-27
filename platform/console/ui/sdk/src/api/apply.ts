@@ -111,6 +111,9 @@ export function applyDeltas(client: QueryClient, events: DeltaEvent[]) {
       continue
     }
     if (ev.conversationRow) rows.push({ type: ev.type, row: ev.conversationRow })
+    // An ADDED conversation that carries no row cannot be inserted from here;
+    // re-read the listings rather than leave it missing until a reload.
+    else if (ev.type === 'ADDED' && ev.kind === 'conversations') void client.invalidateQueries({ queryKey: ['conversations'] })
     applyDelta(client, { ...ev, conversationRow: undefined })
   }
   if (rows.length > 0) writeConversations(client, rows)

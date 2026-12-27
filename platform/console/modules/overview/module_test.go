@@ -175,3 +175,19 @@ func TestHistoryOverABackend(t *testing.T) {
 		t.Fatalf("a configured backend must report itself available: %+v", list)
 	}
 }
+
+// The session says whether history charts exist, so the page offers them only then.
+func TestSessionCarriesMetricsOnlyWithABackend(t *testing.T) {
+	var off map[string]any
+	coretest.GetJSON(t, composed(t, nil, coretest.Config()), "/api/session", &off)
+	if off["metrics"] != false {
+		t.Fatalf("no backend: %v", off)
+	}
+	cfg := coretest.Config()
+	cfg.MetricsURL = "http://metrics.invalid"
+	var on map[string]any
+	coretest.GetJSON(t, composed(t, nil, cfg), "/api/session", &on)
+	if on["metrics"] != true {
+		t.Fatalf("a configured backend: %v", on)
+	}
+}

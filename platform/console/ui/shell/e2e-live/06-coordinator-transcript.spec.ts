@@ -1,4 +1,4 @@
-import { expect, test } from './support/test'
+import { expect, test, type Page } from './support/test'
 import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
@@ -7,6 +7,15 @@ import { loadFixtures } from './support/fixtures'
 // breadcrumb, and a member's own read-only view.
 
 const f = loadFixtures()
+
+// One member the root invoked, inline in its transcript. The control and the
+// opened exchange are siblings: the exchange follows the invocation's own line.
+const invoked = (page: Page, name: string) => {
+  const line = page.getByTestId(testid.memberInvocation(name))
+  const toggle = line.getByTestId(TESTID.memberInvocationToggle)
+  const exchange = line.locator('xpath=following-sibling::*[1][contains(@class,"wk-rm-body")]')
+  return { line, toggle, exchange }
+}
 
 test('#6 an OPEN coordinator root that never escalated still shows a live composer', async ({ page }) => {
   await page.goto(`/conversations/${f.conversations.coordOpenRoot}`)
@@ -20,7 +29,7 @@ test('#6 a CLOSED coordinator root shows no composer', async ({ page }) => {
   await page.goto(`/conversations/${f.conversations.coordClosedRoot}`)
   await expect(page.getByTestId(TESTID.timeline)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByLabel('message', { exact: true })).toHaveCount(0)
-  await expect(page.getByText('This thread was archived')).toBeVisible()
+  await expect(page.getByText('This thread was closed')).toBeVisible()
 })
 
 test('#14/#26 the breadcrumb is absent on the root, present on a member naming the COORDINATOR (never an invented "Incident" noun)', async ({ page }) => {
@@ -31,7 +40,8 @@ test('#14/#26 the breadcrumb is absent on the root, present on a member naming t
   await expect(page.getByText('Incident', { exact: true })).toHaveCount(0)
 
   await page.goto(`/conversations/${member1}`)
-  await expect(page.getByText('A member holds no channel of its own')).toBeVisible({ timeout: 20_000 })
+  // A member holds no channel of its own: it offers a way back to its root instead of a composer.
+  await expect(page.getByRole('link', { name: /^Reply in / })).toBeVisible({ timeout: 20_000 })
   // Item 26: there is no "incident" entity in this domain. The breadcrumb's
   // leading label names the COORDINATOR the chain belongs to instead — this
   // used to read "Incident" here, and that wording is now banned everywhere,
@@ -42,7 +52,7 @@ test('#14/#26 the breadcrumb is absent on the root, present on a member naming t
   // labelled by the ROOT's own title (its task text) — asserting THAT text,
   // positively, is what tells "names the parent" apart from "names nothing
   // in particular". It must never carry the member's OWN task text instead.
-  const parentLink = page.getByRole('link', { name: new RegExp(`coordopen-${f.stamp}`) })
+  const parentLink = page.getByTestId(TESTID.threadPane).getByRole('link', { name: `echo coordopen-${f.stamp}`, exact: true })
   await expect(parentLink).toBeVisible()
   await expect(parentLink).not.toContainText(`member-domain-${f.stamp}`)
   await page.screenshot({ path: 'e2e-live/proofs/14-member-breadcrumb.png', fullPage: true })
@@ -60,22 +70,22 @@ test('#15 a coordinator root renders the coordinator\'s own exchange plus a coll
   await expect(timeline.getByText(`coordopen-${f.stamp}`, { exact: false }).first()).toBeVisible()
 
   // The member invocation is a disclosure, collapsed by default.
-  const disclosure = page.getByTestId(testid.memberInvocation(member1))
-  await expect(disclosure).toBeVisible()
-  await expect(disclosure).toHaveAttribute('data-expanded', 'false')
-  await expect(disclosure.getByText('Task sent')).toHaveCount(0)
+  const { line, toggle, exchange } = invoked(page, member1)
+  await expect(line).toBeVisible()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(exchange).toHaveCount(0)
 
-  await disclosure.getByTestId(TESTID.memberInvocationToggle).click()
-  await expect(disclosure).toHaveAttribute('data-expanded', 'true')
-  await expect(disclosure.getByText('Task sent')).toBeVisible()
-  await expect(disclosure.getByText('domain responded')).toBeVisible()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(exchange.getByText('Task sent')).toBeVisible()
+  await expect(exchange.getByText('domain responded')).toBeVisible()
   // Real text, not a placeholder — the actual task sent AND the actual
   // result, each present once (the stub echoes the task back inside its
   // own "[stub] " result, so both lines carry the same marker).
-  await expect(disclosure.getByText(`echo member-domain-${f.stamp}`, { exact: true })).toBeVisible()
-  await expect(disclosure.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
-  await expect(disclosure.getByText('No recorded input')).toHaveCount(0)
-  await expect(disclosure.getByText('No result yet')).toHaveCount(0)
+  await expect(exchange.getByText(`echo member-domain-${f.stamp}`, { exact: true })).toBeVisible()
+  await expect(exchange.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
+  await expect(exchange.getByText('No recorded input')).toHaveCount(0)
+  await expect(exchange.getByText('No result yet')).toHaveCount(0)
   await page.screenshot({ path: 'e2e-live/proofs/15-real-transcript-member-expanded.png', fullPage: true })
 })
 
@@ -86,7 +96,7 @@ test('#15 a member conversation opened directly shows its own task+result as rea
   await expect(timeline).toBeVisible({ timeout: 20_000 })
   await expect(timeline.getByText(`echo member-domain-${f.stamp}`, { exact: true })).toBeVisible()
   await expect(timeline.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
-  await expect(page.getByText('A member holds no channel of its own')).toBeVisible()
+  await expect(page.getByRole('link', { name: /^Reply in / })).toBeVisible()
   await expect(page.getByLabel('message', { exact: true })).toHaveCount(0)
 })
 
@@ -113,22 +123,22 @@ test('#15 a coordinator root renders its OWN exchange as ordinary message bubble
   // `/coordinate/invoke` by global-setup and do not wait for it.
   await expect(timeline.getByText(`[stub] coordopen-${f.stamp}`, { exact: true })).toBeVisible({ timeout: 30_000 })
 
-  const domainCard = page.getByTestId(testid.memberInvocation(member1))
-  const supportCard = page.getByTestId(testid.memberInvocation(member2))
-  await expect(domainCard).toBeVisible()
-  await expect(supportCard).toBeVisible()
+  const domainCard = invoked(page, member1)
+  const supportCard = invoked(page, member2)
+  await expect(domainCard.line).toBeVisible()
+  await expect(supportCard.line).toBeVisible()
 
   // Document order, read directly off the rendered tree — every message and
   // every member invocation the timeline interleaves by time, each by its
   // contract identifier.
   const children = await timeline
-    .locator(`[data-testid="${TESTID.message}"], [data-testid^="${testid.memberInvocation('')}"]`)
+    .locator(`[data-testid="${TESTID.message}"], [data-testid^="invoked-"]`)
     .evaluateAll((els) => els.map((el) => ({ testid: el.getAttribute('data-testid') ?? '', text: el.textContent ?? '' })))
   const isMessage = (c: { testid: string }) => c.testid === TESTID.message
   const triggerIdx = children.findIndex((c) => isMessage(c) && c.text.includes(`echo coordopen-${f.stamp}`))
   const ownReplyIdx = children.findIndex((c) => isMessage(c) && c.text.includes(`[stub] coordopen-${f.stamp}`))
-  const domainIdx = children.findIndex((c) => c.text.includes(`as ${member1}`))
-  const supportIdx = children.findIndex((c) => c.text.includes(`as ${member2}`))
+  const domainIdx = children.findIndex((c) => c.testid === `invoked-${member1}`)
+  const supportIdx = children.findIndex((c) => c.testid === `invoked-${member2}`)
 
   // All four are REAL, present content. Pre-fix, triggerIdx and ownReplyIdx
   // were both -1: the transcript held only the two invocation cards.
@@ -193,8 +203,8 @@ test('#15 a coordinator root renders its OWN exchange as ordinary message bubble
   // Expand both invocations — the collapsed cards are real exchanges too,
   // not empty shells, each distinct from the other. (`15-real-transcript-
   // member-expanded.png`, above, already carries the expanded-card proof.)
-  await domainCard.getByTestId(TESTID.memberInvocationToggle).click()
-  await expect(domainCard.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
-  await supportCard.getByTestId(TESTID.memberInvocationToggle).click()
-  await expect(supportCard.getByText(`[stub] member-support-${f.stamp}`, { exact: true })).toBeVisible()
+  await domainCard.toggle.click()
+  await expect(domainCard.exchange.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
+  await supportCard.toggle.click()
+  await expect(supportCard.exchange.getByText(`[stub] member-support-${f.stamp}`, { exact: true })).toBeVisible()
 })

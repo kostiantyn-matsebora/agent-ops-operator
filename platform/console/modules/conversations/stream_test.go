@@ -1,6 +1,7 @@
 package conversations_test
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -102,5 +103,44 @@ func TestEveryRouteRequiresAuthentication(t *testing.T) {
 		if rec != 401 {
 			t.Fatalf("%s = %d without credentials, want 401", route, rec)
 		}
+	}
+}
+
+// A conversation APPEARING is published with the row the list serves for it, so
+// the browser can insert it: same projection, same fields.
+func TestAnAddedEventCarriesTheRowTheListServes(t *testing.T) {
+	e, src := composeLive(t)
+	s := coretest.OpenStream(t, e.h)
+
+	src.Emit(t, "ADDED", answered("fresh", ""))
+	s.WaitFor(t, "the added event", func(b string) bool { return strings.Contains(b, `"type":"ADDED"`) })
+	var added map[string]any
+	for _, ev := range coretest.Events(t, s.Body(), "conversation") {
+		if ev["type"] == "ADDED" {
+			added, _ = ev["row"].(map[string]any)
+		}
+	}
+	if added == nil {
+		t.Fatal("an ADDED event carries a row")
+	}
+	var page contract.Page
+	e.get("/api/conversations/", &page)
+	var listed map[string]any
+	for _, it := range page.Items {
+		if it.Name == "fresh" {
+			b, _ := json.Marshal(it)
+			_ = json.Unmarshal(b, &listed)
+		}
+	}
+	if listed == nil {
+		t.Fatalf("the list holds the conversation: %+v", page.Items)
+	}
+	for _, k := range []string{"phase", "lastActivity", "threads", "created", "runCount", "joined"} {
+		if added[k] == nil && listed[k] != nil {
+			t.Fatalf("the ADDED row lacks %q the list row carries: %v", k, added)
+		}
+	}
+	if added["phase"] != "Idle" || added["lastActivity"] != tLate {
+		t.Fatalf("phase/lastActivity: %v", added)
 	}
 }

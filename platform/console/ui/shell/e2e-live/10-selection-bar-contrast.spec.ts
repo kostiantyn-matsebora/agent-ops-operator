@@ -60,7 +60,7 @@ test('#10 the selection bar text is legible against its background in both theme
     // element is actually on top at those coordinates, which was the
     // lingering tooltip. `dispatchEvent` fires the click on the TARGET
     // NODE directly, regardless of what visually overlaps it.
-    await page.getByTestId(testid.theme(theme)).getByRole('button').dispatchEvent('click')
+    await page.getByTestId(testid.theme(theme)).dispatchEvent('click')
     await expect(page.getByTestId(TESTID.themeSwitcher)).toHaveAttribute('data-applied', theme)
 
     const { text, bg, ratio } = await selectionBarContrast(page)

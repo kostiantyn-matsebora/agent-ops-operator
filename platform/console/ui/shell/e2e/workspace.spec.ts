@@ -65,7 +65,7 @@ test.describe('on a laptop', () => {
     await open(page)
     const r = reply(page)
     await expect(r.getByText('Rolled back checkout-api')).toBeVisible()
-    const invoked = r.getByTestId(`invoked-${MEMBER.name}`)
+    const invoked = r.getByTestId(testid.memberInvocation(MEMBER.name))
     await expect(invoked).toBeVisible()
     await expect(invoked).toContainText('Invoked triage')
     const details = r.getByTestId('run-details')

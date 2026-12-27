@@ -37,7 +37,8 @@ function contrastRatio(a: string, b: string): number {
 }
 
 async function chipColors(page: Page, chipText: string): Promise<{ color: string; bg: string }> {
-  const chip = page.getByTestId(testid.row(f.conversations.coordOpenRoot)).getByText(chipText, { exact: true }).first()
+  // The coordinator's name is the attribution line's text ("<name> · N members"), no longer a separate chip.
+  const chip = page.getByTestId(testid.row(f.conversations.coordOpenRoot)).getByText(new RegExp(String.raw`^${chipText}\b`)).first()
   // Measured live (not reasoned): every real ancestor's `backgroundColor` is
   // `rgba(0, 0, 0, 0)` — PatternFly's Label paints its fill on the `::before`
   // PSEUDO-ELEMENT of `.pf-v6-c-label__content` (`label.css`:
@@ -46,11 +47,14 @@ async function chipColors(page: Page, chipText: string): Promise<{ color: string
   // `getComputedStyle` ever exposes — it has to be read from that specific
   // pseudo-element.
   return chip.evaluate((el) => {
+    // The effective fill is the nearest ancestor that paints one.
     let node: HTMLElement | null = el as HTMLElement
-    while (node && !node.className?.toString().includes('c-label__content')) {
+    let bg = 'rgba(0, 0, 0, 0)'
+    while (node) {
+      bg = getComputedStyle(node).backgroundColor
+      if (!/rgba?\([\d.\s]+,[\d.\s]+,[\d.\s]+,\s*0\)/.test(bg) && bg !== 'transparent') break
       node = node.parentElement
     }
-    const bg = node ? getComputedStyle(node, '::before').backgroundColor : getComputedStyle(el).backgroundColor
     return { color: getComputedStyle(el).color, bg }
   })
 }
@@ -62,7 +66,7 @@ test('#27 the purple coordinator chip stays legible in both themes', async ({ pa
   await expect(row).toBeVisible({ timeout: 20_000 })
 
   for (const theme of ['light', 'dark'] as const) {
-    await page.getByTestId(testid.theme(theme)).getByRole('button').dispatchEvent('click')
+    await page.getByTestId(testid.theme(theme)).dispatchEvent('click')
     await expect(page.getByTestId(TESTID.themeSwitcher)).toHaveAttribute('data-applied', theme)
 
     const { color, bg } = await chipColors(page, f.coordinators.open)

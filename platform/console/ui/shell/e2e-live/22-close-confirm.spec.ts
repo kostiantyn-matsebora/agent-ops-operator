@@ -32,7 +32,7 @@ test('#22 "/close" asks for confirmation; Cancel sends nothing', async ({ page }
 
   // Nothing was sent: the conversation is still open, not archived, and the
   // composer is still there to prove it.
-  await expect(page.getByText('This thread was archived')).toHaveCount(0)
+  await expect(page.getByText('This thread was closed')).toHaveCount(0)
   await expect(page.getByLabel('message', { exact: true })).toBeVisible()
 })
 
@@ -46,14 +46,14 @@ test('#22 confirming with "Don\'t ask again" closes immediately, and skips the m
   await expect(modal).toHaveCount(0)
   // The real backend actually closed it — proven by the archived banner
   // appearing and the composer disappearing, not merely the modal closing.
-  await expect(page.getByText('This thread was archived')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('This thread was closed')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByLabel('message', { exact: true })).toHaveCount(0)
 
   // Second, still-open conversation, same browser context (same localStorage):
   // the opt-out from above is honoured, so /close sends AT ONCE, no modal ever.
   await openAndSend(page, f.conversations.closeConfirmSkipB, '/close')
   await expect(page.getByTestId(TESTID.closeConfirmModal)).toHaveCount(0)
-  await expect(page.getByText('This thread was archived')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('This thread was closed')).toBeVisible({ timeout: 20_000 })
 })
 
 test('#22 "/exit" never shows the confirm dialog, with or without the opt-out', async ({ page }) => {
@@ -61,7 +61,7 @@ test('#22 "/exit" never shows the confirm dialog, with or without the opt-out', 
   await expect(page.getByTestId(TESTID.closeConfirmModal)).toHaveCount(0)
   // /exit only releases the runtime pod — the conversation itself stays open,
   // so the composer is still here and nothing is archived.
-  await expect(page.getByText('This thread was archived')).toHaveCount(0)
+  await expect(page.getByText('This thread was closed')).toHaveCount(0)
   await expect(page.getByLabel('message', { exact: true })).toBeVisible()
   await page.screenshot({ path: 'e2e-live/proofs/22-close-confirm.png', fullPage: true })
 })

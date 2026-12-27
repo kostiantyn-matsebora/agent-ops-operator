@@ -21,7 +21,14 @@ test('#2 Expand all / Collapse all actually expand and collapse a multi-member c
   const memberRow1 = page.getByTestId(testid.row(member1))
   const memberRow2 = page.getByTestId(testid.row(member2))
 
-  // Starts expanded (ChatView's default `collapsedRoots` is empty).
+  // A root with members starts FOLDED, as it is first seen.
+  await expect(memberRow1).toBeHidden()
+  await expect(memberRow2).toBeHidden()
+
+  // One control flips between the two states: "Expand all" while anything is folded.
+  const expandAll = page.getByRole('button', { name: 'Expand all' })
+  await expect(expandAll).toBeVisible()
+  await expandAll.click()
   await expect(memberRow1).toBeVisible()
   await expect(memberRow2).toBeVisible()
 
@@ -33,8 +40,6 @@ test('#2 Expand all / Collapse all actually expand and collapse a multi-member c
   // The root itself stays — collapsing hides descendants, not the root.
   await expect(rootRow).toBeVisible()
 
-  const expandAll = page.getByRole('button', { name: 'Expand all' })
-  await expect(expandAll).toBeVisible()
   await expandAll.click()
   await expect(memberRow1).toBeVisible()
   await expect(memberRow2).toBeVisible()
@@ -55,7 +60,8 @@ test('#9 a new row arriving shows no toast, only the row-level tint/tag', async 
   // SIGNAL that something arrived.
   const newRow = page.getByTestId(ANY_ROW).filter({ hasText: marker })
   await expect(newRow).toBeVisible({ timeout: 20_000 })
-  await expect(newRow.getByText('new', { exact: true })).toBeVisible({ timeout: 5000 })
+  // The arrival is a brief tint on the row itself (`arrived`), held for a few seconds.
+  await expect(newRow).toHaveClass(/arrived/, { timeout: 5000 })
   await page.screenshot({ path: 'e2e-live/proofs/09-no-toast-just-tag.png', fullPage: true })
 
   // And still no toast — the row's own tint/tag is the WHOLE of the signal.

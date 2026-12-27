@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
-import { applyDelta, applyMessage } from './apply'
+import { applyDelta, applyDeltas, applyMessage } from './apply'
 import type {
   ConversationDetail, ConversationPage, ConversationSummary, Detail, InventoryRow,
 } from './types'
@@ -114,6 +114,21 @@ describe('one event, every view holding that object', () => {
     // Newest first, and no filter to satisfy — so the row's place is the top.
     expect(after.items.map((c) => c.name)).toEqual(['fresh', 'older'])
     expect(after.total).toBe(2)
+  })
+
+  it('inserts a burst-applied ADDED conversation into the held listing without a reload', () => {
+    const client = newClient()
+    const [params, p] = page([summary({ name: 'older' })])
+    client.setQueryData(['conversations', params], p)
+    applyDeltas(client, [{ type: 'ADDED', kind: 'conversations', name: 'fresh', conversationRow: summary({ name: 'fresh' }) }])
+    expect(client.getQueryData<ConversationPage>(['conversations', params])!.items.map((c) => c.name)).toEqual(['fresh', 'older'])
+  })
+
+  it('re-reads the listings when an ADDED conversation carries no row', () => {
+    const client = newClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue()
+    applyDeltas(client, [{ type: 'ADDED', kind: 'conversations', name: 'fresh' }])
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['conversations'] })
   })
 
   it('re-reads a filtered page instead of guessing whether a new row belongs', () => {

@@ -1,5 +1,5 @@
 import { expect, test } from './support/test'
-import { TESTID } from '@agentops/console-sdk/model/testids'
+import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { loadFixtures } from './support/fixtures'
 
 // Item #29 QA — a member conversation carries the SAME `turns[]`/`toolCalls[]`
@@ -20,10 +20,10 @@ test('#29 a member has its own Runs tab, and Graph/Sequence stay root-only', asy
   await page.goto(`/conversations/${member1}`)
   await expect(page.getByTestId(TESTID.timeline)).toBeVisible({ timeout: 20_000 })
 
-  await expect(page.getByRole('button', { name: 'Graph', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Sequence', exact: true })).toHaveCount(0)
+  await expect(page.getByTestId(testid.view('graph'))).toHaveCount(0)
+  await expect(page.getByTestId(testid.view('sequence'))).toHaveCount(0)
 
-  const runsBtn = page.getByRole('button', { name: 'Runs', exact: true })
+  const runsBtn = page.getByTestId(testid.view('runs'))
   await expect(runsBtn).toBeVisible()
   await runsBtn.click()
 
