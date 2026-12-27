@@ -624,9 +624,19 @@ it. A MAP derives its hosts from the list above.
 {{- end }}
 {{- end }}
 {{- end }}
+{{- /* THE LIVE STREAM IS SSE, and ingress-nginx buffers a proxied response by
+       default: events then arrive in bursts or not at all, and a viewer sits on
+       a stale "Working" while the run has finished. Buffering off and an hour of
+       read/send timeout let the stream flow and stay open (the backend keeps it
+       alive every 20s). These are defaults an adopter annotation overrides. */ -}}
+{{- $sse := dict
+      "nginx.ingress.kubernetes.io/proxy-buffering" "off"
+      "nginx.ingress.kubernetes.io/proxy-read-timeout" "3600"
+      "nginx.ingress.kubernetes.io/proxy-send-timeout" "3600" }}
 {{- /* merge into a fresh dict: `merge` mutates its destination, and mutating
-       .Values would leak into anything rendered after this. */ -}}
-{{- $ann := merge (dict) ($ing.annotations | default dict) }}
+       .Values would leak into anything rendered after this. The adopter's own
+       annotations win over the SSE defaults. */ -}}
+{{- $ann := merge $sse ($ing.annotations | default dict) }}
 {{- if $issuer }}
 {{- $_ := set $ann "cert-manager.io/cluster-issuer" $issuer }}
 {{- end }}

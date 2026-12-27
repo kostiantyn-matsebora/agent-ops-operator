@@ -265,6 +265,28 @@ func TestConsoleFrontendFollowsConfiguredPortsAndProxiesTheFixedBackend(t *testi
 	}
 }
 
+// The live stream is SSE: ingress-nginx buffers a proxied response by default,
+// which strands a viewer on a stale status while events pile up behind the
+// proxy. The ingress turns buffering off and holds the stream open for an hour.
+func TestConsoleIngressDisablesProxyBufferingForTheLiveStream(t *testing.T) {
+	out := helmTemplate(t, "--set", "console.ingress.enabled=true",
+		"--set", "console.ingress.host=aops.example.com")
+	var ing struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+	}
+	if err := yaml.Unmarshal([]byte(findDocByKindAndName(t, out, "Ingress", "agentops-console")), &ing); err != nil {
+		t.Fatalf("parsing ingress: %v", err)
+	}
+	a := ing.Metadata.Annotations
+	if a["nginx.ingress.kubernetes.io/proxy-buffering"] != "off" ||
+		a["nginx.ingress.kubernetes.io/proxy-read-timeout"] != "3600" ||
+		a["nginx.ingress.kubernetes.io/proxy-send-timeout"] != "3600" {
+		t.Fatalf("the ingress must let the SSE stream flow unbuffered and stay open: %v", a)
+	}
+}
+
 // 11.3 + 11.4: every console policy and the Service select exactly the pods of
 // the workload they name. Two layouts of names, so a label built from the wrong
 // key (the Channel's name) is caught.
