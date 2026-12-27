@@ -1,6 +1,6 @@
 ## Repository map
 
-**A DIRECTORY IS A COMPONENT, AND ITS PATH IS AN IMAGE NAME.** One
+**A DIRECTORY IS A CONTAINER, AND ITS PATH IS AN IMAGE NAME.** One
 container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |

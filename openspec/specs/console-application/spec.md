@@ -50,7 +50,7 @@ Its only writes to the manager SHALL be the acknowledgement of each op, `POST /s
 - **THEN** the connection does not complete
 
 ### Requirement: Snapshots are authoritative and the stream carries cursors
-The console SHALL serve a snapshot endpoint per view and a single SSE stream carrying configuration deltas, state deltas from the manager's state read surface, activity events and transcript appends, each with a monotonic cursor.
+The console backend SHALL serve a snapshot endpoint per view and a single SSE stream carrying configuration deltas, state deltas from the manager's state read surface, activity events and transcript appends, each with a monotonic cursor.
 
 The browser SHALL treat snapshots as authoritative and re-fetch on RESYNC. A missed event SHALL cost staleness, never a wrong screen. First connect and reconnect SHALL follow the same path.
 
@@ -73,7 +73,7 @@ A snapshot stays AUTHORITATIVE, which is what makes applying safe. A resync repl
 - **THEN** the browser renders the fields it knows and ignores the rest, exactly as it does from a snapshot
 
 ### Requirement: The overview page reports the installation and what is wrong with it
-The console SHALL serve an overview covering:
+The console backend SHALL serve an overview covering:
 
 - Chart version and `appVersion`.
 - The manager's image, readiness, replica state and uptime.
@@ -156,7 +156,7 @@ The console SHALL store no time series of its own, and SHALL remain fully functi
 - **THEN** it is labeled as aggregate, and per-item drill-down is offered only within the range the activity buffer covers
 
 ### Requirement: The configuration browser renders and cross-checks every CR
-The console SHALL list every `agentops.dev` kind with a per-kind summary, and offer a detail view carrying conditions, the full spec, the raw YAML, and inbound references.
+The console backend SHALL list every `agentops.dev` kind with a per-kind summary, and offer a detail view carrying conditions, the full spec, the raw YAML, and inbound references.
 
 It SHALL surface cross-object findings — references resolving to nothing, SignalSources no Pipeline claims, Channels whose adapter is absent, `configSchema` violations, and profiles whose `runtimeRef` resolves to nothing (including the case where it names none and no `AgentRuntime` called `default` exists).
 

@@ -536,14 +536,20 @@ def render(spec: dict, p: dict[str, str]) -> str:
         out.append(f'<title>{sax.escape(spec["alt"])}</title>')
     # Its own ground: a transparent drawing on a dark page is invisible ink.
     out.append(f'<rect width="{width}" height="{height}" fill="{p["canvas"]}"/>')
-    out.append(
-        f'<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" '
+    # Marker b belongs to the return path alone, so it is defined only when
+    # the diagram draws one. A definition nothing references is dead weight.
+    markers = (
+        f'<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" '
         f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
         f'<path d="M0,0 L10,5 L0,10 z" fill="{p["edge-idle"]}"/></marker>'
-        f'<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" '
-        f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-        f'<path d="M0,0 L10,5 L0,10 z" fill="{p["accent"]}"/></marker></defs>'
     )
+    if spec.get("back"):
+        markers += (
+            f'<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" '
+            f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M0,0 L10,5 L0,10 z" fill="{p["accent"]}"/></marker>'
+        )
+    out.append(f'<defs>{markers}</defs>')
 
     BAR = 4
     for i, col in enumerate(cols):

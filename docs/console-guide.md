@@ -99,6 +99,9 @@ tokens alone, so a theme restyles all five views at once.
 | The install | `console.defaultTheme`, for a viewer who has chosen none |
 | A viewer | Their own choice, which wins and is remembered |
 
+**One theme ships today, `default`.** The header's theme switcher appears
+only once a second theme is registered, so no viewer has a choice to make yet.
+
 A theme id the console does not ship fails the render, so a typo never reaches
 a browser.
 

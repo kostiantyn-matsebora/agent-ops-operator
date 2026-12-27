@@ -15,7 +15,7 @@ The console SHALL draw an icon wherever it names an entity of a kind the
 - Naming an OBJECT, it SHALL draw that object's resolved icon beside the name.
 - Naming a KIND, it SHALL draw the kind's default icon beside the kind's title.
 
-The surfaces are at least these, in the `workspace` look:
+The surfaces are at least these, in every registered look:
 
 | Surface | Names |
 |---|---|

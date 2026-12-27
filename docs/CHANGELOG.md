@@ -127,18 +127,18 @@ for the source and the reference material beside this file.
     loses waiting inputs on a restart and stays valid for tests and one
     replica only.
 
-### Removed
-
-- **The image `agentops-console` and the values that configured it.**
-  `console.image` is ignored.
-- **The `classic` look**, its pages, its components and its parity tests.
-
 ### Deprecated
 
 - **`Conversation.spec.inputs`, `status.processedInputIds` and
   `status.inflight.inputIds`.** Chart 30.0.0 keeps reading them and a migration
   sweep moves each legacy input to its queue, by input id and on a timer.
   Chart 31.0.0 removes the fields.
+
+### Removed
+
+- **The image `agentops-console` and the values that configured it.**
+  `console.image` is ignored.
+- **The `classic` look**, its pages, its components and its parity tests.
 
 ### Upgrade
 

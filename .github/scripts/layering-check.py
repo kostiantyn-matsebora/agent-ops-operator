@@ -14,7 +14,7 @@ It fails when:
                         kernel/foundation imports a module
   forbidden-edge        a downward import the layer's own row does not allow
   cross-module-import   a package imports another module's non-contract package
-  component-edge        a module imports another module's contract, and the
+  component-edge        a module imports another module's layer, and the
                         table's optional `edges` does not name that edge
   forbidden-dependency  an import starts with a prefix the layer denies
                         (HTTP, Kubernetes, the bus transport, CRD types in a
@@ -226,7 +226,7 @@ def layer_rule(table, imp, tgt):
 
 
 def component_edge_ok(table, src, dst):
-    """No `edges` key: any module may reach another's contract. With one: only a named edge."""
+    """No `edges` key: any module may reach another's layer. With one: only a named edge."""
     edges = table.get("edges")
     return edges is None or dst in edges.get(src, [])
 

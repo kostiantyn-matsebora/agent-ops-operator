@@ -908,6 +908,9 @@ hand-written copy is not.
 | `console.image` | retired | **ignored**. The console was one image, `agentops-console`, and is two now. `NOTES.txt` names the keys that replace it. Remove it, and set the two new keys if it was a pin |
 | `console.defaultLook` | `workspace` | the look a viewer who chose none gets. `workspace` is the one look. `classic` was removed and is tolerated with a `NOTES.txt` warning, then falls back to `workspace`. Any other value fails the render. A viewer's own choice always wins |
 | `console.defaultTheme` | `default` | the theme a viewer who chose none gets. An id the console does not ship fails the render and names the known ones. A viewer's own choice always wins |
+| `console.write.enabled` | `true` | gates both write paths, the chat composer and "new conversation". `false` makes the console a strict viewer: the affordances disappear and the endpoints refuse |
+| `console.signalSourceName` | `""` (the console's `name`) | the SignalSource the console originates conversations from. Declare several when you want the composer to offer separate starting points |
+| `console.metrics.url` | `""` | optional Prometheus or VictoriaMetrics query endpoint. With it the console draws long windows as labelled aggregates. Without it they read as unavailable |
 | `console.modules.<id>.enabled` | `true` | one switch per module: `overview`, `queues`, `config`, `topology`, `conversations`. Only an explicit `false` disables one. An unknown id fails the render and names the known ones |
 
 The console's own values — its token, ingress, TLS and forward-auth — are in

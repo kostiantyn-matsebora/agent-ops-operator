@@ -20,9 +20,9 @@ files it names.
 | `writing.md` | any `*.md` file |
 | `change-tests.md` | an openspec change's `tasks.md` or `proposal.md` |
 
-**A TOP-LEVEL DIRECTORY IS A COMPONENT** — a directory under `platform/`
+**A TOP-LEVEL DIRECTORY IS A CONTAINER** — a directory under `platform/`
 `runtimes/` `signals/` `channels/` `gateways/`, built into one image. That is
-a C4 container. See `.claude/rules/structure.md`.
+the C4 container level. See `.claude/rules/structure.md`.
 
 - The PATH is the published name (`signals/cron` → `agentops-signal-cron`).
 - `Dockerfile.<variant>` files build one image per variant (`platform/console`

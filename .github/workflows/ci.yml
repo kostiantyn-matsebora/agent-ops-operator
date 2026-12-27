@@ -240,6 +240,12 @@ jobs:
       # names the UI in this job's log. The lcov names files relative to ui/
       # and the analysis is rooted one level up, so the paths are re-anchored —
       # without it every UI file is reported unmatched and coverage reads zero.
+      - uses: actions/setup-node@v4
+        if: matrix.module == 'platform/console'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/console/package-lock.json
       - name: Console UI tests, with coverage
         if: matrix.module == 'platform/console'
         working-directory: platform/console
