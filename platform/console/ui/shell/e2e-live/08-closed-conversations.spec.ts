@@ -14,7 +14,7 @@ test('#8 Open always excludes a closed row, with no toggle to reveal it, and Clo
   await expect(page.getByTestId(TESTID.inbox)).toBeVisible()
 
   await expect(page.getByTestId(testid.row(closedTask))).toBeHidden()
-  await expect(page.getByLabelText(/show closed/i)).toHaveCount(0)
+  await expect(page.getByLabel(/show closed/i)).toHaveCount(0)
 
   await page.getByTestId(testid.scope('Closed')).click()
   await expect(page.getByTestId(testid.row(closedTask))).toBeVisible({ timeout: 10_000 })
