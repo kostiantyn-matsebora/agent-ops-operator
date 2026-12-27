@@ -2,42 +2,53 @@
 
 ## Purpose
 
-How the console is INSTALLED, as distinct from what it is: a chart bundle of CRs
-and RBAC — ChannelAdapter, Channel, SignalAdapter, SignalSource, the UI token
-Secret, a read-only Role and its binding — and no workload template at all. The
-ChannelAdapter reconciler owns the Deployment and the Service.
+How the console is INSTALLED, as distinct from what it is: a chart bundle of two workloads.
 
-It is on by default, which is why the token's source order and the guard on the
-console's published identity are part of this capability: a redeploy must never
-sign every browser out, and a subchart must never name a console identity the
-parent did not render.
+- The CRs and RBAC are a ChannelAdapter, Channel, SignalAdapter, SignalSource, the UI token Secret, and a read-only Role and its binding.
+- The ChannelAdapter reconciler owns the backend's Deployment and Service.
+- The chart renders the frontend Deployment and its Service.
+
+It is on by default, so the token's source order and the guard on the console's published identity belong here.
+
+A redeploy must never sign every browser out.
+
+A subchart must never name a console identity the parent did not render.
 
 ## Requirements
 
-### Requirement: Console ships as an opt-in chart bundle of CRs
-The console SHALL ship as a chart bundle of CRs and RBAC — a ChannelAdapter, a Channel, an externally-served SignalAdapter, a SignalSource, the UI token Secret, and a read-only Role/RoleBinding — and SHALL be **enabled by default** (`console.enabled: true`). The chart SHALL ship no workload or connectivity of its own: the ChannelAdapter reconciler owns the Deployment and, because `spec.port` is set, the Service.
+### Requirement: The console ships as a chart bundle of two workloads
+The console SHALL ship as a chart bundle and SHALL be **enabled by default** (`console.enabled: true`). The bundle SHALL hold the CRs and RBAC of the console backend and the chart-rendered frontend.
 
-Setting `console.enabled: false` SHALL remove the CRs and with them the Deployment, pod and Service; Channels naming `adapter: console` SHALL report `Served=False`, conversations SHALL keep their other threads, and no other component SHALL be affected.
+- The CRs are a ChannelAdapter, a Channel, an externally-served SignalAdapter, a SignalSource and the UI token Secret.
+- The RBAC is a read-only Role and RoleBinding for the console backend.
+- The frontend is a Deployment and the Service `agentops-console`, rendered by the chart.
+- The ChannelAdapter reconciler owns the console backend's Deployment and, because `spec.port` is set, its Service.
 
-Because this default changes from `false`, an upgrade starts a workload that was not previously running and that reads every `agentops.dev` CR in the namespace. The chart major SHALL be bumped and `CHANGELOG.md` SHALL carry the migration entry naming the one-value opt-out.
+Setting `console.enabled: false` SHALL remove the CRs and the frontend, and with them every console Deployment, pod and Service. Channels naming `adapter: console` SHALL report `Served=False`, conversations SHALL keep their other threads, and no other component SHALL be affected.
 
-The UI token Secret SHALL take its value from a defined source order — an explicitly configured token, then an existing Secret, then generation — and SHALL NOT change on an upgrade that configures none. Signing every browser out is a consequence an operator asks for, never one a redeploy causes.
+The UI token Secret SHALL take its value from a defined source order.
+
+1. An explicitly configured token.
+2. An existing Secret.
+3. Generation.
+
+It SHALL NOT change on an upgrade that configures none. Signing every browser out is something an operator asks for, never something a redeploy causes.
 
 #### Scenario: Default install has a console
 - **WHEN** the chart is installed at defaults
-- **THEN** the console pod runs and is reachable on its ClusterIP Service
+- **THEN** the frontend and console backend pods run and the console is reachable on the ClusterIP Service `agentops-console`
 
-#### Scenario: Enabling the console is CRs-only
+#### Scenario: Enabling the console renders the CRs and one chart-owned workload
 - **WHEN** the console is enabled and the release upgraded
-- **THEN** the ChannelAdapter/Channel/SignalAdapter/SignalSource/Secret are applied and the reconcilers bring up the console workload and Service with no chart-owned workload objects
+- **THEN** the CRs and the Secret are applied, the reconcilers bring up the console backend and its Service, and the chart renders only the frontend Deployment and Service
 
 #### Scenario: Opting out is clean
 - **WHEN** `console.enabled=false` is applied to a running install
-- **THEN** the Deployment, pod and Service are removed, console-served Channels report `Served=False`, and every other pipeline keeps delivering
+- **THEN** every console Deployment, pod and Service is removed, console-served Channels report `Served=False`, and every other pipeline keeps delivering
 
 #### Scenario: Disabling is non-destructive to conversations
 - **WHEN** `console.enabled` is flipped to false
-- **THEN** the console workload and Service are removed, referencing Channels report `Served=False`, and existing Conversations keep their other channel threads
+- **THEN** the console workloads and Services are removed, referencing Channels report `Served=False`, and existing Conversations keep their other channel threads
 
 #### Scenario: Redeploying does not sign anyone out
 - **WHEN** an install whose UI token was generated is upgraded without configuring one
@@ -131,27 +142,58 @@ Conversations the console itself started SHALL need no such edit — the origina
 - **WHEN** a user views a pipeline whose channels do not include the console Channel
 - **THEN** the console displays the `channels[]` addition needed to join it, and performs no mutation itself
 
-### Requirement: The console runs as its own single-replica component
-The console SHALL run as its own Deployment, pod, ServiceAccount and image, separate from the manager, so that a console failure cannot affect signal ingest, dispatch or channel delivery. It SHALL run `replicas: 1` with strategy `Recreate`, because it holds the channel op loop and browser SSE connections, both of which a second replica would split.
+### Requirement: The console runs as two workloads, each its own failure domain
+The console SHALL run as two Deployments, each with its own pod and image, separate from the manager, so that a console failure cannot affect signal ingest, dispatch or channel delivery.
 
-Holding two adapter identities SHALL NOT produce two workloads: the SignalAdapter is externally served and owns none.
+| Workload | Replicas | Strategy | Why |
+|---|---|---|---|
+| console backend | 1 | `Recreate` | it holds the channel op loop, the browser live-stream connections and the multiplexed upstream feeds, which a second replica would split |
+| Frontend | as configured, default 1 | rolling | it holds no state |
+
+The console backend SHALL hold both manager identities in one pod, as the console does today. The frontend SHALL hold none.
 
 #### Scenario: Console failure does not reach dispatch
-- **WHEN** the console pod crashes or is OOM-killed
+- **WHEN** any console pod crashes or is OOM-killed
 - **THEN** signal ingest, dispatch and channel delivery continue unaffected
 
 #### Scenario: Two identities, one pod
-- **WHEN** the console's ChannelAdapter and its externally-served SignalAdapter are both present
-- **THEN** exactly one Deployment exists
+- **WHEN** the console's ChannelAdapter and its SignalAdapter are both present
+- **THEN** exactly one reconciler-owned Deployment exists for them, and the frontend pod holds neither identity
+
+#### Scenario: The frontend scales
+- **WHEN** the frontend is configured with two replicas
+- **THEN** both serve the application and the console backend is still a single replica
+
+#### Scenario: A failed frontend leaves delivery intact
+- **WHEN** the frontend pod is deleted
+- **THEN** the console backend keeps acknowledging ops and keeps its feeds
 
 ### Requirement: Chart values keep their prefix and gain origination and write controls
-Values SHALL keep the `console.*` prefix and their existing meanings where they still apply (`name`, `channelName`, `image`, `port`, `auth`, `ingress`, `resources`), and SHALL add `console.write.enabled` (default `true`), `console.signalSourceName` (default `console`), and `console.metrics.url` (default empty — the optional metrics backend for historical windows).
+Values SHALL keep the `console.*` prefix and their existing meanings where they still apply (`name`, `channelName`, `port`, `auth`, `ingress`), and SHALL add `console.write.enabled` (default `true`), `console.signalSourceName` (default `console`), `console.metrics.url` (default empty — the optional metrics backend for historical windows), `console.defaultTheme` (`console-theming`) and `console.modules.<id>.enabled` (default `true`, one per module `id`).
 
-An existing install SHALL migrate by image tag alone: no CR surgery, and Pipelines already listing the console channel SHALL keep working.
+A module id that the build does not know SHALL fail the render and name the ids it does know.
+
+`console.port` SHALL keep meaning the port a browser reaches, now the frontend Service's. `console.resources` SHALL apply to the console backend. The chart SHALL add `console.backend.image`, `console.frontend.image`, `console.backend.port`, `console.frontend.resources` and `console.frontend.replicas`.
+
+`console.image` names the retired `agentops-console` image. A value set there SHALL be ignored and the post-install notes SHALL name the keys that replace it.
+
+An existing install SHALL migrate with a chart upgrade and no edit to a Channel, a SignalSource or a Pipeline by hand. Pipelines already listing the console channel SHALL keep working. A values file that set only retained keys SHALL keep rendering what it rendered.
 
 #### Scenario: Migration is a tag change
-- **WHEN** an install running the previous console upgrades
+- **WHEN** an install running the previous console upgrades to the chart that renders two workloads
 - **THEN** no CR is edited by hand, and pipelines already listing the console channel keep delivering to it
+
+#### Scenario: A retired image value is not deployed
+- **WHEN** a values file sets `console.image` to the retired repository
+- **THEN** the render succeeds, the retired image is not deployed, and the notes name the replacement keys
+
+#### Scenario: A module is switched off by value
+- **WHEN** `console.modules.topology.enabled` is false
+- **THEN** the console backend registers no `topology` module and the navigation has no entry for it
+
+#### Scenario: An unknown module id fails the render
+- **WHEN** `console.modules.topolgy.enabled` is set
+- **THEN** the render fails and names the module ids it does know
 
 ### Requirement: The console's identity is published for subcharts, and kept honest by a guard
 
@@ -195,20 +237,20 @@ the one it most needs to catch — is not skipped.
 
 ### Requirement: The chart names the console's default look
 
-The chart SHALL add `console.defaultLook`, one of `workspace` and `classic`,
-with the default `workspace`.
+The chart SHALL add `console.defaultLook`, whose default is `workspace`.
 
-The value SHALL reach the console the way `console.write.enabled` does, as a key
-of the console Channel's `config` with a `configSchema` property. The console
-SHALL return it with the session. A value that is neither SHALL fail the
-render and name both accepted values.
+The value SHALL reach the console backend the way `console.write.enabled` does, as a key of the console `Channel`'s `config` with a `configSchema` property on the console `ChannelAdapter`. The console backend SHALL return it with the session.
 
-The chart fails where the browser falls back because they differ in who can
-fix the value.
+A value that is neither `workspace` nor the retired `classic` SHALL fail the render and name `workspace`.
+
+A value of `classic` SHALL NOT fail the render. The chart SHALL pass it through unchanged and SHALL say so in two places. The post-install notes SHALL carry a warning that `classic` was removed and `workspace` is in use.
+
+The console backend SHALL log one line at start that names the ignored value and report `workspace` to the browser.
+
+The chart fails where the browser falls back because they differ in who can fix the value.
 
 - An operator writes the chart value and learns of a typo at once.
-- A browser may hold a stored choice or a link from a build that registered a
-  look this one does not, and must stay usable.
+- A browser may hold a stored choice or a link from a build that registered a look this one does not, and must stay usable.
 
 Changing the value SHALL NOT change any viewer's stored choice.
 
@@ -220,4 +262,44 @@ Changing the value SHALL NOT change any viewer's stored choice.
 #### Scenario: An unknown value fails the render
 
 - **WHEN** the chart is rendered with `console.defaultLook: sparkly`
-- **THEN** the render fails and names `workspace` and `classic`
+- **THEN** the render fails and names `workspace`
+
+#### Scenario: The retired look is warned about and ignored
+
+- **WHEN** the chart is rendered with `console.defaultLook: classic`
+- **THEN** the render succeeds, the notes carry a warning that `classic` was removed, the console backend logs the ignored value at start, and the session reports `workspace`
+
+### Requirement: The console backend is the workload of the console's ChannelAdapter
+
+The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service `agentops-adapter-<name>` and injects the derived channel token.
+
+The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
+
+The frontend SHALL be rendered by the chart.
+
+The console backend SHALL read its settings from the console `Channel`'s `config` and receive its credentials through the `Channel`'s `credentialsSecretRef`, as today.
+
+The `ChannelAdapter` SHALL declare `stateAccess`, so the console backend's derived channel token opens the state read surface. The chart SHALL NOT give the console backend a state-read credential of its own.
+
+The command credential is added by the pending `channel-output-only` change, which SHALL land first.
+
+The console's token Secret SHALL carry the command credential as a key `commandToken` beside `uiToken` and `readerSalt`. The kubelet SHALL project it into the console backend pod as `AGENTOPS_CRED_<CHANNEL>_commandToken`.
+
+The chart SHALL render the command credential once and use that value both for the manager's own Secret (`channel-output-only`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
+
+#### Scenario: Each pod receives the identity of its own CR
+
+- **WHEN** the two workloads are running
+- **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
+
+#### Scenario: The console backend holds the command credential
+- **WHEN** the console backend pod's environment is inspected
+- **THEN** it holds the command credential, the UI token and the reader salt, and the frontend pod holds none of them
+
+#### Scenario: The two copies of the command credential are equal
+- **WHEN** the chart is rendered at defaults, and again as an upgrade with an existing Secret
+- **THEN** the `commandToken` key of the console's Secret equals the manager's command credential in both renders
+
+#### Scenario: The console backend settings stay on the Channel
+- **WHEN** the console's `Channel` is inspected
+- **THEN** it carries the `config` and the `credentialsSecretRef` it carries today, and the `SignalSource` carries neither

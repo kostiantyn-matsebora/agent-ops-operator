@@ -30,7 +30,7 @@ It SHALL NOT change on an upgrade that configures none. Signing every browser ou
 - **WHEN** the chart is installed at defaults
 - **THEN** the frontend and console backend pods run and the console is reachable on the ClusterIP Service `agentops-console`
 
-#### Scenario: Enabling the console is CRs-only
+#### Scenario: Enabling the console renders the CRs and one chart-owned workload
 - **WHEN** the console is enabled and the release upgraded
 - **THEN** the CRs and the Secret are applied, the reconcilers bring up the console backend and its Service, and the chart renders only the frontend Deployment and Service
 
