@@ -489,12 +489,15 @@ jobs:
             #
             # Nothing is lost. The CRDs are controller-gen output and the API
             # server validates them on apply. What this job exists to check is
-            # the CRs rendered AGAINST them, and that still happens — the second
-            # schema-location is those very CRDs.
+            # the CRs rendered AGAINST them, and that still happens — the first
+            # schema-location is those very CRDs. It is tried BEFORE the default
+            # so an agentops kind matches locally and never waits on a fetch the
+            # default repo cannot answer: that fetch retried and gave up on a
+            # slow runner, failing the permutation on a network flake.
             if ! kubeconform -strict -summary \
                  -skip CustomResourceDefinition \
-                 -schema-location default \
                  -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                 -schema-location default \
                  "$RUNNER_TEMP/$name.yaml"; then
               echo "::error::chart permutation '$name' rendered objects that do not validate"
               failed=1
