@@ -195,6 +195,9 @@ def edge_rule(table, imp, tgt):
     # a group name here — a module package's group is the literal "module".
     if ig in rules and tg == ig:
         return None
+    # Only main imports main, whatever a group's own imports list names.
+    if tg == "main":
+        return None if ig == "main" else "upward-import"
     # `from_layers: none` means no OTHER group reaches it, so it outranks an
     # importer's wildcard rather than being bypassed by it.
     if tg in rules and rules[tg]["from_layers"] == "none":

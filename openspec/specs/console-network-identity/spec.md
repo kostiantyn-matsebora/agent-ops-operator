@@ -67,7 +67,7 @@ The console backend SHALL trust the identity headers on a request only because t
 
 ### Requirement: The frontend keeps today's admission
 
-A NetworkPolicy SHALL admit ingress to the frontend from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it.
+A NetworkPolicy SHALL admit ingress to the frontend's page port from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it. The page port is nginx's 8080, whatever `console.port` sets on the Service.
 
 #### Scenario: A pod of the release namespace is admitted
 

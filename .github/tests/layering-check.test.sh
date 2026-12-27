@@ -290,6 +290,13 @@ out=$(run)
 assert_status 1 "$?"
 assert_contains "$out" "forbidden-edge"
 
+it "a group whose imports names main still cannot import main"
+write_table "$dir/t.json" 't["group_rules"]["kernel"]["imports"] = ["foundation", "main"]'
+write_golist "$dir/g.json" "internal/kernel=cmd/m" "cmd/m="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "upward-import"
+
 it "edges: a contract import between modules is refused unless the table names the edge"
 write_table "$dir/t.json" 't["edges"] = {"a": ["b"], "b": []}'
 write_golist "$dir/g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="
