@@ -91,6 +91,10 @@ standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` proxy
 headers, none of which is an identity header. `X-Forwarded-Proto` keeps the
 scheme the Ingress reported.
 
+Every other request header passes through unmodified as well. nginx forwards
+each header it does not itself set, so the backend sees the whole request as
+the proxy sent it, not only its identity.
+
 The console backend SHALL trust the headers only because it
 accepts requests from the frontend alone.
 

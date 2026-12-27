@@ -93,7 +93,7 @@ The manager's probe port is admitted the same way.
 - **WHEN** the frontend runs in a cluster that enforces its policy, and the kubelet probes `/healthz` on 8081
 - **THEN** the probe is answered and the frontend becomes Ready
 
-#### Scenario: The probe port opens nothing else
+#### Scenario: The page port stays closed to unadmitted pods
 
 - **WHEN** a pod that no rule admits dials the frontend's page port
 - **THEN** the connection does not complete

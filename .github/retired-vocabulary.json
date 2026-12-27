@@ -1809,6 +1809,21 @@
         "skipped",
         "ignored"
       ]
+    },
+    {
+      "id": "directory-component",
+      "pattern": "director(?:y|ies)\\s+(?:is|are)\\s+(?:a\\s+)?component",
+      "says": "a top-level directory is a CONTAINER (C4), built into one or more images. Component names functionality INSIDE a container, so a module's backend or UI component keeps the word (console-modular-architecture)",
+      "allow": [
+        "CONTAINER",
+        "removed",
+        "retired",
+        "no longer",
+        "replaced",
+        "is now",
+        "used to",
+        "keeps the word"
+      ]
     }
   ]
 }

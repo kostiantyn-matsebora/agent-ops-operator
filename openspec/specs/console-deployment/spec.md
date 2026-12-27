@@ -55,7 +55,7 @@ It SHALL NOT change on an upgrade that configures none. Signing every browser ou
 - **THEN** the token is unchanged and browser sessions established from it keep working
 
 ### Requirement: Read-only RBAC granted by the chart, not the operator
-The chart SHALL grant SA `agentops-adapter-console` a namespaced read-only Role covering `get`, `list`, `watch` on every `agentops.dev` kind **and on `deployments` and `pods`**. The latter are there because versions, image digests, restart counts and manager health exist in no CR.
+The chart SHALL grant SA `agentops-console-backend` a namespaced read-only Role covering `get`, `list`, `watch` on every `agentops.dev` kind **and on `deployments` and `pods`**. The latter are there because versions, image digests, restart counts and manager health exist in no CR.
 
 No write verb SHALL be granted on any resource, and no reconciler SHALL create or bind RBAC.
 
@@ -73,7 +73,7 @@ The trust boundary SHALL be documented. Whoever holds the UI token:
 - **THEN** it contains no write verb on any resource
 
 #### Scenario: Console SA can watch, not write
-- **WHEN** access for SA `agentops-adapter-console` is checked
+- **WHEN** access for SA `agentops-console-backend` is checked
 - **THEN** `list`/`watch` on pipelines/conversations succeed and any write verb or Secret read is denied
 
 #### Scenario: A broken pod is visible
@@ -279,11 +279,13 @@ Changing the value SHALL NOT change any viewer's stored choice.
 
 ### Requirement: The console backend is the workload of the console's ChannelAdapter
 
-The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service `agentops-adapter-<name>` and injects the derived channel token.
+The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service, both named `agentops-console-backend`, and injects the derived channel token. The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role carry the same name.
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
-The frontend SHALL be rendered by the chart.
+The frontend SHALL be rendered by the chart and SHALL be nginx serving the static application, with no Go server in it. Its configuration SHALL be one `nginx.conf` baked into the image. The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
+
+The frontend Deployment SHALL take no environment value. It SHALL probe `httpGet /healthz` on a health port of its own, never a `tcpSocket` on the page port, and its `NetworkPolicy` SHALL admit that port with no source so the kubelet's probe from the node is not dropped.
 
 The console backend SHALL read its settings from the console `Channel`'s `config` and receive its credentials through the `Channel`'s `credentialsSecretRef`, as today.
 
@@ -297,6 +299,10 @@ The chart SHALL render the command credential once and use that value both for t
 
 - **WHEN** the two workloads are running
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
+
+#### Scenario: The frontend is nginx with a probe the policy admits
+- **WHEN** the chart is rendered with network policies enabled
+- **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
 
 #### Scenario: The console backend holds the command credential
 - **WHEN** the console backend pod's environment is inspected
@@ -314,13 +320,14 @@ The chart SHALL render the command credential once and use that value both for t
 
 The release that splits the console into a backend and a frontend SHALL carry an entry in `docs/CHANGELOG.md`, newest first, marked BREAKING.
 
-The entry SHALL name the retired image `agentops-console` and its replacements `agentops-console-backend` and `agentops-console-frontend`. It SHALL also name the retired `console.image` value, which is ignored.
+The entry SHALL name the retired image `agentops-console` and its replacements `agentops-console-backend` and `agentops-console-frontend`. It SHALL also name the renamed backend workload and Service, retired as `agentops-adapter-<console.name>`, and the leftover Deployment and Service an upgrade leaves behind. It SHALL also name the retired `console.image` value, which is ignored.
 
 The entry SHALL state what an operator does on upgrade and what stays untouched.
 
 1. Upgrade the chart, with no edit to a Channel, a SignalSource or a Pipeline.
 2. Point any Ingress or client at Service `agentops-console`, which is now the frontend's.
 3. Move any caller of the browser API to `/api/<id>/...`.
+4. Delete the leftover Deployment and Service `agentops-adapter-<console.name>`, which the renamed backend replaces and the reconciler no longer owns.
 
 #### Scenario: The entry names the retired image and the steps
 - **WHEN** the release is cut

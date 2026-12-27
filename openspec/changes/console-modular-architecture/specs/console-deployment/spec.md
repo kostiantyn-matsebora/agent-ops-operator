@@ -193,6 +193,7 @@ The entry SHALL state what an operator does on upgrade and what stays untouched.
 1. Upgrade the chart, with no edit to a Channel, a SignalSource or a Pipeline.
 2. Point any Ingress or client at Service `agentops-console`, which is now the frontend's.
 3. Move any caller of the browser API to `/api/<id>/...`.
+4. Delete the leftover Deployment and Service `agentops-adapter-<console.name>`, which the renamed backend replaces and the reconciler no longer owns.
 
 #### Scenario: The entry names the retired image and the steps
 - **WHEN** the release is cut

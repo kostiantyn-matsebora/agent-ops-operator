@@ -323,6 +323,8 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 
 The frontend SHALL be the only workload an ingress or a port-forward reaches. It SHALL serve the application, answer any path that is not an asset or an API path with the application's entry page, and proxy every path under `/api` to the console backend.
 
+The browser SHALL talk to the frontend alone, so the application makes no cross-origin call and the console backend sets no CORS header. The console backend SHALL NOT be exposed by an Ingress.
+
 | Content | Caching |
 |---|---|
 | Assets with a content hash in their name | cached for a long time and marked immutable |

@@ -50,6 +50,7 @@ The 8 remaining `classic-look` retired-vocabulary findings are all in
 until this change's deltas are synced at archive. They clear at archive, which
 happens inside the pull request before merge. Nothing outside `openspec/specs/`
 is red.
+
 ## System tier verdict (14.4)
 
 | Proof | Verdict |

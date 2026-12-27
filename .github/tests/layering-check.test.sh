@@ -277,6 +277,19 @@ out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
 assert_status 2 "$?"
 assert_contains "$out" "no row in \`group_rules\`"
 
+it "a group importing itself is allowed even when it admits no importer"
+write_table "$dir/t.json" 't["solo"] = ["internal/solo"]; t["group_rules"]["solo"] = {"imports": [], "from_layers": "none"}'
+write_golist "$dir/g.json" "internal/solo=internal/solo"
+out=$(run)
+assert_status 0 "$?"
+
+it "a wildcard importer cannot reach a group that admits no importer"
+write_table "$dir/t.json" 't["top"] = ["internal/top"]; t["group_rules"]["top"] = {"imports": [], "from_layers": "none"}'
+write_golist "$dir/g.json" "test/h=internal/top" "internal/top="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "forbidden-edge"
+
 it "edges: a contract import between modules is refused unless the table names the edge"
 write_table "$dir/t.json" 't["edges"] = {"a": ["b"], "b": []}'
 write_golist "$dir/g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="

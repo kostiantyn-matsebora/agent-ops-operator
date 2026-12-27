@@ -285,8 +285,9 @@ jobs:
 
   # THE CONSOLE'S NPM WORKSPACE, one job for every UI package: the root
   # installs once from one lockfile, then each package typechecks, builds and
-  # tests. It runs only once the workspace root exists, so the job reads as
-  # skipped, never red, in a tree that has not moved to a workspace yet.
+  # tests. The job runs when platform/console is a discovered module, and its
+  # first step fails loudly if the root is not an npm workspace, so a broken
+  # workspace is red, never silently skipped.
   console-ui:
     needs: discover
     if: contains(needs.discover.outputs.modules, 'platform/console')
@@ -745,6 +746,11 @@ jobs:
         run: make -C platform/manager layers-size
       - name: No import against layering.json
         run: make -C platform/manager layers-imports
+      # The console has its own layering.json and the same import check. Its size
+      # check is not enforced yet: the module split moved long functions verbatim,
+      # and shortening them is its own work, not this gate's.
+      - name: No console import against layering.json
+        run: python3 .github/scripts/layering-check.py --root platform/console
 
   # The OTHER guard over the same published tree, and the opposite shape.
   #

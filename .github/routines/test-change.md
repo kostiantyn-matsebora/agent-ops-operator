@@ -77,7 +77,7 @@ For each round, in order:
    | Toolchain | Command | Writes |
    |---|---|---|
    | Go | `go test -count=1 -coverpkg=./... -coverprofile=coverage.out ./...` | `coverage.out` |
-   | console UI | `cd platform/console && npm run test:coverage` (per package; CI merges them into `coverage/lcov.info`, SF paths relative to `platform/console`) | `ui/*/coverage/lcov.info`, `modules/*/ui/coverage/lcov.info` |
+   | console UI | `cd platform/console && npm run test:coverage` (per package, merged by CI into `coverage/lcov.info` with SF paths relative to `platform/console`) | `ui/*/coverage/lcov.info`, `modules/*/ui/coverage/lcov.info` |
    | Node runtimes | `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage.lcov` | `coverage.lcov` |
    | scripts | `.github/tests/run.sh` under the coverage hook CI uses | `coverage.xml` |
 

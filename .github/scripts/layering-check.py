@@ -190,13 +190,20 @@ def edge_rule(table, imp, tgt):
     ig, im, il = imp
     tg, tm, tl = tgt
     rules = table["group_rules"]
-    if ig in rules and "*" in rules[ig]["imports"]:
+    # A group importing itself is an intra-group edge, never a forbidden one,
+    # even when the group admits no importer. Only a group-level importer carries
+    # a group name here — a module package's group is the literal "module".
+    if ig in rules and tg == ig:
         return None
+    # `from_layers: none` means no OTHER group reaches it, so it outranks an
+    # importer's wildcard rather than being bypassed by it.
     if tg in rules and rules[tg]["from_layers"] == "none":
         return "forbidden-edge"
+    if ig in rules and "*" in rules[ig]["imports"]:
+        return None
     if ig in rules:
         allowed = rules[ig]["imports"]
-        return None if tg == ig or tg in allowed else "upward-import"
+        return None if tg in allowed else "upward-import"
     return layer_rule(table, imp, tgt)
 
 

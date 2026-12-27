@@ -16,8 +16,8 @@ docs/diagrams/.export-work/
 # rather than one line per module: the per-module list silently stopped matching
 # the day the tree was regrouped, and eleven stale binaries turned up staged.
 platform/*/[!.]*[!.]
-# The console's two commands build their binaries one level deeper, beside
-# cmd/<name>/main.go, so the two-level pattern above never sees them.
+# The console's backend command builds its binary one level deeper, beside
+# cmd/backend/main.go, so the two-level pattern above never sees it.
 platform/console/cmd/*/[!.]*[!.]
 !platform/console/cmd/*/*.go
 signals/*/[!.]*[!.]

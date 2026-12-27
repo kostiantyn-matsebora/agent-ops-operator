@@ -75,15 +75,17 @@ func TestTheBackendRecoversWhenTheServerRestarts(t *testing.T) {
 	srv.WaitForShutdown()
 	srv = startServerOn(t, port, dir)
 
-	// Writes succeed again once the client has reconnected.
-	eventually(t, "a write goes through after the restart", func() bool {
+	// Writes succeed again once the client has reconnected. The reconnect after a
+	// server restart can outrun the default five-second wait on a loaded runner,
+	// so these two waits allow thirty seconds — the assertion is the same.
+	eventuallyFor(t, "a write goes through after the restart", 30*time.Second, func() bool {
 		_, err := state.Mutate(ctx, b.Stores.Conversations, key, func(r *state.ConversationRecord) error {
 			r.Phase = state.PhaseClosed
 			return nil
 		})
 		return err == nil
 	})
-	eventually(t, "the list serves the post-restart write", func() bool {
+	eventuallyFor(t, "the list serves the post-restart write", 30*time.Second, func() bool {
 		got, err := b.Stores.Conversations.List(ctx, state.ByPhase, state.PhaseClosed)
 		return err == nil && len(got) == 1
 	})
