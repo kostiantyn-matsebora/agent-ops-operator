@@ -149,8 +149,10 @@ def _file(name: str) -> str:
 def _match(path: str, pattern: str) -> bool:
     if pattern.startswith("**/"):
         return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern[3:])
-    if pattern.endswith("/**") and path.startswith(pattern[:-3] + "/"):
-        return True
+    if pattern.endswith("/**"):
+        # The prefix may itself carry a glob (modules/*/ui), so match it as one
+        # rather than as literal text a path could never start with.
+        return fnmatch.fnmatchcase(path, pattern[:-3] + "/*")
     return fnmatch.fnmatchcase(path, pattern)
 
 

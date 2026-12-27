@@ -40,7 +40,7 @@ triage remain the authority.
 | F5 | FE | Rule c passes a bare element selector (`table {}`) in a module CSS file | Strengthening the selector parse risks flagging shipped module CSS late in the round. Recorded for the theming follow-up with F2. |
 | F6 | FE | Modules use global `wk-*` shell classes without declaring them | Moving the shared vocabulary into a versioned SDK CSS surface is the same follow-up as F2/F4. The standalone build check passes. The undeclared dependency is the gap. |
 | F7–F12 | FE | boundary seam test, rule e regex holes, version cross-check, loader skew warnings, theme id validation, named colours | Check-strengthening and hardening minors. None breaks shipped behaviour. Folded into the theming/loader follow-up so the required check stays green this round. |
-| C2 | docs | Confirm `classic` renders the workspace look in console.md/configuration.md | The chart tolerates `classic` with a NOTES warning and the CRD enum keeps it for upgrade. The docs say so. Verified by the api-architect reading. |
+| C2 | docs | Confirm the removed `classic` look falls back to workspace in console.md/configuration.md | `classic` was removed. The chart tolerates the retired value with a NOTES warning and falls back to workspace, and the CRD enum keeps it for upgrade. The docs record the removal. Verified by the api-architect reading. |
 | C3 | chart | The frontend pod has no `/tmp` emptyDir | The server writes nothing. It serves embedded assets and proxies. The system pack starting the frontend pod (14.4) is the proof. No write path needs a scratch volume. |
 
 ## Process note

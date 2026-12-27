@@ -319,8 +319,8 @@ jobs:
         run: npm run typecheck --workspaces --if-present
       - if: steps.workspace.outputs.present == 'true'
         run: npm run build --workspaces --if-present
-      - if: steps.workspace.outputs.present == 'true'
-        run: npm test --workspaces --if-present
+      # The UI test suite itself runs ONCE, in the modules job's coverage step;
+      # this job adds the typecheck, build and module checks that step does not.
       # The standalone module build and the five extraction rules (console-modules
       # "A check builds each module standalone"), plus the checker's own suite.
       - if: steps.workspace.outputs.present == 'true'

@@ -451,8 +451,13 @@ Rejected:
 
 | Alternative | Why not |
 |---|---|
-| nginx | a config-only image, but a second base image to scan and patch, and the serving logic already exists and is tested in Go |
 | The console backend serves the files | the console backend would again be the one process the browser reaches |
+
+nginx was first rejected here for adding a second base image to scan and patch
+while the serving logic already existed in Go. D16 reverses that: a static
+server with a reverse proxy is nginx's whole job, the Go frontend was
+unnecessary, and one origin removes CORS. The nginx row is gone from this
+table because it is the choice, not a rejection.
 | Ingress path rules for `/api` | the ingress would need two rules and the port-forward would need two ports |
 
 ### D8. Three levels of colour: scheme, theme, look

@@ -27,7 +27,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 ROOTS = ("platform/manager", "platform/console")
 RULE = os.path.join(ROOT, ".claude", "rules", "layering.md")
 
-# The group and layer names are read the way the check reads them.
+# The group and layer names are read the way the check reads them. The check
+# is loaded by path, not imported: its filename carries a hyphen
+# (layering-check.py), which no Python module name can, so a normal import
+# cannot reach it.
 _spec = importlib.util.spec_from_file_location("layering_check", os.path.join(HERE, "layering-check.py"))
 check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check)
