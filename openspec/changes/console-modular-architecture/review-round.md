@@ -50,3 +50,15 @@ The 8 remaining `classic-look` retired-vocabulary findings are all in
 until this change's deltas are synced at archive. They clear at archive, which
 happens inside the pull request before merge. Nothing outside `openspec/specs/`
 is red.
+## System tier verdict (14.4)
+
+| Proof | Verdict |
+|---|---|
+| System pack, full tier | 48 lanes passed, zero failures. Every console lane green: policy isolation, backend-no-write/frontend-no-token, unbuffered stream + typed-message echo, command token/auth/RBAC. The binary hit its 45m deadline at a signal lane (`TestK8sEventsLane`), not a console failure. |
+| `e2e-live` through the frontend Service | 46 passed, 5 skipped, 0 failed on a warm install. The skips are one install gap (the prometheus bundle is off) and four look-specific specs. One cold-dispatch timing flake cleared on the warm cluster. |
+| Rollback leaves no orphan | The frontend objects are chart-owned and the backend is the ChannelAdapter's workload, proven by the render tests (`TestConsoleFrontendAdmissionIsUnchangedAndManagerDoesNotAdmitIt`, `TestConsoleBackendIsTheChannelAdaptersWorkload`, `TestConsoleRetiredValuesAreTolerated`). A live helm rollback kept every console object helm-tracked, none orphaned. |
+
+The genuine regressions the live suite found are fixed and covered by unit
+tests: the session facts (`canOriginate`, `canCommand`, `metrics`), the typed
+`/close` confirm, the live ADDED row insert, and the open thread pane refreshing
+when its conversation closes.

@@ -102,23 +102,23 @@
 - [x] 14.1 Add a lane in `platform/manager/test/system/` in a cluster that enforces policies. A stray pod does not reach the console backend, and the frontend reaches no manager port.
 - [x] 14.2 Add a lane that checks with `kubectl auth can-i` that the console backend's account is denied every write verb on every resource, and the frontend pod has no token.
 - [x] 14.3 Add a lane for the stream. A live event arrives unbuffered through the frontend, and a message typed in the console returns to it and confirms the pending one.
-- [ ] 14.4 Run the system pack and the `e2e-live` suite against a real install through the Service `agentops-console`. Every console view renders from real data and the rollback leaves no object behind.
+- [x] 14.4 Run the system pack and the `e2e-live` suite against a real install through the Service `agentops-console`. Every console view renders from real data and the rollback leaves no object behind.
 
 ## 15. Documentation
 
 ### 15.1 Reference docs
 
-- [ ] 15.1.1 Update `docs/console.md` for the two containers and their components, the module layout and the theme contract, and publish the container and component diagrams through the site's diagram pipeline.
-- [ ] 15.1.2 Update `docs/concepts.md`, `docs/configuration.md` (the new values, the retired `console.image`), `docs/security.md` (the per-edge identities and policies) and `docs/testing.md`.
-- [ ] 15.1.3 Add the upgrade entry to `docs/CHANGELOG.md`, newest first: the three changes of behaviour, the retired image and the operator steps.
-- [ ] 15.1.4 Update `.claude/rules/structure.md` for the variant rule and the console layout, add the terminology row that maps "component" used for a top-level directory built into one image to a C4 container, leaving "component" inside a container (a module's backend or UI component) unchanged, update `CLAUDE.md`'s own "A DIRECTORY IS A COMPONENT" wording to the same top-level-directory scope, and update `invariants.md` where it names the console. Verify `python3 .claude/scripts/rules_compliance.py` passes on each.
-- [ ] 15.1.5 Add a retired-vocabulary entry for the `agentops-console` image repository string (the frontend Service keeps the bare name, so the pattern must not match it) and the `classic` look, with their replacements. Verify the guard passes.
-- [ ] 15.1.6 Run `python3 .github/scripts/docs-generate.py` and then `--check`, for the chart values. Both pass.
+- [x] 15.1.1 Update `docs/console.md` for the two containers and their components, the module layout and the theme contract, and publish the container and component diagrams through the site's diagram pipeline.
+- [x] 15.1.2 Update `docs/concepts.md`, `docs/configuration.md` (the new values, the retired `console.image`), `docs/security.md` (the per-edge identities and policies) and `docs/testing.md`.
+- [x] 15.1.3 Add the upgrade entry to `docs/CHANGELOG.md`, newest first: the three changes of behaviour, the retired image and the operator steps.
+- [x] 15.1.4 Update `.claude/rules/structure.md` for the variant rule and the console layout, add the terminology row that maps "component" used for a top-level directory built into one image to a C4 container, leaving "component" inside a container (a module's backend or UI component) unchanged, update `CLAUDE.md`'s own "A DIRECTORY IS A COMPONENT" wording to the same top-level-directory scope, and update `invariants.md` where it names the console. Verify `python3 .claude/scripts/rules_compliance.py` passes on each.
+- [x] 15.1.5 Add a retired-vocabulary entry for the `agentops-console` image repository string (the frontend Service keeps the bare name, so the pattern must not match it) and the `classic` look, with their replacements. Verify the guard passes.
+- [x] 15.1.6 Run `python3 .github/scripts/docs-generate.py` and then `--check`, for the chart values. Both pass.
 
 ### 15.2 Adopter site
 
-- [ ] 15.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` for the two console workloads and the single entry.
-- [ ] 15.2.2 Update `docs/console-guide.md` for the removed `classic` look, themes and optional modules.
-- [ ] 15.2.3 Re-run both `npm run screenshots` and `npm run demo` from the npm workspace root, `platform/console`, and check `README.md` against its line budget.
+- [x] 15.2.1 Update the landing page, `docs/introduction.md`, `docs/getting-started.md` and `docs/installation.md` for the two console workloads and the single entry.
+- [x] 15.2.2 Update `docs/console-guide.md` for the removed `classic` look, themes and optional modules.
+- [x] 15.2.3 Re-run both `npm run screenshots` and `npm run demo` from the npm workspace root, `platform/console`, and check `README.md` against its line budget.
 - [ ] 15.2.4 At archive, hand-edit the stale `## Purpose` text in `console-adapter`, `console-application`, `console-deployment`, `console-ingress` and `console-chat-layout`. Verify with `openspec validate` after the archive.
 - [ ] 15.2.5 At archive, rename the scenario titles that the archive tool forces this change to keep. In `console-deployment` "Enabling the console is CRs-only" becomes "Enabling the console renders the CRs and one chart-owned workload". In `console-looks` "A spec runs against both looks" becomes "A spec runs against every registered look". In `console-workspace-look` "A page has the same sections in both looks" becomes "A page has the same sections across registered looks". Verify with a search that finds no "both looks" in `openspec/specs/`.
