@@ -19,6 +19,7 @@ platform/*/[!.]*[!.]
 # The console's two commands build their binaries one level deeper, beside
 # cmd/<name>/main.go, so the two-level pattern above never sees them.
 platform/console/cmd/*/[!.]*[!.]
+!platform/console/cmd/*/*.go
 signals/*/[!.]*[!.]
 channels/*/[!.]*[!.]
 gateways/*/[!.]*[!.]

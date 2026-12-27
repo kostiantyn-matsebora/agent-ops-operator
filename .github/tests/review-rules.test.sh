@@ -19,6 +19,7 @@ assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/
 assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/console/main.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/console/internal/channel/adapter.go)" ".claude/rules/channel-spec.md"
+assert_contains "$(r platform/console/internal/signal/adapter.go)" ".claude/rules/signal-rules.md"
 assert_not_contains "$(r signals/cron/main.go)" "layering.md"
 assert_not_contains "$(r chart/values.yaml)" "layering.md"
 

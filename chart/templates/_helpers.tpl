@@ -1553,11 +1553,27 @@ previous release's `console:` map without the `backend:` sub-map. */ -}}
 {{- (.Values.console.backend | default dict).port | default 8080 -}}
 {{- end -}}
 
+{{- /* THE CONSOLE BACKEND'S IMAGE, read defensively like the port: a
+`--reuse-values` upgrade keeps a previous release's `console:` map without
+`backend.image`, so each half falls back to the chart's own default (the same repository and
+tag as `console.backend.image` in values.yaml — move them together). */ -}}
+{{- define "agentops.consoleBackendImage" -}}
+{{- $img := ((.Values.console.backend | default dict).image | default dict) -}}
+{{- printf "%s:%s" ($img.repository | default "ghcr.io/kostiantyn-matsebora/agentops-console-backend") (toString ($img.tag | default "0.50.0")) -}}
+{{- end -}}
+
+{{- /* THE CONSOLE ADAPTER'S NAME: the ChannelAdapter's Service and ServiceAccount
+(`agentops-adapter-<console.name>`), spelled once. The frontend's backend URL
+and the console's own account take it from here. */ -}}
+{{- define "agentops.consoleAdapterName" -}}
+{{- printf "agentops-adapter-%s" .Values.console.name -}}
+{{- end -}}
+
 {{- /* THE COMMAND CREDENTIAL, base64, resolved ONCE per render and shared by
 its two Secrets: the manager's own (command-auth.yaml) and the console's copy
 (a `commandToken` key of the Secret its Channel reads, console.yaml). Helm
 cannot hand a generated value from one template file to another, so the first
-caller resolves it and records it on `.Values.commandAuth`; the second reads
+caller resolves it and records it on a scratch dict of the root context, never on `.Values`; the second reads
 the record, whichever file Helm renders first.
 
 SOURCES, IN ORDER: an explicit commandAuth.token, the live Secret, then — only
@@ -1567,8 +1583,12 @@ cluster-less upgrade therefore resolves to the empty string and mints nothing,
 the same rule adapter-auth.yaml follows. */ -}}
 {{- define "agentops.commandCredentialB64" -}}
 {{- $ca := .Values.commandAuth -}}
-{{- if hasKey $ca "_resolved" -}}
-{{- get $ca "_resolved" -}}
+{{- if not (hasKey . "agentopsScratch") -}}
+{{- $_ := set . "agentopsScratch" (dict) -}}
+{{- end -}}
+{{- $scratch := get . "agentopsScratch" -}}
+{{- if hasKey $scratch "commandCredential" -}}
+{{- get $scratch "commandCredential" -}}
 {{- else -}}
 {{- $val := "" -}}
 {{- if $ca.token -}}
@@ -1582,7 +1602,7 @@ the same rule adapter-auth.yaml follows. */ -}}
 {{- $val = randAlphaNum 32 | b64enc -}}
 {{- end -}}
 {{- end -}}
-{{- $_ := set $ca "_resolved" $val -}}
+{{- $_ := set $scratch "commandCredential" $val -}}
 {{- $val -}}
 {{- end -}}
 {{- end -}}

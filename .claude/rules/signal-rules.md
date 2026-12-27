@@ -1,6 +1,7 @@
 ---
 paths:
   - "signals/**"
+  - "platform/console/internal/signal/**"
   - "platform/manager/internal/signals/**"
   - "platform/manager/cmd/manager/httpapi/signals.go"
   - "platform/manager/cmd/manager/httpapi/server.go"

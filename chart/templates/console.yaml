@@ -59,7 +59,7 @@ claim is made, so it is the only place the names have to agree. */ -}}
 {{- end }}
 {{- if .Values.console.enabled }}
 {{- $c := .Values.console }}
-{{- $sa := printf "agentops-adapter-%s" $c.name }}
+{{- $sa := include "agentops.consoleAdapterName" . }}
 {{- /*
 Sub-maps are read defensively. `helm upgrade --reuse-values` keeps the PREVIOUS
 release's `console:` map wholesale rather than merging this chart's defaults into
@@ -111,7 +111,6 @@ disables one; the list mirrors platform/console/modules.
 {{- end }}
 {{- end }}
 {{- $backend := $c.backend | default dict }}
-{{- $backendImage := $backend.image | default dict }}
 {{- $backendPort := include "agentops.consoleBackendPort" . }}
 {{- $auth := $c.auth | default dict }}
 {{- $authEnabled := true }}
@@ -265,7 +264,7 @@ spec:
   icon: {{ $c.adapterIcon | default "aops:console-adapter" | quote }}
   # the console BACKEND image (console.image is the retired single image,
   # ignored — NOTES.txt names its replacements)
-  image: {{ printf "%s:%s" (required "console.backend.image.repository is required" $backendImage.repository) (toString (required "console.backend.image.tag is required" $backendImage.tag)) | quote }}
+  image: {{ include "agentops.consoleBackendImage" . | quote }}
   # the backend's own port, reached only by the frontend (its NetworkPolicy
   # admits nothing else): the reconciler owns Service agentops-adapter-<name>
   # and injects LISTEN_ADDR
@@ -277,7 +276,7 @@ spec:
   # creates or binds RBAC
   # A REFERENCE to the account this chart renders beside the console's
   # read-only Role. Naming it is what mounts its token.
-  serviceAccountName: agentops-adapter-{{ $c.name }}
+  serviceAccountName: {{ include "agentops.consoleAdapterName" . }}
   # Design state-store-generic-contract D-6: the console reads conversations
   # and signals through the manager's /state/* surface, with its own derived
   # token, rather than the Kubernetes API. Without this the token is refused

@@ -91,7 +91,7 @@ Every field and control is in
 
 ## Themes
 
-A theme is a named set of colour and spacing tokens. Every module draws from
+A theme is a named set of colour tokens. Every module draws from
 tokens alone, so a theme restyles all five views at once.
 
 | Who chooses | How |

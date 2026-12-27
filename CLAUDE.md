@@ -15,14 +15,14 @@ files it names.
 | `runtime-spec.md` | `runtimes/**`, the manager's `internal/conversations/handler/dispatch/`/`internal/runtimes/handler/runtimepod/`/`cmd/manager/httpapi/`, `docs/contracts/runtime.md` |
 | `channel-spec.md` | `channels/**`, `platform/console/*.go`, the manager's `internal/channels/`/`cmd/manager/httpapi/`, `docs/contracts/channel-adapter.md` |
 | `go.md` | any `*.go` file, `.golangci.yml` |
-| `layering.md` | `platform/manager/**` |
+| `layering.md` | `platform/manager/**`, `platform/console/**` |
 | `authoring.md` | `.claude/rules/**`, `docs/.claude/**` |
 | `writing.md` | any `*.md` file |
 | `change-tests.md` | an openspec change's `tasks.md` or `proposal.md` |
 
 **A TOP-LEVEL DIRECTORY IS A CONTAINER** — a directory under `platform/`
-`runtimes/` `signals/` `channels/` `gateways/`, built into one image. That is
-the C4 container level. See `.claude/rules/structure.md`.
+`runtimes/` `signals/` `channels/` `gateways/`, built into one or more images.
+That is the C4 container level. See `.claude/rules/structure.md`.
 
 - The PATH is the published name (`signals/cron` → `agentops-signal-cron`).
 - `Dockerfile.<variant>` files build one image per variant (`platform/console`

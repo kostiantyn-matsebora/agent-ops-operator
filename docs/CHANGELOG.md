@@ -154,7 +154,7 @@ for the source and the reference material beside this file.
 > **Chart 29.0.0 is not a rollback target after the first sweep.** It
 > does not read the queue, so it never sees an input the sweep moved.
 
-### Upgrade: the console split
+**For the console split:**
 
 1. **Upgrade the manager and the adapters first.** The console backend needs
    the output-only channel contract and the command surface, which chart

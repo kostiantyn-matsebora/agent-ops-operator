@@ -9,7 +9,7 @@ Adapted from the Ardan Labs `service` business-layer extensions. Where theirs wr
 
 Read `.claude/rules/layering.md` for the table and the modules of your root: the manager's six, or the console backend's five modules and two adapter components.
 
-**In the console backend** a component's upstream edge is its `source`, not a `store`, and a component may import another's `contract` only on an edge of the table's `edges` (`channel` to `conversations`, `conversations` to `signal`, the two adapters never to each other). A new edge is a line in `platform/console/layering.json`, in the change that needs it.
+**In the console backend** a component's upstream edge is its `source`, not a `store`, and a component may import another's `contract` only on an edge of the table's `edges` (`overview` to `config`, `topology` to `conversations`, `channel` to `conversations`, `conversations` to `signal`, the two adapters never to each other). A new edge is a line in `platform/console/layering.json`, in the change that needs it.
 
 ## What the contract holds
 

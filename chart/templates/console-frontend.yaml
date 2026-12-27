@@ -18,7 +18,7 @@ Sub-maps are read defensively for the reason console.yaml gives: `helm upgrade
 {{- $fe := $c.frontend | default dict }}
 {{- $feImage := $fe.image | default dict }}
 {{- $port := $c.port | default 8080 }}
-{{- $backendURL := printf "http://agentops-adapter-%s:%s" $c.name (include "agentops.consoleBackendPort" .) }}
+{{- $backendURL := printf "http://%s:%s" (include "agentops.consoleAdapterName" .) (include "agentops.consoleBackendPort" .) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:

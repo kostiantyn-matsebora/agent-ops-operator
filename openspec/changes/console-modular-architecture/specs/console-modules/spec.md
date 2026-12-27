@@ -185,6 +185,11 @@ A module's styles SHALL be scoped to the module. A module SHALL NOT ship global 
 - **WHEN** a module ships a rule that targets an element outside its own root
 - **THEN** the module check fails and names the module and the rule
 
+#### Scenario: One theme ships, so the colour seam is bounded
+
+- **WHEN** only the `default` theme is registered
+- **THEN** the look-owned `--wk-` colour tokens and the shared `wk-*` classes a module reads are the documented gap a second theme closes, and rule c's selector parse accepts a bare element selector until the theming follow-up tightens it
+
 ### Requirement: Rule d, the manifest declares routes, navigation and permissions and the shell owns the router
 
 A module SHALL declare its routes, navigation entries and permissions in its manifest. The shell SHALL own the router and mount the module's routes under it.
