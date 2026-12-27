@@ -79,6 +79,11 @@ The shell SHALL read routes, navigation and permissions from the manifest alone.
 - **WHEN** the shell builds its navigation
 - **THEN** each entry comes from a registered module's manifest and the shell holds no entry of its own for a module
 
+#### Scenario: The shell's secondary navigation for two modules is a bounded coupling
+
+- **WHEN** the shell draws the secondary navigation of the `conversations` and `config` modules
+- **THEN** `NavPanel` and `ConversationScopes` name those two shipped modules directly, which is the documented gap an extraction follow-up removes, and a new module's primary navigation still comes only from its manifest
+
 #### Scenario: A route outside the manifest does not exist
 
 - **WHEN** a module's page is not declared in its manifest

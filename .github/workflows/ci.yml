@@ -303,7 +303,8 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
             echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::platform/console is not an npm workspace yet; nothing to run"
+            echo "::error::platform/console is not an npm workspace (package.json missing or has no workspaces)"
+            exit 1
           fi
       - uses: actions/setup-node@v4
         if: steps.workspace.outputs.present == 'true'

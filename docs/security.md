@@ -57,7 +57,7 @@ as two workloads, and each edge between them is admitted by its own policy
 
 | Workload | Kubernetes identity | Manager identities | Admits ingress from |
 |---|---|---|---|
-| Frontend | the floor account, no token mounted | none | the release namespace and `networkPolicy.consoleFrom` |
+| Frontend | the floor account, no token mounted | none | the release namespace and the configured peers |
 | Backend | its own account, a read-only Role | channel, signal, state read, command | the frontend pods only |
 
 - **The frontend holds no credential.** A compromise of the process a browser

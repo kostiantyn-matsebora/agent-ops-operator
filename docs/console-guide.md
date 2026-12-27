@@ -35,7 +35,7 @@ truth** — every view is the cluster, rendered.
 
 ## Two workloads, one entry
 
-The console runs as two containers.
+The console runs as two workloads.
 
 | Workload | Does | Holds |
 |---|---|---|

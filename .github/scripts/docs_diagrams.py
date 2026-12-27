@@ -437,6 +437,7 @@ RUNTIME_DIAGRAMS: dict[str, dict] = {
 CONSOLE_DIAGRAMS: dict[str, dict] = {
     "containers": {
         "dir": "console",
+        "named": True,
         "alt": "The auth proxy passes identity headers to the console "
                "frontend, which proxies the api and the live stream to the "
                "console backend.",
@@ -449,6 +450,7 @@ CONSOLE_DIAGRAMS: dict[str, dict] = {
     },
     "backend-edges": {
         "dir": "console",
+        "named": True,
         "alt": "The console backend reads the manager's ops stream, state and "
                "activity and writes signals and commands to it, reads the "
                "Kubernetes API with get, list and watch only, and optionally "
@@ -463,6 +465,7 @@ CONSOLE_DIAGRAMS: dict[str, dict] = {
     },
     "backend-components": {
         "dir": "console",
+        "named": True,
         "alt": "The console frontend sends the api and the live stream to the "
                "BFF core, which routes under /api/id to the overview, queues, "
                "config, topology and conversations module components.",

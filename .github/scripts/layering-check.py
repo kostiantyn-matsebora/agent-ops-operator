@@ -5,8 +5,8 @@ Reads `<root>/layering.json` (the one table that states the rule as data) and
 `go list -json ./...` run in that root (the import graph). The root is the
 manager (`platform/manager`, the default) or the console backend
 (`platform/console`). Group names and module layer names come from the table:
-a group is a top-level list of packages (other than `comment`) with a row in
-`group_rules`, and a module layer is any row of `layers` that is not a group.
+a group is a top-level list of packages (other than `comment`); every group
+except `main` has a row in `group_rules`, and a module layer is any row of `layers` that is not a group.
 It fails when:
 
   unlisted              a package with Go files is in no entry of the table

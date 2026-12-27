@@ -110,7 +110,6 @@ disables one; the list mirrors platform/console/modules.
 {{- fail (printf "console.modules.%s is not a console module; the module ids are %s" $id (join ", " $moduleIDs)) }}
 {{- end }}
 {{- end }}
-{{- $backend := $c.backend | default dict }}
 {{- $backendPort := include "agentops.consoleBackendPort" . }}
 {{- $auth := $c.auth | default dict }}
 {{- $authEnabled := true }}

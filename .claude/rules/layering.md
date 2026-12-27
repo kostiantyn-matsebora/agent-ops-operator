@@ -113,7 +113,7 @@ paths:
 | `source`, not `store` | The console backend owns no state. A `source` reads or calls an upstream system (the manager, Kubernetes, a metrics backend) through the one client the BFF core builds. Nothing is persisted, so no layer holds a record type |
 | A trigger may import its handler | `trigger` imports `contract` and `handler`, where the manager's trigger imports only `contract` |
 | The core is a group | `handler`, `trigger`, `source` and `composition` import `internal/core`. `domain` and `contract` do not |
-| A component reaches another only through its `contract` | And only on an edge of the table's `edges`: `channel` reaches `conversations`, `conversations` reaches `signal`, and the two adapters never reach each other. A violation is reported as `component-edge`, with the file and the line |
+| A component reaches another only through its `contract` | And only on an edge of the table's `edges`: `layering.json`'s `edges` is the authority: `overview` reaches `config`, `topology` and `channel` reach `conversations`, `conversations` reaches `signal`, and the two adapters never reach each other. A violation is reported as `component-edge`, with the file and the line |
 | `main` is `cmd/...` | It reads configuration, opens the core and calls each enabled component's composition entry |
 
 The rules above for the manager's layers, the contract, the domain and the table apply here with `source` for `store`. The skills `manager-layer-types`, `manager-module-contract` and `go-branching-flow` carry the practice for both roots.

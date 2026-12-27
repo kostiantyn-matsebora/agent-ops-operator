@@ -67,7 +67,8 @@ for the source and the reference material beside this file.
   - **`commandToken` is copied into the console `Channel`'s Secret**, equal to
     the manager's command credential. A render test holds the two equal.
   - **A reply waits for the manager's signal contract** to report `2.7.0`
-    (`COMPAT-7`) before the backend sends `conversationId`.
+    (`COMPAT-7` in [the signal contract](contracts/signal-adapter.md#compatibility)) before the
+    backend sends `conversationId`.
 - **BREAKING: the `classic` look is removed.** The look registry stays with one
   look, `workspace`, and the switcher is hidden while one is registered.
   `console.defaultLook: classic` still renders, with a warning in `NOTES.txt`,

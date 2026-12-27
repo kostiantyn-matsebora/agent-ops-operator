@@ -54,7 +54,7 @@ no module and no look, and a module imports only the SDK.
 #### Scenario: A look imports another look
 
 - **WHEN** a look imports a file of another look
-- **THEN** the unit-test tier fails and names every registered look
+- **THEN** the unit-test tier fails and names the importing look and the imported look
 
 ### Requirement: Looks are registered and one is the default
 

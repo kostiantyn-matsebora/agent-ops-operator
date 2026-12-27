@@ -54,7 +54,7 @@ The reply SHALL carry the conversation's `correlationId` as `initiationId`, the 
 ### Requirement: The console acts on conversations through commands, attributed to the person
 The console SHALL close, reopen, delete, reset the context of and mark read or unread a conversation only through the conversation commands (`conversation-commands`), authenticated with the command credential. It SHALL send no such action through the channel contract or the signal contract.
 
-Every command SHALL carry as `actor` the identity the console's forward-auth already attributes the write to. A write the console cannot attribute SHALL be refused by the console with 403 before any call is made.
+Every command SHALL carry as `actor` the identity the console's forward-auth already attributes the write to. A write the console cannot attribute SHALL be refused by the console backend with 403 before any call is made.
 
 The console backend SHALL hold the command credential only through its environment, projected by the kubelet from the Secret the console `Channel` names in `credentialsSecretRef`, as the key `commandToken`. The frontend SHALL NOT hold it.
 
@@ -66,7 +66,7 @@ When the credential is absent the console SHALL show every write as unavailable 
 
 #### Scenario: An unattributable write is not sent
 - **WHEN** a write request carries no forwarded identity
-- **THEN** the console refuses it with 403 and the manager receives no command
+- **THEN** the console backend refuses it with 403 and the manager receives no command
 
 #### Scenario: An unconfigured credential disables writes, not reads
 - **WHEN** the console backend starts without the command credential
@@ -81,11 +81,11 @@ When the credential is absent the console SHALL show every write as unavailable 
 - **THEN** it holds no command credential
 
 ### Requirement: Fan-out traffic renders as a live transcript
-`send` ops received by the console (agent results, acks, attributed relays, and the console's own users' messages delivered back) SHALL append to a bounded in-memory per-thread transcript streamed to connected browsers in real time. Relayed messages SHALL be rendered as attributed remote-user messages, visually distinct from agent output and from messages typed in the console itself.
+`send` ops received by the console backend (agent results, acks, attributed relays, and the console backend's own users' messages delivered back) SHALL append to a bounded in-memory per-thread transcript streamed to connected browsers in real time. Relayed messages SHALL be rendered as attributed remote-user messages, visually distinct from agent output and from messages typed in the console itself.
 
 The transcript SHALL be a CACHE of the conversation's durable message record, never its only copy. Every read SHALL merge the live buffer with that record, so a thread shows its full history whether or not the buffer still holds it — including the message that STARTED the conversation.
 
-The console SHALL NOT reconstruct the record by watching the input queue, and SHALL NOT recover a message's text or its sender by matching text it posted earlier. Both were workarounds for messages that had no durable home and never arrived by the channel path, and they SHALL be removed rather than kept as a fallback.
+The console backend SHALL NOT reconstruct the record by watching the input queue, and SHALL NOT recover a message's text or its sender by matching text it posted earlier. Both were workarounds for messages that had no durable home and never arrived by the channel path, and they SHALL be removed rather than kept as a fallback.
 
 A message SHALL be rendered ONCE however many paths carry it. A message typed in this console and delivered back by the manager is the same message, not two.
 
