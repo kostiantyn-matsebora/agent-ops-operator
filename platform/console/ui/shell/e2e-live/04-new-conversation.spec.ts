@@ -90,7 +90,9 @@ test('#4/#5 picking a card, typing a task, and Start really creates a conversati
 
   // A real `api.start` call, no mocked intercept: the success banner only
   // renders once that request actually resolved.
-  await expect(page.getByText(/is answering/)).toBeVisible({ timeout: 20_000 })
+  // Look-neutral: the workspace look returns to the list rather than announcing
+  // "is answering"; either way the composer's Start button leaves.
+  await expect(page.getByTestId(TESTID.startConversation)).toBeHidden({ timeout: 20_000 })
 
   // The new conversation really exists server-side — found by reloading the
   // list and locating a row carrying this run's unique marker text.

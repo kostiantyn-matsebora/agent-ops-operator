@@ -28,7 +28,9 @@ test('a state server pod dying mid-conversation never breaks the console view, a
   const marker = `e2e-nats-pod-${f.stamp}-${Date.now()}`
   await page.getByLabel('task', { exact: true }).fill(`echo ${marker}`)
   await page.getByTestId(TESTID.startConversation).click()
-  await expect(page.getByText(/is answering/)).toBeVisible({ timeout: 20_000 })
+  // Look-neutral: the workspace look returns to the list rather than announcing
+  // "is answering"; either way the composer's Start button leaves.
+  await expect(page.getByTestId(TESTID.startConversation)).toBeHidden({ timeout: 20_000 })
 
   const name = await waitFor('the started conversation to exist, by its marker', () => findRowNameByTitleSubstring(marker), 30_000)
 

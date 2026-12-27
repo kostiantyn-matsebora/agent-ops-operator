@@ -81,6 +81,31 @@ describe('one event, every view holding that object', () => {
     expect(client.getQueryData<ConversationDetail>(['conversation', 'conv-1'])!.conversation.phase).toBe('Closed')
   })
 
+  it('marks a held detail archived and re-reads it when a conversation closes, with no view on the event', () => {
+    const client = newClient()
+    client.setQueryData(['conversation', 'conv-1'], detail())
+    const spy = vi.spyOn(client, 'invalidateQueries')
+
+    applyDeltas(client, [{
+      type: 'MODIFIED', kind: 'conversations', name: 'conv-1',
+      conversationRow: summary({ phase: 'Closed' }),
+    }])
+
+    const held = client.getQueryData<ConversationDetail>(['conversation', 'conv-1'])!
+    expect(held.archived).toBe(true)
+    expect(held.conversation.phase).toBe('Closed')
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['conversation', 'conv-1'] })
+  })
+
+  it('does not invent a detail nobody opened when a conversation closes', () => {
+    const client = newClient()
+    applyDeltas(client, [{
+      type: 'MODIFIED', kind: 'conversations', name: 'conv-1',
+      conversationRow: summary({ phase: 'Closed' }),
+    }])
+    expect(client.getQueryData(['conversation', 'conv-1'])).toBeUndefined()
+  })
+
   it('moves a live row\'s unread count with no refetch', () => {
     const client = newClient()
     const [params, p] = page([summary({ unreadCount: 0, unread: false })])

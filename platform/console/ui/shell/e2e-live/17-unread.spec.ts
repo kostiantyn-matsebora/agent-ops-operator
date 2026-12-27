@@ -25,14 +25,15 @@ test('#17 mark read, then mark unread (rewind): reflected immediately; a later o
   await bar.getByTestId(TESTID.markRead).click()
   await expect(page.getByTestId(testid.unread(name))).toHaveCount(0)
 
-  // Re-select after the bar's own onDone cleared the selection.
+  // The bar's own onDone ends selection mode (the workspace look), so
+  // re-enter it before selecting again.
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
   await page.getByTestId(testid.select(name)).check()
   await bar.getByTestId(TESTID.markUnread).click()
   // Reflected IMMEDIATELY — no reload, no open.
   await expect(page.getByTestId(testid.unread(name))).toBeVisible({ timeout: 10_000 })
   await page.screenshot({ path: 'e2e-live/proofs/17-mark-unread-rewind.png', fullPage: true })
 
-  await page.getByRole('button', { name: 'Done selecting', exact: true }).click()
 
   // A real open legitimately marks it read (the intentional effect in
   // ThreadPane — opening a thread you can read IS reading it).

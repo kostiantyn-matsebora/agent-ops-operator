@@ -115,6 +115,7 @@ export function applyDeltas(client: QueryClient, events: DeltaEvent[]) {
     // re-read the listings rather than leave it missing until a reload.
     else if (ev.type === 'ADDED' && ev.kind === 'conversations') void client.invalidateQueries({ queryKey: ['conversations'] })
     applyDelta(client, { ...ev, conversationRow: undefined })
+    if (ev.kind === 'conversations' && ev.conversationRow?.phase === 'Closed') refreshClosed(client, ev.name)
   }
   if (rows.length > 0) writeConversations(client, rows)
 }
@@ -141,6 +142,22 @@ export function applyDelta(client: QueryClient, ev: DeltaEvent) {
   }
   if (ev.conversationRow) writeConversation(client, ev.type, ev.conversationRow)
   if (ev.conversationView) writeConversationDetail(client, ev.name, ev.conversationView)
+  if (ev.kind === 'conversations' && ev.conversationView?.conversation?.phase === 'Closed') refreshClosed(client, ev.name)
+}
+
+/**
+ * A conversation that closed has an archived thread, and `archived` is the
+ * server's to say: it can lag the phase (the thread archives after the phase
+ * moves). Mark the held detail closed at once, so the pane stops offering a
+ * composer, then re-read the detail to take the server's word.
+ */
+export function refreshClosed(client: QueryClient, name: string) {
+  const key = ['conversation', name]
+  if (!held(client, key)) return
+  client.setQueryData<ConversationDetail>(key, (prev) =>
+    prev ? { ...prev, archived: true, conversation: { ...prev.conversation, phase: 'Closed' } } : prev,
+  )
+  void client.invalidateQueries({ queryKey: key })
 }
 
 // ---- configuration listings ---------------------------------------------------

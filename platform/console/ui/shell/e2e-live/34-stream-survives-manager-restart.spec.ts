@@ -42,7 +42,9 @@ async function run(browser: import('@playwright/test').Browser) {
   const marker = `e2e-stream-${f.stamp}-${Date.now()}`
   await actor.getByLabel('task', { exact: true }).fill(`echo ${marker}`)
   await actor.getByTestId(TESTID.startConversation).click()
-  await expect(actor.getByText(/is answering/)).toBeVisible({ timeout: 20_000 })
+  // Look-neutral: the workspace look returns to the list rather than announcing
+  // "is answering"; either way the composer's Start button leaves.
+  await expect(actor.getByTestId(TESTID.startConversation)).toBeHidden({ timeout: 20_000 })
   const name = await waitFor('the started conversation to exist', () => rowNameByTitle(marker), 30_000)
 
   // The conversation this spec closes later must be a settled one. A thread

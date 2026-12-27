@@ -94,7 +94,9 @@ test('#15 a member conversation opened directly shows its own task+result as rea
   await page.goto(`/conversations/${member1}`)
   const timeline = page.getByTestId(TESTID.timeline)
   await expect(timeline).toBeVisible({ timeout: 20_000 })
-  await expect(timeline.getByText(`echo member-domain-${f.stamp}`, { exact: true })).toBeVisible()
+  // The workspace look names the task in the conversation's own heading, and
+  // the timeline carries the result.
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`echo member-domain-${f.stamp}$`) })).toBeVisible()
   await expect(timeline.getByText(`[stub] member-domain-${f.stamp}`, { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: /^Reply in / })).toBeVisible()
   await expect(page.getByLabel('message', { exact: true })).toHaveCount(0)
@@ -132,13 +134,13 @@ test('#15 a coordinator root renders its OWN exchange as ordinary message bubble
   // every member invocation the timeline interleaves by time, each by its
   // contract identifier.
   const children = await timeline
-    .locator(`[data-testid="${TESTID.message}"], [data-testid^="invoked-"]`)
+    .locator(`[data-testid="${TESTID.message}"], [data-testid^="${testid.memberInvocation('')}"]`)
     .evaluateAll((els) => els.map((el) => ({ testid: el.getAttribute('data-testid') ?? '', text: el.textContent ?? '' })))
   const isMessage = (c: { testid: string }) => c.testid === TESTID.message
   const triggerIdx = children.findIndex((c) => isMessage(c) && c.text.includes(`echo coordopen-${f.stamp}`))
   const ownReplyIdx = children.findIndex((c) => isMessage(c) && c.text.includes(`[stub] coordopen-${f.stamp}`))
-  const domainIdx = children.findIndex((c) => c.testid === `invoked-${member1}`)
-  const supportIdx = children.findIndex((c) => c.testid === `invoked-${member2}`)
+  const domainIdx = children.findIndex((c) => c.testid === testid.memberInvocation(member1))
+  const supportIdx = children.findIndex((c) => c.testid === testid.memberInvocation(member2))
 
   // All four are REAL, present content. Pre-fix, triggerIdx and ownReplyIdx
   // were both -1: the transcript held only the two invocation cards.

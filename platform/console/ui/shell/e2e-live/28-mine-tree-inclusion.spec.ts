@@ -32,7 +32,9 @@ test('"Mine" shows a self-started root together with the member it invoked, even
   const startBtn = page.getByTestId(TESTID.startConversation)
   await expect(startBtn).toBeEnabled()
   await startBtn.click()
-  await expect(page.getByText(/is answering/)).toBeVisible({ timeout: 20_000 })
+  // Look-neutral: the workspace look returns to the list rather than announcing
+  // "is answering"; either way the composer's Start button leaves.
+  await expect(page.getByTestId(TESTID.startConversation)).toBeHidden({ timeout: 20_000 })
 
   await page.goto('/conversations')
   const rootRow = page.getByTestId(ANY_ROW).filter({ hasText: marker })
@@ -50,6 +52,8 @@ test('"Mine" shows a self-started root together with the member it invoked, even
   await page.goto('/conversations')
   await page.getByTestId(testid.scope('Mine')).click()
   await expect(page.getByTestId(testid.row(rootName))).toBeVisible({ timeout: 20_000 })
+  // The workspace look folds a tree under its root until it is expanded.
+  await page.getByRole('button', { name: 'Expand all' }).click()
   await expect(page.getByTestId(testid.row(memberName))).toBeVisible({ timeout: 20_000 })
   await page.screenshot({ path: 'e2e-live/proofs/28-mine-tree-inclusion.png', fullPage: true })
 })

@@ -5,7 +5,7 @@ import { loadFixtures } from './support/fixtures'
 // Table items #1, #7, #13 — what a conversation ROW in the list actually
 // shows, against the real backend's real rows (never a hand-written
 // fixture): the pipeline/coordinator chip, the title-prefix-stripping rule
-// (`ConversationRow.stripNamePrefix`), and the single "observed" marker.
+// (`ConversationRow.stripNamePrefix`), and the absence of an "observed" tag.
 
 const f = loadFixtures()
 
@@ -48,15 +48,12 @@ test('#1 a title with an UNRELATED colon is left untouched', async ({ page }) =>
   await expect(row.getByText(title, { exact: true })).toBeVisible()
 })
 
-test('#13 "observed" appears exactly once per row — the chip, never also the snippet', async ({ page }) => {
+test('#13 a row carries no "observed" tag — the tag was deliberately removed from the row', async ({ page }) => {
   const { name } = f.conversations.observedChat
   const row = page.getByTestId(testid.row(name))
   await expect(row).toBeVisible({ timeout: 20_000 })
-  await expect(row.getByText('observed', { exact: true })).toBeVisible()
-  const rowText = await row.innerText()
-  const occurrences = rowText.match(/observed/gi) ?? []
-  expect(occurrences).toHaveLength(1)
-  await page.screenshot({ path: 'e2e-live/proofs/13-observed-once.png', fullPage: true })
+  await expect(row.getByText('observed', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: 'e2e-live/proofs/13-no-observed-tag.png', fullPage: true })
 })
 
 test('#7 the sidebar section holding Pipelines and Coordinators is not labelled as Pipelines alone', async ({ page }) => {
