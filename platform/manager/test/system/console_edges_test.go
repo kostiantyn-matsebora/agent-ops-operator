@@ -14,8 +14,8 @@ package system
 // retired single `console.image` is gone — and components.sh already lists
 // `console-backend` and `console-frontend`, which images.go builds.
 //
-// BOTH console images are distroless: there is no shell and no wget to exec
-// from inside either pod. The network lane therefore probes from a busybox
+// The backend image is distroless and the frontend (nginx) is not, but neither
+// is a place to run wget from. The network lane therefore probes from a busybox
 // pod that carries EXACTLY the labels of the pod it stands in for — read off
 // the live frontend pod, never retyped here — because a NetworkPolicy decides
 // by labels alone, so a pod that carries the frontend's labels is admitted or
@@ -408,8 +408,8 @@ func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string)
 
 // assertFrontendHoldsNoToken reads the LIVE pod, which carries what admission
 // injected: a token reaches a container only through a volume mounted into it,
-// so a pod with no such volume and no such mount has no token file. (The image
-// is distroless — nothing can be exec'd inside to look for the file itself.)
+// so a pod with no such volume and no such mount has no token file. (Nothing is
+// exec'd inside to look for the file itself.)
 func assertFrontendHoldsNoToken(t *testing.T, ctx context.Context, e *Env) {
 	t.Helper()
 	pods, err := e.K.Pods(ctx, "app.kubernetes.io/component=console-frontend")

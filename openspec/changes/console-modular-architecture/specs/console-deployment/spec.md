@@ -145,11 +145,13 @@ Changing the value SHALL NOT change any viewer's stored choice.
 
 ### Requirement: The console backend is the workload of the console's ChannelAdapter
 
-The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service `agentops-adapter-<name>` and injects the derived channel token.
+The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service, both named `agentops-console-backend`, and injects the derived channel token. The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role carry the same name.
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
-The frontend SHALL be rendered by the chart.
+The frontend SHALL be rendered by the chart and SHALL be nginx serving the static application, with no Go server in it. Its configuration SHALL be one `nginx.conf` baked into the image. The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
+
+The frontend Deployment SHALL take no environment value. It SHALL probe `httpGet /healthz` on a health port of its own, never a `tcpSocket` on the page port, and its `NetworkPolicy` SHALL admit that port with no source so the kubelet's probe from the node is not dropped.
 
 The console backend SHALL read its settings from the console `Channel`'s `config` and receive its credentials through the `Channel`'s `credentialsSecretRef`, as today.
 
@@ -163,6 +165,10 @@ The chart SHALL render the command credential once and use that value both for t
 
 - **WHEN** the two workloads are running
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
+
+#### Scenario: The frontend is nginx with a probe the policy admits
+- **WHEN** the chart is rendered with network policies enabled
+- **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
 
 #### Scenario: The console backend holds the command credential
 - **WHEN** the console backend pod's environment is inspected
@@ -180,7 +186,7 @@ The chart SHALL render the command credential once and use that value both for t
 
 The release that splits the console into a backend and a frontend SHALL carry an entry in `docs/CHANGELOG.md`, newest first, marked BREAKING.
 
-The entry SHALL name the retired image `agentops-console` and its replacements `agentops-console-backend` and `agentops-console-frontend`. It SHALL also name the retired `console.image` value, which is ignored.
+The entry SHALL name the retired image `agentops-console` and its replacements `agentops-console-backend` and `agentops-console-frontend`. It SHALL also name the renamed backend workload and Service, retired as `agentops-adapter-<console.name>`, and the leftover Deployment and Service an upgrade leaves behind. It SHALL also name the retired `console.image` value, which is ignored.
 
 The entry SHALL state what an operator does on upgrade and what stays untouched.
 

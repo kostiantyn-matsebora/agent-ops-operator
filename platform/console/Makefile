@@ -1,23 +1,19 @@
 # Local development for the console.
 #
-# The backend (cmd/backend) embeds no SPA. The frontend server
-# (internal/webserve, task 6) embeds it only with `-tags embedui`, which needs
-# the built bundle: `make ui` produces it. A plain `go build ./...` needs neither.
+# The backend (cmd/backend) embeds no SPA. The frontend is nginx over the static
+# bundle (Dockerfile.frontend, nginx.conf) and holds no Go: `make ui` builds the
+# bundle into ui/shell/dist.
 
 UI := ui/shell
-DIST := internal/webserve/dist
+DIST := $(UI)/dist
 
 .PHONY: ui
-ui: ## build the shell (npm workspace root: this directory) and place it where go:embed reads it
+ui: ## build the shell (npm workspace root: this directory) into ui/shell/dist
 	npm ci && npm run build
-	rm -rf $(DIST) && cp -r $(UI)/dist $(DIST)
 
 .PHONY: build
 build: ## build the console backend binary
 	go build -o bin/console-backend ./cmd/backend
-
-$(DIST):
-	$(MAKE) ui
 
 .PHONY: dev-build
 dev-build: build ## alias of build: the backend never embeds the SPA

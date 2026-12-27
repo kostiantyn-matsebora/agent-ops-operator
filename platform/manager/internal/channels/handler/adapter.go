@@ -21,10 +21,10 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
 )
 
-// AdapterDeploymentName names the handler-owned workload for a ChannelAdapter
-// CR.
+// AdapterDeploymentName names the handler-owned workload of an adopter's
+// ChannelAdapter CR. The console is the one exception (domain.AdapterWorkloadName).
 func AdapterDeploymentName(adapterName string) string {
-	return "agentops-adapter-" + adapterName
+	return domain.AdapterWorkloadName(adapterName, nil)
 }
 
 const channelAdapterLabelKey = "agentops.dev/adapter"
@@ -169,9 +169,10 @@ func buildAdapterLabels(adapter *agentopsv1alpha1.ChannelAdapter) map[string]str
 func (r *Adapters) reconcileWorkload(ctx context.Context, adapter *agentopsv1alpha1.ChannelAdapter,
 	labels map[string]string, env []corev1.EnvVar, envFrom []corev1.EnvFromSource) (*appsv1.Deployment, error) {
 
+	workloadName := domain.AdapterWorkloadName(adapter.Name, adapter.Labels)
 	deploy, err := adapterkit.EnsureWorkload(ctx, r.Client, r.Scheme, adapterkit.Workload{
 		Owner:       adapter,
-		Name:        AdapterDeploymentName(adapter.Name),
+		Name:        workloadName,
 		Labels:      labels,
 		SelectorKey: channelAdapterLabelKey,
 		Image:       adapter.Spec.Image,
@@ -187,7 +188,7 @@ func (r *Adapters) reconcileWorkload(ctx context.Context, adapter *agentopsv1alp
 	}
 	if err := adapterkit.EnsureService(ctx, r.Client, r.Scheme, adapterkit.Service{
 		Owner:       adapter,
-		Name:        AdapterDeploymentName(adapter.Name),
+		Name:        workloadName,
 		Labels:      labels,
 		SelectorKey: channelAdapterLabelKey,
 		Port:        adapter.Spec.Port,

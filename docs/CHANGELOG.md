@@ -57,11 +57,27 @@ for the source and the reference material beside this file.
   - **The backend** is the workload of the console's `ChannelAdapter`. It holds
     the channel, signal, state-read and command identities and a read-only
     Role, and it admits ingress from the frontend alone.
-  - **The frontend** serves the application and proxies `/api`, the live stream
-    included, to the backend. It holds no credential and mounts no token.
-  - **Service `agentops-console` is now the frontend's.** The backend keeps
-    `agentops-adapter-<console.name>`, reachable only from the frontend. The
-    Ingress targets `agentops-console`.
+  - **The frontend** is nginx over the static application, with no Go in the
+    image. It serves the application and proxies `/api`, the live stream
+    included, to the backend. It holds no credential and mounts no token, and
+    takes no environment. The browser reaches one origin, so there is no CORS.
+  - **Service `agentops-console` is now the frontend's.** The Ingress targets
+    `agentops-console`.
+  - **BREAKING: the backend is `agentops-console-backend`.** Its Deployment,
+    Service, ServiceAccount and Role were `agentops-adapter-<console.name>`.
+    The name no longer follows `console.name`, and the adapter contract is
+    unchanged. Point anything that named the old Service at `agentops-console`.
+  - **The upgrade leaves the old backend running.** The reconciler creates the
+    new pair and deletes nothing. After the upgrade, delete the old Deployment
+    and Service by name:
+    `kubectl -n <ns> delete deployment,service agentops-adapter-<console.name>`.
+    Also delete the old ServiceAccount, Role and RoleBinding the chart no
+    longer renders if your tooling does not prune them.
+  - **The frontend probes `httpGet /healthz` on port 8081**, a port its policy
+    admits with no source, as the manager's probe port is. The first frontend
+    probed the page port and the kubelet's probe was dropped on Cilium.
+  - **nginx resolves the backend once, at start.** The frontend waits for
+    Service `agentops-console-backend`. Restart it if that Service is recreated.
   - **The browser API moved under the module's id**, `/api/<id>/...`. The
     session, login, logout, stream, modules and icons stay under `/api`.
   - **`commandToken` is copied into the console `Channel`'s Secret**, equal to

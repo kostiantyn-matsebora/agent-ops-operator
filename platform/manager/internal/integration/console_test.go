@@ -31,7 +31,7 @@ func TestConsoleAdapterReconcilesToAReachableWorkload(t *testing.T) {
 	createConsoleAdapterAndChannel(t, ctx)
 	reconcileAdapter(t, "console")
 
-	workload := types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("console")}
+	workload := types.NamespacedName{Namespace: ns, Name: "agentops-console-backend"}
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx, workload, &deploy); err != nil {
 		t.Fatalf("console workload not created: %v", err)
@@ -45,12 +45,15 @@ func createConsoleAdapterAndChannel(t *testing.T, ctx context.Context) {
 	t.Helper()
 	adapter := &agentopsv1alpha1.ChannelAdapter{}
 	adapter.Name, adapter.Namespace = "console", ns
+	// The chart's component label is what makes the manager name the workload
+	// and Service agentops-console-backend instead of agentops-adapter-console.
+	adapter.Labels = map[string]string{"app.kubernetes.io/name": "agentops-console"}
 	adapter.Spec.Image = "kmatsebora/agentops-console:0.1.0"
 	yes := true
 	port := int32(8080)
 	// The console reads agentops CRs, so it names the account the CHART grants
 	// its read-only Role. Naming it is what mounts the token.
-	adapter.Spec.ServiceAccountName = "agentops-adapter-console"
+	adapter.Spec.ServiceAccountName = "agentops-console-backend"
 	adapter.Spec.Port = &port
 	adapter.Spec.Singleton = &yes
 	if err := k8sClient.Create(ctx, adapter); err != nil {

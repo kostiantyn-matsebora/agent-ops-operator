@@ -252,3 +252,16 @@ func TestRuntimeEdgeRunsFromThePipelineAndConversationsAreDrawn(t *testing.T) {
 		t.Fatalf("the pipeline that opened it: %+v", e)
 	}
 }
+
+func TestTheConsoleAdapterRunsAsTheConsoleBackendWorkload(t *testing.T) {
+	console := coretest.Obj("channeladapters", "my-console", "1", `{"image":"example/console-backend:1"}`, coretest.Cond("Ready", "True", ""))
+	console.Metadata.Labels = map[string]string{"app.kubernetes.io/name": "agentops-console"}
+	topo := BuildTopology(coretest.NewCache(t,
+		console,
+		coretest.Obj("deployments", "agentops-console-backend", "1", `{"template":{"spec":{"containers":[{"name":"a","image":"example/console-backend:1"}]}}}`, ""),
+	), nil)
+	c := findComponent(topo, "channel-adapter/my-console")
+	if c == nil || c.Workload != "deployments/agentops-console-backend" {
+		t.Fatalf("the console's adapter runs as agentops-console-backend whatever its CR is called: %+v", c)
+	}
+}

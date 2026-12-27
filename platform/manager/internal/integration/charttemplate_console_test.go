@@ -17,6 +17,15 @@ import (
 // what each workload holds, what each policy selects, and what the values do.
 
 // consoleObj is the part of a rendered object these tests read.
+// consoleProbe is the part of a kubelet probe the frontend tests pin.
+type consoleProbe struct {
+	HTTPGet *struct {
+		Path string `json:"path"`
+		Port string `json:"port"`
+	} `json:"httpGet"`
+	TCPSocket any `json:"tcpSocket"`
+}
+
 type consoleObj struct {
 	Kind     string `json:"kind"`
 	Metadata struct {
@@ -35,10 +44,16 @@ type consoleObj struct {
 				AutomountServiceAccountToken *bool  `json:"automountServiceAccountToken"`
 				Volumes                      []any  `json:"volumes"`
 				Containers                   []struct {
-					Image        string                         `json:"image"`
-					Env          []struct{ Name, Value string } `json:"env"`
-					EnvFrom      []any                          `json:"envFrom"`
-					VolumeMounts []any                          `json:"volumeMounts"`
+					Image        string                             `json:"image"`
+					Env          []struct{ Name, Value string }     `json:"env"`
+					EnvFrom      []any                              `json:"envFrom"`
+					VolumeMounts []struct{ Name, MountPath string } `json:"volumeMounts"`
+					Ports        []struct {
+						Name          string `json:"name"`
+						ContainerPort int    `json:"containerPort"`
+					} `json:"ports"`
+					ReadinessProbe *consoleProbe `json:"readinessProbe"`
+					LivenessProbe  *consoleProbe `json:"livenessProbe"`
 				} `json:"containers"`
 			} `json:"spec"`
 		} `json:"template"`
@@ -159,8 +174,9 @@ func TestConsoleBackendIsTheChannelAdaptersWorkload(t *testing.T) {
 	}
 }
 
-// 11.2: the frontend holds no credential, no mounted token, the floor identity,
-// and its one env value names the backend Service.
+// 11.2: the frontend is nginx and holds no credential, no mounted token and no
+// env. It runs as the floor identity, and its one volume is the scratch /tmp
+// nginx writes its pid file to.
 func TestConsoleFrontendHoldsNothing(t *testing.T) {
 	out := helmTemplate(t)
 	fe := consoleDoc(t, out, "Deployment", "agentops-console-frontend")
@@ -171,19 +187,15 @@ func TestConsoleFrontendHoldsNothing(t *testing.T) {
 	if pod.ServiceAccountName != "agentops-runtime" {
 		t.Fatalf("the frontend runs as the floor account, got %q", pod.ServiceAccountName)
 	}
-	if len(pod.Volumes) != 0 || len(pod.Containers) != 1 {
-		t.Fatalf("the frontend mounts nothing and is one container:\n%+v", pod)
+	if len(pod.Volumes) != 1 || len(pod.Containers) != 1 {
+		t.Fatalf("the frontend is one container with one scratch volume:\n%+v", pod)
 	}
 	c := pod.Containers[0]
-	if len(c.EnvFrom) != 0 || len(c.VolumeMounts) != 0 {
-		t.Fatal("the frontend takes no envFrom and no mount: it holds no Secret")
+	if len(c.EnvFrom) != 0 || len(c.VolumeMounts) != 1 || c.VolumeMounts[0].MountPath != "/tmp" {
+		t.Fatalf("the frontend takes no envFrom and mounts only /tmp: it holds no Secret: %+v", c)
 	}
-	env := map[string]string{}
-	for _, e := range c.Env {
-		env[e.Name] = e.Value
-	}
-	if len(env) != 2 || env["CONSOLE_BACKEND_URL"] != "http://agentops-adapter-console:8080" || env["LISTEN_ADDR"] != ":8080" {
-		t.Fatalf("frontend env must be exactly CONSOLE_BACKEND_URL and LISTEN_ADDR, got %v", env)
+	if len(c.Env) != 0 {
+		t.Fatalf("the frontend is nginx with its config in the image, so it takes no env, got %v", c.Env)
 	}
 	if !strings.Contains(c.Image, "agentops-console-frontend:") {
 		t.Fatalf("frontend image: %q", c.Image)
@@ -206,21 +218,50 @@ func TestConsoleFrontendHoldsNothing(t *testing.T) {
 	}
 }
 
-// The frontend's URL follows the backend's Service name AND port, and its listen
-// address and Service follow console.port — three values that default to
-// agreeing, so only a non-default render shows one read from the wrong key.
-func TestConsoleFrontendFollowsConfiguredNamesAndPorts(t *testing.T) {
-	out := helmTemplate(t, "--set", "console.name=my-console", "--set", "console.port=9443", "--set", "console.backend.port=9100")
+// The frontend's probe is an httpGet on a port of its own, never a tcpSocket on
+// the page port: the page port admits only the release namespace, and the
+// kubelet's probe from the node was dropped there on Cilium.
+func TestConsoleFrontendProbesTheHealthPort(t *testing.T) {
+	fe := consoleDoc(t, helmTemplate(t), "Deployment", "agentops-console-frontend")
+	c := fe.Spec.Template.Spec.Containers[0]
+	ports := map[string]int{}
+	for _, p := range c.Ports {
+		ports[p.Name] = p.ContainerPort
+	}
+	if ports["http"] != 8080 || ports["health"] != 8081 {
+		t.Fatalf("nginx listens on 8080 (page) and 8081 (health), got %v", ports)
+	}
+	for name, probe := range map[string]*consoleProbe{"readiness": c.ReadinessProbe, "liveness": c.LivenessProbe} {
+		if probe == nil || probe.HTTPGet == nil || probe.TCPSocket != nil ||
+			probe.HTTPGet.Path != "/healthz" || probe.HTTPGet.Port != "health" {
+			t.Errorf("the %s probe must be httpGet /healthz on the health port: %+v", name, probe)
+		}
+	}
+}
+
+// The frontend is nginx with a fixed config: console.port moves the Service and
+// nothing in the pod, and console.name never renames the backend, because the
+// nginx config proxies to the fixed Service agentops-console-backend.
+func TestConsoleFrontendFollowsConfiguredPortsAndProxiesTheFixedBackend(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.networkPolicy.enabled=true",
+		"--set", "console.name=my-console", "--set", "console.port=9443", "--set", "console.backend.port=9100")
 	fe := consoleDoc(t, out, "Deployment", "agentops-console-frontend")
-	env := map[string]string{}
-	for _, e := range fe.Spec.Template.Spec.Containers[0].Env {
-		env[e.Name] = e.Value
+	if c := fe.Spec.Template.Spec.Containers[0]; len(c.Env) != 0 || c.Ports[0].ContainerPort != 8080 {
+		t.Fatalf("console.port must not move nginx's own listener or add env: %+v", c)
 	}
-	if env["CONSOLE_BACKEND_URL"] != "http://agentops-adapter-my-console:9100" || env["LISTEN_ADDR"] != ":9443" {
-		t.Fatalf("frontend env did not follow the values: %v", env)
-	}
-	if svc := consoleDoc(t, out, "Service", "agentops-console"); svc.Spec.Ports[0].Port != 9443 {
+	svc := consoleDoc(t, out, "Service", "agentops-console")
+	if svc.Spec.Ports[0].Port != 9443 {
 		t.Fatalf("Service port must be console.port: %+v", svc.Spec.Ports)
+	}
+	if be := consoleDoc(t, out, "NetworkPolicy", "agentops-console-backend"); be.Metadata.Name != "agentops-console-backend" {
+		t.Fatalf("the backend policy keeps its fixed name: %+v", be.Metadata)
+	}
+	ca := consoleDoc(t, out, "ChannelAdapter", "my-console")
+	if ca.Metadata.Labels["app.kubernetes.io/name"] != "agentops-console" {
+		t.Fatalf("the ChannelAdapter's component label is how the manager names the backend workload: %v", ca.Metadata.Labels)
+	}
+	if !strings.Contains(findDocByKindAndName(t, out, "ChannelAdapter", "my-console"), "serviceAccountName: agentops-console-backend") {
+		t.Fatal("the ChannelAdapter references the fixed backend account")
 	}
 }
 
@@ -286,8 +327,17 @@ func TestConsoleFrontendAdmissionIsUnchangedAndManagerDoesNotAdmitIt(t *testing.
 	out := helmTemplate(t, "--set", "global.agentops.networkPolicy.enabled=true",
 		"--set-json", `global.agentops.networkPolicy.consoleFrom=[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"ingress-ns"}}}]`)
 	fe := consoleDoc(t, out, "NetworkPolicy", "agentops-console")
-	if len(fe.Spec.Ingress) != 1 || len(fe.Spec.Ingress[0].From) != 2 {
+	// two rules: the page port from the namespace and consoleFrom, and the
+	// kubelet's probe port from anywhere (a node is no pod)
+	if len(fe.Spec.Ingress) != 2 || len(fe.Spec.Ingress[0].From) != 2 {
 		t.Fatalf("the frontend admits its own namespace and the consoleFrom peer: %+v", fe.Spec.Ingress)
+	}
+	probe := fe.Spec.Ingress[1]
+	if len(probe.From) != 0 || len(probe.Ports) != 1 || probe.Ports[0].Port != 8081 {
+		t.Fatalf("the probe port is admitted with no source, like the manager's: %+v", probe)
+	}
+	if fe.Spec.Ingress[0].Ports[0].Port != 8080 {
+		t.Fatalf("the page port is nginx's fixed 8080: %+v", fe.Spec.Ingress[0].Ports)
 	}
 	if fe.Spec.Ingress[0].From[0].PodSelector == nil || len(fe.Spec.Ingress[0].From[0].PodSelector.MatchLabels) != 0 {
 		t.Error("the first source is the release namespace (an empty podSelector)")
@@ -305,7 +355,7 @@ func TestConsoleBackendRolesGrantNoWriteNorSecrets(t *testing.T) {
 	out := helmTemplate(t, "--set", "global.agentops.conversationNamespace=convos")
 	n := 0
 	for _, doc := range splitDocs(out) {
-		if strings.Contains(doc, "kind: Role\nmetadata:") && strings.Contains(doc, "name: agentops-adapter-console\n") {
+		if strings.Contains(doc, "kind: Role\nmetadata:") && strings.Contains(doc, "name: agentops-console-backend\n") {
 			n++
 			rules := stripComments(doc)
 			assertOnlyReadVerbs(t, rules, "console Role")
@@ -388,8 +438,8 @@ func TestConsoleRetainedValuesStillReachTheBackend(t *testing.T) {
 	if !strings.Contains(findDocByKindAndName(t, out, "SignalSource", "src"), "adapter: con") {
 		t.Error("the SignalSource must keep naming the adapter")
 	}
-	if !strings.Contains(out, "name: agentops-adapter-con\n") {
-		t.Error("the backend's account and Role keep the agentops-adapter-<name> name")
+	if !strings.Contains(out, "name: agentops-console-backend\n") {
+		t.Error("the backend's account and Role are named agentops-console-backend, not from console.name")
 	}
 	// the Secret's name and keys are unchanged by the split
 	if secretDoc(out, "agentops-console-con") == "" {

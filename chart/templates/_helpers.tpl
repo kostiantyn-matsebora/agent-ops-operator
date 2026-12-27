@@ -1562,11 +1562,15 @@ tag as `console.backend.image` in values.yaml — move them together). */ -}}
 {{- printf "%s:%s" ($img.repository | default "ghcr.io/kostiantyn-matsebora/agentops-console-backend") (toString ($img.tag | default "0.50.0")) -}}
 {{- end -}}
 
-{{- /* THE CONSOLE ADAPTER'S NAME: the ChannelAdapter's Service and ServiceAccount
-(`agentops-adapter-<console.name>`), spelled once. The frontend's backend URL
-and the console's own account take it from here. */ -}}
-{{- define "agentops.consoleAdapterName" -}}
-{{- printf "agentops-adapter-%s" .Values.console.name -}}
+{{- /* THE CONSOLE BACKEND'S NAME: its workload, Service and ServiceAccount,
+`agentops-console-backend`, spelled once and symmetric with the frontend's
+`agentops-console-frontend`. The console is the product's own component, so it
+is not `agentops-adapter-<name>`, and it never follows `console.name`: the
+frontend's nginx proxies to this fixed name. The manager reaches the same name
+by the `app.kubernetes.io/name: agentops-console` label the ChannelAdapter
+carries (channels domain, AdapterWorkloadName) — move them together. */ -}}
+{{- define "agentops.consoleBackendName" -}}
+agentops-console-backend
 {{- end -}}
 
 {{- /* THE COMMAND CREDENTIAL, base64, resolved ONCE per render and shared by

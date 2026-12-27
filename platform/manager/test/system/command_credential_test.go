@@ -155,7 +155,7 @@ func TestCommandSurfaceGrantsTheConsoleNoNewRBAC(t *testing.T) {
 	e := requireEnv(t)
 	ctx := context.Background()
 	for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete"} {
-		ok, err := e.K.Can(ctx, "agentops-adapter-console", verb, "agentops.dev", "conversations", ConversationsNamespace)
+		ok, err := e.K.Can(ctx, "agentops-console-backend", verb, "agentops.dev", "conversations", ConversationsNamespace)
 		if err != nil {
 			t.Fatal(err)
 		}

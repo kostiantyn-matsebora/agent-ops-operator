@@ -218,6 +218,37 @@
       ]
     },
     {
+      "id": "console-backend-adapter-name",
+      "pattern": "agentops-adapter-(console|<console\\.name>)",
+      "says": "the console backend's workload, Service and account are agentops-console-backend, symmetric with agentops-console-frontend",
+      "allow": [
+        "renamed",
+        "retired",
+        "no longer",
+        "is gone",
+        "was",
+        "BREAKING",
+        "now",
+        "not",
+        "never"
+      ]
+    },
+    {
+      "id": "console-frontend-go-server",
+      "pattern": "internal/webserve|cmd/frontend|-tags embedui|UI_DIR|CONSOLE_BACKEND_URL",
+      "says": "the console frontend is nginx over the static bundle, with its own nginx.conf and no Go server",
+      "allow": [
+        "removed",
+        "retired",
+        "no longer",
+        "is gone",
+        "was",
+        "replaced",
+        "never",
+        "no Go"
+      ]
+    },
+    {
       "id": "channel-service-name",
       "pattern": "(?<!/)agentops-channel-",
       "says": "the channel-adapter workload and Service are agentops-adapter-<name>",

@@ -65,7 +65,7 @@ The console backend SHALL trust the identity headers on a request only because t
 
 ### Requirement: The frontend keeps today's admission
 
-A NetworkPolicy SHALL admit ingress to the frontend from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it.
+A NetworkPolicy SHALL admit ingress to the frontend's page port from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it. The page port is nginx's 8080, whatever `console.port` sets on the Service.
 
 #### Scenario: A pod of the release namespace is admitted
 
@@ -80,6 +80,22 @@ A NetworkPolicy SHALL admit ingress to the frontend from the pods of the release
 #### Scenario: An outside pod is refused
 
 - **WHEN** a pod outside the release namespace that `consoleFrom` does not name dials the frontend
+- **THEN** the connection does not complete
+
+### Requirement: The frontend's probe port is admitted from the node
+
+The frontend's NetworkPolicy SHALL carry a second ingress rule for the probe port 8081 with no `from`, because the kubelet's probe comes from the node, which no pod or namespace selector can express. The rule SHALL admit that port and no other. The port SHALL serve one fixed answer at `/healthz` and nothing else.
+
+The manager's probe port is admitted the same way.
+
+#### Scenario: The probe is admitted on Cilium
+
+- **WHEN** the frontend runs in a cluster that enforces its policy, and the kubelet probes `/healthz` on 8081
+- **THEN** the probe is answered and the frontend becomes Ready
+
+#### Scenario: The probe port opens nothing else
+
+- **WHEN** a pod that no rule admits dials the frontend's page port
 - **THEN** the connection does not complete
 
 ### Requirement: The manager admits the console backend by its adapter label and does not admit the frontend
@@ -130,7 +146,8 @@ The existing test that every wired flow is allowed SHALL cover each edge of the 
 | From | To | Carries |
 |---|---|---|
 | Ingress or proxy | frontend | browser traffic with identity headers |
-| Frontend | console backend | `/api` and the live stream |
+| Kubelet | frontend | the probe, on 8081 |
+| Frontend | console backend | `/api` and the live stream, proxied by nginx to Service `agentops-console-backend` |
 | console backend | manager | the ops stream and acknowledgements, state reads, activity stream, signals, commands |
 | console backend | Kubernetes API | get, list and watch |
 

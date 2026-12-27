@@ -153,7 +153,7 @@ If that is your namespace, decline it:
 {{- else if $tls }}{{ if or $tls.secretName $tls.clusterIssuer $tls.existing }}{{ $hasTLS = true }}{{ end }}{{ end }}
 
 Console — reach it at http://agentops-console.{{ .Release.Namespace }}.svc:{{ $c.port }}
-(the frontend Service; the backend, Service agentops-adapter-{{ $c.name }}, admits only the frontend.)
+(the frontend Service; the backend, Service agentops-console-backend, admits only the frontend.)
   kubectl -n {{ .Release.Namespace }} port-forward svc/agentops-console {{ $c.port }}:{{ $c.port }}
 {{- if $c.image }}
 
@@ -202,7 +202,7 @@ whatever that account was granted.
 {{- end }}
 
 So {{ $auth.externalAuthenticator }} must be the ONLY route to it. A port-forward, a pod in this
-namespace, or any path that reaches Service agentops-adapter-{{ $c.name }}:{{ $c.port }} directly
+namespace, or any path that reaches Service agentops-console-backend:{{ include "agentops.consoleBackendPort" . }} directly
 bypasses it entirely — restrict that with a NetworkPolicy if the namespace is
 shared.
 

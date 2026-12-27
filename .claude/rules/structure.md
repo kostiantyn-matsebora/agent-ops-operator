@@ -135,18 +135,17 @@ is on beside it. The other three are optional bundles under `chart/charts/<name>
 | Container | Image | Is |
 |---|---|---|
 | Console backend | `Dockerfile.backend` → `agentops-console-backend` | the workload of the console's `ChannelAdapter` — channel AND signal adapter, the browser-facing API, every manager identity, a read-only Role. **NO write path to the Kubernetes API** |
-| Console frontend | `Dockerfile.frontend` → `agentops-console-frontend` | the single entry: serves the bundle, proxies `/api`. NO credential, NO token |
+| Console frontend | `Dockerfile.frontend` → `agentops-console-frontend` | nginx, the single entry: serves the bundle, proxies `/api`. NO Go, NO credential, NO token |
 
 Service `agentops-console` is the FRONTEND's. The backend's Service
-`agentops-adapter-<console.name>` admits the frontend alone.
+`agentops-console-backend` admits the frontend alone.
 
 | Path | Holds |
 |---|---|
-| `cmd/backend/`, `cmd/frontend/` | the two mains. `cmd/backend/modules.go` composes only the enabled modules |
+| `cmd/backend/` | the backend's main, composing only the enabled modules in `modules.go`. The frontend has no Go: `nginx.conf` is its whole server |
 | `internal/core/` | the BFF core — session, identity headers, the module registry and `GET /api/modules`, the live stream, the read-only Kubernetes source, the manager clients, the feeds. Shared code, NOT a layered component |
 | `internal/channel/`, `internal/signal/` | the two adapter components. They never import each other |
 | `internal/kernel/` | plain data every component shares and none owns |
-| `internal/webserve/` | the frontend server — assets, entry-page fallback, the unbuffered `/api` proxy |
 | `modules/<id>/` | `overview` `queues` `config` `topology` `conversations`. Backend component: `contract` `trigger` `handler` `domain` `source` + `module.go`. UI component: `ui/`, one npm package with a manifest |
 | `ui/sdk/`, `ui/shell/` | the versioned SDK, and the shell with its one look (`workspace`) and its themes |
 | `layering.json` | the import table, read by `layering-check.py --root platform/console` |

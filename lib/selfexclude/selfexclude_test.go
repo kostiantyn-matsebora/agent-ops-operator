@@ -9,7 +9,9 @@ func TestOwnedName(t *testing.T) {
 	}{
 		{"agentops-conv-quiet-fox-1", "agentops-conv-", true},
 		{"agentops-mcp-conv-x", "agentops-mcp-conv-", true},
-		{"agentops-adapter-console-abc", "agentops-adapter-", true},
+		{"agentops-adapter-slack-abc", "agentops-adapter-", true},
+		{"agentops-console-backend-abc", "agentops-console-", true},
+		{"agentops-console-frontend-abc", "agentops-console-", true},
 		{"agentops-signal-cron-abc", "agentops-signal-", true},
 		{"agentops-housekeeping-123", "agentops-housekeeping-", true},
 		{"agentops-context-probe-1", "agentops-context-probe-", true},

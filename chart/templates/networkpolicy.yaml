@@ -159,7 +159,14 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: {{ .Values.console.port }}
+          port: 8080
+    # THE KUBELET'S PROBES, from the node — no `from`, for the reason the
+    # manager's rule above gives. A probe on the page port above is DROPPED on
+    # Cilium, the frontend never becomes Ready and crash-loops. The probe port
+    # serves one fixed answer (/healthz) and nothing else.
+    - ports:
+        - protocol: TCP
+          port: 8081
 ---
 # The console BACKEND admits the FRONTEND ALONE, not even the rest of the
 # release namespace: the backend believes the identity headers a request

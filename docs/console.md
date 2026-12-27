@@ -29,7 +29,7 @@ The console is **two containers**. This page uses the C4 words for them.
 | Container | Image | Owned by | Holds |
 |---|---|---|---|
 | Console backend | `agentops-console-backend` | the console's `ChannelAdapter` | the channel and signal adapter components, the browser-facing API, every manager identity and the read-only Kubernetes grant |
-| Console frontend | `agentops-console-frontend` | the chart | the browser bundle and the proxy to the backend. **No credential and no token** |
+| Console frontend | `agentops-console-frontend` | the chart | nginx, the browser bundle and the proxy to the backend. **No Go, no credential and no token** |
 
 The frontend is the single entry. It serves the application and proxies
 `/api`, the live stream included, to the console backend. A browser reaches
@@ -56,13 +56,19 @@ the Kubernetes API.
 |---|---|---|
 | Frontend Deployment | `agentops-console-frontend` | the chart |
 | Frontend Service | `agentops-console` | the chart |
-| Backend Deployment and Service | `agentops-adapter-<console.name>` | the `ChannelAdapter` reconciler, because `spec.port` is set |
-| Backend account, Role, RoleBinding | `agentops-adapter-<console.name>` | the chart |
+| Backend Deployment and Service | `agentops-console-backend` | the `ChannelAdapter` reconciler, because `spec.port` is set |
+| Backend account, Role, RoleBinding | `agentops-console-backend` | the chart |
 
 - **`agentops-console` is the frontend's Service.** It is what an Ingress
   names and what a port-forward targets.
 - **The backend's Service admits the frontend alone.** Anything that used to
-  target `agentops-adapter-console` must target `agentops-console` instead.
+  target the backend's old name, `agentops-adapter-<console.name>` (retired),
+  must target `agentops-console` instead.
+- **The backend is named for the console, never for `console.name`.** It is the
+  product's own component, so it is not `agentops-adapter-<name>`. The chart
+  labels its `ChannelAdapter` `app.kubernetes.io/name: agentops-console` and
+  the manager names the workload from that label. The adapter contract does not
+  change.
 - **The backend is a singleton on `Recreate`.** It holds the ops loop, the
   browser streams and the multiplexed feeds.
 - **The frontend is stateless.** `console.frontend.replicas` scales it.
@@ -127,11 +133,11 @@ platform/console/
   Dockerfile.backend               -> agentops-console-backend
   Dockerfile.frontend              -> agentops-console-frontend
   layering.json                    the import table of the backend
-  cmd/backend/  cmd/frontend/
+  cmd/backend/
+  nginx.conf                       the frontend's one server block
   internal/
     core/ channel/ signal/         the BFF core and the two adapter components
     kernel/                        plain data every component shares
-    webserve/                      the frontend server
   modules/<id>/
     module.go                      the composition entry
     contract/ trigger/ handler/ domain/ source/    the backend component
@@ -170,7 +176,7 @@ The BFF core answers `/api/login`, `/api/logout`, `/api/session`,
 - Routes under `/api/<id>/`.
 - A manifest.
 
-The shell, the BFF core, the frontend server and the other modules do not
+The shell, the BFF core, the nginx config and the other modules do not
 change. The browser never reaches such a backend directly.
 
 ### The layering check
@@ -199,8 +205,8 @@ does not compile. The Role is the second lock, not the first.
 
 ### The frontend
 
-The frontend server (`internal/webserve`) is a small Go program with these
-rules.
+The frontend is **nginx over the static bundle**, configured by
+`platform/console/nginx.conf`. It holds no Go.
 
 | Request | Answer |
 |---|---|
@@ -208,11 +214,25 @@ rules.
 | A missing path that names a hashed asset | `404`, never the entry page |
 | An asset with a content hash in its name | cached for a long time, immutable |
 | The entry page and the manifest files | never cached |
-| `/api`, the live stream included | proxied to the backend, unbuffered, never cached |
+| `/api`, the live stream included | proxied to `agentops-console-backend:8080`, unbuffered, never cached |
 
-**It is transparent to identity headers.** It passes every request header to
-the backend untouched, except the hop-by-hop headers HTTP defines. It adds no
-`X-Forwarded-For` and rewrites no identity header.
+**One origin, so no CORS.** The browser talks to nginx alone and nginx proxies
+`/api` server side. The backend is never exposed by an Ingress.
+
+**It forwards identity headers unchanged.** The four `X-Auth-Request-*`
+headers are named in the config and every other request header passes as sent.
+It rewrites no identity header. It adds `X-Real-IP`, `X-Forwarded-For` and
+`X-Forwarded-Proto`, which keeps the scheme the Ingress reported.
+
+**Its probe has a port of its own.** nginx serves `/healthz` on 8081.
+
+- The page port admits only the release namespace and `consoleFrom`.
+- The kubelet is a node, so a probe on the page port was dropped on Cilium.
+- The policy admits 8081 with no source, as it does the manager's probe port.
+
+**It resolves the backend once, at start.** The frontend does not start until
+Service `agentops-console-backend` exists, and a recreated Service needs a
+frontend restart.
 
 The browser side has three packages.
 
@@ -1665,7 +1685,7 @@ What does **not** change:
 ## RBAC
 
 Namespaced, read-only, bound to the ServiceAccount the ChannelAdapter reconciler
-creates (`agentops-adapter-console`), which the **backend** runs as. The
+creates (`agentops-console-backend`), which the **backend** runs as. The
 frontend holds no Role at all. The operator grants adapters nothing — this
 Role is the chart's grant.
 
@@ -1707,7 +1727,7 @@ this reason.
 | Value | Default | Meaning |
 |---|---|---|
 | `console.enabled` | `true` | the whole component |
-| `console.name` | `console` | ChannelAdapter/SignalAdapter CR name, and therefore the backend's workload, SA and Service |
+| `console.name` | `console` | ChannelAdapter/SignalAdapter CR name. The backend's workload, SA and Service are always `agentops-console-backend` |
 | `console.channelName` | `""` (= `name`) | Channel CR pipelines reference |
 | `console.signalSourceName` | `""` (= `name`) | SignalSource it originates from |
 | `console.write.enabled` | `true` | gates both write paths |
@@ -1747,12 +1767,12 @@ and a certificate host cannot drift apart.
 ## Building it
 
 The console is one directory, `platform/console`, that builds **two images**.
-It is one Go module and one npm workspace root.
+It is one Go module and one npm workspace root. Only the backend holds Go.
 
 | Dockerfile | Image | Builds |
 |---|---|---|
 | `Dockerfile.backend` | `agentops-console-backend` | `cmd/backend`, with no browser bundle in it |
-| `Dockerfile.frontend` | `agentops-console-frontend` | the workspace's bundle, embedded in `cmd/frontend` |
+| `Dockerfile.frontend` | `agentops-console-frontend` | the workspace's bundle served by nginx with `nginx.conf`, no Go |
 
 Each has a `.dockerignore` beside it. The backend copies no `ui/` tree and the
 frontend copies no `.go` file. A release tags them apart, as
@@ -1764,7 +1784,7 @@ only, inside `platform/console` and the frontend image.
 
 ```sh
 cd platform/console
-make ui            # build the workspace and place the bundle where the frontend embeds it
+make ui            # build the workspace into ui/shell/dist
 make build         # the backend binary, which embeds nothing
 make test          # Go tests + the workspace's suites
 npm run check:modules   # build each module's UI alone and assert rules a to e
@@ -1772,5 +1792,8 @@ npm run check:modules   # build each module's UI alone and assert rules a to e
 
 For UI work, run `npm run dev` in `platform/console` (it proxies `/api` to
 `localhost:8080`) against a backend started locally or port-forwarded from the
-cluster. A frontend built without `-tags embedui` serves the bundle from disk
-(`UI_DIR`, for example `ui/shell/dist`), so a UI edit needs no Go rebuild.
+cluster. The dev server serves the bundle itself, so a UI edit needs no image
+build.
+
+To check the image, build `Dockerfile.frontend` and run it read-only and
+non-root, with a container named `agentops-console-backend` on its network.

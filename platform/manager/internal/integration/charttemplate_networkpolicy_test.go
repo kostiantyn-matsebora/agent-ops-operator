@@ -363,9 +363,11 @@ func TestPoliciesFollowConfiguredPortsAndNames(t *testing.T) {
 	if !strings.Contains(backend, "agentops.dev/adapter: my-console") {
 		t.Errorf("console backend policy does not select the configured adapter name:\n%s", backend)
 	}
-	// console.port is the frontend's; console.backend.port is the backend's
-	if !strings.Contains(frontend, "port: 9443") {
-		t.Errorf("console frontend policy does not use the configured port:\n%s", frontend)
+	// console.backend.port is the backend's
+	// nginx listens on a fixed 8080 in the pod, and a policy matches the pod's
+	// port, so console.port (the Service's) never reaches the frontend policy
+	if !strings.Contains(frontend, "port: 8080") || strings.Contains(frontend, "port: 9443") {
+		t.Errorf("console frontend policy admits nginx's fixed pod port:\n%s", frontend)
 	}
 	if !strings.Contains(backend, "port: 8080") {
 		t.Errorf("console backend policy does not use the backend port:\n%s", backend)

@@ -109,11 +109,11 @@ Every `console-adapter` and `console-application` requirement below is written a
 | The `ChannelAdapter` reconciler injects the channel token and, for a `SignalAdapter` that is `servedBy` it, the signal token into its pod | `channeladapter_controller.go` |
 | A `Channel`'s `credentialsSecretRef` is projected as `envFrom` under `AGENTOPS_CRED_<CHANNEL>_`, and its `config` is read live from `GET /channel/channels` | `channel-adapter-lifecycle`, `docs/contracts/channel-adapter.md` |
 | A reconciler injects the derived token only into the Deployment it owns, and projects only the served sources' `credentialsSecretRef` | `signal-adapter-lifecycle`, `channel-adapter-lifecycle` |
-| A `ChannelAdapter` with `spec.port` gets a Service `agentops-adapter-<name>`, and its pod carries `agentops.dev/adapter: <name>` | `channel-adapter-lifecycle`, `platform/manager/internal/controller` |
+| A `ChannelAdapter` with `spec.port` gets a Service `agentops-adapter-<name>` (the console's, `agentops-console-backend`, see D16), and its pod carries `agentops.dev/adapter: <name>` | `channel-adapter-lifecycle`, `platform/manager/internal/controller` |
 | A `ChannelAdapter` may carry `stateAccess`, so its derived channel token opens the state read surface | `channel-adapter-lifecycle` |
 | The reconciler sets no probe on an adapter pod | `signaladapter_controller.go` |
 | The console's policy today admits the whole release namespace and the peers named by `consoleFrom` | `chart/templates/networkpolicy.yaml` |
-| The Ingress backend is the Service the channel adapter's reconciler owns, `agentops-adapter-<name>`, which is now the console backend's | `console-ingress` |
+| The Ingress backend was the Service the channel adapter's reconciler owns, which was the console backend's and is now the frontend's `agentops-console` | `console-ingress` |
 | The image `agentops-console` is built from `platform/console/Dockerfile`, which builds the UI and embeds it in the Go binary | `platform/console/Dockerfile` |
 | An image is derived from a directory path, one image per directory | `.github/components.sh` |
 | The manager's own policy already admits every pod labelled `app.kubernetes.io/name: agentops-adapter` on its API port | `chart/templates/networkpolicy.yaml` |
@@ -204,18 +204,18 @@ The console backend holds the console's channel adapter and signal adapter compo
 
 ```
 platform/console/
-  go.mod                      the console backend and the frontend server, one module
+  go.mod                      the console backend, one module
   package.json                the npm workspace root
   Dockerfile.backend          -> agentops-console-backend
   Dockerfile.frontend         -> agentops-console-frontend
   layering.json               the import table of this component
-  cmd/backend/  cmd/frontend/
+  cmd/backend/
+  nginx.conf                  the frontend's one server block (D16)
   internal/
     channel/                  the console channel adapter component
     signal/                   the console signal adapter component
     core/                     the BFF core: session, identity, the module registry, the live stream,
                               the read-only Kubernetes source, manager clients, feeds
-    webserve/                 the frontend server: assets, fallback, proxy
   modules/
     queues/
       contract/ trigger/ handler/ domain/ source/ module.go     the module's backend component
@@ -429,7 +429,7 @@ Rejected:
 
 ### D7. The frontend is the single entry
 
-The frontend is a small Go server in `internal/webserve`, built as `cmd/frontend`. It reuses today's serving logic: pre-compressed assets, the entry-page fallback and cache headers.
+The frontend is nginx over the static bundle, configured by one `nginx.conf` baked into the image (D16). It serves the pre-compressed assets, the entry-page fallback and the cache headers from that file, with no Go in the image.
 
 | Behaviour | Rule |
 |---|---|
@@ -441,11 +441,11 @@ The frontend is a small Go server in `internal/webserve`, built as `cmd/frontend
 
 **Identity headers.** The auth proxy sets the headers at the ingress.
 
-- The frontend passes every request header to the console backend untouched, except the hop-by-hop headers HTTP defines.
-- It adds no `X-Forwarded-For` of its own and rewrites no identity header.
+- nginx forwards every request header to the console backend, and names the four `X-Auth-Request-*` identity headers explicitly so none is dropped.
+- It rewrites no identity header. It adds the standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` proxy headers, none of which is an identity header, and `X-Forwarded-Proto` keeps the scheme the Ingress reported.
 - The console backend trusts the headers only because its policy admits requests from the frontend alone.
 
-The published interface requirement keeps its meaning. It gains the statement that the frontend is transparent to the set, and a scenario for each of passing a header and inventing none. The documented list is still checked against the console backend's source.
+The published interface requirement keeps its meaning. It gains the statement that the frontend forwards the set unchanged, and a scenario for each of passing a header and inventing none. The documented list is still checked against the console backend's source.
 
 Rejected:
 
@@ -550,11 +550,11 @@ The thread id is `console-<uid>`. The manager assigns it and the console backend
 |---|---|---|
 | Frontend Deployment | `agentops-console-frontend` | the chart |
 | Frontend Service | `agentops-console` | the chart |
-| console backend Deployment | `agentops-adapter-<console.name>` | the `ChannelAdapter` reconciler |
-| console backend Service | `agentops-adapter-<console.name>` | the `ChannelAdapter` reconciler, because `spec.port` is set |
-| console backend account, Role, RoleBinding | `agentops-adapter-<console.name>`, as today | the chart |
+| console backend Deployment | `agentops-console-backend` | the `ChannelAdapter` reconciler |
+| console backend Service | `agentops-console-backend` | the `ChannelAdapter` reconciler, because `spec.port` is set |
+| console backend account, Role, RoleBinding | `agentops-console-backend` | the chart |
 
-The console backend's Service follows the `ChannelAdapter` naming rule, `agentops-adapter-<name>`. The `SignalAdapter` owns no Service. The old Ingress backend was this Service, and the Ingress now names the frontend Service.
+The console backend's Service is the one exception to the `ChannelAdapter` naming rule `agentops-adapter-<name>`, see D16. The `SignalAdapter` owns no Service. The old Ingress backend was this Service, and the Ingress now names the frontend Service.
 
 `agentops-console` stays the Service name because it is what an operator types for a port-forward and what the Ingress names. It moves from the old workload to the frontend. One console exists per release, so the fixed name does not collide.
 
@@ -637,6 +637,63 @@ No single template covers a Go backend modulith, a browser shell with optional m
 - The spike did not run the result in a browser.
 - A later change that needs a module released on its own cadence takes it up. It checks shared singletons, theme tokens and the embedded build first.
 
+### D16. The frontend is nginx, the backend is renamed, the probe has a port
+
+A live deployment of the split showed three things the first design got wrong.
+
+**The frontend needs no Go.** A static application and a reverse proxy are what nginx is for, and the Go server (`internal/webserve`, `cmd/frontend`, the `embedui` build tag) was a second program to build, scan and patch for a job a configuration file does.
+
+| Aspect | Decision |
+|---|---|
+| Image | `Dockerfile.frontend`: stage one builds and gzips the npm workspace, stage two is `nginxinc/nginx-unprivileged:alpine` with the bundle in `/usr/share/nginx/html` and `nginx.conf` as `conf.d/default.conf` |
+| Why unprivileged | the chart runs the pod non-root on a read-only root filesystem, which stock `nginx:alpine` cannot do. The unprivileged image keeps its pid file and temp paths under `/tmp`, which the chart mounts as an `emptyDir` |
+| Serving | `gzip_static`, a year of immutable cache for `/assets/`, `404` for a missing asset, `no-cache` for the entry page and `try_files` to `/index.html` |
+| Environment | none. The Go server's `LISTEN_ADDR`, `CONSOLE_BACKEND_URL` and `UI_DIR` are gone |
+| Library import | none. `internal/webserve` leaves `layering.json` with its group |
+
+**One origin, so no CORS.** The browser talks to nginx alone.
+
+- `location /api/` proxies server side to `http://agentops-console-backend:8080`.
+- Buffering and caching are off, the read timeout is one hour and `Connection` is empty, so the live stream arrives as it is sent.
+- The backend is never exposed by an Ingress and sets no CORS header.
+
+**The rename.** The console is the product's own multi-role component, a channel adapter, a signal adapter and the browser backend.
+
+- Its workload and Service are `agentops-console-backend`, symmetric with `agentops-console-frontend`.
+- The adapter contract does not change: the routes, the derived token, the CR name as routing key and the credential projection are the same.
+
+| Question | Decision |
+|---|---|
+| How does the manager know | the chart labels the console's `ChannelAdapter` `app.kubernetes.io/name: agentops-console`, and `AdapterWorkloadName` in the channels domain gives that label the fixed name. The CR's name stays configurable, because the label and never the name selects the rule |
+| Why not the name | `console.name` is configurable and nginx names the backend statically, so the name could not carry the rule |
+| The account and Role | named `agentops-console-backend` too, from one chart helper |
+| The manager's NetworkPolicy | unchanged. It admits the pod by `agentops.dev/adapter: <console.name>`, which the reconciler still sets |
+| Self-exclusion | `lib/selfexclude` gains the `agentops-console-` name prefix, so the console's own pods are never read as signals |
+
+This is BREAKING. Anything that named `agentops-adapter-<console.name>` must name `agentops-console-backend`. The reconciler creates the new Deployment and Service and deletes nothing, so an upgrade leaves the old pair running until an operator deletes it.
+
+**The probe.** The first frontend probed the page port with `tcpSocket`, and the live kubelet's probe was dropped on Cilium, so the pod crash-looped.
+
+- The page port admits the release namespace and `consoleFrom`, and a node is no pod.
+- The manager solves this with a probe port admitted with no `from`, and the frontend does the same.
+- nginx serves a second listener on 8081 with one fixed answer at `/healthz`, the probes are `httpGet` on it and the policy admits it with no source.
+- Probing `/` on the page port would have stayed behind the same policy.
+
+**Trade-offs, stated.**
+
+| Trade-off | Consequence |
+|---|---|
+| nginx resolves `agentops-console-backend` once, at start | the frontend does not start until the backend Service exists, and a recreated Service with a new cluster IP needs a frontend restart. The reconciler creates the Service within seconds, so a start before it is a brief restart and no outage. A runtime resolver would need the cluster's DNS address, which no portable value carries |
+| `X-Forwarded-For` is now added | the Go proxy added none. The backend reads no client address, so nothing changes for identity |
+
+Rejected:
+
+| Alternative | Why not |
+|---|---|
+| Keep the Go server and add the probe port | it keeps a second program for a configuration file's job |
+| A chart-rendered ExternalName or second Service holding the fixed name over `agentops-adapter-<console.name>` | two Services for one pod, and the rename the owner asked for would not exist |
+| Pin `console.name` to `console` and name by it | breaks every install that renamed the console, for no gain over the label |
+
 ## Risks / Trade-offs
 
 - **[A forged identity header reaches the console backend in a cluster with no policy enforcement]** → The risk exists today. The console backend's policy and the frontend's transparency are what this change adds. A shared secret is not possible while the frontend holds no token.
@@ -654,7 +711,7 @@ This is an upgrade of the chart and nothing else. The order below is what an ope
 1. Archive `channel-output-only` and upgrade the manager and adapters to it first.
 2. Apply the CRDs, as for every chart upgrade. This change adds none.
 3. Upgrade the chart. The release then:
-   - updates the `ChannelAdapter` to the console backend image, which rolls the one reconciler-owned Deployment and keeps its Service `agentops-adapter-<name>`, now reachable only from the frontend
+   - updates the `ChannelAdapter` to the console backend image, which rolls the one reconciler-owned Deployment and renames its Deployment and Service to `agentops-console-backend` (D16), now reachable only from the frontend
    - renders the frontend and its Service `agentops-console`, and points the Ingress at it
    - changes the console backend's NetworkPolicy to admit the frontend alone, and adds the frontend's policy
    - adds `commandToken` to the console's Secret
@@ -665,7 +722,8 @@ This is an upgrade of the chart and nothing else. The order below is what an ope
 
 | Case | Action |
 |---|---|
-| Anything outside the chart that targets Service `agentops-adapter-<name>` (a hand-written Ingress, a proxy, a port-forward) | point it at `agentops-console`, since the console backend now admits only the frontend |
+| Anything outside the chart that targets the old backend Service (a hand-written Ingress, a proxy, a port-forward) | point it at `agentops-console`, since the console backend now admits only the frontend |
+| The old backend Deployment and Service the rename leaves behind | delete them by name, see the changelog entry. The reconciler creates the new pair and removes nothing |
 | An authenticating proxy in the release namespace | nothing, the frontend admits the release namespace and `consoleFrom` as today |
 | A value of `console.image` | remove it, and set the two new keys if it was a pin |
 | `helm upgrade --reuse-values` from a release before the split | pass `console.backend.image` and `console.frontend.image` explicitly. The reused values carry no such keys, and the render refuses an empty image rather than deploying one |

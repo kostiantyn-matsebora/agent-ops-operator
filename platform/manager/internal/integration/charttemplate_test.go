@@ -77,7 +77,7 @@ func TestConsoleRendersNothingWhenDisabled(t *testing.T) {
 	out := helmTemplate(t, "--set", "console.enabled=false")
 	// console-specific names only: "kind: ChannelAdapter" appears in the CRD
 	// definition itself, which ships regardless
-	for _, needle := range []string{"agentops-console", "agentops-adapter-console", "app.kubernetes.io/name: agentops-console"} {
+	for _, needle := range []string{"agentops-console", "app.kubernetes.io/name: agentops-console"} {
 		if strings.Contains(out, needle) {
 			t.Fatalf("console.enabled=false must render nothing, found %q", needle)
 		}
@@ -98,7 +98,7 @@ func TestConsoleBundleIsCRsAndRBACOnly(t *testing.T) {
 
 	for _, needle := range []string{
 		"kind: ChannelAdapter",
-		"serviceAccountName: agentops-adapter-console",
+		"serviceAccountName: agentops-console-backend",
 		"singleton: true",
 		"port: 8080",
 		// A VIEWER, not a transport: it renders only what it is sent, so the
@@ -126,7 +126,7 @@ func TestConsoleBundleIsCRsAndRBACOnly(t *testing.T) {
 	for _, doc := range splitDocs(out) {
 		// the FRONTEND is the chart's own workload and only NAMES the backend
 		// Service in its env; it is asserted by the frontend tests below
-		if !strings.Contains(doc, "agentops-adapter-console") || strings.Contains(doc, "agentops-console-frontend") {
+		if !strings.Contains(doc, "agentops-console-backend") || strings.Contains(doc, "agentops-console-frontend") {
 			continue
 		}
 		for _, forbidden := range []string{"kind: Deployment", "kind: Service\n"} {
@@ -167,7 +167,7 @@ func TestConsoleRoleIsReadOnly(t *testing.T) {
 	out := helmTemplate(t, "--set", "console.enabled=true")
 	// assert on the RULES, not the prose above them: the template's own comment
 	// says the words this check forbids
-	rules := findDocByKindAndName(t, out, "Role", "agentops-adapter-console")
+	rules := findDocByKindAndName(t, out, "Role", "agentops-console-backend")
 	assertOnlyReadVerbs(t, rules, "console Role")
 	assertRuleGrantsNone(t, rules, "console Role", "create", "update", "patch", "delete", "secrets")
 	assertExactlyAPIGroups(t, rules, "console Role",

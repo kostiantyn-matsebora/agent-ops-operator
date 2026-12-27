@@ -323,6 +323,7 @@ func isAgentRole(name string) bool {
 		"agentops-manager",      // the operator itself, held to its own rule
 		"agentops-housekeeping", // the reclaiming CronJob, read-only on the API
 		"agentops-adapter-",     // channel adapters, granted by the chart per adapter
+		"agentops-console-",     // the console backend (an adapter, read-only Role) and its frontend
 		"agentops-signal-",      // signal adapters, same
 	} {
 		if strings.HasPrefix(name, notAnAgent) {

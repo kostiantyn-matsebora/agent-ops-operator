@@ -142,7 +142,7 @@ export function fixtureTopology(): Topology {
       pod('agentops-signal-alertmanager-6b7d', 'node-a', { component: 'signal-adapter/alertmanager' }),
       pod('agentops-signal-k8s-events-2f0a', 'node-a', { component: 'signal-adapter/k8s-events' }),
       pod('agentops-signal-cron-9c21', 'node-b', { component: 'signal-adapter/cron' }),
-      pod('agentops-adapter-console-4d1c', 'node-a', { component: 'channel-adapter/console' }),
+      pod('agentops-console-backend-4d1c', 'node-a', { component: 'channel-adapter/console' }),
       pod('agentops-adapter-telegram-b3e9', 'node-b', { component: 'channel-adapter/telegram' }),
       pod('agentops-gateway-telegram-e21f', 'node-b', { component: 'gateway/telegram' }),
       pod('kubernetes-mcp-5a8f', 'node-a', { component: 'mcp-server/kubernetes' }),

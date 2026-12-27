@@ -5,8 +5,8 @@ import istanbul from 'vite-plugin-istanbul'
 // The one Node global this file reads. The app's tsconfig loads no Node types, on purpose.
 declare const process: { env: Record<string, string | undefined> }
 
-// The build emits into `dist` (ui/shell/dist), which the frontend image copies to
-// internal/webserve/dist for the frontend server's `go:embed all:dist`. npm exists at BUILD time only, inside this module and
+// The build emits into `dist` (ui/shell/dist), which the frontend image copies into
+// nginx's document root. npm exists at BUILD time only, inside this module and
 // its image — no other module and not the manager gains a build step.
 export default defineConfig({
   plugins: [

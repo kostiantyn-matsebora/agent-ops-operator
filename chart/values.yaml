@@ -1146,8 +1146,9 @@ metrics:
 # source. Both are one-line edits the UI prints for you.
 console:
   enabled: true
-  # Name of the ChannelAdapter CR — and therefore of the workload, the SA
-  # (agentops-adapter-<name>) and the Service.
+  # Name of the ChannelAdapter CR. The workload, the SA and the Service are NOT
+  # named from it: the console backend is always agentops-console-backend, the
+  # name the frontend proxies to.
   name: console
   # Display only, ONE KEY PER OBJECT this component renders — the
   # ChannelAdapter, the Channel, the SignalAdapter and the SignalSource —
@@ -1173,7 +1174,7 @@ console:
   # `repository`/`tag` are no longer defaulted, so this stays empty.
   image: {}
   # The console BACKEND: the ChannelAdapter's workload (the reconciler owns its
-  # Deployment, Recreate, and its Service agentops-adapter-<name>). It holds both
+  # Deployment, Recreate, and its Service agentops-console-backend). It holds both
   # manager identities and the read-only Role, and admits ingress from the
   # frontend alone. console.resources applies to it.
   backend:
@@ -1183,7 +1184,8 @@ console:
     # the port the backend listens on (ChannelAdapter spec.port)
     port: 8080
   # The console FRONTEND: the chart's own stateless Deployment, serving the
-  # browser bundle and proxying /api to the backend. No credential, no token.
+  # browser bundle (nginx, no Go) and proxying /api to the backend. No
+  # credential, no token, no env.
   frontend:
     image:
       repository: ghcr.io/kostiantyn-matsebora/agentops-console-frontend
@@ -1191,7 +1193,8 @@ console:
     replicas: 1
     resources: {}
   # Browser-facing port: the frontend Service `agentops-console`'s port, which
-  # the Ingress targets. The backend's own port is backend.port.
+  # the Ingress targets. nginx itself always listens on 8080 in the pod. The
+  # backend's own port is backend.port.
   port: 8080
   write:
     # Gates BOTH write paths: the chat composer and "new conversation". On by

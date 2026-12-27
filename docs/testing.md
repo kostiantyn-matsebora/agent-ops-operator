@@ -186,15 +186,17 @@ The console is two containers, so its checks sit at the edges between them as
 well as inside each. [The console page](console.md#what-it-is-structurally)
 owns the layout.
 
-### The backend and the frontend server
+### The backend and the frontend
 
 | Check | Runs | Decides |
 |---|---|---|
 | Import check | `python3 .github/scripts/layering-check.py --root platform/console` | an import `platform/console/layering.json` forbids, a package in no entry, an edge between the two adapter components in either direction |
 | Module start test | each module's own `go test` | a module composes alone, and a call to a module that was not composed refuses instead of panicking |
 | Read-only source | `internal/core` unit test | the Kubernetes source's method set is `Get`, `List` and `Watch`, so a write call does not compile |
-| Frontend server | `internal/webserve` table tests | every serving row: the entry-page fallback, `404` for a missing hashed asset, immutable caching, no caching of the entry page, and the unbuffered `/api` proxy |
-| Header pass-through | the same tests | a header reaches the backend untouched, no identity header is invented and no `X-Forwarded-For` is added |
+| Frontend image | a built `Dockerfile.frontend` run read-only and non-root against a fake backend | the entry-page fallback, `404` for a missing hashed asset, no caching of the entry page, `/healthz` on 8081 and the `/api` proxy |
+| Header forwarding | the same run | an identity header reaches the backend with its value, none is invented and `X-Forwarded-Proto` keeps the Ingress's scheme |
+| Frontend probe and policy | `TestConsoleFrontendProbesTheHealthPort` and the frontend admission render test | `httpGet /healthz` on the health port, and a policy rule admitting 8081 with no `from` |
+| Backend name | `TestAdapterWorkloadName` and the console envtest | the labelled console adapter is `agentops-console-backend` and every other adapter stays `agentops-adapter-<name>` |
 | Channel side | `internal/channel` unit tests | each op is acknowledged once, a re-offer is tolerated and nothing is posted through the channel contract |
 | Signal side | `internal/signal` unit tests | a new request and a reply, the `409` and `404` replies, and a reply held back until the manager's contract header says `2.7.0` (`COMPAT-7`) |
 

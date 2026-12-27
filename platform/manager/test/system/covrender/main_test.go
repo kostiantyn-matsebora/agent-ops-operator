@@ -34,7 +34,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: agentops-adapter-console
+  name: agentops-console-backend
 spec:
   template:
     spec:

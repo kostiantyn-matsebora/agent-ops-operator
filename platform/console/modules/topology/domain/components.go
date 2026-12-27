@@ -15,6 +15,9 @@ const (
 	managerDeployment      = "agentops-manager"
 	housekeepingCronJob    = "agentops-housekeeping"
 	channelAdapterPrefix   = "agentops-adapter-"
+	consoleBackendWorkload = "agentops-console-backend"
+	productComponentLabel  = "app.kubernetes.io/name"
+	consoleComponent       = "agentops-console"
 	signalAdapterPrefix    = "agentops-signal-"
 	gatewayPrefix          = "agentops-gateway-"
 	runtimePodAppLabel     = "app.kubernetes.io/name"
@@ -149,6 +152,16 @@ func addSidecars(set *componentSet, spec kernel.PodSpecView) {
 	}
 }
 
+// workloadName is the Deployment an adapter CR runs as: the prefix and the CR's
+// name, except the console, which the chart labels and the manager gives the
+// fixed name its frontend proxies to.
+func workloadName(obj *kernel.Object, prefix string) string {
+	if obj.Metadata.Labels[productComponentLabel] == consoleComponent {
+		return consoleBackendWorkload
+	}
+	return prefix + obj.Metadata.Name
+}
+
 // addAdapters makes each adapter CR a component, with its workload, and each
 // declared external a component joined to it.
 func addAdapters(c Objects, set *componentSet, workloads map[string]string) { //nolint:cyclop,gocognit // moved from the root package by console-modular-architecture, which the ratchet reads as new lines
@@ -165,8 +178,8 @@ func addAdapters(c Objects, set *componentSet, workloads map[string]string) { //
 			implement(comp, nodeID(kind, obj.Metadata.Name))
 			if spec.ServedBy != nil && spec.ServedBy.Name != "" {
 				comp.ServedBy = componentID(contract.RoleChannelAdapter, spec.ServedBy.Name)
-			} else if c.Get(kernel.KindDeployments, prefix+obj.Metadata.Name) != nil {
-				comp.Workload = nodeID(kernel.KindDeployments, prefix+obj.Metadata.Name)
+			} else if name := workloadName(obj, prefix); c.Get(kernel.KindDeployments, name) != nil {
+				comp.Workload = nodeID(kernel.KindDeployments, name)
 				workloads[comp.Workload] = comp.ID
 			}
 			for _, ext := range spec.Externals {

@@ -59,7 +59,7 @@ assert_not_contains "$out" "Traceback"
 it "the console backend's block is printed too, with its own layer, groups and edges"
 out=$(python3 "$GEN" --root platform/console --print)
 for m in overview queues config topology conversations channel signal; do assert_contains "$out" "| \`$m\` |"; done
-for l in source core webserve; do assert_contains "$out" "| \`$l\` |"; done
+for l in source core; do assert_contains "$out" "| \`$l\` |"; done
 assert_contains "$out" "Which module may import which module's contract"
 
 it "a drift in the console's table is seen though the manager's is in sync"

@@ -791,7 +791,7 @@ func stopConsoleConsumer(t *testing.T, ctx context.Context, e *Env) (restore fun
 		if err := replaceConsolePods(bg, e); err != nil {
 			t.Errorf("replacing the console pod: %v", err)
 		}
-		if err := e.K.WaitDeploymentAvailable(bg, "agentops-adapter-console", 3*time.Minute); err != nil {
+		if err := e.K.WaitDeploymentAvailable(bg, "agentops-console-backend", 3*time.Minute); err != nil {
 			t.Errorf("the console adapter must come back: %v", err)
 		}
 	}

@@ -56,7 +56,7 @@ const overview: Overview = {
   stream: { connected: true, cursor: '18244', events: 1842, resyncs: 0 },
   workloads: [
     { name: 'agentops-manager', image: 'agentops-manager:0.14.0', desired: 1, ready: 1, restarts: 0 },
-    { name: 'agentops-adapter-console', image: 'agentops-console-backend:0.14.0', desired: 1, ready: 1, restarts: 0 },
+    { name: 'agentops-console-backend', image: 'agentops-console-backend:0.14.0', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-console-frontend', image: 'agentops-console-frontend:0.14.0', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-adapter-telegram', image: 'agentops-channel-telegram:0.6.1', desired: 1, ready: 1, restarts: 0 },
     { name: 'agentops-signal-k8s-events', image: 'agentops-signal-k8s-events:0.4.2', desired: 1, ready: 1, restarts: 0 },
@@ -954,7 +954,7 @@ const topology: TopologyResponse = {
     ],
     pods: [
       pod('agentops-manager-6d4b8c9f7-w2xkq', 'node-1', 'manager/manager'),
-      pod('agentops-adapter-console-5c8d7b6f9-h4mzt', 'node-1', 'channel-adapter/console'),
+      pod('agentops-console-backend-5c8d7b6f9-h4mzt', 'node-1', 'channel-adapter/console'),
       pod('agentops-adapter-telegram-7f9c6d5b8-q2wxr', 'node-3', 'channel-adapter/telegram'),
       pod('agentops-gateway-telegram-6b5d4c8f7-k9plm', 'node-3', 'gateway/telegram'),
       pod('agentops-signal-k8s-events-8d7c6b5f4-t3vbn', 'node-1', 'signal-adapter/k8s-events'),

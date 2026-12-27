@@ -84,9 +84,12 @@ That set SHALL be treated as published: it SHALL be documented for an
 operator in full, in the order the console prefers them, on the
 adopter-facing page that tells an operator how to expose the console.
 
-The proxy sets the headers at the ingress. The frontend SHALL pass every
-request header to the console backend untouched, except the hop-by-hop headers HTTP defines. It SHALL NOT add, remove, rename or
-rewrite an identity header.
+The proxy sets the headers at the ingress. The frontend is nginx and SHALL
+forward every identity header to the console backend with the value it
+received, and SHALL NOT add, remove, rename or rewrite one. It MAY add the
+standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` proxy
+headers, none of which is an identity header. `X-Forwarded-Proto` keeps the
+scheme the Ingress reported.
 
 The console backend SHALL trust the headers only because it
 accepts requests from the frontend alone.
@@ -142,6 +145,8 @@ The frontend SHALL be the only workload an ingress or a port-forward reaches. It
 | `/api` responses | not cached by the frontend |
 
 The frontend SHALL carry the live stream unbuffered, so an event reaches the browser as it is sent. It SHALL hold no state, no token and no business logic.
+
+The browser SHALL talk to the frontend alone, and the frontend SHALL proxy `/api` to the console backend server side. The application therefore makes no cross-origin call and the console backend sets no CORS header. The console backend SHALL NOT be exposed by an Ingress.
 
 #### Scenario: A deep link opens the application
 

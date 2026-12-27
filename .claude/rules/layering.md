@@ -148,7 +148,6 @@ The rules above for the manager's layers, the contract, the domain and the table
 | `main` | `cmd/...` | the `main` layer's row | main group only |
 | `kernel` | `internal/kernel/...` | none | all |
 | `core` | `internal/core/...` | `kernel` | impure |
-| `webserve` | `internal/webserve/...` | `core` | main |
 
 #### The modules
 

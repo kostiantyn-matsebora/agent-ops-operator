@@ -35,10 +35,12 @@
 - [x] 5.4 Give each module a composition entry and let `cmd/backend` call only the enabled ones. Verify the module start test composes each module alone and that a call to an absent module is refused instead of panicking.
 - [x] 5.5 Serve `GET /api/modules` from the registry. Verify a module with `console.modules.<id>.enabled: false` is absent from the answer.
 
-## 6. Frontend server — backend-developer
+## 6. Frontend: nginx over the static bundle — backend-developer
 
-- [x] 6.1 Create `internal/webserve` and `cmd/frontend`: the entry page fallback, `404` for a missing hashed asset, long immutable caching for hashed assets, and no caching for the entry page and manifest files. Verify with table tests of every row in the design.
-- [x] 6.2 Proxy `/api` to the console backend, the live stream unbuffered. Pass every request header untouched except hop-by-hop headers, and add no `X-Forwarded-For`. Verify a header passes through, no identity header is invented and a stream event arrives without delay.
+- [x] 6.1 Serve the bundle with nginx and `platform/console/nginx.conf`, no Go: the entry page fallback, `404` for a missing hashed asset, long immutable caching for hashed assets, and no caching for the entry page. Verified by running the built image read-only and non-root against a fake backend (D16).
+- [x] 6.2 Proxy `/api` to Service `agentops-console-backend` server side, the live stream unbuffered, the identity headers forwarded and no CORS. Verified with the same run: a header reaches the backend with its value, none is invented and `X-Forwarded-Proto` keeps the Ingress's value.
+- [x] 6.3 Rename the console backend's workload, Service and account to `agentops-console-backend` (manager `AdapterWorkloadName`, the chart helper, the policies, `lib/selfexclude`, the topology source). Verify with the channels domain test, the console envtest and the chart render tests.
+- [x] 6.4 Give the frontend a probe its policy admits: `httpGet /healthz` on 8081, admitted with no `from` as the manager's probe port is. Verify with the render tests.
 
 ## 7. Frontend SDK, shell and loader — frontend-developer
 

@@ -3,8 +3,10 @@ The agent-ops console: a ChannelAdapter that is also the viewer.
 
 TWO WORKLOADS. The console BACKEND is the ChannelAdapter's workload: no
 Deployment and no Service for it here — the reconciler owns both (spec.port
-makes it own Service agentops-adapter-<name> and inject LISTEN_ADDR), exactly
-as for every other adapter. The FRONTEND is the chart's own Deployment and
+makes it own Service agentops-console-backend and inject LISTEN_ADDR), as for
+every other adapter. Only the name differs: the console is the product's own
+component, symmetric with agentops-console-frontend, and the label below is how
+the manager knows. The FRONTEND is the chart's own Deployment and
 Service `agentops-console` (console-frontend.yaml): it holds no credential and
 no Kubernetes token, and is the only thing the Ingress and a browser reach.
 
@@ -59,7 +61,7 @@ claim is made, so it is the only place the names have to agree. */ -}}
 {{- end }}
 {{- if .Values.console.enabled }}
 {{- $c := .Values.console }}
-{{- $sa := include "agentops.consoleAdapterName" . }}
+{{- $sa := include "agentops.consoleBackendName" . }}
 {{- /*
 Sub-maps are read defensively. `helm upgrade --reuse-values` keeps the PREVIOUS
 release's `console:` map wholesale rather than merging this chart's defaults into
@@ -265,7 +267,7 @@ spec:
   # ignored — NOTES.txt names its replacements)
   image: {{ include "agentops.consoleBackendImage" . | quote }}
   # the backend's own port, reached only by the frontend (its NetworkPolicy
-  # admits nothing else): the reconciler owns Service agentops-adapter-<name>
+  # admits nothing else): the reconciler owns Service agentops-console-backend
   # and injects LISTEN_ADDR
   port: {{ $backendPort }}
   # one replica serves both the browsers and the channel ops loop, which is
@@ -275,7 +277,7 @@ spec:
   # creates or binds RBAC
   # A REFERENCE to the account this chart renders beside the console's
   # read-only Role. Naming it is what mounts its token.
-  serviceAccountName: {{ include "agentops.consoleAdapterName" . }}
+  serviceAccountName: {{ include "agentops.consoleBackendName" . }}
   # Design state-store-generic-contract D-6: the console reads conversations
   # and signals through the manager's /state/* surface, with its own derived
   # token, rather than the Kubernetes API. Without this the token is refused
