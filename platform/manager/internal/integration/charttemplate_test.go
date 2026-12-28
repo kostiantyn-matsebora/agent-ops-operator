@@ -10,8 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 
+	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/wiring/domain/configschema"
 )
 
@@ -1642,6 +1644,177 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 		"--set", "coordinator.limits.deadline=")
 	if none != "" {
 		t.Errorf("every limit off must render no limits stanza, got:\n%s", none)
+	}
+}
+
+// chart-coordinator-workspace: unset, every new coordinator.* workspace value
+// renders NOTHING extra on the Coordinator — the acceptance requirement that
+// the render stay byte-identical to before this feature existed.
+func TestCoordinatorWorkspaceValuesUnsetRenderNothingExtra(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, absent := range []string{"\n  repositories:", "\n  workingDir:", "\n  persistence:"} {
+		if strings.Contains(doc, absent) {
+			t.Errorf("unset coordinator workspace values must render no %q, got:\n%s", absent, doc)
+		}
+	}
+}
+
+// A root owning a multi-repository workspace renders `repositories[]` on its
+// own Coordinator, never merged with anything — the SAME shape a Pipeline's
+// own inline capability would carry (RepositoryEntry's wire fields).
+func TestCoordinatorRendersItsOwnRepositories(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.repositories[0].name=app",
+		"--set", "coordinator.repositories[0].url=https://example.com/app.git",
+		"--set", "coordinator.repositories[1].name=infra",
+		"--set", "coordinator.repositories[1].url=git@example.com:org/infra.git",
+		"--set", "coordinator.repositories[1].keepGit=false",
+		"--set", "coordinator.repositories[1].auth.type=ssh",
+		"--set", "coordinator.repositories[1].auth.secretRef.name=infra-deploy-key",
+		"--set", "coordinator.workingDir=app",
+	)
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, want := range []string{
+		"- name: app", `url: "https://example.com/app.git"`,
+		"- name: infra", `url: "git@example.com:org/infra.git"`, "keepGit: false",
+		"type: ssh", "name: infra-deploy-key", `workingDir: "app"`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("repositories/workingDir render must contain %q, got:\n%s", want, doc)
+		}
+	}
+}
+
+// `coordinator.persistence.workspace` renders the SAME claim-or-volume choice
+// a Pipeline's own `persistence.workspace` does, and the two spellings stay
+// mutually exclusive — they decide WHO renders the claim.
+func TestCoordinatorRendersItsOwnWorkspaceClaim(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.persistence.workspace.claimName=agentops-coordinator-workspace")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	if !strings.Contains(doc, "persistence:\n    workspace:\n      claimName: agentops-coordinator-workspace") {
+		t.Errorf("the claim must render under persistence.workspace, got:\n%s", doc)
+	}
+
+	msg := helmTemplateErr(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.persistence.workspace.claimName=a",
+		"--set", "coordinator.persistence.workspace.volumeName=b")
+	if !strings.Contains(msg, "mutually exclusive") {
+		t.Errorf("claimName and volumeName together must fail the render, got:\n%s", msg)
+	}
+}
+
+// The manager renders a bound claim for a PIPELINE alone, so a Coordinator
+// naming a volume must have its claim rendered by the chart, under the name the
+// manager derives, or the root's pods wait on a claim nobody creates.
+func TestCoordinatorWorkspaceVolumeRendersTheDerivedClaim(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "global.agentops.conversationNamespace=runs",
+		"--set", "coordinator.persistence.workspace.volumeName=pv-root")
+	doc := findDocByKindAndName(t, out, "PersistentVolumeClaim", "agentops-agentops-coordinator-workspace")
+	var claim corev1.PersistentVolumeClaim
+	if err := yaml.UnmarshalStrict([]byte(doc), &claim); err != nil {
+		t.Fatalf("claim did not parse: %v\n%s", err, doc)
+	}
+	if claim.Namespace != "runs" || claim.Spec.VolumeName != "pv-root" {
+		t.Errorf("claim namespace/volume = %q/%q, want runs/pv-root", claim.Namespace, claim.Spec.VolumeName)
+	}
+	if claim.Spec.StorageClassName == nil || *claim.Spec.StorageClassName != "" {
+		t.Errorf("storageClassName must be an explicit empty string, got %v", claim.Spec.StorageClassName)
+	}
+	if claim.Annotations["helm.sh/resource-policy"] != "keep" {
+		t.Errorf("an uninstall must keep the claim, annotations = %v", claim.Annotations)
+	}
+
+	out = helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.persistence.workspace.claimName=mine")
+	if strings.Contains(out, "agentops-agentops-coordinator-workspace") {
+		t.Error("naming an existing claim must render none")
+	}
+}
+
+// `coordinator.toolsets`/`.mcpConfigs` are ADDITIVE — the root still gets the
+// built-in coordination reach it needs to invoke agents[] at all, plus
+// whatever an install adds to commit, push or open a pull request.
+func TestCoordinatorToolsetsAndMcpConfigsAreAdditive(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.toolsets[0]=agentops-shell",
+		"--set", "coordinator.mcpConfigs[0]=agentops-github")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, want := range []string{"name: agentops-coordinate", "name: agentops-shell", "name: aops-coordinate", "name: agentops-github"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("toolsets/mcpConfigs must still carry %q beside the extra binding, got:\n%s", want, doc)
+		}
+	}
+}
+
+// chart-coordinator-workspace: an `agents[]` entry's `workspace` and
+// `repoContext` (CoordinatorAgentEntry's two member-sharing fields, beside
+// name/description/capabilityRef/coordinatorRef) must render on BOTH ref
+// shapes — a capability entry and a nested-coordinator entry alike — or a
+// `workspace: shared` member silently keeps its own workspace instead of
+// sharing the root's. Asserted on the PARSED Coordinator object, not a
+// substring, so a future field rename or indentation change cannot pass by
+// accident.
+func TestCoordinatorAgentsRenderWorkspaceAndRepoContext(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.agents[0].name=backend",
+		"--set", "coordinator.agents[0].description=edits the service code",
+		"--set", "coordinator.agents[0].capability=cap-backend",
+		"--set", "coordinator.agents[0].workspace=shared",
+		"--set", "coordinator.agents[0].repoContext=omit",
+		"--set", "coordinator.agents[1].name=nested",
+		"--set", "coordinator.agents[1].description=a nested coordinator",
+		"--set", "coordinator.agents[1].coordinator=nested-coordinator",
+		"--set", "coordinator.agents[1].workspace=shared",
+		"--set", "coordinator.agents[1].repoContext=load",
+		"--set", "coordinator.agents[2].name=isolated",
+		"--set", "coordinator.agents[2].description=keeps its own workspace",
+		"--set", "coordinator.agents[2].capability=cap-isolated",
+	)
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+
+	var co agentopsv1alpha1.Coordinator
+	if err := yaml.Unmarshal([]byte(doc), &co); err != nil {
+		t.Fatalf("rendered Coordinator did not parse: %v\n%s", err, doc)
+	}
+	if len(co.Spec.Agents) != 3 {
+		t.Fatalf("want 3 agents[] entries, got %d:\n%s", len(co.Spec.Agents), doc)
+	}
+
+	backend := co.Spec.Agents[0]
+	if backend.Workspace != agentopsv1alpha1.WorkspaceShared {
+		t.Errorf("agents[0].workspace = %q, want %q:\n%s", backend.Workspace, agentopsv1alpha1.WorkspaceShared, doc)
+	}
+	if backend.RepoContext != agentopsv1alpha1.RepoContextOmit {
+		t.Errorf("agents[0].repoContext = %q, want %q:\n%s", backend.RepoContext, agentopsv1alpha1.RepoContextOmit, doc)
+	}
+	if backend.CapabilityRef == nil || backend.CapabilityRef.Name != "cap-backend" {
+		t.Errorf("agents[0].capabilityRef = %v, want cap-backend:\n%s", backend.CapabilityRef, doc)
+	}
+
+	nested := co.Spec.Agents[1]
+	if nested.Workspace != agentopsv1alpha1.WorkspaceShared {
+		t.Errorf("agents[1].workspace = %q, want %q:\n%s", nested.Workspace, agentopsv1alpha1.WorkspaceShared, doc)
+	}
+	if nested.RepoContext != agentopsv1alpha1.RepoContextLoad {
+		t.Errorf("agents[1].repoContext = %q, want %q:\n%s", nested.RepoContext, agentopsv1alpha1.RepoContextLoad, doc)
+	}
+	if nested.CoordinatorRef == nil || nested.CoordinatorRef.Name != "nested-coordinator" {
+		t.Errorf("agents[1].coordinatorRef = %v, want nested-coordinator:\n%s", nested.CoordinatorRef, doc)
+	}
+
+	// An entry that sets neither field renders neither — the CRD's own
+	// `own`/`load` defaults apply, never a chart-written value that would
+	// break the byte-identical-output guarantee the moment ANY entry is
+	// stated.
+	isolated := co.Spec.Agents[2]
+	if isolated.Workspace != "" {
+		t.Errorf("agents[2].workspace unset must render empty (CRD default applies), got %q:\n%s", isolated.Workspace, doc)
+	}
+	if isolated.RepoContext != "" {
+		t.Errorf("agents[2].repoContext unset must render empty (CRD default applies), got %q:\n%s", isolated.RepoContext, doc)
 	}
 }
 

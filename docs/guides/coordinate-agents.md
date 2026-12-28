@@ -148,6 +148,69 @@ kubectl -n agent-ops apply -f k8s-triage.yaml
 
 Set `global.agentops.wiringMode: coordinator` and the chart renders a Coordinator that gathers every enabled bundle's capability under `agents[]`. Also brings up the Coordination bundle so `invoke` works.
 
+### Own a multi-repository workspace
+
+The chart-rendered root carries no repository by default. Give it one through `coordinator.*`, and each `agents[]` entry declaring `workspace: shared` mounts it.
+
+{: .ao-callout}
+> **Setting `coordinator.agents` replaces the whole derived roster.** No bundle's agent is merged in, so list every member you want. The reaper's entry is still added when `reaper.enabled`.
+
+1. Apply a capability per member, after the `backend` profile it names. `workingDir` picks the repository the member starts in, with no `repositories` of its own.
+
+```yaml
+apiVersion: agentops.dev/v1alpha1
+kind: AgentCapability
+metadata:
+  name: backend-developer
+spec:
+  profileRef: { name: backend }
+  workingDir: infra
+```
+
+2. Set the chart values.
+
+```yaml
+global:
+  agentops:
+    wiringMode: coordinator
+coordinator:
+  repositories:
+    - name: app
+      url: https://example.com/app.git
+    - name: infra
+      url: git@example.com:org/infra.git
+      auth: { type: ssh, secretRef: { name: infra-deploy-key } }
+  persistence:
+    workspace:
+      claimName: agentops-coordinator-workspace
+  toolsets: [agentops-shell]
+  agents:
+    - name: backend
+      description: Implements the change in the infra repository. Cannot review.
+      capability: backend-developer
+      workspace: shared
+      repoContext: load
+```
+
+| Key | Does |
+|---|---|
+| `repositories` | the root's checkout. One repository is cloned into `/workspace` itself, two or more into `/workspace/<name>` |
+| `workingDir` | where the ROOT starts, `/workspace` when unset. Needs two or more repositories |
+| `persistence.workspace` | `claimName` names an existing claim. `volumeName` makes the chart render one on that volume. Unset takes the release default |
+| `toolsets`, `mcpConfigs` | added beyond the coordination reach |
+| `agents[].workspace` | `shared` mounts the root's checkout, `own` is the default |
+| `agents[].repoContext` | `load` (default) reads the start repository's `CLAUDE.md` and rules, `omit` reads none |
+
+- **A shared member's `workingDir` must name one of the root's repositories**, and the root must check out two or more. The `invoke` is refused otherwise.
+- **The claim has to be mountable by every pod that shares it**, so `ReadWriteMany` across nodes.
+
+### The git credential
+
+- **The Secret lives in the conversations namespace**, with key `sshKey` for `ssh` or `token` for `https`.
+- **It only clones.** The init container reads it, and no agent container ever does, the root's included.
+- **A shared member gets no init container and so no credential.**
+- **The root cannot `git push` to a private repository with it.** Publishing needs an MCP server holding its own credential, bound through `coordinator.mcpConfigs` and a toolset. `agentops-shell` alone gives the root local commits.
+
 ## Turn on the verbs
 
 {: .ao-callout}

@@ -1766,12 +1766,49 @@ coordinator:
     maxMemberTurns: 10
     maxParallelMembers: 5
     deadline: 2h
-  # REPLACES the contributions-derived roster outright when set (never
-  # merged with it) — empty (default) renders today's byte-identical
-  # derived roster. Each entry: `name`, `description`, and either
-  # `capability` (-> capabilityRef) or `coordinator` (-> coordinatorRef),
-  # exactly one of the two.
+  # Setting `agents` REPLACES the whole derived roster, never merges with it
+  # (the reaper's own entry is still appended when `reaper.enabled`). Empty
+  # (default) renders the derived roster. Each entry:
+  #   name, description
+  #   capability | coordinator  exactly one (-> capabilityRef / coordinatorRef)
+  #   workspace     own (default) | shared. `shared` mounts this root's checkout,
+  #                 so the member clones nothing and gets no git credential
+  #   repoContext   load (default) | omit. `omit` loads none of the checkout's
+  #                 CLAUDE.md, rules, skills or hooks into that member
+  # A shared member starts in one repository when its OWN AgentCapability sets
+  # `workingDir: <repositories[].name>`. It restates no `repositories`.
   agents: []
+  # THE ROOT'S OWN CHECKOUT, empty by default. `agents[]` entries declaring
+  # `workspace: shared` mount it.
+  #
+  # Each entry: `name`, `url`, `ref` (default `main`), `keepGit` (default true,
+  # false drops `.git` once cloned) and, for a private repository, `auth.type`
+  # (`ssh` or `https`) + `auth.secretRef.name`, a Secret in the CONVERSATIONS
+  # namespace holding `sshKey` or `token`.
+  # One repository is cloned into `/workspace` itself. Two or more are cloned
+  # into `/workspace/<name>`.
+  repositories: []
+  # The repository this root starts in instead of `/workspace`. Valid only with
+  # two or more entries above.
+  workingDir: ""
+  # The claim a shared checkout lives on. An `emptyDir` cannot be shared, and a
+  # `shared` entry then fails this Coordinator's `Ready`, naming the entry.
+  # Unset takes the release default (`persistence.workspace`).
+  #   claimName   a PersistentVolumeClaim that ALREADY EXISTS
+  #   volumeName  a PersistentVolume the chart renders a claim on, ReadWriteMany
+  #   size        requested by that rendered claim, default 10Gi
+  persistence:
+    workspace:
+      claimName: ""
+      volumeName: ""
+      size: ""
+  # Extra MCPToolset names bound beyond `global.builtinToolsets.coordinate` —
+  # without one of these (or that built-in) the root can coordinate but
+  # cannot commit, push or open a pull request. `agentops-shell` plus a
+  # pull-request toolset are the downstream example.
+  toolsets: []
+  # Extra MCPConfig names bound beyond the `coordination` server above.
+  mcpConfigs: []
 
 # THE SELF-HEAL REAPER (coordinator-self-heal) — an ORDINARY AgentProfile /
 # AgentCapability pair, rendered under `coordinator` mode ALONE (no separate

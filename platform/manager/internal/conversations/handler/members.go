@@ -11,6 +11,7 @@
 package handler
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -56,12 +57,9 @@ import (
 // in internal/controller) being the first and catching the common case
 // before a slot is ever spent.
 func (r *Router) resolveWorkspaceSharing(ctx context.Context, caller *state.ConversationRecord,
-	entry *agentopsv1alpha1.CoordinatorAgentEntry, ownClaimName string) (claimName, ownerID string, err error) {
+	entry *agentopsv1alpha1.CoordinatorAgentEntry) (*state.ConversationRecord, error) {
 
-	if entry.Workspace != agentopsv1alpha1.WorkspaceShared {
-		return ownClaimName, "", nil
-	}
-	ownerID = caller.WorkspaceOwnerID
+	ownerID := caller.WorkspaceOwnerID
 	if ownerID == "" {
 		ownerID = caller.ID
 	}
@@ -69,14 +67,47 @@ func (r *Router) resolveWorkspaceSharing(ctx context.Context, caller *state.Conv
 	if ownerID != caller.ID {
 		fetched, err := r.conversationByID(ctx, ownerID)
 		if err != nil {
-			return "", "", fmt.Errorf("agents[%s]: workspace: shared: resolve owner: %w", entry.Name, err)
+			return nil, fmt.Errorf("agents[%s]: workspace: shared: resolve owner: %w", entry.Name, err)
 		}
 		owner = fetched
 	}
 	if owner.WorkspaceClaimName == "" {
-		return "", "", fmt.Errorf("agents[%s]: workspace: shared requires a workspace claim, none resolves", entry.Name)
+		return nil, fmt.Errorf("agents[%s]: workspace: shared requires a workspace claim, none resolves", entry.Name)
 	}
-	return owner.WorkspaceClaimName, ownerID, nil
+	return owner, nil
+}
+
+// shareWorkspace points a `workspace: shared` member at its owner's tree: the
+// owner's claim and subPath, and, when the member's capability names a
+// `workingDir` but no repositories of its own, that directory of the owner's
+// checkout. An entry that does not share leaves the member as it resolved.
+func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationRecord, in memberSpec) error {
+	if in.entry.Workspace != agentopsv1alpha1.WorkspaceShared {
+		return nil
+	}
+	owner, err := r.resolveWorkspaceSharing(ctx, in.caller, in.entry)
+	if err != nil {
+		return err
+	}
+	member.WorkspaceClaimName, member.WorkspaceOwnerID = owner.WorkspaceClaimName, cmp.Or(in.caller.WorkspaceOwnerID, in.caller.ID)
+
+	capability := in.resolved.capability
+	if capability.Repositories != nil || capability.WorkingDir == "" {
+		return nil
+	}
+	if err := domain.CheckSharedWorkingDir(capability.WorkingDir, repositoryNames(owner.Repositories)); err != nil {
+		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
+	}
+	member.WorkingDir = capability.WorkingDir
+	return nil
+}
+
+func repositoryNames(repos []state.RepositoryEntry) []string {
+	names := make([]string, 0, len(repos))
+	for _, r := range repos {
+		names = append(names, r.Name)
+	}
+	return names
 }
 
 // createMember opens a new member conversation for one `agents[]` entry,
@@ -96,18 +127,14 @@ func (r *Router) createMember(ctx context.Context, caller *state.ConversationRec
 	if err != nil {
 		return nil, fmt.Errorf("snapshot the execution wiring of member %s: %w", entry.Name, err)
 	}
-	// member-workspace-sharing design D2/D3: an entry's own `workspace:
-	// shared` overrides snap.WorkspaceClaimName above with the OWNER's
-	// claim and subPath, never the member's own capability's. Refused here,
-	// at invoke time, when the resolved owner has no claim to share — the
-	// second of D3's two refusal points, the Coordinator's own readiness
-	// being the first.
-	workspaceClaimName, workspaceOwnerID, err := r.resolveWorkspaceSharing(ctx, caller, entry, snap.WorkspaceClaim)
-	if err != nil {
+	spec := memberSpec{caller: caller, entry: entry, resolved: resolved, snap: snap, task: task, initiationID: initiationID}
+	member := r.memberRecord(ctx, spec)
+	// member-workspace-sharing design D2/D3: refused here, at invoke time, when
+	// the resolved owner has nothing to share — the second of D3's two refusal
+	// points, the Coordinator's own readiness being the first.
+	if err := r.shareWorkspace(ctx, member, spec); err != nil {
 		return nil, err
 	}
-	member := r.memberRecord(ctx, memberSpec{caller: caller, entry: entry, resolved: resolved, snap: snap, task: task, initiationID: initiationID})
-	member.WorkspaceClaimName, member.WorkspaceOwnerID = workspaceClaimName, workspaceOwnerID
 	// The word-chain and the actual Create are AllocateName's below —
 	// readable-conversation-names: an object name is a deterministic
 	// word-chain, never metadata.generateName's random suffix. The word
@@ -194,6 +221,7 @@ func (r *Router) memberRecord(ctx context.Context, in memberSpec) *state.Convers
 		ServiceAccountName: snap.ServiceAccountName,
 		ContextClaimName:   snap.ContextClaim,
 		RepoContext:        entry.RepoContext,
+		WorkspaceClaimName: snap.WorkspaceClaim,
 		Repositories:       capspec.RepositoriesOf(repos.Repositories),
 		AgentFile:          capspec.AgentFileOf(repos.AgentFile),
 		WorkingDir:         repos.WorkingDir,

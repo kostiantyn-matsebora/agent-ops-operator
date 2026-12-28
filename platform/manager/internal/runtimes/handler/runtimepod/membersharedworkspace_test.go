@@ -9,6 +9,8 @@ package runtimepod
 import (
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+
 	agentopsv1alpha1 "github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/api/v1alpha1"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes/handler/mcpcompile"
@@ -95,6 +97,58 @@ func TestNonSharingMemberStillGetsTheInitContainer(t *testing.T) {
 
 	if container(pod, workspaceSyncContainerName) == nil {
 		t.Fatal("a non-sharing conversation with repositories must still get the workspace-sync init container")
+	}
+}
+
+// TestSharingMemberWithWorkingDirStartsInTheOwnersRepo is
+// chart-coordinator-workspace's own member-side relaxation: a sharing
+// member clones nothing, so its OWN Repositories is empty — but its
+// WorkingDir still names one of the OWNER's repositories, and START_DIR
+// must follow it exactly as TestStartDirFollowsTheSnapshottedWorkingDir
+// pins for a non-sharing conversation. Nothing here gates START_DIR on
+// len(conv.Repositories): the owner already proved the repository exists
+// at admission, and a sharing member never resolves or revalidates its
+// own list.
+func TestSharingMemberWithWorkingDirStartsInTheOwnersRepo(t *testing.T) {
+	conv := &state.ConversationRecord{
+		Name: "member-f", ID: "member-f-id", WorkspaceOwnerID: "owner-id-2",
+		WorkingDir: "infra",
+	}
+	pod := buildWithSnapshot(conv, &agentopsv1alpha1.AgentProfile{})
+
+	if got := envVar(pod, "START_DIR"); got != workspaceMountPath+"/infra" {
+		t.Fatalf("START_DIR = %q, want %q even with zero of the member's OWN repositories",
+			got, workspaceMountPath+"/infra")
+	}
+	if container(pod, workspaceSyncContainerName) != nil {
+		t.Fatal("a sharing member with a workingDir still gets no workspace-sync init container")
+	}
+}
+
+// No credential reaches a sharing member, even one whose record does resolve a
+// private repository (a profile carrying its own).
+func TestSharingMemberGetsNoRepositoryCredential(t *testing.T) {
+	conv := &state.ConversationRecord{
+		Name: "member-g", ID: "member-g-id", WorkspaceOwnerID: "owner-id-3",
+		Repositories: []state.RepositoryEntry{{
+			Name: "app", URL: "git@example.com:org/app.git",
+			Auth: &state.RepoAuth{Type: "ssh", SecretRef: "deploy-key"},
+		}},
+	}
+	pod := buildWithSnapshot(conv, &agentopsv1alpha1.AgentProfile{})
+
+	all := append(append([]corev1.Container{}, pod.Spec.InitContainers...), pod.Spec.Containers...)
+	for _, c := range all {
+		for _, e := range c.Env {
+			if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil && e.ValueFrom.SecretKeyRef.Name == "deploy-key" {
+				t.Fatalf("container %s carries the repository credential in %s", c.Name, e.Name)
+			}
+		}
+	}
+	for _, v := range pod.Spec.Volumes {
+		if v.Secret != nil && v.Secret.SecretName == "deploy-key" {
+			t.Fatalf("volume %s mounts the repository credential", v.Name)
+		}
 	}
 }
 

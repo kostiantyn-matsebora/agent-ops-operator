@@ -163,6 +163,32 @@ func TestCoordinatorEntryProblemsCapabilityRef(t *testing.T) {
 	}
 }
 
+// chart-coordinator-workspace: a `workspace: shared` entry's own capability
+// may declare `workingDir` while carrying NO `repositories[]` of its own —
+// it clones nothing, and the repository it starts in is the OWNER's, not a
+// second copy restated here. entryProblems must accept it exactly as any
+// other Ready capability, never re-deriving multi-repo-workspace's
+// `WorkingDirNeedsRepositories` rule against this entry's empty list: that
+// rule is the HOLDER's own (`WorkspaceLayoutProblem`, checked only on a
+// Pipeline's or a Coordinator's OWN resolved capability), and
+// AgentCapability's own Ready condition never runs it either
+// (`internal/wiring/handler/agentcapability.go`).
+func TestCoordinatorEntryProblemsSharedCapabilityWithWorkingDirAndNoRepositories(t *testing.T) {
+	sharing := readyCapability("cap-shared")
+	sharing.Spec.ProfileRef = &agentopsv1alpha1.ObjectRef{Name: "profile-a"}
+	sharing.Spec.WorkingDir = "infra"
+	c := fakeCoordinatorClient(t, sharing).Build()
+
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-shared"},
+		Workspace: agentopsv1alpha1.WorkspaceShared,
+	}
+	got := coordinators(c, runtimepod.Config{}).entryProblems(context.Background(), c, "ns-a", entry, domain.Path{})
+	if len(got) != 0 {
+		t.Fatalf("a shared entry's workingDir needs no repositories[] of its own, got %v", got)
+	}
+}
+
 // A coordinatorRef is reported missing, as a cycle, or not ready, and a Ready
 // nested Coordinator is accepted.
 func TestCoordinatorEntryProblemsCoordinatorRef(t *testing.T) {
