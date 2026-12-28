@@ -34,12 +34,12 @@ Every theme SHALL define both schemes. Changing one choice SHALL NOT change anot
 
 The console SHALL hold a registry of themes. Each theme SHALL have an identifier, a label and a value for every token of the theme contract in both schemes. A theme SHALL carry no markup and no layout.
 
-The console SHALL ship one theme, the default theme, whose values are the console's palette from before this change. Adding a theme SHALL need one new definition and one registry entry and no change to a module, a look or the shell.
+The console SHALL ship one theme, the default theme, whose values are the console's palette from before this change, except the status ramp retuned below. Adding a theme SHALL need one new definition and one registry entry and no change to a module, a look or the shell.
 
 #### Scenario: The default theme is the current palette
 
 - **WHEN** the console is shown with the default theme
-- **THEN** every colour is the one the console drew before this change
+- **THEN** every colour is the one the console drew before this change, except the status ramp's retuned lightness steps
 
 #### Scenario: A theme is added
 

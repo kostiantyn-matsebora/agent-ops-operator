@@ -117,7 +117,7 @@ A `Channel` whose `spec.adapter` has neither an in-process provider nor a Ready 
 ### Requirement: ChannelAdapter port yields a reconciler-owned Service
 `ChannelAdapter.spec` SHALL support `port` with the same semantics as `SignalAdapter.spec.port`. When set, the reconciler owns a Deployment and a Service named after the adapter's workload — `agentops-adapter-<name>` — targeting the adapter pod on that port, and injects `LISTEN_ADDR` into the pod.
 
-Charts ship no adapter connectivity. Clearing the field SHALL remove the Service. This requirement already holds in the implementation, restated here because the console depends on it.
+Charts ship no adapter connectivity. Clearing the field SHALL remove the Service. The port-to-Service behavior already holds in the implementation. The Deployment ownership and the console's fixed name are new with this change.
 
 The console is the one named exception. A `ChannelAdapter` carrying the label `app.kubernetes.io/name: agentops-console` is the product's own multi-role container, so its workload and Service are named `agentops-console-backend`, whatever the CR is called.
 

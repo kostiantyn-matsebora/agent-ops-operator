@@ -292,7 +292,7 @@ The reconciler SHALL retire the legacy Deployment and Service `agentops-adapter-
 - **WHEN** the console's `ChannelAdapter` reconciles after the rename to `agentops-console-backend`
 - **THEN** the legacy Deployment and Service `agentops-adapter-<console.name>` it owns are deleted, the `agentops-console-backend` workload exists, and a same-named object it does not control is untouched
 
-The frontend SHALL be rendered by the chart and SHALL be a static-file server with no server-side logic, serving the static application. Its configuration SHALL be one config file baked into the image.
+The frontend SHALL be rendered by the chart and SHALL be a static-file server and reverse proxy with no Go server, serving the static application. Its configuration SHALL be one config file baked into the image.
 
 The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
 
