@@ -168,6 +168,8 @@ def validate_group_rules(t, groups):
 def validate_edges(t):
     mods = t["modules"]
     for src, dsts in t.get("edges", {}).items():
+        if not isinstance(dsts, list):
+            raise TableError(f"`edges` source `{src}` must map to a list of modules")
         for name in (src, *dsts):
             if name not in mods:
                 raise TableError(f"`edges` names unknown module `{name}`")

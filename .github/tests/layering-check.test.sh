@@ -108,6 +108,12 @@ write_table "$dir/bad.json" 't["layers"]["trigger"]["same_module"].append("servi
 out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
 assert_status 2 "$?"
 
+it "an edges source mapping to a non-list is rejected"
+write_table "$dir/bad.json" 't["edges"] = {"a": "b"}'
+out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
+assert_status 2 "$?"
+assert_contains "$out" "must map to a list"
+
 # --- the edges -----------------------------------------------------------------
 
 it "a clean tree passes"

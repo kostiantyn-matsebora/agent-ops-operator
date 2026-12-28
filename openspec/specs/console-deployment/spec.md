@@ -178,7 +178,7 @@ The change SHALL add these values:
 - `console.write.enabled`, default `true`.
 - `console.signalSourceName`, default empty, resolving to `console.name` (`console` unless renamed).
 - `console.metrics.url`, default empty — the optional metrics backend for historical windows.
-- `console.defaultTheme` (`console-theming`).
+- `console.defaultTheme`, default `default` (`console-theming`).
 - `console.modules.<id>.enabled`, default `true`, one per module `id`.
 
 A module id that the build does not know SHALL fail the render and name the ids it does know.
