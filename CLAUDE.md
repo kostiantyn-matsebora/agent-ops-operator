@@ -11,9 +11,9 @@ files it names.
 |---|---|
 | `chart.md` | `chart/**` |
 | `palette-and-mark.md` | the console theme, the site's css/js, the mark's three files |
-| `signal-rules.md` | `signals/**`, the manager's `internal/signals/`, their chart values |
+| `signal-rules.md` | `signals/**`, the console's `internal/signal/`, the manager's `internal/signals/`, their chart values |
 | `runtime-spec.md` | `runtimes/**`, the manager's `internal/conversations/handler/dispatch/`/`internal/runtimes/handler/runtimepod/`/`cmd/manager/httpapi/`, `docs/contracts/runtime.md` |
-| `channel-spec.md` | `channels/**`, `platform/console/*.go`, the manager's `internal/channels/`/`cmd/manager/httpapi/`, `docs/contracts/channel-adapter.md` |
+| `channel-spec.md` | `channels/**`, `platform/console/*.go`, the console's `internal/channel/`, the manager's `internal/channels/`/`cmd/manager/httpapi/`, `docs/contracts/channel-adapter.md` |
 | `go.md` | any `*.go` file, `.golangci.yml` |
 | `layering.md` | `platform/manager/**`, `platform/console/**` |
 | `authoring.md` | `.claude/rules/**`, `docs/.claude/**` |

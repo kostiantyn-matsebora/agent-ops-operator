@@ -290,6 +290,13 @@ out=$(run)
 assert_status 1 "$?"
 assert_contains "$out" "forbidden-edge"
 
+it "a pure layer cannot import a CRD type, an impure layer can"
+write_golist "$dir/g.json" "internal/a/domain=api/v1" "internal/a/handler=api/v1" "api/v1="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "internal/a/domain (a/domain) imports api/v1"
+assert_not_contains "$out" "internal/a/handler (a/handler) imports api/v1"
+
 it "a group whose imports names main still cannot import main"
 write_table "$dir/t.json" 't["group_rules"]["kernel"]["imports"] = ["foundation", "main"]'
 write_golist "$dir/g.json" "internal/kernel=cmd/m" "cmd/m="
@@ -306,8 +313,10 @@ assert_contains "$out" "component-edge: internal/b/handler (b/handler) imports i
 assert_not_contains "$out" "internal/a/handler"
 
 it "--root reads <root>/layering.json and runs go list there"
-mkdir -p "$dir/root"; cp "$dir/t.json" "$dir/root/layering.json"
-out=$(python3 "$CHECK" --root "$dir/root" --golist "$dir/g.json" 2>&1)
+write_table "$dir/root-table.json" 't["edges"] = {"a": ["b"], "b": []}'
+mkdir -p "$dir/root"; cp "$dir/root-table.json" "$dir/root/layering.json"
+write_golist "$dir/root-g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="
+out=$(python3 "$CHECK" --root "$dir/root" --golist "$dir/root-g.json" 2>&1)
 assert_status 1 "$?"
 assert_contains "$out" "component-edge"
 

@@ -126,7 +126,7 @@ identity, mediated egress and at-least-once delivery are already in it.
 [read-only on your cluster](docs/console.md): every conversation as it happens,
 what is queued and stuck, the install as a live network.
 
-It is a channel too, so you answer right there. Two workloads behind one entry.
+It is a channel too, so you answer right there, at one address.
 **[Watch one signal, start to finish](https://kostiantyn-matsebora.github.io/agent-ops-operator/#tour)** — a minute, no sound.
 
 ## The kinds you declare
@@ -212,5 +212,4 @@ and documentation is part of a change rather than a follow-up.
 **`v1alpha1` — young, and running in production for its author.** The API group
 may be renamed before 1.0. Breaking chart changes carry an upgrade entry in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-© 2026 [kostiantyn-matsebora](https://github.com/kostiantyn-matsebora). Licensed
-under the [Apache License 2.0](LICENSE).
+© 2026 [kostiantyn-matsebora](https://github.com/kostiantyn-matsebora). Licensed under the [Apache License 2.0](LICENSE).

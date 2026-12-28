@@ -73,7 +73,7 @@
 
 ## 11. Chart — deployment-engineer
 
-- [x] 11.1 Point the console's `ChannelAdapter` at the console backend image and keep the `SignalAdapter` `servedBy` it, the `SignalSource` and the `Channel` as they are. Verify the render holds exactly one console backend Deployment and the Service `agentops-adapter-<console.name>`.
+- [x] 11.1 Point the console's `ChannelAdapter` at the console backend image and keep the `SignalAdapter` `servedBy` it, the `SignalSource` and the `Channel` as they are. Verify the render holds exactly one console backend Deployment and the Service `agentops-console-backend`.
 - [x] 11.2 Render the frontend Deployment, the Service `agentops-console`, a floor ServiceAccount with no token mounted, and `console.frontend.replicas`. Verify the render tests and that the pod mounts no token.
 - [x] 11.3 Define the frontend's labels once in a helper used by its Deployment, Service and policy. Verify a render test proves each policy selects exactly the pods of its own workload.
 - [x] 11.4 Admit the frontend from the release namespace and `consoleFrom`, as today, and admit the console backend only from the frontend. Verify `TestEveryWiredFlowIsAllowed` covers the frontend to console backend edge and the manager's policy is unchanged.
