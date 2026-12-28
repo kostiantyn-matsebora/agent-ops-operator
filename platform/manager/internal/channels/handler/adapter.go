@@ -222,12 +222,15 @@ func (r *Adapters) retireLegacyWorkload(ctx context.Context, adapter *agentopsv1
 func (r *Adapters) deleteOwned(ctx context.Context, adapter *agentopsv1alpha1.ChannelAdapter, obj client.Object, name string) error {
 	key := types.NamespacedName{Namespace: adapter.Namespace, Name: name}
 	if err := r.Client.Get(ctx, key, obj); err != nil {
-		return client.IgnoreNotFound(err)
+		return wrapErr("read the legacy workload", client.IgnoreNotFound(err))
 	}
 	if !metav1.IsControlledBy(obj, adapter) {
 		return nil
 	}
-	return client.IgnoreNotFound(r.Client.Delete(ctx, obj))
+	if err := r.Client.Delete(ctx, obj); err != nil {
+		return wrapErr("retire the legacy workload", client.IgnoreNotFound(err))
+	}
+	return nil
 }
 
 // patchStatus compiles the declared schema, sets the Deployed and Ready

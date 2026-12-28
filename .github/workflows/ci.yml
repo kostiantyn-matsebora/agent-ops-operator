@@ -560,8 +560,8 @@ jobs:
           python3 .github/scripts/crd-schemas.py chart/crds "$RUNNER_TEMP/crd-schemas"
           python3 .github/scripts/docs-generate.py --emit-templates "$RUNNER_TEMP/templates.yaml"
           kubeconform -strict -summary \
-            -schema-location default \
             -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            -schema-location default \
             "$RUNNER_TEMP/templates.yaml"
 
   # Every Dockerfile builds. amd64 only and never pushed: pull-request feedback

@@ -72,7 +72,7 @@ func TestConsoleUpgradeRetiresTheLegacyWorkload(t *testing.T) {
 		Name: legacyName, Namespace: ns, OwnerReferences: []metav1.OwnerReference{owner},
 	}}
 	deploy.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "legacy-console"}}
-	deploy.Spec.Template.ObjectMeta.Labels = map[string]string{"app": "legacy-console"}
+	deploy.Spec.Template.Labels = map[string]string{"app": "legacy-console"}
 	deploy.Spec.Template.Spec.Containers = []corev1.Container{{Name: "console", Image: "old:1"}}
 	if err := k8sClient.Create(ctx, deploy); err != nil {
 		t.Fatal(err)

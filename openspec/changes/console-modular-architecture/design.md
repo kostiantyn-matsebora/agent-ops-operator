@@ -674,7 +674,7 @@ A live deployment of the split showed three things the first design got wrong.
 | The manager's NetworkPolicy | unchanged. It admits the pod by `agentops.dev/adapter: <console.name>`, which the reconciler still sets |
 | Self-exclusion | `lib/selfexclude` gains the `agentops-console-` name prefix, so the console's own pods are never read as signals |
 
-This is BREAKING. Anything that named `agentops-adapter-<console.name>` must name `agentops-console-backend`. The reconciler creates the new Deployment and Service and deletes nothing, so an upgrade leaves the old pair running until an operator deletes it.
+This is BREAKING. Anything that named `agentops-adapter-<console.name>` must name `agentops-console-backend`. The reconciler creates the new Deployment and Service and retires the old pair it owns, so an upgrade leaves no orphan behind.
 
 **The probe.** The first frontend probed the page port with `tcpSocket`, and the live kubelet's probe was dropped on Cilium, so the pod crash-looped.
 
@@ -727,7 +727,7 @@ This is an upgrade of the chart and nothing else. The order below is what an ope
 | Case | Action |
 |---|---|
 | Anything outside the chart that targets the old backend Service (a hand-written Ingress, a proxy, a port-forward) | point it at `agentops-console`, since the console backend now admits only the frontend |
-| The old backend Deployment and Service the rename leaves behind | delete them by name, see the changelog entry. The reconciler creates the new pair and removes nothing |
+| The old backend Deployment and Service the rename replaces | nothing by hand — the reconciler retires the pair it owns. The chart's old ServiceAccount, Role and RoleBinding are Helm-pruned |
 | An authenticating proxy in the release namespace | nothing, the frontend admits the release namespace and `consoleFrom` as today |
 | A value of `console.image` | remove it, and set the two new keys if it was a pin |
 | `helm upgrade --reuse-values` from a release before the split | pass `console.backend.image` and `console.frontend.image` explicitly. The reused values carry no such keys, and the render refuses an empty image rather than deploying one |

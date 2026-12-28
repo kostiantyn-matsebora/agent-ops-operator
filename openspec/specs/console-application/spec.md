@@ -274,7 +274,7 @@ That set SHALL be treated as published: it SHALL be documented for an
 operator in full, in the order the console prefers them, on the
 adopter-facing page that tells an operator how to expose the console.
 
-The proxy sets the headers at the ingress. The frontend SHALL forward every
+The proxy sets the headers at the Ingress. The frontend SHALL forward every
 identity header to the console backend with the value it received, and SHALL
 NOT add, remove, rename or rewrite one.
 
@@ -324,6 +324,11 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 
 - **WHEN** a request arrives at the frontend with no identity header
 - **THEN** the console backend receives none, and the frontend has added none
+
+#### Scenario: The frontend adds proxy headers and consumes hop-by-hop ones
+
+- **WHEN** a request arrives at the frontend carrying a `Connection` header and no `X-Forwarded-Proto`
+- **THEN** the console backend receives an `X-Forwarded-Proto` the frontend added, and the `Connection` header is consumed rather than forwarded
 
 ### Requirement: The frontend is the console's single entry
 
