@@ -351,7 +351,9 @@ def read_golist_text(a):
     if a.golist:
         with open(a.golist) as fh:
             return fh.read()
-    return subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.abspath(a.root),
+    # Run beside the table, not beside --root: a custom --table describes the
+    # module in its own directory, and that is where go list must run.
+    return subprocess.run(["go", "list", "-json", "./..."], cwd=os.path.dirname(os.path.abspath(a.table)),
                           check=True, capture_output=True, text=True).stdout
 
 

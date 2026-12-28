@@ -206,7 +206,8 @@ object pages with Overview and YAML.
 
 ### Requirement: The header carries only controls that work
 
-The header SHALL show a control only where it does something in this deployment. A sign-out control SHALL appear only where the console's authentication offers one.
+The header SHALL show a control only where it does something in this deployment.
+A sign-out control SHALL appear only where the console's authentication offers one.
 
 A look control and a theme control SHALL each appear only while more than one look or more than one theme is registered.
 

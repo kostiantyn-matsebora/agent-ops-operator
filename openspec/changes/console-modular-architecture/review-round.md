@@ -8,7 +8,7 @@ triage remain the authority.
 
 | # | Lane | Finding | Fix |
 |---|---|---|---|
-| B1 | Go | An 11 MB compiled binary committed at `platform/console/cmd/backend/backend` | `git rm --cached`, and `.gitignore` gains `platform/*/cmd/*/[!.]*[!.]`. The squash carries the final tree, so the binary never lands. |
+| B1 | Go | An 11 MB compiled binary committed at `platform/console/cmd/backend/backend` | `git rm --cached`, and `.gitignore` gains `platform/console/cmd/*/[!.]*[!.]` with `!platform/console/cmd/*/*.go`, so the binary is ignored but a `main.go` added later is not. The squash carries the final tree, so the binary never lands. |
 | B2 | Go | The channel adapter stopped entirely with no conversations module. No acks, no Ready report, no settings refresh | `cmd/backend` always runs the adapter. An `absentReceiver` refuses each op, which the adapter logs and still acknowledges. Test rewritten to assert the ack. |
 | B3 | Go | A COMPAT-7 refusal reached the UI as a generic "sending failed" | `send.Reply` maps `ErrManagerTooOld` and `ErrNoIdentity` to `RefusedConflict` with the error's own message. Test updated. |
 | F1 | FE | `check:modules` and `test:tools` were not wired into CI | Both added to the `console-ui` job, already in `ci-green`'s `needs`. |
@@ -55,7 +55,7 @@ is red.
 
 | Proof | Verdict |
 |---|---|
-| System pack, full tier | 48 lanes passed, zero failures. Every console lane green: policy isolation, backend-no-write/frontend-no-token, unbuffered stream + typed-message echo, command token/auth/RBAC. The binary hit its 45m deadline at a signal lane (`TestK8sEventsLane`), not a console failure. |
+| System pack, full tier | 48 lanes passed, every console lane green: policy isolation, backend-no-write/frontend-no-token, unbuffered stream + typed-message echo, command token/auth/RBAC. The pack's 45m deadline then ended the binary at a signal lane (`TestK8sEventsLane`) — a time-budget cutoff after the console lanes, not a console failure. |
 | `e2e-live` through the frontend Service | 46 passed, 5 skipped, 0 failed on a warm install. The skips are one install gap (the prometheus bundle is off) and four look-specific specs. One cold-dispatch timing flake cleared on the warm cluster. |
 | Rollback leaves no orphan | The frontend objects are chart-owned and the backend is the ChannelAdapter's workload, proven by the render tests (`TestConsoleFrontendAdmissionIsUnchangedAndManagerDoesNotAdmitIt`, `TestConsoleBackendIsTheChannelAdaptersWorkload`, `TestConsoleRetiredValuesAreTolerated`). A live helm rollback kept every console object helm-tracked, none orphaned. |
 

@@ -151,7 +151,7 @@ The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
-The frontend SHALL be rendered by the chart and SHALL be nginx serving the static application, with no Go server in it. Its configuration SHALL be one `nginx.conf` baked into the image.
+The frontend SHALL be rendered by the chart and SHALL be a static-file server with no server-side logic, serving the static application. Its configuration SHALL be one config file baked into the image.
 
 The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
 
@@ -167,12 +167,12 @@ The console's token Secret SHALL carry the command credential as a key `commandT
 
 The chart SHALL render the command credential once and use that value both for the manager's own Secret (`channel-output-only`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
 
-#### Scenario: Each pod receives the identity of its own CR
+#### Scenario: One pod holds both identities, the other holds none
 
 - **WHEN** the two workloads are running
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
 
-#### Scenario: The frontend is nginx with a probe the policy admits
+#### Scenario: The frontend is a static-file server with a probe the policy admits
 - **WHEN** the chart is rendered with network policies enabled
 - **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
 

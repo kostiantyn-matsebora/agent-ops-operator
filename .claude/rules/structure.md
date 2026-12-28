@@ -5,13 +5,13 @@ container, one directory, grouped by runtime role.
 
 | Group | Holds | Type |
 |---|---|---|
-| `platform/` | `manager` `console` (two images) `housekeeping` `context-sync` `egress-proxy` `mcp-aops` | product components |
+| `platform/` | `manager` `console` (two images) `housekeeping` `context-sync` `egress-proxy` `mcp-aops` | product containers |
 | `runtimes/` | `claude` `claude-cli` `ollama` `copilot` `pi` | client side of the work contract |
 | `signals/` | `cron` `alertmanager` `k8s-events` `ha` `pulse` `telegram` | push to `/signal/inbound` |
 | `channels/` | `telegram` | serve `/channel/*` |
 | `gateways/` | `telegram` | no agent-ops contract |
-| `lib/` | `cqrs` `cqrs-command` `cqrs-query` `cqrs-http` `cqrs-command-nats` `cqrs-test` `cqrs-ctrlruntime`, the contract clients, helper libs | shared libraries, NOT components |
-| `test/` | `stubruntime` `fakebotapi` `fixtures` | NOT components — excluded by `components.sh`, asserted by test |
+| `lib/` | `cqrs` `cqrs-command` `cqrs-query` `cqrs-http` `cqrs-command-nats` `cqrs-test` `cqrs-ctrlruntime`, the contract clients, helper libs | shared libraries, NOT containers |
+| `test/` | `stubruntime` `fakebotapi` `fixtures` | NOT containers — excluded by `components.sh`, asserted by test |
 
 - **PATH = PUBLISHED IDENTITY.** Plural group → singular prefix, singular
   group → nothing: `signals/cron`→`agentops-signal-cron`,
@@ -31,7 +31,7 @@ container, one directory, grouped by runtime role.
     claims it mounts.
   - `platform/context-sync/` and `platform/egress-proxy/` run in
     CONVERSATIONS, sidecars inside the runtime pod.
-  - Every other `platform/` component stays in CONTROL.
+  - Every other `platform/` container stays in CONTROL.
 - **BUILD CONTEXT IS THE DIRECTORY.** `COPY ../shared` cannot work. `-f`
   lets 9 components share one Dockerfile while building only from their own
   dir. An own Dockerfile (`manager`, `egress-proxy`, `runtime-claude`) or a

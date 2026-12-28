@@ -126,7 +126,7 @@ identity, mediated egress and at-least-once delivery are already in it.
 [read-only on your cluster](docs/console.md): every conversation as it happens,
 what is queued and stuck, the install as a live network.
 
-It is a channel too, so you answer right there, at one address.
+It is a channel too, so you answer right there.
 **[Watch one signal, start to finish](https://kostiantyn-matsebora.github.io/agent-ops-operator/#tour)** — a minute, no sound.
 
 ## The kinds you declare

@@ -84,9 +84,9 @@ That set SHALL be treated as published: it SHALL be documented for an
 operator in full, in the order the console prefers them, on the
 adopter-facing page that tells an operator how to expose the console.
 
-The proxy sets the headers at the ingress. The frontend is nginx and SHALL
-forward every identity header to the console backend with the value it
-received, and SHALL NOT add, remove, rename or rewrite one. It MAY add the
+The proxy sets the headers at the ingress. The frontend SHALL forward every
+identity header to the console backend with the value it received, and SHALL
+NOT add, remove, rename or rewrite one. It MAY add the
 standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` proxy
 headers, none of which is an identity header. `X-Forwarded-Proto` keeps the
 scheme the Ingress reported.
