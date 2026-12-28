@@ -148,6 +148,42 @@ kubectl -n agent-ops apply -f k8s-triage.yaml
 
 Set `global.agentops.wiringMode: coordinator` and the chart renders a Coordinator that gathers every enabled bundle's capability under `agents[]`. Also brings up the Coordination bundle so `invoke` works.
 
+### Own a multi-repository workspace
+
+The chart-rendered root carries no repository by default — "behaviour only". Give it one through `coordinator.*`, and every `agents[]` entry declaring `workspace: shared` mounts it:
+
+```yaml
+coordinator:
+  repositories:
+    - name: app
+      url: https://example.com/app.git
+    - name: infra
+      url: git@example.com:org/infra.git
+      auth: { type: ssh, secretRef: { name: infra-deploy-key } }
+  workingDir: app
+  persistence:
+    workspace:
+      claimName: agentops-coordinator-workspace
+  toolsets: [agentops-shell]
+  mcpConfigs: [agentops-github]
+```
+
+{: .ao-callout}
+> **Every value here is empty by default.** Leaving the whole block unset renders byte-identical to a chart with no workspace ownership at all.
+
+- **`repositories`/`workingDir`** are the same `RepositoryEntry` shape and
+  the same `workingDir` rule an inline capability carries — see "Share a
+  workspace" above.
+- **`persistence.workspace`** is what makes the root a shareable OWNER. No
+  resolvable claim here, and every `workspace: shared` entry fails this
+  Coordinator's own `Ready`, naming the entry.
+- **`toolsets`/`mcpConfigs` are ADDITIVE**, beyond `agentops-coordinate` and
+  the `coordination` MCPConfig — without a shell and a pull-request toolset
+  the root can coordinate but cannot commit, push or open a pull request.
+- **A shared member needs no `repositories` of its own.** It clones
+  nothing, and a `workingDir` on its own capability still resolves — against
+  the owner's checkout, not a restated list.
+
 ## Turn on the verbs
 
 {: .ao-callout}

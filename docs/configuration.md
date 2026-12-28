@@ -557,7 +557,16 @@ A wrong credential fails late and quietly. The pod is created, then sits in
 | `reaper.enabled` | `false` | under `coordinator` mode, an hourly self-heal survey conversation over every open root. Real LLM cost, so it is opt-in |
 | `coordinator.limits` | `maxAgents: 10`, `maxTurns: 10`, `maxMemberTurns: 10`, `maxParallelMembers: 5`, `deadline: 2h` | the ceiling on the chart-rendered `Coordinator`'s own conversation tree. Past `maxAgents`, `maxTurns` or `deadline` the manager closes the conversation `budget-exceeded` and escalates a digest. `maxMemberTurns` fails one member's run and `maxParallelMembers` refuses an `invoke`, and neither closes anything. Each key overrides alone. `0`, or `""` for `deadline`, switches that one limit off. An unset limit in the CRD means unlimited |
 | `coordinator.agents` | `[]` | empty renders the contributions-derived roster exactly as before. Set, it REPLACES that roster outright — never merged — with the stated list. Each entry carries `name`, `description`, and either `capability` (-> `capabilityRef`) or `coordinator` (-> `coordinatorRef`), the way to express a nested `Coordinator` member the chart could not state before |
+| `coordinator.repositories` | `[]` | the chart-rendered `Coordinator`'s own multi-repository checkout — the same `RepositoryEntry` shape (`name`, `url`, `ref`, `keepGit`, `auth`) a `Pipeline`'s inline capability carries. A non-empty list REPLACES any profile list, never merges |
+| `coordinator.workingDir` | `""` | names a `coordinator.repositories` entry this root's own conversation starts in, instead of `/workspace` itself. Valid only with two or more entries |
+| `coordinator.persistence.workspace` | `claimName: ""`, `volumeName: ""`, `size: ""` | the workspace claim this root needs to be a shareable owner — an `emptyDir` workspace cannot be shared. `claimName` names a claim that already exists. `volumeName` has the manager render one instead, mutually exclusive with `claimName`. Unset takes the release default, `persistence.workspace` |
+| `coordinator.toolsets` / `coordinator.mcpConfigs` | `[]` / `[]` | extra `MCPToolset` / `MCPConfig` names, ADDITIVE beyond `global.builtinToolsets.coordinate` and the `coordination` server — a shell and a pull-request toolset are what let the root commit, push and open a pull request from its own checkout |
 
+- **`coordinator.repositories`/`.workingDir`/`.persistence.workspace`/`.toolsets`/`.mcpConfigs`
+  make a root a workspace OWNER.** An `agents[]` entry declaring
+  `workspace: shared` then mounts this checkout instead of resolving one of
+  its own — see [Coordinate agents, "Share a
+  workspace"](https://kostiantyn-matsebora.github.io/agent-ops-operator/guides/coordinate-agents/#share-a-workspace).
 - **Chart rendering only.** It adds no CRD validation or CEL rule making a
   `Pipeline` and a `Coordinator` mutually exclusive, on one object, one
   release or one cluster.

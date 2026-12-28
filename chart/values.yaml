@@ -1770,6 +1770,43 @@ coordinator:
   # `capability` (-> capabilityRef) or `coordinator` (-> coordinatorRef),
   # exactly one of the two.
   agents: []
+  # MULTI-REPO WORKSPACE OWNERSHIP (chart-coordinator-workspace) — empty by
+  # default, so leaving every value below unset renders byte-identical to
+  # today. Set these to let this root own a checkout spanning several
+  # repositories and SHARE it with `agents[]` entries that declare
+  # `workspace: shared` (`.claude/rules/terminology.md`'s Coordinator
+  # section): the shared entries get no git credential and no init
+  # container of their own, and mount this root's checkout instead.
+  #
+  # Each entry: `name` (the `/workspace/<name>` alias), `url`, `ref`
+  # (default `main`), `keepGit` (default true, false drops `.git` once
+  # cloned) and, for a private repository, `auth.type` (`ssh` or `https`) +
+  # `auth.secretRef.name` (a Secret holding `sshKey` or `token`).
+  repositories: []
+  # Names a `repositories[]` entry above this root's own conversation starts
+  # in, instead of `/workspace` itself. Valid only with two or more entries
+  # above — the same rule a Pipeline's own `workingDir` follows.
+  workingDir: ""
+  # The workspace claim this root needs to be a shareable owner — an
+  # `emptyDir` workspace cannot be shared, and a `shared` entry then fails
+  # this Coordinator's own `Ready`, naming the entry. Unset takes the
+  # release default (`persistence.workspace`), same precedence as a
+  # Pipeline's own `persistence.workspace`.
+  #   claimName   a PersistentVolumeClaim that ALREADY EXISTS
+  #   volumeName  a PersistentVolume the manager renders a claim on
+  #   size        requested by a claim rendered for volumeName, default 5Gi
+  persistence:
+    workspace:
+      claimName: ""
+      volumeName: ""
+      size: ""
+  # Extra MCPToolset names bound beyond `global.builtinToolsets.coordinate` —
+  # without one of these (or that built-in) the root can coordinate but
+  # cannot commit, push or open a pull request. `agentops-shell` plus a
+  # pull-request toolset are the downstream example.
+  toolsets: []
+  # Extra MCPConfig names bound beyond the `coordination` server above.
+  mcpConfigs: []
 
 # THE SELF-HEAL REAPER (coordinator-self-heal) — an ORDINARY AgentProfile /
 # AgentCapability pair, rendered under `coordinator` mode ALONE (no separate

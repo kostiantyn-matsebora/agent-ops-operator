@@ -1645,6 +1645,79 @@ func TestCoordinatorRendersDefaultLimits(t *testing.T) {
 	}
 }
 
+// chart-coordinator-workspace: unset, every new coordinator.* workspace value
+// renders NOTHING extra on the Coordinator — the acceptance requirement that
+// the render stay byte-identical to before this feature existed.
+func TestCoordinatorWorkspaceValuesUnsetRenderNothingExtra(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, absent := range []string{"\n  repositories:", "\n  workingDir:", "\n  persistence:"} {
+		if strings.Contains(doc, absent) {
+			t.Errorf("unset coordinator workspace values must render no %q, got:\n%s", absent, doc)
+		}
+	}
+}
+
+// A root owning a multi-repository workspace renders `repositories[]` on its
+// own Coordinator, never merged with anything — the SAME shape a Pipeline's
+// own inline capability would carry (RepositoryEntry's wire fields).
+func TestCoordinatorRendersItsOwnRepositories(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.repositories[0].name=app",
+		"--set", "coordinator.repositories[0].url=https://example.com/app.git",
+		"--set", "coordinator.repositories[1].name=infra",
+		"--set", "coordinator.repositories[1].url=git@example.com:org/infra.git",
+		"--set", "coordinator.repositories[1].keepGit=false",
+		"--set", "coordinator.repositories[1].auth.type=ssh",
+		"--set", "coordinator.repositories[1].auth.secretRef.name=infra-deploy-key",
+		"--set", "coordinator.workingDir=app",
+	)
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, want := range []string{
+		"- name: app", `url: "https://example.com/app.git"`,
+		"- name: infra", `url: "git@example.com:org/infra.git"`, "keepGit: false",
+		"type: ssh", "name: infra-deploy-key", `workingDir: "app"`,
+	} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("repositories/workingDir render must contain %q, got:\n%s", want, doc)
+		}
+	}
+}
+
+// `coordinator.persistence.workspace` renders the SAME claim-or-volume choice
+// a Pipeline's own `persistence.workspace` does, and the two spellings stay
+// mutually exclusive — they decide WHO renders the claim.
+func TestCoordinatorRendersItsOwnWorkspaceClaim(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.persistence.workspace.claimName=agentops-coordinator-workspace")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	if !strings.Contains(doc, "persistence:\n    workspace:\n      claimName: agentops-coordinator-workspace") {
+		t.Errorf("the claim must render under persistence.workspace, got:\n%s", doc)
+	}
+
+	msg := helmTemplateErr(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.persistence.workspace.claimName=a",
+		"--set", "coordinator.persistence.workspace.volumeName=b")
+	if !strings.Contains(msg, "mutually exclusive") {
+		t.Errorf("claimName and volumeName together must fail the render, got:\n%s", msg)
+	}
+}
+
+// `coordinator.toolsets`/`.mcpConfigs` are ADDITIVE — the root still gets the
+// built-in coordination reach it needs to invoke agents[] at all, plus
+// whatever an install adds to commit, push or open a pull request.
+func TestCoordinatorToolsetsAndMcpConfigsAreAdditive(t *testing.T) {
+	out := helmTemplate(t, "--set", "global.agentops.wiringMode=coordinator",
+		"--set", "coordinator.toolsets[0]=agentops-shell",
+		"--set", "coordinator.mcpConfigs[0]=agentops-github")
+	doc := findDocByKindAndName(t, out, "Coordinator", "agentops-coordinator")
+	for _, want := range []string{"name: agentops-coordinate", "name: agentops-shell", "name: aops-coordinate", "name: agentops-github"} {
+		if !strings.Contains(doc, want) {
+			t.Errorf("toolsets/mcpConfigs must still carry %q beside the extra binding, got:\n%s", want, doc)
+		}
+	}
+}
+
 // Two Ready Pipelines on one source is a SUPPORTED shape — sources are
 // shareable and sourceConflicts was deleted. Failing the render here would be
 // that guard returning one layer up.

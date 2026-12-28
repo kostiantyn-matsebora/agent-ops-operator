@@ -92,6 +92,22 @@ same rule every bundle's own wiring component follows. */ -}}
 its own comment) — this capability's one reason to exist is reaching it, so
 the ref is never conditional here. */ -}}
 {{- $mcpConfigs := list .Values.coordination.name }}
+{{- /* chart-coordinator-workspace: `coordinator.toolsets`/`.mcpConfigs` are
+EXTRA bindings, appended beyond the built-in coordination reach above —
+never a replacement, since the roster above still needs list_agents/invoke
+to work at all. Deduplicated the same way the console's own claim above
+dedupes against a bundle's contribution. */ -}}
+{{- range $c.toolsets }}
+{{- if not (has . $toolsets) }}{{ $toolsets = append $toolsets . }}{{ end }}
+{{- end }}
+{{- range $c.mcpConfigs }}
+{{- if not (has . $mcpConfigs) }}{{ $mcpConfigs = append $mcpConfigs . }}{{ end }}
+{{- end }}
+{{- $repositories := $c.repositories | default list }}
+{{- $workspace := dig "persistence" "workspace" dict $c }}
+{{- if and $workspace.claimName $workspace.volumeName }}
+{{- fail "coordinator.persistence.workspace: claimName and volumeName are mutually exclusive — they decide WHO renders the claim, so both is two answers rather than a preference" }}
+{{- end }}
 ---
 apiVersion: agentops.dev/v1alpha1
 kind: AgentProfile
@@ -318,6 +334,52 @@ spec:
     {{- with $limits.deadline }}
     deadline: {{ . | quote }}
     {{- end }}
+  {{- end }}
+  {{- with $repositories }}
+  # chart-coordinator-workspace: THIS root's own checkout, never merged with
+  # a profile's — a non-empty list here always wins (multi-repo-workspace).
+  # `agents[]` entries declaring `workspace: shared` below mount it instead
+  # of resolving one of their own.
+  repositories:
+    {{- range . }}
+    - name: {{ .name }}
+      url: {{ .url | quote }}
+      {{- with .ref }}
+      ref: {{ . | quote }}
+      {{- end }}
+      {{- if hasKey . "keepGit" }}
+      keepGit: {{ .keepGit }}
+      {{- end }}
+      {{- with .auth }}
+      auth:
+        type: {{ .type }}
+        secretRef:
+          name: {{ .secretRef.name }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- with $c.workingDir }}
+  # Valid only with two or more entries above — the manager's own
+  # `WorkingDirNeedsRepositories` refuses `Ready` otherwise.
+  workingDir: {{ . | quote }}
+  {{- end }}
+  {{- if or $workspace.claimName $workspace.volumeName }}
+  # WHERE this root's own checkout lives — unset takes the release default
+  # (`persistence.workspace`). A CLAIM already exists and nothing is
+  # created; a VOLUME is not mountable, so naming one makes the MANAGER
+  # render the claim on it, under a derived name, with an explicit empty
+  # storage class — same rule as a Pipeline's own `persistence.workspace`.
+  persistence:
+    workspace:
+      {{- with $workspace.claimName }}
+      claimName: {{ . }}
+      {{- end }}
+      {{- with $workspace.volumeName }}
+      volumeName: {{ . }}
+      {{- end }}
+      {{- with $workspace.size }}
+      size: {{ . | quote }}
+      {{- end }}
   {{- end }}
   # Every enabled bundle's AgentCapability (one entry per route it would have
   # rendered as a Pipeline, never merged — `agentops.coordinatorContributions`)

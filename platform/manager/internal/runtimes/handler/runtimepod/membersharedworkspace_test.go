@@ -98,6 +98,31 @@ func TestNonSharingMemberStillGetsTheInitContainer(t *testing.T) {
 	}
 }
 
+// TestSharingMemberWithWorkingDirStartsInTheOwnersRepo is
+// chart-coordinator-workspace's own member-side relaxation: a sharing
+// member clones nothing, so its OWN Repositories is empty — but its
+// WorkingDir still names one of the OWNER's repositories, and START_DIR
+// must follow it exactly as TestStartDirFollowsTheSnapshottedWorkingDir
+// pins for a non-sharing conversation. Nothing here gates START_DIR on
+// len(conv.Repositories): the owner already proved the repository exists
+// at admission, and a sharing member never resolves or revalidates its
+// own list.
+func TestSharingMemberWithWorkingDirStartsInTheOwnersRepo(t *testing.T) {
+	conv := &state.ConversationRecord{
+		Name: "member-f", ID: "member-f-id", WorkspaceOwnerID: "owner-id-2",
+		WorkingDir: "infra",
+	}
+	pod := buildWithSnapshot(conv, &agentopsv1alpha1.AgentProfile{})
+
+	if got := envVar(pod, "START_DIR"); got != workspaceMountPath+"/infra" {
+		t.Fatalf("START_DIR = %q, want %q even with zero of the member's OWN repositories",
+			got, workspaceMountPath+"/infra")
+	}
+	if container(pod, workspaceSyncContainerName) != nil {
+		t.Fatal("a sharing member with a workingDir still gets no workspace-sync init container")
+	}
+}
+
 // TestSharingMembersWithTheSameOwnerDoNotShareContext is task 3.3: two
 // sharing members naming the SAME WorkspaceOwnerID but different conv.IDs
 // must still get fully independent context volumes — sharing the workspace
