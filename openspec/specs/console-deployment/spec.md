@@ -307,6 +307,7 @@ The chart SHALL render the command credential once and use that value both for t
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
 
 #### Scenario: The frontend is a static-file server with a probe the policy admits
+
 - **WHEN** the chart is rendered with network policies enabled
 - **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
 

@@ -43,4 +43,4 @@ A concern that wraps a use case (an audit entry, a metric) is a decorator around
 
 - The contract has no field of a live type.
 - Another module's import in your diff ends in `/contract`.
-- `make -C platform/manager layers` and `make -C platform/manager test` pass, or in the console backend the import check with `--root platform/console`.
+- `make -C platform/manager layers` and `make -C platform/manager test` pass, or in the console backend the import check with `--root platform/console` and `make -C platform/console test`.

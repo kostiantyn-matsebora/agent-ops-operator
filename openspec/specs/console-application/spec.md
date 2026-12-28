@@ -276,9 +276,10 @@ adopter-facing page that tells an operator how to expose the console.
 
 The proxy sets the headers at the ingress. The frontend SHALL forward every
 identity header to the console backend with the value it received, and SHALL
-NOT add, remove, rename or rewrite one. It MAY add the
-standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` proxy headers,
-none of which is an identity header. `X-Forwarded-Proto` keeps the scheme the
+NOT add, remove, rename or rewrite one.
+
+It MAY add the standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`
+proxy headers, none of which is an identity header. `X-Forwarded-Proto` keeps the scheme the
 Ingress reported. Every other end-to-end request header passes through
 unmodified as well, except the hop-by-hop headers HTTP defines, which a proxy
 consumes rather than forwards.

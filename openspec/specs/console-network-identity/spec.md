@@ -67,7 +67,7 @@ The console backend SHALL trust the identity headers on a request only because t
 
 ### Requirement: The frontend keeps today's admission
 
-A NetworkPolicy SHALL admit ingress to the frontend's page port from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it. The page port is nginx's 8080, whatever `console.port` sets on the Service.
+A NetworkPolicy SHALL admit ingress to the frontend's page port from the pods of the release namespace and from the peers named by `global.agentops.networkPolicy.consoleFrom`, as the console's policy does today. This change SHALL NOT narrow it. The page port is the frontend server's 8080, whatever `console.port` sets on the Service.
 
 #### Scenario: A pod of the release namespace is admitted
 
@@ -149,7 +149,7 @@ The existing test that every wired flow is allowed SHALL cover each edge of the 
 |---|---|---|
 | Ingress or proxy | frontend | browser traffic with identity headers |
 | Kubelet | frontend | the probe, on 8081 |
-| Frontend | console backend | `/api` and the live stream, proxied by nginx to Service `agentops-console-backend` |
+| Frontend | console backend | `/api` and the live stream, proxied by the frontend to Service `agentops-console-backend` |
 | console backend | manager | the ops stream and acknowledgements, state reads, activity stream, signals, commands |
 | console backend | Kubernetes API | get, list and watch |
 
