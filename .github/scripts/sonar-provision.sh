@@ -121,7 +121,7 @@ wanted='[]'; [ $# -eq 0 ] || wanted=$(printf '%s\n' "$@" | jq -R . | jq -sc .)
 modules=$(.github/components.sh modules)
 # The project name list, derived ONCE: every component, scripts, and every
 # module that publishes no image (named by its path). Both stages use it.
-names=$(.github/components.sh images | jq -r '[.[] | .unit] | unique[]')
+names=$(.github/components.sh images | jq -r '[.[] | (.unit // .component)] | unique[]')
 names="${names}
 scripts"
 # A library module's project name comes from components.sh sonar-names, the one
