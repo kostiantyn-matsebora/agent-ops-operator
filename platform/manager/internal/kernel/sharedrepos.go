@@ -1,4 +1,4 @@
-package domain
+package kernel
 
 import (
 	"fmt"
@@ -8,9 +8,14 @@ import (
 
 // CheckSharedRepos says whether a sharing member's `repos` selector resolves
 // against its owner's checkout. A repository has a directory of its own only
-// when the owner checks out two or more — the same rule CheckSharedWorkingDir
-// enforces for a bare workingDir — and every named repo must be one the
-// owner actually resolves.
+// when the owner checks out two or more, and every named repo must be one
+// the owner actually resolves.
+//
+// Lives here rather than in conversations/domain or coordination/domain
+// because both modules need it, at two different times for two different
+// reasons (conversations: invoke-time defense in depth, coordination:
+// static readiness before a slot is ever spent) — and a byte-identical copy
+// in each failed the CI duplication gate. Still pure: no CRD type, no I/O.
 func CheckSharedRepos(repos []string, ownerRepositories []string) error {
 	if len(ownerRepositories) < 2 {
 		return fmt.Errorf("repos %v needs a workspace owner checking out two or more repositories, owner has [%s]",
@@ -41,9 +46,9 @@ func CheckSharedWorkingDirAgainstRepos(workingDir string, repos []string) error 
 
 // CheckSharedSubPath says whether a `subPath` selector is a safe
 // sub-directory of the owner's tree: relative and never naming `..`. Not
-// CEL on the CRD (coordination/domain's own copy explains why) — checked
-// again here, at invoke, as defense in depth alongside the Coordinator's
-// own readiness check.
+// CEL on the CRD — a per-item string rule on an unbounded `agents[]`
+// exceeds the API server's CEL cost budget, so this runs at reconcile and
+// at invoke instead.
 func CheckSharedSubPath(subPath string) error {
 	if subPath == "" {
 		return nil

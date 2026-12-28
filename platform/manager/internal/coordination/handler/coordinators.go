@@ -16,6 +16,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // notReadySuffix and coordinatorRefLabel are the recurring fragments of a
@@ -264,11 +265,11 @@ func (h *Coordinators) scopedWorkspaceEntryProblems(ctx context.Context, c clien
 
 	label := "agents[" + entry.Name + "]"
 	if len(entry.Repos) > 0 {
-		if err := domain.CheckSharedRepos(entry.Repos, ownerRepos); err != nil {
+		if err := kernel.CheckSharedRepos(entry.Repos, ownerRepos); err != nil {
 			return []string{fmt.Sprintf("%s: %s", label, err)}
 		}
 	}
-	if err := domain.CheckSharedSubPath(entry.SubPath); err != nil {
+	if err := kernel.CheckSharedSubPath(entry.SubPath); err != nil {
 		return []string{fmt.Sprintf("%s: %s", label, err)}
 	}
 	if entry.CapabilityRef == nil {
@@ -278,7 +279,7 @@ func (h *Coordinators) scopedWorkspaceEntryProblems(ctx context.Context, c clien
 	if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: entry.CapabilityRef.Name}, &capability); err != nil {
 		return nil // reported under MissingReferences already
 	}
-	if err := domain.CheckSharedWorkingDirAgainstRepos(capability.Spec.WorkingDir, entry.Repos); err != nil {
+	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.Spec.WorkingDir, entry.Repos); err != nil {
 		return []string{fmt.Sprintf("%s: %s", label, err)}
 	}
 	return nil

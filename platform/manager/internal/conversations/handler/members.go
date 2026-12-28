@@ -31,6 +31,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // resolveWorkspaceSharing is `member-workspace-sharing`'s owner resolution
@@ -94,13 +95,13 @@ func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationR
 
 	ownerRepos := repositoryNames(owner.Repositories)
 	if len(in.entry.Repos) > 0 {
-		if err := domain.CheckSharedRepos(in.entry.Repos, ownerRepos); err != nil {
+		if err := kernel.CheckSharedRepos(in.entry.Repos, ownerRepos); err != nil {
 			return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
 		}
 		member.WorkspaceRepos = in.entry.Repos
 	}
 	if in.entry.SubPath != "" {
-		if err := domain.CheckSharedSubPath(in.entry.SubPath); err != nil {
+		if err := kernel.CheckSharedSubPath(in.entry.SubPath); err != nil {
 			return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
 		}
 		member.WorkspaceSubPath = in.entry.SubPath
@@ -113,7 +114,7 @@ func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationR
 	if err := domain.CheckSharedWorkingDir(capability.WorkingDir, ownerRepos); err != nil {
 		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
 	}
-	if err := domain.CheckSharedWorkingDirAgainstRepos(capability.WorkingDir, in.entry.Repos); err != nil {
+	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.WorkingDir, in.entry.Repos); err != nil {
 		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
 	}
 	member.WorkingDir = capability.WorkingDir
