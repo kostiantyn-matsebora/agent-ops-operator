@@ -278,18 +278,6 @@ The proxy sets the headers at the Ingress. The frontend SHALL forward every
 identity header to the console backend with the value it received, and SHALL
 NOT add, remove, rename or rewrite one.
 
-It SHALL add the standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`
-proxy headers, none of which is an identity header. `X-Forwarded-Proto` keeps the scheme the
-Ingress reported, falling back to the scheme the frontend served the request on when no value
-arrives.
-
-`X-Real-IP` is overwritten with the direct peer's address, never a client-supplied value.
-`X-Forwarded-For` appends the direct peer to any chain the client sent.
-
-Every other end-to-end request header passes through
-unmodified as well, except the hop-by-hop headers HTTP defines, which a proxy
-consumes rather than forwards.
-
 The console backend SHALL trust the headers only because it
 accepts requests from the frontend alone.
 
@@ -330,6 +318,20 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 
 - **WHEN** a request arrives at the frontend with no identity header
 - **THEN** the console backend receives none, and the frontend has added none
+
+### Requirement: The frontend forwards proxy and end-to-end headers
+
+The frontend SHALL add the standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`
+proxy headers, none of which is an identity header. `X-Forwarded-Proto` keeps the scheme the
+Ingress reported, falling back to the scheme the frontend served the request on when no value
+arrives.
+
+`X-Real-IP` is overwritten with the direct peer's address, never a client-supplied value.
+`X-Forwarded-For` appends the direct peer to any chain the client sent.
+
+Every other end-to-end request header passes through
+unmodified as well, except the hop-by-hop headers HTTP defines, which a proxy
+consumes rather than forwards.
 
 #### Scenario: The frontend adds proxy headers and consumes hop-by-hop ones
 

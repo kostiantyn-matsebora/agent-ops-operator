@@ -11,6 +11,8 @@
 ### Requirement: The console ships as a chart bundle of two workloads
 The console SHALL ship as a chart bundle and SHALL be **enabled by default** (`console.enabled: true`). The bundle SHALL hold the CRs and RBAC of the console backend and the chart-rendered frontend.
 
+The release that splits the console SHALL be a chart major version bump and SHALL carry a BREAKING entry in `docs/CHANGELOG.md` naming the retired names and the upgrade steps.
+
 - The CRs are a ChannelAdapter, a Channel, an externally-served SignalAdapter, a SignalSource and the UI token Secret.
 - The RBAC is a read-only Role and RoleBinding for the console backend.
 - The frontend is a Deployment and the Service `agentops-console`, rendered by the chart.

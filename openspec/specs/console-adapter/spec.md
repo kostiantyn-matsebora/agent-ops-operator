@@ -148,7 +148,7 @@ One workload SHALL serve both identities. The console's `ChannelAdapter` owns th
 
 The channel identity SHALL be used for operations and the state read only, never to post input and never to originate. The signal identity SHALL carry every message a person types, new request and reply alike, and SHALL never be used to read operations.
 
-The console's channel identity SHALL keep reading conversations and signals through the state read surface, by the `stateAccess` declaration its `ChannelAdapter` already carries. This change adds no read and removes none.
+The console's channel identity SHALL keep reading conversations and signals through the state read surface, by the `stateAccess` declaration its `ChannelAdapter` already carries. Reading signals rides that same token, which already opens the whole state surface, so no new grant is added and none is removed.
 
 The frontend SHALL hold neither identity.
 

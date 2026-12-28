@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { Session } from '@agentops/console-sdk/api/types'
@@ -207,7 +207,9 @@ describe('the navigation panel', () => {
   it('picks a scope and opens the conversations page', async () => {
     mount()
     await userEvent.click(screen.getByTestId(testid.scope('Working')))
-    expect(screen.getByTestId(testid.scope('Working'))).toHaveAttribute('aria-pressed', 'true')
+    // The pressed state lands on a re-render after the click resolves; wait
+    // for it rather than racing it (the assertion was a timing flake on CI).
+    await waitFor(() => expect(screen.getByTestId(testid.scope('Working'))).toHaveAttribute('aria-pressed', 'true'))
   })
 
   it('is put away from the header and announced as such', async () => {

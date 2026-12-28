@@ -168,6 +168,16 @@ A required check SHALL fail the build on a literal colour or on a custom propert
 - **WHEN** a module defines a custom property that is not a contract token
 - **THEN** the check fails and names the module and the property
 
+#### Scenario: A module reads the bounded colour seam
+
+- **WHEN** only the default theme is registered and a module reads a shared `ao-*` shell class or a theme-owned `--ao-` colour token
+- **THEN** the check passes, the bounded seam a second theme closes
+
+#### Scenario: The default theme's stylesheet keeps its literal colours
+
+- **WHEN** the check runs over the default theme's own stylesheet
+- **THEN** its literal colours are the bounded exception and the check passes until the theming follow-up extracts them
+
 ### Requirement: Every module is rendered under every registered theme
 
 A visual test SHALL render each registered module under each registered theme in both colour schemes. A theme that leaves a module unreadable, or a module that ignores a token, SHALL fail the run and name the module, the theme and the scheme.
