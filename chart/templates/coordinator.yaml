@@ -413,6 +413,7 @@ metadata:
   namespace: {{ include "agentops.conversationNamespace" . }}
   labels:
     app.kubernetes.io/name: agentops
+    agentops.dev/coordinator: {{ $c.name }}
     agentops.dev/persisted-volume: workspace
   annotations:
     # never delete uncommitted agent work on uninstall
