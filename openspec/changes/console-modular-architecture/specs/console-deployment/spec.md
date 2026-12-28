@@ -11,6 +11,8 @@
 ### Requirement: The console ships as a chart bundle of two workloads
 The console SHALL ship as a chart bundle and SHALL be **enabled by default** (`console.enabled: true`). The bundle SHALL hold the CRs and RBAC of the console backend and the chart-rendered frontend.
 
+The release that splits the console SHALL be a chart major version bump and SHALL carry a BREAKING entry in `docs/CHANGELOG.md` naming the retired names and the upgrade steps.
+
 - The CRs are a ChannelAdapter, a Channel, an externally-served SignalAdapter, a SignalSource and the UI token Secret.
 - The RBAC is a read-only Role and RoleBinding for the console backend.
 - The frontend is a Deployment and the Service `agentops-console`, rendered by the chart.
@@ -30,7 +32,7 @@ It SHALL NOT change on an upgrade that configures none. Signing every browser ou
 - **WHEN** the chart is installed at defaults
 - **THEN** the frontend and console backend pods run and the console is reachable on the ClusterIP Service `agentops-console`
 
-#### Scenario: Enabling the console is CRs-only
+#### Scenario: Enabling the console renders the CRs and one chart-owned workload
 - **WHEN** the console is enabled and the release upgraded
 - **THEN** the CRs and the Secret are applied, the reconcilers bring up the console backend and its Service, and the chart renders only the frontend Deployment and Service
 
@@ -73,7 +75,15 @@ The console backend SHALL hold both manager identities in one pod, as the consol
 - **THEN** the console backend keeps acknowledging ops and keeps its feeds
 
 ### Requirement: Chart values keep their prefix and gain origination and write controls
-Values SHALL keep the `console.*` prefix and their existing meanings where they still apply (`name`, `channelName`, `port`, `auth`, `ingress`), and SHALL add `console.write.enabled` (default `true`), `console.signalSourceName` (default `console`), `console.metrics.url` (default empty — the optional metrics backend for historical windows), `console.defaultTheme` (`console-theming`) and `console.modules.<id>.enabled` (default `true`, one per module `id`).
+Values SHALL keep the `console.*` prefix and their existing meanings where they still apply: `name`, `channelName`, `port`, `auth`, `ingress`, `resources`.
+
+The change SHALL add these values:
+
+- `console.write.enabled`, default `true`.
+- `console.signalSourceName`, default empty, resolving to `console.name` (`console` unless renamed).
+- `console.metrics.url`, default empty — the optional metrics backend for historical windows.
+- `console.defaultTheme`, default `default` (`console-theming`).
+- `console.modules.<id>.enabled`, default `true`, one per module `id`.
 
 A module id that the build does not know SHALL fail the render and name the ids it does know.
 
@@ -83,7 +93,7 @@ A module id that the build does not know SHALL fail the render and name the ids 
 
 An existing install SHALL migrate with a chart upgrade and no edit to a Channel, a SignalSource or a Pipeline by hand. Pipelines already listing the console channel SHALL keep working. A values file that set only retained keys SHALL keep rendering what it rendered.
 
-#### Scenario: Migration is a tag change
+#### Scenario: Migration needs no CR edit
 - **WHEN** an install running the previous console upgrades to the chart that renders two workloads
 - **THEN** no CR is edited by hand, and pipelines already listing the console channel keep delivering to it
 
@@ -107,7 +117,7 @@ The value SHALL reach the console backend the way `console.write.enabled` does, 
 
 A value that is neither `workspace` nor the retired `classic` SHALL fail the render and name `workspace`.
 
-A value of `classic` SHALL NOT fail the render. The chart SHALL pass it through unchanged and SHALL say so in two places. The post-install notes SHALL carry a warning that `classic` was removed and `workspace` is in use.
+A value of `classic` SHALL NOT fail the render. The chart SHALL store it unchanged and SHALL say so in two places. The post-install notes SHALL carry a warning that `classic` was removed and `workspace` is in use.
 
 The console backend SHALL log one line at start that names the ignored value and report `workspace` to the browser.
 
@@ -137,23 +147,50 @@ Changing the value SHALL NOT change any viewer's stored choice.
 
 ### Requirement: The console backend is the workload of the console's ChannelAdapter
 
-The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service `agentops-adapter-<name>` and injects the derived channel token.
+The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service, both named `agentops-console-backend`, and injects the derived channel token.
+
+The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role are named `agentops-console-backend` too, from one chart helper, matching the workload and Service.
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
-The frontend SHALL be rendered by the chart.
+The reconciler SHALL retire the legacy Deployment and Service `agentops-adapter-<console.name>` it owns once the backend takes its fixed name, so an upgrade leaves no orphan. It SHALL NOT delete a same-named object it does not control.
+
+#### Scenario: An upgrade retires the old-named workload
+
+- **WHEN** the console's `ChannelAdapter` reconciles after the rename to `agentops-console-backend`
+- **THEN** the legacy Deployment and Service `agentops-adapter-<console.name>` it owns are deleted, the `agentops-console-backend` workload exists, and a same-named object it does not control is untouched
+
+#### Scenario: The backend's account and Role carry the fixed name
+
+- **WHEN** the chart renders the console backend's RBAC
+- **THEN** the ServiceAccount and Role are named `agentops-console-backend`, matching the workload and Service
+
+### Requirement: The frontend is a chart-rendered static-file server
+
+The frontend SHALL be rendered by the chart and SHALL be a static-file server and reverse proxy with no Go server, serving the static application. Its configuration SHALL be one config file baked into the image.
+
+The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
+
+The frontend Deployment SHALL take no environment value. It SHALL probe `httpGet /healthz` on a health port of its own, never a `tcpSocket` on the page port.
+
+Its `NetworkPolicy` SHALL admit that port with no source so the kubelet's probe from the node is not dropped.
+
+#### Scenario: The frontend is a static-file server with a probe the policy admits
+
+- **WHEN** the chart is rendered with network policies enabled
+- **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
+
+### Requirement: The console backend's identities and settings
 
 The console backend SHALL read its settings from the console `Channel`'s `config` and receive its credentials through the `Channel`'s `credentialsSecretRef`, as today.
 
 The `ChannelAdapter` SHALL declare `stateAccess`, so the console backend's derived channel token opens the state read surface. The chart SHALL NOT give the console backend a state-read credential of its own.
 
-The command credential is added by the pending `channel-output-only` change, which SHALL land first.
-
 The console's token Secret SHALL carry the command credential as a key `commandToken` beside `uiToken` and `readerSalt`. The kubelet SHALL project it into the console backend pod as `AGENTOPS_CRED_<CHANNEL>_commandToken`.
 
-The chart SHALL render the command credential once and use that value both for the manager's own Secret (`channel-output-only`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
+The chart SHALL render the command credential once and use that value both for the manager's own command Secret (`commandAuth.secretName`, default `agentops-command-token`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
 
-#### Scenario: Each pod receives the identity of its own CR
+#### Scenario: One pod holds both identities, the other holds none
 
 - **WHEN** the two workloads are running
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
@@ -169,3 +206,4 @@ The chart SHALL render the command credential once and use that value both for t
 #### Scenario: The console backend settings stay on the Channel
 - **WHEN** the console's `Channel` is inspected
 - **THEN** it carries the `config` and the `credentialsSecretRef` it carries today, and the `SignalSource` carries neither
+

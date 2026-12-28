@@ -53,7 +53,7 @@ so both are listed. -->
 - [ ] **The reference docs** — `docs/concepts.md`, `docs/contracts.md`, a bundle page, `docs/CHANGELOG.md`
 - [ ] **The adopter site** — the landing page, Introduction, Getting started, Installation, `docs/guides/`
 - [ ] **Generated output re-run**, if a CRD field, an api doc comment or a chart value a guide shows changed: `python3 .github/scripts/docs-generate.py`
-- [ ] **Console assets re-run**, if the UI changed: `npm run screenshots` and `npm run demo` in `platform/console/ui`
+- [ ] **Console assets re-run**, if the UI changed: `npm run screenshots` and `npm run demo` in `platform/console`
 - [ ] **Nothing this change touched is documented anywhere.** <!-- rare; say which reader is unaffected and why -->
 
 ## Verification

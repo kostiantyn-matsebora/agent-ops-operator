@@ -17,7 +17,23 @@
 #
 #             An own Dockerfile always wins, so a component needing something
 #             different declares it by putting one in its directory — manager,
-#             console, egress-proxy and runtime-claude are the four today.
+#             egress-proxy and runtime-claude are examples.
+#
+#             A directory that builds MORE THAN ONE image says so with variants:
+#             `Dockerfile.<variant>` files, each its own image named
+#             `<component>-<variant>`, built from the same directory as context.
+#             A directory with variants has no image of the bare component name and
+#             no shared-recipe image, and a directory holding both a `Dockerfile`
+#             and a variant is refused. `Dockerfile.<variant>.dockerignore` is
+#             BuildKit's per-Dockerfile ignore file, never a variant.
+#
+#               platform/console   -> console-backend, console-frontend
+#
+#             Every entry also carries `unit`, its directory's SonarCloud project.
+#             One Go module is ONE analysis, so the variants share the bare
+#             component name (platform/console -> `console`, the project that
+#             predates the split) and a context therefore has one unit however
+#             many images it builds. Without a variant, unit equals component.
 #
 #             The component is derived from its PATH: <group>/<leaf>, where a
 #             PLURAL group names a kind of component and contributes its singular
@@ -28,7 +44,7 @@
 #               channels/telegram  -> channel-telegram   -> agentops-channel-telegram
 #               runtimes/claude    -> runtime-claude     -> agentops-runtime-claude
 #               gateways/telegram  -> gateway-telegram   -> agentops-gateway-telegram
-#               platform/console   -> console            -> agentops-console
+#               platform/manager   -> manager            -> agentops-manager
 #
 #             The name is therefore never repeated: the directory says the kind
 #             once, and the image name says it once, and neither is written
@@ -98,19 +114,38 @@ images() {
   # more components. The exclusion is asserted by a test, not trusted.
   # `lib/` is EXCLUDED the same way: the shared library modules are consumed
   # by the components, never shipped as images of their own.
-  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './test/*' -not -path './lib/*' -printf '%h\n'
-             find . -name go.mod    -not -path '*/node_modules/*' -not -path './test/*' -not -path './lib/*' -mindepth 2 -printf '%h\n'
+  # `.pi/` is a session's scratch directory, never a component.
+  dirs="$( { find . -name Dockerfile -not -path '*/node_modules/*' -not -path './.github/*' -not -path './.pi/*' -not -path './test/*' -not -path './lib/*' -printf '%h\n'
+             find . -name 'Dockerfile.*' -not -name '*.dockerignore' -not -path '*/node_modules/*' -not -path './.github/*' -not -path './.pi/*' -not -path './test/*' -not -path './lib/*' -printf '%h\n'
+             find . -name go.mod    -not -path '*/node_modules/*' -not -path './.pi/*' -not -path './test/*' -not -path './lib/*' -mindepth 2 -printf '%h\n'
            } | sed 's|^\./|./|' | sort -u )"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
-    local component context dockerfile
+    local component context dockerfile variants=() v
     component="$(component_for "$dir")"
     context="$dir"
+    for v in "$dir"/Dockerfile.*; do
+      [ -f "$v" ] || continue
+      case "$v" in *.dockerignore) continue ;; esac
+      variants+=("$v")
+    done
+    if [ "${#variants[@]}" -gt 0 ]; then
+      if [ -f "$dir/Dockerfile" ]; then
+        echo "components.sh: $dir has a Dockerfile and Dockerfile.<variant> files; choose one" >&2
+        exit 1
+      fi
+      for v in "${variants[@]}"; do
+        out+=("$(jq -nc --arg c "$component-${v##*/Dockerfile.}" --arg ctx "$context" --arg df "$v" \
+          --arg p "$(platforms_for "$component-${v##*/Dockerfile.}")" --arg u "$component" \
+          '{component:$c, unit:$u, context:$ctx, dockerfile:$df, platforms:$p}')")
+      done
+      continue
+    fi
     dockerfile="$dir/Dockerfile"
     [ -f "$dockerfile" ] || dockerfile="$SHARED_DOCKERFILE"
     out+=("$(jq -nc --arg c "$component" --arg ctx "$context" --arg df "$dockerfile" \
       --arg p "$(platforms_for "$component")" \
-      '{component:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
+      '{component:$c, unit:$c, context:$ctx, dockerfile:$df, platforms:$p}')")
   done <<< "$dirs"
   # UNIQUE, asserted rather than assumed. A flat directory name was unique by
   # construction; a derived one is not — two groups could produce one component
@@ -128,7 +163,7 @@ images() {
 modules() {
   # test/ is excluded here too: its modules are built by the system pack and the
   # conformance suite, never by the per-module CI matrix.
-  find . -name go.mod -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 \
+  find . -name go.mod -not -path '*/node_modules/*' -not -path './.pi/*' -not -path './test/*' -mindepth 2 \
     | sed 's|/go.mod$||; s|^\./||' | sort | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 
@@ -139,7 +174,7 @@ sonar_name() {
   # image and is named by its path, `lib/cqrs` -> `lib-cqrs`.
   local dir="${1#./}"
   local component
-  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .component')
+  component=$(images | jq -r --arg c "./$dir" '.[] | select(.context == $c) | .unit' | sort -u)
   if [ -n "$component" ]; then
     echo ""
   else

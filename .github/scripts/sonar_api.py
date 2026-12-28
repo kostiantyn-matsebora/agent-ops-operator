@@ -88,11 +88,22 @@ def fetch(api: str, path: str, token: str, **params) -> dict:
     return json.loads(out.stdout or "{}")
 
 
+def units(entries: list[dict]) -> list[dict]:
+    """One entry per SonarCloud project. A directory building several images
+    (platform/console) is one analysis, named by its `unit`; `component` of the
+    result is that name. An entry with no `unit` is its own."""
+    seen: dict[str, dict] = {}
+    for e in entries:
+        name = e.get("unit") or e["component"]
+        seen.setdefault(name, {**e, "component": name})
+    return list(seen.values())
+
+
 def components(path: pathlib.Path | None, script: pathlib.Path) -> list[dict]:
     """`[{component, context}]` from components.sh (or a captured copy of its
-    output, for the suite)."""
+    output, for the suite), one per SonarCloud project."""
     if path:
-        return json.loads(validated_path(path, must_exist=True).read_text())
+        return units(json.loads(validated_path(path, must_exist=True).read_text()))
     resolved = validated_path(script, must_exist=True)
     if not os.access(resolved, os.X_OK):
         raise SystemExit(f"not executable: {resolved}")
@@ -101,7 +112,7 @@ def components(path: pathlib.Path | None, script: pathlib.Path) -> list[dict]:
                              timeout=TIMEOUT).stdout
     except subprocess.TimeoutExpired as exc:
         raise RuntimeError(f"{resolved}: timed out after {TIMEOUT}s") from exc
-    return json.loads(out)
+    return units(json.loads(out))
 
 
 def issues_for(api: str, token: str, key: str, **filters) -> list[dict]:

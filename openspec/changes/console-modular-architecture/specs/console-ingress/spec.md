@@ -13,9 +13,9 @@ The frontend is the console's single entry. It proxies `/api`, the live stream
 included, to the console backend. The Ingress SHALL therefore need one rule per
 hostname and no path rule for the API.
 
-#### Scenario: Ingress points at the reconciler's Service
+#### Scenario: Ingress points at the frontend Service
 - **WHEN** the console Ingress is rendered
-- **THEN** its backend names the frontend Service `agentops-console` and no rule names the console backend's Service `agentops-adapter-<name>`
+- **THEN** its backend names the frontend Service `agentops-console` and no rule names the console backend's Service `agentops-console-backend`
 
 #### Scenario: The API needs no second rule
 - **WHEN** a browser behind the Ingress requests `/api` and opens the live stream

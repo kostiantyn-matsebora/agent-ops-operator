@@ -94,17 +94,17 @@ func TestRBACAsEnforced(t *testing.T) {
 	}
 	// The console reads the configuration kinds over the Kubernetes API and
 	// nothing else; it never writes.
-	can("agentops-adapter-console", "watch", "agentops.dev", "pipelines", Namespace, true)
+	can("agentops-console-backend", "watch", "agentops.dev", "pipelines", Namespace, true)
 	for _, ns := range both {
-		can("agentops-adapter-console", "get", "", "secrets", ns, false)
-		can("agentops-adapter-console", "delete", "", "pods", ns, false)
+		can("agentops-console-backend", "get", "", "secrets", ns, false)
+		can("agentops-console-backend", "delete", "", "pods", ns, false)
 		// state-store-generic-contract design D-7/D-8: Conversations and
 		// Signals moved off the Kubernetes API onto the manager's /state/*
 		// surface (spec.stateAccess), so the console's Roles grant NEITHER
 		// kind any verb at all.
 		for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete"} {
-			can("agentops-adapter-console", verb, "agentops.dev", "conversations", ns, false)
-			can("agentops-adapter-console", verb, "agentops.dev", "signals", ns, false)
+			can("agentops-console-backend", verb, "agentops.dev", "conversations", ns, false)
+			can("agentops-console-backend", verb, "agentops.dev", "signals", ns, false)
 		}
 	}
 }

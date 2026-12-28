@@ -77,7 +77,7 @@ For each round, in order:
    | Toolchain | Command | Writes |
    |---|---|---|
    | Go | `go test -count=1 -coverpkg=./... -coverprofile=coverage.out ./...` | `coverage.out` |
-   | console UI | `cd platform/console/ui && npm run test:coverage` | `coverage/lcov.info` |
+   | console UI | `cd platform/console && npm run test:coverage` (per package, SF paths relative to `platform/console`) | `ui/*/coverage/lcov.info`, `modules/*/ui/coverage/lcov.info` |
    | Node runtimes | `node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage.lcov` | `coverage.lcov` |
    | scripts | `.github/tests/run.sh` under the coverage hook CI uses | `coverage.xml` |
 
@@ -108,7 +108,7 @@ For each round, in order:
 4. **Run the e2e tier.** Two suites, and only the first one counts for coverage:
 
    ```sh
-   cd platform/console/ui
+   cd platform/console/ui/shell
    npm run test:e2e:coverage                          # mocked API, instrumented build: the coverage
    npx playwright test --config e2e-live/playwright.config.ts   # the real console on the cluster the system tier left up (SYSTEM_REUSE=1)
    ```
@@ -128,7 +128,7 @@ For each round, in order:
    ```sh
    python3 .github/scripts/coverage-diff.py --tier unit   --base origin/<base> --go ... --lcov ... --cobertura ... > unit.json
    python3 .github/scripts/coverage-diff.py --tier system --base origin/<base> --go <dir>/system-coverage.out --go <dir>/r2/system-coverage.out > system.json
-   python3 .github/scripts/coverage-diff.py --tier e2e    --base origin/<base> --lcov platform/console/ui/coverage/e2e/lcov.info@platform/console/ui > e2e.json
+   python3 .github/scripts/coverage-diff.py --tier e2e    --base origin/<base> --lcov platform/console/ui/shell/coverage/e2e/lcov.info@platform/console/ui/shell > e2e.json
    ```
 
 6. **Judge and report.**

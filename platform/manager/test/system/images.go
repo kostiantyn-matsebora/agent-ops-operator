@@ -40,7 +40,7 @@ var testImages = []Image{
 // rather than read as "covered".
 func neededImages(tier string) map[string]bool {
 	need := map[string]bool{
-		"manager": true, "console": true, "context-sync": true, "egress-proxy": true,
+		"manager": true, "console-backend": true, "console-frontend": true, "context-sync": true, "egress-proxy": true,
 		"channel-telegram": true, "gateway-telegram": true, "signal-telegram": true,
 		"signal-alertmanager": true, "signal-k8s-events": true, "signal-cron": true,
 		// workspace-sync (multi-repo-workspace, task 8): the init container a

@@ -123,11 +123,10 @@ identity, mediated egress and at-least-once delivery are already in it.
 | **Routine work on a model you host** | Route the lanes that run all day to a local model. Nothing they read ever leaves. |
 
 **Console — all in one place.** The [console](docs/console.md) ships enabled and
-[read-only on your cluster](docs/console.md) — every conversation as it happens,
-what is queued, what is stuck and why, and the whole install as a live network,
-down to each model and tool call.
+[read-only on your cluster](docs/console.md): every conversation as it happens,
+what is queued and stuck, the install as a live network.
 
-It is a channel too, so you answer the agent right there.
+It is a channel too, so you answer right there.
 **[Watch one signal, start to finish](https://kostiantyn-matsebora.github.io/agent-ops-operator/#tour)** — a minute, no sound.
 
 ## The kinds you declare
@@ -213,5 +212,4 @@ and documentation is part of a change rather than a follow-up.
 **`v1alpha1` — young, and running in production for its author.** The API group
 may be renamed before 1.0. Breaking chart changes carry an upgrade entry in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-© 2026 [kostiantyn-matsebora](https://github.com/kostiantyn-matsebora). Licensed
-under the [Apache License 2.0](LICENSE).
+© 2026 [kostiantyn-matsebora](https://github.com/kostiantyn-matsebora). Licensed under the [Apache License 2.0](LICENSE).

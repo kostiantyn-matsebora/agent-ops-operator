@@ -54,7 +54,7 @@ no module and no look, and a module imports only the SDK.
 #### Scenario: A look imports another look
 
 - **WHEN** a look imports a file of another look
-- **THEN** the unit-test tier fails and names both looks
+- **THEN** the unit-test tier fails and names the importing look and the imported look
 
 ### Requirement: Looks are registered and one is the default
 
@@ -179,7 +179,7 @@ contract, not a class or a component name.
 - **WHEN** a look omits an action that a module declares
 - **THEN** the per-look conformance run fails and names the action
 
-#### Scenario: A spec runs against both looks
+#### Scenario: A spec runs against every registered look
 
 - **WHEN** the end-to-end tier runs
 - **THEN** each spec is executed once per registered look, which is one while only `workspace` is registered

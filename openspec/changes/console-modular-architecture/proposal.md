@@ -75,6 +75,7 @@ The design audited every `console-*` spec and settled this list.
 - `docs/console.md`, `docs/concepts.md`, `docs/configuration.md`, `docs/security.md`, `docs/testing.md`
 - `docs/CHANGELOG.md`, with the upgrade steps and the removed `classic` look
 - `.claude/rules/structure.md`, `terminology.md` and `invariants.md`
+- `.claude/rules/retired-vocabulary.md` and `.github/retired-vocabulary.json`, for the retired image string and the `classic` look
 
 **Adopter site made untrue**
 

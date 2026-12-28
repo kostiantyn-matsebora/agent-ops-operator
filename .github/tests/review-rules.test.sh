@@ -14,12 +14,16 @@ for f in invariants terminology wiring adapters; do assert_contains "$out" ".cla
 assert_not_contains "$out" "structure.md"
 assert_not_contains "$out" "gotchas.md"
 
-it "the layering rule goes to a manager path and to no other component's"
+it "the layering rule goes to a manager or console backend path and to no other component's"
 assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
+assert_contains "$(r platform/console/main.go)" ".claude/rules/layering.md"
 assert_not_contains "$(r signals/cron/main.go)" "layering.md"
-assert_not_contains "$(r platform/console/main.go)" "layering.md"
 assert_not_contains "$(r chart/values.yaml)" "layering.md"
+
+it "the channel and signal rules go to the console's adapter paths"
+assert_contains "$(r platform/console/internal/channel/adapter.go)" ".claude/rules/channel-spec.md"
+assert_contains "$(r platform/console/internal/signal/adapter.go)" ".claude/rules/signal-rules.md"
 
 it "the repository map goes only to what derives the tree"
 assert_contains "$(r .github/components.sh)" ".claude/rules/structure.md"
@@ -48,8 +52,8 @@ assert_contains "$out" ".claude/rules/documentation.md"
 assert_contains "$out" "docs/CLAUDE.md"
 
 it "the theme gets the palette rule beside the console's"
-assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/palette-and-mark.md"
-assert_contains "$(r platform/console/ui/src/theme/tokens.ts)" ".claude/rules/terminology.md"
+assert_contains "$(r platform/console/ui/shell/src/theme/tokens.ts)" ".claude/rules/palette-and-mark.md"
+assert_contains "$(r platform/console/ui/shell/src/theme/tokens.ts)" ".claude/rules/terminology.md"
 
 it "every path a scoped rule's own frontmatter names routes to that rule"
 for f in palette-and-mark signal-rules chart layering; do
@@ -97,6 +101,7 @@ print(rr.role_for(sys.argv[1]) or '')" "$1"; }
 
 it "a path routes to its role: console, chart, tests, contract, backend"
 assert_equals "frontend-developer"  "$(role platform/console/ui/src/App.tsx)"
+assert_equals "frontend-developer"  "$(role platform/console/modules/overview/ui/src/App.tsx)"
 assert_equals "deployment-engineer" "$(role chart/values.yaml)"
 assert_equals "testing-specialist"  "$(role platform/manager/internal/chat/router_test.go)"
 assert_equals "api-architect"       "$(role platform/manager/api/v1alpha1/conversation_types.go)"

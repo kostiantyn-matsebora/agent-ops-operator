@@ -35,7 +35,7 @@ cannot recover. Each one names the rules file holding the detail:
 
 | In `CLAUDE.md` | Detail in |
 |---|---|
-| a directory is a component | `structure.md` |
+| a top-level directory is a container | `structure.md` |
 | documentation is part of every change | `documentation.md` |
 
 - **DO NOT DELETE THESE AS INDEX VIOLATIONS.** They are deliberate, and this

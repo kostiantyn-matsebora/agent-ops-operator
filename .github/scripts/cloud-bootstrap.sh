@@ -250,19 +250,22 @@ start_docker() {
 ## one browser the specs use. `--with-deps` also installs the system libraries, which
 ## needs root: a sandbox without it leaves the browser installed but unable to launch,
 ## and the verify line says so by trying to launch it.
-UI_DIR="${UI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/platform/console/ui}"
+UI_DIR="${UI_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/platform/console/ui/shell}"
+## The e2e-live suite lives in ui/shell, but the lockfile and node_modules belong to the
+## npm workspace root two levels up (`platform/console`); a bare UI_DIR holds its own.
+ui_root() { if [ -f "$UI_DIR/package-lock.json" ]; then echo "$UI_DIR"; else echo "$UI_DIR/../.."; fi; }
 
 playwright_ready() {
-  [ -x "$UI_DIR/node_modules/.bin/playwright" ] || return 1
-  (cd "$UI_DIR" && npx --no-install playwright --version >/dev/null 2>&1) || return 1
+  [ -x "$UI_DIR/node_modules/.bin/playwright" ] || [ -x "$(ui_root)/node_modules/.bin/playwright" ] || return 1
+  (cd "$(ui_root)" && npx --no-install playwright --version >/dev/null 2>&1) || return 1
   [ -n "$(find "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" -maxdepth 1 -name 'chromium*' 2>/dev/null | head -1)" ]
 }
 
 install_playwright() {
   playwright_ready && { note "playwright present"; return; }
-  [ -f "$UI_DIR/package-lock.json" ] || { missing playwright; return; }
+  [ -f "$(ui_root)/package-lock.json" ] || { missing playwright; return; }
   note "installing the console UI's dependencies and chromium"
-  if (cd "$UI_DIR" && npm ci --ignore-scripts >/dev/null 2>&1) \
+  if (cd "$(ui_root)" && npm ci --ignore-scripts >/dev/null 2>&1) \
      && (cd "$UI_DIR" && { if have sudo; then sudo -E env "PATH=$PATH" npx --no-install playwright install --with-deps chromium; \
                           else npx --no-install playwright install --with-deps chromium; fi; } >/dev/null 2>&1 \
          || npx --no-install playwright install chromium >/dev/null 2>&1) \

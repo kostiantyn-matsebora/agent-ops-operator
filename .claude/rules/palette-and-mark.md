@@ -1,7 +1,7 @@
 ---
 paths:
-  - "platform/console/ui/src/theme/**"
-  - "platform/console/ui/src/components/Logo.tsx"
+  - "platform/console/ui/shell/src/theme/**"
+  - "platform/console/ui/shell/src/components/Logo.tsx"
   - "docs/assets/css/**"
   - "docs/assets/js/**"
   - "docs/_includes/logo.svg"
@@ -10,7 +10,7 @@ paths:
 
 ## The palette and the mark are COPIED, and the copy is one block
 
-**The site's `--ao-*` palette is copied from `platform/console/ui/src/theme/theme.css`**
+**The site's `--ao-*` palette is copied from `platform/console/ui/shell/src/theme/theme.css`**
 into the token blocks at the head of `docs/assets/css/agentops.css`. Changing a
 token is a TWO-FILE change.
 
@@ -33,7 +33,7 @@ That must return hits only inside those blocks.
 
 | File | Is |
 |---|---|
-| `platform/console/ui/src/components/Logo.tsx` | the source |
+| `platform/console/ui/shell/src/components/Logo.tsx` | the source |
 | `docs/_includes/logo.svg` | the masthead's theme-driven copy |
 | `docs/assets/img/logos/agent-ops.svg` | the standalone one an `<img>` can load |
 
@@ -48,8 +48,8 @@ file. A vendor list in the stylesheet would be product knowledge in the theme.
 
 | Prefix | Owned by | Copied to the site |
 |---|---|---|
-| `--ao-*` | `platform/console/ui/src/theme/theme.css` | yes — `docs/assets/css/agentops.css` |
-| `--wk-*` | `platform/console/ui/src/looks/workspace/workspace.css` | never |
+| `--ao-*` | `platform/console/ui/shell/src/theme/theme.css` | yes — `docs/assets/css/agentops.css` |
+| `--wk-*` | `platform/console/ui/shell/src/looks/shared/wk.css` (the workspace look's stylesheet, in `shared/` beside its look-neutral siblings) | never |
 
 **A `--wk-*` token belongs to the `workspace` look alone.** It is not
 console-wide, so it never moves to `theme.css`, and it never gets a copy of
@@ -58,7 +58,7 @@ its own in the site CSS — not today, and not for a second look later.
 **Verify the split by grep**, same spirit as the `#hex` check above:
 
 ```sh
-grep -n '\-\-wk-' platform/console/ui/src/theme/theme.css docs/assets/css/agentops.css
+grep -n '\-\-wk-' platform/console/ui/shell/src/theme/theme.css docs/assets/css/agentops.css
 ```
 
 That must return nothing. A hit means a look-owned token leaked into the

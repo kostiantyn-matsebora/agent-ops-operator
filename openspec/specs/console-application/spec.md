@@ -2,45 +2,55 @@
 
 ## Purpose
 
-What the agent-ops console IS as an application: one Go service that fans in
-every source a browser must not touch — the Kubernetes CR watch, the manager's
-activity stream, install facts and the channel and signal contracts.
+What the agent-ops console IS as an application: two containers.
 
-It serves a read-mostly browser API plus the frontend over snapshots and one
-cursored stream.
+- The backend is one Go service, the console's channel and signal adapter and the browser API (BFF), composed of optional modules.
+- The frontend is a static server and an `/api` proxy, the single entry holding no credential.
 
-It covers the views that answer "is this install healthy" (overview, queues,
-configuration browser), how agent output is rendered as structure rather than
-text, and the authentication decision: reads behind a token or an external
-authenticator, writes behind a resolved identity and a flag.
+The backend fans in every source a browser must not touch.
 
-Its DEPLOYMENT is `console-deployment`, its exposure `console-ingress`, and its
-place in the adapter contract `console-adapter`. This capability is the
-application itself.
+- The Kubernetes CR watch.
+- The manager's activity stream.
+- Install facts.
+- The channel and signal contracts.
+
+It serves a read-mostly browser API over snapshots and one cursored stream.
+
+It covers the views that answer "is this install healthy" (overview, queues, configuration browser), how agent output is rendered as structure rather than text, and the authentication decision: reads behind a token or an external authenticator, writes behind a resolved identity and a flag.
+
+Its DEPLOYMENT is `console-deployment`, its exposure `console-ingress`, and its place in the adapter contract `console-adapter`. This capability is the application itself.
 
 ## Requirements
 
-### Requirement: One service fans in every source the browser must not touch
-The console SHALL be a single Go service that aggregates Kubernetes list/watch of configuration, the manager's state read surface for conversations and signals, the manager's activity stream, install facts (Deployments and pods), and the manager's channel, signal and command surfaces, and serves a browser API plus the frontend.
+### Requirement: The console backend fans in every source the browser must not touch
+The console backend SHALL be a single Go service built from modules. It SHALL also be the workload of the console's channel adapter, so it consumes the console channel's ops.
 
-The browser SHALL NOT hold Kubernetes credentials or reach the Kubernetes API, the manager, or the activity stream directly.
+It SHALL aggregate the console channel's ops, Kubernetes list/watch of configuration, the manager's state read surface for conversations and signals, the manager's activity stream, install facts (Deployments and pods), and the manager's signal and command surfaces, and serve the browser API.
 
-The service SHALL make no write to the Kubernetes API. Its only writes SHALL be `POST /signal/inbound` (originate, and reply) and the conversation commands under `/command/*`, each through its own contract and its own credential.
+The browser SHALL NOT hold Kubernetes credentials or reach the Kubernetes API, the manager, the activity stream or the console backend directly. It SHALL reach the console backend only through the frontend.
+
+The console backend SHALL make no write to the Kubernetes API, and its Kubernetes access SHALL be read-only by construction.
+
+Its only writes to the manager SHALL be the acknowledgement of each op, `POST /signal/inbound` (originate, and reply) and the conversation commands under `/command/*`, each through its own contract and its own credential.
 
 #### Scenario: One upstream stream serves many browsers
 - **WHEN** several browsers are connected
-- **THEN** the console holds one activity-stream connection to the manager and multiplexes it, rather than one upstream connection per browser
+- **THEN** the console backend holds one activity-stream connection to the manager and multiplexes it, rather than one upstream connection per browser
 
 #### Scenario: Two state feeds serve many browsers
 - **WHEN** several browsers are connected
-- **THEN** the console holds one conversation feed and one signal feed to the manager and multiplexes them, and resynchronises by relisting when the manager says its resume point is unknown
+- **THEN** the console backend holds one conversation feed and one signal feed to the manager and multiplexes them, and resynchronises by relisting when the manager says its resume point is unknown
 
 #### Scenario: No write path to the cluster
-- **WHEN** any console endpoint is exercised, including origination, chat and the commands
-- **THEN** no Kubernetes object is created, updated or deleted by the console
+- **WHEN** any console backend endpoint is exercised, including origination, chat and the commands
+- **THEN** no Kubernetes object is created, updated or deleted by the console backend
+
+#### Scenario: The browser has no other door
+- **WHEN** a browser or any pod other than the frontend dials the console backend
+- **THEN** the connection does not complete
 
 ### Requirement: Snapshots are authoritative and the stream carries cursors
-The console SHALL serve a snapshot endpoint per view and a single SSE stream carrying configuration deltas, state deltas from the manager's state read surface, activity events and transcript appends, each with a monotonic cursor.
+The console backend SHALL serve a snapshot endpoint per view and a single SSE stream carrying configuration deltas, state deltas from the manager's state read surface, activity events and transcript appends, each with a monotonic cursor.
 
 The browser SHALL treat snapshots as authoritative and re-fetch on RESYNC. A missed event SHALL cost staleness, never a wrong screen. First connect and reconnect SHALL follow the same path.
 
@@ -63,7 +73,7 @@ A snapshot stays AUTHORITATIVE, which is what makes applying safe. A resync repl
 - **THEN** the browser renders the fields it knows and ignores the rest, exactly as it does from a snapshot
 
 ### Requirement: The overview page reports the installation and what is wrong with it
-The console SHALL serve an overview covering:
+The console backend SHALL serve an overview covering:
 
 - Chart version and `appVersion`.
 - The manager's image, readiness, replica state and uptime.
@@ -146,7 +156,7 @@ The console SHALL store no time series of its own, and SHALL remain fully functi
 - **THEN** it is labeled as aggregate, and per-item drill-down is offered only within the range the activity buffer covers
 
 ### Requirement: The configuration browser renders and cross-checks every CR
-The console SHALL list every `agentops.dev` kind with a per-kind summary, and offer a detail view carrying conditions, the full spec, the raw YAML, and inbound references.
+The console backend SHALL list every `agentops.dev` kind with a per-kind summary, and offer a detail view carrying conditions, the full spec, the raw YAML, and inbound references.
 
 It SHALL surface cross-object findings — references resolving to nothing, SignalSources no Pipeline claims, Channels whose adapter is absent, `configSchema` violations, and profiles whose `runtimeRef` resolves to nothing (including the case where it names none and no `AgentRuntime` called `default` exists).
 
@@ -213,9 +223,9 @@ source stated plainly, labels as a table, the payload behind its own control.
   anything, and its payload does not fill the view
 
 ### Requirement: Reads are authenticated, writes require identity and can be disabled
-Read access SHALL require a bearer token or a session established from it, UNLESS the deployment declares that authentication is performed upstream.
+Read access SHALL require a bearer token or a session established from it, UNLESS the deployment declares that authentication is performed upstream. The console backend SHALL decide this. The frontend SHALL hold no token and SHALL decide nothing.
 
-Write actions — replying in a conversation and originating one — SHALL additionally require `console.write.enabled` and a resolved identity, taken from a trusted forward-auth header when present and recorded as the token identity otherwise.
+Write actions — replying in a conversation, originating one, and the conversation commands — SHALL additionally require `console.write.enabled` and a resolved identity, taken from a trusted forward-auth header when present and recorded as the token identity otherwise.
 
 An unconfigured token SHALL authorize nobody, and SHALL be indistinguishable from a wrong token.
 
@@ -233,11 +243,11 @@ Every write SHALL be logged with the resolved identity.
 
 #### Scenario: Viewer-only deployment
 - **WHEN** `console.write.enabled` is false
-- **THEN** the composer and the new-conversation action are absent, and both endpoints reject requests server-side
+- **THEN** the composer, the new-conversation action and every command are absent, and the console backend rejects each such request server-side
 
 #### Scenario: Identity is carried, not assumed
 - **WHEN** a trusted forward-auth header is present
-- **THEN** that identity is recorded on the write and carried as the signal's sender
+- **THEN** that identity is recorded on the write and carried as the signal's sender or the command's actor
 
 #### Scenario: External authentication admits the request
 - **WHEN** the deployment declares authentication external and a request arrives with no bearer token
@@ -251,6 +261,10 @@ Every write SHALL be logged with the resolved identity.
 - **WHEN** authentication is NOT declared external and the configured token is empty
 - **THEN** every authenticated route is refused, exactly as when a token is set and a wrong one is presented
 
+#### Scenario: The frontend decides nothing
+- **WHEN** a request reaches the frontend with no token and no session, and authentication is not declared external
+- **THEN** the frontend forwards it unchanged and the console backend refuses it
+
 ### Requirement: The set of trusted identity headers is a published interface
 
 The identity headers the console reads from a fronting proxy are the interface
@@ -259,6 +273,13 @@ between the console and whatever authenticates in front of it.
 That set SHALL be treated as published: it SHALL be documented for an
 operator in full, in the order the console prefers them, on the
 adopter-facing page that tells an operator how to expose the console.
+
+The proxy sets the headers at the Ingress. The frontend SHALL forward every
+identity header to the console backend with the value it received, and SHALL
+NOT add, remove, rename or rewrite one.
+
+The console backend SHALL trust the headers only because it
+accepts requests from the frontend alone.
 
 Changing the set — adding a header, removing one, or reordering
 preference — SHALL be accompanied by the documentation change in the
@@ -285,5 +306,73 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 
 #### Scenario: The documented list is checked against the code
 
-- **WHEN** the published list is compared to the console's own source
+- **WHEN** the published list is compared to the console backend's own source
 - **THEN** the two contain the same headers in the same order
+
+#### Scenario: The frontend passes identity through
+
+- **WHEN** a request arrives at the frontend carrying the identity headers the proxy set
+- **THEN** the console backend receives the same headers with the same values
+
+#### Scenario: The frontend invents no identity
+
+- **WHEN** a request arrives at the frontend with no identity header
+- **THEN** the console backend receives none, and the frontend has added none
+
+### Requirement: The frontend forwards proxy and end-to-end headers
+
+The frontend SHALL add the standard `X-Real-IP`, `X-Forwarded-For` and `X-Forwarded-Proto`
+proxy headers, none of which is an identity header. `X-Forwarded-Proto` keeps the scheme the
+Ingress reported, falling back to the scheme the frontend served the request on when no value
+arrives.
+
+`X-Real-IP` is overwritten with the direct peer's address, never a client-supplied value.
+`X-Forwarded-For` appends the direct peer to any chain the client sent.
+
+Every other end-to-end request header passes through
+unmodified as well, except the hop-by-hop headers HTTP defines, which a proxy
+consumes rather than forwards.
+
+#### Scenario: The frontend adds proxy headers and consumes hop-by-hop ones
+
+- **WHEN** a request arrives at the frontend carrying a `Connection` header and no `X-Forwarded-Proto`
+- **THEN** the console backend receives an `X-Forwarded-Proto` set to the scheme the frontend served the request on, and the `Connection` header is consumed rather than forwarded
+
+#### Scenario: The frontend overwrites X-Real-IP and appends X-Forwarded-For
+
+- **WHEN** a request arrives at the frontend carrying a client-supplied `X-Real-IP` and `X-Forwarded-For`
+- **THEN** the console backend receives `X-Real-IP` set to the direct peer's address and `X-Forwarded-For` with the direct peer appended to the client's chain
+
+### Requirement: The frontend is the console's single entry
+
+The frontend SHALL be the only workload an ingress or a port-forward reaches. It SHALL serve the application, answer any path that is not an asset or an API path with the application's entry page, and proxy every path under `/api` to the console backend.
+
+The browser SHALL talk to the frontend alone, so the application makes no cross-origin call and the console backend sets no CORS header. The console backend SHALL NOT be exposed by an Ingress.
+
+| Content | Caching |
+|---|---|
+| Assets with a content hash in their name | cached for a long time and marked immutable |
+| The entry page and the module manifest files | never cached |
+| `/api` responses | not cached by the frontend |
+
+The frontend SHALL carry the live stream unbuffered, so an event reaches the browser as it is sent. It SHALL hold no state, no token and no business logic.
+
+#### Scenario: A deep link opens the application
+
+- **WHEN** a browser requests a route of the application that is not a file
+- **THEN** the frontend answers with the entry page and the shell routes it
+
+#### Scenario: A new release is picked up
+
+- **WHEN** a new release is deployed and a browser reloads
+- **THEN** it fetches the new entry page and new manifest files, and hashed assets it already holds are reused
+
+#### Scenario: The stream is not held back
+
+- **WHEN** the console backend sends a live event
+- **THEN** the browser receives it without waiting for the response to end
+
+#### Scenario: Unknown asset paths are not masked
+
+- **WHEN** a browser requests a missing hashed asset
+- **THEN** the frontend answers 404 and not the entry page

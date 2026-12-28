@@ -108,7 +108,16 @@ func put(t *testing.T, kv jetstream.KeyValue, key string) {
 
 func eventually(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	eventuallyFor(t, what, 5*time.Second, ok)
+}
+
+// eventuallyFor waits up to timeout for ok. A wait that depends on the client
+// reconnecting after a server restart needs more than the default five seconds:
+// the reconnect backoff plus a loaded CI runner can outrun it, and the assertion
+// is unchanged, only the time allowed to reach it.
+func eventuallyFor(t *testing.T, what string, timeout time.Duration, ok func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		if ok() {
 			return

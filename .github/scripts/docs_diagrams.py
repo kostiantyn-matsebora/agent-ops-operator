@@ -429,6 +429,60 @@ RUNTIME_DIAGRAMS: dict[str, dict] = {
 }
 
 
+# The console page's drawings (console-modular-architecture): the two containers
+# and the backend's upstream edges and components. They live beside the others
+# so the palette is read from the stylesheet and the drift check covers them.
+# The chain grammar draws one label per column gap, so the adapter components
+# and the cross-module reads are a table on the page, not a drawing.
+CONSOLE_DIAGRAMS: dict[str, dict] = {
+    "containers": {
+        "dir": "console",
+        "named": True,
+        "alt": "The auth proxy passes identity headers to the console "
+               "frontend, which proxies the api and the live stream to the "
+               "console backend.",
+        "cols": [
+            [("Auth proxy", "ingress, sets headers", "plain")],
+            [("Console frontend", "no credential, no token", "subject")],
+            [("Console backend", "every manager identity", "subject")],
+        ],
+        "arrows": ["identity headers", "api, live stream"],
+    },
+    "backend-edges": {
+        "dir": "console",
+        "named": True,
+        "alt": "The console backend reads the manager's ops stream, state and "
+               "activity and writes signals and commands to it, reads the "
+               "Kubernetes API with get, list and watch only, and optionally "
+               "queries a metrics backend for history.",
+        "cols": [
+            [("Console backend", "the one writer", "subject")],
+            [("Manager", "channel, signal, command", "plain"),
+             ("Kubernetes API", "read-only Role", "plain"),
+             ("Metrics backend", "optional", "plain")],
+        ],
+        "arrows": [["ops, state, writes", "get, list, watch", "history"]],
+    },
+    "backend-components": {
+        "dir": "console",
+        "named": True,
+        "alt": "The console frontend sends the api and the live stream to the "
+               "BFF core, which routes under /api/id to the overview, queues, "
+               "config, topology and conversations module components.",
+        "cols": [
+            [("Console frontend", "shell and module UI", "plain")],
+            [("BFF core", "session, registry, feeds", "yours")],
+            [("overview", "module component", "subject"),
+             ("queues", "module component", "subject"),
+             ("config", "module component", "subject"),
+             ("topology", "module component", "subject"),
+             ("conversations", "module component", "subject")],
+        ],
+        "arrows": ["api, live stream", "/api/<id>/ routes"],
+    },
+}
+
+
 def _ink(kind: str, p: dict[str, str]) -> tuple[str, str, str]:
     """fill, stroke, and the accent bar down the left edge.
 
@@ -485,14 +539,20 @@ def render(spec: dict, p: dict[str, str]) -> str:
         out.append(f'<title>{sax.escape(spec["alt"])}</title>')
     # Its own ground: a transparent drawing on a dark page is invisible ink.
     out.append(f'<rect width="{width}" height="{height}" fill="{p["canvas"]}"/>')
-    out.append(
-        f'<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" '
+    # Marker b belongs to the return path alone, so it is defined only when
+    # the diagram draws one. A definition nothing references is dead weight.
+    markers = (
+        f'<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" '
         f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
         f'<path d="M0,0 L10,5 L0,10 z" fill="{p["edge-idle"]}"/></marker>'
-        f'<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" '
-        f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
-        f'<path d="M0,0 L10,5 L0,10 z" fill="{p["accent"]}"/></marker></defs>'
     )
+    if spec.get("back"):
+        markers += (
+            f'<marker id="b" viewBox="0 0 10 10" refX="9" refY="5" '
+            f'markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
+            f'<path d="M0,0 L10,5 L0,10 z" fill="{p["accent"]}"/></marker>'
+        )
+    out.append(f'<defs>{markers}</defs>')
 
     BAR = 4
     for i, col in enumerate(cols):

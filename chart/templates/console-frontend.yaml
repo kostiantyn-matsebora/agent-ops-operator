@@ -1,0 +1,106 @@
+{{- if .Values.console.enabled }}
+{{- /*
+THE CONSOLE FRONTEND — the chart's own workload (the backend is the
+ChannelAdapter's, console.yaml). It is NGINX over the static browser bundle,
+with no Go in it. It serves the bundle and proxies /api, the live stream
+included, to the backend Service agentops-console-backend (nginx.conf in the
+image names it): the single entry the Ingress and a port-forward reach. The
+browser talks to this one origin, so there is no CORS.
+
+IT HOLDS NOTHING. No credential, no Secret, no manager address, no env — and it
+runs as the release's floor account with NO ServiceAccount token mounted, so a
+compromise of this pod yields no Kubernetes and no manager identity. It is
+stateless, so it scales (console.frontend.replicas) and rolls; the backend is
+the singleton.
+
+THE PROBE has a port of its own (8081, /healthz). The page port admits only the
+release namespace and `consoleFrom`, and the kubelet is a node, not a pod, so a
+probe on the page port was dropped on Cilium and the pod crash-looped. The
+manager's probe port is admitted the same way (networkpolicy.yaml).
+
+Sub-maps are read defensively for the reason console.yaml gives: `helm upgrade
+--reuse-values` keeps a previous release's `console:` map without these keys.
+*/ -}}
+{{- $c := .Values.console }}
+{{- $fe := $c.frontend | default dict }}
+{{- $feImage := $fe.image | default dict }}
+{{- $port := $c.port | default 8080 }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agentops-console-frontend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentops.consoleFrontendLabels" . | nindent 4 }}
+spec:
+  replicas: {{ $fe.replicas | default 1 }}
+  strategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      {{- include "agentops.consoleFrontendLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentops.consoleFrontendLabels" . | nindent 8 }}
+    spec:
+      # the floor: bound to nothing, and no token mounted besides
+      serviceAccountName: {{ include "agentops.floorServiceAccount" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: frontend
+          image: {{ printf "%s:%s" (required "console.frontend.image.repository is required" $feImage.repository) (toString (required "console.frontend.image.tag is required" $feImage.tag)) | quote }}
+          # nginx.conf's two listeners, fixed in the image. console.port is the
+          # SERVICE's port and never moves these.
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: health
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            initialDelaySeconds: 5
+          # nginx writes its pid file and temp paths under /tmp
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          {{- with $fe.resources }}
+          resources:
+{{ toYaml . | indent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# The Service a browser, the Ingress and a port-forward reach. The fixed name
+# is what an operator types, and one console exists per release.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentops-console
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agentops.consoleFrontendLabels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "agentops.consoleFrontendLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+{{- end }}

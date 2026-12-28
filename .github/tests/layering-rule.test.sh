@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# layering-rule.py prints the manager's layer table into .claude/rules/layering.md.
+# layering-rule.py prints each root's layer table into .claude/rules/layering.md.
 # The rule file must never state the layout a second time by hand, so the test
 # is that the printed block and layering.json agree, and that a drift in either
 # direction is seen. A scratch copy of both takes the edits, never the real files.
@@ -9,7 +9,7 @@ GEN="$ROOT/.github/scripts/layering-rule.py"
 dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
 cp "$ROOT/platform/manager/layering.json" "$dir/layering.json"
 cp "$ROOT/.claude/rules/layering.md" "$dir/layering.md"
-run() { python3 "$GEN" --table "$dir/layering.json" --rule "$dir/layering.md" "$@" 2>&1; }
+run() { python3 "$GEN" --root platform/manager --table "$dir/layering.json" --rule "$dir/layering.md" "$@" 2>&1; }
 
 it "the committed rule file agrees with the committed table"
 python3 "$GEN" --check >/dev/null 2>&1
@@ -52,8 +52,29 @@ assert_status 2 "$?"
 
 it "a table that is not valid JSON is refused cleanly, with no traceback"
 printf '{not json' > "$dir/bad.json"
-out=$(python3 "$GEN" --table "$dir/bad.json" --rule "$dir/layering.md" --check 2>&1)
+out=$(python3 "$GEN" --root platform/manager --table "$dir/bad.json" --rule "$dir/layering.md" --check 2>&1)
 assert_status 2 "$?"
 assert_not_contains "$out" "Traceback"
+
+it "the console backend's block is printed too, with its own layer, groups and edges"
+out=$(python3 "$GEN" --root platform/console --print)
+for m in overview queues config topology conversations channel signal; do assert_contains "$out" "| \`$m\` |"; done
+for l in source core; do assert_contains "$out" "| \`$l\` |"; done
+assert_contains "$out" "Which module may import which module's contract"
+
+it "a drift in the console's table is seen though the manager's is in sync"
+mkdir -p "$dir/c"; cp "$ROOT/platform/console/layering.json" "$dir/c/layering.json"
+cp "$ROOT/.claude/rules/layering.md" "$dir/c/layering.md"
+python3 - "$dir/c/layering.json" <<'PY'
+import json, sys
+t = json.load(open(sys.argv[1])); t["edges"]["signal"] = ["channel"]
+json.dump(t, open(sys.argv[1], "w"), indent=2)
+PY
+python3 "$GEN" --root platform/console --table "$dir/c/layering.json" --rule "$dir/c/layering.md" --check >/dev/null 2>&1
+assert_status 1 "$?"
+
+it "--table with no single --root is refused"
+python3 "$GEN" --table "$dir/layering.json" --rule "$dir/layering.md" >/dev/null 2>&1
+assert_status 2 "$?"
 
 summary

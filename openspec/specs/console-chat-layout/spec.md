@@ -1,29 +1,10 @@
 # console-chat-layout Specification
 
 ## Purpose
-The console's conversations surface as one chat-shaped view: an inbox of scopes with counts, the list, the thread, and secondary views, with panes a viewer resizes and an inbox that collapses to icons.
+
+The console's conversations surface as one chat-shaped view: an inbox of scopes with counts, the list, the thread, and secondary views. Panes are resizable and the inbox collapses to icons. The layout is the `workspace` look's, the console's one look. The conversations module draws it.
 
 ## Requirements
-
-### Requirement: Conversations are one view with four columns
-In the `classic` look the console SHALL present conversations as ONE view: a
-navigation rail, an inbox column of scopes, the conversation list, and the
-thread pane. Opening a conversation SHALL replace the thread pane and SHALL NOT
-leave the view.
-
-Other looks present conversations by their own capability. Every other
-requirement in this capability describes the `classic` look and no other.
-
-The URL SHALL name the open conversation, so a link opens the view with that
-conversation selected and the list beside it. This SHALL hold in every look.
-
-#### Scenario: Switching stays in place
-- **WHEN** a conversation is open and the operator selects another row
-- **THEN** the thread pane shows the second conversation and the list stays where it was
-
-#### Scenario: A link lands in the view
-- **WHEN** a link naming a conversation is opened
-- **THEN** the view opens with that conversation in the thread pane and the list beside it
 
 ### Requirement: The inbox column lists scopes, each with its count
 The inbox column SHALL list, in this order: the filters Open, Working, Mine
@@ -147,3 +128,18 @@ The "show closed" preference was removed. The view SHALL NOT read or write it, a
 #### Scenario: A value from the removed preference is ignored
 - **WHEN** the browser holds a "show closed" value from an earlier version
 - **THEN** the view behaves as if it were absent and every scope but Closed excludes closed conversations
+
+### Requirement: Conversations are one view and the URL names the open conversation
+The console SHALL present conversations as ONE view. Opening a conversation SHALL replace the thread and SHALL NOT leave the view. The arrangement of the panes is the look's own.
+
+In this capability the **inbox** SHALL mean the panel that lists the scopes. In the `workspace` look it is the navigation panel's scope section. A **column** and a **pane** SHALL mean the same thing, one of the inbox, the list and the thread.
+
+The URL SHALL name the open conversation, so a link opens the view with that conversation selected and the list beside it. This SHALL hold in every look.
+
+#### Scenario: Switching stays in place
+- **WHEN** a conversation is open and the operator selects another row
+- **THEN** the thread shows the second conversation and the list stays where it was
+
+#### Scenario: A link lands in the view
+- **WHEN** a link naming a conversation is opened
+- **THEN** the view opens with that conversation in the thread and the list beside it

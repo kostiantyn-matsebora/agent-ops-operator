@@ -102,12 +102,12 @@ func TestControlPlaneRBACAsEnforced(t *testing.T) {
 		if !ok {
 			t.Errorf("agentops-manager must be allowed to %s controlplaneprobes.agentops.dev", verb)
 		}
-		ok, err = e.K.Can(ctx, "agentops-adapter-console", verb, "agentops.dev", "controlplaneprobes", Namespace)
+		ok, err = e.K.Can(ctx, "agentops-console-backend", verb, "agentops.dev", "controlplaneprobes", Namespace)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if ok {
-			t.Errorf("agentops-adapter-console must NOT be allowed to %s controlplaneprobes.agentops.dev", verb)
+			t.Errorf("agentops-console-backend must NOT be allowed to %s controlplaneprobes.agentops.dev", verb)
 		}
 	}
 }

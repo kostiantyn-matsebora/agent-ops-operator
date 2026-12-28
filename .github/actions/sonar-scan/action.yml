@@ -58,7 +58,8 @@ runs:
           echo "name=$NAMED" >> "$GITHUB_OUTPUT"
           exit 0
         fi
-        name=$("$GITHUB_WORKSPACE"/.github/components.sh images | jq -r --arg c "./${{ inputs.dir }}" '.[] | select(.context == $c) | .component')
+        name=$("$GITHUB_WORKSPACE"/.github/components.sh images | jq -r --arg c "./${{ inputs.dir }}" '.[] | select(.context == $c) | .unit' | sort -u)
+        # one unit per directory, however many images it builds (components.sh)
         [ -n "$name" ] || { echo "::error::${{ inputs.dir }} is not a component components.sh lists"; exit 1; }
         echo "name=$name" >> "$GITHUB_OUTPUT"
     # A MISSING PROJECT IS CREATED INSIDE THE MONOREPO BINDING, NEVER BY THE
@@ -181,14 +182,14 @@ runs:
           -Dsonar.projectKey=${{ inputs.organization }}_agent-ops-operator_${{ steps.component.outputs.name }}
           -Dsonar.projectName=agentops-${{ steps.component.outputs.name }}
           -Dsonar.sources=${{ inputs.sources }}
-          -Dsonar.exclusions=**/zz_generated.deepcopy.go,**/node_modules/**,**/dist/**,**/coverage/**,ui/e2e/**,ui/e2e-live/**,ui/screenshots/**,ui/demo/**
+          -Dsonar.exclusions=**/zz_generated.deepcopy.go,**/node_modules/**,**/dist/**,**/coverage/**,**/e2e/**,**/e2e-live/**,**/screenshots/**,**/demo/**
           -Dsonar.coverage.exclusions=test/system/**,test/conformance/**
           -Dsonar.tests=${{ inputs.tests }}
           -Dsonar.test.inclusions=${{ inputs.test-inclusions }}
           -Dsonar.go.coverage.reportPaths=coverage.out
           -Dsonar.python.coverage.reportPaths=coverage.xml
-          -Dsonar.javascript.lcov.reportPaths=coverage.lcov,ui/coverage/lcov.info
-          -Dsonar.typescript.lcov.reportPaths=ui/coverage/lcov.info
+          -Dsonar.javascript.lcov.reportPaths=coverage.lcov,coverage/lcov.info,ui/coverage/lcov.info
+          -Dsonar.typescript.lcov.reportPaths=coverage/lcov.info,ui/coverage/lcov.info
           -Dsonar.qualitygate.wait=true
           -Dsonar.qualitygate.timeout=600
           ${{ steps.pr.outputs.args }}

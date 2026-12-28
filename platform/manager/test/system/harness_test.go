@@ -66,7 +66,8 @@ type Env struct {
 	K       *Kube
 	// Ports opened by port-forward, by service name.
 	Manager  *Forward
-	Console  *Forward
+	Console  *Forward // the console BACKEND, straight (svc/agentops-console-backend)
+	Front    *Forward // the console FRONTEND, the single entry (svc/agentops-console)
 	BotAPI   *Forward
 	Adapter  map[string]*Forward
 	Values   *InstallValues
@@ -285,8 +286,11 @@ func openHarnessEnv(cluster *Cluster, k *Kube, values *InstallValues, artifact s
 	// Close/delete through the manager's own cleanup now go over /command/*
 	// (channel-output-only), which the adapter token does not open.
 	k.CommandToken = values.CommandToken
-	if e.Console, err = cluster.Forward(Namespace, "svc/agentops-adapter-console", 8080); err != nil {
+	if e.Console, err = cluster.Forward(Namespace, "svc/agentops-console-backend", 8080); err != nil {
 		return nil, fmt.Errorf("forward console: %w", err)
+	}
+	if e.Front, err = cluster.Forward(Namespace, "svc/agentops-console", 8080); err != nil {
+		return nil, fmt.Errorf("forward console frontend: %w", err)
 	}
 	if e.BotAPI, err = cluster.Forward(Namespace, "svc/agentops-test-fake-bot-api", 8081); err != nil {
 		return nil, fmt.Errorf("forward fake bot api: %w", err)

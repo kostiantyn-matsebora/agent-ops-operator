@@ -43,7 +43,7 @@ The look SHALL change how a page is drawn and SHALL NOT change what it says.
 The Configuration browser SHALL keep its kind index, its per-kind tables and its
 object pages with Overview and YAML.
 
-#### Scenario: A page has the same sections in both looks
+#### Scenario: A page has the same sections across registered looks
 
 - **WHEN** a module's page is shown in each registered look
 - **THEN** each shows the same cards and tables in the same order

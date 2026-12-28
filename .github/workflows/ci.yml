@@ -215,24 +215,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # THE CONSOLE'S GO BUILD EMBEDS ITS BROWSER BUNDLE — `go:embed all:ui/dist`
-      # — and that bundle is build output, so it is absent from a fresh
-      # checkout. Without this step the module does not COMPILE, in a job about
-      # Go rather than about the bundle, and the error names an embed pattern
-      # rather than a missing build.
-      #
-      # It passes locally for anyone who has ever run the UI build, which is why
-      # it survived until CI ran on a clean tree.
-      - uses: actions/setup-node@v4
-        if: matrix.module == 'platform/console'
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: platform/console/ui/package-lock.json
-      - name: Build the console UI, which its Go build embeds
-        if: matrix.module == 'platform/console'
-        working-directory: platform/console/ui
-        run: npm ci && npm run build
+      # NO UI BUILD BEFORE THE GO BUILD. The console backend embeds no browser
+      # bundle (console-modular-architecture D1/D2): the bundle is the
+      # frontend image's, built by the `console-ui` job below.
       - uses: actions/setup-go@v5
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -255,12 +240,28 @@ jobs:
       # names the UI in this job's log. The lcov names files relative to ui/
       # and the analysis is rooted one level up, so the paths are re-anchored —
       # without it every UI file is reported unmatched and coverage reads zero.
+      - uses: actions/setup-node@v4
+        if: matrix.module == 'platform/console'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/console/package-lock.json
       - name: Console UI tests, with coverage
         if: matrix.module == 'platform/console'
-        working-directory: platform/console/ui
+        working-directory: platform/console
         run: |
+          npm ci
           npm run test:coverage
-          sed -i 's#^SF:#SF:ui/#' coverage/lcov.info
+          # One merged lcov at the component root, every SF path re-anchored
+          # to it: each workspace writes its own coverage/lcov.info relative
+          # to its package, and Sonar reads one report for the whole unit.
+          mkdir -p coverage
+          : > coverage/lcov.info
+          for lcov in ui/*/coverage/lcov.info modules/*/ui/coverage/lcov.info; do
+            [ -f "$lcov" ] || continue
+            pkg=$(dirname "$(dirname "$lcov")")
+            sed "s#^SF:#SF:$pkg/#" "$lcov" >> coverage/lcov.info
+          done
       # THE UNIT NAME, FROM components.sh sonar-name. A module that publishes an
       # image keeps that component's name (what the action derives itself); a
       # lib/ module publishes none, and a directory components.sh lists is a
@@ -282,6 +283,55 @@ jobs:
           organization: ${{ secrets.SONAR_ORG }}
           pr: ${{ inputs.pr }}
 
+  # THE CONSOLE'S NPM WORKSPACE, one job for every UI package: the root
+  # installs once from one lockfile, then each package typechecks, builds and
+  # tests. The job runs when platform/console is a discovered module, and its
+  # first step fails loudly if the root is not an npm workspace, so a broken
+  # workspace is red, never silently skipped.
+  console-ui:
+    needs: discover
+    if: contains(needs.discover.outputs.modules, 'platform/console')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: platform/console
+    steps:
+      - uses: actions/checkout@v4
+      - id: workspace
+        working-directory: .
+        run: |
+          if [ -f platform/console/package.json ] && grep -q '"workspaces"' platform/console/package.json; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::error::platform/console is not an npm workspace (package.json missing or has no workspaces)"
+            exit 1
+          fi
+      # The workspace step exits 1 when present=false, so the job has already
+      # stopped before any step below runs. These guards are defensive only,
+      # kept so a future edit to that step cannot silently run npm on a tree
+      # that is not a workspace.
+      - uses: actions/setup-node@v4
+        if: steps.workspace.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/console/package-lock.json
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm ci
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run typecheck --workspaces --if-present
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run build --workspaces --if-present
+      # The UI test suite itself runs ONCE, in the modules job's coverage step;
+      # this job adds the typecheck, build and module checks that step does not.
+      # The standalone module build and the five extraction rules (console-modules
+      # "A check builds each module standalone"), plus the checker's own suite.
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run check:modules
+      - if: steps.workspace.outputs.present == 'true'
+        run: npm run test:tools
+
   # The one real-browser pass `modules` doesn't run. It needs a downloaded
   # Chromium `modules` has no reason to carry, so it is its own job rather
   # than another `platform/console`-gated step there — a slow browser
@@ -293,14 +343,14 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: platform/console/ui
+        working-directory: platform/console
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: platform/console/ui/package-lock.json
+          cache-dependency-path: platform/console/package-lock.json
       - run: npm ci
       # Keyed on package-lock.json, same as the Node cache above, so a
       # Playwright version bump invalidates both together instead of one
@@ -309,7 +359,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('platform/console/ui/package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('platform/console/package-lock.json') }}
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       # ONLY ON FAILURE — a passing run's report tells a reader nothing an
@@ -319,8 +369,8 @@ jobs:
         with:
           name: console-e2e-report
           path: |
-            platform/console/ui/playwright-report
-            platform/console/ui/test-results
+            platform/console/ui/shell/playwright-report
+            platform/console/ui/shell/test-results
           if-no-files-found: ignore
 
   # The Node runtimes' unit suites. Neither ran in CI until the copilot runtime
@@ -443,12 +493,15 @@ jobs:
             #
             # Nothing is lost. The CRDs are controller-gen output and the API
             # server validates them on apply. What this job exists to check is
-            # the CRs rendered AGAINST them, and that still happens — the second
-            # schema-location is those very CRDs.
+            # the CRs rendered AGAINST them, and that still happens — the first
+            # schema-location is those very CRDs. It is tried BEFORE the default
+            # so an agentops kind matches locally and never waits on a fetch the
+            # default repo cannot answer: that fetch retried and gave up on a
+            # slow runner, failing the permutation on a network flake.
             if ! kubeconform -strict -summary \
                  -skip CustomResourceDefinition \
-                 -schema-location default \
                  -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+                 -schema-location default \
                  "$RUNNER_TEMP/$name.yaml"; then
               echo "::error::chart permutation '$name' rendered objects that do not validate"
               failed=1
@@ -511,8 +564,8 @@ jobs:
           python3 .github/scripts/crd-schemas.py chart/crds "$RUNNER_TEMP/crd-schemas"
           python3 .github/scripts/docs-generate.py --emit-templates "$RUNNER_TEMP/templates.yaml"
           kubeconform -strict -summary \
-            -schema-location default \
             -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+            -schema-location default \
             "$RUNNER_TEMP/templates.yaml"
 
   # Every Dockerfile builds. amd64 only and never pushed: pull-request feedback
@@ -700,6 +753,11 @@ jobs:
         run: make -C platform/manager layers-size
       - name: No import against layering.json
         run: make -C platform/manager layers-imports
+      # The console has its own layering.json and the same import check. Its size
+      # check is not enforced yet: the module split moved long functions verbatim,
+      # and shortening them is its own work, not this gate's.
+      - name: No console import against layering.json
+        run: python3 .github/scripts/layering-check.py --root platform/console
 
   # The OTHER guard over the same published tree, and the opposite shape.
   #
@@ -729,7 +787,7 @@ jobs:
         run: python3 .github/scripts/retired-vocabulary-guard.py
 
   # THE BUILT-IN ICON SET IS A CLOSED LIST WITH THREE CHECKED COPIES
-  # (`entity-icons` design D-7) — `platform/console/ui/src/icons/builtin.ts`
+  # (`entity-icons` design D-7) — `platform/console/ui/sdk/src/icons/builtin.ts`
   # is the source, `channels/telegram/vocabulary.go`'s `builtinEmoji` a text
   # surface's rendering, and `docs/assets/css/agentops.css`'s `.ao-icon-*`
   # block the site's own copy, kinds only. Nothing else reads all three
@@ -1184,7 +1242,7 @@ jobs:
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator, modules, console-ui, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed

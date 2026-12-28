@@ -134,9 +134,12 @@ spec:
     {{- end }}
 {{- if .Values.console }}{{- if .Values.console.enabled }}
 ---
-# The console. Its authenticating proxy sits at the INGRESS, so a pod reaching
-# this Service directly has always bypassed it — the reason NOTES.txt has warned
-# about this since the console shipped. This is that warning, enforced.
+# The console FRONTEND. Its authenticating proxy sits at the INGRESS, so a pod
+# reaching this Service directly has always bypassed it — the reason NOTES.txt
+# has warned about this since the console shipped. This is that warning,
+# enforced. Admission is unchanged by the split: the release namespace and
+# `consoleFrom`. The labels come from the one helper the Deployment and the
+# Service use, so the policy selects exactly the frontend's pods.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -145,11 +148,7 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      # The pod label carries the ADAPTER's name, which is `console.name` —
-      # never `console.channelName`, which names the Channel and defaults to
-      # empty. The two agree by default, so getting it wrong selects nothing and
-      # leaves the console unrestricted while looking correct.
-      agentops.dev/adapter: {{ .Values.console.name }}
+      {{- include "agentops.consoleFrontendLabels" . | nindent 6 }}
   policyTypes: [Ingress]
   ingress:
     - from:
@@ -160,7 +159,43 @@ spec:
         {{- end }}
       ports:
         - protocol: TCP
-          port: {{ .Values.console.port }}
+          port: 8080
+    # THE KUBELET'S PROBES, from the node — no `from`, for the reason the
+    # manager's rule above gives. A probe on the page port above is DROPPED on
+    # Cilium, the frontend never becomes Ready and crash-loops. The probe port
+    # serves one fixed answer (/healthz) and nothing else.
+    - ports:
+        - protocol: TCP
+          port: 8081
+---
+# The console BACKEND admits the FRONTEND ALONE, not even the rest of the
+# release namespace: the backend believes the identity headers a request
+# carries only because this policy lets nothing else reach it. Ingress only —
+# an egress allow-list is outside this policy.
+#
+# The pod label carries the ADAPTER's name, which is `console.name` — never
+# `console.channelName`, which names the Channel and defaults to empty. The two
+# agree by default, so getting it wrong selects nothing and leaves the backend
+# unrestricted while looking correct. The manager's own policy is unchanged:
+# it already admits every pod labelled `agentops-adapter`.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agentops-console-backend
+  namespace: {{ $ns }}
+spec:
+  podSelector:
+    matchLabels:
+      agentops.dev/adapter: {{ .Values.console.name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "agentops.consoleFrontendLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ include "agentops.consoleBackendPort" . }}
 {{- end }}{{- end }}
 ---
 # Runtime pods accept nothing. They are clients of everything and a server to

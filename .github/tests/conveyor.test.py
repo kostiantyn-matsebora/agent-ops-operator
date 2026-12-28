@@ -884,7 +884,7 @@ class TheTester(unittest.TestCase):
     def test_the_tester_may_write_test_files_only(self):
         paths = TEST["test_paths"]
         ok = ["platform/manager/internal/x/y_test.go", "runtimes/claude/a.test.js", ".github/tests/x.test.sh",
-              "platform/console/ui/src/a.test.tsx", "platform/console/ui/e2e/a.spec.ts"]
+              "platform/console/ui/src/a.test.tsx", "platform/console/ui/shell/e2e/a.spec.ts"]
         self.assertEqual([], c.tester_patch_refusals(ok, paths))
         self.assertEqual(["platform/manager/internal/x/y.go"],
                          c.tester_patch_refusals(ok + ["platform/manager/internal/x/y.go"], paths))

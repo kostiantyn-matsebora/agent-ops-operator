@@ -1,0 +1,6 @@
+# The frontend is nginx over a static bundle: no Go file belongs in the
+# context. A host's node_modules and dist never win over the build stage's.
+**/*.go
+**/node_modules
+**/dist
+bin

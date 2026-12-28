@@ -152,9 +152,21 @@ If that is your namespace, decline it:
 {{- if kindIs "slice" $tls }}{{ if $tls }}{{ $hasTLS = true }}{{ end }}
 {{- else if $tls }}{{ if or $tls.secretName $tls.clusterIssuer $tls.existing }}{{ $hasTLS = true }}{{ end }}{{ end }}
 
-Console — reach it at http://agentops-adapter-{{ $c.name }}.{{ .Release.Namespace }}.svc:{{ $c.port }}
-(Service owned by the ChannelAdapter reconciler; no chart-side connectivity.)
-  kubectl -n {{ .Release.Namespace }} port-forward svc/agentops-adapter-{{ $c.name }} {{ $c.port }}:{{ $c.port }}
+Console — reach it at http://agentops-console.{{ .Release.Namespace }}.svc:{{ $c.port }}
+(the frontend Service; the backend, Service agentops-console-backend, admits only the frontend.)
+  kubectl -n {{ .Release.Namespace }} port-forward svc/agentops-console {{ $c.port }}:{{ $c.port }}
+{{- if $c.image }}
+
+WARNING — console.image is retired and IGNORED. The console is two images now:
+  console.backend.image.repository / .tag
+  console.frontend.image.repository / .tag
+Remove console.image from your values.
+{{- end }}
+{{- if eq ($c.defaultLook | default "workspace") "classic" }}
+
+WARNING — console.defaultLook: classic was removed. The `workspace` look is in
+use. Set console.defaultLook to workspace (or drop it) to silence this.
+{{- end }}
 {{- if $ing.enabled }}
 Exposed at {{ if $hasTLS }}https{{ else }}http{{ end }}://{{ $ing.host }}/
 {{- range $ing.extraHosts }}
@@ -190,7 +202,7 @@ whatever that account was granted.
 {{- end }}
 
 So {{ $auth.externalAuthenticator }} must be the ONLY route to it. A port-forward, a pod in this
-namespace, or any path that reaches Service agentops-adapter-{{ $c.name }}:{{ $c.port }} directly
+namespace, or any path that reaches Service agentops-console-backend:{{ include "agentops.consoleBackendPort" . }} directly
 bypasses it entirely — restrict that with a NetworkPolicy if the namespace is
 shared.
 

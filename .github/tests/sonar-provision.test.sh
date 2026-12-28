@@ -37,7 +37,7 @@ chmod +x "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH"
 
 out=$(cd "$ROOT" && SONAR_TOKEN=t SONAR_ORG=org sh "$S" 2>&1); status=$?
-components=$("$ROOT/.github/components.sh" images | jq -r '.[].component')
+components=$("$ROOT/.github/components.sh" images | jq -r '[.[].unit] | unique[]')
 n_components=$(printf '%s\n' "$components" | wc -l | tr -d ' ')
 
 it "runs, and prints one key per project"

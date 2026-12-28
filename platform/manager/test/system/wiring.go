@@ -226,7 +226,7 @@ func (e *Env) ConsoleSend(t *testing.T, name, text string) (int, string) {
 func (e *Env) ConsoleStart(t *testing.T, task string) (int, string) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"task": task})
-	return e.do(t, "POST", e.Console.URL()+"/api/conversations", body, bearerPrefix+e.Values.UIToken)
+	return e.do(t, "POST", e.Console.URL()+"/api/conversations/start", body, bearerPrefix+e.Values.UIToken)
 }
 
 // ConsoleTranscript reads a conversation's transcript as JSON text.

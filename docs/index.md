@@ -105,10 +105,11 @@ already in it.
 >
 > Every conversation as it happens, what is queued, what is stuck and why — and
 > the whole install as a live network, down to each model and tool call. It is
-> a channel too, so you answer the agent right there.
+> a channel too, so you answer the agent right there. One entry, no credential
+> on the page that serves it.
 >
 > - ships enabled
-> - five views
+> - five optional modules
 > - [read-only on your cluster]({{ '/console/' | relative_url }})
 {: .ao-console-strip}
 

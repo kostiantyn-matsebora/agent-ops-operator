@@ -1,0 +1,28 @@
+# agent-ops console backend — the console's channel adapter, signal adapter and
+# browser-facing API. Multi-arch. Published as agentops-console-backend.
+#
+# It embeds NOTHING: no browser bundle, so no node stage. The UI lives in the
+# frontend image (Dockerfile.frontend). Dockerfile.backend.dockerignore keeps
+# ui/, modules/*/ui and the npm files out of this build's context.
+#
+#   docker buildx build --platform linux/amd64,linux/arm64 \
+#     -f platform/console/Dockerfile.backend \
+#     -t ghcr.io/kostiantyn-matsebora/agentops-console-backend:<tag> ./platform/console/
+# Never overwrite a pushed tag — bump it on every change.
+#
+# PUBLISHED BY TAG, never by hand: `console-backend-v<semver>` runs
+# .github/workflows/release.yml.
+
+FROM --platform=$BUILDPLATFORM golang:1.27 AS build
+ARG TARGETOS TARGETARCH
+WORKDIR /src
+COPY go.mod go.sum* ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -o /out/console-backend ./cmd/backend
+
+FROM gcr.io/distroless/static:nonroot
+LABEL org.opencontainers.image.source=https://github.com/kostiantyn-matsebora/agent-ops-operator
+COPY --from=build /out/console-backend /console-backend
+USER 65532:65532
+ENTRYPOINT ["/console-backend"]

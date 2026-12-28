@@ -2,7 +2,7 @@
 
 ## Purpose
 Where the console draws a domain entity's icon, how it resolves one, and the
-guarantee that every surface, both looks and the topology graph draw the same
+guarantee that every surface, every look and the topology graph draw the same
 icon for the same object.
 
 ## Requirements
@@ -15,7 +15,7 @@ The console SHALL draw an icon wherever it names an entity of a kind the
 - Naming an OBJECT, it SHALL draw that object's resolved icon beside the name.
 - Naming a KIND, it SHALL draw the kind's default icon beside the kind's title.
 
-The surfaces are at least these, in both looks:
+The surfaces are at least these, in every registered look:
 
 | Surface | Names |
 |---|---|
@@ -56,7 +56,7 @@ rule.
 
 ### Requirement: One resolution serves every surface
 
-The console SHALL resolve an entity's icon in one place, shared by both looks
+The console SHALL resolve an entity's icon in one place, shared by every look
 and by the topology graph. The same object SHALL show the same icon on every
 surface at the same moment.
 
@@ -74,11 +74,10 @@ A Conversation SHALL show the resolved icon of the Pipeline or Coordinator
 that originated it. A Signal SHALL show its SignalSource's. Either SHALL show
 its own kind's default when the originator no longer exists.
 
-#### Scenario: The two looks agree
+#### Scenario: Every registered look agrees
 
-- **WHEN** the same install is viewed in the classic look and in the
-  workspace look
-- **THEN** every object shows the same icon in both
+- **WHEN** the same install is viewed in any registered look
+- **THEN** every object shows the same icon in each
 
 #### Scenario: A fetched icon fails to load
 

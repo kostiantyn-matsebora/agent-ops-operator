@@ -10,7 +10,7 @@ references carries every name in it.
 
 Three copies exist, and nothing but this script reads all of them together:
 
-  * `platform/console/ui/src/icons/builtin.ts`'s `BUILTIN_ICONS` — name -> SVG
+  * `platform/console/ui/sdk/src/icons/builtin.ts`'s `BUILTIN_ICONS` — name -> SVG
     path, the SOURCE.
   * `channels/telegram/vocabulary.go`'s `builtinEmoji` — name -> emoji, a
     text surface's rendering.
@@ -53,7 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 SPEC_DEFAULT = ROOT / "openspec/specs/entity-icons/spec.md"
-CONSOLE_DEFAULT = ROOT / "platform/console/ui/src/icons/builtin.ts"
+CONSOLE_DEFAULT = ROOT / "platform/console/ui/sdk/src/icons/builtin.ts"
 TELEGRAM_DEFAULT = ROOT / "channels/telegram/vocabulary.go"
 CSS_DEFAULT = ROOT / "docs/assets/css/agentops.css"
 DOCS_GLOB_DEFAULT = str(ROOT / "docs" / "**" / "*.md")

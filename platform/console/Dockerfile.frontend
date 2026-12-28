@@ -1,0 +1,59 @@
+# agent-ops console frontend — nginx over the static browser bundle. No Go.
+# Multi-arch. Published as agentops-console-frontend.
+#
+# Stage 1 builds the npm workspace. Stage 2 is nginx: the bundle in its
+# document root and nginx.conf as its one server block, which also proxies /api
+# to the backend. Dockerfile.frontend.dockerignore keeps every Go file out of
+# the context.
+#
+#   docker buildx build --platform linux/amd64,linux/arm64 \
+#     -f platform/console/Dockerfile.frontend \
+#     -t ghcr.io/kostiantyn-matsebora/agentops-console-frontend:<tag> ./platform/console/
+# Never overwrite a pushed tag — bump it on every change.
+#
+# PUBLISHED BY TAG, never by hand: `console-frontend-v<semver>` runs
+# .github/workflows/release.yml.
+
+FROM --platform=$BUILDPLATFORM node:22-alpine AS ui
+WORKDIR /w
+# The root and EVERY workspace manifest first, so a source-only edit reuses the
+# install layer. `npm ci` FAILS if a workspace manifest is missing, so a new
+# module's ui/ package adds its line here, and forgetting it fails loudly.
+# package-lock.json is committed at the workspace root, never optional.
+COPY package.json package-lock.json ./
+COPY ui/sdk/package.json ui/sdk/
+COPY ui/shell/package.json ui/shell/
+COPY modules/queues/ui/package.json modules/queues/ui/
+COPY modules/overview/ui/package.json modules/overview/ui/
+COPY modules/config/ui/package.json modules/config/ui/
+COPY modules/topology/ui/package.json modules/topology/ui/
+COPY modules/conversations/ui/package.json modules/conversations/ui/
+# --ignore-scripts (docker:S6505): esbuild's platform binary resolves as an
+# optionalDependency, so no install script is needed.
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY ui/ ui/
+COPY modules/ modules/
+# The boundary test imports the extraction-rule library, so the typecheck
+# needs tools/ beside the workspaces.
+COPY tools/ tools/
+RUN npm run build -w ui/shell
+# PRE-COMPRESS, once, here: the assets never change after this line, and a build
+# can afford -9 where a request handler cannot. `-k` keeps the original for
+# clients that do not offer gzip.
+RUN find ui/shell/dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.json' -o -name '*.svg' -o -name '*.map' \) \
+      -exec gzip -9 -k -f {} \; \
+ && echo "compressed:" && du -sh ui/shell/dist
+
+# nginx-unprivileged, not nginx: it runs as uid 101 with its pid file and
+# temp paths under /tmp, which the chart's read-only root filesystem and
+# runAsNonRoot need. A stock nginx image starts as root and fails both.
+FROM nginxinc/nginx-unprivileged:alpine
+# Patch the base image's fixable CVEs (the Trivy gate fails a fixable CRITICAL
+# or HIGH). apk needs root; the image then drops back to its unprivileged uid.
+USER root
+RUN apk upgrade --no-cache
+USER 101
+LABEL org.opencontainers.image.source=https://github.com/kostiantyn-matsebora/agent-ops-operator
+COPY --from=ui /w/ui/shell/dist /usr/share/nginx/html
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 8080 8081

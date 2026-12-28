@@ -1,7 +1,7 @@
 {
   "comment": [
     "THE ONE MACHINE-READABLE TABLE for the manager's layout (manager-modulith design D10). Read by .github/scripts/layering-check.py. Nothing else states the rule as data.",
-    "SHAPE. `layers` is the vocabulary and the allowed edges. `kernel`, `foundation`, `crd`, `main` and `harness` are the top-level groups. `modules` maps a module name to its packages, one list per layer.",
+    "SHAPE. `layers` is the vocabulary and the allowed edges. A top-level list of packages (`kernel`, `foundation`, `crd`, `main`, `harness`) is a GROUP, and every row of `layers` that is not a group is a module layer. `group_rules` gives each group but `main` the groups it may import (`*` is all) and which layers may import it: `all`, `impure` (the layers with `foundation: true`), `main` (the main group alone) or `none`. `edges`, when present, names which module may import which other module's contract. `modules` maps a module name to its packages, one list per layer.",
     "A PACKAGE is a path relative to this module's root. A trailing `/...` covers the subtree. A package matched by two entries, or listed twice, fails the table.",
     "A LAYER's fields: `rank` orders layers (an import to a higher rank is `upward-import`). `same_module` names the layers of the SAME module it may import (its own layer is implicit). `other_modules` names the layers of ANOTHER module it may import. `foundation` says whether it may import the foundation. `main` is the one layer outside any module.",
     "THE KERNEL imports only itself and the foundation. Any layer may import the kernel and the CRD types, except where `deny_imports` forbids a prefix.",
@@ -127,6 +127,33 @@
   "harness": [
     "test/..."
   ],
+  "group_rules": {
+    "kernel": {
+      "imports": [
+        "foundation"
+      ],
+      "from_layers": "all"
+    },
+    "foundation": {
+      "imports": [
+        "kernel",
+        "crd"
+      ],
+      "from_layers": "impure"
+    },
+    "crd": {
+      "imports": [
+        "kernel"
+      ],
+      "from_layers": "impure"
+    },
+    "harness": {
+      "imports": [
+        "*"
+      ],
+      "from_layers": "none"
+    }
+  },
   "modules": {
     "conversations": {
       "composition": [

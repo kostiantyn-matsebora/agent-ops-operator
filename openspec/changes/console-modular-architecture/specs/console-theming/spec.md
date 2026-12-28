@@ -32,12 +32,12 @@ Every theme SHALL define both schemes. Changing one choice SHALL NOT change anot
 
 The console SHALL hold a registry of themes. Each theme SHALL have an identifier, a label and a value for every token of the theme contract in both schemes. A theme SHALL carry no markup and no layout.
 
-The console SHALL ship one theme, the default theme, whose values are the console's palette from before this change. Adding a theme SHALL need one new definition and one registry entry and no change to a module, a look or the shell.
+The console SHALL ship one theme, the default theme, whose values are the console's palette from before this change, except the status ramp retuned below. Adding a theme SHALL need one new definition and one registry entry and no change to a module, a look or the shell.
 
 #### Scenario: The default theme is the current palette
 
 - **WHEN** the console is shown with the default theme
-- **THEN** every colour is the one the console drew before this change
+- **THEN** every colour is the one the console drew before this change, except the status ramp's retuned lightness steps
 
 #### Scenario: A theme is added
 
@@ -69,6 +69,8 @@ A theme that omits a token SHALL be refused at registration with the theme id an
 ### Requirement: The status ramp stays distinguishable without hue
 
 In every theme and scheme the four status tokens SHALL differ from one another in lightness as well as in hue. Each SHALL reach a contrast ratio of at least 3 to 1 against the surface it is drawn on.
+
+The default theme's ramp is retuned for this: the light scheme's warning and neutral and the dark scheme's success and danger are adjusted so the four separate in grayscale while each keeps at least 3 to 1 against its surface. Every other token keeps its value.
 
 The console SHALL NOT convey a status by colour alone. Every status SHALL also carry an icon or a word.
 
@@ -150,7 +152,9 @@ A module and the shell SHALL take every colour from the contract tokens. They SH
 
 They MAY read a variable defined by the component library, because the shell binds the library's variables to the contract tokens.
 
-A required check SHALL fail the build on a literal colour or on a custom property defined outside the contract. The failure SHALL name the file and the rule.
+Until a second theme ships, a module MAY also read the shared `ao-*` shell classes and the theme-owned `--ao-` colour tokens. This is the bounded colour seam a second theme closes (`console-modules`).
+
+A required check SHALL fail the build on a literal colour or on a custom property defined outside the contract. The failure SHALL name the file and the rule. The default theme's own stylesheet is the bounded exception until the theming follow-up extracts its literal colours into the contract (`console-modules` rule c).
 
 #### Scenario: A hard-coded colour fails
 
@@ -161,6 +165,16 @@ A required check SHALL fail the build on a literal colour or on a custom propert
 
 - **WHEN** a module defines a custom property that is not a contract token
 - **THEN** the check fails and names the module and the property
+
+#### Scenario: A module reads the bounded colour seam
+
+- **WHEN** only the default theme is registered and a module reads a shared `ao-*` shell class or a theme-owned `--ao-` colour token
+- **THEN** the check passes, the bounded seam a second theme closes
+
+#### Scenario: The default theme's stylesheet keeps its literal colours
+
+- **WHEN** the check runs over the default theme's own stylesheet
+- **THEN** its literal colours are the bounded exception and the check passes until the theming follow-up extracts them
 
 ### Requirement: Every module is rendered under every registered theme
 

@@ -47,7 +47,7 @@ func TestNamePrefixRuleWorksWithColdCache(t *testing.T) {
 	s := &selfExcluder{ownNamespace: "agentops"} // cache is nil
 	for _, name := range []string{
 		"agentops-conv-xyz",
-		"agentops-adapter-console-7f9c8d4-xk2p9",
+		"agentops-adapter-slack-7f9c8d4-xk2p9",
 		"agentops-signal-k8s-events-abc",
 		// A CronJob fails on a SCHEDULE, so an unexcluded housekeeping pod
 		// would wake an agent about agent-ops' own maintenance over and over.

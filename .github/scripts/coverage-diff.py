@@ -11,7 +11,7 @@ INPUTS (any mix, repeated)
   --lcov FILE     an lcov file (vitest, `node --test`, Playwright via V8)
   --cobertura F   a coverage.py XML report
                   `--lcov` and `--cobertura` take `FILE@PREFIX` when the report names files relative
-                  to a directory (vitest relative to `platform/console/ui/`): PREFIX is put before each.
+                  to a directory (the console's merged vitest report relative to `platform/console/`; the e2e one to `platform/console/ui/shell/`): PREFIX is put before each.
   --map P=D       a Go import-path prefix P that lives in directory D. Every `go.mod` in the tree adds
                   its own module path automatically, so this is for the odd one out.
 

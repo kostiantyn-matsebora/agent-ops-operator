@@ -11,7 +11,7 @@ that chain — see below.
 | **System** | the chart from the working tree on a real single-node cluster (k3s under k3d), images built from the same commit | the substrate: credential projection by the kubelet, RBAC as the authorizer enforces it, informer liveness, context continuity across a pod restart, admission FIFO on a real pod DELETE, the signal loop breaker under a runtime that really cannot start, and — for the default `nats` state backend — a server pod loss, and quorum loss, and the import from `kube` racing an old replica | answer *quality* — that is an eval harness, a different project |
 | **Console browser e2e** (`e2e-live`, nightly) | Playwright driving a real browser against the full tier's own cluster and console — or any already-running install, by hand | real K8s API behavior none of the three above actually exercises (see below), and what a real browser renders for a real signal through the real console | anything the tiers above already gate — it is read-only verification, never a substitute for them |
 
-The mocked-API browser smoke, `platform/console/ui/e2e/`, gates every console
+The mocked-API browser smoke, `platform/console/ui/shell/e2e/`, gates every console
 pull request alongside contract conformance. It runs as the `console-e2e` job
 in `ci.yml`.
 
@@ -45,7 +45,7 @@ An openspec change's `tasks.md` ends with, in order:
 
 ## The console's browser tier (`e2e-live`), and why it exists beside the other three
 
-`platform/console/ui/e2e-live/` — 24 Playwright specs, `global-setup.ts` and
+`platform/console/ui/shell/e2e-live/` — 25 Playwright specs, `global-setup.ts` and
 `support/` — was added for `chat-shaped-conversations` because unit tests and
 envtest both missed a defect only a real API server and a real rendered page,
 together, could expose:
@@ -79,14 +79,14 @@ together, could expose:
   before:
 
   ```sh
-  cd platform/console/ui
-  kubectl port-forward svc/agentops-adapter-console 18099:8080 &
+  cd platform/console/ui/shell
+  kubectl port-forward svc/agentops-console 18099:8080 &
   npx playwright test --config e2e-live/playwright.config.ts
   ```
 
   ```powershell
-  cd platform/console/ui
-  Start-Process kubectl -ArgumentList 'port-forward','svc/agentops-adapter-console','18099:8080'
+  cd platform/console/ui/shell
+  Start-Process kubectl -ArgumentList 'port-forward','svc/agentops-console','18099:8080'
   npx playwright test --config e2e-live/playwright.config.ts
   ```
 
@@ -112,16 +112,16 @@ together, could expose:
 | `E2E_LIVE_KUBECTL` | overrides the `kubectl` binary resolved from an absolute `PATH` entry |
 
 **It runs once per registered look, at the desktop viewport.**
-`e2e-live/playwright.config.ts` declares one project per look (`classic`,
-`workspace`), each pinned at 1440 by 900 — the desktop row of `console-looks`'
+`e2e-live/playwright.config.ts` declares one project per registered look. There
+is one today, `workspace`, pinned at 1440 by 900 — the desktop row of `console-looks`'
 own viewport table (see below).
 
 `support/test.ts` wraps navigation so every spec's `page.goto` carries the
 project's `?look=`, with no per-spec change needed.
 
 `npx playwright test --config e2e-live/playwright.config.ts`, with no
-`--project` flag, already runs both — `system.yml`'s full tier does exactly
-that, so the nightly run covers both looks with no extra step.
+`--project` flag, already runs every one — `system.yml`'s full tier does exactly
+that, so a second look registered later is covered with no extra step.
 
 Console-only rendering — which look, which viewport, which motion plays —
 needs no new system-pack lane: nothing about it is decided by a kubelet, RBAC
@@ -180,6 +180,88 @@ test process only. With neither, the station stops.
 
 Tests written for the real model assert outcomes, never wording.
 
+## The console's lanes
+
+The console is two containers, so its checks sit at the edges between them as
+well as inside each. [The console page](console.md#what-it-is-structurally)
+owns the layout.
+
+### The backend and the frontend
+
+| Check | Runs | Decides |
+|---|---|---|
+| Import check | `python3 .github/scripts/layering-check.py --root platform/console` | an import `platform/console/layering.json` forbids, a package in no entry, an edge between the two adapter components in either direction |
+| Module start test | each module's own `go test` | a module composes alone, and a call to a module that was not composed refuses instead of panicking |
+| Read-only source | `internal/core` unit test | the Kubernetes source's method set is `Get`, `List` and `Watch`, so a write call does not compile |
+| Frontend image | a built `Dockerfile.frontend` run read-only and non-root against a fake backend | the entry-page fallback, `404` for a missing hashed asset, no caching of the entry page, `/healthz` on 8081 and the `/api` proxy |
+| Header forwarding | the same run | an identity header reaches the backend with its value, none is invented and `X-Forwarded-Proto` keeps the Ingress's scheme |
+| Frontend probe and policy | `TestConsoleFrontendProbesTheHealthPort` and the frontend admission render test | `httpGet /healthz` on the health port, and a policy rule admitting 8081 with no `from` |
+| Backend name | `TestAdapterWorkloadName` and the console envtest | the labelled console adapter is `agentops-console-backend` and every other adapter stays `agentops-adapter-<name>` |
+| Channel side | `internal/channel` unit tests | each op is acknowledged once, a re-offer is tolerated and nothing is posted through the channel contract |
+| Signal side | `internal/signal` unit tests | a new request and a reply, the `409` and `404` replies, and a reply held back until the manager's contract header says `2.7.0` (`COMPAT-7`) |
+
+### The workspace
+
+Run from `platform/console`, the npm workspace root.
+
+| Check | Command | Decides |
+|---|---|---|
+| Unit | `npm test` | each package's vitest suite |
+| Boundary | `ui/shell/src/boundary.test.ts` | the model layer imports no presentation, a look imports no other look and not the API client, the SDK imports no module and no look, and a module imports only the SDK |
+| Standalone module build | `npm run check:modules` | each module's UI builds alone, with only the SDK and the peers, and rules a to e hold. A failure names the module and the rule |
+| Theme contract | the SDK's and the shell's theme tests | every theme defines every token in both schemes, and resolution skips an unregistered name |
+| Module check, colour | `npm run check:modules` | a literal colour or a custom property outside the contract fails and names the file |
+| Theme matrix | `ui/shell/e2e/theme-matrix.spec.ts` | every registered module under every registered theme in both schemes, and the four statuses separate in grayscale |
+
+### The console backend as an adapter
+
+The console backend binary is one of the implementations the conformance suite
+runs black-box, in the channel set and in the signal set
+(`platform/manager/test/conformance/console_backend_test.go`). Four
+obligations bite because one process plays both roles.
+
+| Obligation | Test |
+|---|---|
+| An op the channel side renders never returns as a signal (`ADA-5`) | `TestConsoleBackendNeverReingestsARenderedOpAsASignal` |
+| The correlation id is propagated verbatim and never minted (`ADA-14`, `ADP-2`) | `TestConsoleBackendReplyPropagatesTheCorrelationIDVerbatim` |
+| No dedup, cooldown or grouping in the adapter (`ADP-3`) | `TestConsoleBackendAppliesNoDedupCooldownOrGrouping` |
+| Acknowledge on receipt and never call `/done` | `TestConsoleBackendAcknowledgesOnReceiptAndNeverCallsDone` |
+
+```sh
+cd platform/manager
+go test -tags conformance -count=1 -v ./test/conformance/ -run Console
+```
+
+### The chart
+
+Render tests prove the console's two workloads.
+
+- **Each policy selects exactly its own workload's pods**, and a wrong label
+  fails the test naming the policy.
+- **`TestEveryWiredFlowIsAllowed`** covers every edge of the console, so a
+  removed frontend-to-backend rule fails and names that edge.
+- **The backend's Role holds no write verb and no `secrets` access.**
+- **`commandToken` in the console `Channel`'s Secret equals the manager's
+  command credential**, on a fresh install and on an upgrade, and a cluster-less
+  upgrade mints no new value.
+- **`classic` is tolerated with a warning, any other unknown look fails**,
+  `console.image` is ignored with its replacements named, and an unknown
+  `console.defaultTheme` or `console.modules` id fails naming the accepted ones.
+
+### The system lanes
+
+Three lanes in `platform/manager/test/system/console_edges_test.go`. The first
+runs in the full tier only, since it needs a cluster that enforces policies.
+
+| Lane | Decides |
+|---|---|
+| `TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager` | a stray pod cannot reach the backend, the frontend reaches no manager port, and each policy selects the live pods |
+| `TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken` | `kubectl auth can-i` denies every write verb on every resource to the backend's account, and the frontend pod mounts no token |
+| `TestConsoleStreamArrivesUnbufferedThroughTheFrontendAndConfirmsATypedMessage` | an event arrives through the frontend as it is written, and a message typed in the console returns to it and confirms the pending bubble |
+
+`e2e-live` runs through the Service `agentops-console`, the frontend, so every
+view renders from real data through both containers.
+
 ## What gates a pull request
 
 **Contract conformance, and nothing that needs a cluster.** It is a minute of
@@ -197,7 +279,7 @@ from a fork too — and reports through `ci-green`, the one required check.
 The console's mocked-API browser smoke (`console-e2e`) gates the same way,
 for a console pull request only — a real browser, but no cluster either.
 
-**It includes the viewport matrix** (`e2e/viewport-matrix.spec.ts`), every
+**It includes the viewport matrix** (`e2e/viewport-matrix.spec.ts`, under `platform/console/ui/shell`), every
 registered look's every page loaded at six named sizes:
 
 | Name | Size | Pointer |

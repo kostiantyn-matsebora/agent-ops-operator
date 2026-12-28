@@ -51,6 +51,23 @@ Pod execution is the boundary, and it is off by default.
 invoked agents (`agents[]`, `maxAgents`, `maxTurns`, `deadline`, no cycles), and
 each member runs under its own identity, never the caller's.
 
+**The console splits the edge a browser reaches from the credentials.** It runs
+as two workloads, and each edge between them is admitted by its own policy
+([the console's edges](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/console.md#one-edge-per-identity)).
+
+| Workload | Kubernetes identity | Manager identities | Admits ingress from |
+|---|---|---|---|
+| Frontend | the floor account, no token mounted | none | the release namespace and the configured peers |
+| Backend | its own account, a read-only Role | channel, signal, state read, command | the frontend pods only |
+
+- **The frontend holds no credential.** A compromise of the process a browser
+  reaches yields no token and no Kubernetes grant.
+- **The backend holds no write verb on the Kubernetes API.** Its only writes go
+  to the manager.
+- **The manager does not admit the frontend.**
+- **These policies render only with `networkPolicy.enabled`**, which is off by
+  default, and they do nothing on a cluster that does not enforce them.
+
 Reasoning and rejected alternatives: [ADR 0001](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/adr/0001-bound-component-reach.md).
 
 ## What the platform guarantees
@@ -71,6 +88,7 @@ Beyond the Catch column above:
 
 - **Repository hooks under `pi.piCode`** (on by default). A hook in the checked-out repository's `.claude/settings.json` runs as a shell command in the pod, outside the tool allowlist. `pi.piCode: false` removes it.
 - **A `workspace: shared` Coordinator entry is a path around ServiceAccount isolation.** A low-privilege member can write a script or git hook a higher-privilege owner later executes under its own account, and the reverse: content either writes is read by the other as its own. Neither direction is mediated — the filesystem is not. `workspace: own` (the default) carries none of this, and the author states `shared` by name next to the member it grants it to.
+- **A forged identity header reaches the console backend where policies are not enforced.** The backend believes the forward-auth identity headers because its policy admits the frontend alone. With `networkPolicy.enabled` off, or a network plugin that ignores policies, any pod can send one and be recorded as a person. The risk predates the split. The frontend holds no token, so a shared secret between the two is not available. [Detail](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/console.md#one-edge-per-identity).
 - **No signing or attestation.** No image is signed, and the chart is not attested.
 - **Coordination depth.** Nothing bounds the number of levels, only a repeated Coordinator is refused.
 - **Consent is a prompt, not a gate.** An invoked member is told not to act past its task. The manager enforces who may be invoked, never what it does.

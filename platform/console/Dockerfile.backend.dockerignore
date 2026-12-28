@@ -1,0 +1,9 @@
+# The backend embeds no bundle: no ui/ tree, no module UI, no npm files.
+ui
+modules/*/ui
+package.json
+package-lock.json
+tools
+**/node_modules
+**/dist
+bin

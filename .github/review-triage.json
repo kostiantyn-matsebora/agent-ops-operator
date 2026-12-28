@@ -175,8 +175,9 @@
       "**/*.test.sh",
       ".github/tests/**",
       "platform/manager/test/**",
-      "platform/console/ui/e2e/**",
-      "platform/console/ui/e2e-live/**",
+      "platform/console/ui/shell/e2e/**",
+      "platform/console/ui/shell/e2e-live/**",
+      "platform/console/modules/*/ui/e2e*/**",
       "**/testdata/**"
     ],
     "generated_paths": [
@@ -196,8 +197,10 @@
         "platform/manager/**/*.go"
       ],
       "e2e": [
-        "platform/console/ui/src/**/*.ts",
-        "platform/console/ui/src/**/*.tsx"
+        "platform/console/ui/*/src/**/*.ts",
+        "platform/console/ui/*/src/**/*.tsx",
+        "platform/console/modules/*/ui/src/**/*.ts",
+        "platform/console/modules/*/ui/src/**/*.tsx"
       ]
     },
     "excluded_from_tier": {
@@ -213,7 +216,8 @@
       "**/testdata/**",
       "**/zz_generated.*",
       "**/node_modules/**",
-      "platform/console/ui/e2e*/**",
+      "platform/console/ui/shell/e2e*/**",
+      "platform/console/modules/*/ui/e2e*/**",
       ".github/tests/**",
       "platform/manager/test/**",
       "**/*.d.ts"

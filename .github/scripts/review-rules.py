@@ -69,8 +69,11 @@ TABLE: list[tuple[str, list[str]]] = [
     ("docs/contracts/channel-adapter.md", ["channel-spec"]),
     ("docs/contracts/signal-adapter.md", ["signal-rules"]),
     ("platform/console/*.go", ["channel-spec"]),
-    ("platform/console/ui/src/theme/**", ["palette-and-mark"]),
-    ("platform/console/ui/src/components/Logo.tsx", ["palette-and-mark"]),
+    ("platform/console/internal/channel/**", ["channel-spec"]),
+    ("platform/console/internal/signal/**", ["signal-rules"]),
+    ("platform/console/**", ["layering"]),
+    ("platform/console/ui/shell/src/theme/**", ["palette-and-mark"]),
+    ("platform/console/ui/shell/src/components/Logo.tsx", ["palette-and-mark"]),
     ("docs/assets/js/**", ["palette-and-mark"]),
     ("docs/_includes/logo.svg", ["palette-and-mark"]),
     ("docs/assets/img/logos/**", ["palette-and-mark"]),
@@ -114,6 +117,8 @@ ROLE_TABLE: list[tuple[str, str]] = [
     ("platform/manager/test/**", "testing-specialist"),
     (".github/tests/**", "testing-specialist"),
     ("platform/console/ui/**", "frontend-developer"),
+    ("platform/console/modules/*/ui/**", "frontend-developer"),
+    ("platform/console/tools/**", "frontend-developer"),
     ("docs/_layouts/**", "frontend-developer"),
     ("docs/_includes/**", "frontend-developer"),
     ("docs/assets/**", "frontend-developer"),
@@ -144,8 +149,10 @@ def _file(name: str) -> str:
 def _match(path: str, pattern: str) -> bool:
     if pattern.startswith("**/"):
         return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pattern[3:])
-    if pattern.endswith("/**") and path.startswith(pattern[:-3] + "/"):
-        return True
+    if pattern.endswith("/**"):
+        # The prefix may itself carry a glob (modules/*/ui), so match it as one
+        # rather than as literal text a path could never start with.
+        return fnmatch.fnmatchcase(path, pattern[:-3] + "/*")
     return fnmatch.fnmatchcase(path, pattern)
 
 

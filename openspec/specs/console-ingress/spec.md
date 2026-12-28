@@ -2,16 +2,17 @@
 
 ## Purpose
 
-Exposing the console outside the cluster — a decision an operator makes
-deliberately, never a default. Nothing is rendered unless asked for, the backend
-is always the reconciler-owned Service, and the values surface is the
-conventional Helm one so an existing file keeps rendering what it rendered.
+Exposing the console outside the cluster, a decision an operator makes deliberately, never a default. Nothing is rendered unless asked for.
 
-Two rules carry the weight: only root-path hosting is offered, because the SPA's
-asset paths cannot be reparented and a sub-path install fails loudly rather than
-serving a broken page; and plaintext exposure is ANNOUNCED, because a console
-reachable over HTTP hands its bearer token to the first network in the way.
+The Ingress targets the frontend Service, the console's single entry. The values surface is the conventional Helm one so an existing file keeps rendering what it rendered.
+
+Two rules carry the weight:
+
+- Only root-path hosting is offered. The SPA's asset paths cannot be reparented, so a sub-path install fails loudly rather than serving a broken page.
+- Plaintext exposure is ANNOUNCED. A console reachable over HTTP hands its bearer token to the first network in the way.
+
 ## Requirements
+
 ### Requirement: The console is not exposed unless an operator says so
 The chart SHALL render no Ingress by default. The console's Service SHALL remain
 `ClusterIP`, reachable only by port-forward or by a deliberate exposure
@@ -50,23 +51,28 @@ a rule serving the same console backend.
 - **WHEN** `extraHosts` names two additional hostnames
 - **THEN** the Ingress carries a rule per hostname, each routing to the same backend
 
-### Requirement: The backend is the reconciler-owned Service, never a chart-shipped one
-The Ingress SHALL route to the Service the `ChannelAdapter` reconciler owns,
-named `agentops-adapter-<console name>`, on the configured port. The chart SHALL
-NOT render a Service, a Deployment, or any other connectivity for the console —
-doing so would make the console deployable only by this chart.
+### Requirement: The backend is the frontend Service and nothing behind it
+The Ingress SHALL route to the frontend's Service, named `agentops-console`,
+on the configured port. It SHALL NOT route to the console backend, which only the frontend reaches.
 
-#### Scenario: Ingress points at the reconciler's Service
+The frontend is the console's single entry. It proxies `/api`, the live stream
+included, to the console backend. The Ingress SHALL therefore need one rule per
+hostname and no path rule for the API.
+
+#### Scenario: Ingress points at the frontend Service
 - **WHEN** the console Ingress is rendered
-- **THEN** its backend names `agentops-adapter-<console name>` and the chart ships no Service of its own
+- **THEN** its backend names the frontend Service `agentops-console` and no rule names the console backend's Service `agentops-console-backend`
+
+#### Scenario: The API needs no second rule
+- **WHEN** a browser behind the Ingress requests `/api` and opens the live stream
+- **THEN** both are served through the same Ingress rule as the application
 
 ### Requirement: Only root-path hosting is offered, and a non-root path fails loudly
-The embedded single-page application is built to be served from the root of a
-hostname and emits absolute asset URLs. The chart SHALL therefore accept
-`path` and `pathType` but SHALL FAIL the render when `path` is anything other
-than the root, stating that the console must be served at the root of its
-hostname. A configuration that cannot work SHALL NOT render successfully and
-break at first page load.
+The single-page application is built to be served from the root of a hostname and emits absolute asset URLs.
+
+The chart SHALL therefore accept `path` and `pathType` but SHALL FAIL the render when `path` is anything other than the root, stating that the console must be served at the root of its hostname.
+
+A configuration that cannot work SHALL NOT render successfully and break at first page load.
 
 #### Scenario: Root path renders
 - **WHEN** `path` is left at its default
@@ -131,4 +137,3 @@ terminates in front of it.
 #### Scenario: Configured TLS is not nagged about
 - **WHEN** ingress is enabled with a certificate configured
 - **THEN** the notes carry no plaintext warning
-

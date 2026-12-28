@@ -43,9 +43,9 @@ DIFF = """diff --git a/platform/manager/internal/x/x.go b/platform/manager/inter
 @@ -20 +30 @@
 -old
 +new
-diff --git a/platform/console/ui/src/a.tsx b/platform/console/ui/src/a.tsx
---- a/platform/console/ui/src/a.tsx
-+++ b/platform/console/ui/src/a.tsx
+diff --git a/platform/console/ui/shell/src/a.tsx b/platform/console/ui/shell/src/a.tsx
+--- a/platform/console/ui/shell/src/a.tsx
++++ b/platform/console/ui/shell/src/a.tsx
 @@ -0,0 +1,2 @@
 +x
 +y
@@ -73,7 +73,7 @@ class TheDiff(unittest.TestCase):
     def test_added_lines_per_file_and_deletions_and_deleted_files_are_ignored(self):
         d = cd.parse_diff(DIFF)
         self.assertEqual({2, 3, 4, 5, 30}, d["platform/manager/internal/x/x.go"])
-        self.assertEqual({1, 2}, d["platform/console/ui/src/a.tsx"])
+        self.assertEqual({1, 2}, d["platform/console/ui/shell/src/a.tsx"])
         self.assertNotIn("old.go", d)
 
     def test_a_single_line_hunk_has_an_implied_count_of_one(self):
@@ -110,8 +110,8 @@ class TheMeasure(unittest.TestCase):
 
     def test_a_changed_file_no_input_mentions_counts_as_uncovered(self):
         r = self.run_tier("unit", [cd.parse_go(GOPROF)])
-        self.assertIn("platform/console/ui/src/a.tsx", r["unmeasured"])
-        self.assertEqual([1, 2], r["files"]["platform/console/ui/src/a.tsx"])
+        self.assertIn("platform/console/ui/shell/src/a.tsx", r["unmeasured"])
+        self.assertEqual([1, 2], r["files"]["platform/console/ui/shell/src/a.tsx"])
 
     def test_a_file_outside_the_tiers_domain_is_not_its_to_measure(self):
         r = self.run_tier("system", [cd.parse_go(GOPROF)])
@@ -173,7 +173,7 @@ class TheMeasure(unittest.TestCase):
             diff = pathlib.Path(d, "d.diff"); diff.write_text(DIFF)
             out = io.StringIO()
             with redirect_stdout(out):
-                cd.main(["--tier", "e2e", "--lcov", f"{lcov}@platform/console/ui", "--diff-file", str(diff)])
+                cd.main(["--tier", "e2e", "--lcov", f"{lcov}@platform/console/ui/shell", "--diff-file", str(diff)])
         j = json.loads(out.getvalue())
         self.assertEqual((1, 2, []), (j["covered"], j["total"], j["unmeasured"]))
 

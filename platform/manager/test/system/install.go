@@ -140,9 +140,14 @@ persistence:
     accessModes: [ReadWriteOnce]
 console:
   enabled: true
-  image:
-    repository: agentops-console
-    tag: e2e
+  backend:
+    image:
+      repository: agentops-console-backend
+      tag: e2e
+  frontend:
+    image:
+      repository: agentops-console-frontend
+      tag: e2e
   auth:
     uiToken: %[4]q
 `, v.AdapterToken, claude, v.Runtime, v.UIToken, v.ControlPlaneToken, v.CommandToken, v.StateReadToken)
@@ -287,7 +292,7 @@ func (e *Env) UpgradeManager(ctx context.Context, extraSet ...string) error {
 // WaitReady waits for the manager and every enabled adapter Deployment.
 func WaitReady(ctx context.Context, k *Kube, v *InstallValues) error {
 	deployments := []string{
-		"agentops-manager", "agentops-adapter-console", "agentops-test-fake-bot-api",
+		"agentops-manager", "agentops-console-backend", "agentops-console-frontend", "agentops-test-fake-bot-api",
 		"agentops-adapter-telegram", "agentops-signal-telegram", "agentops-gateway-telegram",
 		"agentops-signal-k8s-events", "agentops-signal-alertmanager",
 	}

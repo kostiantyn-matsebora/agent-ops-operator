@@ -218,6 +218,40 @@
       ]
     },
     {
+      "id": "console-backend-adapter-name",
+      "pattern": "agentops-adapter-(console|<console\\.name>)",
+      "says": "the console backend's workload, Service and account are agentops-console-backend, symmetric with agentops-console-frontend",
+      "allow": [
+        "renamed",
+        "retired",
+        "no longer",
+        "is gone",
+        "was",
+        "BREAKING",
+        "is now",
+        "is not",
+        "is never",
+        "retire",
+        "retires",
+        "legacy"
+      ]
+    },
+    {
+      "id": "console-frontend-go-server",
+      "pattern": "internal/webserve|cmd/frontend|-tags embedui|UI_DIR|CONSOLE_BACKEND_URL",
+      "says": "the console frontend is nginx over the static bundle, with its own nginx.conf and no Go server",
+      "allow": [
+        "removed",
+        "retired",
+        "no longer",
+        "is gone",
+        "was",
+        "replaced",
+        "never",
+        "no Go"
+      ]
+    },
+    {
       "id": "channel-service-name",
       "pattern": "(?<!/)agentops-channel-",
       "says": "the channel-adapter workload and Service are agentops-adapter-<name>",
@@ -1741,6 +1775,57 @@
         "replacement",
         "used to",
         "gone"
+      ]
+    },
+    {
+      "id": "console-image-repository",
+      "pattern": "ghcr\\.io/[^\\s/`'\"]+/agentops-console(?![\\w-])|(?<![\\w-])console-v\\d",
+      "says": "the console is two images, agentops-console-backend and agentops-console-frontend, released as console-backend-v<semver> and console-frontend-v<semver>. The bare Service name agentops-console is the frontend's and stays (console-modular-architecture)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "replaced",
+        "replacement",
+        "used to",
+        "gone"
+      ]
+    },
+    {
+      "id": "classic-look",
+      "pattern": "\\bclassic\\b[^\\n]{0,48}\\blooks?\\b|\\blooks?\\b[^\\n]{0,48}\\bclassic\\b|\\bclassic\\b(?:[^\\w\")]{1,4}|[^\\w\")]{1,3}(?:or|and)[^\\w\")]{1,3})workspace\\b|\\bworkspace\\b(?:[^\\w\")]{1,4}|[^\\w\")]{1,3}(?:or|and)[^\\w\")]{1,3})classic\\b|[?&]look=classic|defaultLook\\W{1,4}classic",
+      "says": "the console has one look, workspace. The look registry stays so a second look is one registration, and a request for classic falls back to workspace (console-modular-architecture)",
+      "allow": [
+        "removed",
+        "retired",
+        "deleted",
+        "no longer",
+        "is gone",
+        "replaced",
+        "replacement",
+        "used to",
+        "gone",
+        "falls back",
+        "tolerated",
+        "skipped",
+        "ignored"
+      ]
+    },
+    {
+      "id": "directory-component",
+      "pattern": "director(?:y|ies)\\s+(?:is|are)\\s+(?:a\\s+)?component",
+      "says": "a top-level directory is a CONTAINER (C4), built into one or more images. Component names functionality INSIDE a container, so a module's backend or UI component keeps the word (console-modular-architecture)",
+      "allow": [
+        "CONTAINER",
+        "removed",
+        "retired",
+        "no longer",
+        "replaced",
+        "is now",
+        "used to",
+        "keeps the word"
       ]
     }
   ]

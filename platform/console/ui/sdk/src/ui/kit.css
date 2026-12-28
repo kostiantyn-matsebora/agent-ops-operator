@@ -1,0 +1,207 @@
+/* Workspace look: the Configuration pages. Tokens only (--ao-*, --wk-*). */
+
+.wk-cfg {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.wk-cfg-crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.wk-cfg-crumb a {
+  color: var(--ao-brand-strong);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.wk-cfg-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wk-cfg-crumb i {
+  font-style: normal;
+  color: var(--ao-text-subtle);
+}
+
+.wk-cfg-h {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.wk-cfg-glyph {
+  flex: none;
+  color: var(--ao-text-subtle);
+}
+
+.wk-cfg-icon {
+  vertical-align: -0.125em;
+  flex: none;
+}
+
+.wk-cfg-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.wk-cfg-dim {
+  color: var(--ao-text-subtle);
+}
+
+.wk-cfg-small {
+  font-size: 12px;
+}
+
+.wk-cfg-multi {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---- kind index ---- */
+
+/* ---- tables ---- */
+
+.wk-cfg-tw {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.wk-cfg-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wk-cfg-kvchip {
+  display: inline-block;
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 12px;
+  background: var(--ao-surface-alt);
+  color: var(--ao-text-subtle);
+}
+
+.wk-cfg-kvchip.blue {
+  background: var(--ao-brand-soft);
+  color: var(--ao-brand-strong);
+}
+
+.wk-cfg-kvchip.more {
+  font-weight: 600;
+}
+
+/* ---- detail ---- */
+
+.wk-cfg-kv {
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: 8px 14px;
+}
+
+.wk-cfg-kv dt {
+  color: var(--ao-text);
+}
+
+/* ---- states ---- */
+
+.wk-cfg-state,
+.wk-cfg-empty {
+  text-align: center;
+  color: var(--ao-text-subtle);
+  padding: 16px;
+}
+
+.wk-cfg-state[data-state='error'] b {
+  color: var(--ao-danger, inherit);
+}
+
+/* ---- YAML ---- */
+
+.wk-cfg-yamlbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wk-cfg-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wk-cfg-yaml {
+  padding: 12px;
+  max-height: 65vh;
+  max-width: 100%;
+  border-radius: var(--wk-radius-sm);
+  background: var(--ao-code-bg);
+  border: 1px solid var(--ao-border);
+  tab-size: 2;
+}
+
+.wk-cfg-yaml.wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wk-cfg-yl {
+  display: flex;
+}
+
+.wk-cfg-yn {
+  flex: none;
+  user-select: none;
+  text-align: right;
+  margin-inline-end: 12px;
+  color: var(--ao-text-subtle);
+  opacity: 0.7;
+}
+
+.wk-cfg-yt {
+  flex: 1 1 auto;
+  white-space: inherit;
+}
+
+.wk-cfg-y-key {
+  color: var(--ao-brand);
+}
+
+.wk-cfg-y-string {
+  color: var(--ao-success);
+}
+
+.wk-cfg-y-number,
+.wk-cfg-y-literal {
+  color: var(--ao-accent);
+}
+
+.wk-cfg-y-comment,
+.wk-cfg-y-punct {
+  color: var(--ao-text-subtle);
+}
+
+@media (max-width: 640px) {
+  .wk-cfg-kv {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .wk-cfg-kv dd {
+    margin-bottom: 8px;
+  }
+}

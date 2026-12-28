@@ -8,7 +8,9 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -31,7 +33,7 @@ func TestConsoleAdapterReconcilesToAReachableWorkload(t *testing.T) {
 	createConsoleAdapterAndChannel(t, ctx)
 	reconcileAdapter(t, "console")
 
-	workload := types.NamespacedName{Namespace: ns, Name: channelshandler.AdapterDeploymentName("console")}
+	workload := types.NamespacedName{Namespace: ns, Name: "agentops-console-backend"}
 	var deploy appsv1.Deployment
 	if err := k8sClient.Get(ctx, workload, &deploy); err != nil {
 		t.Fatalf("console workload not created: %v", err)
@@ -41,16 +43,78 @@ func TestConsoleAdapterReconcilesToAReachableWorkload(t *testing.T) {
 	assertConsoleChannelServedOnceAvailable(t, ctx, &deploy)
 }
 
+// An upgrade from the old agentops-adapter-<name> naming must not orphan the
+// objects the rename replaces: the reconciler retires the legacy Deployment
+// and Service it owns once the console workload takes its fixed name.
+func TestConsoleUpgradeRetiresTheLegacyWorkload(t *testing.T) {
+	ctx := context.Background()
+	// Reuse the console adapter the sibling test creates (the fixed workload
+	// name has one owner); create it if this test runs first.
+	adapter := &agentopsv1alpha1.ChannelAdapter{}
+	adapter.Name, adapter.Namespace = "console", ns
+	adapter.Labels = map[string]string{"app.kubernetes.io/name": "agentops-console"}
+	adapter.Spec.Image = "kmatsebora/agentops-console:0.1.0"
+	port := int32(8080)
+	adapter.Spec.Port = &port
+	if err := k8sClient.Create(ctx, adapter); err != nil && !apierrors.IsAlreadyExists(err) {
+		t.Fatal(err)
+	}
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "console"}, adapter); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	owner := metav1.OwnerReference{
+		APIVersion: agentopsv1alpha1.GroupVersion.String(), Kind: "ChannelAdapter",
+		Name: adapter.Name, UID: adapter.UID, Controller: &yes,
+	}
+	legacyName := "agentops-adapter-console"
+	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
+		Name: legacyName, Namespace: ns, OwnerReferences: []metav1.OwnerReference{owner},
+	}}
+	deploy.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "legacy-console"}}
+	deploy.Spec.Template.Labels = map[string]string{"app": "legacy-console"}
+	deploy.Spec.Template.Spec.Containers = []corev1.Container{{Name: "console", Image: "old:1"}}
+	if err := k8sClient.Create(ctx, deploy); err != nil {
+		t.Fatal(err)
+	}
+	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{
+		Name: legacyName, Namespace: ns, OwnerReferences: []metav1.OwnerReference{owner},
+	}}
+	svc.Spec.Ports = []corev1.ServicePort{{Port: 8080}}
+	svc.Spec.Selector = map[string]string{"app": "legacy-console"}
+	if err := k8sClient.Create(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+
+	reconcileAdapter(t, "console")
+
+	var goneDeploy appsv1.Deployment
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: legacyName}, &goneDeploy); err == nil {
+		t.Fatal("legacy Deployment should have been retired by the rename")
+	}
+	var goneSvc corev1.Service
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: legacyName}, &goneSvc); err == nil {
+		t.Fatal("legacy Service should have been retired by the rename")
+	}
+	var renamed appsv1.Deployment
+	if err := k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: "agentops-console-backend"}, &renamed); err != nil {
+		t.Fatalf("renamed workload should exist: %v", err)
+	}
+}
+
 func createConsoleAdapterAndChannel(t *testing.T, ctx context.Context) {
 	t.Helper()
 	adapter := &agentopsv1alpha1.ChannelAdapter{}
 	adapter.Name, adapter.Namespace = "console", ns
+	// The chart's component label is what makes the manager name the workload
+	// and Service agentops-console-backend instead of agentops-adapter-console.
+	adapter.Labels = map[string]string{"app.kubernetes.io/name": "agentops-console"}
 	adapter.Spec.Image = "kmatsebora/agentops-console:0.1.0"
 	yes := true
 	port := int32(8080)
 	// The console reads agentops CRs, so it names the account the CHART grants
 	// its read-only Role. Naming it is what mounts the token.
-	adapter.Spec.ServiceAccountName = "agentops-adapter-console"
+	adapter.Spec.ServiceAccountName = "agentops-console-backend"
 	adapter.Spec.Port = &port
 	adapter.Spec.Singleton = &yes
 	if err := k8sClient.Create(ctx, adapter); err != nil {

@@ -30,6 +30,11 @@ t = {"module": "ex.test/m",
        "contract": {"rank": 1, "same_module": [], "other_modules": [], "foundation": False},
        "foundation": {"rank": 0, "same_module": [], "other_modules": [], "foundation": True}},
      "deny_imports": {"domain": deny, "contract": deny, "kernel": deny},
+     "group_rules": {
+       "kernel": {"imports": ["foundation"], "from_layers": "all"},
+       "foundation": {"imports": ["kernel", "crd"], "from_layers": "impure"},
+       "crd": {"imports": ["kernel"], "from_layers": "impure"},
+       "harness": {"imports": ["*"], "from_layers": "none"}},
      "kernel": ["internal/kernel"], "foundation": ["internal/foundation/..."],
      "crd": ["api/v1"], "main": ["cmd/m"], "harness": ["test/..."],
      "modules": {"a": mod("a"), "b": mod("b")}}
@@ -102,6 +107,12 @@ it "a layer naming an unknown layer in its edges is rejected"
 write_table "$dir/bad.json" 't["layers"]["trigger"]["same_module"].append("service")'
 out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
 assert_status 2 "$?"
+
+it "an edges source mapping to a non-list is rejected"
+write_table "$dir/bad.json" 't["edges"] = {"a": "b"}'
+out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
+assert_status 2 "$?"
+assert_contains "$out" "must map to a list"
 
 # --- the edges -----------------------------------------------------------------
 
@@ -249,5 +260,81 @@ it "an unreadable go list file exits 2 with a message, not a traceback"
 out=$(python3 "$CHECK" --table "$dir/t.json" --golist "$dir/missing.json" 2>&1)
 assert_status 2 "$?"
 assert_contains "$out" "cannot read the import graph"
+
+# --- the root, and names read from the table --------------------------------
+
+it "a layer and a group the table names itself are read from it, not from the script"
+write_table "$dir/t.json" 'for m in t["modules"].values(): m["source"] = m.pop("store"); m["source"] = [p.replace("/store", "/source") for p in m["source"]]
+t["layers"]["source"] = t["layers"].pop("store")
+for row in t["layers"].values():
+    for f in ("same_module", "other_modules"):
+        row[f] = ["source" if x == "store" else x for x in row[f]]
+t["core"] = ["internal/core"]
+t["group_rules"]["core"] = {"imports": [], "from_layers": "impure"}'
+write_golist "$dir/g.json" "internal/core=" "internal/a/handler=internal/a/source,internal/core" "internal/a/source=internal/core" "internal/a/domain=internal/core"
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "internal/a/domain (a/domain) imports internal/core (core)"
+assert_not_contains "$out" "internal/a/handler"
+
+it "a group with no row in group_rules is rejected, exit 2"
+write_table "$dir/bad.json" 't["core"] = ["internal/core"]'
+out=$(python3 "$CHECK" --table "$dir/bad.json" --golist /dev/null 2>&1)
+assert_status 2 "$?"
+assert_contains "$out" "no row in \`group_rules\`"
+
+it "a group importing itself is allowed even when it admits no importer"
+write_table "$dir/t.json" 't["solo"] = ["internal/solo"]; t["group_rules"]["solo"] = {"imports": [], "from_layers": "none"}'
+write_golist "$dir/g.json" "internal/solo=internal/solo"
+out=$(run)
+assert_status 0 "$?"
+
+it "a wildcard importer cannot reach a group that admits no importer"
+write_table "$dir/t.json" 't["top"] = ["internal/top"]; t["group_rules"]["top"] = {"imports": [], "from_layers": "none"}'
+write_golist "$dir/g.json" "test/h=internal/top" "internal/top="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "forbidden-edge"
+
+it "a wildcard importer cannot reach a group that admits only main"
+write_table "$dir/t.json" 't["mainonly"] = ["internal/mainonly"]; t["group_rules"]["mainonly"] = {"imports": [], "from_layers": "main"}'
+write_golist "$dir/g.json" "test/h=internal/mainonly" "internal/mainonly="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "forbidden-edge"
+
+it "a pure layer cannot import a CRD type, an impure layer can"
+write_golist "$dir/g.json" "internal/a/domain=api/v1" "internal/a/handler=api/v1" "api/v1="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "internal/a/domain (a/domain) imports api/v1"
+assert_not_contains "$out" "internal/a/handler (a/handler) imports api/v1"
+
+it "a group whose imports names main still cannot import main"
+write_table "$dir/t.json" 't["group_rules"]["kernel"]["imports"] = ["foundation", "main"]'
+write_golist "$dir/g.json" "internal/kernel=cmd/m" "cmd/m="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "upward-import"
+
+it "edges: a contract import between modules is refused unless the table names the edge"
+write_table "$dir/t.json" 't["edges"] = {"a": ["b"], "b": []}'
+write_golist "$dir/g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "component-edge: internal/b/handler (b/handler) imports internal/a/contract"
+assert_not_contains "$out" "internal/a/handler"
+
+it "--root reads <root>/layering.json and checks that module's packages"
+write_table "$dir/root-table.json" 't["edges"] = {"a": ["b"], "b": []}'
+mkdir -p "$dir/root"; cp "$dir/root-table.json" "$dir/root/layering.json"
+write_golist "$dir/root-g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="
+out=$(python3 "$CHECK" --root "$dir/root" --golist "$dir/root-g.json" 2>&1)
+assert_status 1 "$?"
+assert_contains "$out" "component-edge"
+
+it "the committed console table is a valid table"
+out=$(python3 "$CHECK" --table "$ROOT/platform/console/layering.json" --golist /dev/null 2>&1)
+assert_status 0 "$?"
 
 summary

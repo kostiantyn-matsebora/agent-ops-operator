@@ -70,12 +70,17 @@ A module's UI component SHALL export a manifest with these fields.
 
 Whether a module is enabled is not a manifest field. The chart value `console.modules.<id>.enabled` (`console-deployment`) names the module by its `id`.
 
-The shell SHALL read routes, navigation and permissions from the manifest alone. A module SHALL NOT register a route or a navigation entry by any other means.
+The shell SHALL read routes, navigation and permissions from the manifest alone. A module SHALL NOT register a route or a navigation entry by any other means. The shell's secondary navigation for the shipped `conversations` and `config` modules is the one bounded exception, named in the scenario below, which an extraction follow-up removes.
 
 #### Scenario: Navigation comes from manifests
 
 - **WHEN** the shell builds its navigation
 - **THEN** each entry comes from a registered module's manifest and the shell holds no entry of its own for a module
+
+#### Scenario: The shell's secondary navigation for two modules is a bounded coupling
+
+- **WHEN** the shell draws the secondary navigation of the `conversations` and `config` modules
+- **THEN** `NavPanel` and `ConversationScopes` name those two shipped modules directly, which is the documented gap an extraction follow-up removes, and a new module's primary navigation still comes only from its manifest
 
 #### Scenario: A route outside the manifest does not exist
 
@@ -178,12 +183,17 @@ A module SHALL depend on the console only through the SDK (`The UI SDK is the mo
 
 ### Requirement: Rule c, styles are self-contained and use tokens only
 
-A module's styles SHALL be scoped to the module. A module SHALL NOT ship global CSS or import a stylesheet for its side effect. It SHALL take every colour from the theme tokens (`console-theming`).
+A module's styles SHALL be scoped to the module. A module SHALL NOT ship global CSS or import a stylesheet for its side effect. It SHALL take every colour from the theme tokens (`console-theming`). While one theme ships, the selector parse accepts a bare element selector and a module may read the shared `ao-*` classes — the bounded gap the scenario names, which the theming follow-up closes.
 
 #### Scenario: A global rule fails the check
 
 - **WHEN** a module ships a rule that targets an element outside its own root
 - **THEN** the module check fails and names the module and the rule
+
+#### Scenario: One theme ships, so the colour seam is bounded
+
+- **WHEN** only the `default` theme is registered
+- **THEN** the theme-owned `--ao-` colour tokens and the shared `ao-*` classes a module reads are the documented gap a second theme closes, and rule c's selector parse accepts a bare element selector until the theming follow-up tightens it
 
 ### Requirement: Rule d, the manifest declares routes, navigation and permissions and the shell owns the router
 
@@ -295,7 +305,7 @@ The `conversations` module SHALL send the user's input through the signal adapte
 
 One machine-readable table SHALL list each backend component, each layer and the allowed imports. An import check SHALL fail the build when a package imports upward, imports another component's package other than its `contract`, or belongs to no component.
 
-The table and the check SHALL be the ones `manager-modulith` defines under `manager-module-boundaries` (the import check script under `.github/scripts/` that reads `layering.json`), one implementation parameterised by root.
+The table and the check SHALL be the ones `manager-module-boundaries` defines (the import check script under `.github/scripts/` that reads `layering.json`), one implementation parameterised by root.
 
 The layering table SHALL name the dependency rules between backend components above, and the check SHALL enforce them. A violation SHALL be reported with the file, the line and the rule.
 

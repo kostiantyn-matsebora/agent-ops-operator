@@ -19,13 +19,15 @@ const OwnLabelKeyPrefix = "agentops.dev/"
 const AppLabelKey = "app.kubernetes.io/name"
 
 // OwnedNamePrefixes are the workload names agent-ops gives its own pods:
-// runtime pods, MCP ConfigMaps, channel and signal adapter workloads, and the
-// housekeeping and context-probe CronJobs' pods. Matching the name needs no
-// API read, so it holds before any cache is warm.
+// runtime pods, MCP ConfigMaps, channel and signal adapter workloads, the
+// console's two workloads, and the housekeeping and context-probe CronJobs'
+// pods. Matching the name needs no API read, so it holds before any cache is
+// warm.
 var OwnedNamePrefixes = []string{ //nolint:gochecknoglobals // exported read-only lookup table, part of the public API
 	"agentops-conv-",
 	"agentops-mcp-conv-",
 	"agentops-adapter-",
+	"agentops-console-",
 	"agentops-signal-",
 	"agentops-housekeeping-",
 	"agentops-context-probe-",

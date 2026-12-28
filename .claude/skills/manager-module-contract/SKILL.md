@@ -1,13 +1,15 @@
 ---
 name: manager-module-contract
-description: What a manager module's contract holds, how another module reaches it, and how a module is extended without breaking that. Use when one module needs something from another, or when adding a capability to a module.
+description: What a manager module's contract holds, how another module reaches it, and how a module is extended without breaking that. Use when one module needs something from another, or when adding a capability to a module, in the manager or in the console backend.
 ---
 
 # A module's contract
 
 Adapted from the Ardan Labs `service` business-layer extensions. Where theirs wraps a relational core, a module here is backed by a **state record** or a **CRD type** in its `store` layer. That edge never appears in the contract.
 
-Read `.claude/rules/layering.md` for the table and the six modules.
+Read `.claude/rules/layering.md` for the table and the modules of your root. The manager has six. The console backend has five modules and two adapter components.
+
+**In the console backend** a component's upstream edge is its `source`, not a `store`, and a component may import another's `contract` only on an edge of the table's `edges` (`overview` to `config`, `topology` to `conversations`, `channel` to `conversations`, `conversations` to `signal`, the two adapters never to each other). A new edge is a line in `platform/console/layering.json`, in the change that needs it.
 
 ## What the contract holds
 
@@ -41,4 +43,4 @@ A concern that wraps a use case (an audit entry, a metric) is a decorator around
 
 - The contract has no field of a live type.
 - Another module's import in your diff ends in `/contract`.
-- `make -C platform/manager layers` and `make -C platform/manager test` pass.
+- `make -C platform/manager layers` and `make -C platform/manager test` pass, or in the console backend the import check with `--root platform/console` and `make -C platform/console test`.
