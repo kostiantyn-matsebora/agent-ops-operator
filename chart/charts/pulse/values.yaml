@@ -49,7 +49,7 @@ signal:
     # signingSecret is enforced on every delivery whether or not the adapter
     # registered the webhook itself, and an unmatched source's 404 names it.
     # 0.3.0: sends a per-delivery signalId, so a re-sent alert is stored once.
-    tag: "0.3.0"
+    tag: "0.4.0"
   resources: {}
   # WHO MAY POST WEBHOOKS HERE, when global.agentops.networkPolicy is on.
   # Raw NetworkPolicyPeer entries, exactly like the parent chart's
@@ -377,7 +377,7 @@ mcpServer:
   nodeSelector: {}
   image:
     repository: ghcr.io/kostiantyn-matsebora/agentops-mcp-pulse
-    tag: "0.1.1"
+    tag: "0.2.0"
   # REQUIRED when enabled: the Pulse base URL mcp-pulse forwards every tool
   # call to. Empty FAILS the render — never defaulted, mcp-pulse has no
   # in-cluster endpoint of its own to fall back onto.

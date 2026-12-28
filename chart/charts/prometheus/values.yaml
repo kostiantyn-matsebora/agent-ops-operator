@@ -21,7 +21,7 @@ alertmanager:
     # degrades to a manual-registration message naming the parse problem
     # instead of failing silently.
     # 0.9.0: sends a per-alert signalId, so a re-sent alert is stored once.
-    tag: 0.9.0
+    tag: 0.10.0
   resources: {}
   # Sender self-registration. VICTORIAMETRICS ONLY — it writes a
   # VMAlertmanagerConfig, and vanilla Alertmanager has no such object.
