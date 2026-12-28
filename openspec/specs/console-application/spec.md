@@ -336,6 +336,11 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 - **WHEN** a request arrives at the frontend carrying a `Connection` header and no `X-Forwarded-Proto`
 - **THEN** the console backend receives an `X-Forwarded-Proto` set to the scheme the frontend served the request on, and the `Connection` header is consumed rather than forwarded
 
+#### Scenario: The frontend overwrites X-Real-IP and appends X-Forwarded-For
+
+- **WHEN** a request arrives at the frontend carrying a client-supplied `X-Real-IP` and `X-Forwarded-For`
+- **THEN** the console backend receives `X-Real-IP` set to the direct peer's address and `X-Forwarded-For` with the direct peer appended to the client's chain
+
 ### Requirement: The frontend is the console's single entry
 
 The frontend SHALL be the only workload an ingress or a port-forward reaches. It SHALL serve the application, answer any path that is not an asset or an API path with the application's entry page, and proxy every path under `/api` to the console backend.

@@ -307,6 +307,10 @@ jobs:
             echo "::error::platform/console is not an npm workspace (package.json missing or has no workspaces)"
             exit 1
           fi
+      # The workspace step exits 1 when present=false, so the job has already
+      # stopped before any step below runs. These guards are defensive only,
+      # kept so a future edit to that step cannot silently run npm on a tree
+      # that is not a workspace.
       - uses: actions/setup-node@v4
         if: steps.workspace.outputs.present == 'true'
         with:

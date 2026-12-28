@@ -202,6 +202,9 @@ def edge_rule(table, imp, tgt):
     # importer's wildcard rather than being bypassed by it.
     if tg in rules and rules[tg]["from_layers"] == "none":
         return "forbidden-edge"
+    # `from_layers: main` admits only main, so it too outranks a wildcard.
+    if tg in rules and rules[tg]["from_layers"] == "main":
+        return None if ig == "main" else "forbidden-edge"
     if ig in rules and "*" in rules[ig]["imports"]:
         return None
     if ig in rules:

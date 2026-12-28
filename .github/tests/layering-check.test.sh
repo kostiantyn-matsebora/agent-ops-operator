@@ -290,6 +290,13 @@ out=$(run)
 assert_status 1 "$?"
 assert_contains "$out" "forbidden-edge"
 
+it "a wildcard importer cannot reach a group that admits only main"
+write_table "$dir/t.json" 't["mainonly"] = ["internal/mainonly"]; t["group_rules"]["mainonly"] = {"imports": [], "from_layers": "main"}'
+write_golist "$dir/g.json" "test/h=internal/mainonly" "internal/mainonly="
+out=$(run)
+assert_status 1 "$?"
+assert_contains "$out" "forbidden-edge"
+
 it "a pure layer cannot import a CRD type, an impure layer can"
 write_golist "$dir/g.json" "internal/a/domain=api/v1" "internal/a/handler=api/v1" "api/v1="
 out=$(run)

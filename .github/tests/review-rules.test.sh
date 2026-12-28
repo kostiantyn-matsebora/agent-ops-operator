@@ -18,10 +18,12 @@ it "the layering rule goes to a manager or console backend path and to no other 
 assert_contains "$(r platform/manager/cmd/manager/httpapi/signals.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/manager/cmd/manager/main.go)" ".claude/rules/layering.md"
 assert_contains "$(r platform/console/main.go)" ".claude/rules/layering.md"
-assert_contains "$(r platform/console/internal/channel/adapter.go)" ".claude/rules/channel-spec.md"
-assert_contains "$(r platform/console/internal/signal/adapter.go)" ".claude/rules/signal-rules.md"
 assert_not_contains "$(r signals/cron/main.go)" "layering.md"
 assert_not_contains "$(r chart/values.yaml)" "layering.md"
+
+it "the channel and signal rules go to the console's adapter paths"
+assert_contains "$(r platform/console/internal/channel/adapter.go)" ".claude/rules/channel-spec.md"
+assert_contains "$(r platform/console/internal/signal/adapter.go)" ".claude/rules/signal-rules.md"
 
 it "the repository map goes only to what derives the tree"
 assert_contains "$(r .github/components.sh)" ".claude/rules/structure.md"
