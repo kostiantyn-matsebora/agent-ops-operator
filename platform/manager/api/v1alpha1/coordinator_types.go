@@ -16,6 +16,8 @@ import (
 // AgentCapability.
 //
 // +kubebuilder:validation:XValidation:rule="has(self.capabilityRef) != has(self.coordinatorRef)",message="exactly one of capabilityRef or coordinatorRef"
+// +kubebuilder:validation:XValidation:rule="!(has(self.repos) && has(self.subPath))",message="repos and subPath are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="(has(self.repos) || has(self.subPath)) ? self.workspace == 'shared' : true",message="repos and subPath require workspace: shared"
 type CoordinatorAgentEntry struct {
 	// Name is how the `invoke` verb addresses this entry — unique within the
 	// Coordinator, never a Kubernetes identifier.
@@ -54,6 +56,33 @@ type CoordinatorAgentEntry struct {
 	// +kubebuilder:default=own
 	// +optional
 	Workspace string `json:"workspace,omitempty"`
+	// Repos narrows a `workspace: shared` member to specific repositories of
+	// its workspace owner. Each named repository mounts at
+	// `/workspace/<name>`, and no other repository of the owner's tree is
+	// visible — hard isolation, not a hint. Valid only with
+	// `workspace: shared`, and only when the owner resolves two or more
+	// repositories, the same rule a bare `workingDir` already enforces: a
+	// single repository has no name-level subdirectory to isolate.
+	//
+	// Mutually exclusive with SubPath. A name not in the owner's resolved
+	// `repositories[]` refuses the Coordinator's `Ready` condition, naming
+	// the entry.
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:MaxItems=32
+	Repos []string `json:"repos,omitempty"`
+	// SubPath narrows a `workspace: shared` member to one sub-directory of
+	// its workspace owner's tree, mounted at `/workspace` in place of the
+	// owner's whole tree. Relative to the owner's workspace root, never
+	// absolute and never containing `..`.
+	//
+	// Mutually exclusive with Repos. Valid only with `workspace: shared`.
+	// Relative and `..`-free is checked at reconcile, not by CEL here — an
+	// unbounded `agents[]` makes a per-item string rule too costly for the
+	// API server's CEL budget.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	SubPath string `json:"subPath,omitempty"`
 	// RepoContext declares whether this entry's member loads the checkout's
 	// repository context (`load`, the default) or none of it (`omit`).
 	//

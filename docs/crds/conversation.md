@@ -71,6 +71,9 @@ spec:
   workingDir: <workingDir>                  # the RESOLVED working directory, naming an entry in Repositories, …
   workspaceClaimName: <workspaceClaimName>  # the resolved workspace claim, materialized at creation exactly as …
   workspaceOwnerID: <workspaceOwnerID>      # the resolved workspace owner's conversation ID (metadata.uid, never …
+  workspaceRepos:                           # the RESOLVED `agents[].repos` selector, snapshotted at creation …
+  - <workspaceRepo>
+  workspaceSubPath: <workspaceSubPath>      # the RESOLVED `agents[].subPath` selector, snapshotted at creation …
 ```
 <!-- /generated -->
 
@@ -145,6 +148,8 @@ spec:
 | `workingDir` | `string` |  | The RESOLVED working directory, naming an entry in Repositories, snapshotted alongside it. |
 | `workspaceClaimName` | `string` |  | The resolved workspace claim, materialized at creation exactly as ContextClaimName is — never hand-set, empty means ephemeral. |
 | `workspaceOwnerID` | `string` |  | The resolved workspace owner's conversation ID (metadata.uid, never Name — terminology.md), snapshotted at creation exactly as WorkspaceClaimName is, when the originating Coordinator entry declared `workspace: shared` (member-workspace-sharing). |
+| `workspaceRepos` | `[]string` |  | The RESOLVED `agents[].repos` selector, snapshotted at creation exactly as WorkspaceOwnerID is. |
+| `workspaceSubPath` | `string` |  | The RESOLVED `agents[].subPath` selector, snapshotted at creation exactly as WorkspaceOwnerID is. |
 
 <!-- /generated -->
 

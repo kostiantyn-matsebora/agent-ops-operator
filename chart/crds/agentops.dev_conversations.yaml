@@ -744,6 +744,27 @@ spec:
                   owner mounts THAT owner's WorkspaceClaimName and subPath instead of its
                   own.
                 type: string
+              workspaceRepos:
+                description: |-
+                  WorkspaceRepos is the RESOLVED `agents[].repos` selector, snapshotted
+                  at creation exactly as WorkspaceOwnerID is. Non-empty only on a
+                  sharing member whose entry named it. Each entry mounts at
+                  `/workspace/<name>` from the owner's tree, and nothing else of the
+                  owner's tree is mounted. Empty means no selector: a sharing member
+                  mounts the owner's whole tree, exactly as before this field, and a
+                  non-sharing conversation carries none.
+                items:
+                  type: string
+                type: array
+              workspaceSubPath:
+                description: |-
+                  WorkspaceSubPath is the RESOLVED `agents[].subPath` selector,
+                  snapshotted at creation exactly as WorkspaceOwnerID is. Non-empty only
+                  on a sharing member whose entry named it, mutually exclusive with
+                  WorkspaceRepos. Names a sub-directory of the owner's tree mounted at
+                  `/workspace` in place of the owner's whole tree.
+                maxLength: 1024
+                type: string
             required:
             - profileRef
             type: object

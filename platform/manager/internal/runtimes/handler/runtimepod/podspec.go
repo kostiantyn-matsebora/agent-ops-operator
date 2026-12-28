@@ -101,15 +101,15 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 	cfg := resolved.Config
 	in := newPodInputs(conv, profile, mcp, resolved, masterToken)
 
-	workspaceVol, workspaceMount := workspaceVolume(conv, cfg)
+	workspaceVol, workspaceMounts := workspaceVolume(conv, cfg)
 	volumes := make([]corev1.Volume, 0, maxPodVolumes)
 	volumes = append(volumes, workspaceVol)
 	// The context volume is mounted at /data/context, named for what it HOLDS,
 	// and $HOME is pointed at it.
 	volumes = append(volumes, contextVolumes(cfg, in.contextStorage)...)
-	mounts := make([]corev1.VolumeMount, 0, maxAgentMounts)
-	mounts = append(mounts, workspaceMount,
-		corev1.VolumeMount{Name: string(kernel.VolumeContext), MountPath: contextLiveMount})
+	mounts := make([]corev1.VolumeMount, 0, maxAgentMounts+len(workspaceMounts))
+	mounts = append(mounts, workspaceMounts...)
+	mounts = append(mounts, corev1.VolumeMount{Name: string(kernel.VolumeContext), MountPath: contextLiveMount})
 
 	// NO repository auth reaches this container, or any container but
 	// workspace-sync's own (design D5): a credential one `env` away from an
@@ -139,10 +139,14 @@ func Build(conv *state.ConversationRecord, profile *agentopsv1alpha1.AgentProfil
 			},
 		},
 		Spec: corev1.PodSpec{
-			ServiceAccountName:            cfg.ServiceAccount,
-			RestartPolicy:                 corev1.RestartPolicyNever,
-			NodeSelector:                  cfg.NodeSelector,
-			InitContainers:                initContainers(in, workspaceMount),
+			ServiceAccountName: cfg.ServiceAccount,
+			RestartPolicy:      corev1.RestartPolicyNever,
+			NodeSelector:       cfg.NodeSelector,
+			// workspace-sync only ever runs for a conversation resolving its OWN
+			// tree (needsWorkspaceSync requires WorkspaceOwnerID == ""), which is
+			// exactly the case workspaceMounts never splits into more than one —
+			// the scoped shapes apply only to a sharing member.
+			InitContainers:                initContainers(in, workspaceMounts[0]),
 			TerminationGracePeriodSeconds: gracePeriod,
 			SecurityContext: &corev1.PodSecurityContext{
 				RunAsUser: &uid, RunAsGroup: &uid, FSGroup: &uid,
@@ -241,32 +245,63 @@ func agentEnv(in podInputs) []corev1.EnvVar {
 	return append(env, in.profile.Spec.Env...)
 }
 
-// workspaceVolume is the repository checkout volume and its mount, on a claim
-// or ephemeral, at /workspace with NO migration (design D10).
+// workspaceVolume is the repository checkout volume and its mount(s), on a
+// claim or ephemeral, at /workspace with NO migration (design D10).
 //
-// The claim is mounted with a subPath so one claim serves every conversation.
-// The subPath is the conversation's ID, not its Name: a name is unique only
-// among LIVE conversations, so a recreated name would otherwise mount the
-// previous conversation's tree (conversation-identity design Decision 1).
-func workspaceVolume(conv *state.ConversationRecord, cfg Config) (corev1.Volume, corev1.VolumeMount) {
-	mount := corev1.VolumeMount{Name: string(kernel.VolumeWorkspace), MountPath: workspaceMountPath}
+// The claim is mounted with a subPath so one claim serves every
+// conversation. The subPath is the conversation's ID, not its Name: a name
+// is unique only among LIVE conversations, so a recreated name would
+// otherwise mount the previous conversation's tree (conversation-identity
+// design Decision 1).
+//
+// A sharing member scoped by `agents[].repos`/`subPath` (per-repo-scoping)
+// gets MORE THAN ONE mount, or a narrower one, of the SAME claim — never a
+// second volume — so the owner's un-selected repositories are never
+// present in the pod at all, not merely hidden by convention.
+func workspaceVolume(conv *state.ConversationRecord, cfg Config) (corev1.Volume, []corev1.VolumeMount) {
+	name := string(kernel.VolumeWorkspace)
 	if cfg.WorkspacePVC == "" {
-		return corev1.Volume{Name: string(kernel.VolumeWorkspace),
-			VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}, mount
+		return corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+			[]corev1.VolumeMount{{Name: name, MountPath: workspaceMountPath}}
 	}
+	vol := corev1.Volume{Name: name, VolumeSource: corev1.VolumeSource{
+		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.WorkspacePVC},
+	}}
 	// subPath names WHOSE tree this mount reaches, so a sharing member
 	// (member-shared-workspace design D2/D3) mounts the OWNER's subPath
 	// instead of its own. WorkspaceOwnerID is resolved ONCE, at creation, and
 	// never re-resolved here, so a later edit to the causedBy chain cannot
 	// re-wire a running member onto a different tree. Empty keeps the
 	// conversation's own ID.
-	mount.SubPath = conv.ID
+	ownerSubPath := conv.ID
 	if conv.WorkspaceOwnerID != "" {
-		mount.SubPath = conv.WorkspaceOwnerID
+		ownerSubPath = conv.WorkspaceOwnerID
 	}
-	return corev1.Volume{Name: string(kernel.VolumeWorkspace), VolumeSource: corev1.VolumeSource{
-		PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: cfg.WorkspacePVC},
-	}}, mount
+	return vol, workspaceMounts(name, ownerSubPath, conv)
+}
+
+// workspaceMounts is per-repo-scoping's own mount shape: with a `repos`
+// selector, one mount per named repository, each a SIBLING subPath of the
+// owner's tree at /workspace/<name> — the owner's other repositories never
+// get a VolumeMount at all, which is what makes isolation hard rather than
+// a path convention. With a `subPath` selector, one mount of that single
+// sub-directory, still at /workspace. With neither, the owner's (or the
+// conversation's own) whole subPath, exactly as before this change.
+func workspaceMounts(volumeName, ownerSubPath string, conv *state.ConversationRecord) []corev1.VolumeMount {
+	if len(conv.WorkspaceRepos) > 0 {
+		mounts := make([]corev1.VolumeMount, len(conv.WorkspaceRepos))
+		for i, repo := range conv.WorkspaceRepos {
+			mounts[i] = corev1.VolumeMount{
+				Name: volumeName, MountPath: workspaceMountPath + "/" + repo, SubPath: ownerSubPath + "/" + repo,
+			}
+		}
+		return mounts
+	}
+	subPath := ownerSubPath
+	if conv.WorkspaceSubPath != "" {
+		subPath = ownerSubPath + "/" + conv.WorkspaceSubPath
+	}
+	return []corev1.VolumeMount{{Name: volumeName, MountPath: workspaceMountPath, SubPath: subPath}}
 }
 
 // mcpVolume is the volume carrying mcp.json: the rendered ConfigMap
