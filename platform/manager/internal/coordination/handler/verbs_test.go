@@ -732,6 +732,63 @@ func TestCreateMemberSharedOneHopMountsTheCallersOwnClaim(t *testing.T) {
 	}
 }
 
+// A shared member's capability names `workingDir` and no `repositories` of its
+// own. The member records that directory, its entry's repoContext and the
+// owner's claim, and records no repository to clone.
+func TestCreateMemberSharedKeepsWorkingDirWithNoRepositoriesOfItsOwn(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		RepoContext:   agentopsv1alpha1.RepoContextLoad,
+	}
+	capability := testCapability("cap-backend", "profile-backend")
+	capability.Spec.WorkingDir = "infra"
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	caller.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "app", URL: "https://example.com/app.git"}, {Name: "infra", URL: "https://example.com/infra.git"},
+	}
+	r, _ := coordFixture(t, co, caller, capability, testProfile("profile-backend"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkingDir != "infra" || member.RepoContext != agentopsv1alpha1.RepoContextLoad {
+		t.Fatalf("workingDir/repoContext = %q/%q, want infra/load", member.WorkingDir, member.RepoContext)
+	}
+	if member.WorkspaceClaimName != "ws-root" || member.WorkspaceOwnerID != "root-1" {
+		t.Fatalf("claim/owner = %q/%q, want ws-root/root-1", member.WorkspaceClaimName, member.WorkspaceOwnerID)
+	}
+	if len(member.Repositories) != 0 {
+		t.Fatalf("a shared member restates no repositories, got %v", member.Repositories)
+	}
+}
+
+// A workingDir the owner's checkout does not hold is refused at invoke, never
+// recorded as a start directory that does not exist.
+func TestInvokeMemberRefusesSharedWorkingDirTheOwnerDoesNotCheckOut(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+	}
+	capability := testCapability("cap-backend", "profile-backend")
+	capability.Spec.WorkingDir = "infra"
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, _ := coordFixture(t, co, caller, capability, testProfile("profile-backend"))
+
+	_, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err == nil || !strings.Contains(err.Error(), `workingDir "infra"`) {
+		t.Fatalf("InvokeMember = %v, want a refusal naming the workingDir", err)
+	}
+}
+
 // A chain of sharing members has ONE owner (design D2): a member of a
 // sharing member resolves to its PARENT's already-resolved owner, never to
 // its parent — flattened as it is built, no walk needed.

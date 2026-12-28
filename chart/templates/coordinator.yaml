@@ -359,16 +359,15 @@ spec:
     {{- end }}
   {{- end }}
   {{- with $c.workingDir }}
-  # Valid only with two or more entries above — the manager's own
+  # Valid only with two or more entries above. The manager's own
   # `WorkingDirNeedsRepositories` refuses `Ready` otherwise.
   workingDir: {{ . | quote }}
   {{- end }}
   {{- if or $workspace.claimName $workspace.volumeName }}
   # WHERE this root's own checkout lives — unset takes the release default
   # (`persistence.workspace`). A CLAIM already exists and nothing is
-  # created; a VOLUME is not mountable, so naming one makes the MANAGER
-  # render the claim on it, under a derived name, with an explicit empty
-  # storage class — same rule as a Pipeline's own `persistence.workspace`.
+  # created. A VOLUME is not mountable, so the chart renders the claim on it
+  # below, under the name the manager derives.
   persistence:
     workspace:
       {{- with $workspace.claimName }}
@@ -395,5 +394,38 @@ spec:
       capabilityRef:
         name: {{ .capability }}
       {{- end }}
+      {{- with .workspace }}
+      workspace: {{ . | quote }}
+      {{- end }}
+      {{- with .repoContext }}
+      repoContext: {{ . | quote }}
+      {{- end }}
     {{- end }}
+{{- if $workspace.volumeName }}
+---
+{{- /* The manager renders a bound claim for a Pipeline alone, so this one is
+the chart's, under the name the manager derives for a binding that names a
+volume. Both sides must spell it the same way. */}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agentops-{{ $c.name }}-workspace
+  namespace: {{ include "agentops.conversationNamespace" . }}
+  labels:
+    app.kubernetes.io/name: agentops
+    agentops.dev/persisted-volume: workspace
+  annotations:
+    # never delete uncommitted agent work on uninstall
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: {{ $workspace.size | default "10Gi" | quote }}
+  # An explicit empty string: absent, admission fills in the default class and
+  # provisions a second volume beside the one named.
+  storageClassName: ""
+  volumeName: {{ $workspace.volumeName }}
+{{- end }}
 {{- end }}

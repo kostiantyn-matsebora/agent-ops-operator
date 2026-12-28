@@ -12,6 +12,12 @@ for the source and the reference material beside this file.
 
 ### Added
 
+- **The chart-rendered Coordinator can own a shared checkout.**
+  `coordinator.repositories`, `.workingDir`, `.persistence.workspace`,
+  `.toolsets` and `.mcpConfigs`, and `workspace` and `repoContext` on each
+  `coordinator.agents` entry. A `workspace: shared` member's `workingDir` now
+  resolves against the owner's repositories.
+  [Coordinate agents](guides/coordinate-agents.md#own-a-multi-repository-workspace)
 - **Console modules.** `overview`, `queues`, `config`, `topology` and
   `conversations`, each one directory holding a backend component and a UI
   component. `console.modules.<id>.enabled` switches one off, and a disabled

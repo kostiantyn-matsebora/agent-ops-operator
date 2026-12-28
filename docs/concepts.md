@@ -742,6 +742,9 @@ is the [AgentCapability spec page](crds/agent-capability.md)'s.
 - **It may declare its own `repositories`, `agentFile` and `workingDir`.** A
   non-empty list REPLACES the profile's, never merges — see
   [AgentProfile](#agentprofile).
+- **A `workspace: shared` member may name `workingDir` alone.** It resolves
+  against the workspace owner's repositories, and the `invoke` is refused when
+  the owner checks out fewer than two or does not include it.
 - **`maxTurnsPerRun` bounds one run.** A run is one signal or one message, so a
   conversation a person keeps answering gets a fresh count each time. It is a
   hard ceiling: the run stops, fails and says why. The conversation snapshots
