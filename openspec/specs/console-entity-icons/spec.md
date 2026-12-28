@@ -2,7 +2,7 @@
 
 ## Purpose
 Where the console draws a domain entity's icon, how it resolves one, and the
-guarantee that every surface, the look and the topology graph draw the same
+guarantee that every surface, every look and the topology graph draw the same
 icon for the same object.
 
 ## Requirements

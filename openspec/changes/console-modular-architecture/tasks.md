@@ -41,6 +41,7 @@
 - [x] 6.2 Proxy `/api` to Service `agentops-console-backend` server side, the live stream unbuffered, the identity headers forwarded and no CORS. Verified with the same run: a header reaches the backend with its value, none is invented and `X-Forwarded-Proto` keeps the Ingress's value.
 - [x] 6.3 Rename the console backend's workload, Service and account to `agentops-console-backend` (manager `AdapterWorkloadName`, the chart helper, the policies, `lib/selfexclude`, the topology source). Verify with the channels domain test, the console envtest and the chart render tests.
 - [x] 6.4 Give the frontend a probe its policy admits: `httpGet /healthz` on 8081, admitted with no `from` as the manager's probe port is. Verify with the render tests.
+- [x] 6.5 Retire the legacy `agentops-adapter-<name>` Deployment and Service the rename replaces (reconciler `retireLegacyWorkload`/`deleteOwned`), sparing a same-named object it does not control and doing nothing when the name did not change. Verify with the three `TestRetireLegacyWorkload*` unit tests and `TestConsoleUpgradeRetiresTheLegacyWorkload` (envtest).
 
 ## 7. Frontend SDK, shell and loader — frontend-developer
 

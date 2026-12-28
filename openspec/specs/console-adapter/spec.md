@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The console backend's half of the CHANNEL contract. It is a conforming channel adapter, streaming `/channel/ops/stream?adapter=console` and completing ops.
+The console backend's half of the CHANNEL contract. It is a conforming channel adapter, streaming `/channel/ops/stream?adapter=console` and acknowledging ops.
 
 What a person types travels the signal lane instead, a chat signal to `POST /signal/inbound`. The backend is both the channel adapter and the signal adapter, and the browser reaches the cluster through the same two contracts Telegram does and through no other path.
 

@@ -91,7 +91,7 @@ A module id that the build does not know SHALL fail the render and name the ids 
 
 An existing install SHALL migrate with a chart upgrade and no edit to a Channel, a SignalSource or a Pipeline by hand. Pipelines already listing the console channel SHALL keep working. A values file that set only retained keys SHALL keep rendering what it rendered.
 
-#### Scenario: Migration is a tag change
+#### Scenario: Migration needs no CR edit
 - **WHEN** an install running the previous console upgrades to the chart that renders two workloads
 - **THEN** no CR is edited by hand, and pipelines already listing the console channel keep delivering to it
 

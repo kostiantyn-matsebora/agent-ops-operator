@@ -217,8 +217,8 @@ def layer_rule(table, imp, tgt):
     tg, tm, tl = tgt
     rules = table["group_rules"]
     row = layers[il]
-    if tg == "main":
-        return None if ig == "main" else "upward-import"
+    # edge_rule already answers tg == "main" before calling this, so the only
+    # main-related rule left here is a group whose from_layers is main.
     if tg in rules and rules[tg]["from_layers"] == "main":
         return None if ig == "main" else "forbidden-edge"
     if tg in rules:
