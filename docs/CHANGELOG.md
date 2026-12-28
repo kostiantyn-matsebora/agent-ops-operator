@@ -67,12 +67,11 @@ for the source and the reference material beside this file.
     Service, ServiceAccount and Role were `agentops-adapter-<console.name>`.
     The name no longer follows `console.name`, and the adapter contract is
     unchanged. Point anything that named the old Service at `agentops-console`.
-  - **The upgrade leaves the old backend running.** The reconciler creates the
-    new pair and deletes nothing. After the upgrade, delete the old Deployment
-    and Service by name:
-    `kubectl -n <ns> delete deployment,service agentops-adapter-<console.name>`.
-    Also delete the old ServiceAccount, Role and RoleBinding the chart no
-    longer renders if your tooling does not prune them.
+  - **The upgrade retires the old backend.** The reconciler creates the new
+    pair and deletes the old Deployment and Service
+    `agentops-adapter-<console.name>` it owns, so no orphan is left behind. The
+    old ServiceAccount, Role and RoleBinding are chart-owned and Helm prunes
+    them. Delete them by hand if your tooling does not prune them.
   - **The frontend probes `httpGet /healthz` on port 8081**, a port its policy
     admits with no source, as the manager's probe port is. The first frontend
     probed the page port and the kubelet's probe was dropped on Cilium.

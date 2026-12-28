@@ -195,7 +195,39 @@ func (r *Adapters) reconcileWorkload(ctx context.Context, adapter *agentopsv1alp
 	}); err != nil {
 		return nil, err
 	}
+	if err := r.retireLegacyWorkload(ctx, adapter, workloadName); err != nil {
+		return nil, err
+	}
 	return deploy, nil
+}
+
+// retireLegacyWorkload removes the pre-rename Deployment and Service a console
+// ChannelAdapter used to own under agentops-adapter-<name>, so upgrading to the
+// fixed agentops-console-backend name leaves no orphan behind. It acts only
+// when the workload name actually changed, and only on objects this adapter
+// owns — a stranger's same-named object is never touched.
+func (r *Adapters) retireLegacyWorkload(ctx context.Context, adapter *agentopsv1alpha1.ChannelAdapter, workloadName string) error {
+	legacyName := domain.AdapterWorkloadPrefix + adapter.Name
+	if legacyName == workloadName {
+		return nil
+	}
+	if err := r.deleteOwned(ctx, adapter, &appsv1.Deployment{}, legacyName); err != nil {
+		return err
+	}
+	return r.deleteOwned(ctx, adapter, &corev1.Service{}, legacyName)
+}
+
+// deleteOwned deletes one object by name only when this adapter controls it.
+// Absence is success — the upgrade may have already cleaned it up by hand.
+func (r *Adapters) deleteOwned(ctx context.Context, adapter *agentopsv1alpha1.ChannelAdapter, obj client.Object, name string) error {
+	key := types.NamespacedName{Namespace: adapter.Namespace, Name: name}
+	if err := r.Client.Get(ctx, key, obj); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	if !metav1.IsControlledBy(obj, adapter) {
+		return nil
+	}
+	return client.IgnoreNotFound(r.Client.Delete(ctx, obj))
 }
 
 // patchStatus compiles the declared schema, sets the Deployed and Ready

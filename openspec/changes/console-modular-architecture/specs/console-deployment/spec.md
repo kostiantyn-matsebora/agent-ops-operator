@@ -151,6 +151,13 @@ The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
+The reconciler SHALL retire the legacy Deployment and Service `agentops-adapter-<console.name>` it owns once the backend takes its fixed name, so an upgrade leaves no orphan. It SHALL NOT delete a same-named object it does not control.
+
+#### Scenario: An upgrade retires the old-named workload
+
+- **WHEN** the console's `ChannelAdapter` reconciles after the rename to `agentops-console-backend`
+- **THEN** the legacy Deployment and Service `agentops-adapter-<console.name>` it owns are deleted, the `agentops-console-backend` workload exists, and a same-named object it does not control is untouched
+
 The frontend SHALL be rendered by the chart and SHALL be a static-file server with no server-side logic, serving the static application. Its configuration SHALL be one config file baked into the image.
 
 The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
@@ -202,7 +209,7 @@ The entry SHALL state what an operator does on upgrade and what stays untouched.
 1. Upgrade the chart, with no edit to a Channel, a SignalSource or a Pipeline.
 2. Point any Ingress or client at Service `agentops-console`, which is now the frontend's.
 3. Move any caller of the browser API to `/api/<id>/...`.
-4. Delete the leftover Deployment and Service `agentops-adapter-<console.name>`, which the renamed backend replaces and the reconciler no longer owns.
+4. The reconciler retires the leftover Deployment and Service `agentops-adapter-<console.name>` on its own. No manual deletion is needed.
 
 #### Scenario: The entry names the retired image and the steps
 - **WHEN** the release is cut

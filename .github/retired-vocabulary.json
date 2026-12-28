@@ -230,7 +230,10 @@
         "BREAKING",
         "is now",
         "is not",
-        "is never"
+        "is never",
+        "retire",
+        "retires",
+        "legacy"
       ]
     },
     {

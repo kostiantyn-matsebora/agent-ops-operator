@@ -1,7 +1,8 @@
 ## Repository map
 
 **A DIRECTORY IS A CONTAINER, AND ITS PATH IS AN IMAGE NAME.** One
-container, one directory, grouped by runtime role.
+container, one directory, grouped by runtime role. The console is the one
+variant: two containers in one directory, see `platform/console/` below.
 
 | Group | Holds | Type |
 |---|---|---|
