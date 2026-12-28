@@ -70,7 +70,7 @@ A theme that omits a token SHALL be refused at registration with the theme id an
 
 In every theme and scheme the four status tokens SHALL differ from one another in lightness as well as in hue. Each SHALL reach a contrast ratio of at least 3 to 1 against the surface it is drawn on.
 
-The default theme's ramp is retuned for this: warning and neutral move lighter in the light scheme, success and danger move darker in the dark scheme. Every other token keeps its value.
+The default theme's ramp is retuned for this: the light scheme's warning and neutral and the dark scheme's success and danger are adjusted so the four separate in grayscale while each keeps at least 3 to 1 against its surface. Every other token keeps its value.
 
 The console SHALL NOT convey a status by colour alone. Every status SHALL also carry an icon or a word.
 

@@ -160,6 +160,13 @@ The reconciler SHALL retire the legacy Deployment and Service `agentops-adapter-
 - **WHEN** the console's `ChannelAdapter` reconciles after the rename to `agentops-console-backend`
 - **THEN** the legacy Deployment and Service `agentops-adapter-<console.name>` it owns are deleted, the `agentops-console-backend` workload exists, and a same-named object it does not control is untouched
 
+#### Scenario: The backend's account and Role carry the fixed name
+
+- **WHEN** the chart renders the console backend's RBAC
+- **THEN** the ServiceAccount and Role are named `agentops-console-backend`, matching the workload and Service
+
+### Requirement: The frontend is a chart-rendered static-file server
+
 The frontend SHALL be rendered by the chart and SHALL be a static-file server and reverse proxy with no Go server, serving the static application. Its configuration SHALL be one config file baked into the image.
 
 The configuration SHALL serve the application, answer any path that is not an asset or an API path with the entry page, and proxy `/api` to Service `agentops-console-backend`. The browser SHALL reach one origin only, so no CORS header exists.
@@ -167,6 +174,13 @@ The configuration SHALL serve the application, answer any path that is not an as
 The frontend Deployment SHALL take no environment value. It SHALL probe `httpGet /healthz` on a health port of its own, never a `tcpSocket` on the page port.
 
 Its `NetworkPolicy` SHALL admit that port with no source so the kubelet's probe from the node is not dropped.
+
+#### Scenario: The frontend is a static-file server with a probe the policy admits
+
+- **WHEN** the chart is rendered with network policies enabled
+- **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
+
+### Requirement: The console backend's identities and settings
 
 The console backend SHALL read its settings from the console `Channel`'s `config` and receive its credentials through the `Channel`'s `credentialsSecretRef`, as today.
 
@@ -180,11 +194,6 @@ The chart SHALL render the command credential once and use that value both for t
 
 - **WHEN** the two workloads are running
 - **THEN** the console backend pod holds the derived channel token and the derived signal token, and the frontend pod holds neither
-
-#### Scenario: The frontend is a static-file server with a probe the policy admits
-
-- **WHEN** the chart is rendered with network policies enabled
-- **THEN** the frontend container takes no environment, listens on 8080 and 8081, and probes `httpGet /healthz` on 8081, and its policy admits 8081 with no `from`
 
 #### Scenario: The console backend holds the command credential
 - **WHEN** the console backend pod's environment is inspected

@@ -160,6 +160,8 @@ consumes rather than forwards.
 
 The frontend SHALL be the only workload an ingress or a port-forward reaches. It SHALL serve the application, answer any path that is not an asset or an API path with the application's entry page, and proxy every path under `/api` to the console backend.
 
+The browser SHALL talk to the frontend alone, so the application makes no cross-origin call and the console backend sets no CORS header. The console backend SHALL NOT be exposed by an Ingress.
+
 | Content | Caching |
 |---|---|
 | Assets with a content hash in their name | cached for a long time and marked immutable |
@@ -167,8 +169,6 @@ The frontend SHALL be the only workload an ingress or a port-forward reaches. It
 | `/api` responses | not cached by the frontend |
 
 The frontend SHALL carry the live stream unbuffered, so an event reaches the browser as it is sent. It SHALL hold no state, no token and no business logic.
-
-The browser SHALL talk to the frontend alone, and the frontend SHALL proxy `/api` to the console backend server side. The application therefore makes no cross-origin call and the console backend sets no CORS header. The console backend SHALL NOT be exposed by an Ingress.
 
 #### Scenario: A deep link opens the application
 

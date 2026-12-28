@@ -257,7 +257,7 @@ ui_root() { if [ -f "$UI_DIR/package-lock.json" ]; then echo "$UI_DIR"; else ech
 
 playwright_ready() {
   [ -x "$UI_DIR/node_modules/.bin/playwright" ] || [ -x "$(ui_root)/node_modules/.bin/playwright" ] || return 1
-  (cd "$UI_DIR" && npx --no-install playwright --version >/dev/null 2>&1) || return 1
+  (cd "$(ui_root)" && npx --no-install playwright --version >/dev/null 2>&1) || return 1
   [ -n "$(find "${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" -maxdepth 1 -name 'chromium*' 2>/dev/null | head -1)" ]
 }
 
