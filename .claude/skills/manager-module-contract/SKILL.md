@@ -7,7 +7,7 @@ description: What a manager module's contract holds, how another module reaches 
 
 Adapted from the Ardan Labs `service` business-layer extensions. Where theirs wraps a relational core, a module here is backed by a **state record** or a **CRD type** in its `store` layer. That edge never appears in the contract.
 
-Read `.claude/rules/layering.md` for the table and the modules of your root: the manager's six, or the console backend's five modules and two adapter components.
+Read `.claude/rules/layering.md` for the table and the modules of your root. The manager has six. The console backend has five modules and two adapter components.
 
 **In the console backend** a component's upstream edge is its `source`, not a `store`, and a component may import another's `contract` only on an edge of the table's `edges` (`overview` to `config`, `topology` to `conversations`, `channel` to `conversations`, `conversations` to `signal`, the two adapters never to each other). A new edge is a line in `platform/console/layering.json`, in the change that needs it.
 

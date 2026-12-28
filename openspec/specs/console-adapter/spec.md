@@ -58,7 +58,7 @@ Every command SHALL carry as `actor` the identity the console's forward-auth alr
 
 The console backend SHALL hold the command credential only through its environment, projected by the kubelet from the Secret the console `Channel` names in `credentialsSecretRef`, as the key `commandToken`. The frontend SHALL NOT hold it.
 
-When the credential is absent the console SHALL show every write as unavailable with that reason, and SHALL still serve every read.
+When the credential is absent the console backend SHALL show every write as unavailable with that reason, and SHALL still serve every read.
 
 #### Scenario: A close is a command with an actor
 - **WHEN** an operator closes a conversation from the console

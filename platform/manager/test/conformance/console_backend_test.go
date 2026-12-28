@@ -44,7 +44,7 @@ func startConsoleBackend(t *testing.T) *consoleBackend {
 	env := append(contractEnv(mgr, "console", port), api.Env()...)
 	// The fake's signal auth checks only the master token, so the signal
 	// identity is the master token — a modelling simplification.
-	env = append(env, "SIGNAL_ADAPTER_TOKEN="+mgr.Token, "UI_DIR="+t.TempDir(), "AGENTOPS_CRED_CONSOLE_uiToken="+consoleUIToken)
+	env = append(env, "SIGNAL_ADAPTER_TOKEN="+mgr.Token, "AGENTOPS_CRED_CONSOLE_uiToken="+consoleUIToken)
 	p := start(t, "console-backend", build(t, consoleBackendDir), env)
 	p.Port = port
 	waitHealthy(t, p)

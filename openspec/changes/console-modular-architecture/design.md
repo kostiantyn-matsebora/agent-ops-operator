@@ -671,7 +671,7 @@ A live deployment of the split showed three things the first design got wrong.
 | How does the manager know | the chart labels the console's `ChannelAdapter` `app.kubernetes.io/name: agentops-console`, and `AdapterWorkloadName` in the channels domain gives that label the fixed name. The CR's name stays configurable, because the label and never the name selects the rule |
 | Why not the name | `console.name` is configurable and nginx names the backend statically, so the name could not carry the rule |
 | The account and Role | named `agentops-console-backend` too, from one chart helper |
-| The manager's NetworkPolicy | unchanged. It admits the pod by `agentops.dev/adapter: <console.name>`, which the reconciler still sets |
+| The manager's NetworkPolicy | unchanged. It admits the pod by `app.kubernetes.io/name: agentops-adapter`, which the console backend carries. The `agentops.dev/adapter` rule is redundant beside it |
 | Self-exclusion | `lib/selfexclude` gains the `agentops-console-` name prefix, so the console's own pods are never read as signals |
 
 This is BREAKING. Anything that named `agentops-adapter-<console.name>` must name `agentops-console-backend`. The reconciler creates the new Deployment and Service and retires the old pair it owns, so an upgrade leaves no orphan behind.
