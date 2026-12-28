@@ -299,6 +299,13 @@ func assertBlocked(t *testing.T, ctx context.Context, e *Env, pod *corev1.Pod, u
 // writeVerbs are every verb that changes state.
 var writeVerbs = []string{"create", "update", "patch", "delete", "deletecollection"}
 
+// smokeWriteVerbs is the gating tier's representative sample of writeVerbs —
+// one verb, exercised against every resource. `delete` is the most
+// consequential grant to miss, so it stands for the other four in the smoke
+// run; TestConsoleBackendAccountDeniedEveryWriteVerb proves the rest, in the
+// full tier.
+var smokeWriteVerbs = []string{"delete"}
+
 // readVerbs are every verb that reads.
 var readVerbs = []string{"get", "list", "watch"}
 
@@ -314,12 +321,18 @@ var selfSubjectReview = map[string]bool{
 // tests check — denies the console backend's account every write verb on every
 // resource the cluster serves, and secrets entirely; and the frontend pod holds
 // no ServiceAccount token.
+//
+// The gating tier samples ONE representative write verb across every
+// resource (smokeWriteVerbs) rather than every verb — the exhaustive sweep
+// over all five write verbs took 138s alone (#641), pushing the smoke tier
+// past its wall-clock budget for one subtest. The full matrix still runs,
+// in the full tier only: TestConsoleBackendAccountDeniedEveryWriteVerb below.
 func TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken(t *testing.T) {
 	e := requireEnv(t)
 	ctx := context.Background()
 
-	t.Run("the backend account is denied every write verb on every resource", func(t *testing.T) {
-		assertNoWriteAnywhere(t, ctx, e, consoleBackendSA)
+	t.Run("the backend account is denied a representative write verb on every resource", func(t *testing.T) {
+		assertNoWriteAnywhere(t, ctx, e, consoleBackendSA, smokeWriteVerbs)
 	})
 	t.Run("the backend account is denied secrets entirely", func(t *testing.T) {
 		for _, ns := range []string{Namespace, ConversationsNamespace} {
@@ -358,11 +371,12 @@ func TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken(t *testing.T) {
 	})
 }
 
-// assertNoWriteAnywhere asks the authorizer about every write verb on every
-// resource and subresource the API server serves — discovered, not listed, so
-// a kind a later change adds is covered the day it appears — in both
-// namespaces, and on the cluster-scoped ones.
-func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string) {
+// assertNoWriteAnywhere asks the authorizer about every verb in verbs on
+// every resource and subresource the API server serves — discovered, not
+// listed, so a kind a later change adds is covered the day it appears — in
+// both namespaces, and on the cluster-scoped ones. Called with
+// smokeWriteVerbs in the gating tier and writeVerbs in the full tier.
+func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string, verbs []string) {
 	t.Helper()
 	lists, err := e.K.Clientset.Discovery().ServerPreferredResources()
 	if len(lists) == 0 {
@@ -388,7 +402,7 @@ func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string)
 				namespaces = []string{Namespace, ConversationsNamespace}
 			}
 			for _, ns := range namespaces {
-				for _, verb := range writeVerbs {
+				for _, verb := range verbs {
 					ok, err := e.K.Can(ctx, sa, verb, group, r.Name, ns)
 					if err != nil {
 						t.Fatal(err)
@@ -404,6 +418,17 @@ func assertNoWriteAnywhere(t *testing.T, ctx context.Context, e *Env, sa string)
 	if checked == 0 {
 		t.Fatal("no resource was checked")
 	}
+}
+
+// TestConsoleBackendAccountDeniedEveryWriteVerb is the full matrix
+// TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken's smoke run
+// only samples: every write verb, not only the representative one, across
+// every resource the cluster serves (#641).
+func TestConsoleBackendAccountDeniedEveryWriteVerb(t *testing.T) {
+	fullTier(t)
+	e := requireEnv(t)
+	ctx := context.Background()
+	assertNoWriteAnywhere(t, ctx, e, consoleBackendSA, writeVerbs)
 }
 
 // assertFrontendHoldsNoToken reads the LIVE pod, which carries what admission

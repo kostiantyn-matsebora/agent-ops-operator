@@ -250,14 +250,17 @@ Render tests prove the console's two workloads.
 
 ### The system lanes
 
-Three lanes in `platform/manager/test/system/console_edges_test.go`. The first
-runs in the full tier only, since it needs a cluster that enforces policies.
+Four lanes in `platform/manager/test/system/console_edges_test.go`. The first
+and the last run in the full tier only — the first needs a cluster that
+enforces policies, the last is the exhaustive write-verb matrix the smoke
+tier only samples (below).
 
-| Lane | Decides |
-|---|---|
-| `TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager` | a stray pod cannot reach the backend, the frontend reaches no manager port, and each policy selects the live pods |
-| `TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken` | `kubectl auth can-i` denies every write verb on every resource to the backend's account, and the frontend pod mounts no token |
-| `TestConsoleStreamArrivesUnbufferedThroughTheFrontendAndConfirmsATypedMessage` | an event arrives through the frontend as it is written, and a message typed in the console returns to it and confirms the pending bubble |
+| Lane | Tier | Decides |
+|---|---|---|
+| `TestConsoleNetworkPoliciesIsolateTheBackendAndKeepTheFrontendOffTheManager` | full | a stray pod cannot reach the backend, the frontend reaches no manager port, and each policy selects the live pods |
+| `TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken` | smoke, full | `kubectl auth can-i` denies a representative write verb (`delete`) on every resource to the backend's account, and the frontend pod mounts no token |
+| `TestConsoleStreamArrivesUnbufferedThroughTheFrontendAndConfirmsATypedMessage` | smoke, full | an event arrives through the frontend as it is written, and a message typed in the console returns to it and confirms the pending bubble |
+| `TestConsoleBackendAccountDeniedEveryWriteVerb` | full | every write verb, not only the representative sample, on every resource (#641) |
 
 `e2e-live` runs through the Service `agentops-console`, the frontend, so every
 view renders from real data through both containers.
@@ -319,6 +322,37 @@ real credential, gates nothing:
 A fork pull request runs every tier its secret access allows and is not failed
 for the rest. Secrets being unavailable to forks is the intended access
 boundary, not a limitation to work around.
+
+### The gating tier's wall-clock budget (#641)
+
+**A gate answers "is it broken?" quickly. The exhaustive matrix belongs in
+the full tier.** `manager-v0.70.0`'s release smoke took 20m33s against a 20m
+budget, measured mostly in three lanes:
+
+| Lane | Measured | Moved |
+|---|---|---|
+| `TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken`'s write-verb sweep | 138s | yes — samples one verb in the gating tier, the full matrix moved to `TestConsoleBackendAccountDeniedEveryWriteVerb` (full tier) |
+| `TestReplicasTwoDeliversEveryConsoleThread` | 86s | no — a single regression scenario for a real, once-shipped starvation bug, not a combinatorial matrix. Its cost is scheduling a second replica, not a sweep this page can shrink without losing the scenario |
+| `TestWorkspaceAgentFileWithRepoAndWorkingDirResolveThroughARealPod` | 75s | no — one real-pod run proving repo/working-dir disambiguation, already a single concern near the ~1 minute target |
+
+The gating budget (`SYSTEM_BUDGET`) moved from 20m to 18m, reflecting the
+write-verb sweep's own saving. Per the #618 precedent it is only ever
+lowered.
+
+The manager's own `-tags conformance` suite (`ci.yml`, ~6 minutes measured)
+has no comparable exhaustive matrix. Its four lanes over 60s each prove one
+documented, real-time behaviour, not a sweep over many inputs, so none
+moved:
+
+| Lane | Proves |
+|---|---|
+| `TestRuntimeOllamaIdleExit`, `TestRuntimePiIdleExit` | the idle-TTL exit, waited out at the finest minute grain the env var allows |
+| `TestChannelTelegramConformance` | a retry budget bounded by the delivery TTL, including a window it must stay under |
+| `TestSignalK8sEventsConformance` | the k8s-events signal adapter's own conformance set |
+
+**Reusing one release smoke across several tags pushed together is already
+solved**, above — the commit-keyed lookup this release workflow already
+runs.
 
 ## The manager's three structural checks
 
@@ -575,7 +609,7 @@ cd platform/manager; go test -tags system -count=1 -timeout 45m -v ./test/system
 | `SYSTEM_REUSE=1` | keep an existing cluster and leave it running afterwards — the loop for local iteration |
 | `SYSTEM_SKIP_BUILD=1` | with `SYSTEM_REUSE`, images are already built and imported |
 | `SYSTEM_ARTIFACT_DIR` | where failure diagnostics land — manager and adapter logs, the pod list, cluster events, every agentops CR as YAML |
-| `SYSTEM_BUDGET` | wall-clock budget of the gating tier (default `20m`) — exceeding it fails the run, so growth is visible rather than gradual |
+| `SYSTEM_BUDGET` | wall-clock budget of the gating tier (default `18m`) — exceeding it fails the run, so growth is visible rather than gradual. Only ever lowered, never raised to accommodate a slower run |
 | `CLAUDE_CODE_OAUTH_TOKEN` | the real-runtime lane's credential — absent, that lane reports itself skipped |
 
 On any failure the diagnostics are written unconditionally: a cluster that no
