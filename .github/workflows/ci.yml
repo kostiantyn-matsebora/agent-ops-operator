@@ -434,6 +434,13 @@ jobs:
           curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" kubeconform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The default schemas are downloaded from GitHub. Kept between runs, so a
+      # network failure there has nothing left to break.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kubeconform-cache
+          key: kubeconform-chart-${{ hashFiles('chart/**') }}
+          restore-keys: kubeconform-chart-
       - name: Convert this repo's CRDs into validation schemas
         run: python3 .github/scripts/crd-schemas.py chart/crds "$RUNNER_TEMP/crd-schemas"
       - run: helm lint chart
@@ -498,7 +505,7 @@ jobs:
             # so an agentops kind matches locally and never waits on a fetch the
             # default repo cannot answer: that fetch retried and gave up on a
             # slow runner, failing the permutation on a network flake.
-            if ! kubeconform -strict -summary \
+            if ! .github/scripts/kubeconform.sh -strict -summary \
                  -skip CustomResourceDefinition \
                  -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
                  -schema-location default \
@@ -547,6 +554,13 @@ jobs:
           curl -sSfL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
             | tar -xz -C "$RUNNER_TEMP" kubeconform
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      # The default schemas are downloaded from GitHub. Kept between runs, so a
+      # network failure there has nothing left to break.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/kubeconform-cache
+          key: kubeconform-docs-${{ hashFiles('chart/**') }}
+          restore-keys: kubeconform-docs-
       # THREE checks in one run, and the failure names the command to run --
       # a drift check that reports a difference without the fix is a puzzle.
       #
@@ -563,7 +577,7 @@ jobs:
         run: |
           python3 .github/scripts/crd-schemas.py chart/crds "$RUNNER_TEMP/crd-schemas"
           python3 .github/scripts/docs-generate.py --emit-templates "$RUNNER_TEMP/templates.yaml"
-          kubeconform -strict -summary \
+          .github/scripts/kubeconform.sh -strict -summary \
             -schema-location "$RUNNER_TEMP/crd-schemas/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
             -schema-location default \
             "$RUNNER_TEMP/templates.yaml"
