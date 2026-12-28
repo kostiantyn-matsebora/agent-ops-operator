@@ -177,6 +177,7 @@
       "platform/manager/test/**",
       "platform/console/ui/shell/e2e/**",
       "platform/console/ui/shell/e2e-live/**",
+      "platform/console/modules/*/ui/e2e*/**",
       "**/testdata/**"
     ],
     "generated_paths": [
@@ -216,6 +217,7 @@
       "**/zz_generated.*",
       "**/node_modules/**",
       "platform/console/ui/shell/e2e*/**",
+      "platform/console/modules/*/ui/e2e*/**",
       ".github/tests/**",
       "platform/manager/test/**",
       "**/*.d.ts"

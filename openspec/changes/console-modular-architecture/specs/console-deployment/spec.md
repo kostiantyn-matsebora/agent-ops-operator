@@ -147,7 +147,7 @@ Changing the value SHALL NOT change any viewer's stored choice.
 
 The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service, both named `agentops-console-backend`, and injects the derived channel token.
 
-The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role are named `agentops-console`, the chart's name for the console, while the workload and Service take the fixed `agentops-console-backend`.
+The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role are named `agentops-console-backend` too, from one chart helper, matching the workload and Service.
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 
