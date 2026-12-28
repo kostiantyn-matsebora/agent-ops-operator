@@ -7,6 +7,8 @@ import (
 // ConversationSpec pins a conversation to its chat surfaces and an agent
 // profile, and carries its queue of work units (append-only; pruned once
 // processed).
+//
+// +kubebuilder:validation:XValidation:rule="!(has(self.workspaceRepos) && has(self.workspaceSubPath))",message="workspaceRepos and workspaceSubPath are mutually exclusive"
 type ConversationSpec struct {
 	// CausedBy is set when this conversation was created by the `invoke`
 	// verb on another conversation, rather than by a signal or a chat

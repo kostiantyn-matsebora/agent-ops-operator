@@ -768,6 +768,9 @@ spec:
             required:
             - profileRef
             type: object
+            x-kubernetes-validations:
+            - message: workspaceRepos and workspaceSubPath are mutually exclusive
+              rule: '!(has(self.workspaceRepos) && has(self.workspaceSubPath))'
           status:
             description: ConversationStatus is the observed state.
             properties:

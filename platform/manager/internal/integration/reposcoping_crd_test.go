@@ -88,3 +88,17 @@ func TestCoordinatorSubPathWithWorkspaceSharedAdmits(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = k8sClient.Delete(context.Background(), co) })
 }
+
+// The RESOLVED snapshot on Conversation carries the same mutual-exclusivity
+// invariant its doc comment claims, enforced here rather than left unchecked —
+// a cheap object-level rule, unlike the CEL-budget cost a per-item rule on the
+// Coordinator's unbounded agents[] would have had.
+func TestConversationWorkspaceReposAndSubPathAreMutuallyExclusive(t *testing.T) {
+	mkProfile(t, "conv-repos-both-prof")
+	conv := &agentopsv1alpha1.Conversation{}
+	conv.Name, conv.Namespace = "conv-repos-both", ns
+	conv.Spec.ProfileRef = agentopsv1alpha1.ObjectRef{Name: "conv-repos-both-prof"}
+	conv.Spec.WorkspaceRepos = []string{"app"}
+	conv.Spec.WorkspaceSubPath = "src"
+	mustRefuse(t, conv, "mutually exclusive")
+}
