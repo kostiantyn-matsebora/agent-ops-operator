@@ -93,7 +93,7 @@ It MAY add the standard `X-Real-IP`, `X-Forwarded-For` and
 scheme the Ingress reported.
 
 Every other end-to-end request header passes through unmodified as well.
-nginx forwards each header it does not itself set, except the hop-by-hop
+The frontend forwards each header it does not itself set, except the hop-by-hop
 headers HTTP defines (Connection, Keep-Alive and the like), which a proxy
 consumes rather than forwards.
 

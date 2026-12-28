@@ -88,7 +88,7 @@ The frontend's NetworkPolicy SHALL carry a second ingress rule for the probe por
 
 The manager's probe port is admitted the same way.
 
-#### Scenario: The probe is admitted on Cilium
+#### Scenario: The probe is admitted on a policy-enforcing cluster
 
 - **WHEN** the frontend runs in a cluster that enforces its policy, and the kubelet probes `/healthz` on 8081
 - **THEN** the probe is answered and the frontend becomes Ready

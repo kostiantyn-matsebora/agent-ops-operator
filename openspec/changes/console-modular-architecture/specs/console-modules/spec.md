@@ -193,7 +193,7 @@ A module's styles SHALL be scoped to the module. A module SHALL NOT ship global 
 #### Scenario: One theme ships, so the colour seam is bounded
 
 - **WHEN** only the `default` theme is registered
-- **THEN** the look-owned `--ao-` colour tokens and the shared `ao-*` classes a module reads are the documented gap a second theme closes, and rule c's selector parse accepts a bare element selector until the theming follow-up tightens it
+- **THEN** the theme-owned `--ao-` colour tokens and the shared `ao-*` classes a module reads are the documented gap a second theme closes, and rule c's selector parse accepts a bare element selector until the theming follow-up tightens it
 
 ### Requirement: Rule d, the manifest declares routes, navigation and permissions and the shell owns the router
 

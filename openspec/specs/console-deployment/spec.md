@@ -251,7 +251,7 @@ The value SHALL reach the console backend the way `console.write.enabled` does, 
 
 A value that is neither `workspace` nor the retired `classic` SHALL fail the render and name `workspace`.
 
-A value of `classic` SHALL NOT fail the render. The chart SHALL pass it through unchanged and SHALL say so in two places. The post-install notes SHALL carry a warning that `classic` was removed and `workspace` is in use.
+A value of `classic` SHALL NOT fail the render. The chart SHALL store it unchanged and SHALL say so in two places. The post-install notes SHALL carry a warning that `classic` was removed and `workspace` is in use.
 
 The console backend SHALL log one line at start that names the ignored value and report `workspace` to the browser.
 
@@ -281,7 +281,7 @@ Changing the value SHALL NOT change any viewer's stored choice.
 
 The console's `ChannelAdapter` SHALL name the console backend image and a port, so the reconciler owns the console backend's Deployment and its Service, both named `agentops-console-backend`, and injects the derived channel token.
 
-The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role carry the same name.
+The `ChannelAdapter` carries the label `app.kubernetes.io/name: agentops-console`, which is how the manager gives the console its fixed name. The backend's ServiceAccount and Role are named `agentops-console`, the chart's name for the console, while the workload and Service take the fixed `agentops-console-backend`.
 
 The console's `SignalAdapter` SHALL be `servedBy` that `ChannelAdapter`, own no workload, and have its derived signal token injected into the same pod.
 

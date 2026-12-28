@@ -312,7 +312,7 @@ assert_status 1 "$?"
 assert_contains "$out" "component-edge: internal/b/handler (b/handler) imports internal/a/contract"
 assert_not_contains "$out" "internal/a/handler"
 
-it "--root reads <root>/layering.json and runs go list there"
+it "--root reads <root>/layering.json and checks that module's packages"
 write_table "$dir/root-table.json" 't["edges"] = {"a": ["b"], "b": []}'
 mkdir -p "$dir/root"; cp "$dir/root-table.json" "$dir/root/layering.json"
 write_golist "$dir/root-g.json" "internal/a/handler=internal/b/contract" "internal/b/handler=internal/a/contract" "internal/a/contract=" "internal/b/contract="
