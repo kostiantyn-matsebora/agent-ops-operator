@@ -70,6 +70,8 @@ A theme that omits a token SHALL be refused at registration with the theme id an
 
 In every theme and scheme the four status tokens SHALL differ from one another in lightness as well as in hue. Each SHALL reach a contrast ratio of at least 3 to 1 against the surface it is drawn on.
 
+The default theme's ramp is retuned for this: warning and neutral move lighter in the light scheme, success and danger move darker in the dark scheme. Every other token keeps its value.
+
 The console SHALL NOT convey a status by colour alone. Every status SHALL also carry an icon or a word.
 
 #### Scenario: A grayscale render still separates statuses
@@ -149,6 +151,8 @@ Changing the value SHALL NOT change any viewer's stored choice.
 A module and the shell SHALL take every colour from the contract tokens. They SHALL NOT contain a literal colour and SHALL NOT define a CSS custom property outside the contract.
 
 They MAY read a variable defined by the component library, because the shell binds the library's variables to the contract tokens.
+
+Until a second theme ships, a module MAY also read the shared `ao-*` shell classes and the theme-owned `--ao-` colour tokens. This is the bounded colour seam a second theme closes (`console-modules`).
 
 A required check SHALL fail the build on a literal colour or on a custom property defined outside the contract. The failure SHALL name the file and the rule.
 

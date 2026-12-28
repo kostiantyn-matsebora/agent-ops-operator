@@ -163,7 +163,7 @@ images() {
 modules() {
   # test/ is excluded here too: its modules are built by the system pack and the
   # conformance suite, never by the per-module CI matrix.
-  find . -name go.mod -not -path '*/node_modules/*' -not -path './test/*' -mindepth 2 \
+  find . -name go.mod -not -path '*/node_modules/*' -not -path './.pi/*' -not -path './test/*' -mindepth 2 \
     | sed 's|/go.mod$||; s|^\./||' | sort | jq -Rsc 'split("\n") | map(select(length > 0))'
 }
 

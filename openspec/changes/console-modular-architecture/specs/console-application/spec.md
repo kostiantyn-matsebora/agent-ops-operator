@@ -90,7 +90,8 @@ NOT add, remove, rename or rewrite one.
 
 It SHALL add the standard `X-Real-IP`, `X-Forwarded-For` and
 `X-Forwarded-Proto` proxy headers, none of which is an identity header. `X-Forwarded-Proto` keeps the
-scheme the Ingress reported.
+scheme the Ingress reported, falling back to the scheme the frontend served the request on when no
+value arrives.
 
 Every other end-to-end request header passes through unmodified as well.
 The frontend forwards each header it does not itself set, except the hop-by-hop
@@ -141,7 +142,7 @@ The console SHALL NOT gain a second, undocumented way to assert an identity.
 #### Scenario: The frontend adds proxy headers and consumes hop-by-hop ones
 
 - **WHEN** a request arrives at the frontend carrying a `Connection` header and no `X-Forwarded-Proto`
-- **THEN** the console backend receives an `X-Forwarded-Proto` the frontend added, and the `Connection` header is consumed rather than forwarded
+- **THEN** the console backend receives an `X-Forwarded-Proto` set to the scheme the frontend served the request on, and the `Connection` header is consumed rather than forwarded
 
 ## ADDED Requirements
 
