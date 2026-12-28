@@ -31,7 +31,7 @@ with `runtimeRef: claude`. Read [Upgrade](#upgrade) before upgrading.
   allowlist still gates every tool call. A hook in the repository's
   `.claude/settings.json` runs as a shell command in the pod, and the
   allowlist does not apply to it. Set `pi.piCode: false` to turn this off.
-  See [Residual risk](security.md#residual-risk).
+  See [Residual risk](../security.md#residual-risk).
 
 ### Upgrade
 

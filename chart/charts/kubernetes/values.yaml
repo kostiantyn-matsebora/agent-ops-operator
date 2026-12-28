@@ -77,6 +77,7 @@ eventsAdapter:
     # unverified) instead of being dropped.
     # 0.6.0: sends a per-event signalId, so a re-sent event is stored once.
     # 0.7.0: never reports on the conversations namespace's own probe pods.
+    # 0.8.0: rebuilt on the shared contract clients under lib/; behaviour unchanged.
     tag: 0.8.0
   resources: {}
   # Events access for the adapter's ServiceAccount (agentops-signal-<name>).
