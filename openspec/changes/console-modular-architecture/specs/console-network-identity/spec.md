@@ -86,8 +86,6 @@ A NetworkPolicy SHALL admit ingress to the frontend's page port from the pods of
 
 The frontend's NetworkPolicy SHALL carry a second ingress rule for the probe port 8081 with no `from`, because the kubelet's probe comes from the node, which no pod or namespace selector can express. The rule SHALL admit that port and no other. The port SHALL serve one fixed answer at `/healthz` and nothing else.
 
-The manager's probe port is admitted the same way.
-
 #### Scenario: The probe is admitted on a policy-enforcing cluster
 
 - **WHEN** the frontend runs in a cluster that enforces its policy, and the kubelet probes `/healthz` on 8081

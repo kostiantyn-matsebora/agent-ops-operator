@@ -35,7 +35,7 @@
 - [x] 5.4 Give each module a composition entry and let `cmd/backend` call only the enabled ones. Verify the module start test composes each module alone and that a call to an absent module is refused instead of panicking.
 - [x] 5.5 Serve `GET /api/modules` from the registry. Verify a module with `console.modules.<id>.enabled: false` is absent from the answer.
 
-## 6. Frontend: nginx over the static bundle — backend-developer
+## 6. Frontend nginx and the backend rename — backend-developer
 
 - [x] 6.1 Serve the bundle with nginx and `platform/console/nginx.conf`, no Go: the entry page fallback, `404` for a missing hashed asset, long immutable caching for hashed assets, and no caching for the entry page. Verified by running the built image read-only and non-root against a fake backend (D16).
 - [x] 6.2 Proxy `/api` to Service `agentops-console-backend` server side, the live stream unbuffered, the identity headers forwarded and no CORS. Verified with the same run: a header reaches the backend with its value, none is invented and `X-Forwarded-Proto` keeps the Ingress's value.
