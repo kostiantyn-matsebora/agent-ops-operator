@@ -154,7 +154,7 @@ They MAY read a variable defined by the component library, because the shell bin
 
 Until a second theme ships, a module MAY also read the shared `ao-*` shell classes and the theme-owned `--ao-` colour tokens. This is the bounded colour seam a second theme closes (`console-modules`).
 
-A required check SHALL fail the build on a literal colour or on a custom property defined outside the contract. The failure SHALL name the file and the rule.
+A required check SHALL fail the build on a literal colour or on a custom property defined outside the contract. The failure SHALL name the file and the rule. The default theme's own stylesheet is the bounded exception until the theming follow-up extracts its literal colours into the contract (`console-modules` rule c).
 
 #### Scenario: A hard-coded colour fails
 

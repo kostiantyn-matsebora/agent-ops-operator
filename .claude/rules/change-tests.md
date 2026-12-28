@@ -12,7 +12,7 @@ is finished:
 
 | Position | Section | Covers |
 |---|---|---|
-| last − 2 | **Unit tests** | what the change did — `go test ./...` in every module touched, `node --test` in a Node runtime, the chart's render tests for a template, `.github/tests/run.sh` for a workflow script, `npm run test:e2e` (mocked browser tier) for `platform/console`, the npm workspace root |
+| last − 2 | **Unit tests** | what the change did — `go test ./...` in every module touched, `node --test` in a Node runtime, the chart's render tests for a template, `.github/tests/run.sh` for a workflow script, `npm run test:e2e` (mocked browser tier) for the console UI and modules, run from `platform/console`, the npm workspace root |
 | last − 1 | **System tests** | anything a CLUSTER decides — the kubelet, RBAC, an informer, a pod's lifecycle, context continuity — as a lane in `platform/manager/test/system/`, and the pack run. What the console RENDERS from real data — the `e2e-live` suite against a real install |
 | last | **Documentation** | both halves, see `documentation.md` |
 

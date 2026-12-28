@@ -306,7 +306,7 @@ The `ChannelAdapter` SHALL declare `stateAccess`, so the console backend's deriv
 
 The console's token Secret SHALL carry the command credential as a key `commandToken` beside `uiToken` and `readerSalt`. The kubelet SHALL project it into the console backend pod as `AGENTOPS_CRED_<CHANNEL>_commandToken`.
 
-The chart SHALL render the command credential once and use that value both for the manager's own Secret (`channel-output-only`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
+The chart SHALL render the command credential once and use that value both for the manager's own command Secret (`commandAuth.secretName`, default `agentops-command-token`) and for the `commandToken` key. A render test SHALL prove the two copies are equal, including on an upgrade that mints no new value.
 
 #### Scenario: One pod holds both identities, the other holds none
 
