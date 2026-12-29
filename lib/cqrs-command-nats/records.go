@@ -139,11 +139,21 @@ type taskMirror struct {
 	mu   sync.RWMutex
 	docs map[string]*mirrored
 	wake chan struct{}
+	// delayNanos simulates a lagging watch: feed waits this long before
+	// absorbing an update it received. Zero in production; set only by this
+	// package's own tests (setDelay), to reproduce #619's CI flake
+	// deterministically instead of racing real load for it.
+	delayNanos atomic.Int64
 }
 
 func newTaskMirror() *taskMirror {
 	return &taskMirror{docs: map[string]*mirrored{}, wake: make(chan struct{})}
 }
+
+// setDelay sets the lag feed waits before absorbing its next update. Test-only.
+func (m *taskMirror) setDelay(d time.Duration) { m.delayNanos.Store(int64(d)) }
+
+func (m *taskMirror) delay() time.Duration { return time.Duration(m.delayNanos.Load()) }
 
 // recordBucket is one bucket of task records and what the mirror knows of it.
 // Every bucket has its own stream, so its own sequence: applied is the highest
@@ -231,8 +241,20 @@ func (m *taskMirror) feed(ctx context.Context, w jetstream.KeyWatcher, rb *recor
 				rb.once.Do(func() { close(rb.ready) })
 				continue
 			}
-			m.absorb(e)
+			if d := m.delay(); d > 0 {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(d):
+				}
+			}
+			// markApplied runs BEFORE absorb wakes a fresh() waiter: #619 traced a
+			// flake to the reverse order, where a waiter could wake on the stale
+			// applied value this very update was about to raise, see nothing new,
+			// and fall back to the 20ms poll — never wrong, but needless latency
+			// this fence removes instead of leaving it to the fallback.
 			rb.markApplied(e.Revision())
+			m.absorb(e)
 		}
 	}
 }
@@ -299,6 +321,14 @@ func (b *Transport) eligible(queue command.Queue, now time.Time, limit int) []*m
 	return out
 }
 
+// freshWaitBudget bounds fresh()'s wait for a bucket's mirror to catch up to
+// its current LastSeq. #619 traced a CI flake to this budget running out
+// while the watch was still catching up on an ordinary backlog of a few
+// writes, not a genuine outage: long enough to absorb one watch reconnect
+// (run's own 1s backoff, then the replay of a rebuilt watch) under load,
+// named rather than left as the literal that flaked.
+const freshWaitBudget = 5 * time.Second
+
 // fresh waits, a bounded time, until the cache has seen every write the
 // buckets held when this was called, so a listing includes what other replicas
 // wrote a moment ago. It never holds up Submit, Claim, Settle or Fail, which
@@ -328,7 +358,7 @@ func (b *Transport) freshBucket(ctx context.Context, rb *recordBucket) {
 		return
 	}
 	target := info.State.LastSeq
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(freshWaitBudget)
 	for rb.applied.Load() < target && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
