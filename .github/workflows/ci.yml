@@ -116,10 +116,11 @@ jobs:
           echo "changed files:" >&2; cat /tmp/changed.txt >&2
           ./.github/scripts/ci-discover.sh /tmp/changed.txt >> "$GITHUB_OUTPUT"
 
-  # The operator, against a REAL API server. Its own suite file records that
-  # envtest schedules nothing, so this proves the API-server half and nothing
-  # about the kubelet — which is what the e2e-testing change is for.
-  operator:
+  # VET AND LINT, SPLIT FROM THE ENVTEST SUITE SO THEY RUN BESIDE IT, NOT
+  # BEFORE IT (#642). Neither needs envtest or a coverage-instrumented binary,
+  # and `go build ./...` is gone — `go vet` already compiles the module, and
+  # the standalone build bought nothing but a second, redundant compile.
+  operator-vet-lint:
     needs: discover
     if: needs.discover.outputs.operator == 'true'
     runs-on: ubuntu-latest
@@ -127,26 +128,22 @@ jobs:
       run:
         working-directory: ${{ env.ENVTEST_MODULE }}
     steps:
-      # FULL HISTORY for the analysis step: new-code detection and blame read
-      # it, and a shallow clone makes every line "new" on every pull request.
+      # FULL HISTORY: the Go gate below diffs against a base commit, and a
+      # shallow clone makes every line "new" on every pull request.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - id: setup-go
+        uses: actions/setup-go@v5
         with:
           go-version-file: ${{ env.ENVTEST_MODULE }}/go.mod
           cache: true
-      - name: Cache envtest assets
-        uses: actions/cache@v4
-        with:
-          path: ~/.envtest
-          key: envtest-${{ runner.os }}-${{ env.ENVTEST_K8S_VERSION }}
-      - name: Provision envtest
-        run: |
-          ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19 \
-            use "$ENVTEST_K8S_VERSION" --bin-dir ~/.envtest -p path)
-          echo "KUBEBUILDER_ASSETS=$ASSETS" >> "$GITHUB_ENV"
-      - run: go build ./...
+      # RECORDED, NEVER GATED. A miss costs time, not correctness, so this
+      # names the cost in the log rather than failing a build over it — the
+      # hit rate across an ordinary pull request and a release one is read
+      # here, by hand, not asserted.
+      - name: Record whether the Go build cache was restored
+        run: echo "setup-go cache-hit=${{ steps.setup-go.outputs.cache-hit }}"
       - run: go vet ./...
       # The Go gate, on the lines this change adds (.github/actions/go-lint).
       - uses: ./.github/actions/go-lint
@@ -159,6 +156,44 @@ jobs:
       - name: The Go gate rejects the known spaghetti
         working-directory: .
         run: bash .github/tests/go-quality/canary.sh
+
+  # THE OPERATOR'S TEST SUITE, against a REAL API server, and its Sonar scan —
+  # the two steps actually on the critical path once vet and lint run beside
+  # them instead of before them (#642). Its own suite file records that
+  # envtest schedules nothing, so this proves the API-server half and nothing
+  # about the kubelet — which is what the e2e-testing change is for. `go test`
+  # compiles the module itself, so no standalone `go build ./...` precedes it
+  # here either.
+  operator-test:
+    needs: discover
+    if: needs.discover.outputs.operator == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ${{ env.ENVTEST_MODULE }}
+    steps:
+      # FULL HISTORY for the analysis step: new-code detection and blame read
+      # it, and a shallow clone makes every line "new" on every pull request.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: setup-go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.ENVTEST_MODULE }}/go.mod
+          cache: true
+      - name: Record whether the Go build cache was restored
+        run: echo "setup-go cache-hit=${{ steps.setup-go.outputs.cache-hit }}"
+      - name: Cache envtest assets
+        uses: actions/cache@v4
+        with:
+          path: ~/.envtest
+          key: envtest-${{ runner.os }}-${{ env.ENVTEST_K8S_VERSION }}
+      - name: Provision envtest
+        run: |
+          ASSETS=$(go run sigs.k8s.io/controller-runtime/tools/setup-envtest@release-0.19 \
+            use "$ENVTEST_K8S_VERSION" --bin-dir ~/.envtest -p path)
+          echo "KUBEBUILDER_ASSETS=$ASSETS" >> "$GITHUB_ENV"
       # -count=1 so a cached PASS can never stand in for a run that did not
       # happen; the integration suite must actually execute.
       # -coverprofile because THIS is the one run of the envtest suite, and the
@@ -1256,7 +1291,7 @@ jobs:
     # Never reports on a draft: a green required check on a pull request that
     # ran nothing would be a claim.
     if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
-    needs: [discover, operator, modules, console-ui, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
+    needs: [discover, operator-vet-lint, operator-test, modules, console-ui, console-e2e, node-runtimes, chart, docs, site, images, layering, publication, retired-vocabulary, icon-set, openspec, docs-task, scripts, pr-title, pr-closes, conformance, review-clean, pinned-runtimes]
     runs-on: ubuntu-latest
     steps:
       - name: Every relevant check passed

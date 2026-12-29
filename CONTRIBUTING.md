@@ -304,9 +304,13 @@ go test -tags system -count=1 -timeout 45m -v ./test/system/
 ```
 
 On every pull request CI runs the module, operator, UI and chart checks above,
-the Go gate on added lines inside the module and operator jobs,
+the Go gate on added lines inside the module and `operator-vet-lint` jobs,
 plus `kubeconform` over each rendered chart permutation and the two guards
 over the published tree, below.
+
+The operator's envtest suite runs in `operator-test`, beside
+`operator-vet-lint` rather than after it — `go vet` and `go test` each
+compile the module, so there is no standalone `go build ./...` step either.
 
 A console pull request also runs `console-e2e`: a real-browser Playwright
 smoke against the built UI bundle, mocked API, no cluster.
@@ -374,7 +378,7 @@ Every component a pull request touches — and every component a push to
 SonarCloud under its own project, named for the image it publishes
 (`agentops-<component>`). The
 analysis is the LAST STEP of the job that built and tested the component —
-`operator`, `modules (<path>)`, `node-runtimes (<runtime>)` — through
+`operator-test`, `modules (<path>)`, `node-runtimes (<runtime>)` — through
 `.github/actions/sonar-scan`, so it reads the coverage profile from where the
 tests left it and no suite runs twice. The dashboards are the organisation's
 page on [sonarcloud.io](https://sonarcloud.io/), one project per component.
@@ -614,7 +618,7 @@ and it fails if any job that DID run failed.
 | `pr-title` | the title would not read as a commit subject |
 | `images (<component>)` | the image does not build, or its scan finds a CRITICAL or HIGH vulnerability **with a fix available** — see *The image scan* under Build and test |
 | `conformance` | an adapter's built binary does not speak the adapter contracts to a fake manager |
-| `operator`, `modules (<path>)`, `node-runtimes (<runtime>)`, `scripts` — the analysis step | the SonarCloud analysis could not be submitted, or its quality gate is `ERROR`; see *Code analysis* under Build and test |
+| `operator-test`, `modules (<path>)`, `node-runtimes (<runtime>)`, `scripts` — the analysis step | the SonarCloud analysis could not be submitted, or its quality gate is `ERROR`; see *Code analysis* under Build and test |
 
 `openspec` and `docs-task` judge only what your pull request TOUCHED. A dozen changes are open
 at any time and an unfinished one is unfinished correctly, so a gate judging all
