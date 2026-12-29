@@ -19,7 +19,7 @@
 //	                      instead of the published tags (a lib change not yet released)
 //	SYSTEM_ARTIFACT_DIR   where failure diagnostics are written (default $TMPDIR/agentops-e2e)
 //	SYSTEM_TIER           smoke (default) or full — full adds the real-runtime lane
-//	SYSTEM_BUDGET         wall-clock budget of the gating tier (default 20m)
+//	SYSTEM_BUDGET         wall-clock budget of the gating tier (default 18m)
 //	SYSTEM_COVER=1        build the manager with -cover, and write system-coverage.out into
 //	                      SYSTEM_ARTIFACT_DIR when the pack ends (cover.go)
 //	SYSTEM_STATE_BACKEND  pins stateStore.backend for the WHOLE pack (task 5.7's
@@ -300,11 +300,17 @@ func openHarnessEnv(cluster *Cluster, k *Kube, values *InstallValues, artifact s
 
 // enforceSmokeBudget is asserted for the gating tier only: growth must be
 // visible rather than gradual, and the nightly pack is allowed to be slow.
+//
+// Lowered from 20m to 18m (#641): TestConsoleBackendAccountCannotWriteAndFrontendHoldsNoToken's
+// exhaustive write-verb sweep, measured at 138s on manager-v0.70.0's 20m33s
+// run, now samples one representative verb in this tier and saves roughly
+// that much (console_edges_test.go). Per the #618 precedent this number is
+// only ever lowered, never raised to accommodate a slower run.
 func enforceSmokeBudget(code int) int {
 	if tier != "smoke" {
 		return code
 	}
-	budget := 20 * time.Minute
+	budget := 18 * time.Minute
 	if v := os.Getenv("SYSTEM_BUDGET"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			budget = d
