@@ -244,8 +244,9 @@ func (h *Coordinators) scopedWorkspaceProblems(ctx context.Context, c client.Rea
 	if err != nil {
 		return nil
 	}
-	ownerRepos := make([]string, 0, len(resolvedCapability.Repositories))
-	for _, repo := range resolvedCapability.Repositories {
+	resolved := capspec.ResolveRepositories(ctx, c, co.Namespace, resolvedCapability)
+	ownerRepos := make([]string, 0, len(resolved.Repositories))
+	for _, repo := range resolved.Repositories {
 		ownerRepos = append(ownerRepos, repo.Name)
 	}
 	var problems []string
