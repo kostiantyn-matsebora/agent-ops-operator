@@ -94,28 +94,44 @@ func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationR
 	member.WorkspaceClaimName, member.WorkspaceOwnerID = owner.WorkspaceClaimName, cmp.Or(in.caller.WorkspaceOwnerID, in.caller.ID)
 
 	ownerRepos := repositoryNames(owner.Repositories)
-	if len(in.entry.Repos) > 0 {
-		if err := kernel.CheckSharedRepos(in.entry.Repos, ownerRepos); err != nil {
-			return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
-		}
-		member.WorkspaceRepos = in.entry.Repos
+	if err := applyWorkspaceSelector(member, in.entry, ownerRepos); err != nil {
+		return err
 	}
-	if in.entry.SubPath != "" {
-		if err := kernel.CheckSharedSubPath(in.entry.SubPath); err != nil {
-			return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
-		}
-		member.WorkspaceSubPath = in.entry.SubPath
-	}
+	return applyOwnerWorkingDir(member, in.entry, in.resolved.capability, ownerRepos)
+}
 
-	capability := in.resolved.capability
+// applyWorkspaceSelector is `shareWorkspace`'s `repos`/`subPath` half: the
+// entry's own selector, checked against the owner's repositories, narrowing
+// the member's mount (per-repo-scoping).
+func applyWorkspaceSelector(member *state.ConversationRecord, entry *agentopsv1alpha1.CoordinatorAgentEntry, ownerRepos []string) error {
+	if len(entry.Repos) > 0 {
+		if err := kernel.CheckSharedRepos(entry.Repos, ownerRepos); err != nil {
+			return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
+		}
+		member.WorkspaceRepos = entry.Repos
+	}
+	if entry.SubPath != "" {
+		if err := kernel.CheckSharedSubPath(entry.SubPath); err != nil {
+			return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
+		}
+		member.WorkspaceSubPath = entry.SubPath
+	}
+	return nil
+}
+
+// applyOwnerWorkingDir is `shareWorkspace`'s `workingDir` half: a capability
+// naming a directory of the owner's checkout, but no repositories of its
+// own, resolves that directory against the owner's tree.
+func applyOwnerWorkingDir(member *state.ConversationRecord, entry *agentopsv1alpha1.CoordinatorAgentEntry,
+	capability agentopsv1alpha1.AgentCapabilitySpec, ownerRepos []string) error {
 	if capability.Repositories != nil || capability.WorkingDir == "" {
 		return nil
 	}
 	if err := domain.CheckSharedWorkingDir(capability.WorkingDir, ownerRepos); err != nil {
-		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
+		return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
 	}
-	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.WorkingDir, in.entry.Repos); err != nil {
-		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
+	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.WorkingDir, entry.Repos); err != nil {
+		return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
 	}
 	member.WorkingDir = capability.WorkingDir
 	return nil
