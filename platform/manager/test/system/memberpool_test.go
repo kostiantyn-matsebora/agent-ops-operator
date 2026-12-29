@@ -109,7 +109,7 @@ func walkChain(t *testing.T, ctx context.Context, e *Env, w chainWalk) []string 
 	callerName := rootName
 	var members []string
 	for i := 1; i <= depth; i++ {
-		waitFor(t, fmt.Sprintf("caller %s inflight before invoking level %d", callerName, i+1), 2*time.Minute, func() (bool, error) {
+		waitFor(t, fmt.Sprintf("caller %s inflight before invoking level %d", callerName, i+1), 3*time.Minute, func() (bool, error) {
 			c, err := e.K.Conversation(ctx, callerName)
 			if err != nil {
 				return false, err
@@ -121,7 +121,12 @@ func walkChain(t *testing.T, ctx context.Context, e *Env, w chainWalk) []string 
 			task = fmt.Sprintf("hold %d level-%d-"+stamp, hold, i+1)
 		}
 		member := e.invokeMember(t, coordName(i), callerName, "child", task)
-		memberPodReady(t, ctx, e, member, 3*time.Minute)
+		// A level past the members ceiling (here, the 6th) is admitted only
+		// once an earlier level's slot is evicted (design D-7) — a real
+		// reconcile pass plus a real pod start, not the instant admission
+		// the first five levels get into an empty pool. 3 minutes left no
+		// margin for that on a slow single-node cluster (#624); 5 does.
+		memberPodReady(t, ctx, e, member, 5*time.Minute)
 		members = append(members, member)
 		callerName = member
 	}
@@ -151,9 +156,10 @@ func TestNestedCoordinatorChainLongerThanTheMembersCeilingCompletes(t *testing.T
 
 	const depth = 6      // one deeper than...
 	const membersCap = 5 // ...the chart's own default, maxActiveMembers.
-	const hold = 20      // seconds a non-leaf level's own run stays inflight —
-	// ample margin for this cluster's reconcile cadence to admit the next
-	// level's pod before the window closes.
+	const hold = 30      // seconds a non-leaf level's own run stays inflight —
+	// margin for the test's own invoke call to land and stamp the move before
+	// a slow cluster's API latency lets the hold elapse first, which would
+	// read as a turn without a move (#624 raised this from 20).
 
 	coordName := func(i int) string { return fmt.Sprintf("e2e-chain-co-%s-%d", stamp, i) }
 	const leafCap = "e2e-chain-leaf-"
@@ -280,7 +286,15 @@ func TestFullConversationsPoolStillAdmitsMembersUpToTheirOwnCeiling(t *testing.T
 	fp := "e2e-memberpool-root-" + stamp
 	e.PostTask(t, srcName, fp, "echo memberpool-root-"+stamp)
 	root := e.ConversationFor(t, fp, 2*time.Minute)
-	e.WaitRun(t, root.Name, 1, 3*time.Minute)
+	// root itself draws from the very conversations pool just saturated
+	// (D-1: class by CausedBy, a CoordinatorRef does not exempt a root) and
+	// gets no slot until one of the five stalling pods exits on its own —
+	// not by eviction, since an inflight "stall" conversation is never
+	// evictable. That exit is pinned to this install's idleTtlMinutes: 1
+	// (install.go), so it cannot happen before ~2 minutes in. 3 minutes left
+	// as little as 13-17s for root's own pod to start and the run to finish
+	// on a slow single-node cluster (#624); 5 gives that run room to happen.
+	e.WaitRun(t, root.Name, 1, 5*time.Minute)
 
 	t.Cleanup(func() {
 		_ = e.K.Delete(context.Background(), &agentopsv1alpha1.Conversation{ObjectMeta: metav1.ObjectMeta{Namespace: Namespace, Name: root.Name}})
