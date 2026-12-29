@@ -10,6 +10,17 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A stuck pod reports its specific start reason live.** `runtime.waiting`,
+  a new activity hop, fires the moment a reconcile finds a runtime pod
+  unschedulable, waiting on an unavailable image, past a failed init
+  container, or unable to mount a volume — at most once per reason a pod
+  takes on. The console's in-flight run card reads it as its latest event,
+  and its event count is now a disclosure listing the full lifecycle
+  sequence so far. [Console](console.md#the-thread-pane),
+  [activity contract](contracts.md#the-activity-contract)
+
 ## [30.0.0] — 2026-12-28
 
 **BREAKING.** The manager is a modular monolith and the console is two

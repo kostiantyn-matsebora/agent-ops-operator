@@ -134,6 +134,14 @@ const (
 	// ReasonVolumeUnavailable is the reason of a pod stuck on its context
 	// volume, the one start failure attributable to storage.
 	ReasonVolumeUnavailable = "VolumeUnavailable"
+	// ReasonUnschedulable is the reason of a pod no node would take.
+	ReasonUnschedulable = "Unschedulable"
+	// ReasonImageUnavailable is the reason of a pod whose image could not be
+	// pulled.
+	ReasonImageUnavailable = "ImageUnavailable"
+	// ReasonInitContainerFailed is the reason of a pod whose init container
+	// exited non-zero before the agent ever ran.
+	ReasonInitContainerFailed = "InitContainerFailed"
 	// ConditionEgressMediated is the condition a mediated conversation carries.
 	ConditionEgressMediated = "EgressMediated"
 	// DefaultStartDeadline is how long a runtime pod may sit without reaching

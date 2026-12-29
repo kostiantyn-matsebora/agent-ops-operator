@@ -86,6 +86,11 @@ const (
 	// created the pod, and this records that it did.
 	KindRuntimeStarting = "runtime.starting" // conversation -> runtime
 
+	// KindRuntimeWaiting marks a runtime pod's specific start-blocker — one of
+	// ClassifyStuckPod's named reasons — read the moment the reconciler
+	// observes it, rather than waiting for the pod to be reaped.
+	KindRuntimeWaiting = "runtime.waiting" // conversation -> runtime
+
 	// Context hops, reported by the context-sync sidecar. The runtime keeps its
 	// live context on pod-local storage; these are the moments it meets the
 	// durable volume.

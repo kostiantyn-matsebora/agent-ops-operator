@@ -5,6 +5,7 @@ import {
   copyText, isOwn, replyBlocks, signalAttributes, signalSeverity,
 } from '@agentops/console-sdk/model/message'
 import type { RunDetails as RunDetailsFact, WorkingRun } from '../model/run'
+import { runEventRows } from '../model/run'
 import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import { chainStepLabel, useMemberExchange, type WaitedOn } from '../model/thread'
 import type { EntityOriginator } from '@agentops/console-sdk/model/entityIcon'
@@ -318,8 +319,16 @@ export function Notice({ message }: Readonly<{ message: Message }>): ReactElemen
 
 // ---- the run in flight -------------------------------------------------------------
 
-/** ONE card of a fixed size while a run works: elapsed time, the latest event and a count. */
+/**
+ * ONE card of a fixed size while a run works: elapsed time, the latest event
+ * and a count. The count doubles as a disclosure (console-thread-live-cues,
+ * design D5) — collapsed by default, so the resting footprint never changes;
+ * opening it only reads `working.events`, already in memory, so it triggers
+ * no network call.
+ */
 export function WorkingCard({ working }: Readonly<{ working: WorkingRun }>): ReactElement {
+  const [open, setOpen] = useState(false)
+  const rows = working.count > 0 ? runEventRows({ events: working.events }) : []
   return (
     <div className={cx("wk-working")} data-testid={TESTID.typing} role="status" aria-label="the agent is working">
       <div className={cx("l1")}>
@@ -327,9 +336,22 @@ export function WorkingCard({ working }: Readonly<{ working: WorkingRun }>): Rea
         <span className="wk-num">{elapsed(working.elapsed)}</span>
       </div>
       <div className={cx("l2")}>
-        {working.latest ? working.latest.label : 'waiting for the runtime'}
-        {working.count > 0 ? ` · ${working.count} event${working.count === 1 ? '' : 's'}` : ''}
+        <span className={cx("wk-latest")}>{working.latest ? working.latest.label : 'waiting for the runtime'}</span>
+        {working.count > 0 && (
+          <>
+            <span aria-hidden="true"> · </span>
+            <button type="button" className={cx("wk-lnk")} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              {working.count} event{working.count === 1 ? '' : 's'}
+            </button>
+          </>
+        )}
       </div>
+      {open && rows.map((e, i) => (
+        <div key={`${e.kind}-${i}`} className={cx("wk-rm sub")} data-event={e.kind}>
+          <span>{e.label}</span>
+          <span className="wk-num">{clock(e.at)}</span>
+        </div>
+      ))}
       <div className={cx("wk-shimmer")} />
     </div>
   )

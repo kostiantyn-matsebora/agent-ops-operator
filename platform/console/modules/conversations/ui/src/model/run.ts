@@ -17,6 +17,9 @@ import type { ActivityEvent, ConversationSummary, Message, Run, RunToolCall } fr
 export const RUN_EVENT_LABELS: Readonly<Record<string, string>> = {
   'run.dispatched': 'run dispatched',
   'runtime.starting': 'runtime starting',
+  // The generic fallback only — `runEventLabel` prefers the event's own
+  // `detail` for this kind, which names the specific reason (design D4/D5).
+  'runtime.waiting': 'waiting to start',
   'context.restored': 'context restored',
   'context.checkpoint': 'context checkpoint',
   'context.skipped': 'context skipped',
@@ -28,7 +31,14 @@ export function isRunEvent(e: ActivityEvent): boolean {
   return Object.hasOwn(RUN_EVENT_LABELS, e.kind)
 }
 
-export function runEventLabel(kind: string): string {
+/**
+ * How a lifecycle event reads. `runtime.waiting` carries its own reason in
+ * `detail` — a full sentence fragment the manager already composed — so it
+ * is read in preference to the fixed label, which stays only as a fallback
+ * for the rare case a `runtime.waiting` event arrives with no detail.
+ */
+export function runEventLabel(kind: string, detail?: string): string {
+  if (kind === 'runtime.waiting' && detail) return detail
   return Object.hasOwn(RUN_EVENT_LABELS, kind) ? RUN_EVENT_LABELS[kind] : kind
 }
 
@@ -79,6 +89,8 @@ export interface WorkingRun {
   latest?: { kind: string; label: string; at: string }
   /** How many lifecycle events the run has produced so far. */
   count: number
+  /** The run's lifecycle events so far, in arrival order — the same group `count` and `latest` summarize, for a disclosure to list in full. */
+  events: ActivityEvent[]
 }
 
 /**
@@ -100,8 +112,9 @@ export function workingRun(conversation: ConversationSummary, events: ActivityEv
   return {
     runId: runId ?? (group?.runId || undefined),
     elapsed: dispatched ? Math.max(0, now - dispatched) : 0,
-    latest: last ? { kind: last.kind, label: runEventLabel(last.kind), at: last.ts } : undefined,
+    latest: last ? { kind: last.kind, label: runEventLabel(last.kind, last.detail), at: last.ts } : undefined,
     count: own.length,
+    events: own,
   }
 }
 
@@ -196,5 +209,5 @@ export function runDuration(details: Pick<RunDetails, 'run' | 'events'>): number
 
 /** A run's lifecycle events as rows to show: each labelled, in arrival order. */
 export function runEventRows(details: Pick<RunDetails, 'events'>): { kind: string; label: string; at: string }[] {
-  return details.events.map((e) => ({ kind: e.kind, label: runEventLabel(e.kind), at: e.ts }))
+  return details.events.map((e) => ({ kind: e.kind, label: runEventLabel(e.kind, e.detail), at: e.ts }))
 }

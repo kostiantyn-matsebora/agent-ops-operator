@@ -50,19 +50,23 @@ const (
 	// the storage-attributable case.
 	ReasonVolumeUnavailable = contract.ReasonVolumeUnavailable
 	// ReasonUnschedulable: no node would take the pod.
-	ReasonUnschedulable = "Unschedulable"
+	ReasonUnschedulable = contract.ReasonUnschedulable
 	// ReasonImageUnavailable: the image could not be pulled.
-	ReasonImageUnavailable = "ImageUnavailable"
+	ReasonImageUnavailable = contract.ReasonImageUnavailable
 	// ReasonNotStarted: past the deadline for a reason the pod does not
 	// classify. Named rather than guessed — a wrong attribution is worse than
 	// an honest "did not start", because it sends the reader somewhere else.
+	//
+	// Deliberately absent from the contract package: it is the one reason a
+	// caller outside this module must never act on (activity-telemetry design
+	// D2 — it means "still booting as expected", not an anomaly).
 	ReasonNotStarted = "NotStarted"
 	// ReasonInitContainerFailed: an init container — the workspace-sync
 	// clone (multi-repo-workspace design D9) or egress-init — exited non-zero
 	// before the agent ever ran. Distinct from ReasonNotStarted because the
 	// container's own termination message IS the cause, not an inference
 	// from pod-level conditions.
-	ReasonInitContainerFailed = "InitContainerFailed"
+	ReasonInitContainerFailed = contract.ReasonInitContainerFailed
 	// ReasonStarted: the pod reached Running.
 	ReasonStarted = contract.ReasonStarted
 )

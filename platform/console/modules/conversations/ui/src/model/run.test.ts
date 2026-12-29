@@ -46,6 +46,7 @@ describe('a run the viewer started with a reply', () => {
       elapsed: 5000,
       latest: { kind: 'runtime.starting', label: 'runtime starting', at: at(3) },
       count: 2,
+      events: [dispatched, starting],
     })
     // Nothing is attached anywhere yet: there is no reply to attach to.
     expect(attachRunDetails([question], [], [dispatched, starting]).size).toBe(0)
@@ -89,7 +90,7 @@ describe('a run a signal started', () => {
     expect(details.get('m2')?.events.map((e) => e.kind)).toEqual(['run.dispatched', 'run.completed'])
     expect(details.get('m2')?.tools).toEqual([])
     expect(workingRun(curatedDetail.conversation, curatedDetail.events ?? [], curatedNow)).toEqual({
-      runId: 'run-4', elapsed: 42_000, latest: undefined, count: 0,
+      runId: 'run-4', elapsed: 42_000, latest: undefined, count: 0, events: [],
     })
   })
 })
@@ -134,13 +135,41 @@ describe('grouping lifecycle events', () => {
     expect(groupRunEvents([ev('toString', 0, 'x')])).toEqual([])
   })
 
+  it('runtime.waiting reads its own detail in preference to a fixed label', () => {
+    expect(runEventLabel('runtime.waiting', 'container image unavailable (ErrImagePull): rate limited')).toBe(
+      'container image unavailable (ErrImagePull): rate limited',
+    )
+    // No detail at all (or an empty one): the generic fallback, not a blank line.
+    expect(runEventLabel('runtime.waiting')).toBe('waiting to start')
+    expect(runEventLabel('runtime.waiting', '')).toBe('waiting to start')
+  })
+
+  it('a working run reports a stuck pod by its own reason, not a generic "runtime starting"', () => {
+    const waiting: ActivityEvent = { ...ev('runtime.waiting', 2, 'x'), detail: 'container image unavailable (ErrImagePull): rate limited' }
+    const dispatched = ev('run.dispatched', 0, 'x')
+    const working = conv({ presence: true, inflight: { runId: 'x', dispatchedAt: at(0) } })
+    expect(workingRun(working, [dispatched, waiting], T0 + 5000)?.latest).toEqual({
+      kind: 'runtime.waiting',
+      label: 'container image unavailable (ErrImagePull): rate limited',
+      at: at(2),
+    })
+  })
+
+  it('carries its own group\'s events, the same ones groupRunEvents recomputes independently', () => {
+    const events = [ev('run.dispatched', 0, 'x'), ev('runtime.starting', 1, 'x'), ev('context.restored', 2, 'x')]
+    const working = conv({ presence: true, inflight: { runId: 'x', dispatchedAt: at(0) } })
+    const group = groupRunEvents(events).find((g) => g.runId === 'x')
+    expect(workingRun(working, events, T0 + 5000)?.events).toEqual(group?.events)
+    expect(workingRun(working, events, T0 + 5000)?.events).toEqual(events)
+  })
+
   it('a working run with no id named is the newest group not yet completed', () => {
     const events = [ev('run.dispatched', 0, 'old'), ev('run.completed', 1, 'old'), ev('run.dispatched', 2, 'new')]
     expect(workingRun(conv({ presence: true }), events, T0 + 4000)).toMatchObject({ runId: 'new', elapsed: 2000, count: 1 })
   })
 
   it('a working run nothing dates has no elapsed time rather than an invented one', () => {
-    expect(workingRun(conv({ presence: true }), [], T0)).toEqual({ runId: undefined, elapsed: 0, latest: undefined, count: 0 })
+    expect(workingRun(conv({ presence: true }), [], T0)).toEqual({ runId: undefined, elapsed: 0, latest: undefined, count: 0, events: [] })
   })
 })
 

@@ -41,10 +41,17 @@ func (r *ConversationReconciler) settleRuntimePod(ctx context.Context, conv *sta
 	if err != nil {
 		return true, fmt.Errorf("classify runtime pod %s: %w", pod.Name, err)
 	}
+	// Read before any reap decision: an outright-failed pod (an init
+	// container exiting before the deadline) is reaped in the SAME tick its
+	// reason first becomes known, and that reason is worth one hop either way
+	// (activity-telemetry design D1).
+	r.emitRuntimeWaiting(conv, pod.Name, cls.Failure)
 	if exists, handled, reapErr := r.reapEndedPod(ctx, conv, &pod, cls); handled {
+		r.forgetRuntimeWait(pod.Name)
 		return exists, reapErr
 	}
 	if cls.Started {
+		r.forgetRuntimeWait(pod.Name)
 		if startErr := r.recordPodStarted(ctx, conv); startErr != nil {
 			return true, startErr
 		}
@@ -361,6 +368,47 @@ func (r *ConversationReconciler) emitRuntimeStarting(conv *state.ConversationRec
 		To:           &activity.NodeRef{Kind: activity.NodeRuntime, Name: podName},
 		Detail:       "runtime pod created" + degradedSuffix(degraded),
 	})
+}
+
+// runtimeWaitReasons are the start-failure reasons worth surfacing before a
+// pod is reaped (activity-telemetry design D2). ReasonNotStarted — the
+// generic "still booting, within deadline" catch-all ClassifyStuckPod falls
+// back to — is deliberately absent: emitting it would relabel today's
+// ordinary wait as an anomaly.
+var runtimeWaitReasons = map[string]bool{ //nolint:gochecknoglobals // the closed reason vocabulary ClassifyStuckPod emits, named once so this check and that classifier cannot drift
+	runtimescontract.ReasonUnschedulable:       true,
+	runtimescontract.ReasonImageUnavailable:    true,
+	runtimescontract.ReasonInitContainerFailed: true,
+	runtimescontract.ReasonVolumeUnavailable:   true,
+}
+
+// emitRuntimeWaiting surfaces a stuck pod's specific start reason the moment
+// the reconciler observes it, rather than waiting for the pod to be reaped
+// (activity-telemetry design D1) — deduplicated per pod by runtimeWaitSeen,
+// so the SAME reason observed again does nothing and only a CHANGED reason
+// emits again.
+func (r *ConversationReconciler) emitRuntimeWaiting(conv *state.ConversationRecord, podName string, fail runtimescontract.StartFailure) {
+	if !runtimeWaitReasons[fail.Reason] {
+		return
+	}
+	if prev, loaded := r.runtimeWaitSeen.Swap(podName, fail.Reason); loaded && prev == fail.Reason {
+		return
+	}
+	r.Activity.Emit(activity.Event{
+		Kind:         activity.KindRuntimeWaiting,
+		Status:       activity.StatusOK,
+		Conversation: conv.Name,
+		From:         &activity.NodeRef{Kind: activity.NodeConversation, Name: conv.Name},
+		To:           &activity.NodeRef{Kind: activity.NodeRuntime, Name: podName},
+		Detail:       fail.Reason + ": " + fail.Message,
+	})
+}
+
+// forgetRuntimeWait clears the dedup entry recorded for podName, once the
+// pod either starts or is reaped — a replacement pod reports its own reasons
+// fresh, never suppressed by a predecessor's history.
+func (r *ConversationReconciler) forgetRuntimeWait(podName string) {
+	r.runtimeWaitSeen.Delete(podName)
 }
 
 // recordRuntimePod writes the created pod onto the conversation.

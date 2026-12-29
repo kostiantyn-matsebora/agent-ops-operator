@@ -861,9 +861,23 @@ code.cmd {
   font-family: var(--wk-mono);
   font-size: 12px;
   color: var(--ao-text-subtle);
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+}
+
+/* The label truncates on its own — a long `runtime.waiting` reason must
+   never clip the disclosure button past it out of the clickable area. */
+.wk-working .l2 .wk-latest {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.wk-working .l2 .wk-lnk {
+  flex: none;
+  white-space: nowrap;
 }
 
 .wk-shimmer {

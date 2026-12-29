@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -171,6 +172,13 @@ type ConversationReconciler struct {
 	// pod being created, which is otherwise the largest invisible gap in a
 	// conversation's timeline. Nil is usable and ignores every emission.
 	Activity *activity.Log
+	// runtimeWaitSeen is the last specific start-blocker reason (string)
+	// reported for each pod (keyed by pod name), so a reason already surfaced
+	// does not re-emit every reconcile. In-memory, best-effort and LOSSY,
+	// consistent with the activity ring's own declared-lossy contract
+	// (activity-telemetry design D3) — a manager restart may re-announce one
+	// reason once, which costs a redundant line, never a missed one.
+	runtimeWaitSeen sync.Map
 	// Peers reaches the channels, runtimes and wiring modules over their
 	// contracts.
 	Peers Peers

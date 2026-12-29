@@ -234,10 +234,55 @@ describe('every message', () => {
 })
 
 describe('the working card', () => {
-  it('is one card with the elapsed time, the latest event and a count', () => {
-    wrap(<WorkingCard working={{ elapsed: 42_000, count: 3, latest: { kind: 'context.restored', label: 'context restored', at: '' } }} />)
+  const workingEvents: ActivityEvent[] = [
+    ev('run.dispatched', '2025-06-11T09:38:30Z'),
+    ev('runtime.starting', '2025-06-11T09:38:40Z'),
+    ev('context.restored', '2025-06-11T09:38:55Z'),
+  ]
+
+  it('is one card with the elapsed time, the latest event and a count, collapsed by default', () => {
+    wrap(<WorkingCard working={{ elapsed: 42_000, count: 3, latest: { kind: 'context.restored', label: 'context restored', at: '' }, events: workingEvents }} />)
     const card = screen.getByTestId(TESTID.typing)
     expect(card).toHaveTextContent('0:42')
     expect(card).toHaveTextContent('context restored · 3 events')
+    // Collapsed by default: none of the earlier events' own rows render yet.
+    expect(screen.queryByText('run dispatched')).toBeNull()
+    expect(screen.queryByText('runtime starting')).toBeNull()
+  })
+
+  it('discloses the full event sequence on request, with no new network call', async () => {
+    const user = userEvent.setup()
+    wrap(<WorkingCard working={{ elapsed: 42_000, count: 3, latest: { kind: 'context.restored', label: 'context restored', at: '' }, events: workingEvents }} />)
+    const card = screen.getByTestId(TESTID.typing)
+    const toggle = within(card).getByRole('button', { name: /events/i })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    // All three events now read in order, each labelled — the same rows
+    // `runEventRows` produces for a finished run's own disclosure.
+    expect(within(card).getByText('run dispatched')).toBeInTheDocument()
+    expect(within(card).getByText('runtime starting')).toBeInTheDocument()
+    // "context restored" now reads twice: once as the resting latest-event
+    // line (unchanged), once as the disclosure's own last row.
+    expect(within(card).getAllByText('context restored')).toHaveLength(2)
+  })
+
+  it('collapsing again hides the list without altering the resting facts', async () => {
+    const user = userEvent.setup()
+    wrap(<WorkingCard working={{ elapsed: 42_000, count: 3, latest: { kind: 'context.restored', label: 'context restored', at: '' }, events: workingEvents }} />)
+    const card = screen.getByTestId(TESTID.typing)
+    const toggle = within(card).getByRole('button', { name: /events/i })
+    await user.click(toggle)
+    await user.click(toggle)
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByText('run dispatched')).toBeNull()
+    expect(card).toHaveTextContent('0:42')
+    expect(card).toHaveTextContent('context restored · 3 events')
+  })
+
+  it('offers no disclosure when there is nothing yet to list', () => {
+    wrap(<WorkingCard working={{ elapsed: 1000, count: 0, events: [] }} />)
+    const card = screen.getByTestId(TESTID.typing)
+    expect(within(card).queryByRole('button', { name: /events/i })).toBeNull()
   })
 })

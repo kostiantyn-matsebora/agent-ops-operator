@@ -1000,6 +1000,16 @@ Run events interleave with the messages, folded per run, with a gap marker
 over the activity between them. A reload or a console restart rebuilds the
 whole thread this way, starting at the message that opened it.
 
+**A run in flight is one card of fixed size** — elapsed time, its latest
+lifecycle event, and an event count. The count is also a disclosure.
+Opening it lists the full sequence so far, from data already held, with no
+new request.
+
+A pod stuck on a specific start reason reads that reason as its latest
+event, in the kubelet's own words, rather than a generic "runtime
+starting." The reasons: unschedulable, an unavailable image, a failed
+init container, an unavailable volume.
+
 Only acks and notices are lost, rendered as a presence row rather than a
 bubble while they last.
 

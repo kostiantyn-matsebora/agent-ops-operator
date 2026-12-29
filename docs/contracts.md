@@ -383,6 +383,8 @@ an image nobody ran is not.
 | `conversation.created` | pipeline → conversation | Conversation CR created |
 | `input.queued` | source/channel → conversation | an input was appended |
 | `run.dispatched` | pipeline → runtime | `GET /work` handed a unit out |
+| `runtime.starting` | conversation → runtime | the manager created the runtime pod |
+| `runtime.waiting` | conversation → runtime | a reconcile finds the pod still not started, for one of four specific reasons (unschedulable, image unavailable, init container failed, volume unavailable). `detail` carries the reason and the kubelet's own message verbatim. At most once per reason the pod takes on — the same reason observed again emits nothing |
 | `run.completed` | runtime → pipeline | `POST /work/done` |
 | `channel.op.enqueued` | conversation → channel | `ensure-topic` / `send` / `close-topic` queued |
 | `channel.op.completed` | channel-adapter → manager | op acked, or failed with a reason |
