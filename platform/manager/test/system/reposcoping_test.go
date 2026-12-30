@@ -283,20 +283,7 @@ func TestCoordinatorScopedWorkspaceSelectorsRefuseBadEntriesAtReadinessAndInvoke
 		if err := e.K.Get(ctx, types.NamespacedName{Namespace: Namespace, Name: coordName}, &cur); err != nil {
 			return false, nil
 		}
-		for _, c := range cur.Status.Conditions {
-			if c.Type != "Ready" {
-				continue
-			}
-			if c.Status != metav1.ConditionFalse {
-				return false, fmt.Errorf("unexpectedly Ready: %s: %s", c.Reason, c.Message)
-			}
-			if strings.Contains(c.Message, "bad-repo") && strings.Contains(c.Message, "ghost") &&
-				strings.Contains(c.Message, "bad-workingdir") && strings.Contains(c.Message, "outside the repos selector") {
-				return true, nil
-			}
-			return false, fmt.Errorf("Ready=False but missing an expected entry: %s", c.Message)
-		}
-		return false, fmt.Errorf("no Ready condition yet")
+		return scopedReadiness(cur.Status.Conditions)
 	})
 
 	// 2. Invoke time: the SAME two refusals, now against the live deployed
@@ -311,21 +298,39 @@ func TestCoordinatorScopedWorkspaceSelectorsRefuseBadEntriesAtReadinessAndInvoke
 	root := waitForCoordinatorRoot(ctx, t, e, coordName, start, 2*time.Minute)
 	token := coordinatorToken(e, coordName, root.Name)
 
-	code, out := e.coordinateCall(t, "/coordinate/invoke", token,
-		map[string]any{"conversation": string(root.UID), "agent": "bad-repo", "task": "whatever"})
-	if code != 500 {
-		t.Fatalf("invoking an entry naming a repository the owner does not check out must be refused, got %d %v", code, out)
-	}
-	if msg, _ := out["error"].(string); !strings.Contains(msg, "bad-repo") || !strings.Contains(msg, "ghost") {
-		t.Fatalf("the refusal must name the entry and the unknown repository, got %v", out)
-	}
+	expectInvokeRefused(t, e, token, string(root.UID), "bad-repo", "ghost")
+	expectInvokeRefused(t, e, token, string(root.UID), "bad-workingdir", "outside the repos selector")
+}
 
-	code, out = e.coordinateCall(t, "/coordinate/invoke", token,
-		map[string]any{"conversation": string(root.UID), "agent": "bad-workingdir", "task": "whatever"})
-	if code != 500 {
-		t.Fatalf("invoking an entry whose workingDir falls outside its own repos selection must be refused, got %d %v", code, out)
+// scopedReadiness judges the Coordinator's Ready condition for the
+// bad-entries lane: Ready=False naming both entries is done.
+func scopedReadiness(conds []metav1.Condition) (bool, error) {
+	for _, c := range conds {
+		if c.Type != "Ready" {
+			continue
+		}
+		if c.Status != metav1.ConditionFalse {
+			return false, fmt.Errorf("unexpectedly Ready: %s: %s", c.Reason, c.Message)
+		}
+		if strings.Contains(c.Message, "bad-repo") && strings.Contains(c.Message, "ghost") &&
+			strings.Contains(c.Message, "bad-workingdir") && strings.Contains(c.Message, "outside the repos selector") {
+			return true, nil
+		}
+		return false, fmt.Errorf("Ready=False but missing an expected entry: %s", c.Message)
 	}
-	if msg, _ := out["error"].(string); !strings.Contains(msg, "bad-workingdir") || !strings.Contains(msg, "outside the repos selector") {
-		t.Fatalf("the refusal must name the entry and the workingDir-outside-selector rule, got %v", out)
+	return false, fmt.Errorf("no Ready condition yet")
+}
+
+// expectInvokeRefused invokes one entry and requires a 500 whose error names
+// the entry and the given reason fragment.
+func expectInvokeRefused(t *testing.T, e *Env, token, conversation, agent, fragment string) {
+	t.Helper()
+	code, out := e.coordinateCall(t, "/coordinate/invoke", token,
+		map[string]any{"conversation": conversation, "agent": agent, "task": "whatever"})
+	if code != 500 {
+		t.Fatalf("invoking %q must be refused, got %d %v", agent, code, out)
+	}
+	if msg, _ := out["error"].(string); !strings.Contains(msg, agent) || !strings.Contains(msg, fragment) {
+		t.Fatalf("the refusal must name %q and %q, got %v", agent, fragment, out)
 	}
 }

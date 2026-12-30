@@ -16,7 +16,7 @@ import (
 // reasons (conversations: invoke-time defense in depth, coordination:
 // static readiness before a slot is ever spent) — and a byte-identical copy
 // in each failed the CI duplication gate. Still pure: no CRD type, no I/O.
-func CheckSharedRepos(repos []string, ownerRepositories []string) error {
+func CheckSharedRepos(repos, ownerRepositories []string) error {
 	if len(ownerRepositories) < 2 {
 		return fmt.Errorf("repos %v needs a workspace owner checking out two or more repositories, owner has [%s]",
 			repos, strings.Join(ownerRepositories, ", "))
