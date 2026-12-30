@@ -6,7 +6,7 @@
 
 ## 2. Manager — backend-developer
 
-- [ ] 2.1 `POST /work/trace`: validation, bounds, inflight-run check. Verify: handler tests for each refusal
+- [ ] 2.1 `POST /work/trace`: validation and bounds (refused), and events for a run that is not inflight (discarded silently, as the spec says). Verify: handler tests for each refusal and for the discard
 - [ ] 2.2 In-memory fan-out and `GET /channel/trace/stream` with the reach of design D5. Verify: tests for both subscriber kinds, a member, a late and a slow subscriber
 - [ ] 2.3 Route rows in `docs/contracts/actions.md`. Verify: the route table test
 

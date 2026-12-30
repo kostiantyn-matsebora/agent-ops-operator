@@ -85,7 +85,7 @@ header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;just
 </div>
 <script>
 const $=s=>document.querySelector(s), run=$('#run'), wire=$('#wire'), scroll=$('#scroll');
-let level='full', hideThink=false, speed=1, paused=false, gen=0, tools=[], replyEl=null;
+let level=localStorage.getItem('rt.level')||'full', hideThink=localStorage.getItem('rt.hide')==='1', speed=1, paused=false, gen=0, tools=[], replyEl=null;
 const el=(c,h,tag='div')=>{const e=document.createElement(tag);e.className=c;if(h!=null)e.innerHTML=h;return e};
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const follow=()=>{scroll.scrollTop=scroll.scrollHeight};
@@ -151,9 +151,10 @@ async function play(){
 function note(t){const n=el('note',t);run.prepend(n);follow()}
 $('#play').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause';document.body.classList.toggle('paused',paused)};
 $('#restart').onclick=play;
+document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x.dataset.l===level));$('#hide').classList.toggle('on',hideThink);
 $('#speed').onchange=e=>speed=+e.target.value;
-document.querySelectorAll('.lvl').forEach(b=>b.onclick=()=>{level=b.dataset.l;run.classList.toggle('tools',level==='tools');run.classList.toggle('off',level==='off');document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x===b));follow()});
-$('#hide').onclick=e=>{hideThink=!hideThink;e.target.classList.toggle('on',hideThink);run.querySelectorAll('.think').forEach(x=>x.classList.toggle('hid',hideThink))};
+document.querySelectorAll('.lvl').forEach(b=>b.onclick=()=>{level=b.dataset.l;localStorage.setItem('rt.level',level);run.classList.toggle('tools',level==='tools');run.classList.toggle('off',level==='off');document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x===b));follow()});
+$('#hide').onclick=e=>{hideThink=!hideThink;localStorage.setItem('rt.hide',hideThink?'1':'0');e.target.classList.toggle('on',hideThink);run.querySelectorAll('.think').forEach(x=>x.classList.toggle('hid',hideThink))};
 $('#refresh').onclick=()=>{ // client memory is gone; a running trace resumes from the next event
   tools.length=0;tools=[];run.querySelectorAll('.tool,.say,.think,.fold,.folded,.note').forEach(e=>e.remove());
   note(replyEl?'Page reloaded: the reply is durable, thinking and tool history were only in the browser.':'Page reloaded: earlier events are gone, the trace continues from the next one.')};

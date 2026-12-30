@@ -62,7 +62,7 @@ Each event carries a per-run sequence number. A hole tells the console to mark t
 | any other adapter | conversations bound to its channels, and their members |
 
 ### D6. The post has the same trust as `/work/done`
-The manager accepts events only for the conversation's inflight run. A pod that knows another conversation's id and run id could forge trace lines. This is recorded in `docs/security.md`.
+The manager accepts events only for the conversation's inflight run. A pod that knows another conversation's id and run id could forge trace lines. This is recorded in `docs/security.md`, tracked as task 7.2.
 
 ### D7. Tracing never costs the run
 The runtime sends from a bounded queue without waiting. A failure drops the batch. A `404` from an older manager stops sending for that run.
