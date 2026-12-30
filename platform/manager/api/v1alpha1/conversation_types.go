@@ -7,6 +7,8 @@ import (
 // ConversationSpec pins a conversation to its chat surfaces and an agent
 // profile, and carries its queue of work units (append-only; pruned once
 // processed).
+//
+// +kubebuilder:validation:XValidation:rule="!(has(self.workspaceRepos) && has(self.workspaceSubPath))",message="workspaceRepos and workspaceSubPath are mutually exclusive"
 type ConversationSpec struct {
 	// CausedBy is set when this conversation was created by the `invoke`
 	// verb on another conversation, rather than by a signal or a chat
@@ -240,6 +242,23 @@ type ConversationSpec struct {
 	// own.
 	// +optional
 	WorkspaceOwnerID string `json:"workspaceOwnerID,omitempty"`
+	// WorkspaceRepos is the RESOLVED `agents[].repos` selector, snapshotted
+	// at creation exactly as WorkspaceOwnerID is. Non-empty only on a
+	// sharing member whose entry named it. Each entry mounts at
+	// `/workspace/<name>` from the owner's tree, and nothing else of the
+	// owner's tree is mounted. Empty means no selector: a sharing member
+	// mounts the owner's whole tree, exactly as before this field, and a
+	// non-sharing conversation carries none.
+	// +optional
+	WorkspaceRepos []string `json:"workspaceRepos,omitempty"`
+	// WorkspaceSubPath is the RESOLVED `agents[].subPath` selector,
+	// snapshotted at creation exactly as WorkspaceOwnerID is. Non-empty only
+	// on a sharing member whose entry named it, mutually exclusive with
+	// WorkspaceRepos. Names a sub-directory of the owner's tree mounted at
+	// `/workspace` in place of the owner's whole tree.
+	// +optional
+	// +kubebuilder:validation:MaxLength=1024
+	WorkspaceSubPath string `json:"workspaceSubPath,omitempty"`
 	// RepoContext is the RESOLVED repository-context setting, snapshotted at
 	// creation from the originating Coordinator entry's own `repoContext`
 	// (member-repo-context) exactly as the fields above are. Never resolved

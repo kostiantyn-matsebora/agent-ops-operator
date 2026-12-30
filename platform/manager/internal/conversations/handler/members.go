@@ -31,6 +31,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // resolveWorkspaceSharing is `member-workspace-sharing`'s owner resolution
@@ -78,9 +79,10 @@ func (r *Router) resolveWorkspaceSharing(ctx context.Context, caller *state.Conv
 }
 
 // shareWorkspace points a `workspace: shared` member at its owner's tree: the
-// owner's claim and subPath, and, when the member's capability names a
-// `workingDir` but no repositories of its own, that directory of the owner's
-// checkout. An entry that does not share leaves the member as it resolved.
+// owner's claim and subPath, the entry's own `repos`/`subPath` selector when
+// it names one, and, when the member's capability names a `workingDir` but
+// no repositories of its own, that directory of the owner's checkout. An
+// entry that does not share leaves the member as it resolved.
 func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationRecord, in memberSpec) error {
 	if in.entry.Workspace != agentopsv1alpha1.WorkspaceShared {
 		return nil
@@ -91,12 +93,45 @@ func (r *Router) shareWorkspace(ctx context.Context, member *state.ConversationR
 	}
 	member.WorkspaceClaimName, member.WorkspaceOwnerID = owner.WorkspaceClaimName, cmp.Or(in.caller.WorkspaceOwnerID, in.caller.ID)
 
-	capability := in.resolved.capability
+	ownerRepos := repositoryNames(owner.Repositories)
+	if err := applyWorkspaceSelector(member, in.entry, ownerRepos); err != nil {
+		return err
+	}
+	return applyOwnerWorkingDir(member, in.entry, in.resolved.capability, ownerRepos)
+}
+
+// applyWorkspaceSelector is `shareWorkspace`'s `repos`/`subPath` half: the
+// entry's own selector, checked against the owner's repositories, narrowing
+// the member's mount (per-repo-scoping).
+func applyWorkspaceSelector(member *state.ConversationRecord, entry *agentopsv1alpha1.CoordinatorAgentEntry, ownerRepos []string) error {
+	if len(entry.Repos) > 0 {
+		if err := kernel.CheckSharedRepos(entry.Repos, ownerRepos); err != nil {
+			return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
+		}
+		member.WorkspaceRepos = entry.Repos
+	}
+	if entry.SubPath != "" {
+		if err := kernel.CheckSharedSubPath(entry.SubPath); err != nil {
+			return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
+		}
+		member.WorkspaceSubPath = entry.SubPath
+	}
+	return nil
+}
+
+// applyOwnerWorkingDir is `shareWorkspace`'s `workingDir` half: a capability
+// naming a directory of the owner's checkout, but no repositories of its
+// own, resolves that directory against the owner's tree.
+func applyOwnerWorkingDir(member *state.ConversationRecord, entry *agentopsv1alpha1.CoordinatorAgentEntry,
+	capability agentopsv1alpha1.AgentCapabilitySpec, ownerRepos []string) error {
 	if capability.Repositories != nil || capability.WorkingDir == "" {
 		return nil
 	}
-	if err := domain.CheckSharedWorkingDir(capability.WorkingDir, repositoryNames(owner.Repositories)); err != nil {
-		return fmt.Errorf("agents[%s]: workspace: shared: %w", in.entry.Name, err)
+	if err := domain.CheckSharedWorkingDir(capability.WorkingDir, ownerRepos); err != nil {
+		return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
+	}
+	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.WorkingDir, entry.Repos); err != nil {
+		return fmt.Errorf("agents[%s]: workspace: shared: %w", entry.Name, err)
 	}
 	member.WorkingDir = capability.WorkingDir
 	return nil

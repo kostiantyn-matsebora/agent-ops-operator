@@ -789,6 +789,110 @@ func TestInvokeMemberRefusesSharedWorkingDirTheOwnerDoesNotCheckOut(t *testing.T
 	}
 }
 
+// per-repo-scoping (#639): a `repos` selector resolves against the owner's
+// checkout and rides the member, unchanged, for the pod builder to mount.
+func TestCreateMemberSharedWithReposSelectorRecordsIt(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		Repos:         []string{"app", "infra"},
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	caller.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "app", URL: "https://example.com/app.git"},
+		{Name: "infra", URL: "https://example.com/infra.git"},
+		{Name: "docs", URL: "https://example.com/docs.git"},
+	}
+	r, _ := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if len(member.WorkspaceRepos) != 2 || member.WorkspaceRepos[0] != "app" || member.WorkspaceRepos[1] != "infra" {
+		t.Fatalf("WorkspaceRepos = %v, want [app infra]", member.WorkspaceRepos)
+	}
+}
+
+// A `repos` entry naming something the owner does not check out is refused
+// at invoke, never recorded as a selection that mounts nothing.
+func TestInvokeMemberRefusesReposNameTheOwnerDoesNotCheckOut(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		Repos:         []string{"app", "missing"},
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	caller.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "app", URL: "https://example.com/app.git"}, {Name: "infra", URL: "https://example.com/infra.git"},
+	}
+	r, _ := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	_, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err == nil || !strings.Contains(err.Error(), `"missing"`) {
+		t.Fatalf("InvokeMember = %v, want a refusal naming the unknown repo", err)
+	}
+}
+
+// A member's own workingDir, resolved against the owner's checkout exactly
+// as TestCreateMemberSharedKeepsWorkingDirWithNoRepositoriesOfItsOwn pins,
+// must ALSO stay inside a `repos` selector that narrows the same member —
+// a selector that hides a directory must refuse starting the agent there.
+func TestInvokeMemberRefusesWorkingDirOutsideReposSelection(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		Repos:         []string{"app", "infra"},
+	}
+	capability := testCapability("cap-backend", "profile-backend")
+	capability.Spec.WorkingDir = "docs"
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	caller.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "app", URL: "https://example.com/app.git"},
+		{Name: "infra", URL: "https://example.com/infra.git"},
+		{Name: "docs", URL: "https://example.com/docs.git"},
+	}
+	r, _ := coordFixture(t, co, caller, capability, testProfile("profile-backend"))
+
+	_, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err == nil || !strings.Contains(err.Error(), `workingDir "docs" is outside the repos selector`) {
+		t.Fatalf("InvokeMember = %v, want a refusal naming workingDir outside the repos selector", err)
+	}
+}
+
+// per-repo-scoping's other shape, `subPath`, rides the member unchanged.
+func TestCreateMemberSharedWithSubPathSelectorRecordsIt(t *testing.T) {
+	entry := agentopsv1alpha1.CoordinatorAgentEntry{
+		Name: "backend", Description: "edits the service code",
+		CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+		Workspace:     agentopsv1alpha1.WorkspaceShared,
+		SubPath:       "services/billing",
+	}
+	co := testCoordinator("co-a", entry)
+	caller := coordinatorRoot("root-1", "co-a")
+	caller.Spec.WorkspaceClaimName = "ws-root"
+	r, _ := coordFixture(t, co, caller, testCapability("cap-backend", "profile-backend"), testProfile("profile-backend"))
+
+	result, err := r.InvokeMember(context.Background(), recOf(t, r.Conversations, caller.Name), "backend", "edit it")
+	if err != nil {
+		t.Fatalf("InvokeMember: %v", err)
+	}
+	member := recOf(t, r.Conversations, result.Member)
+	if member.WorkspaceSubPath != "services/billing" {
+		t.Fatalf("WorkspaceSubPath = %q, want %q", member.WorkspaceSubPath, "services/billing")
+	}
+}
+
 // A chain of sharing members has ONE owner (design D2): a member of a
 // sharing member resolves to its PARENT's already-resolved owner, never to
 // its parent — flattened as it is built, no walk needed.

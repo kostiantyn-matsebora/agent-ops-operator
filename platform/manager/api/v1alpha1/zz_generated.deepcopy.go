@@ -1066,6 +1066,11 @@ func (in *ConversationSpec) DeepCopyInto(out *ConversationSpec) {
 		*out = new(ObjectRef)
 		**out = **in
 	}
+	if in.WorkspaceRepos != nil {
+		in, out := &in.WorkspaceRepos, &out.WorkspaceRepos
+		*out = make([]string, len(*in))
+		copy(*out, *in)
+	}
 	if in.Repositories != nil {
 		in, out := &in.Repositories, &out.Repositories
 		*out = make([]RepositoryEntry, len(*in))
@@ -1229,6 +1234,11 @@ func (in *CoordinatorAgentEntry) DeepCopyInto(out *CoordinatorAgentEntry) {
 		in, out := &in.CoordinatorRef, &out.CoordinatorRef
 		*out = new(ObjectRef)
 		**out = **in
+	}
+	if in.Repos != nil {
+		in, out := &in.Repos, &out.Repos
+		*out = make([]string, len(*in))
+		copy(*out, *in)
 	}
 }
 

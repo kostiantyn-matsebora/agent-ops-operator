@@ -92,6 +92,19 @@ from the referenced capability, never from the entry.
 See [Coordinate agents]({{ '/guides/coordinate-agents/#share-a-workspace' |
 relative_url }}) for a worked example.
 
+**`repos` and `subPath` narrow a `shared` entry further, to less than the
+owner's whole tree.** They are mutually exclusive, and both require
+`workspace: shared`.
+
+| Field | The member sees |
+|---|---|
+| `repos` | only the named repositories, each at `/workspace/<name>` |
+| `subPath` | only that one sub-directory of the owner's tree, at `/workspace` |
+| neither | the owner's whole tree, as before either field existed |
+
+An unknown `repos` name, or a `workingDir` the selection excludes, fails
+`Ready` and names the entry.
+
 ## Every field
 
 <!-- generated: crd-fields kind=Coordinator -->
@@ -109,6 +122,8 @@ relative_url }}) for a worked example.
 | `agents[].coordinatorRef` | `object` |  | CoordinatorRef names another Coordinator this entry invokes AS A MEMBER. |
 | `agents[].coordinatorRef.name` | `string` | **yes** | Name of the referenced object. |
 | `agents[].repoContext` | `string` |  | RepoContext declares whether this entry's member loads the checkout's repository context (`load`, the default) or none of it (`omit`). One of `load`, `omit`. Defaults to `load`. |
+| `agents[].repos` | `[]string` |  | Repos narrows a `workspace: shared` member to specific repositories of its workspace owner. |
+| `agents[].subPath` | `string` |  | SubPath narrows a `workspace: shared` member to one sub-directory of its workspace owner's tree, mounted at `/workspace` in place of the owner's whole tree. |
 | `agents[].workspace` | `string` |  | Workspace declares whether this entry's member gets its OWN workspace directory (`own`, the default) or mounts its workspace OWNER's claim and `subPath` instead of resolving its own (`shared`). One of `own`, `shared`. Defaults to `own`. |
 | `capabilityRef` | `object` |  | AgentRef (`capabilityRef` in JSON) names an AgentCapability holding the coordinating agent's capability INSTEAD of inlining it above — mutually exclusive with the inline fields by CEL. |
 | `capabilityRef.name` | `string` | **yes** | Name of the referenced object. |

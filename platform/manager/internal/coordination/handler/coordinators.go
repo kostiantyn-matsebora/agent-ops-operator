@@ -16,6 +16,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/coordination/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/capspec"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/iconsync"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
 // notReadySuffix and coordinatorRefLabel are the recurring fragments of a
@@ -155,6 +156,7 @@ func (h *Coordinators) problems(ctx context.Context, c client.Reader, co *agento
 	// resolved claim, never the Coordinator that invokes it — the recursive call
 	// below runs this same check again for the nested object.
 	missing = append(missing, h.sharedWorkspaceProblems(ctx, c, co)...)
+	missing = append(missing, h.scopedWorkspaceProblems(ctx, c, co)...)
 
 	for _, entry := range co.Spec.Agents {
 		missing = append(missing, h.entryProblems(ctx, c, co.Namespace, entry, path)...)
@@ -216,6 +218,72 @@ func (h *Coordinators) sharedWorkspaceProblems(ctx context.Context, c client.Rea
 			"agents[%s]: workspace: shared requires a workspace claim, none resolves", name))
 	}
 	return problems
+}
+
+// scopedWorkspaceProblems is per-repo-scoping's own readiness refusal: an
+// entry's `repos`/`subPath` selector is judged against THIS Coordinator's
+// own resolved repository list — the same "own root" simplification
+// sharedWorkspaceProblems already makes, since the live owner a nested
+// chain resolves to at invoke time is not knowable here. The mutual
+// exclusivity of `repos` and `subPath`, and their requiring
+// `workspace: shared`, are CEL on the CRD and never reached here.
+// `subPath` being relative and `..`-free is checked HERE instead of by
+// CEL: a per-item string rule on an unbounded `agents[]` exceeds the API
+// server's CEL cost budget.
+func (h *Coordinators) scopedWorkspaceProblems(ctx context.Context, c client.Reader, co *agentopsv1alpha1.Coordinator) []string {
+	var entries []agentopsv1alpha1.CoordinatorAgentEntry
+	for _, entry := range co.Spec.Agents {
+		if entry.Workspace == agentopsv1alpha1.WorkspaceShared && (len(entry.Repos) > 0 || entry.SubPath != "") {
+			entries = append(entries, entry)
+		}
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	resolvedCapability, err := capspec.ResolveCapability(ctx, c, co)
+	if err != nil {
+		return nil
+	}
+	resolved := capspec.ResolveRepositories(ctx, c, co.Namespace, resolvedCapability)
+	ownerRepos := make([]string, 0, len(resolved.Repositories))
+	for _, repo := range resolved.Repositories {
+		ownerRepos = append(ownerRepos, repo.Name)
+	}
+	var problems []string
+	for _, entry := range entries {
+		problems = append(problems, h.scopedWorkspaceEntryProblems(ctx, c, co.Namespace, entry, ownerRepos)...)
+	}
+	return problems
+}
+
+// scopedWorkspaceEntryProblems checks one entry's `repos`/`subPath`
+// selector against the owner's resolved list and its own shape, then —
+// when the entry also names a capabilityRef — that the member's OWN
+// resolved `workingDir` stays inside a `repos` selection, naming the entry
+// either way.
+func (h *Coordinators) scopedWorkspaceEntryProblems(ctx context.Context, c client.Reader, namespace string,
+	entry agentopsv1alpha1.CoordinatorAgentEntry, ownerRepos []string) []string {
+
+	label := "agents[" + entry.Name + "]"
+	if len(entry.Repos) > 0 {
+		if err := kernel.CheckSharedRepos(entry.Repos, ownerRepos); err != nil {
+			return []string{fmt.Sprintf("%s: %s", label, err)}
+		}
+	}
+	if err := kernel.CheckSharedSubPath(entry.SubPath); err != nil {
+		return []string{fmt.Sprintf("%s: %s", label, err)}
+	}
+	if entry.CapabilityRef == nil {
+		return nil
+	}
+	var capability agentopsv1alpha1.AgentCapability
+	if err := c.Get(ctx, types.NamespacedName{Namespace: namespace, Name: entry.CapabilityRef.Name}, &capability); err != nil {
+		return nil // reported under MissingReferences already
+	}
+	if err := kernel.CheckSharedWorkingDirAgainstRepos(capability.Spec.WorkingDir, entry.Repos); err != nil {
+		return []string{fmt.Sprintf("%s: %s", label, err)}
+	}
+	return nil
 }
 
 // entryProblems validates one `agents[]` entry: its ref exists, and what it names

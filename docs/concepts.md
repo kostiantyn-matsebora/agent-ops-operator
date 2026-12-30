@@ -779,6 +779,21 @@ invokes named members from `spec.agents[]`.
   The **workspace owner** is the conversation whose subdirectory a `shared`
   member mounts. It is resolved once, at the member's creation, by walking
   `causedBy` to the first non-sharing conversation — never re-walked afterward.
+- **A `shared` entry may narrow what it mounts, with `repos` or `subPath`.**
+  Both are optional, mutually exclusive, and only valid alongside
+  `workspace: shared`.
+
+  | Field | Mounts |
+  |---|---|
+  | `repos` | one sibling mount per name, each at `/workspace/<name>`, from the owner's own `repositories[]` |
+  | `subPath` | the owner tree's one named sub-directory, still at `/workspace` |
+  | neither | the owner's whole tree, unchanged from before this selector existed |
+
+  A `repos` name the owner did not check out, or a `workingDir` outside the
+  selection, fails the Coordinator's `Ready` condition, naming the entry. A
+  relative, `..`-free `subPath` is a reconcile-time check, not a CRD
+  admission rule — an unbounded `agents[]` makes a per-item CEL string rule
+  too costly for the API server's budget.
 - **It declares its own capability inline**, the same `AgentCapabilitySpec`
   fields as a Pipeline: `profileRef`, `runtimeRef`, `serviceAccountName`,
   `toolsets`, `mcpConfigs` and `persistence`.

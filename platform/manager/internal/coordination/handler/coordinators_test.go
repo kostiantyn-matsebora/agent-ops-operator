@@ -144,6 +144,99 @@ func readyCapability(name string) *agentopsv1alpha1.AgentCapability {
 	return capability
 }
 
+// per-repo-scoping (#639): scopedWorkspaceProblems judges a `repos`
+// selector against the Coordinator's OWN resolved capability, the same
+// "own root" simplification sharedWorkspaceProblems already makes.
+func reposEntryCoordinator(repos ...string) *agentopsv1alpha1.Coordinator {
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-a", "ns-a"
+	co.Spec.Repositories = []agentopsv1alpha1.RepositoryEntry{
+		{Name: "app", URL: "https://example.com/app.git"},
+		{Name: "infra", URL: "https://example.com/infra.git"},
+	}
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{
+		{Name: "backend", Description: "edits the service code",
+			CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+			Workspace:     agentopsv1alpha1.WorkspaceShared, Repos: repos},
+	}
+	return co
+}
+
+// No entry naming a `repos` selector means nothing to check.
+func TestScopedWorkspaceProblemsNoReposEntryReportsNothing(t *testing.T) {
+	c := fakeCoordinatorClient(t).Build()
+	co := reposEntryCoordinator()
+	co.Spec.Agents[0].Repos = nil
+	if got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co); got != nil {
+		t.Fatalf("want nil, got %v", got)
+	}
+}
+
+// A repos entry naming something the Coordinator's own root does not check
+// out is named once, with the offending name and the resolved list.
+func TestScopedWorkspaceProblemsUnknownRepoNamed(t *testing.T) {
+	c := fakeCoordinatorClient(t, readyCapability("cap-backend")).Build()
+	co := reposEntryCoordinator("app", "docs")
+	got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co)
+	if len(got) != 1 || got[0] != `agents[backend]: repos names "docs", which the workspace owner does not check out, owner has [app, infra]` {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// A root resolving fewer than two repositories has no name-level
+// subdirectory for a `repos` selector to isolate.
+func TestScopedWorkspaceProblemsTooFewOwnerRepositories(t *testing.T) {
+	c := fakeCoordinatorClient(t, readyCapability("cap-backend")).Build()
+	co := reposEntryCoordinator("app")
+	co.Spec.Repositories = co.Spec.Repositories[:1]
+	got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co)
+	if len(got) != 1 {
+		t.Fatalf("got %v, want one problem naming too few repositories", got)
+	}
+}
+
+// A member's own workingDir outside the repos selection that also applies
+// to it is named, even though every repo name itself resolves.
+func TestScopedWorkspaceProblemsWorkingDirOutsideSelection(t *testing.T) {
+	backend := readyCapability("cap-backend")
+	backend.Spec.WorkingDir = "docs" // not in the entry's own repos: [app, infra]
+	c := fakeCoordinatorClient(t, backend).Build()
+	co := reposEntryCoordinator("app", "infra")
+	co.Spec.Repositories = append(co.Spec.Repositories, agentopsv1alpha1.RepositoryEntry{Name: "docs", URL: "https://example.com/docs.git"})
+
+	got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co)
+	if len(got) != 1 || got[0] != `agents[backend]: workingDir "docs" is outside the repos selector [app, infra]` {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// An invalid `subPath` — absolute, or naming `..` — is named, checked at
+// reconcile rather than by CEL (the field's own comment explains why).
+func TestScopedWorkspaceProblemsInvalidSubPath(t *testing.T) {
+	c := fakeCoordinatorClient(t, readyCapability("cap-backend")).Build()
+	co := &agentopsv1alpha1.Coordinator{}
+	co.Name, co.Namespace = "co-a", "ns-a"
+	co.Spec.Agents = []agentopsv1alpha1.CoordinatorAgentEntry{
+		{Name: "backend", Description: "edits the service code",
+			CapabilityRef: &agentopsv1alpha1.ObjectRef{Name: "cap-backend"},
+			Workspace:     agentopsv1alpha1.WorkspaceShared, SubPath: "../escape"},
+	}
+	got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co)
+	if len(got) != 1 || got[0] != `agents[backend]: subPath "../escape" must be relative and must not contain ".."` {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// A valid selection — every repo named resolves, two or more repositories,
+// no workingDir outside it — reports nothing.
+func TestScopedWorkspaceProblemsValidSelectionReportsNothing(t *testing.T) {
+	c := fakeCoordinatorClient(t, readyCapability("cap-backend")).Build()
+	co := reposEntryCoordinator("app", "infra")
+	if got := coordinators(c, runtimepod.Config{}).scopedWorkspaceProblems(context.Background(), c, co); got != nil {
+		t.Fatalf("want nil, got %v", got)
+	}
+}
+
 // entryProblems names a missing capability, an unready one, and
 // accepts a Ready one.
 func TestCoordinatorEntryProblemsCapabilityRef(t *testing.T) {
