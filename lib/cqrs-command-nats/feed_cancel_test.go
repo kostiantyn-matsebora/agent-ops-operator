@@ -46,8 +46,6 @@ func (w *fakeKeyWatcher) Stop() error                             { return nil }
 // that wait is outstanding must end feed through its Done() arm, promptly,
 // never by riding out the full delay.
 func TestFeedReturnsOnContextDoneDuringInjectedDelay(t *testing.T) {
-	t.Helper()
-
 	m := newTaskMirror()
 	const delay = 2 * time.Second
 	m.setDelay(delay)
