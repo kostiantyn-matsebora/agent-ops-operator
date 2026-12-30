@@ -151,7 +151,7 @@ async function play(){
 function note(t){const n=el('note',t);run.prepend(n);follow()}
 $('#play').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume':'Pause';document.body.classList.toggle('paused',paused)};
 $('#restart').onclick=play;
-document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x.dataset.l===level));$('#hide').classList.toggle('on',hideThink);
+document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x.dataset.l===level));$('#hide').classList.toggle('on',hideThink);run.classList.toggle('tools',level==='tools');run.classList.toggle('off',level==='off');
 $('#speed').onchange=e=>speed=+e.target.value;
 document.querySelectorAll('.lvl').forEach(b=>b.onclick=()=>{level=b.dataset.l;localStorage.setItem('rt.level',level);run.classList.toggle('tools',level==='tools');run.classList.toggle('off',level==='off');document.querySelectorAll('.lvl').forEach(x=>x.classList.toggle('on',x===b));follow()});
 $('#hide').onclick=e=>{hideThink=!hideThink;localStorage.setItem('rt.hide',hideThink?'1':'0');e.target.classList.toggle('on',hideThink);run.querySelectorAll('.think').forEach(x=>x.classList.toggle('hid',hideThink))};
