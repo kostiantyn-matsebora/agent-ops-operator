@@ -20,7 +20,7 @@
 - [ ] 3.6 `ollama`: verify, then emit. Verify: `go test ./...`
 - [ ] 3.7 Record in design D11 what each vendor turned out to expose. Verify: no row says unverified
 
-## 4. Console — frontend-developer
+## 4. Console — 4.1 backend-developer, 4.2–4.4 frontend-developer
 
 - [ ] 4.1 Backend: subscribe upstream and relay on the live stream, storing nothing. Verify: `go test ./...`
 - [ ] 4.2 PORT the trace from `mockup/runtime-trace.html`: thinking block, tool cards, collapsed output, inline order, reply replacing streamed text, gap mark. Verify: a screenshot beside the mockup

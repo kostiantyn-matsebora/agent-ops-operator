@@ -23,7 +23,7 @@ Tracing SHALL NOT change the model, its thinking configuration, the tool allowli
 - **THEN** the trace carries text and tool events and no `thinking` event
 
 ### Requirement: Tracing never affects the run
-A runtime SHALL send the trace without waiting on delivery. A failed or refused send SHALL NOT fail, delay or retry the run.
+A runtime SHALL send the trace without waiting on delivery. A failed or refused send SHALL NOT fail, delay or retry the run, and a refusal such as `404` SHALL end sending for that run.
 
 #### Scenario: The manager does not serve the trace
 - **WHEN** a trace post answers `404`
