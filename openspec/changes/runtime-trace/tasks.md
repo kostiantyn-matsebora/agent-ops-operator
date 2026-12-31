@@ -29,8 +29,8 @@
 
 ## 5. Unit tests
 
-- [ ] 5.1 `go test ./...`, `go vet` and `golangci-lint` in every module touched
-- [ ] 5.2 `node --test` in the four Node runtimes
+- [x] 5.1 `go test ./...`, `go vet` and `golangci-lint` in every module touched
+- [x] 5.2 `node --test` in the four Node runtimes
 - [ ] 5.3 Console `npm run test:coverage` and `npm run test:e2e` with a mocked trace feed
 - [ ] 5.4 Conformance lane: a traced runtime and an unsubscribed adapter
 
