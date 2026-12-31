@@ -10,6 +10,18 @@ for the source and the reference material beside this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A live, mid-run trace.** `POST /work/trace` and `GET
+  /channel/trace/stream`, both optional. A runtime that emits thinking,
+  tool calls and reply text as they happen batches them to the manager,
+  which fans them out, unstored, to any subscribed adapter or console
+  tab. The console shows it inline above the working status, with
+  **Full** / **Tools** / **Off** and **Hide thinking** controls saved in
+  the browser. [Console](console.md#the-thread-pane),
+  [the runtime contract](contracts/runtime.md#post-worktrace),
+  [the channel adapter contract](contracts/channel-adapter.md#get-channeltracestream)
+
 ## [30.0.0] — 2026-12-28
 
 **BREAKING.** The manager is a modular monolith and the console is two

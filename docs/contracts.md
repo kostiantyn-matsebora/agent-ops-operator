@@ -864,7 +864,9 @@ This pattern applies to whatever resident lands here next.
 |---|---|
 | `GET /work`, `POST /work/done` | runtime-facing dispatch (see contract) |
 | `POST /work/context` | context-sync sidecar reports one restore or checkpoint |
+| `POST /work/trace` | runtime-facing, optional: a batch of live trace events for the run's own `runId` (see [the runtime contract](contracts/runtime.md)) |
 | `GET/POST /channel/*` | adapter-facing channel contract (bearer token, see adapter contract) |
+| `GET /channel/trace/stream` | adapter-facing, optional: the live trace of every reachable run, no replay (see [the channel adapter contract](contracts/channel-adapter.md)) |
 | `GET/POST/PUT /signal/*` | adapter-facing signal contract (bearer token, see signal adapter contract) |
 | `GET/POST /activity*` | per-hop telemetry (bearer token, see activity contract) |
 | `POST /coordinate/*` | the aops MCP server's verbs and read tools (per-conversation or channel-reader bearer token, see aops MCP server contract) |

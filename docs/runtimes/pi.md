@@ -20,7 +20,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.1.
+5.2.0.
 
 **With this bundle, agent-ops runs a route on pi.** Each conversation gets a
 `runtime-pi` pod, and the manager hands it work.
@@ -49,6 +49,14 @@ a route names `runtimeRef: claude` to run on the other one.
 tools `read`, `write`, `edit`, `bash`, `grep`, `find`. A Pipeline goes on
 binding `Read`, `Bash`, `mcp__<server>__<tool>`. The translation happens
 inside the runtime, once.
+
+## Live trace
+
+Thinking, reply text and tool calls all stream live, including partial
+tool output, as the manager's optional
+[live trace]({{ '/contracts/runtime/#post-worktrace' | relative_url }}). A
+console tab subscribed to it shows the run as it happens, not only its
+finished result.
 
 ## It is on by default
 

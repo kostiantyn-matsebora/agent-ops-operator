@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — the reference runtime, and the one a
 fresh install runs on.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.1.
+5.2.0.
 
 **With this bundle, agent-ops runs a route on claude-code.** Each conversation
 gets a `runtime-claude` pod, and the manager hands it work. The pod drives
@@ -46,6 +46,15 @@ per work unit — and its page carries the side-by-side comparison.
 | **Permissions enforced per call** | the route's allowlist is a `canUseTool` callback every tool call passes through, re-read fresh each time. |
 | **Conversations that continue** | each conversation keeps its transcript, and a follow-up unit reuses the live session where nothing session-affecting changed. |
 | **The default, by construction** | a Pipeline naming no `runtimeRef` resolves to `default`, which the parent renders as a copy of this runtime on a fresh install. |
+
+## Live trace
+
+Thinking, reply text and tool calls stream live as the manager's optional
+[live trace]({{ '/contracts/runtime/#post-worktrace' | relative_url }}).
+
+A tool call's output arrives whole, on its end, never in partial
+updates — this runtime does not request the vendor SDK's own partial
+message stream.
 
 ## Turn it on
 

@@ -44,13 +44,13 @@
 
 ### Reference docs
 
-- [ ] 7.1 `docs/contracts.md`, `docs/console.md`, `docs/concepts.md`
-- [ ] 7.2 `docs/security.md`: the flow, the content that crosses it, the forged-trace risk. Re-run `threat-model.py` if a boundary moved
-- [ ] 7.3 `docs/CHANGELOG.md`
-- [ ] 7.4 `python3 .github/scripts/docs-generate.py`
+- [x] 7.1 `docs/contracts.md`, `docs/console.md`, `docs/concepts.md`
+- [x] 7.2 `docs/security.md`: the flow, the content that crosses it, the forged-trace risk. Re-run `threat-model.py` if a boundary moved
+- [x] 7.3 `docs/CHANGELOG.md`
+- [x] 7.4 `python3 .github/scripts/docs-generate.py`
 
 ### Adopter site
 
-- [ ] 7.5 `docs/console-guide.md` and each `docs/runtimes/*.md` with what that runtime shows
-- [ ] 7.6 Check `docs/index.md`, `introduction.md`, `getting-started.md` for claims made untrue
+- [x] 7.5 `docs/console-guide.md` and each `docs/runtimes/*.md` with what that runtime shows
+- [x] 7.6 Check `docs/index.md`, `introduction.md`, `getting-started.md` for claims made untrue
 - [ ] 7.7 `npm run screenshots` and `npm run demo` in `platform/console/ui`

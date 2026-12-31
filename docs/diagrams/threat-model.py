@@ -196,6 +196,12 @@ def render(p):
     s.append(arrow(516, 124, 282, 124, p, tone="brand"))     # 7 neighbour -> state servers
     s.append(badge(399, 124, 7, p, tone="brand"))
 
+    # 9 agent container -> adapters, console: the live trace, opt-in,
+    # scoped to the run's own inflight conversation (same boundary as
+    # crossing 2's agent -> MCP arrow, one row lower).
+    s.append(arrow(368, 326, 420, 326, p, tone="brand"))
+    s.append(badge(392, 304, 9, p, tone="brand"))
+
     # 8 manager -> icon host. A straight line would draw over "any other
     # pod" (x 520-734, y 100-148), so this detours right of it (x 740, clear
     # of its right edge at 734 and of the cluster boundary at 748) and
