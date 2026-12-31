@@ -1,8 +1,8 @@
 ## 1. Contracts — api-architect
 
-- [ ] 1.1 Get the user's explicit approval for the edits to `docs/contracts/runtime.md` and `docs/contracts/channel-adapter.md`, shown as proposed text. Verify: approval recorded in the pull request
-- [ ] 1.2 Runtime specification: the trace capability, event wire types generated from Go structs, bounds, `RT-2` and `API-8` amended, minor version, changelog row, checklist items. Verify: `python3 .github/scripts/docs-generate.py --check`
-- [ ] 1.3 Channel adapter specification: the optional subscription, minor version, changelog row, wire `contract` unchanged. Verify: the same check
+- [x] 1.1 Get the user's explicit approval for the edits to `docs/contracts/runtime.md` and `docs/contracts/channel-adapter.md`, shown as proposed text. Verify: approval recorded in the pull request
+- [x] 1.2 Runtime specification: the trace capability, event wire types generated from Go structs, bounds, `RT-2` and `API-8` amended, minor version, changelog row, checklist items. Verify: `python3 .github/scripts/docs-generate.py --check`
+- [x] 1.3 Channel adapter specification: the optional subscription, minor version, changelog row, wire `contract` unchanged. Verify: the same check
 
 ## 2. Manager — backend-developer
 

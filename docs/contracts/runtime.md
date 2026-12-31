@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/agent-runtime/
 ---
 
-**Version 5.1.1**
+**Version 5.2.0**
 
 This specification gives everything necessary to build and maintain an
 `AgentRuntime` — a harness agent-ops does not ship.
@@ -27,7 +27,7 @@ a stable ID, prefixed by the section it belongs to:
 
 | Prefix | Section |
 |---|---|
-| `API-n` | `GET /work` / `POST /work/done` |
+| `API-n` | `GET /work` / `POST /work/done` / `POST /work/trace` |
 | `LC-n` | [Lifecycle](#lifecycle) |
 | `RT-n` | [Runtime's obligations](#runtimes-obligations) |
 | `MGR-n` | [Manager's provisions](#managers-provisions) |
@@ -178,7 +178,7 @@ accepted for one release.
 | `API-5` | `runtimeContextId`/`brief` are LATEST-WINS. Absent leaves the stored value untouched. |
 | `API-6` | `turns[]`/`toolCalls[]` become one activity hop each (`model.call`/`tool.call`), never written to the `Conversation` — see [the activity contract](../contracts.md#the-activity-contract). |
 | `API-7` | A fact the runtime cannot determine MUST be omitted, never reported as zero. |
-| `API-8` | A tool's input or output MUST NOT be reported. |
+| `API-8` | A tool's input or output MUST NOT be reported in the completion report's `toolCalls[]`. The trace ([Optional capabilities](#optional-capabilities)) is the one place either MAY travel. |
 | `API-9` | Neither array is reported when the run made neither a model call nor a tool call. |
 
 ### Delivering the report
@@ -198,6 +198,68 @@ the poll loop.
 | `API-10` | A definitive rejection — any `4xx` other than `408`/`429` — MUST NOT be retried. |
 | `API-11` | A transport error, timeout, `408`, `429`, or any `5xx` MUST get a bounded retry before the runtime gives up and resumes polling. |
 | `API-12` | Every undelivered report MUST leave a log line carrying the response status and body. A report MUST NEVER be dropped silently. |
+
+## POST /work/trace
+
+Posts a batch of trace events for the conversation's current inflight run —
+the runtime's OPTIONAL live account of what the run is doing. See
+[Optional capabilities](#optional-capabilities).
+
+`POST $CONTROL_URL/work/trace`
+
+| Status | Body |
+|---|---|
+| `200` | `{"ok": true}` — accepted. Also the answer, with nothing stored, for a batch naming a run that is no longer this conversation's inflight run. |
+| `400` | `{"error": "<message>"}` — malformed JSON, an event missing `convo`/`runId`/`seq`/`kind`, or a [bound](#bounds) exceeded (message names the field and the bound broken). Whole batch refused, never trimmed. |
+| `404` | `{"error": "<message>"}` — `convo` names no `Conversation`. |
+
+**Example — request:**
+
+```json
+{"events": [
+  {"convo": "convo-abc12", "runId": "r-7f2a", "seq": 1, "kind": "thinking",
+   "text": "Checking the open pull requests…"},
+  {"convo": "convo-abc12", "runId": "r-7f2a", "seq": 2, "kind": "tool.start",
+   "toolCallId": "call-1", "tool": "Bash", "arguments": "gh pr list"},
+  {"convo": "convo-abc12", "runId": "r-7f2a", "seq": 3, "kind": "tool.end",
+   "toolCallId": "call-1", "success": true, "output": "#482 open\n"}
+]}
+```
+
+### Trace batch
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `events` | `[]TraceEvent` | **yes** | One or more trace events, flushed together. |
+
+### Trace event
+
+This table is hand-written. It becomes a
+`<!-- generated: struct-table -->` block once the manager defines the
+wire shape in Go — the batch as `TraceBatch` and one event as
+`TraceEvent`, both in
+`platform/manager/internal/conversations/contract/work.go`, beside
+`WorkDone`, `Turn` and `ToolCall`.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `convo` | `string` | **yes** | The Conversation this event belongs to, by its ID. |
+| `runId` | `string` | **yes** | The run this event belongs to — the id the work unit carried. |
+| `seq` | `integer` | **yes** | A sequence number, unique and increasing within the run. A gap tells a subscriber the trace is incomplete. |
+| `kind` | `string` | **yes** | One of `thinking`, `text`, `tool.start`, `tool.update`, `tool.end` — see [Enums](#enums). |
+| `text` | `string` |  | The thinking or text content, on a `thinking` or `text` event. |
+| `toolCallId` | `string` |  | The tool call this event belongs to. Required on every `tool.*` event. |
+| `tool` | `string` |  | The tool's name, on `tool.start`. |
+| `arguments` | `string` |  | The tool's arguments, on `tool.start`, bounded (see [Bounds](#bounds)). |
+| `output` | `string` |  | The tool's output, on `tool.end`, bounded (see [Bounds](#bounds)). |
+| `success` | `boolean` |  | Whether the tool call succeeded, on `tool.end`. |
+| `truncated` | `boolean` |  | Set when `arguments` or `output` on this event was cut to its bound. |
+
+| ID | Requirement |
+|---|---|
+| `API-13` | Each event MUST carry `convo`, `runId`, `seq` and `kind`. A batch violating this, or carrying malformed JSON, MUST be refused with `400` naming the field. |
+| `API-14` | `arguments`, `output` and the whole batch MUST be bounded to [Bounds](#bounds), with cut content marked `truncated`. A batch still exceeding a bound MUST be refused with `400`, never trimmed by the manager. |
+| `API-15` | Events naming a run that is not the conversation's current inflight run MUST be discarded — not persisted, not forwarded to a subscriber, and not treated as an error. |
 
 ## Lifecycle
 
@@ -224,8 +286,12 @@ the poll loop.
 | `RT-4` | A runtime MUST NOT clone a repository, MUST NOT read a git credential and MUST NOT expect `REPO_URL`, `REPO_REF` or any `GIT_*` variable. It starts in `START_DIR` when set, otherwise in `WORKSPACE`. |
 | `RT-5` | When the unit carries `repoContext: omit`, load none of the repository context into the run. Absent or `load` behaves as before. Repository context is the checkout's `CLAUDE.md` and `AGENTS.md`, its rules, skills, commands, hooks and settings, and every agent definition other than the one `agent` or `agentFile` names. That definition, `systemPrompt` and `allowedTools` are not repository context and still apply. |
 | `RT-5.1` | A runtime that cannot guarantee `omit` MUST fail the run with a reason naming `repoContext`. It MUST NOT load the context silently. A runtime that never loads repository context at all conforms by construction. |
-| `RT-2` | Execute the returned unit, streaming progress to **stdout**, never a transport of its own. |
+| `RT-2` | Execute the returned unit, streaming progress to **stdout**. Posting a trace batch to [`POST /work/trace`](#post-worktrace) is the one other transport of its own a runtime may use — no other transport of its own, ever. |
 | `RT-3` | Compose the tool allowlist as `toolsMode` directs — see [Composing the allowlist](#composing-the-allowlist). |
+| `RT-6` | A runtime posting a trace MUST send without waiting on delivery. A failed or refused send MUST NOT fail, delay or retry the run. |
+| `RT-6.1` | A `404` response to a trace post MUST end trace sending for that run. The run itself MUST continue and report normally. |
+| `RT-7` | A runtime that traces MUST omit any event kind its vendor does not expose, and MUST NOT synthesize one. |
+| `RT-8` | Tracing MUST NOT change the model, its thinking configuration, the tool allowlist, the reply, or the run report. |
 
 ### Composing the allowlist
 
@@ -255,6 +321,7 @@ every governed call, built-ins and MCP tools alike, and denies by default.
 | Context continuity | mint and report `runtimeContextId`, resume one it is given | continuity possible for the deployment |
 | `contextSync` | keep live context on pod-local storage, delegate checkpoints to the sidecar | `AgentRuntime.spec.contextSync` |
 | aops MCP server | reach coordination verbs behind `AOPS_MCP_TOKEN` | the conversation's wiring binds the `aops` MCP toolset and a coordinator resolves |
+| Run trace | post a live trace to [`POST /work/trace`](#post-worktrace) | the runtime's vendor exposes any of thinking/text/tool events and it chooses to post them |
 
 A runtime implementing none of these stays fully conformant — see
 [Compatibility](#compatibility).
@@ -314,6 +381,7 @@ retired from this contract: the runtime receives a populated `/workspace`.
 | `status` | `succeeded`, `failed` | Any other value is read as `failed`. |
 | `continuity` | `continued`, `new`, `unavailable` | Absent means no claim, not a lost context. |
 | `toolsMode` | `merge`, `overwrite` | Absent or unrecognized reads as `merge`. |
+| `kind` (trace event) | `thinking`, `text`, `tool.start`, `tool.update`, `tool.end` | A kind the runtime's vendor does not expose is omitted, never synthesized (`RT-7`). |
 
 ## Bounds
 
@@ -325,6 +393,10 @@ retired from this contract: the runtime receives a populated `/workspace`.
 | any integer field of a turn or a tool call | ≥ 0 |
 | `result` | truncated to 2000 bytes, never refused |
 | `brief` | truncated to 512 bytes, never refused |
+| trace flush interval | 100 ms, a starting point pending measurement |
+| one trace batch | ≤ 256 KiB, a starting point pending measurement |
+| one tool call's `arguments` in a trace event | ≤ 8 KiB, a starting point pending measurement |
+| one tool call's `output` in a trace event | ≤ 32 KiB, a starting point pending measurement |
 
 ## Compatibility
 
@@ -360,7 +432,7 @@ verdict, never an impression of the whole:
 6. `runtimeContextId`/`brief` are LATEST-WINS — absent leaves the stored value untouched (`API-5`).
 7. `turns[]`/`toolCalls[]` become one activity hop each, never written to the `Conversation` (`API-6`).
 8. A fact the runtime cannot determine is omitted, never reported as zero (`API-7`).
-9. A tool's input or output is never reported (`API-8`).
+9. A tool's input or output is never reported in the completion report's `toolCalls[]` (`API-8`).
 10. Neither array is reported when the run made neither a model call nor a tool call (`API-9`).
 11. A definitive `4xx` (not `408`/`429`) from `POST /work/done` is never retried (`API-10`).
 12. A transport error, timeout, `408`, `429`, or any `5xx` gets a bounded retry before giving up (`API-11`).
@@ -371,7 +443,7 @@ verdict, never an impression of the whole:
 17. Missing or unusable required configuration before the first poll ends the process with a nonzero exit naming the gap — a crash, not a lifecycle exit (`LC-4`).
 18. Honouring the pod's own termination signal is likewise not a lifecycle exit (`LC-5`).
 19. Never clones a repository, reads a git credential or expects `REPO_URL`, `REPO_REF` or a `GIT_*` variable, and starts in `START_DIR` or `WORKSPACE` (`RT-4`).
-20. Executes the returned unit, streaming progress to stdout, never a transport of its own (`RT-2`).
+20. Executes the returned unit, streaming progress to stdout — a trace batch to `POST /work/trace` is the only other transport of its own it may use (`RT-2`).
 21. Composes the tool allowlist as `toolsMode` directs (`RT-3`).
 22. A runtime that cannot see a repository uses `allowedTools` as-is (`RT-3.1`).
 23. An empty allowlist stays empty — no tool substitutes for one nobody declared (`RT-3.2`).
@@ -391,11 +463,19 @@ verdict, never an impression of the whole:
 37. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
 38. A unit carrying `repoContext: omit` loads none of the repository context, and the agent definition, `systemPrompt` and `allowedTools` still apply (`RT-5`).
 39. A runtime that cannot guarantee `omit` fails the run naming `repoContext` instead of loading the context silently (`RT-5.1`).
+40. A trace event posted to `POST /work/trace` carries `convo`, `runId`, `seq` and `kind`, refused with `400` naming the field otherwise (`API-13`).
+41. `arguments`, `output` and the whole batch are bounded, cut content marked `truncated`, and a batch still exceeding a bound is refused with `400` (`API-14`).
+42. Events naming a run that is not the conversation's current inflight run are discarded — never persisted, forwarded or treated as an error (`API-15`).
+43. A runtime posting a trace sends without waiting on delivery, and a failed or refused send never fails, delays or retries the run (`RT-6`).
+44. A `404` response to a trace post ends trace sending for that run, and the run itself keeps going and reports normally (`RT-6.1`).
+45. A runtime that traces omits any event kind its vendor does not expose, and never synthesizes one (`RT-7`).
+46. Tracing changes none of the model, its thinking configuration, the tool allowlist, the reply, or the run report (`RT-8`).
 
 ## Changelog
 
 | Version | Date | Changed |
 |---|---|---|
+| 5.2.0 | 2026-12-31 | Added `POST /work/trace` — an OPTIONAL capability: a runtime may post a live batch of `thinking`/`text`/`tool.start`/`tool.update`/`tool.end` trace events for its own inflight run, which the manager forwards and never persists (`runtime-trace`). Added `RT-6`, `RT-6.1`, `RT-7` and `RT-8` and the route's own `API-13`, `API-14`, `API-15`. Reworded `RT-2`: posting a trace batch is the one other transport of its own a runtime may use beside stdout. Reworded `API-8`: the ban on reporting a tool's input or output is scoped to the completion report — the trace is the one place either may travel. A runtime emitting no trace is unaffected, so this is MINOR. Every shipped runtime conforms by emitting none until its own task adds tracing. |
 | 5.1.1 | 2026-12-25 | Clarified `LC-1` and the `GET /work` and `POST /work/done` prose: the manager, not the runtime, enforces one inflight unit per conversation and in order, answering a poll with the next waiting input once the inflight unit is closed out (`manager-modulith`, approved by the owner with that change). It clarifies an obligation the manager already met and changes none, so this is PATCH. Every shipped runtime conforms: none polls while Working, and none relies on more than one unit being handed out. |
 | 5.1.0 | 2026-12-15 | Added `RT-5` and `RT-5.1` and the `repoContext` work-unit field (`member-shared-workspace`): a unit may ask the runtime to load none of the checkout's repository context. A runtime ignoring the unknown field keeps working, so this is MINOR. Every shipped runtime conforms. |
 | 5.0.0 | 2026-12-11 | BREAKING: a conversation's runtime sees its own context on EVERY unit. Added `API-3.1` (a unit carrying `runtimeContextId` runs in that context whatever its framing, and the model sees the earlier turns) and `MGR-7` (the manager sends the handle on every unit once one exists, not only on a reply). The manager used to send it on replies alone, so a Coordinator member's result — a task — ran in a fresh context and its report replaced the conversation's real handle. A runtime that kept a live session in the pod hid this, one that opens a session per unit did not. A runtime that resumed only a reply-framed unit was conformant with 4.0.0 and stops conforming here, per this page's own Compatibility rule. |

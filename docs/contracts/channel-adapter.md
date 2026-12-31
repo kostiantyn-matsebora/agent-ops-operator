@@ -15,7 +15,7 @@ next:
   url: /agent-ops-operator/crds/channel-adapter/
 ---
 
-**Version 4.0.0**
+**Version 4.1.0**
 
 This specification gives everything necessary to build and maintain a
 `ChannelAdapter` — a component agent-ops does not ship, that carries a
@@ -40,7 +40,7 @@ stable ID, prefixed by the section it belongs to:
 
 | Prefix | Section |
 |---|---|
-| `OPS-n` | [GET /channel/ops](#get-channelops) / [the acknowledgement](#acknowledging-an-operation) / [POST /channel/ops/{id}/done](#post-channelopsiddone) / [GET /channel/ops/stream](#get-channelopsstream) |
+| `OPS-n` | [GET /channel/ops](#get-channelops) / [the acknowledgement](#acknowledging-an-operation) / [POST /channel/ops/{id}/done](#post-channelopsiddone) / [GET /channel/ops/stream](#get-channelopsstream) / [GET /channel/trace/stream](#get-channeltracestream) |
 | `MGR-n` | [Manager's provisions](#managers-provisions) |
 | `ADA-n` | [Adapter's obligations](#adapters-obligations) |
 | `SEC-n` | [Auth](#auth) |
@@ -286,6 +286,58 @@ its own onward push to a browser, which stays fire-and-forget.
 | `OPS-24` | A receipt adapter MUST acknowledge each operation on receipt and MUST NOT call `/done`. |
 | `OPS-25` | The manager assigns a receipt adapter's thread id when it enqueues `ensure-topic` (`console-<conversation uid>`), so the adapter uses the id it is given. No result travels back. |
 | `OPS-26` | The mechanism is generic. A new adapter needs no manager change: it gets the full contract above, and becomes receipt-only by being named in `CHANNEL_RECEIPT_ADAPTERS`. |
+
+## GET /channel/trace/stream
+
+**Optional, opt-in.** No CRD field enables it. Opening this connection is
+the whole opt-in, and an adapter that never opens it owes nothing new — its
+channel stays output only.
+
+Server-sent events only — nothing is queued, so there is no long-poll
+equivalent.
+
+`GET $MANAGER_URL/channel/trace/stream?adapter=<name>`
+
+| Param | Required | Meaning |
+|---|---|---|
+| `adapter` | yes | This `ChannelAdapter` CR's own name — the routing key. |
+
+Any other parameter is refused by name. There is no resume point and no
+`Last-Event-ID` support.
+
+| Status | Body |
+|---|---|
+| `200` | `text/event-stream`, below. |
+| `401`, `403` | as for [the ops long-poll](#get-channelops). |
+
+The response sets `X-Accel-Buffering: no`.
+
+### Reach
+
+| Subscriber | Receives |
+|---|---|
+| an adapter with `stateAccess: true` | every conversation's trace |
+| any other adapter | the trace of conversations bound to its channels, and of the members they caused |
+| an adapter that never subscribes | none |
+
+### The stream's events
+
+| Event | `data:` |
+|---|---|
+| `trace` | one trace event ([the runtime contract's `TraceEvent`](runtime.md#trace-event)), byte for byte what the runtime posted |
+
+A comment line, `: keep-alive`, is sent when the stream is otherwise idle.
+
+A run that is no longer inflight never reaches this stream — the manager
+already discarded its events at the point the runtime posted them (see
+[the runtime contract's `POST /work/trace`](runtime.md#post-worktrace)).
+
+| ID | Requirement |
+|---|---|
+| `MGR-16` | The manager MUST forward each trace event an adapter may see once, in the order it arrived, byte for byte, and MUST NOT persist, replay, or log its content. |
+| `MGR-17` | An adapter with `stateAccess: true` MUST see every conversation's trace. Any other adapter MUST see only the trace of conversations bound to its channels, and of the members they caused. |
+| `OPS-27` | A subscriber MUST tolerate event loss. A full per-subscriber queue MUST drop events rather than slow the runtime or another subscriber. There is no resume point and no cursor — a gap is visible only through the event's own sequence number. |
+| `OPS-28` | Subscribing is the WHOLE opt-in. An adapter that never opens this connection MUST owe nothing new, and its channel MUST remain output only. |
 
 ## No input through this contract
 
@@ -535,6 +587,7 @@ All `/channel/*` calls carry `Authorization: Bearer <token>`.
 | Name translation | translate a vocabulary name on the way out and back (`ADA-6.1`) | its transport rejects the name's own characters |
 | Op stream | consume [`GET /channel/ops/stream`](#get-channelopsstream) in place of the long-poll | it is a receipt adapter and wants ops pushed |
 | Vocabulary entry icons | draw `entries[].icon`, or a kind default of its own, for a `pipeline`/`coordinator` entry (`ADA-6.2`) | its surface renders a command menu with icons |
+| Trace subscription | consume [`GET /channel/trace/stream`](#get-channeltracestream) | the adapter wants a live run trace and is willing to receive it lossily |
 
 An adapter implementing none of these stays fully conformant — see
 [Conformance](#conformance).
@@ -554,6 +607,8 @@ An adapter implementing none of these stays fully conformant — see
 | `MGR-12` | **`conversationId` and `correlationId` on every op** — each operation delivered on `/channel/ops` additionally carries the conversation's system identity (`conversationId`) and its adopted correlation id (`correlationId`), both opaque to the adapter (`correlationId` is additive, the changed meaning of `conversationId` is BREAKING, contract `3`), absent only on a conversation created before the field existed. |
 | `MGR-13` | **The op stream** — `GET /channel/ops/stream`, the long-poll's ops pushed to a receipt adapter in queue order, on any replica (`OPS-12` to `OPS-16`). OPTIONAL: an adapter that never calls it is unaffected. |
 | `MGR-14` | **The receipt-only exception** — adapters named by `CHANNEL_RECEIPT_ADAPTERS` acknowledge on receipt, with no delivery TTL and no report (`OPS-24` to `OPS-26`). |
+| `MGR-16` | **The trace stream** — `GET /channel/trace/stream`, a run's trace events pushed byte for byte, forwarded and never persisted (`OPS-27`, `OPS-28`). OPTIONAL: an adapter that never subscribes is unaffected. |
+| `MGR-17` | **Trace reach** — an adapter with `stateAccess: true` sees every conversation's trace, any other adapter only the trace of conversations bound to its channels and the members they caused. |
 
 ## Enums
 
@@ -588,6 +643,7 @@ its own integer series, unrelated to this document's semver:
 
 | Document version | Wire `contract` value |
 |---|---|
+| 4.1.0 | `4` |
 | 4.0.0 | `4` |
 | 3.1.0 | `3` |
 | 3.0.0 | `3` |
@@ -617,10 +673,16 @@ optional capability is required.
 
 Both stay fully conformant with this version unchanged.
 
+The trace subscription is likewise optional (`OPS-27`, `OPS-28`). An
+adapter that never calls [`GET /channel/trace/stream`](#get-channeltracestream)
+owes nothing new and stays fully conformant, exactly as before this
+version.
+
 ## Changelog
 
 | Version | Date | Changed |
 |---|---|---|
+| 4.1.0 | 2026-12-31 | Added `GET /channel/trace/stream` — an OPTIONAL, opt-in subscription to a run's live trace, pushed byte for byte with nothing persisted or replayed (`MGR-16`, `MGR-17`, `OPS-27`, `OPS-28`, `runtime-trace`). No CRD field gates it: an adapter with `stateAccess: true` sees every conversation's trace, any other adapter only conversations bound to its channels and the members they caused, and one that never subscribes owes nothing new. ADDITIVE: the wire `contract` value is unchanged. |
 | 4.0.0 | 2026-12-16 | **BREAKING.** A channel is OUTPUT ONLY. `POST /channel/inbound`, the two `/channel/conversations/{name}/*` action verbs, `/channel/conversations/{name}/reopen`, `/channel/conversations/{name}/delete`, `/channel/conversations/{name}/reset-context` and `POST /channel/read` are RETIRED — removed from this contract (`IN-1` to `IN-4`, `MGR-7`, `MGR-8`, `READ-1` to `READ-6`). The wire `contract` value moves to `4`. `ADA-5` and `ADA-14` are reworded: a channel adapter never re-ingests its own outbound post and never posts a reply at all. `MGR-6.1` is reworded: delivery exclusion reads the origin from the signal's `agentops.dev/channel` label, not from which surface a now-removed route named. See [No input through this contract](#no-input-through-this-contract) and [Retired routes](#retired-routes) (`COMPAT-4`, `COMPAT-5`). **Migration for a third-party adapter:** post a person's reply as a `chat` signal to `POST /signal/inbound` with the `conversationId` field, after confirming `X-Agentops-Signal-Contract` is `2.7.0` or later — never to a manager older than that. Drop every call to the five retired routes, which answer `410` naming their replacement for one manager release, then `404`. Declare `contract=4` on the ops long-poll. |
 | 3.1.0 | 2026-12-11 | A vocabulary entry of kind `coordinator` now carries `entries[].icon` as declared, same as `pipeline` already did (`MGR-15`). An adapter owes none of it — drawing an entry's icon, or the kind default for one that declares none, is optional either way (`ADA-6.2`). ADDITIVE: the wire `contract` value is unchanged. |
 | 3.0.0 | 2026-11-22 | **BREAKING.** The wire `contract` value moves to `3`. `conversationId` on every `/channel/ops` operation now carries the conversation's system identity (`conversation-identity`), not the correlation key. The correlation key moves to the new `correlationId` field, carrying exactly what `conversationId` carried before. An adapter declaring `contract=2` is refused `400` naming the version to build against (`MGR-12`). `OPS-9`, `ADA-14` and `IN-4` are reworded for the rename. |
