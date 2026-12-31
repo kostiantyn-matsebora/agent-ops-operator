@@ -222,6 +222,33 @@ export interface StreamHealth {
   lastGap?: { ts: string; detail?: string }
 }
 
+// ---- trace --------------------------------------------------------------------
+//
+// `GET /channel/trace/stream` (docs/contracts/channel-adapter.md's `OPS-27`,
+// `OPS-28`, `MGR-16`, `MGR-17`), relayed byte for byte, never persisted — a
+// path of its own, never folded into `ActivityEvent` (runtime-trace design
+// D1). Mirrors the manager's own `TraceEvent`
+// (`platform/manager/internal/conversations/contract/work.go`) field for
+// field; TypeScript has no separate "explicit null" from "absent", so Go's
+// `omitempty` pointer `*bool` becomes a plain optional `boolean`.
+
+export type TraceEventKind = 'thinking' | 'text' | 'tool.start' | 'tool.update' | 'tool.end'
+
+export interface TraceEvent {
+  convo: string
+  runId: string
+  /** Unique and increasing within the run — a jump greater than +1 is a gap the client detects itself, never a server signal (design D4). */
+  seq: number
+  kind: TraceEventKind
+  text?: string
+  toolCallId?: string
+  tool?: string
+  arguments?: string
+  output?: string
+  success?: boolean
+  truncated?: boolean
+}
+
 // ---- overview ----------------------------------------------------------------
 
 export interface WorkloadInfo {

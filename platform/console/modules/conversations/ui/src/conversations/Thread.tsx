@@ -14,6 +14,8 @@ import { TESTID, testid } from '@agentops/console-sdk/model/testids'
 import {
   invokedByReply, memberTranscript, useMemberChain, useThread, useThreadMembers, waitingOn, type WaitedOn,
 } from '../model/thread'
+import { useTraceEntries } from '../model/trace'
+import { useTraceSettings } from '../model/traceSettings'
 import { rowTitle } from '@agentops/console-sdk/model/conversationList'
 import { sendText } from '../model/verbs'
 import { Chevron, Icon } from '@agentops/console-sdk/ui/icons'
@@ -24,6 +26,7 @@ import { CloseConfirm } from './CloseConfirm'
 import { Composer } from './Composer'
 import { Notice, PersonMessage, Reply, SignalCard, WaitingCard, WorkingCard } from './Entries'
 import { GraphTab, SequenceTab } from './Secondary'
+import { TraceControls, TraceStream } from './Trace'
 import { cx } from '../styles'
 
 // THE THREAD: one conversation, opened beside the list. The container reads
@@ -323,6 +326,8 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
   const c = p.conversation
   const closed = c.phase === 'Closed'
   const isMember = Boolean(c.causedBy)
+  const traceSettings = useTraceSettings()
+  const traceEntries = useTraceEntries(c.name, p.working?.runId)
   const items = threadItems({ messages: p.messages, startedAt: p.startedAt, conversation: p.conversation, runDetails: p.runDetails, invoked: p.invoked, unreadFrom: p.unreadFrom, onChoice: p.canWrite && !closed && !isMember && p.onSend ? (command) => setInsert({ text: command, n: Date.now() }) : undefined })
   const fixRef = useRef<HTMLElement>(null)
   const [insert, setInsert] = useState<{ text: string; n: number }>()
@@ -398,6 +403,12 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
           {p.title}
         </h2>
         {statusPill(c, p.waitingOn)}
+        <TraceControls
+          level={traceSettings.level}
+          onLevel={traceSettings.setLevel}
+          hideThinking={traceSettings.hideThinking}
+          onHideThinking={traceSettings.setHideThinking}
+        />
         {(c.threads?.length ?? 0) > 0 && (
           <span className="wk-chip quiet" title="every channel a reply here also reaches" data-testid="bound-channels">
             {c.threads!.map((t, i) => (
@@ -532,7 +543,12 @@ export function ThreadView(p: Readonly<ThreadViewProps>): ReactElement {
                 {closed ? 'This conversation closed before anything was said.' : 'The first message will appear here.'}
               </div>
             )}
-            {p.working && <WorkingCard working={p.working} />}
+            {p.working && (
+              <>
+                <TraceStream entries={traceEntries} level={traceSettings.level} hideThinking={traceSettings.hideThinking} />
+                <WorkingCard working={p.working} />
+              </>
+            )}
             {!p.working && p.waitingOn && p.waitingOn.length > 0 && <WaitingCard members={p.waitingOn} />}
             {closed && <div className={cx("wk-closed-note")}>This conversation is closed. Its history is kept.</div>}
             {away > 0 && (

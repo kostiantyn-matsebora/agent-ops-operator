@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import { isConnected, onConnectionChange, subscribe } from '@agentops/console-sdk'
 import { notifyManager, type QueryClient } from '@tanstack/react-query'
 import { applyDeltas, applyMessage, invalidateDerived } from './apply'
-import type { ActivityEvent, ConversationDetail, ConversationSummary, DeltaEvent, Message, Queues } from './types'
+import { ingestTraceBatch, useTraceStore } from './trace'
+import type { ActivityEvent, ConversationDetail, ConversationSummary, DeltaEvent, Message, Queues, TraceEvent } from './types'
 
 // ONE SSE connection into a Zustand store and the react-query cache.
 //
@@ -113,6 +114,25 @@ let pendingActivity: ActivityEvent[] = []
 let batchTimer: ReturnType<typeof setTimeout> | undefined
 let liveClient: QueryClient | undefined
 
+// ---- the trace stream ---------------------------------------------------
+//
+// A path of its own (runtime-trace design D1): never applied to the cache,
+// never folded into `events` above, and read by no query. This file's whole
+// job is to batch the raw events and fold them into `trace.ts`'s bounded
+// store — what they MEAN (a thinking block, a tool card, a gap) is a model
+// the conversations module builds over that store, not this file's.
+
+let pendingTrace: TraceEvent[] = []
+let traceTimer: ReturnType<typeof setTimeout> | undefined
+
+function flushTrace() {
+  traceTimer = undefined
+  if (pendingTrace.length === 0) return
+  const batch = pendingTrace
+  pendingTrace = []
+  useTraceStore.setState((s) => ingestTraceBatch(s, batch))
+}
+
 function enqueue(client: QueryClient, apply: () => void) {
   liveClient = client
   queue.push(apply)
@@ -174,6 +194,9 @@ export function connectStream(client: QueryClient): () => void {
     if (coalesceTimer) clearTimeout(coalesceTimer)
     coalesceTimer = undefined
     pendingKinds = null
+    if (traceTimer) clearTimeout(traceTimer)
+    traceTimer = undefined
+    pendingTrace = []
     stop()
     useStream.setState({ connected: false })
   }
@@ -237,6 +260,15 @@ function wire(client: QueryClient): Array<() => void> {
 
     subscribe('message', (data) => {
       enqueue(client, () => applyMessage(client, data as Message))
+    }),
+
+    // The manager sends every trace event this adapter may see, for every
+    // conversation at once (docs/contracts/channel-adapter.md: "No CRD field
+    // gates it") — filtering to the conversation on screen is the reader's
+    // job, done where the trace is drawn, not here.
+    subscribe('trace', (data) => {
+      pendingTrace.push(data as TraceEvent)
+      if (traceTimer === undefined) traceTimer = setTimeout(flushTrace, STREAM_BATCH_MS)
     }),
   ]
 }
