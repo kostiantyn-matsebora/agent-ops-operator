@@ -221,6 +221,45 @@ type FakeManager struct {
 	// cooldownDrops counts, per source, how many unaddressed signals
 	// cooldownBlocking silently withheld.
 	cooldownDrops map[string]int
+
+	// traceRejectCode forces every POST /work/trace to answer with this
+	// status (0 = accept) — RT-6's injected manager-side failure, which a
+	// runtime must absorb and never retry.
+	traceRejectCode int
+	// traceRejectRuns names a run id POST /work/trace answers 404 for —
+	// RT-6.1's "the manager no longer knows this run", simulated without an
+	// actually-deleted Conversation.
+	traceRejectRuns map[string]bool
+	// tracePosts is every POST /work/trace this fake has seen, in order,
+	// whatever it answered.
+	tracePosts []TracePost
+	// traceStateAccess names an adapter that sees every conversation's trace
+	// (MGR-17's `stateAccess: true` row). Absent means bound-channel reach
+	// only.
+	traceStateAccess map[string]bool
+	// traceSubs is every open GET /channel/trace/stream connection.
+	traceSubs []*traceSubscriber
+	// traceStreamRequests is the adapter= of every GET
+	// /channel/trace/stream call this fake has seen, in order — OPS-28's
+	// whole opt-in: an adapter absent here owes nothing new.
+	traceStreamRequests []string
+}
+
+// TracePost is one POST /work/trace as the fake saw it. Events is the
+// decoded "events" array kept whole — like WorkCompletion.Raw, field
+// PRESENCE is part of what API-13/API-14 require, which a typed struct with
+// omitempty would already have thrown away.
+type TracePost struct {
+	Events []map[string]any
+	Status int // what the fake answered: 200, an injected 404 (RT-6.1) or 5xx (RT-6).
+}
+
+// traceSubscriber is one open GET /channel/trace/stream connection
+// (docs/contracts/channel-adapter.md).
+type traceSubscriber struct {
+	adapter     string
+	stateAccess bool
+	ch          chan []byte
 }
 
 // threadEntry is one GET /signal/threads answer. An empty CorrelationID
@@ -311,12 +350,15 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	f.cond = sync.NewCond(&f.mu)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
-	// GET /work and POST /work/done carry no bearer requirement in the real
-	// contract (docs/contracts/runtime.md) — a runtime's Control.Poll/Report
-	// send no Authorization header at all — so these two, alone among every
-	// route below, are registered unauthenticated.
+	// GET /work, POST /work/done and POST /work/trace carry no bearer
+	// requirement in the real contract (docs/contracts/runtime.md) — a
+	// runtime's Control.Poll/Report/TraceSender send no Authorization header
+	// at all (design D6: the trace post is the SAME trust boundary as
+	// /work/done) — so these three, alone among every route below, are
+	// registered unauthenticated.
 	mux.HandleFunc("GET /work", f.handleWork)
 	mux.HandleFunc("POST /work/done", f.handleWorkDone)
+	mux.HandleFunc("POST /work/trace", f.handleWorkTrace)
 	auth := f.bearerAuth(token)
 	f.registerStateRoutes(mux, auth)
 	f.registerChannelRoutes(mux, auth)
@@ -368,6 +410,7 @@ func (f *FakeManager) registerStateRoutes(mux *http.ServeMux, auth func(http.Han
 func (f *FakeManager) registerChannelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /channel/ops", auth(f.handleOps))
 	mux.HandleFunc("GET /channel/ops/stream", auth(f.handleOpsStream))
+	mux.HandleFunc("GET /channel/trace/stream", auth(f.handleChannelTraceStream))
 	mux.HandleFunc("POST /channel/ops/{id}/ack", auth(f.handleAck))
 	mux.HandleFunc("POST /channel/ops/{id}/done", auth(f.handleDone))
 	// POST /channel/inbound is RETIRED (design D-f, channel-output-only): a
@@ -554,6 +597,57 @@ func (f *FakeManager) RejectSignals(code int) {
 	f.mu.Lock()
 	f.rejectSignals = code
 	f.mu.Unlock()
+}
+
+// RejectWorkTrace makes every POST /work/trace answer with code (0 accepts)
+// — RT-6's injected manager-side failure, which a runtime must drop and
+// never retry or let cost the run.
+func (f *FakeManager) RejectWorkTrace(code int) {
+	f.mu.Lock()
+	f.traceRejectCode = code
+	f.mu.Unlock()
+}
+
+// RejectWorkTraceRun makes POST /work/trace answer 404 for any batch naming
+// runID — RT-6.1's "a run id the manager no longer knows", which must end
+// trace sending for that run alone.
+func (f *FakeManager) RejectWorkTraceRun(runID string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.traceRejectRuns == nil {
+		f.traceRejectRuns = map[string]bool{}
+	}
+	f.traceRejectRuns[runID] = true
+}
+
+// TracePosts returns every POST /work/trace this fake has seen, in order.
+func (f *FakeManager) TracePosts() []TracePost {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]TracePost{}, f.tracePosts...)
+}
+
+// SetTraceStateAccess marks adapter as a `stateAccess: true` subscriber,
+// seeing every conversation's trace (MGR-17) — must be called before that
+// adapter's GET /channel/trace/stream connects, since reach is read once at
+// connect time, exactly as a real ChannelAdapter's stateAccess is read once
+// per connection.
+func (f *FakeManager) SetTraceStateAccess(adapter string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.traceStateAccess == nil {
+		f.traceStateAccess = map[string]bool{}
+	}
+	f.traceStateAccess[adapter] = true
+}
+
+// TraceStreamRequests returns the adapter= of every GET
+// /channel/trace/stream call this fake has seen, in order — OPS-28: an
+// adapter that never subscribes must never appear here.
+func (f *FakeManager) TraceStreamRequests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.traceStreamRequests...)
 }
 
 // Listed reports how many times an adapter listed its channels or sources.

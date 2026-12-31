@@ -28,6 +28,12 @@ import (
 //	             reported as a zero (API-7), and carries no <brief> tag either
 //	calls        answers a tool call on the first turn, a final answer once a
 //	             tool result comes back — drives one model+tool-call round trip
+//	slowcalls    like calls, but the tool call is `sleep 0.3` instead of an
+//	             instant echo — runtime-trace's own timing need: a real
+//	             wall-clock gap between the Bash tool's tool.start and
+//	             tool.end gives the trace sender's 100ms ticker a
+//	             deterministic window to flush at least one batch before the
+//	             run ends, never a vendor behavior of its own
 //
 // A new directive is added only when an asserted requirement ID needs it —
 // the same discipline test/stubruntime's own doc comment models.
@@ -150,6 +156,12 @@ func (o *FakeOllama) handleChat(w http.ResponseWriter, r *http.Request) {
 		} else {
 			o.writeDone(w, "calls scenario complete", i64p(5), i64p(5), "stop")
 		}
+	case "slowcalls":
+		if !hasToolResult {
+			o.writeToolCall(w, "Bash", `{"command":"sleep 0.3"}`)
+		} else {
+			o.writeDone(w, "slowcalls scenario complete", i64p(5), i64p(5), "stop")
+		}
 	default:
 		o.writeDone(w, "a short, fixed completion for "+rest+"\n\n<brief>\nFixed description for the conformance suite.\n</brief>\n",
 			i64p(12), i64p(3), "stop")
@@ -179,7 +191,7 @@ func (o *FakeOllama) writeToolCall(w http.ResponseWriter, name, argsJSON string)
 
 // ollamaDirectives is the vocabulary this double recognizes. Anything else
 // reads as the default completion — see the type's doc comment.
-var ollamaDirectives = []string{"slow", "unparsable", "calls"}
+var ollamaDirectives = []string{"slow", "unparsable", "calls", "slowcalls"}
 
 // ollamaLastUserContent returns the LAST user-role message's content — the
 // original prompt, which stays the same across every chat call of one run
