@@ -18,6 +18,10 @@ type Services struct {
 	// Activity is the ONE upstream activity connection, however many modules
 	// and browsers read it.
 	Activity *ActivityWindow
+	// Trace is the ONE upstream run-trace connection (GET
+	// /channel/trace/stream), fanned out to every browser's /api/stream
+	// connection and otherwise holding nothing (design D1/D3).
+	Trace *TraceFeed
 	// Manager is the client authenticated as the channel identity.
 	Manager  *Manager
 	Gate     *Gate
@@ -36,13 +40,18 @@ const activityWindowSize = 5000
 func NewServices(cfg *Config, src Source) *Services {
 	mgr := NewManager(cfg.ManagerURL, cfg.AdapterToken)
 	activity := NewActivityWindow(mgr, activityWindowSize)
+	trace := NewTraceFeed(mgr, cfg.AdapterName)
 	cache := NewCache(src, append(append([]string{}, ConfigurableKinds...), InstallKinds...))
 	server := NewServer(cfg, activity.Cursor)
 	server.Icons = IconProxy(mgr)
 	// One upstream activity connection however many modules and browsers listen.
 	server.Stream.Add(SubscribedFeed("activity", activity.Subscribe, nil))
+	// One upstream trace connection, relayed to every browser untouched — no
+	// per-viewer filtering here, the manager already scoped it (design D5) and
+	// a browser filters to the one conversation it is displaying.
+	server.Stream.Add(SubscribedFeed("trace", trace.Subscribe, nil))
 	return &Services{
-		Config: cfg, Settings: server.Settings, Cache: cache, Activity: activity, Manager: mgr,
+		Config: cfg, Settings: server.Settings, Cache: cache, Activity: activity, Trace: trace, Manager: mgr,
 		Gate: server.Gate, Registry: server.Registry, Stream: server.Stream, server: server,
 	}
 }

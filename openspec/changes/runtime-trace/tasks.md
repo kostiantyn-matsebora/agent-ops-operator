@@ -22,7 +22,7 @@
 
 ## 4. Console — 4.1 backend-developer, 4.2–4.4 frontend-developer
 
-- [ ] 4.1 Backend: subscribe upstream and relay on the live stream, storing nothing. Verify: `go test ./...`
+- [x] 4.1 Backend: subscribe upstream and relay on the live stream, storing nothing. Verify: `go test ./...`
 - [ ] 4.2 PORT the trace from `mockup/runtime-trace.html`: thinking block, tool cards, collapsed output, inline order, reply replacing streamed text, gap mark. Verify: a screenshot beside the mockup
 - [ ] 4.3 Level and hide-thinking controls in the conversation header, saved in local storage. Verify: vitest
 - [ ] 4.4 Bounded per-tab store. Verify: vitest for eviction
