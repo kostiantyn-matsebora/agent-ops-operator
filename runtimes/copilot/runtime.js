@@ -35,6 +35,7 @@ const { translate, decide, inventoryGaps } = require('./vocabulary');
 const { loadMcpServers } = require('./mcp');
 const { confirmContextMissing } = require('./continuity');
 const { newCallRecorder, extractBrief } = require('./report');
+const { createTraceSender } = require('./trace');
 
 const CONTROL_URL = process.env.CONTROL_URL || '';
 const CONVO_ID = process.env.CONVO_ID || '';
@@ -146,9 +147,46 @@ async function checkInventory(available) {
 
 // ---- transcript -------------------------------------------------------------
 
+// emitTrace feeds the optional trace sender (runtime-trace) from the same
+// event stream onEvent already folds into the transcript — read-only, never
+// changing what onEvent itself records (RT-8). Confirmed live against the
+// installed @github/copilot-sdk 1.0.11's generated/session-events.d.ts:
+// `assistant.message_delta`/`assistant.reasoning_delta` carry the genuine
+// incremental text/reasoning chunks the `streaming: true` session config
+// above turns on, and `tool.execution_start`/`tool.execution_partial_result`/
+// `tool.execution_complete` carry the tool's real arguments and output —
+// `tool.execution_partial_result`'s `partialOutput` is always emitted,
+// independent of `streaming` (the SDK's own doc scopes that flag to
+// assistant message/reasoning chunks only). No synthesized kind: a tool
+// call with no partial result never gets a `tool.update` (RT-7).
+function emitTrace(trace, ev) {
+  const d = ev.data || {};
+  switch (ev.type) {
+    case 'assistant.message_delta':
+      if (typeof d.deltaContent === 'string') trace.text(d.deltaContent);
+      return;
+    case 'assistant.reasoning_delta':
+      if (typeof d.deltaContent === 'string') trace.thinking(d.deltaContent);
+      return;
+    case 'tool.execution_start':
+      trace.toolStart(d.toolCallId, d.toolName, JSON.stringify(d.arguments !== undefined ? d.arguments : {}));
+      return;
+    case 'tool.execution_partial_result':
+      if (typeof d.partialOutput === 'string') trace.toolUpdate(d.toolCallId, d.partialOutput);
+      return;
+    case 'tool.execution_complete':
+      trace.toolEnd(d.toolCallId, d.success === true, (d.result && typeof d.result.content === 'string') ? d.result.content : '');
+      return;
+    default:
+  }
+}
+
 function onEvent(ev, state) {
   try {
     if (state.calls) state.calls.note(ev);
+    // runtime-trace: guarded on `state.trace` the same way, so a caller that
+    // never built one (every existing onEvent test) is unaffected.
+    if (state.trace) emitTrace(state.trace, ev);
     switch (ev.type) {
       case 'session.start':
       case 'session.resume':
@@ -221,7 +259,16 @@ function sessionConfig(unit, grant, mcp, denials) {
   const cfg = {
     workingDirectory: startDirectory(),
     availableTools: grant.available,
-    streaming: false,
+    // runtime-trace: ON, so assistant.message_delta/assistant.reasoning_delta
+    // fire for the trace sender to tap. Confirmed against the installed
+    // @github/copilot-sdk 1.0.11 (its own README, "Streaming" section): the
+    // flag only ADDS those two ephemeral delta event types — "the final
+    // assistant.message and assistant.reasoning events are always sent
+    // regardless of streaming setting" — so the reply this runtime already
+    // extracts from the final assistant.message is unaffected (RT-8), and
+    // the flag's own doc comment scopes it to "assistant message and
+    // reasoning chunks" only, never tool execution or permission handling.
+    streaming: true,
     enableConfigDiscovery: false,
     skipCustomInstructions: true,
     mcpServers: mcp.servers,
@@ -255,7 +302,14 @@ async function openSession(c, unit, cfg) {
 }
 
 async function attempt(c, unit, cfg, prompt, denials = []) {
-  const state = { lastText: '', toolCalls: 0, turns: 0, errors: [], toolNames: new Map(), calls: newCallRecorder() };
+  const state = {
+    lastText: '', toolCalls: 0, turns: 0, errors: [], toolNames: new Map(), calls: newCallRecorder(),
+    // runtime-trace: one sender per ATTEMPT, matching `calls` — a resumed
+    // retry after a failed open (resolveContinuity) never queued anything on
+    // the first attempt's sender, so starting a second one at seq 1 repeats
+    // no sequence a subscriber already saw.
+    trace: createTraceSender(CONTROL_URL, CONVO_ID, unit.runId),
+  };
   let opened;
   try {
     opened = await openSession(c, unit, cfg);
@@ -266,6 +320,7 @@ async function attempt(c, unit, cfg, prompt, denials = []) {
     // `openError` to tell "not found" from everything else.
     const msg = String(e.message || e);
     console.log(`[runtime] could not open the Copilot session: ${msg}`);
+    state.trace.end();
     // No `exitCode`: the session never opened, so no run ever executed —
     // there is no process outcome to report.
     return { status: 'failed', sessionId: contextIdOf(unit) || null, result: `could not open the Copilot session: ${msg}`, openError: msg };
@@ -297,6 +352,10 @@ async function attempt(c, unit, cfg, prompt, denials = []) {
   } finally {
     off();
     try { await session.disconnect(); } catch {}
+    // runtime-trace (RT-6): the run has already settled by the time this
+    // runs, so stopping the sender here can never delay it — one last
+    // fire-and-forget flush of whatever was still buffered, then no more.
+    state.trace.end();
   }
   process.stdout.write(`\n=== RESULT (${status}, ${state.turns} turns, ${state.toolCalls} tool calls, ${Math.round((Date.now() - started) / 1000)}s) ===\n${result}\n`);
   return { status, exitCode: status === 'succeeded' ? 0 : 1, sessionId: id, result: result.slice(0, 2000), ...(brief ? { brief } : {}), ...state.calls.report() };
@@ -406,7 +465,7 @@ function finish(out, continuity) {
 // for its pure/subprocess-driving pieces without the IIFE below ever running
 // — that only happens when this file is the process entry point.
 module.exports = {
-  onEvent, resolvePrompt, contextIdOf,
+  onEvent, emitTrace, resolvePrompt, contextIdOf,
   sessionConfig, finish, resolveContinuity, attempt,
   SESSIONS_DIR, WORKSPACE, START_DIR, startDirectory, COPILOT_HOME,
 };

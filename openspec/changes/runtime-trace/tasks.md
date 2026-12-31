@@ -6,19 +6,19 @@
 
 ## 2. Manager — backend-developer
 
-- [ ] 2.1 `POST /work/trace`: validation and bounds (refused), and events for a run that is not inflight (discarded silently, as the spec says). Verify: handler tests for each refusal and for the discard
-- [ ] 2.2 In-memory fan-out and `GET /channel/trace/stream` with the reach of design D5. Verify: tests for both subscriber kinds, a member, a late and a slow subscriber
-- [ ] 2.3 Route rows in `docs/contracts/actions.md`. Verify: the route table test
+- [x] 2.1 `POST /work/trace`: validation and bounds (refused), and events for a run that is not inflight (discarded silently, as the spec says). Verify: handler tests for each refusal and for the discard
+- [x] 2.2 In-memory fan-out and `GET /channel/trace/stream` with the reach of design D5. Verify: tests for both subscriber kinds, a member, a late and a slow subscriber
+- [x] 2.3 Route rows in `docs/contracts/actions.md`. Verify: the route table test
 
 ## 3. Runtimes — backend-developer
 
-- [ ] 3.1 Trace sender per D7 for Node runtimes and `lib/workclient`. Verify: tests for a full queue, a failure and a `404`
-- [ ] 3.2 `pi`: verify vendor events in the installed types, then emit. Verify: `node --test *.test.js`
-- [ ] 3.3 `claude`: verify, then emit. Verify: `node --test`, report and reply unchanged
-- [ ] 3.4 `claude-cli`: verify, then emit. Verify: the same
-- [ ] 3.5 `copilot`: verify, then emit. Verify: the same
-- [ ] 3.6 `ollama`: verify, then emit. Verify: `go test ./...`
-- [ ] 3.7 Record in design D11 what each vendor turned out to expose. Verify: no row says unverified
+- [x] 3.1 Trace sender per D7 for Node runtimes and `lib/workclient`. Verify: tests for a full queue, a failure and a `404`
+- [x] 3.2 `pi`: verify vendor events in the installed types, then emit. Verify: `node --test *.test.js`
+- [x] 3.3 `claude`: verify, then emit. Verify: `node --test`, report and reply unchanged
+- [x] 3.4 `claude-cli`: verify, then emit. Verify: the same
+- [x] 3.5 `copilot`: verify, then emit. Verify: the same
+- [x] 3.6 `ollama`: verify, then emit. Verify: `go test ./...`
+- [x] 3.7 Record in design D11 what each vendor turned out to expose. Verify: no row says unverified
 
 ## 4. Console — 4.1 backend-developer, 4.2–4.4 frontend-developer
 

@@ -115,11 +115,20 @@ func main() {
 	mcpc.Connect(ctx, cfg, logf)
 	defer mcpc.Close()
 
+	control := &workclient.Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
+	// Run trace (runtime-trace, docs/contracts/runtime.md's Optional
+	// capabilities): OPTIONAL and self-disabling -- a manager too old to
+	// know the route 404s once, and Agent.Trace's own nil-receiver methods
+	// make it safe even if this were ever skipped. The ticker's channel
+	// outlives every unit; only process exit stops it.
+	traceTicker := time.NewTicker(workclient.TraceFlushInterval)
+	defer traceTicker.Stop()
+	trace := workclient.NewTraceSender(ctx, control, traceTicker.C)
+
 	agent := &Agent{Chat: ollama, Workspace: workspace, NumCtx: numCtx, Model: ollama.Model,
 		ModelCanCallTools: info.Tools || err != nil || !info.Present, // unknown is not "cannot"
 		Store:             &ContextStore{Dir: filepath.Join(home, ".agentops", "contexts"), Sleep: time.Sleep},
-		Out:               os.Stdout, Logf: logf}
-	control := &workclient.Control{BaseURL: controlURL, Convo: convo, Pod: pod, HTTP: newHTTPClient(40 * time.Second)}
+		Out:               os.Stdout, Logf: logf, Trace: trace}
 
 	lastWork := time.Now()
 	for {

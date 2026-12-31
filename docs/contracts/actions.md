@@ -61,9 +61,11 @@ the table test.
 | GET | `/healthz` | query | none | 200 `{"ok":true}` | this pod's liveness | foundation |
 | GET | `/work` | command · sync | none | 200 work unit · 204 wait timeout · 400 missing convo · 500 | claims an input, sets the inflight run | conversations |
 | POST | `/work/done` | command · sync | none | 200 `{"ok":true}` · 400 · 404 · 409 · 500 | records the run, clears inflight, moves phase | conversations |
+| POST | `/work/trace` | command · sync | none | 200 `{"ok":true}` · 400 · 404 | forwards accepted events to the in-process trace hub (runtime-trace design D3), stores nothing | conversations |
 | POST | `/work/context` | command · sync | none | 204 · 400 plain text · 500 plain text | records context telemetry, patches status | conversations |
 | GET | `/channel/ops` | query | adapterAuth | 200 one op · 204 wait timeout · 400 · 403 · 503 | bus hand-over queue `out.<channel>` (peek) | channels |
 | GET | `/channel/ops/stream` | query | adapterAuth | 200 SSE op/vocabulary events · 400 · 403 · 404 · 500 | bus hand-over queue, receipt adapters only | channels |
+| GET | `/channel/trace/stream` | query | adapterAuth | 200 SSE trace events · 400 · 403 | in-process trace hub, scoped to the adapter's own reach (design D5) | channels |
 | POST | `/channel/ops/{id}/ack` | command · sync | adapterAuth | 200 `{"ok","deliveryTtlSeconds","consumed"}` · 400 · 403 · 404 · 409 · 503 | bus acknowledgement (hand-over or consume) | channels |
 | POST | `/channel/ops/{id}/done` | command · sync | adapterAuth | 200 `{"ok":true}` · 400 | bus completion report | channels |
 | POST | `/channel/inbound` | retired | adapterAuth | 410 `{"error","replacement"}` · 404 past grace · 401 | nothing — replacement `POST /signal/inbound` (kind chat) | channels |

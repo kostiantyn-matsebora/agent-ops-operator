@@ -159,6 +159,10 @@ func (f *foundation) conversationsEntry() (module.Entry, func() conversations.Se
 		AutoCloseIdleAge:    envDuration("CONVERSATION_AUTOCLOSE_IDLE_AGE"),
 		AutoDeleteEnabled:   envBool("CONVERSATION_AUTODELETE_ENABLED"),
 		AutoDeleteClosedAge: envDuration("CONVERSATION_AUTODELETE_CLOSED_AGE"),
+		// The live-trace fan-out POST /work/trace forwards an accepted batch's
+		// events to (runtime-trace design D3). Nil (tracing disabled, or a
+		// test's own Deps) is handled by the handler itself.
+		Trace: f.trace,
 	})
 }
 

@@ -22,6 +22,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/tracehub"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/runtimes"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/signals"
@@ -67,6 +68,15 @@ type foundation struct {
 
 	maxActive  int
 	maxMembers int
+
+	// trace is the in-process live-trace fan-out (runtime-trace design D3):
+	// one Hub, fed by POST /work/trace and read by GET /channel/trace/stream,
+	// both routed through the leader proxy so they always meet in the same
+	// process.
+	trace *tracehub.Hub
+	// traceReach answers the trace stream's one scope question per
+	// subscriber (design D5, channel-adapter contract MGR-17).
+	traceReach *channels.TraceReach
 }
 
 // moduleEnv is what a module's entry registers its handlers on.
@@ -170,6 +180,14 @@ func (f *foundation) openProcessors() {
 	// submitted to and every runtime pod's work is claimed from, over the same
 	// bus as every other queue.
 	f.inputs = &inputqueue.Queue{Bus: f.bus, Conversations: f.stores.Conversations}
+	// The live-trace fan-out (runtime-trace design D1-D3): in-memory only, no
+	// persistence, no replay — a restart (or a non-leader process) simply
+	// starts with no subscribers and no backlog, which is the design, not a
+	// gap.
+	f.trace = tracehub.New()
+	f.traceReach = channels.NewTraceReach(channels.TraceReachDeps{
+		Reader: f.mgr.GetClient(), Namespace: f.namespaces.Control, Conversations: f.stores.Conversations,
+	})
 }
 
 // resolveSettings reads the values several modules share.

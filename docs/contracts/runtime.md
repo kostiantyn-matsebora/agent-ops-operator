@@ -228,32 +228,33 @@ the runtime's OPTIONAL live account of what the run is doing. See
 
 ### Trace batch
 
+<!-- generated: struct-table file=platform/manager/internal/conversations/contract/work.go struct=TraceBatch -->
+
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `events` | `[]TraceEvent` | **yes** | One or more trace events, flushed together. |
 
+<!-- /generated -->
+
 ### Trace event
 
-This table is hand-written. It becomes a
-`<!-- generated: struct-table -->` block once the manager defines the
-wire shape in Go — the batch as `TraceBatch` and one event as
-`TraceEvent`, both in
-`platform/manager/internal/conversations/contract/work.go`, beside
-`WorkDone`, `Turn` and `ToolCall`.
+<!-- generated: struct-table file=platform/manager/internal/conversations/contract/work.go struct=TraceEvent -->
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `convo` | `string` | **yes** | The Conversation this event belongs to, by its ID. |
-| `runId` | `string` | **yes** | The run this event belongs to — the id the work unit carried. |
-| `seq` | `integer` | **yes** | A sequence number, unique and increasing within the run. A gap tells a subscriber the trace is incomplete. |
-| `kind` | `string` | **yes** | One of `thinking`, `text`, `tool.start`, `tool.update`, `tool.end` — see [Enums](#enums). |
-| `text` | `string` |  | The thinking or text content, on a `thinking` or `text` event. |
-| `toolCallId` | `string` |  | The tool call this event belongs to. Required on every `tool.*` event. |
-| `tool` | `string` |  | The tool's name, on `tool.start`. |
-| `arguments` | `string` |  | The tool's arguments, on `tool.start`, bounded (see [Bounds](#bounds)). |
-| `output` | `string` |  | The tool's output, on `tool.end`, bounded (see [Bounds](#bounds)). |
-| `success` | `boolean` |  | Whether the tool call succeeded, on `tool.end`. |
-| `truncated` | `boolean` |  | Set when `arguments` or `output` on this event was cut to its bound. |
+| `convo` | `string` | **yes** | The Conversation this event belongs to, by its ID — the same identity /work/done resolves by, never the display Name. |
+| `runId` | `string` | **yes** | The run this event belongs to, the id the work unit carried. |
+| `seq` | `integer` | **yes** | A sequence number, unique and increasing within the run. |
+| `kind` | `string` | **yes** | One of thinking/text/tool.start/tool.update/tool.end — see the TraceKind* constants. |
+| `text` | `string` |  | The thinking or text content, on a thinking or text event. |
+| `toolCallId` | `string` |  | The tool call this event belongs to, so parallel tool calls stay paired. |
+| `tool` | `string` |  | The tool's name, on tool.start. |
+| `arguments` | `string` |  | The tool's arguments, on tool.start, bounded to MaxTraceArgumentsBytes. |
+| `output` | `string` |  | The tool's output, on tool.end, bounded to MaxTraceOutputBytes. |
+| `success` | `boolean` |  | Whether the tool call succeeded, on tool.end. |
+| `truncated` | `boolean` |  | Set when the RUNTIME cut Arguments or Output on this event to its own bound before sending. |
+
+<!-- /generated -->
 
 | ID | Requirement |
 |---|---|

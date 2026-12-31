@@ -59,6 +59,7 @@ const fs = require('fs');
 const { agentDeclaredTools, agentFileDeclaredTools, composeAllowedTools, offeredBuiltins, safeJoin, sanitizeLog, logUngrantedTools } = require('./tools');
 const { DEFAULT_LIMIT, newSpinWatch, noteToolUse, spinMessage, discardedNotice } = require('./spin');
 const { newCallRecorder } = require('./report');
+const { newTraceSender } = require('./trace');
 
 const CONTROL_URL = process.env.CONTROL_URL || '';
 const CONVO_ID = process.env.CONVO_ID || '';
@@ -149,6 +150,68 @@ function formatEvent(ev, rawLine) {
 }
 
 // ---------------------------------------------------------------------------
+// Run trace events (runtime-trace, design.md D7/D11). traceEventsFor reads
+// the SAME typed SDK messages formatEvent renders to stdout — a second,
+// independent account of the same already-flowing stream, nothing new
+// requested from the vendor (RT-8: tracing changes nothing about the run
+// itself). No convo/runId/seq here — getTrace().emit() (runtime.js's own
+// module scope) attaches those.
+//
+// D11 finding: this runtime does NOT set `includePartialMessages` — doing so
+// swaps the SDK's complete per-turn `assistant`/`result` messages for an
+// additional, incremental `stream_event` stream (SDKPartialAssistantMessage,
+// verified against @anthropic-ai/claude-agent-sdk@0.3.310's sdk.d.ts), and
+// nothing in this runtime's own test suite or the SDK's own docs establishes
+// that turning it on leaves the final messages byte-identical — RT-8 asks
+// for confidence this change cannot have, not for a guess. So `tool.update`
+// — which needs exactly that incremental stream — is never produced here
+// (RT-7: omit a kind the vendor is not actually exposing, never synthesize
+// one), and `text`/`thinking` are each emitted ONCE per complete block,
+// never as a stream of deltas.
+//
+// `thinking` IS already present without any option of ours: adaptive
+// thinking is the SDK's own default for a model that supports it (sdk.d.ts,
+// ThinkingAdaptive — "this is the default for models that support it"), so
+// a `{signature, thinking, type: 'thinking'}` content block (messages.d.ts)
+// may already arrive on an ordinary assistant message's `content` array,
+// exactly like a `text`/`tool_use` block — this runtime neither requests nor
+// suppresses it, so RT-7/design.md's "turning model thinking on" Non-Goal is
+// never crossed; it reports a block the model was already going to produce.
+function traceEventsFor(ev) {
+  if (ev?.type === 'assistant') {
+    return (ev.message?.content || []).flatMap((b) => {
+      if (b?.type === 'thinking' && typeof b.thinking === 'string') return [{ kind: 'thinking', text: b.thinking }];
+      if (b?.type === 'text' && typeof b.text === 'string') return [{ kind: 'text', text: b.text }];
+      if (b?.type === 'tool_use') return [{ kind: 'tool.start', toolCallId: b.id, tool: b.name, arguments: JSON.stringify(b.input ?? {}) }];
+      return [];
+    });
+  }
+  if (ev?.type === 'user') {
+    // The CLI/SDK answers a tool_use with a tool_result block on the NEXT
+    // user-role message (report.js's newCallRecorder pairs them the same
+    // way, by tool_use_id) — never on the assistant message itself.
+    return (ev.message?.content || []).flatMap((b) => {
+      if (b?.type !== 'tool_result') return [];
+      return [{ kind: 'tool.end', toolCallId: b.tool_use_id, success: !b.is_error, output: stringifyToolResult(b.content) }];
+    });
+  }
+  return [];
+}
+
+// stringifyToolResult renders a tool_result block's content (a string, or an
+// Anthropic content-block array) as one string for the trace's `output`
+// field — mirrors report.js's resultBytes, which measures the same shape
+// without keeping the text itself.
+function stringifyToolResult(content) {
+  if (content == null) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((b) => (typeof b?.text === 'string' ? b.text : JSON.stringify(b ?? null))).join('');
+  }
+  return JSON.stringify(content);
+}
+
+// ---------------------------------------------------------------------------
 // The SDK-import seam. `@anthropic-ai/claude-agent-sdk` is a real npm
 // dependency installed in the built image (never in this directory's —
 // nonexistent — node_modules), so requiring it unconditionally at module
@@ -172,6 +235,20 @@ function getQuery() {
   return _query;
 }
 function __setQueryForTest(fn) { _query = fn; }
+
+// ---------------------------------------------------------------------------
+// Run trace (runtime-trace, design.md D2/D7/D8). One sender for the pod's
+// whole life, matching liveSession's own module-level lifetime — `convo` is
+// fixed (CONVO_ID), and beginRun()/endRun() bracket one unit at a time (RT-6/
+// RT-6.1, see trace.js). Built lazily so a test substituting one via
+// __setTraceForTest never constructs the real, fetch-backed sender at all.
+// ---------------------------------------------------------------------------
+let _trace = null;
+function getTrace() {
+  if (!_trace) _trace = newTraceSender({ convo: CONVO_ID, controlUrl: CONTROL_URL, log: (m) => console.log(sanitizeLog(m)) });
+  return _trace;
+}
+function __setTraceForTest(sender) { _trace = sender; }
 
 // ---------------------------------------------------------------------------
 // Streaming input (D2: "the poll loop is the generator"). One long-lived
@@ -525,6 +602,7 @@ function foldTurnEvent(ev, t, { sdkQuery, watch, calls }) {
   calls.note(ev);
   const txt = formatEvent(ev, '');
   if (txt) process.stdout.write(txt);
+  for (const traceEvent of traceEventsFor(ev)) getTrace().emit(traceEvent);
   if (ev?.type === 'assistant' && !t.spinVerdict) {
     t.spinVerdict = findSpinVerdict(ev, watch);
     if (t.spinVerdict) abortSpinningTurn(sdkQuery, t.spinVerdict);
@@ -767,80 +845,89 @@ async function executeUnit(unit) {
   console.log(`[runtime] tools agent=${sanitizeLog(unit.agent || unit.agentFile || '-')} declared=${declared.length} wiring=${(unit.allowedTools || '').split(',').filter(Boolean).length} mode=${sanitizeLog(unit.toolsMode || 'merge')} -> ${sanitizeLog(allowed.length ? allowed.join(',') : '(none)')} offered=${sanitizeLog(fingerprint.offeredTools.length ? fingerprint.offeredTools.join(',') : '(no built-in)')}`);
   if (unit.systemPrompt) console.log(`[runtime] appending system prompt (${unit.systemPrompt.length} chars)`);
 
-  openOrReuseSession(unit, fingerprint, allowed, mcpServers);
+  // runtime-trace RT-6/RT-6.1: bracket the whole turn (including the one
+  // retry on a reappeared context below) in one run's trace, whatever exit
+  // this function takes — a `finally` rather than one endRun() per return,
+  // so a future return added here cannot forget it.
+  getTrace().beginRun(unit.runId);
+  try {
+    openOrReuseSession(unit, fingerprint, allowed, mcpServers);
 
-  const first = await runTurnOnLiveSession(prompt, allowed);
-  if (first.unrecoverable) {
-    const { unrecoverable, ...rest } = first;
-    return rest;
-  }
+    const first = await runTurnOnLiveSession(prompt, allowed);
+    if (first.unrecoverable) {
+      const { unrecoverable, ...rest } = first;
+      return rest;
+    }
 
-  if (!isResumeAttempt) return strip({ ...first, continuity: 'new' });
-  if (resumeSucceeded(first)) return strip({ ...first, continuity: 'continued' });
+    if (!isResumeAttempt) return strip({ ...first, continuity: 'new' });
+    if (resumeSucceeded(first)) return strip({ ...first, continuity: 'continued' });
 
-  // GONE, NOT ANSWERING, or UNREADABLE? The three look identical from one
-  // attempt and must not be treated alike: a shared filesystem can fail to
-  // answer for seconds — a restarting share-manager, a stale handle after
-  // this pod moved, a listing that has not yet seen a file another node
-  // wrote — and ending a conversation over a lag of that kind would turn a
-  // storage nicety into a correctness bug. An answer of "not there" is a
-  // loss; the store itself erroring is an OUTAGE and must never be read as
-  // either "not there" or "continued".
-  const presence = await checkContextPresence(contextId);
+    // GONE, NOT ANSWERING, or UNREADABLE? The three look identical from one
+    // attempt and must not be treated alike: a shared filesystem can fail to
+    // answer for seconds — a restarting share-manager, a stale handle after
+    // this pod moved, a listing that has not yet seen a file another node
+    // wrote — and ending a conversation over a lag of that kind would turn a
+    // storage nicety into a correctness bug. An answer of "not there" is a
+    // loss; the store itself erroring is an OUTAGE and must never be read as
+    // either "not there" or "continued".
+    const presence = await checkContextPresence(contextId);
 
-  if (presence === 'unavailable') {
+    if (presence === 'unavailable') {
+      const reason =
+        `the stored context for this conversation could not be read under ${SESSIONS_DIR} — the store ` +
+        'itself errored rather than answering "not found" (a stale mount, a permission error, or a share ' +
+        'manager that has not come back)';
+      console.log(`[runtime] ${reason} — reporting an outage, not a loss`);
+      return storageOutageReport(
+        first,
+        reason,
+        '⚠️ **This conversation cannot be continued right now.**\n\n' +
+          'Its stored context could not be read — that looks like a storage outage, not a lost conversation. ' +
+          `Reason: ${reason}`,
+      );
+    }
+
+    if (presence === 'present') {
+      console.log('[runtime] context reappeared on re-check — the store was slow, not empty');
+      closeLiveSession();
+      liveSession = openSession(unit, fingerprint, allowed, mcpServers);
+      const retried = await runTurnOnLiveSession(prompt, allowed);
+      if (retried.unrecoverable) {
+        const { unrecoverable, ...rest } = retried;
+        return rest;
+      }
+      if (resumeSucceeded(retried)) return strip({ ...retried, continuity: 'continued' });
+      // The store answered present, yet the vendor still could not resume it —
+      // report exactly what happened, with no continuity claim of a recovery
+      // that did not occur. An absent `continuity` is a claim of nothing, never
+      // a lost context (docs/contracts/runtime.md).
+      return strip(retried);
+    }
+
+    // presence === 'missing': confirmed gone, not merely slow to answer.
+    // DO NOT answer without it: a conversation without its context is not that
+    // conversation, it is a new one wearing the same name and thread. Answering
+    // anyway presents the second as the first to the person replying, and an
+    // agent asked to undo something it has no memory of will guess. Fail, say
+    // why, and spend no second invocation on an answer that should not exist.
     const reason =
-      `the stored context for this conversation could not be read under ${SESSIONS_DIR} — the store ` +
-      'itself errored rather than answering "not found" (a stale mount, a permission error, or a share ' +
-      'manager that has not come back)';
-    console.log(`[runtime] ${reason} — reporting an outage, not a loss`);
+      'the stored context for this conversation could not be reached — no session files under ' +
+      `${SESSIONS_DIR} (is /data/context backed by a volume? without one it dies with the pod)`;
+    console.log(`[runtime] ${reason} — failing rather than answering without it`);
+    // NEVER an empty result. Failing with nothing to read is precisely why this
+    // path used to answer without context instead, and reintroducing it as the
+    // fix would be the same mistake wearing the opposite decision.
     return storageOutageReport(
       first,
       reason,
-      '⚠️ **This conversation cannot be continued right now.**\n\n' +
-        'Its stored context could not be read — that looks like a storage outage, not a lost conversation. ' +
-        `Reason: ${reason}`,
+      '⚠️ **This conversation cannot be continued.**\n\n' +
+        'Its stored context is no longer available, so answering now would mean answering with no ' +
+        'memory of what came before — including anything already done. Start a new conversation to ' +
+        `continue.\n\nReason: ${reason}`,
     );
+  } finally {
+    getTrace().endRun();
   }
-
-  if (presence === 'present') {
-    console.log('[runtime] context reappeared on re-check — the store was slow, not empty');
-    closeLiveSession();
-    liveSession = openSession(unit, fingerprint, allowed, mcpServers);
-    const retried = await runTurnOnLiveSession(prompt, allowed);
-    if (retried.unrecoverable) {
-      const { unrecoverable, ...rest } = retried;
-      return rest;
-    }
-    if (resumeSucceeded(retried)) return strip({ ...retried, continuity: 'continued' });
-    // The store answered present, yet the vendor still could not resume it —
-    // report exactly what happened, with no continuity claim of a recovery
-    // that did not occur. An absent `continuity` is a claim of nothing, never
-    // a lost context (docs/contracts/runtime.md).
-    return strip(retried);
-  }
-
-  // presence === 'missing': confirmed gone, not merely slow to answer.
-  // DO NOT answer without it: a conversation without its context is not that
-  // conversation, it is a new one wearing the same name and thread. Answering
-  // anyway presents the second as the first to the person replying, and an
-  // agent asked to undo something it has no memory of will guess. Fail, say
-  // why, and spend no second invocation on an answer that should not exist.
-  const reason =
-    'the stored context for this conversation could not be reached — no session files under ' +
-    `${SESSIONS_DIR} (is /data/context backed by a volume? without one it dies with the pod)`;
-  console.log(`[runtime] ${reason} — failing rather than answering without it`);
-  // NEVER an empty result. Failing with nothing to read is precisely why this
-  // path used to answer without context instead, and reintroducing it as the
-  // fix would be the same mistake wearing the opposite decision.
-  return storageOutageReport(
-    first,
-    reason,
-    '⚠️ **This conversation cannot be continued.**\n\n' +
-      'Its stored context is no longer available, so answering now would mean answering with no ' +
-      'memory of what came before — including anything already done. Start a new conversation to ' +
-      `continue.\n\nReason: ${reason}`,
-  );
 }
 
 // module.exports precedes the main loop so a test can `require()` this file
@@ -852,6 +939,8 @@ module.exports = {
   SESSIONS_DIR, WORKSPACE, START_DIR, startDirectory,
   // the SDK-import seam
   getQuery, __setQueryForTest,
+  // run trace (runtime-trace)
+  traceEventsFor, stringifyToolResult, getTrace, __setTraceForTest,
   // streaming input
   makeInputChannel, makeSdkUserMessage,
   // MCP config

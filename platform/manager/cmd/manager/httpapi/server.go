@@ -4,6 +4,7 @@
 //	GET  /work?convo=&wait=&pod=   runtime long-poll dispatch
 //	POST /work/done                runtime completion report
 //	POST /work/context             context-sync sidecar operation report
+//	POST /work/trace                a run's live trace batch (runtime-trace design D1-D8)
 //
 // The manager hosts NO signal transports — alert/webhook ingestion lives in
 // signal adapters feeding POST /signal/inbound. That endpoint is also how work
@@ -16,6 +17,7 @@
 //
 //	GET  /channel/ops?adapter=&wait=    read the next outbound op, changing nothing (204 on timeout)
 //	GET  /channel/ops/stream?adapter=   a receipt adapter's ops pushed over SSE (the console)
+//	GET  /channel/trace/stream?adapter= a subscribed adapter's live run trace, scoped to its reach (runtime-trace design D3/D5)
 //	POST /channel/ops/{id}/ack          the hand-over: the message is never sent again
 //	POST /channel/ops/{id}/done         the report: done, or failed with an error
 //	GET  /channel/channels?adapter=     channels served by an adapter (+config)
@@ -82,6 +84,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/httpmux"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/tracehub"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
@@ -234,6 +237,17 @@ type Server struct {
 	RetiredRoutesGraceOver bool
 
 	breakerOnce sync.Once
+
+	// Trace is the live run-trace fan-out GET /channel/trace/stream reads from
+	// (runtime-trace design D3). Nil disables the stream: Subscribe on a nil
+	// Hub returns a nil channel, so the handler serves an empty stream rather
+	// than panicking.
+	Trace *tracehub.Hub
+	// TraceReach answers, per subscriber, which conversations' trace it may
+	// see (design D5, channel-adapter contract MGR-17). Nil denies every
+	// non-stateAccess subscriber, the same fail-closed default as every other
+	// scope check in this package.
+	TraceReach *channelsmod.TraceReach
 }
 
 // Handler builds the HTTP mux (shared by Start and tests). The registration

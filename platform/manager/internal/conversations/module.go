@@ -34,6 +34,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/module"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/tracehub"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
@@ -82,6 +83,10 @@ type Deps struct {
 	// Recorder emits the events a pod that cannot start reports. Nil disables
 	// them.
 	Recorder record.EventRecorder
+	// Trace is the live trace fan-out POST /work/trace forwards an accepted
+	// event to (runtime-trace design D3). Nil disables forwarding; every
+	// posted batch is still accepted and answered, just with nowhere to go.
+	Trace *tracehub.Hub
 	// StorageBreaker is the one breaker both edges feed. Nil builds one.
 	StorageBreaker *storagebreaker.Breaker
 	// MasterToken derives the token a Coordinator's conversation presents.
@@ -188,7 +193,7 @@ func build(d Deps, env module.Env) Services {
 	work := &handler.Work{
 		Client: d.Client, Reader: d.Reader, Conversations: d.Conversations, Runs: d.Runs, Blobs: d.Blobs,
 		Inputs: d.Inputs, Namespaces: d.Namespaces, Activity: d.Activity, Router: router,
-		StorageBreaker: breaker, Commands: env.Commands, Queries: env.Queries, Ops: ops,
+		StorageBreaker: breaker, Commands: env.Commands, Queries: env.Queries, Ops: ops, Trace: d.Trace,
 	}
 	return Services{Router: router, Reconciler: reconciler, Work: work}
 }
@@ -203,6 +208,7 @@ func register(env module.Env, d Deps, s Services) error {
 		s.Work.RegisterVerbs(env.Commands),
 		command.RegisterWithContext(env.Commands, s.Work.ClaimWork),
 		command.Register(env.Commands, s.Work.FinishWork),
+		command.RegisterWithContext(env.Commands, s.Work.PostTrace),
 		command.Register(env.Commands, s.Work.RecordContextReport),
 		command.RegisterWithContext(env.Commands, originator.Originate),
 		query.Register(env.Queries, originator.Backlog),

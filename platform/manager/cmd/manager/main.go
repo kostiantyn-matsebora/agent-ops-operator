@@ -122,5 +122,10 @@ func (f *foundation) apiServer() *httpapi.Server {
 		// Off by default (grace active) — an operator flips it once that
 		// release has passed.
 		RetiredRoutesGraceOver: envBool("CHANNEL_V3_GRACE_OVER"),
+		// runtime-trace design D3/D5: the single-process fan-out POST
+		// /work/trace feeds, and the scope check GET /channel/trace/stream
+		// reads a subscriber's reach from.
+		Trace:      f.trace,
+		TraceReach: f.traceReach,
 	}
 }

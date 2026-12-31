@@ -3,6 +3,8 @@ package channels
 import (
 	"context"
 
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
 	command "github.com/kostiantyn-matsebora/agent-ops-operator/lib/cqrs-command"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/domain"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/channels/handler"
@@ -96,4 +98,28 @@ const (
 // key.
 func DeriveAdapterToken(masterKey, adapterName string) string {
 	return domain.DeriveAdapterToken(masterKey, adapterName)
+}
+
+// TraceReach answers GET /channel/trace/stream's one scope question (design
+// D5, channel-adapter contract MGR-17), re-exported for the composition root.
+type TraceReach = handler.TraceReach
+
+// TraceSubscriber is who is asking TraceReach.Allows, re-exported for the
+// composition root.
+type TraceSubscriber = handler.Subscriber
+
+// TraceReachDeps is what a TraceReach is built from.
+type TraceReachDeps struct {
+	// Reader lists the Channel CRs naming an adapter.
+	Reader client.Reader
+	// Namespace is where those Channel CRs live (control).
+	Namespace string
+	// Conversations is the foundation-shared conversation record, read
+	// directly per invariants.md's two-doors rule.
+	Conversations state.Collection[state.ConversationRecord]
+}
+
+// NewTraceReach builds the trace stream's scope check.
+func NewTraceReach(d TraceReachDeps) *TraceReach {
+	return &TraceReach{Reader: d.Reader, Namespace: d.Namespace, Conversations: d.Conversations}
 }

@@ -51,9 +51,11 @@ func (s *Server) routes() []route {
 		}},
 		{"GET", "/work", "none", conversations.Work},
 		{"POST", "/work/done", "none", httptransport.Sync(s.Commands, conversationstrigger.DecodeWorkDone, conversationstrigger.EncodeWorkDone)},
+		{"POST", "/work/trace", "none", httptransport.Sync(s.Commands, conversationstrigger.DecodeTraceBatch, conversationstrigger.EncodeTraceBatch)},
 		{"POST", "/work/context", "none", conversations.ContextReport},
 		{"GET", "/channel/ops", "adapterAuth", s.handleChannelOps},
 		{"GET", "/channel/ops/stream", "adapterAuth", s.handleChannelOpsStream},
+		{"GET", "/channel/trace/stream", "adapterAuth", s.handleChannelTraceStream},
 		{"POST", "/channel/ops/{id}/ack", "adapterAuth", httptransport.Sync(s.Commands, channelstrigger.DecodeAcknowledge, channelstrigger.EncodeAcknowledged)},
 		{"POST", "/channel/ops/{id}/done", "adapterAuth", httptransport.Sync(s.Commands, channelstrigger.DecodeComplete, channelstrigger.EncodeOK[channelscontract.OpCompleted])},
 		// RETIRED (design D-f): kept registered, still behind adapterAuth so an
