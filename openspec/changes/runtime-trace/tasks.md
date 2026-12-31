@@ -32,7 +32,7 @@
 - [x] 5.1 `go test ./...`, `go vet` and `golangci-lint` in every module touched
 - [x] 5.2 `node --test` in the four Node runtimes
 - [x] 5.3 Console `npm run test:coverage` and `npm run test:e2e` with a mocked trace feed
-- [ ] 5.4 Conformance lane: a traced runtime and an unsubscribed adapter
+- [x] 5.4 Conformance lane: a traced runtime and an unsubscribed adapter
 
 ## 6. System tests
 
@@ -53,4 +53,4 @@
 
 - [x] 7.5 `docs/console-guide.md` and each `docs/runtimes/*.md` with what that runtime shows
 - [x] 7.6 Check `docs/index.md`, `introduction.md`, `getting-started.md` for claims made untrue
-- [ ] 7.7 `npm run screenshots` and `npm run demo` in `platform/console/ui`
+- [x] 7.7 `npm run screenshots` and `npm run demo` in `platform/console/ui`

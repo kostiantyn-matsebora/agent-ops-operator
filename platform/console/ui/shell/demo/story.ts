@@ -58,7 +58,7 @@ export interface Beat {
   /** Seconds the recording rests here. */
   hold: number
   /** A person doing something, rather than something arriving. */
-  act?: 'reply' | 'yaml' | 'start' | 'open'
+  act?: 'reply' | 'yaml' | 'start' | 'open' | 'trace'
   /** This beat's last frame stands in for the recording before it is played. */
   poster?: true
   /** What the server answers from here on. */
@@ -141,6 +141,17 @@ export const beats: Beat[] = [
     ready: 'Signal from cluster-events',
     clock: 26,
     hold: 5,
+  },
+  {
+    // THE PRODUCT CLAIM, not the mechanism: this beat is where `record.spec.ts`
+    // pushes a short sequence of `trace` SSE events (runtime-trace) over the
+    // thread that is already open and still Working from the beat before —
+    // nothing here says "a trace event arrives", only what a reader sees the
+    // agent do.
+    label: 'The agent explains its reasoning as it works',
+    act: 'trace',
+    clock: 30,
+    hold: 2,
   },
   {
     label: 'The answer — what is wrong, what changed, and what it did not touch',

@@ -16,7 +16,7 @@
 import type {
   ActivityEvent, ActivityResponse, VocabularyResponse, ConversationDetail, ConversationGraph,
   ConversationPage, Detail, Finding, InventoryRow, KindInfo, Overview, Queues, Session,
-  SourcesResponse, TopologyResponse,
+  SourcesResponse, TopologyResponse, TraceEvent,
 } from '@agentops/console-sdk/api/types'
 
 /** The clock the capture pins the browser to. */
@@ -717,7 +717,73 @@ const incidentDetail = (name: string, runs: ConversationDetail['conversation']['
   events: [],
 })
 
+// The conversation the live-trace screenshot subjects (runtime-trace, task
+// 7.7): `console-3f9a2b` already carries `presence: true, inflight: {runId:
+// 'run-2'}` above, so reusing it costs nothing — a second invented
+// conversation would only be one more name to keep straight. It is Working
+// with no reply yet, which is exactly the live-trace feature's own moment:
+// thinking, a tool call and streamed text, ABOVE the reply that has not
+// landed.
+export const TRACE_CONVERSATION = 'console-3f9a2b'
+export const TRACE_RUN = 'run-2'
+
+/**
+ * One settled trace, for the screenshot: a thinking block and a reply line,
+ * each closed by the event that follows it, ending on a FINISHED tool call —
+ * never on a still-streaming thinking/text block, which would leave a
+ * blinking cursor in a frame that must be byte-stable (`capture.spec.ts`'s
+ * `writeWhenStable`).
+ */
+export function traceEvents(convo: string, runId: string): TraceEvent[] {
+  return [
+    { seq: 1, kind: 'thinking', text: "Checking why the payments rollout is stuck before running anything." },
+    { seq: 2, kind: 'text', text: "The new revision's pods are failing their readiness probe." },
+    {
+      seq: 3, kind: 'tool.start', toolCallId: 'call-1', tool: 'kubectl_describe_pod',
+      arguments: 'payments-api-7d9f6 -n storefront',
+    },
+    {
+      seq: 4, kind: 'tool.update', toolCallId: 'call-1',
+      output: 'Warning  Unhealthy  readiness probe failed: HTTP probe failed with statuscode: 503',
+    },
+    { seq: 5, kind: 'tool.end', toolCallId: 'call-1', success: true, output: '3 of 3 pods failing readiness' },
+  ].map((e) => ({ ...e, convo, runId }) as TraceEvent)
+}
+
 const conversationDetails: Record<string, ConversationDetail> = {
+  [TRACE_CONVERSATION]: {
+    conversation: summaryOf(TRACE_CONVERSATION),
+    object: {
+      kind: 'Conversation',
+      metadata: { name: TRACE_CONVERSATION, namespace: 'agent-ops', creationTimestamp: ago(61) },
+    },
+    yaml: [
+      'apiVersion: agentops.dev/v1alpha1',
+      'kind: Conversation',
+      'metadata:',
+      `  name: ${TRACE_CONVERSATION}`,
+      '  namespace: agent-ops',
+      'spec:',
+      '  pipelineRef:',
+      '    name: k8s-observe',
+      '  profileRef:',
+      '    name: k8s-engineer',
+      'status:',
+      '  phase: Working',
+      '  runtimeContextId: ctx-3f9a2b01',
+      '',
+    ].join('\n'),
+    archived: false,
+    transcript: [
+      {
+        id: `${TRACE_CONVERSATION}-m1`, thread: `console/${TRACE_CONVERSATION}`, kind: 'user',
+        sender: session.identity,
+        text: 'Why is the payments deployment not rolling out?',
+        at: ago(61),
+      },
+    ],
+    events: [],
+  },
   [INCIDENT_ROOT]: incidentDetail(
     INCIDENT_ROOT,
     [
