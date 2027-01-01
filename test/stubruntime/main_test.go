@@ -222,7 +222,7 @@ func TestTraceDirectivePostsABatchForTheInflightRunBeforeReporting(t *testing.T)
 		switch r.URL.Path {
 		case "/work":
 			if served {
-				w.WriteHeader(204)
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			served = true
@@ -230,10 +230,10 @@ func TestTraceDirectivePostsABatchForTheInflightRunBeforeReporting(t *testing.T)
 		case "/work/trace":
 			tracedAt = time.Now()
 			_ = json.NewDecoder(r.Body).Decode(&batch)
-			w.WriteHeader(200)
+			w.WriteHeader(http.StatusOK)
 		case "/work/done":
 			reportedAt = time.Now()
-			w.WriteHeader(204)
+			w.WriteHeader(http.StatusNoContent)
 		}
 	}))
 	defer srv.Close()

@@ -69,6 +69,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -194,6 +195,11 @@ type traceBatchWire struct {
 // every event so a subscriber can tell this batch apart from another run's —
 // a text event (thinking-like), then a paired tool.start/tool.end, covering
 // every wire-level kind this lane needs to see arrive.
+//
+// A SINGLE attempt, never post()'s 5x/1s retry: tracing must never affect
+// the run (design D7), and a retrying trace post would add up to 5 seconds
+// ahead of the report below on nothing but a transient failure, the same
+// cost RT-6 forbids a real runtime's trace sender from ever imposing.
 func postTraceBatch(client *http.Client, control, convo, runID, marker string) error {
 	const toolCallID = "stub-trace-1"
 	batch := traceBatchWire{Events: []traceEventWire{
@@ -201,7 +207,26 @@ func postTraceBatch(client *http.Client, control, convo, runID, marker string) e
 		{Convo: convo, RunID: runID, Seq: 2, Kind: "tool.start", ToolCallID: toolCallID, Tool: "stub-trace-tool", Arguments: marker},
 		{Convo: convo, RunID: runID, Seq: 3, Kind: "tool.end", ToolCallID: toolCallID, Output: marker},
 	}}
-	return post(client, control+"/work/trace", batch)
+	b, _ := json.Marshal(batch)
+	// control is this stub's own configured control-plane endpoint, never
+	// external input.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, control+"/work/trace", bytes.NewReader(b)) //nolint:gosec // control is the stub's own configured endpoint, not external input
+	if err != nil {
+		return fmt.Errorf("build trace request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req) //nolint:gosec // control is the stub's own configured endpoint, not external input
+	if err != nil {
+		return fmt.Errorf("post trace batch: %w", err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return fmt.Errorf("drain trace response: %w", err)
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // input extracts the task text a unit carries: USER_TASK when the manager
