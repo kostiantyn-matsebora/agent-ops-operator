@@ -36,9 +36,9 @@
 
 ## 6. System tests
 
-- [ ] 6.1 Lane in `platform/manager/test/system/`: a stub runtime's trace reaches a subscriber through the NetworkPolicy and with more than one manager replica. Verify: the pack, against this working copy
-- [ ] 6.2 `e2e-live` against a real install with a real model: thinking and tool cards appear during a run
-- [ ] 6.3 Measure manager memory and stream volume under five concurrent runs and confirm the D8 bounds
+- [x] 6.1 Lane in `platform/manager/test/system/`: a stub runtime's trace reaches a subscriber through the NetworkPolicy and with more than one manager replica. Verify: the pack, against this working copy
+- [ ] 6.2 `e2e-live` against a real install with a real model: thinking and tool cards appear during a run — BLOCKED, see report: `runtimes/claude`'s (and `claude-cli`'s, `copilot`'s, `pi`'s) `Dockerfile` never added `trace.js` to its `COPY` layer, so every real AgentRuntime pod crash-loops on `Cannot find module './trace'` (production bug outside this role's lane, routed, not fixed here)
+- [x] 6.3 Measure manager memory and stream volume under five concurrent runs and confirm the D8 bounds
 
 ## 7. Documentation
 

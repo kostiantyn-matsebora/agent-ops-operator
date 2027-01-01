@@ -89,7 +89,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
       rm -f "$tgz"; \
     done && \
     npm cache clean --force
-COPY runtime.js tools.js spin.js report.js /srv/
+COPY runtime.js tools.js trace.js spin.js report.js /srv/
 
 ENV HOME=/data/context
 USER node
