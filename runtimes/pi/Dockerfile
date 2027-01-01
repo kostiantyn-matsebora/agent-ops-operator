@@ -68,7 +68,9 @@ COPY package.json package-lock.json /srv/
 # npm past this pin, since a new npm version may resolve a different
 # transitive version, and re-verify against a Trivy scan that the CVE each
 # entry exists for stays fixed. `tar` is the exception to "same-major": its
-# 2026 advisories are fixed only from 8.0.x, so it is vendored at 8.1.3
+# 2026 advisories are fixed only from 8.0.x, so it is vendored at 8.2.4 (the
+# latest 8.x as of this fix — re-check `npm view tar versions` before ever
+# bumping, CVE-2026-162048/162092 fixed only from 8.1.4/8.1.5 onward)
 # (no dependencies of its own, node >=22), beyond npm's ^7 range. It goes
 # LAST in the loop: `npm pack` runs on npm's own tar, so replacing it first
 # breaks every later `npm pack`.
@@ -83,7 +85,7 @@ RUN npm install -g --ignore-scripts npm@12.0.2 && \
     npm ci --omit=dev --no-audit --no-fund --ignore-scripts && \
     NPM_ROOT="$(npm root -g)/npm/node_modules" && \
     cd /tmp && \
-    for entry in brace-expansion@5.0.12 undici@6.29.1 ip-address@10.7.2 http-cache-semantics@4.3.0 tar@8.1.3; do \
+    for entry in brace-expansion@5.0.12 undici@6.29.1 ip-address@10.7.2 http-cache-semantics@4.3.0 tar@8.2.4; do \
       pkg="$(echo "$entry" | cut -d@ -f1)" && \
       tgz="$(npm pack --silent "$entry")" && \
       rm -rf "$NPM_ROOT/$pkg" && tar xzf "$tgz" && mv package "$NPM_ROOT/$pkg" && \

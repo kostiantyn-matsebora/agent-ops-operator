@@ -79,6 +79,8 @@ Every field and control is in
 
   ![The Conversations view with nothing open: the inbox rail with its Open, Working, Mine, Errored, Pipelines & Coordinators and Closed scopes, their counts, and a coordination tree — a two-level incident collapsed under its root, a pending alert and a working chat conversation.]({{ '/assets/img/console/conversations-light.png' | relative_url }})
 
+  ![An open thread mid-run: a thinking block, a reply line and a finished tool call streamed in live, above a conversation that is still Working with no reply yet.]({{ '/assets/img/console/conversation-trace-light.png' | relative_url }})
+
 - **Queues** — What is waiting, and what is stuck?
 
   The work queue and the delivery queue, each stalled row naming its cause.

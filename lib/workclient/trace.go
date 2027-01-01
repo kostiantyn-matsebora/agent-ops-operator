@@ -112,7 +112,12 @@ func NewTraceSender(ctx context.Context, control *Control, tick <-chan time.Time
 // sequence counter at 1 (design D4 -- gaps are visible, never repaired, but
 // each run gets its own count). A run id a 404 stopped earlier gets a clean
 // verdict, so a reused id (never happens in practice, but Emit must not stay
-// stuck if it ever did) is not stuck silenced.
+// stuck if it ever did) is not stuck silenced. A caller that never reaches
+// EndRun for the run being replaced (an exit mid-run) leaves that run's own
+// pending events in the buffer, each still tagged with its own RunID -- the
+// manager discards a trace event naming a run that is no longer the
+// conversation's inflight one (the runtime-trace spec's "A post for a
+// finished run"), so there is nothing here for the sender itself to clean up.
 //
 // A nil *TraceSender is a valid, permanently-off sender -- every method
 // checks for it first, so a runtime that never calls NewTraceSender (or a
@@ -129,11 +134,11 @@ func (s *TraceSender) BeginRun(runID string) {
 	delete(s.stopped, runID)
 }
 
-// EndRun scopes Emit back to no run. The manager discards a trace event
-// naming a run that is no longer the conversation's inflight one (API-15),
-// so EndRun drops this run's own unflushed events rather than spend a POST
-// the manager will throw away, and forgets its "stopped by 404" verdict so
-// the map never grows past one run's worth.
+// EndRun scopes Emit back to no run, dropping this run's own unflushed
+// events (the manager would only discard them anyway once they post, since
+// the run is no longer inflight -- dropping them here just skips that wasted
+// POST) and forgetting its "stopped by 404" verdict so the map never grows
+// past one run's worth.
 func (s *TraceSender) EndRun() {
 	if s == nil {
 		return

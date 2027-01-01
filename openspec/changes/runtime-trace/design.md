@@ -93,8 +93,6 @@ Memory only, bounded, oldest runs dropped first with a marker. Only the two sett
 | `copilot` | confirmed against installed `@github/copilot-sdk` 1.0.11: `assistant.message_delta`/`assistant.reasoning_delta` carry genuine incremental text/reasoning chunks, gated behind the session's own `streaming: true` (the SDK's README: additive only — the final `assistant.message`/`assistant.reasoning` events "are always sent regardless of streaming setting"), and `tool.execution_start`/`tool.execution_partial_result`/`tool.execution_complete` carry real arguments and output, unconditional on `streaming`. All five kinds emitted. Reasoning deltas are themselves model-dependent per the vendor's own doc — a model that never deltas its reasoning shows no `thinking` trace for that run, which this runtime reports honestly by omission (`RT-7`) rather than falling back to the complete event and risking a duplicate |
 | `ollama` | verified against `github.com/ollama/ollama/api`'s wire types: tool calls arrive complete in one chunk (docs/api.md's streaming-with-tools example), so only `tool.start`/`tool.end` are emitted, never `tool.update`. `Message.Thinking` exists on the wire but is populated only when `ChatRequest.Think` is set, which this runtime's own request never does and must not start doing as a side effect of tracing (RT-8, the non-goal above) — so no `thinking` event is emitted |
 
-Each runtime's first task is to verify this against the installed SDK.
-
 ## Risks / Trade-offs
 
 - **[Secrets reach console users]** → accepted. Declared in `docs/security.md`, never stored.

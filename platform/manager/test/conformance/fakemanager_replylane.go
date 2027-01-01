@@ -18,6 +18,14 @@ import (
 	"strings"
 )
 
+// threadEntry is one GET /signal/threads answer. An empty CorrelationID
+// means the conversation predates correlation ids (409), mirroring
+// handleSignalThreads' own distinction.
+type threadEntry struct {
+	ConversationID string
+	CorrelationID  string
+}
+
 // retiredRoute answers one of the five routes channel-output-only retired
 // (design D-f), 410 naming its replacement — mirroring
 // internal/httpapi/server.go's retiredChannelRoute. method+path key the

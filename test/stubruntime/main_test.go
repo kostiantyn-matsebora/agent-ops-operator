@@ -258,10 +258,15 @@ func TestTraceDirectivePostsABatchForTheInflightRunBeforeReporting(t *testing.T)
 		t.Fatalf("the batch must carry exactly three events (text, tool.start, tool.end): %+v", batch)
 	}
 	kinds := map[string]traceEventWire{}
+	lastSeq := 0
 	for _, ev := range batch.Events {
 		if ev.Convo != "c1" || ev.RunID != "r1" {
 			t.Fatalf("every event must name the SAME convo/runId the unit itself carried: %+v", ev)
 		}
+		if ev.Seq <= lastSeq {
+			t.Fatalf("Seq must be unique and increasing across the batch, got %d after %d: %+v", ev.Seq, lastSeq, ev)
+		}
+		lastSeq = ev.Seq
 		kinds[ev.Kind] = ev
 	}
 	if kinds["text"].Text != "thinking about marker-xyz" {

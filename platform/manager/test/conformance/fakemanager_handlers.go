@@ -283,7 +283,7 @@ func (f *FakeManager) handleWorkTrace(w http.ResponseWriter, r *http.Request) {
 
 	f.mu.Lock()
 	status := f.traceStatusLocked(batch.Events)
-	f.tracePosts = append(f.tracePosts, TracePost{Events: batch.Events, Status: status})
+	f.trace.posts = append(f.trace.posts, TracePost{Events: batch.Events, Status: status})
 	if status == http.StatusOK {
 		f.fanOutTraceLocked(batch.Events)
 	}
@@ -300,12 +300,12 @@ func (f *FakeManager) handleWorkTrace(w http.ResponseWriter, r *http.Request) {
 // injected status wins over a per-run 404, since RejectWorkTrace models a
 // manager that is down, not merely one run it no longer knows.
 func (f *FakeManager) traceStatusLocked(events []map[string]any) int {
-	if f.traceRejectCode != 0 {
-		return f.traceRejectCode
+	if f.trace.rejectCode != 0 {
+		return f.trace.rejectCode
 	}
 	for _, e := range events {
 		runID, _ := e["runId"].(string)
-		if f.traceRejectRuns[runID] {
+		if f.trace.rejectRuns[runID] {
 			return http.StatusNotFound
 		}
 	}
@@ -324,7 +324,7 @@ func (f *FakeManager) fanOutTraceLocked(events []map[string]any) {
 			continue
 		}
 		frame := []byte(fmt.Sprintf("event: trace\ndata: %s\n\n", body))
-		for _, sub := range f.traceSubs {
+		for _, sub := range f.trace.subs {
 			if !sub.stateAccess && !f.traceReachesLocked(sub.adapter, convo) {
 				continue
 			}
@@ -373,9 +373,9 @@ func (f *FakeManager) handleChannelTraceStream(w http.ResponseWriter, r *http.Re
 	}
 	sub := &traceSubscriber{adapter: adapter, ch: make(chan []byte, 64)}
 	f.mu.Lock()
-	f.traceStreamRequests = append(f.traceStreamRequests, adapter)
-	sub.stateAccess = f.traceStateAccess[adapter]
-	f.traceSubs = append(f.traceSubs, sub)
+	f.trace.streamRequests = append(f.trace.streamRequests, adapter)
+	sub.stateAccess = f.trace.stateAccess[adapter]
+	f.trace.subs = append(f.trace.subs, sub)
 	f.mu.Unlock()
 	defer f.removeTraceSub(sub)
 
@@ -403,9 +403,9 @@ func (f *FakeManager) handleChannelTraceStream(w http.ResponseWriter, r *http.Re
 func (f *FakeManager) removeTraceSub(sub *traceSubscriber) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for i, s := range f.traceSubs {
+	for i, s := range f.trace.subs {
 		if s == sub {
-			f.traceSubs = append(f.traceSubs[:i], f.traceSubs[i+1:]...)
+			f.trace.subs = append(f.trace.subs[:i], f.trace.subs[i+1:]...)
 			return
 		}
 	}

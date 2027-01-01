@@ -197,9 +197,12 @@ def render(p):
     s.append(badge(399, 124, 7, p, tone="brand"))
 
     # 9 agent container -> adapters, console: the live trace, opt-in,
-    # scoped to the run's own inflight conversation (same boundary as
-    # crossing 2's agent -> MCP arrow, one row lower).
-    s.append(arrow(368, 326, 420, 326, p, tone="brand"))
+    # scoped to the run's own inflight conversation. Same x span as
+    # crossing 2's agent -> MCP arrow (372 clear of the agent container's
+    # right edge at 354, 404 clear of the control namespace's nodes at
+    # 422), one row lower -- crossing the SAME trust boundary, not the
+    # egress-proxy/context-sync nodes that sit above this row.
+    s.append(arrow(372, 326, 404, 326, p, tone="brand"))
     s.append(badge(392, 304, 9, p, tone="brand"))
 
     # 8 manager -> icon host. A straight line would draw over "any other

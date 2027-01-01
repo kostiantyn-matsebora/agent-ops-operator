@@ -210,7 +210,7 @@ the runtime's OPTIONAL live account of what the run is doing. See
 | Status | Body |
 |---|---|
 | `200` | `{"ok": true}` — accepted. Also the answer, with nothing stored, for a batch naming a run that is no longer this conversation's inflight run. |
-| `400` | `{"error": "<message>"}` — malformed JSON, an event missing `convo`/`runId`/`seq`/`kind`, or a [bound](#bounds) exceeded (message names the field and the bound broken). Whole batch refused, never trimmed. |
+| `400` | `{"error": "<message>"}` — malformed JSON, an event missing `convo`/`runId`/`seq`/`kind` (message names the missing field), or a [bound](#bounds) exceeded (message names the field and the bound broken). Whole batch refused, never trimmed. |
 | `404` | `{"error": "<message>"}` — `convo` names no `Conversation`. |
 
 **Example — request:**
@@ -258,7 +258,7 @@ the runtime's OPTIONAL live account of what the run is doing. See
 
 | ID | Requirement |
 |---|---|
-| `API-13` | Each event MUST carry `convo`, `runId`, `seq` and `kind`. A batch violating this, or carrying malformed JSON, MUST be refused with `400` naming the field. |
+| `API-13` | Each event MUST carry `convo`, `runId`, `seq` and `kind`. A batch violating this MUST be refused with `400` naming the missing field. Malformed JSON MUST be refused with `400` too, with no field to name. |
 | `API-14` | `arguments`, `output` and the whole batch MUST be bounded to [Bounds](#bounds), with cut content marked `truncated`. A batch still exceeding a bound MUST be refused with `400`, never trimmed by the manager. |
 | `API-15` | Events naming a run that is not the conversation's current inflight run MUST be discarded — not persisted, not forwarded to a subscriber, and not treated as an error. |
 
@@ -464,7 +464,7 @@ verdict, never an impression of the whole:
 37. A published section anchor is a stable name — renaming one is MAJOR (`COMPAT-3`).
 38. A unit carrying `repoContext: omit` loads none of the repository context, and the agent definition, `systemPrompt` and `allowedTools` still apply (`RT-5`).
 39. A runtime that cannot guarantee `omit` fails the run naming `repoContext` instead of loading the context silently (`RT-5.1`).
-40. A trace event posted to `POST /work/trace` carries `convo`, `runId`, `seq` and `kind`, refused with `400` naming the field otherwise (`API-13`).
+40. A trace event posted to `POST /work/trace` carries `convo`, `runId`, `seq` and `kind`, refused with `400` naming the missing field otherwise, or malformed JSON refused with `400` too (`API-13`).
 41. `arguments`, `output` and the whole batch are bounded, cut content marked `truncated`, and a batch still exceeding a bound is refused with `400` (`API-14`).
 42. Events naming a run that is not the conversation's current inflight run are discarded — never persisted, forwarded or treated as an error (`API-15`).
 43. A runtime posting a trace sends without waiting on delivery, and a failed or refused send never fails, delays or retries the run (`RT-6`).
