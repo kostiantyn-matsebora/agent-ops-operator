@@ -59,6 +59,12 @@ func samples() map[string]any {
 		"InputMigration":        InputMigration{},
 		"ReconcileConversation": ReconcileConversation{Name: "calm-fox", Namespace: "agent-ops"},
 		"ReconcileResult":       ReconcileResult{Requeue: true, RequeueAfter: 5 * time.Second},
+		"TraceEvent": TraceEvent{
+			Convo: "uid-1", RunID: "r-1", Seq: 1, Kind: TraceKindToolEnd, Text: "t", ToolCallID: "tc-1",
+			Tool: "Bash", Arguments: "{}", Output: "ok", Success: func() *bool { v := true; return &v }(), Truncated: true,
+		},
+		"TraceBatch":    TraceBatch{Events: []TraceEvent{{Convo: "uid-1", RunID: "r-1", Seq: 1, Kind: TraceKindText}}},
+		"TraceAccepted": TraceAccepted{},
 	}
 }
 

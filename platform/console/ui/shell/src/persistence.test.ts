@@ -33,6 +33,12 @@ describe('nothing is persisted', () => {
       // footing as layout: a per-browser convenience, never conversation state
       // (item 22). Guarded both directions the same way in `closeConfirm.ts`.
       if (path.includes('model/closeConfirm')) continue
+      // The trace level (full/tools/off) and hide-thinking switch are a
+      // viewer's VIEW FILTER, never conversation state (runtime-trace design
+      // D9/D10: "the browser holds bounded in-tab history only... the two
+      // settings go to localStorage"). Same footing as layout/closeConfirm,
+      // guarded both directions the same way in `model/traceSettings.ts`.
+      if (path.includes('model/traceSettings')) continue
       // Comments are stripped first: some files SAY localStorage in prose
       // explaining why they do not use it, and a rule its own reasoning trips is
       // a rule people delete.

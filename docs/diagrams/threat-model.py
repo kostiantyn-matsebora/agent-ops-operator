@@ -196,6 +196,15 @@ def render(p):
     s.append(arrow(516, 124, 282, 124, p, tone="brand"))     # 7 neighbour -> state servers
     s.append(badge(399, 124, 7, p, tone="brand"))
 
+    # 9 agent container -> adapters, console: the live trace, opt-in,
+    # scoped to the run's own inflight conversation. Same x span as
+    # crossing 2's agent -> MCP arrow (372 clear of the agent container's
+    # right edge at 354, 404 clear of the control namespace's nodes at
+    # 422), one row lower -- crossing the SAME trust boundary, not the
+    # egress-proxy/context-sync nodes that sit above this row.
+    s.append(arrow(372, 326, 404, 326, p, tone="brand"))
+    s.append(badge(392, 304, 9, p, tone="brand"))
+
     # 8 manager -> icon host. A straight line would draw over "any other
     # pod" (x 520-734, y 100-148), so this detours right of it (x 740, clear
     # of its right edge at 734 and of the cluster boundary at 748) and

@@ -7,6 +7,8 @@ package trigger
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -87,6 +89,37 @@ func DecodeWorkDone(r *http.Request) (contract.WorkDone, error) {
 
 // EncodeWorkDone answers a recorded report with {"ok":true}.
 func EncodeWorkDone(w http.ResponseWriter, _ contract.WorkRecorded) {
+	httptransport.WriteJSON(w, http.StatusOK, map[string]bool{fieldOK: true})
+}
+
+// DecodeTraceBatch decodes and validates a trace batch: POST /work/trace.
+// The body is read to its own byte bound FIRST (API-14's batch bound) and
+// refused by size before JSON unmarshalling ever runs — a batch over bound
+// is refused for that reason specifically, never a confusing parse failure
+// from a body cut off mid-object.
+func DecodeTraceBatch(r *http.Request) (contract.TraceBatch, error) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, contract.MaxTraceBatchBytes+1))
+	if err != nil {
+		return contract.TraceBatch{}, errors.New(errInvalidJSON)
+	}
+	if len(body) > contract.MaxTraceBatchBytes {
+		return contract.TraceBatch{}, fmt.Errorf("events: batch is %d bytes, at most %d allowed", len(body), contract.MaxTraceBatchBytes)
+	}
+	var batch contract.TraceBatch
+	if err := json.Unmarshal(body, &batch); err != nil {
+		return contract.TraceBatch{}, errors.New(errInvalidJSON)
+	}
+	if err := batch.Validate(); err != nil {
+		return contract.TraceBatch{}, err
+	}
+	return batch, nil
+}
+
+// EncodeTraceBatch answers a posted batch with {"ok":true} — the same reply
+// whether every event was forwarded to a subscriber or silently discarded
+// (API-15): the runtime cannot tell the two apart, and per RT-6/D7 must not
+// need to.
+func EncodeTraceBatch(w http.ResponseWriter, _ contract.TraceAccepted) {
 	httptransport.WriteJSON(w, http.StatusOK, map[string]bool{fieldOK: true})
 }
 

@@ -73,9 +73,13 @@ Every field and control is in
 
 - **Conversations** — What has the fleet been asked, and what did one agent actually do?
 
-  An inbox, the list and the open thread side by side, where you can also reply or start a new one.
+  An inbox, the list and the open thread side by side, where you can also
+  reply or start a new one. While an agent works, its live trace streams
+  inline — thinking, tool calls, the reply as it is written.
 
   ![The Conversations view with nothing open: the inbox rail with its Open, Working, Mine, Errored, Pipelines & Coordinators and Closed scopes, their counts, and a coordination tree — a two-level incident collapsed under its root, a pending alert and a working chat conversation.]({{ '/assets/img/console/conversations-light.png' | relative_url }})
+
+  ![An open thread mid-run: a thinking block, a reply line and a finished tool call streamed in live, above a conversation that is still Working with no reply yet.]({{ '/assets/img/console/conversation-trace-light.png' | relative_url }})
 
 - **Queues** — What is waiting, and what is stuck?
 

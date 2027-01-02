@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import { ACTIVITY_GAP, STREAM_BATCH_MS, connectStream, noteDerived, useStream } from './stream'
+import { useTraceStore } from './trace'
 import type { ConversationDetail, ConversationPage, InventoryRow } from './types'
 import { FakeEventSource } from '../testing/fakeEventSource'
 
@@ -203,6 +204,30 @@ describe('what each event does', () => {
 
     expect(useStream.getState().queues?.capacity.inUse).toBe(1)
     stop()
+  })
+
+  it('folds trace events into the bounded trace store, batched, never into the activity events array', () => {
+    vi.useFakeTimers()
+    reset()
+    useTraceStore.setState({ runs: new Map(), order: [] })
+    const client = newClient()
+    const stop = connectStream(client)
+
+    const es = FakeEventSource.instances[0]
+    es.emitQueued('trace', { convo: 'conv-1', runId: 'r1', seq: 1, kind: 'thinking', text: 'a' })
+    es.emitQueued('trace', { convo: 'conv-1', runId: 'r1', seq: 2, kind: 'thinking', text: 'b' })
+    // Not folded in yet: the batch window is still open, same cadence as every other event.
+    expect(useTraceStore.getState().runs.get('r1')).toBeUndefined()
+
+    vi.advanceTimersByTime(STREAM_BATCH_MS)
+    const kept = useTraceStore.getState().runs.get('r1')
+    expect(kept).toHaveLength(2)
+    expect(kept![0]).toMatchObject({ seq: 1, text: 'a' })
+    // Design D1: a trace event never lands in the activity-event store.
+    expect(useStream.getState().events).toHaveLength(0)
+
+    stop()
+    vi.useRealTimers()
   })
 
   it('puts a message in the conversation holding its thread, asking nothing', () => {

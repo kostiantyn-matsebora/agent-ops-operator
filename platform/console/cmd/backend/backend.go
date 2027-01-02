@@ -72,6 +72,7 @@ func (b *backend) adoptChannelConfig(ctx context.Context) {
 func (b *backend) start(ctx context.Context) {
 	go b.svc.Cache.Run(ctx)
 	go b.svc.Activity.Run(ctx)
+	go b.svc.Trace.Run(ctx)
 	receiver := b.receiver
 	if receiver == nil {
 		log.Printf("channel adapter: the conversations module is not composed; ops are acknowledged and refused, no transcript is rendered")

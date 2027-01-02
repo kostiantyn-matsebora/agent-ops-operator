@@ -22,6 +22,7 @@ import (
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/claimants"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/inputqueue"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/state"
+	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/foundation/tracehub"
 	"github.com/kostiantyn-matsebora/agent-ops-operator/platform/manager/internal/kernel"
 )
 
@@ -55,6 +56,10 @@ type Work struct {
 	Queries *query.Processor
 	// Ops carries a notice to each bound thread; nil skips them.
 	Ops *Outbox
+	// Trace is the live trace fan-out POST /work/trace forwards an accepted
+	// event to (runtime-trace design D3). Nil skips the forward: no
+	// subscriber, no cost beyond the check.
+	Trace *tracehub.Hub
 
 	breakerOnce sync.Once
 }

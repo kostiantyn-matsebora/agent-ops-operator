@@ -25,6 +25,13 @@
 //	hold <seconds>  keep the unit inflight that long (default 30), then report success saying
 //	                how long it held — the window a lane needs to act on a run while it is
 //	                still running
+//	trace <marker>  succeed, result = "traced <marker>"; BEFORE reporting, posts one batch of
+//	                three trace events (text, tool.start, tool.end, each carrying marker) to
+//	                POST $CONTROL_URL/work/trace, naming the SAME convo/runId this unit itself
+//	                carried — the one way only a REAL runtime pod (not the test process) can
+//	                prove a trace batch travels the real wire (runtime-trace, system task 6.1).
+//	                A fixed delay first gives a subscriber time to connect before anything is
+//	                published — the hub (internal/foundation/tracehub) replays nothing.
 //	wiring          succeed; result names the wiring this unit actually carried — the
 //	                composed allowedTools/toolsMode/agentFile/repoContext wire fields
 //	                (dispatch.WorkUnit), the WORKSPACE/START_DIR env vars this pod actually
@@ -62,6 +69,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -152,7 +160,74 @@ var scriptedCalls = struct {
 	tools: []toolCall{{Tool: "mcp__stub__lookup", Server: "stub", DurationMs: 5, ResultBytes: 64}},
 }
 
-var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring", "write", "read"}
+var directives = []string{"echo", "fail", "stale-context", "no-context", "die", "stall", "storage-outage", "calls", "hold", "wiring", "write", "read", "trace"}
+
+// traceDelay is the fixed wait before a `trace` directive posts its batch —
+// a deterministic head start for a subscriber to connect, never a retry
+// loop, so this is not the flakiness go.md's "no time.Sleep to wait" rule
+// forbids: nothing here waits on a CONDITION, it waits out a fixed window
+// that must only ever be LONG ENOUGH, same posture as holdFor's own default.
+// A var, not a const, solely so the unit tier can shrink it instead of
+// paying the real delay (main_test.go's TestTraceDirectivePosts...).
+var traceDelay = 5 * time.Second
+
+// traceEventWire mirrors internal/conversations/contract/work.go's
+// TraceEvent wire shape (Convo/RunID/Seq/Kind required, the rest optional) —
+// re-declared here rather than imported, same as every other lib/contract
+// client in this tree never imports the wire types it speaks (structure.md).
+type traceEventWire struct {
+	Convo      string `json:"convo"`
+	RunID      string `json:"runId"`
+	Seq        int    `json:"seq"`
+	Kind       string `json:"kind"`
+	Text       string `json:"text,omitempty"`
+	ToolCallID string `json:"toolCallId,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Arguments  string `json:"arguments,omitempty"`
+	Output     string `json:"output,omitempty"`
+}
+
+type traceBatchWire struct {
+	Events []traceEventWire `json:"events"`
+}
+
+// postTraceBatch sends one trace batch for convo/runID, naming marker on
+// every event so a subscriber can tell this batch apart from another run's —
+// a text event (thinking-like), then a paired tool.start/tool.end, covering
+// every wire-level kind this lane needs to see arrive.
+//
+// A SINGLE attempt, never post()'s 5x/1s retry: tracing must never affect
+// the run (design D7), and a retrying trace post would add up to 5 seconds
+// ahead of the report below on nothing but a transient failure, the same
+// cost RT-6 forbids a real runtime's trace sender from ever imposing.
+func postTraceBatch(client *http.Client, control, convo, runID, marker string) error {
+	const toolCallID = "stub-trace-1"
+	batch := traceBatchWire{Events: []traceEventWire{
+		{Convo: convo, RunID: runID, Seq: 1, Kind: "text", Text: "thinking about " + marker},
+		{Convo: convo, RunID: runID, Seq: 2, Kind: "tool.start", ToolCallID: toolCallID, Tool: "stub-trace-tool", Arguments: marker},
+		{Convo: convo, RunID: runID, Seq: 3, Kind: "tool.end", ToolCallID: toolCallID, Output: marker},
+	}}
+	b, _ := json.Marshal(batch)
+	// control is this stub's own configured control-plane endpoint, never
+	// external input.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, control+"/work/trace", bytes.NewReader(b)) //nolint:gosec // control is the stub's own configured endpoint, not external input
+	if err != nil {
+		return fmt.Errorf("build trace request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req) //nolint:gosec // control is the stub's own configured endpoint, not external input
+	if err != nil {
+		return fmt.Errorf("post trace batch: %w", err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return fmt.Errorf("drain trace response: %w", err)
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return nil
+}
 
 // input extracts the task text a unit carries: USER_TASK when the manager
 // left rendering to the runtime; else the task the manager's own template
@@ -278,6 +353,13 @@ func perform(u unit) (report, bool) {
 		r.Turns, r.ToolCalls = scriptedCalls.turns, scriptedCalls.tools
 	case "hold":
 		r.Result = resultPrefix + "held for " + holdFor(rest).String()
+		r.Continuity = continuity(handle)
+		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
+	case "trace":
+		// The actual POST happens in run(), after the fixed head-start delay —
+		// perform stays pure apart from the context files, same reason hold's
+		// own sleep lives in run() rather than here.
+		r.Result = resultPrefix + "traced " + rest
 		r.Continuity = continuity(handle)
 		r.RuntimeContextID = keep(u.Convo, u.RunID, handle)
 	case "wiring":
@@ -510,6 +592,16 @@ func run(control, convo, pod string, ttl time.Duration, exit func(int)) error {
 		if ok && d == "hold" && r.Status == "succeeded" {
 			_, rest := directive(input(u))
 			time.Sleep(holdFor(rest))
+		}
+		// BEFORE reporting: the manager accepts a trace batch only for the
+		// conversation's CURRENT INFLIGHT run (design D6), the same window
+		// /work/done ends the instant it is called below.
+		if ok && d == "trace" && r.Status == "succeeded" {
+			_, rest := directive(input(u))
+			time.Sleep(traceDelay)
+			if err := postTraceBatch(client, control, u.Convo, u.RunID, rest); err != nil {
+				log.Printf("[stub] trace post: %v", err)
+			}
 		}
 		if err := post(client, control+"/work/done", r); err != nil {
 			return fmt.Errorf("report %s: %w", u.RunID, err)

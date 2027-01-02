@@ -3948,7 +3948,10 @@ func TestPiAlibabaCloudIsOffByDefault(t *testing.T) {
 		t.Fatalf("the default runtime must be a copy of pi, got %q", src)
 	}
 	for _, rt := range []string{findDocByKindAndMetaName(out, "AgentRuntime", "pi"), def} {
-		for _, want := range []string{"name: PI_PROVIDER\n      value: anthropic\n", "name: PI_MODEL\n      value: claude-sonnet-5\n", "name: agentops-pi\n"} {
+		// No trailing newline on the last one: PI_API_KEY's secretKeyRef.name
+		// is the last field of the doc, so splitDocs leaves it with none on
+		// Helm 3 (see assertCopilotRuntimeShape's own comment on this).
+		for _, want := range []string{"name: PI_PROVIDER\n      value: anthropic\n", "name: PI_MODEL\n      value: claude-sonnet-5\n", "name: agentops-pi"} {
 			if !strings.Contains(rt, want) {
 				t.Errorf("the disabled default must stay Anthropic, lacks %q:\n%s", want, rt)
 			}
@@ -4016,10 +4019,18 @@ func TestPiAlibabaCloudEnabledWithoutTokenReferencesOnly(t *testing.T) {
 // must never fall back to the Anthropic one: the env loses PI_API_KEY and the
 // runtime fails at START naming it, instead of silently sending an Anthropic
 // key to a Qwen endpoint.
+//
+// Nulling the WHOLE credentialsSecret map (`=null`) cannot reach this: Helm
+// coalesces a subchart's own values.yaml defaults onto whatever an outside
+// --set/--values left null, so the subchart's own default name always wins
+// regardless of depth (a minimal two-chart reproduction confirmed this is
+// Helm's own coalesce behaviour, not a template bug here). An explicit empty
+// STRING for the leaf is a real value, not an absence, so it is never
+// refilled from the default.
 func TestPiAlibabaCloudNeverFallsBackToTheAnthropicCredential(t *testing.T) {
 	out := helmTemplateDefaults(t,
 		"--set", "pi.alibabaCloud.enabled=true",
-		"--set", "pi.alibabaCloud.credentialsSecret=null",
+		"--set", "pi.alibabaCloud.credentialsSecret.name=",
 		"--set", "pi.credentialsSecret.token=sk-anthropic")
 	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
 	if strings.Contains(rt, "PI_API_KEY") {
@@ -4104,7 +4115,11 @@ func TestPiAlibabaCloudEnvOverlayStillWins(t *testing.T) {
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_PROVIDER\n      value: alibaba-plan\n"} {
+	// No trailing newline on the overlay's own value: a `pi.env` entry is
+	// appended LAST, after PI_API_KEY, so it is the doc's last line and
+	// splitDocs leaves it with none on Helm 3 (same gotcha as
+	// assertCopilotRuntimeShape's own last-line assertion).
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model", "name: PI_PROVIDER\n      value: alibaba-plan\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("the overlay must win without losing the provider, lacks %q:\n%s", want, rt)
 		}
@@ -4193,12 +4208,14 @@ func TestPiStrataEnabledWithoutTokenReferencesOnly(t *testing.T) {
 }
 
 // The active credential is Strata's OWN, never a fall back to the Anthropic one.
+// See TestPiAlibabaCloudNeverFallsBackToTheAnthropicCredential's own comment
+// on why the leaf name is emptied rather than the whole map nulled.
 func TestPiStrataNeverFallsBackToTheAnthropicCredential(t *testing.T) {
 	out := helmTemplateDefaults(t,
 		"--set", "pi.strata.enabled=true",
 		"--set", "pi.strata.model=m",
 		"--set", "pi.strata.baseUrl=http://strata.example.com/v1",
-		"--set", "pi.strata.credentialsSecret=null",
+		"--set", "pi.strata.credentialsSecret.name=",
 		"--set", "pi.credentialsSecret.token=sk-anthropic")
 	rt := findDocByKindAndMetaName(out, "AgentRuntime", "pi")
 	if strings.Contains(rt, "PI_API_KEY") {
@@ -4286,7 +4303,9 @@ func TestPiStrataEnvOverlayStillWins(t *testing.T) {
 	if n := strings.Count(rt, "name: PI_MODEL\n"); n != 1 {
 		t.Errorf("PI_MODEL must appear exactly once, got %d:\n%s", n, rt)
 	}
-	for _, want := range []string{"name: PI_MODEL\n      value: other-model\n", "name: PI_PROVIDER\n      value: strata\n"} {
+	// No trailing newline on the overlay's own value -- see
+	// TestPiAlibabaCloudEnvOverlayStillWins's own comment on why.
+	for _, want := range []string{"name: PI_MODEL\n      value: other-model", "name: PI_PROVIDER\n      value: strata\n"} {
 		if !strings.Contains(rt, want) {
 			t.Errorf("the overlay must win without losing the provider, lacks %q:\n%s", want, rt)
 		}

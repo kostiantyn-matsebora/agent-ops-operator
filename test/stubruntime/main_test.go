@@ -188,6 +188,154 @@ func TestHoldDirectiveNamesItsWindowAndSucceeds(t *testing.T) {
 	}
 }
 
+// The trace directive succeeds and echoes the marker, exactly like echo —
+// perform() itself never touches the network (system task 6.1's
+// postTraceBatch call lives in run(), covered below).
+func TestTraceDirectiveSucceedsAndEchoesTheMarker(t *testing.T) {
+	withHome(t)
+	r, ok := perform(unit{RunID: "r", Convo: "c", PromptVars: map[string]string{"USER_TASK": "trace kiwi-1"}})
+	if !ok || r.Status != "succeeded" || r.Result != "[stub] traced kiwi-1" {
+		t.Fatalf("trace kiwi-1: %+v", r)
+	}
+	if r.RuntimeContextID == "" {
+		t.Fatalf("a trace run must still mint/continue a context handle like echo: %+v", r)
+	}
+}
+
+// The trace directive posts its batch to POST /work/trace, naming the SAME
+// convo/runId the unit itself carried and the marker on every event, BEFORE
+// it reports to POST /work/done — the inflight window design D6 restricts a
+// trace post to.
+func TestTraceDirectivePostsABatchForTheInflightRunBeforeReporting(t *testing.T) {
+	withHome(t)
+	old := traceDelay
+	traceDelay = time.Millisecond
+	t.Cleanup(func() { traceDelay = old })
+
+	var mu sync.Mutex
+	var tracedAt, reportedAt time.Time
+	var batch traceBatchWire
+	served := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/work":
+			if served {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			served = true
+			_ = json.NewEncoder(w).Encode(unit{RunID: "r1", Convo: "c1", PromptVars: map[string]string{"USER_TASK": "trace marker-xyz"}})
+		case "/work/trace":
+			tracedAt = time.Now()
+			_ = json.NewDecoder(r.Body).Decode(&batch)
+			w.WriteHeader(http.StatusOK)
+		case "/work/done":
+			reportedAt = time.Now()
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	exited := make(chan time.Time, 1)
+	go func() { _ = run(srv.URL, "c1", "pod-1", time.Second, func(int) { exited <- time.Now() }) }()
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop never went idle")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if tracedAt.IsZero() {
+		t.Fatal("the trace directive never posted a batch")
+	}
+	if tracedAt.After(reportedAt) {
+		t.Fatalf("the trace batch must be posted BEFORE the run reports, while it is still inflight: traced %s, reported %s", tracedAt, reportedAt)
+	}
+	if len(batch.Events) != 3 {
+		t.Fatalf("the batch must carry exactly three events (text, tool.start, tool.end): %+v", batch)
+	}
+	kinds := map[string]traceEventWire{}
+	lastSeq := 0
+	for _, ev := range batch.Events {
+		if ev.Convo != "c1" || ev.RunID != "r1" {
+			t.Fatalf("every event must name the SAME convo/runId the unit itself carried: %+v", ev)
+		}
+		if ev.Seq <= lastSeq {
+			t.Fatalf("Seq must be unique and increasing across the batch, got %d after %d: %+v", ev.Seq, lastSeq, ev)
+		}
+		lastSeq = ev.Seq
+		kinds[ev.Kind] = ev
+	}
+	if kinds["text"].Text != "thinking about marker-xyz" {
+		t.Fatalf("text event: %+v", kinds["text"])
+	}
+	if kinds["tool.start"].Arguments != "marker-xyz" || kinds["tool.start"].ToolCallID == "" {
+		t.Fatalf("tool.start event: %+v", kinds["tool.start"])
+	}
+	if kinds["tool.end"].Output != "marker-xyz" || kinds["tool.end"].ToolCallID != kinds["tool.start"].ToolCallID {
+		t.Fatalf("tool.end event must pair with tool.start's own ToolCallID: %+v", kinds["tool.end"])
+	}
+}
+
+// A failing POST /work/trace never fails the run, and is tried exactly
+// once — the cost RT-6 forbids a trace sender from ever imposing on the
+// report below (design D7).
+func TestTraceDirectiveSurvivesAFailedTracePostWithOneAttempt(t *testing.T) {
+	withHome(t)
+	old := traceDelay
+	traceDelay = time.Millisecond
+	t.Cleanup(func() { traceDelay = old })
+
+	var mu sync.Mutex
+	traceAttempts := 0
+	var doneStatus string
+	served := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/work":
+			if served {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			served = true
+			_ = json.NewEncoder(w).Encode(unit{RunID: "r1", Convo: "c1", PromptVars: map[string]string{"USER_TASK": "trace marker-fail"}})
+		case "/work/trace":
+			traceAttempts++
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/work/done":
+			var body struct {
+				Status string `json:"status"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			doneStatus = body.Status
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	exited := make(chan time.Time, 1)
+	go func() { _ = run(srv.URL, "c1", "pod-1", time.Second, func(int) { exited <- time.Now() }) }()
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop never went idle")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if traceAttempts != 1 {
+		t.Fatalf("a failing trace post must be tried exactly once, never retried: got %d attempts", traceAttempts)
+	}
+	if doneStatus != "succeeded" {
+		t.Fatalf("a failed trace post must never fail the run: /work/done status %q", doneStatus)
+	}
+}
+
 // The wiring directive echoes back the allowedTools/toolsMode this unit
 // carried and the MCP server keys found in MCP_CONFIG's file, and logs a
 // narrowing for any scoped shell pattern — the fact 9.4/9.5 need, with no

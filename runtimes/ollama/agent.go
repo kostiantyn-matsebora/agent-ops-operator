@@ -29,6 +29,11 @@ type Agent struct {
 	Model             string
 	Out               io.Writer
 	Logf              func(string, ...any)
+	// Trace is this pod's trace sender (design runtime-trace) -- RT-2's one
+	// other transport beside stdout. A nil Trace is a permanently-off
+	// sender (workclient.TraceSender's own nil-receiver methods), so a test
+	// building an Agent with no Trace at all keeps working unchanged.
+	Trace *workclient.TraceSender
 }
 
 const defaultMaxTurns = 60
@@ -66,6 +71,8 @@ func failed(result string) workclient.RunResult {
 // returns an empty result on failure. Every ending carries the calls the run
 // made before it, a failed one included.
 func (a *Agent) Run(ctx context.Context, u workclient.WorkUnit) workclient.RunResult {
+	a.Trace.BeginRun(u.RunID)
+	defer a.Trace.EndRun()
 	calls := &callLog{}
 	res := a.run(ctx, u, calls)
 	res.Turns, res.ToolCalls = calls.report()
@@ -85,6 +92,9 @@ type runState struct {
 	maxTurns   int
 	nudged     bool
 	calls      *callLog
+	// toolSeq is a fallback trace correlation id, used only when a tool
+	// call carries no ID of its own -- see traceToolCallID.
+	toolSeq int
 }
 
 // outcome builds a RunResult carrying the run's own context handle and
@@ -227,7 +237,7 @@ func (a *Agent) step(ctx context.Context, rs *runState) *workclient.RunResult {
 		a.Logf("[runtime] context window: dropped %d oldest message(s) to fit num_ctx=%d", dropped, a.NumCtx)
 	}
 	fmt.Fprintf(a.Out, "[model] ")
-	resp, err := a.Chat.Chat(ctx, messages, rs.tools, a.Out)
+	resp, err := a.Chat.Chat(ctx, messages, rs.tools, traceWriter{Writer: a.Out, trace: a.Trace})
 	fmt.Fprintln(a.Out)
 	if err != nil {
 		a.save(rs)
@@ -276,15 +286,23 @@ func (a *Agent) finalAnswer(rs *runState, resp Message) *workclient.RunResult {
 }
 
 // runToolCalls executes each call the model made and appends its result to the
-// turn.
+// turn. Each one also gets a tool.start/tool.end trace pair (design
+// runtime-trace) -- ollama's wire format hands back a tool call's name and
+// arguments only once it is already complete (docs/api.md's own streaming
+// example), never a partial one, so RT-7 means no tool.update is ever
+// emitted here, only the two kinds the vendor actually produces.
 func (a *Agent) runToolCalls(ctx context.Context, rs *runState, toolCalls []ToolCall) {
 	for _, call := range toolCalls {
 		name := call.Function.Name
 		args := string(call.Function.Arguments)
-		if len(args) > 160 {
-			args = args[:160] + "…"
+		callID := traceToolCallID(call, rs)
+		a.Trace.Emit(workclient.TraceEvent{Kind: workclient.TraceKindToolStart, ToolCallID: callID, Tool: name, Arguments: args})
+
+		logged := args
+		if len(logged) > 160 {
+			logged = logged[:160] + "…"
 		}
-		fmt.Fprintf(a.Out, "[tool] %s %s\n", name, args)
+		fmt.Fprintf(a.Out, "[tool] %s %s\n", name, logged)
 		started := time.Now()
 		text, isErr := a.execute(ctx, rs.granted, call)
 		rs.calls.tool(name, time.Since(started), len(text))
@@ -293,8 +311,42 @@ func (a *Agent) runToolCalls(ctx context.Context, rs *runState, toolCalls []Tool
 			outcome = "error"
 		}
 		fmt.Fprintf(a.Out, "[tool] %s -> %s, %d bytes\n", name, outcome, len(text))
+		success := !isErr
+		a.Trace.Emit(workclient.TraceEvent{Kind: workclient.TraceKindToolEnd, ToolCallID: callID, Output: text, Success: &success})
 		rs.turn = append(rs.turn, Message{Role: "tool", ToolName: name, Content: text})
 	}
+}
+
+// traceToolCallID names the tool call a trace's tool.start/tool.end pair
+// belongs to. ollama's own ToolCall.ID mirrors the vendor field when a model
+// sends one (most still don't), and a run-scoped counter stands in
+// otherwise -- toolCallId is REQUIRED on every tool.* event, unlike the
+// event kinds themselves, so there is always one to report even when the
+// vendor supplies none.
+func traceToolCallID(call ToolCall, rs *runState) string {
+	if call.ID != "" {
+		return call.ID
+	}
+	rs.toolSeq++
+	return fmt.Sprintf("call-%d", rs.toolSeq)
+}
+
+// traceWriter tees the streamed answer to a.Out, RT-2's own stdout channel,
+// unchanged, and -- only when a trace is live -- to a parallel
+// TraceKindText event per chunk: the exact bytes already being written,
+// never a second read of them. A nil trace (workclient.TraceSender's own
+// nil-receiver Emit) makes this a plain passthrough.
+type traceWriter struct {
+	io.Writer
+	trace *workclient.TraceSender
+}
+
+func (w traceWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if n > 0 {
+		w.trace.Emit(workclient.TraceEvent{Kind: workclient.TraceKindText, Text: string(p[:n])})
+	}
+	return n, err //nolint:wrapcheck // io.Writer's contract is the bare error
 }
 
 // execute runs one call against the GRANTED set. A name outside it — the gate

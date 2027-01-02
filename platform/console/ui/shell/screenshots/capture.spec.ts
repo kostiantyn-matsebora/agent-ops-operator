@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { NOW, answer } from './fixture'
+import { NOW, TRACE_CONVERSATION, TRACE_RUN, answer, traceEvents } from './fixture'
 
 // The site's console screenshots, produced rather than captured.
 //
@@ -71,13 +71,22 @@ const MIME: Record<string, string> = {
  * once per view of it. `pick` is the view toggle the capture presses once the
  * page is ready, and the graph's own label is what it then waits for.
  */
-const VIEWS: { file: string; path: string; ready: string; pick?: string }[] = [
+const VIEWS: { file: string; path: string; ready: string; pick?: string; trace?: boolean }[] = [
   { file: 'overview', path: '/overview', ready: 'Installation' },
   { file: 'topology', path: '/topology', ready: 'k8s-observe' },
   { file: 'topology-components', path: '/topology', ready: 'k8s-observe', pick: 'Components' },
   { file: 'topology-infrastructure', path: '/topology', ready: 'k8s-observe', pick: 'Infrastructure' },
   { file: 'conversations', path: '/conversations', ready: 'checkout-api is restarting' },
   { file: 'conversation', path: '/conversations/cluster-events-7c1d4e', ready: 'OOM-killed' },
+  // The live trace (runtime-trace): a thinking block, a reply line and a
+  // finished tool call, above a conversation that is still Working with no
+  // reply yet. `trace: true` tells the loop below to push the fixed, settled
+  // sequence `traceEvents` builds, through the harness's own `push`, before
+  // this view is screenshotted.
+  {
+    file: 'conversation-trace', path: `/conversations/${TRACE_CONVERSATION}`,
+    ready: 'Why is the payments deployment not rolling out?', trace: true,
+  },
   // The Incident tab, on the tree's root — one interleaved timeline, three
   // members collapsed, one of which is itself a nested Coordinator's root
   // (design D-G). Selected by URL, the same way every other view here is.
@@ -119,6 +128,13 @@ async function writeWhenStable(page: Page, path: string): Promise<void> {
 
 interface Harness {
   url: string
+  /** Writes one server-sent event to every open stream — the same one-liner
+   * `e2e/support/mock.ts`'s own harness uses. Duplicated rather than shared:
+   * that harness serves `e2e/support/mock.ts`'s own different fixture rows,
+   * and this one serves the curated `fixture.ts` install byte-for-byte —
+   * merging them would make one of the two carry the other's irrelevant
+   * fixture. */
+  push(event: string, data: unknown): void
   stop(): Promise<void>
 }
 
@@ -170,6 +186,9 @@ async function startHarness(): Promise<Harness> {
 
   return {
     url: `http://127.0.0.1:${port}`,
+    push(event, data) {
+      for (const res of live) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    },
     async stop() {
       for (const res of live) res.end()
       live.clear()
@@ -230,6 +249,13 @@ test('captures every console view in both themes', async ({ browser }) => {
         await page.setViewportSize({ width: WIDTH, height: WORKSPACE_HEIGHT })
         await page.goto(`${harness.url}${view.path}`)
         await page.getByText(view.ready, { exact: false }).first().waitFor({ timeout: 30_000 })
+        if (view.trace) {
+          for (const event of traceEvents(TRACE_CONVERSATION, TRACE_RUN)) harness.push('trace', event)
+          // The settled end state only — the last event is a FINISHED tool
+          // call, never a still-streaming thinking/text block, so there is no
+          // cursor animation for `writeWhenStable` below to race.
+          await page.locator('[data-testid="trace-tool"][data-state="ok"]').waitFor({ timeout: 10_000 })
+        }
         if (view.pick) {
           await page.getByRole('button', { name: view.pick, exact: true }).click()
           await page.getByLabel(`topology graph, ${view.pick} view`).waitFor({ timeout: 30_000 })

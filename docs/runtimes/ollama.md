@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.1.
+5.2.0.
 
 **With this bundle, agent-ops runs a route on a model your own Ollama serves.**
 Each conversation gets a `runtime-ollama` pod, and the manager hands it work.
@@ -128,6 +128,16 @@ like a quiet agent.
 **Sizes worth trying.** A 14B model with tool support handles the observe lane
 well. 7B–8B models call tools less reliably and thrash more. Below that, keep
 the route text-only.
+
+## Live trace
+
+Tool calls stream live as the manager's optional
+[live trace]({{ '/contracts/runtime/#post-worktrace' | relative_url }}),
+whole on start and end — Ollama's wire format delivers a tool call
+complete, never in partial pieces.
+
+This runtime never requests the model's own thinking trace, so no
+`thinking` event is ever sent.
 
 ## The tools it gives
 

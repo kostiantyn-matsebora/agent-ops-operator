@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — the same vendor as the default
 runtime, run a different way.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.1.
+5.2.0.
 
 **With this bundle, agent-ops spawns a fresh `claude` CLI process for every
 work unit**, instead of holding one session open across a pod's life. Each
@@ -86,6 +86,15 @@ runtime, and every route naming no `runtimeRef` keeps running there.
 The same credential as the `claude` bundle — a token for
 `CLAUDE_CODE_OAUTH_TOKEN`, with no default. See
 [installation]({{ '/installation/#install' | relative_url }}).
+
+## Live trace
+
+Thinking, reply text and tool calls stream live as the manager's optional
+[live trace]({{ '/contracts/runtime/#post-worktrace' | relative_url }}),
+read off the same JSON-line stdout every spawned process already produces.
+
+A tool call's output arrives whole, on its end, never in partial
+updates — the same reason as the `claude` bundle's own session.
 
 ## The tools it gives
 

@@ -267,6 +267,150 @@ func (f *FakeManager) handleWorkDone(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
+// handleWorkTrace is POST /work/trace (docs/contracts/runtime.md), the same
+// trust boundary as /work/done (design D6: no bearer, trusted at the
+// network layer) and fire-and-forget on the runtime's side (RT-6): this
+// fake's only two controllable outcomes are an injected 404 (RT-6.1, a run
+// the manager no longer knows) and an injected 5xx (RT-6, absorbed and
+// never retried) — anything else is accepted and fanned out to every
+// reachable trace-stream subscriber (MGR-16).
+func (f *FakeManager) handleWorkTrace(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var batch struct {
+		Events []map[string]any `json:"events"`
+	}
+	_ = json.Unmarshal(raw, &batch)
+
+	f.mu.Lock()
+	status := f.traceStatusLocked(batch.Events)
+	f.trace.posts = append(f.trace.posts, TracePost{Events: batch.Events, Status: status})
+	if status == http.StatusOK {
+		f.fanOutTraceLocked(batch.Events)
+	}
+	f.mu.Unlock()
+
+	if status != http.StatusOK {
+		writeJSON(w, status, map[string]string{"error": errRejected})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// traceStatusLocked decides what a batch is answered with: an across-the-board
+// injected status wins over a per-run 404, since RejectWorkTrace models a
+// manager that is down, not merely one run it no longer knows.
+func (f *FakeManager) traceStatusLocked(events []map[string]any) int {
+	if f.trace.rejectCode != 0 {
+		return f.trace.rejectCode
+	}
+	for _, e := range events {
+		runID, _ := e["runId"].(string)
+		if f.trace.rejectRuns[runID] {
+			return http.StatusNotFound
+		}
+	}
+	return http.StatusOK
+}
+
+// fanOutTraceLocked delivers each event to every subscriber that may see it:
+// every stateAccess one, and any other whose adapter is bound to the
+// event's own conversation (MGR-17). A full subscriber queue drops the
+// event rather than block the runtime or another subscriber (OPS-27).
+func (f *FakeManager) fanOutTraceLocked(events []map[string]any) {
+	for _, e := range events {
+		convo, _ := e["convo"].(string)
+		body, err := json.Marshal(e)
+		if err != nil {
+			continue
+		}
+		frame := []byte(fmt.Sprintf("event: trace\ndata: %s\n\n", body))
+		for _, sub := range f.trace.subs {
+			if !sub.stateAccess && !f.traceReachesLocked(sub.adapter, convo) {
+				continue
+			}
+			select {
+			case sub.ch <- frame:
+			default:
+			}
+		}
+	}
+}
+
+// traceReachesLocked reports whether adapter is bound to convo's own
+// conversation, the bound-channel half of MGR-17's reach rule. The "members
+// it caused" half is out of this fake's scope (trace_test.go's own doc
+// comment): the manager-side TraceReach.Allows carries that rule's own unit
+// tests already.
+func (f *FakeManager) traceReachesLocked(adapter, convo string) bool {
+	name, ok := f.convsByID[convo]
+	if !ok {
+		return false
+	}
+	rec, ok := f.convs[name]
+	if !ok {
+		return false
+	}
+	spec, _ := rec["spec"].(map[string]any)
+	refs, _ := spec["channelRefs"].([]any)
+	for _, raw := range refs {
+		ref, _ := raw.(map[string]any)
+		if ref["name"] == adapter {
+			return true
+		}
+	}
+	return false
+}
+
+// handleChannelTraceStream is GET /channel/trace/stream
+// (docs/contracts/channel-adapter.md): SSE only, no resume point (OPS-27).
+// Opening it IS the opt-in (OPS-28), recorded in traceStreamRequests so a
+// test can assert an adapter that never calls this route owes nothing new.
+func (f *FakeManager) handleChannelTraceStream(w http.ResponseWriter, r *http.Request) {
+	adapter := r.URL.Query().Get("adapter")
+	if adapter == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "adapter is required"})
+		return
+	}
+	sub := &traceSubscriber{adapter: adapter, ch: make(chan []byte, 64)}
+	f.mu.Lock()
+	f.trace.streamRequests = append(f.trace.streamRequests, adapter)
+	sub.stateAccess = f.trace.stateAccess[adapter]
+	f.trace.subs = append(f.trace.subs, sub)
+	f.mu.Unlock()
+	defer f.removeTraceSub(sub)
+
+	w.Header().Set(headerContentType, mimeEventStream)
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case frame := <-sub.ch:
+			_, _ = w.Write(frame)
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}
+}
+
+// removeTraceSub drops sub from the fan-out list once its connection ends.
+func (f *FakeManager) removeTraceSub(sub *traceSubscriber) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.trace.subs {
+		if s == sub {
+			f.trace.subs = append(f.trace.subs[:i], f.trace.subs[i+1:]...)
+			return
+		}
+	}
+}
+
 // handleSignalInbound records the post and, when it is accepted at the
 // transport level, runs the reply-lane simulation (replylane.go): an
 // addressed signal (one carrying conversationId) is validated against

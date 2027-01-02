@@ -30,6 +30,7 @@ func (s *Server) composeConversations() {
 		work.RegisterVerbs(s.Commands),
 		command.RegisterWithContext(s.Commands, work.ClaimWork),
 		command.Register(s.Commands, work.FinishWork),
+		command.RegisterWithContext(s.Commands, work.PostTrace),
 		command.Register(s.Commands, work.RecordContextReport),
 	)
 }
@@ -45,5 +46,6 @@ func (s *Server) conversationWork() *conversationsmod.Work {
 		Client: s.Client, Reader: s.Reader, Conversations: s.Conversations, Runs: s.Runs, Blobs: s.Blobs,
 		Inputs: s.Inputs, Namespaces: s.Namespaces, Activity: s.Activity, Router: s.Router,
 		StorageBreaker: s.breaker(), Commands: s.Commands, Queries: s.Queries, Ops: ops,
+		Trace: s.Trace,
 	}
 }

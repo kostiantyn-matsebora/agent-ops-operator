@@ -50,6 +50,7 @@ const { translate, decide, checkInventory } = require('./vocabulary');
 const { confirmContextMissing } = require('./continuity');
 const { registerMcpTools } = require('./mcp');
 const { newCallRecorder } = require('./report');
+const { createTraceSender } = require('./trace');
 const { loaderOptions: piCodeLoaderOptions, piCodeEnabled } = require('./picode');
 const alibaba = require('./alibaba');
 const strata = require('./strata');
@@ -309,6 +310,51 @@ function turnLimitResult(state) {
   return `Stopped at the limit of ${state.turnLimit} turns for one task. The work is incomplete.${said}`;
 }
 
+// emitTrace feeds the optional trace sender (runtime-trace) from the same
+// event stream onEvent already folds into the transcript — read-only, never
+// changing what onEvent itself records (RT-8). Confirmed live against SDK
+// 1.5.2 (installed @earendil-works/pi-coding-agent 1.5.2, pi-agent-core's
+// own types.d.ts): `message_update`'s `assistantMessageEvent` carries the
+// genuine incremental `text_delta`/`thinking_delta` chunks pi streams for
+// every growing content block, and `tool_execution_start`/`_update`/`_end`
+// carry the tool's real arguments and output — `tool_execution_update`'s
+// `partialResult` is what bash.js's own `onUpdate` callback streams as a
+// long command keeps running (confirmed in bash.js). No synthesized kind:
+// a tool call with no partial output never gets a `tool.update` (RT-7).
+function emitTrace(trace, ev) {
+  switch (ev.type) {
+    case 'message_update': {
+      const e = ev.assistantMessageEvent;
+      if (!e) return;
+      if (e.type === 'text_delta') trace.text(e.delta);
+      else if (e.type === 'thinking_delta') trace.thinking(e.delta);
+      return;
+    }
+    case 'tool_execution_start':
+      trace.toolStart(ev.toolCallId, ev.toolName, JSON.stringify(ev.args !== undefined ? ev.args : {}));
+      return;
+    case 'tool_execution_update':
+      trace.toolUpdate(ev.toolCallId, toolResultText(ev.partialResult));
+      return;
+    case 'tool_execution_end':
+      trace.toolEnd(ev.toolCallId, !ev.isError, toolResultText(ev.result));
+      return;
+    default:
+  }
+}
+
+// toolResultText pulls the text out of pi's AgentToolResult shape
+// (`{content:[{type:'text',text}]}`, confirmed in pi-agent-core's
+// types.d.ts) — the same shape report.js's own `resultBytes` reads, but
+// returning the text itself rather than its length.
+function toolResultText(result) {
+  if (result == null) return '';
+  const content = result.content !== undefined ? result.content : result;
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((b) => (b && typeof b.text === 'string' ? b.text : '')).join('');
+  return '';
+}
+
 function onEvent(ev, state) {
   try {
     // section 4 (report.js): a recorder shaped like runtimes/copilot's own
@@ -317,6 +363,9 @@ function onEvent(ev, state) {
     // so the existing onEvent unit tests, which construct a bare transcript
     // state with no recorder, are untouched.
     if (state.calls) state.calls.note(ev);
+    // runtime-trace: guarded on `state.trace` the same way, so a caller that
+    // never built one (every existing onEvent test) is unaffected.
+    if (state.trace) emitTrace(state.trace, ev);
     switch (ev.type) {
       case 'turn_end': {
         state.turns++;
@@ -514,6 +563,11 @@ async function closeMcpClients(handle) {
 async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denials = []) {
   const state = {
     lastText: '', toolCalls: 0, turns: 0, errors: [], calls: newCallRecorder(),
+    // runtime-trace: one sender per ATTEMPT, matching `calls` — a resumed
+    // retry after a failed open (resolveContinuity) never queued anything on
+    // the first attempt's sender, so starting a second one at seq 1 repeats
+    // no sequence a subscriber already saw.
+    trace: createTraceSender(CONTROL_URL, CONVO_ID, unit.runId),
     turnLimit: positiveInt(unit.turnLimit), limitHit: false, abort: null,
   };
   let opened;
@@ -532,6 +586,7 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
     // SESSION never opened — close them here too, or a failed open leaks
     // every one of them.
     await closeMcpClients(mcpHandle);
+    state.trace.end();
     // No `exitCode`: the session never opened, so no run ever executed —
     // there is no process outcome to report.
     return { status: 'failed', sessionId: contextIdOf(unit) || null, result: `could not open the pi session: ${msg}`, openError: msg };
@@ -577,6 +632,10 @@ async function attempt(sdk, modelCtx, unit, grant, definitionBody, prompt, denia
     // before reaching it, so each is responsible for its own call (see the
     // catch above).
     await closeMcpClients(mcpHandle);
+    // runtime-trace (RT-6): the run has already settled by the time this
+    // runs, so stopping the sender here can never delay it — one last
+    // fire-and-forget flush of whatever was still buffered, then no more.
+    state.trace.end();
   }
   process.stdout.write(`\n=== RESULT (${status}, ${state.turns} turns, ${state.toolCalls} tool calls, ${Math.round((Date.now() - started) / 1000)}s) ===\n${result}\n`);
   return {
@@ -684,7 +743,7 @@ module.exports = {
   enforceTurnLimit, turnLimitResult,
   lengthStopMessage,
   positiveInt,
-  onEvent, resolvePrompt, contextIdOf,
+  onEvent, emitTrace, toolResultText, resolvePrompt, contextIdOf,
   buildResourceLoader, openSession, attempt, runPi, finish, resolveContinuity,
   extractBrief, logInventoryGaps, getSdk, getModelContext, closeMcpClients,
   SESSIONS_ROOT, WORKSPACE, START_DIR, startDirectory, PI_AGENT_DIR,

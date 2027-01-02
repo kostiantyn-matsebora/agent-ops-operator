@@ -43,7 +43,13 @@ type Usage struct {
 // ToolCall is the model asking for a tool. Arguments are kept RAW: a small
 // model produces malformed ones often enough that decoding them is the tool
 // layer's job, where the failure becomes a readable tool error.
+//
+// ID mirrors the vendor's own field (github.com/ollama/ollama/api's
+// ToolCall.ID): most models still leave it unset, so it is read when present
+// and never required -- see traceToolCallID in agent.go for the fallback a
+// trace event's REQUIRED toolCallId still needs when it is empty.
 type ToolCall struct {
+	ID       string `json:"id,omitempty"`
 	Function struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`

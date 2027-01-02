@@ -19,7 +19,7 @@ surface. It is what EXECUTES an agent — one of the runtimes this chart
 ships.
 
 It conforms to the [runtime specification]({{ '/contracts/runtime/' | relative_url }}), version
-5.1.1.
+5.2.0.
 
 **With this bundle, agent-ops runs a route on GitHub Copilot.** Each
 conversation gets a `runtime-copilot` pod, and the manager hands it work.
@@ -47,6 +47,15 @@ where it did.
 `view`, `bash`, `mcp:<server>-<tool>`. A Pipeline goes on binding `Read`,
 `Bash`, `mcp__<server>__<tool>`. The translation happens inside the runtime,
 once. That is why no manager, CRD or toolset change was needed to add it.
+
+## Live trace
+
+Thinking, reply text and tool calls all stream live, including partial
+tool output, as the manager's optional
+[live trace]({{ '/contracts/runtime/#post-worktrace' | relative_url }}).
+
+A model that never reasons incrementally shows no thinking for that run.
+That is reported honestly by omission, never backfilled.
 
 ## Turn it on
 

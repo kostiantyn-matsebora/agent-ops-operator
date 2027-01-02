@@ -24,9 +24,9 @@ name.
 
 ## Threat model
 
-![Trust boundaries and the seven flows that cross them. The agent container runs untrusted model output inside the runtime pod, and each crossing carries a control or is named as residual risk.]({{ '/assets/img/security/threat-model-light.svg' | relative_url }}){: .ao-diagram}
+![Trust boundaries and the nine flows that cross them. The agent container runs untrusted model output inside the runtime pod, and each crossing carries a control or is named as residual risk.]({{ '/assets/img/security/threat-model-light.svg' | relative_url }}){: .ao-diagram}
 
-Eight flows cross a trust boundary. Seven carry a control. One does not.
+Nine flows cross a trust boundary. Eight carry a control. One does not.
 
 | # | Crossing | Control | Catch |
 |---|---|---|---|
@@ -38,6 +38,7 @@ Eight flows cross a trust boundary. Seven carry a control. One does not.
 | 6 | agent → pod logs | none | anyone with `pods/log` reads conversations |
 | 7 | any pod → state or bus server | chart-managed credential, plus network policy. Default: credential on, policy **off** | one shared credential |
 | 8 | manager → icon host | narrow `Accept`/`Content-Type` check, a size cap, a timeout, an SSRF floor (refuses private, loopback and link-local addresses on every redirect hop) and SVG sanitization before storage. See [icons](https://github.com/kostiantyn-matsebora/agent-ops-operator/blob/master/docs/configuration.md#icons) | a reachable, allowed host can still serve a hostile but validly-typed image once |
+| 9 | runtime → trace subscribers (manager → console/adapter) | optional, opt-in by subscribing. Accepted for the conversation's own inflight run only, the same boundary `/work/done` already uses, and fanned out only to a subscriber with `stateAccess` or a bound channel ([the channel adapter contract](contracts/channel-adapter.md#get-channeltracestream)) | a pod holding a conversation's own runtime identity can forge trace lines for it. Live tool arguments and output cross unredacted — the one place `/work/done`'s report never carries them, same reach as flow 6's pod logs |
 
 "Operator namespace" is the control namespace. A release may run runtime pods in a second, conversations namespace ([Concepts]({{ '/concepts/#where-things-run-the-control-and-conversations-namespaces' | relative_url }})). Every crossing is the same either way: it is deployment topology, not a trust boundary.
 

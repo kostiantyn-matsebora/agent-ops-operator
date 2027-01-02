@@ -124,6 +124,10 @@ interface Harness {
   url: string
   /** Applies a change to what the server answers, then tells the console to refetch. */
   advance(patch?: (state: Install) => void): void
+  /** Writes one server-sent event straight to the open stream, with no state
+   * change behind it — the live trace (runtime-trace) arrives this way, never
+   * through a `resync`. */
+  push(event: string, data: unknown): void
   /** Puts the install back to the opening, so the next theme records the same story. */
   reset(): void
   stop(): Promise<void>
@@ -190,6 +194,9 @@ async function startHarness(): Promise<Harness> {
       patch?.(state)
       answer = responder(state)
       for (const res of live) res.write('event: resync\ndata: {"reason":"beat"}\n\n')
+    },
+    push(event, data) {
+      for (const res of live) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
     },
     reset() {
       state = opening()
@@ -330,6 +337,23 @@ async function record(page: Page, harness: Harness, theme: string): Promise<Segm
       // look just returns to the list. Both leave the composer, so that is what
       // the beat waits for.
       await page.locator('[data-testid="start-conversation"]').waitFor({ state: 'detached', timeout: 30_000 })
+    }
+
+    // A LIVE TRACE (runtime-trace), pushed over the thread this beat
+    // inherited still Working from the one before — in two stages so the
+    // recording shows the tool card running before it finishes, rather than
+    // the whole trace appearing at once. The reply text is left mid-stream on
+    // purpose: the actual reply still arrives on the NEXT beat's patch, so a
+    // settled text block here would say something the thread does not yet.
+    if (beat.act === 'trace') {
+      const base = { convo: CONVERSATION, runId: 'run-1' }
+      harness.push('trace', { ...base, seq: 1, kind: 'thinking', text: 'Checking why checkout-api keeps restarting before suggesting a fix.' })
+      harness.push('trace', { ...base, seq: 2, kind: 'tool.start', toolCallId: 'call-1', tool: 'kubectl_describe_pod', arguments: 'checkout-api-6f9 -n storefront' })
+      await shoot(0.8)
+      harness.push('trace', { ...base, seq: 3, kind: 'tool.update', toolCallId: 'call-1', output: 'Last State: Terminated  Reason: OOMKilled  Exit Code: 137' })
+      harness.push('trace', { ...base, seq: 4, kind: 'tool.end', toolCallId: 'call-1', success: true, output: '3 restarts in the last 10 minutes, all OOMKilled' })
+      await shoot(0.8)
+      harness.push('trace', { ...base, seq: 5, kind: 'text', text: "Found it — the cache grew past the pod's memory limit." })
     }
 
     if (beat.act === 'reply') {

@@ -221,14 +221,10 @@ type FakeManager struct {
 	// cooldownDrops counts, per source, how many unaddressed signals
 	// cooldownBlocking silently withheld.
 	cooldownDrops map[string]int
-}
 
-// threadEntry is one GET /signal/threads answer. An empty CorrelationID
-// means the conversation predates correlation ids (409), mirroring
-// handleSignalThreads' own distinction.
-type threadEntry struct {
-	ConversationID string
-	CorrelationID  string
+	// trace holds every POST /work/trace and GET /channel/trace/stream
+	// bookkeeping this fake does — see faketrace.go.
+	trace traceFakeState
 }
 
 // Reply drop reasons (signal-adapter-contract's validation table, plus
@@ -311,12 +307,15 @@ func NewFakeManager(t *testing.T, token string) *FakeManager {
 	f.cond = sync.NewCond(&f.mu)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) })
-	// GET /work and POST /work/done carry no bearer requirement in the real
-	// contract (docs/contracts/runtime.md) — a runtime's Control.Poll/Report
-	// send no Authorization header at all — so these two, alone among every
-	// route below, are registered unauthenticated.
+	// GET /work, POST /work/done and POST /work/trace carry no bearer
+	// requirement in the real contract (docs/contracts/runtime.md) — a
+	// runtime's Control.Poll/Report/TraceSender send no Authorization header
+	// at all (design D6: the trace post is the SAME trust boundary as
+	// /work/done) — so these three, alone among every route below, are
+	// registered unauthenticated.
 	mux.HandleFunc("GET /work", f.handleWork)
 	mux.HandleFunc("POST /work/done", f.handleWorkDone)
+	mux.HandleFunc("POST /work/trace", f.handleWorkTrace)
 	auth := f.bearerAuth(token)
 	f.registerStateRoutes(mux, auth)
 	f.registerChannelRoutes(mux, auth)
@@ -368,6 +367,7 @@ func (f *FakeManager) registerStateRoutes(mux *http.ServeMux, auth func(http.Han
 func (f *FakeManager) registerChannelRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /channel/ops", auth(f.handleOps))
 	mux.HandleFunc("GET /channel/ops/stream", auth(f.handleOpsStream))
+	mux.HandleFunc("GET /channel/trace/stream", auth(f.handleChannelTraceStream))
 	mux.HandleFunc("POST /channel/ops/{id}/ack", auth(f.handleAck))
 	mux.HandleFunc("POST /channel/ops/{id}/done", auth(f.handleDone))
 	// POST /channel/inbound is RETIRED (design D-f, channel-output-only): a

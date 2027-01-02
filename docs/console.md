@@ -1003,6 +1003,23 @@ whole thread this way, starting at the message that opened it.
 Only acks and notices are lost, rendered as a presence row rather than a
 bubble while they last.
 
+**While a run works, its live trace streams inline** above the status
+line. It ports the manager's `GET /channel/trace/stream` (see
+[the channel adapter contract](contracts/channel-adapter.md)).
+
+- Thinking, tool calls and the reply text appear as the runtime produces
+  them.
+- A tool call draws as a card: running, then done or failed, output
+  collapsed past four lines with an expand toggle.
+- Everything is sent. A **Full** / **Tools** / **Off** switch in the
+  header, plus **Hide thinking**, only filter the view, saved in this
+  browser.
+- A dropped sequence number shows as a gap, never repaired.
+
+None of it is the conversation's durable record. It lives only in the
+open tab, for the life of that run. A reload starts seeing new events
+from wherever the stream resumes.
+
 **A signal's card draws its severity when the message carries one.** A
 small tinted mark, tied to the theme's existing danger/warning/neutral
 tones (`critical`/`error`/`warning`/`info`).

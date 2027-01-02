@@ -2,6 +2,7 @@ package contract
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -171,6 +172,134 @@ func nonNegative(at string, fields map[string]*int64) error {
 	}
 	return nil
 }
+
+// Bounds on a trace batch (runtime-trace design D8) — starting points
+// pending measurement, same posture as the report's own bounds above: a
+// batch or an event over one of these is REFUSED with a 400, never trimmed,
+// so a runtime that overflows hears it instead of a silently shortened
+// trace (API-14).
+const (
+	// MaxTraceBatchBytes bounds one POST /work/trace request body.
+	MaxTraceBatchBytes = 256 << 10
+	// MaxTraceArgumentsBytes bounds one tool.start event's arguments.
+	MaxTraceArgumentsBytes = 8 << 10
+	// MaxTraceOutputBytes bounds one tool.end event's output.
+	MaxTraceOutputBytes = 32 << 10
+)
+
+// Trace event kinds (the runtime specification's Enums table). A kind
+// outside this set is never refused by the manager — COMPAT-1's own rule,
+// forwarded exactly as the runtime sent it, same as an unknown work-unit
+// field. These constants exist for code that builds or switches on one,
+// never for a manager-side rejection.
+const (
+	TraceKindThinking   = "thinking"
+	TraceKindText       = "text"
+	TraceKindToolStart  = "tool.start"
+	TraceKindToolUpdate = "tool.update"
+	TraceKindToolEnd    = "tool.end"
+)
+
+// TraceEvent is one line of a runtime's live trace (POST /work/trace) — the
+// OPTIONAL, vendor-neutral account of what a run is doing, forwarded to a
+// subscribed channel adapter and stored nowhere (runtime-trace design
+// D1/D3).
+type TraceEvent struct {
+	// Convo is the Conversation this event belongs to, by its ID — the same
+	// identity /work/done resolves by, never the display Name.
+	Convo string `json:"convo"`
+	// RunID is the run this event belongs to, the id the work unit carried.
+	// An event naming a run that is not the conversation's current inflight
+	// run is discarded (API-15, design D6) — forwarded nowhere, never an
+	// error.
+	RunID string `json:"runId"`
+	// Seq is a sequence number, unique and increasing within the run. A gap
+	// tells a subscriber the trace is incomplete (design D4) — the manager
+	// repairs none. Must be at least 1: the zero value is indistinguishable
+	// from an omitted field, so Validate treats anything less as missing.
+	Seq int `json:"seq"`
+	// Kind is one of thinking/text/tool.start/tool.update/tool.end — see the
+	// TraceKind* constants.
+	Kind string `json:"kind"`
+	// Text is the thinking or text content, on a thinking or text event.
+	Text string `json:"text,omitempty"`
+	// ToolCallID is the tool call this event belongs to, so parallel tool
+	// calls stay paired. Required on every tool.* event by the runtime
+	// specification (RT-7's own conformance), but NOT enforced here: an
+	// event is forwarded by Convo/RunID/Seq/Kind alone, and a non-conformant
+	// tool.* event missing it is the runtime's own fault, never a reason to
+	// refuse the whole batch.
+	ToolCallID string `json:"toolCallId,omitempty"`
+	// Tool is the tool's name, on tool.start.
+	Tool string `json:"tool,omitempty"`
+	// Arguments is the tool's arguments, on tool.start, bounded to
+	// MaxTraceArgumentsBytes.
+	Arguments string `json:"arguments,omitempty"`
+	// Output is the tool's output, on tool.end, bounded to
+	// MaxTraceOutputBytes.
+	Output string `json:"output,omitempty"`
+	// Success is whether the tool call succeeded, on tool.end. A pointer so
+	// an absent fact stays absent rather than reading as false.
+	Success *bool `json:"success,omitempty"`
+	// Truncated is set when the RUNTIME cut Arguments or Output on this
+	// event to its own bound before sending. The manager never sets it and
+	// never trims a field itself (API-14): an event still over bound after
+	// the runtime's own truncation is refused, not shortened again.
+	Truncated bool `json:"truncated,omitempty"`
+}
+
+// TraceBatch is one flush of trace events (POST /work/trace) — the
+// runtime's own cadence, never enforced here; the manager bounds only size
+// (see the Bounds above).
+type TraceBatch struct {
+	// Events is one or more trace events, flushed together.
+	Events []TraceEvent `json:"events"`
+}
+
+// Validate refuses a batch violating API-13/API-14, naming the field and the
+// bound broken. The whole batch is refused, never partially accepted or
+// trimmed.
+func (b *TraceBatch) Validate() error {
+	if len(b.Events) == 0 {
+		return errors.New("events: at least one required")
+	}
+	for i := range b.Events {
+		if err := b.Events[i].validate(i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validate checks one event of a batch, naming its position so a refusal
+// points at the event that broke it.
+func (e *TraceEvent) validate(i int) error {
+	if e.Convo == "" {
+		return fmt.Errorf("events[%d].convo: required", i)
+	}
+	if e.RunID == "" {
+		return fmt.Errorf("events[%d].runId: required", i)
+	}
+	if e.Seq < 1 {
+		return fmt.Errorf("events[%d].seq: required, must be at least 1", i)
+	}
+	if e.Kind == "" {
+		return fmt.Errorf("events[%d].kind: required", i)
+	}
+	if len(e.Arguments) > MaxTraceArgumentsBytes {
+		return fmt.Errorf("events[%d].arguments: %d bytes, at most %d allowed", i, len(e.Arguments), MaxTraceArgumentsBytes)
+	}
+	if len(e.Output) > MaxTraceOutputBytes {
+		return fmt.Errorf("events[%d].output: %d bytes, at most %d allowed", i, len(e.Output), MaxTraceOutputBytes)
+	}
+	return nil
+}
+
+// TraceAccepted answers a TraceBatch — always {"ok":true}, whether the batch
+// was forwarded to a subscriber or discarded as not belonging to the
+// conversation's current inflight run (API-15): a discard is not an error,
+// and the runtime cannot tell the two apart.
+type TraceAccepted struct{}
 
 // Continuity report values. Runtime-agnostic by construction: they describe what
 // happened to a CONTEXT, naming no session, no flag and no storage medium.
