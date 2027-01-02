@@ -280,6 +280,62 @@ func TestTraceDirectivePostsABatchForTheInflightRunBeforeReporting(t *testing.T)
 	}
 }
 
+// A failing POST /work/trace never fails the run, and is tried exactly
+// once — the cost RT-6 forbids a trace sender from ever imposing on the
+// report below (design D7).
+func TestTraceDirectiveSurvivesAFailedTracePostWithOneAttempt(t *testing.T) {
+	withHome(t)
+	old := traceDelay
+	traceDelay = time.Millisecond
+	t.Cleanup(func() { traceDelay = old })
+
+	var mu sync.Mutex
+	traceAttempts := 0
+	var doneStatus string
+	served := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch r.URL.Path {
+		case "/work":
+			if served {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			served = true
+			_ = json.NewEncoder(w).Encode(unit{RunID: "r1", Convo: "c1", PromptVars: map[string]string{"USER_TASK": "trace marker-fail"}})
+		case "/work/trace":
+			traceAttempts++
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/work/done":
+			var body struct {
+				Status string `json:"status"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			doneStatus = body.Status
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	exited := make(chan time.Time, 1)
+	go func() { _ = run(srv.URL, "c1", "pod-1", time.Second, func(int) { exited <- time.Now() }) }()
+	select {
+	case <-exited:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop never went idle")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if traceAttempts != 1 {
+		t.Fatalf("a failing trace post must be tried exactly once, never retried: got %d attempts", traceAttempts)
+	}
+	if doneStatus != "succeeded" {
+		t.Fatalf("a failed trace post must never fail the run: /work/done status %q", doneStatus)
+	}
+}
+
 // The wiring directive echoes back the allowedTools/toolsMode this unit
 // carried and the MCP server keys found in MCP_CONFIG's file, and logs a
 // narrowing for any scoped shell pattern — the fact 9.4/9.5 need, with no
